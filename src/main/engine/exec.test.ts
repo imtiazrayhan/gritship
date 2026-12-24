@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { exec } from './exec';
+
+const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe('exec', () => {
+  afterEach(() => {
+    delete process.env['GRITSHIP_TEST_KEY'];
+  });
+
+  it('returns what the program wrote and its exit code', async () => {
+    expect(await sh('echo out; echo err >&2')).toEqual({ code: 0, out: 'out\n', err: 'err\n' });
+  });
+
+  it('writes the input to the program', async () => {
+    expect((await exec('/bin/cat', [], { input: 'hello' })).out).toBe('hello');
+  });
+
+  it('runs no shell, so an argument is never read as a command', async () => {
+    const text = '$(id); `id` && echo no > /dev/null';
+
+    expect((await exec('/bin/echo', [text])).out).toBe(text + '\n');
+  });
+
+  it('runs the program in the folder it is given', async () => {
+    expect((await sh('pwd -P', { cwd: '/usr' })).out).toBe('/usr\n');
+  });
+
+  it('keeps a character whole when it arrives in two pieces', async () => {
+    // The two bytes of the letter é, written a moment apart.
+    expect((await sh('printf "\\303"; sleep 0.3; printf "\\251"')).out).toBe('é');
+  });
+
+  it('throws when the program fails, with the end of what it wrote', async () => {
+    await expect(sh('echo broken >&2; exit 3')).rejects.toThrow(/failed \(3\): broken/);
+  });
+
+  it('returns the failure when it is asked to', async () => {
+    expect(await sh('echo broken >&2; exit 3', { soft: true })).toEqual({
+      code: 3,
+      out: '',
+      err: 'broken\n',
+    });
+  });
+
+  it('reports a program that does not exist', async () => {
+    await expect(exec('/no/such/program', [])).rejects.toThrow(/ENOENT/);
+    expect((await exec('/no/such/program', [], { soft: true })).code).toBe(127);
+  });
+
+  it('counts a program that a signal ended as failed', async () => {
+    expect((await sh('kill -9 $$', { soft: true })).code).toBe(1);
+  });
+
+  it('stops a program that runs too long, and what that program started', async () => {
+    const result = await sh('sleep 30 & echo $!; wait', { timeout: 300, soft: true });
+    const started = Number(result.out);
+
+    expect(result.code).toBe(124);
+    expect(started).toBeGreaterThan(0);
+    await expect.poll(() => alive(started)).toBe(false);
+    await expect(sh('sleep 30', { timeout: 300 })).rejects.toThrow(/timed out/);
+  });
+
+  it('tells programs that nobody is there to answer', async () => {
+    expect((await sh('echo "$CI|$GIT_TERMINAL_PROMPT"')).out).toBe('1|0\n');
+  });
+
+  it('adds the values it is given and removes the names it is told to', async () => {
+    process.env['GRITSHIP_TEST_KEY'] = 'secret';
+
+    expect((await sh('echo "$A|$GRITSHIP_TEST_KEY"', { env: { A: 'a' } })).out).toBe('a|secret\n');
+    expect(
+      (await sh('echo "$A|$GRITSHIP_TEST_KEY"', { env: { A: 'a' }, unset: ['GRITSHIP_TEST_KEY'] }))
+        .out,
+    ).toBe('a|\n');
+  });
+});
