@@ -8,7 +8,7 @@ It does not do these things:
 
 Stack: TypeScript 6 on Node.js, Electron 45 for the Mac app, electron-vite 6 to run and build it, React 19 and Vite 8 for the screens. Tests: Vitest 5. Lint: ESLint 10 and Prettier 3. Package manager: npm.
 
-Layout: `src/main` is the app's main process, `src/preload` is the bridge to the page, and `src/renderer` holds the screens. `site/` is the website, one static page. Vercel deploys it from every push to `main`, as `vercel.json` sets.
+Layout: `src/main` is the app's main process, `src/preload` is the bridge to the page, and `src/renderer` holds the screens. `site/` is the website, one static page. Vercel deploys it from a push to `main` that changes `site/` or `vercel.json`, as `vercel.json` sets. `.github/workflows/ci.yml` runs lint, the tests and the build on each push.
 
 # Commands
 - Install: `npm install`
