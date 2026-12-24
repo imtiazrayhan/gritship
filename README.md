@@ -48,6 +48,20 @@ Releasing to a live product without a person watching is the risky part. Each ch
 ## Where it stands
 
 - The engine behind GritShip already runs several live sites from one Mac.
-- The app around that engine is not built yet.
+- The app around that engine is at its start: an empty window, with tests and a build.
 - The first version is for the Mac only.
 - The code is under the [MIT license](LICENSE).
+
+## Develop
+
+You need a Mac and Node.js 22.12 or newer.
+
+```sh
+npm install      # also downloads Electron
+npm run dev      # opens the app and reloads it when the code changes
+npm test         # runs the tests
+npm run lint     # ESLint and Prettier
+npm run build    # type check, then a production build in out/
+```
+
+The app's code is in `src/`. The website is one page in `site/`.

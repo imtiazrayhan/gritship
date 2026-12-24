@@ -6,14 +6,17 @@ It does not do these things:
 - It does not take payment or check license keys.
 - It does not run on Windows or Linux.
 
-Stack: TypeScript 7 on Node.js, Electron 45 for the Mac app, React 19 and Vite 8 for the screens. Tests: Vitest 5. Lint: ESLint 10 and Prettier 3. Package manager: npm.
+Stack: TypeScript 6 on Node.js, Electron 45 for the Mac app, electron-vite 6 to run and build it, React 19 and Vite 8 for the screens. Tests: Vitest 5. Lint: ESLint 10 and Prettier 3. Package manager: npm.
+
+Layout: `src/main` is the app's main process, `src/preload` is the bridge to the page, and `src/renderer` holds the screens. `site/` is the website, one static page. Vercel deploys it from every push to `main`, as `vercel.json` sets.
 
 # Commands
-No commands exist yet. Add each one here when it first works.
-- Install: not set
-- Test: not set
-- Lint: not set
-- Build: not set
+- Install: `npm install`
+- Run: `npm run dev`
+- Test: `npm test`
+- Lint: `npm run lint`
+- Type check: `npm run typecheck`
+- Build: `npm run build`
 
 # Work method
 - Read the related code before you change it.
