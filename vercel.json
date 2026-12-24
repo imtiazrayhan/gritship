@@ -1,9 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "site",
   "redirects": [
     {
       "source": "/:path*",
-      "has": [{ "type": "host", "value": "gritship.com" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "gritship.com"
+        }
+      ],
       "destination": "https://www.gritship.com/:path*",
       "permanent": false
     }
