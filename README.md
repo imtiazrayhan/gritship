@@ -48,4 +48,4 @@ Releasing to a live product without a person watching is the risky part. Each ch
 - The engine behind GritShip already runs several live sites from one Mac.
 - The app around that engine is not built yet.
 - The first version is for the Mac only.
-- No licence is chosen yet. One will be added before the first release.
+- The code is under the [MIT license](LICENSE).
