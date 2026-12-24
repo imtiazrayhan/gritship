@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GritShip: AI agents that keep shipping your project</title>
+<meta name="description" content="GritShip is an open-source Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. In development.">
+<link rel="canonical" href="https://www.gritship.com/">
+<meta property="og:url" content="https://www.gritship.com/">
+<meta property="og:title" content="GritShip">
+<meta property="og:description" content="AI agents that look after your project and keep shipping it, on your own Mac.">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b4441c'/%3E%3Cpath d='M17 6v14H8z' fill='%23fff'/%3E%3Cpath d='M19 11v9h6z' fill='%23fff' opacity='.75'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  /* Colors are checked for a contrast of 4.5 or more against their background, in both modes. */
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf8;
+    --ink: #141a24;
+    --muted: #5a6373;
+    --line: #e0dacb;
+    --accent: #b4441c;
+    --on-accent: #ffffff;
+    --ok: #2f6b4f;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f141c;
+      --surface: #161d28;
+      --ink: #ece8df;
+      --muted: #9aa3b2;
+      --line: #263042;
+      --accent: #f0895a;
+      --on-accent: #1a0f08;
+      --ok: #7fc8a2;
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 17px/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  a { color: inherit; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; border-radius: 6px; }
+  .skip:focus { left: 8px; }
+
+  /* Top bar */
+  .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; padding-bottom: 22px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; font-size: 1.05rem; letter-spacing: -0.01em; text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; flex: none; }
+  .top nav { display: flex; align-items: center; gap: 26px; font-size: 0.94rem; }
+  .top nav a { text-decoration: none; color: var(--muted); }
+  .top nav a:hover { color: var(--ink); }
+  .top nav a.gh { color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 6px 14px; border-radius: 999px; }
+  .top nav a.gh:hover { border-color: var(--muted); }
+
+  /* Hero */
+  .hero { padding-top: 72px; padding-bottom: 56px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 9px;
+    font: 500 0.8rem/1.4 var(--mono); color: var(--muted);
+    border: 1px solid var(--line); background: var(--surface);
+    padding: 6px 13px; border-radius: 999px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+  h1 {
+    margin-top: 26px;
+    font-size: clamp(2.5rem, 6.4vw, 4.4rem);
+    line-height: 1.03; letter-spacing: -0.035em; font-weight: 700;
+    max-width: 14ch; text-wrap: balance;
+  }
+  .lede { margin-top: 24px; font-size: clamp(1.08rem, 1.6vw, 1.26rem); line-height: 1.55; color: var(--muted); max-width: 50ch; }
+  .cta { margin-top: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
+  .btn {
+    display: inline-block; background: var(--accent); color: var(--on-accent);
+    font-weight: 600; text-decoration: none; padding: 13px 22px; border-radius: 10px;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .link { color: var(--ink); text-underline-offset: 4px; }
+  .facts { margin-top: 44px; display: flex; flex-wrap: wrap; gap: 10px 30px; font: 0.82rem/1.4 var(--mono); color: var(--muted); }
+  .facts li { display: flex; align-items: center; gap: 9px; }
+  .facts li::before { content: ""; width: 14px; height: 1px; background: var(--muted); }
+
+  /* Board illustration */
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .col-h { font: 500 0.74rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 4px 4px 12px; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px 14px; }
+  .card + .card { margin-top: 10px; }
+  .tag { font: 500 0.7rem/1 var(--mono); color: var(--accent); }
+  .card p { margin-top: 8px; font-size: 0.95rem; line-height: 1.35; font-weight: 550; }
+  .card small { display: block; margin-top: 7px; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
+  .card small.ok { color: var(--ok); }
+  .caption { margin-top: 12px; font-size: 0.84rem; color: var(--muted); }
+
+  /* Sections: a label on the left, the content on the right */
+  .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 56px; padding-top: 84px; padding-bottom: 8px; }
+  .eyebrow { font: 500 0.76rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); }
+  h2 { margin-top: 14px; font-size: clamp(1.55rem, 2.7vw, 2.05rem); line-height: 1.14; letter-spacing: -0.022em; font-weight: 680; text-wrap: balance; }
+  .side p.note { margin-top: 14px; color: var(--muted); font-size: 0.96rem; }
+
+  .points > div { padding: 20px 0; border-top: 1px solid var(--line); }
+  .points > div:last-child { border-bottom: 1px solid var(--line); }
+  .points dt { font-weight: 650; }
+  .points dd { margin-top: 5px; color: var(--muted); }
+
+  .steps { counter-reset: step; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: 52px 1fr; padding: 20px 0; border-top: 1px solid var(--line); }
+  .steps li:last-child { border-bottom: 1px solid var(--line); }
+  .steps li::before { content: counter(step, decimal-leading-zero); font: 500 0.86rem/1.9 var(--mono); color: var(--accent); }
+  .steps h3 { font-size: 1rem; font-weight: 650; }
+  .steps p { margin-top: 4px; color: var(--muted); }
+
+  .agents { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .agents li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 20px; }
+  .agents h3 { font-size: 1rem; font-weight: 650; }
+  .agents p { margin-top: 6px; color: var(--muted); font-size: 0.96rem; line-height: 1.5; }
+  .after { margin-top: 18px; color: var(--muted); }
+
+  .status li { display: grid; grid-template-columns: 22px 1fr; padding: 14px 0; border-top: 1px solid var(--line); }
+  .status li:last-child { border-bottom: 1px solid var(--line); }
+  .status li::before { content: ""; width: 7px; height: 7px; margin-top: 10px; border-radius: 50%; background: var(--muted); }
+  .status li.done::before { background: var(--ok); }
+  .status + .cta { margin-top: 28px; }
+
+  footer { margin-top: 96px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding-top: 26px; padding-bottom: 40px; font-size: 0.9rem; color: var(--muted); }
+  footer a { text-underline-offset: 3px; }
+
+  @media (max-width: 820px) {
+    .split { grid-template-columns: 1fr; gap: 26px; padding-top: 64px; }
+    .board { grid-template-columns: 1fr; }
+    .hero { padding-top: 48px; }
+  }
+  @media (max-width: 520px) {
+    .top nav a:not(.gh) { display: none; }
+    .agents { grid-template-columns: 1fr; }
+    .steps li { grid-template-columns: 40px 1fr; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="/" aria-label="GritShip, home">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="var(--accent)"/>
+      <path d="M17 6v14H8z" fill="var(--on-accent)"/>
+      <path d="M19 11v9h6z" fill="var(--on-accent)" opacity=".75"/>
+      <path d="M6 22h20l-3 4H9z" fill="var(--on-accent)"/>
+    </svg>
+    <span>GritShip</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#how">How it starts</a>
+    <a href="#agents">The agents</a>
+    <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="wrap hero">
+    <p class="pill"><span class="dot"></span>In development. Nothing to install yet.</p>
+    <h1>AI agents that keep shipping your project.</h1>
+    <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
+    <p class="cta">
+      <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
+      <a class="link" href="#how">See how it starts</a>
+    </p>
+    <ul class="facts">
+      <li>Runs on your own Mac</li>
+      <li>Uses the AI plan you already have</li>
+      <li>Open source, MIT license</li>
+    </ul>
+  </section>
+
+  <div class="wrap">
+    <div class="board" role="img" aria-label="Illustration of the board with three columns. Found: two tasks the agents found. In progress: one fix the coder is building. Released: two finished tasks.">
+      <div>
+        <div class="col-h">Found</div>
+        <div class="card"><span class="tag">Board</span><p>Signup fails on Safari</p><small>From the error log</small></div>
+        <div class="card"><span class="tag">Growth</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
+      </div>
+      <div>
+        <div class="col-h">In progress</div>
+        <div class="card"><span class="tag">Coder</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
+      </div>
+      <div>
+        <div class="col-h">Released</div>
+        <div class="card"><span class="tag">Coder</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
+        <div class="card"><span class="tag">Outreach</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
+      </div>
+    </div>
+    <p class="caption">An illustration of the board. The app is not built yet.</p>
+  </div>
+
+  <section class="wrap split" id="what" aria-labelledby="what-h">
+    <div class="side">
+      <p class="eyebrow">What it is</p>
+      <h2 id="what-h">A team that does not wait for you.</h2>
+    </div>
+    <dl class="points">
+      <div>
+        <dt>The agents find their own work</dt>
+        <dd>They read real signals: errors, page speed, search data, security advisories and mail.</dd>
+      </div>
+      <div>
+        <dt>Nothing waits for you</dt>
+        <dd>A comment from you is an instruction. Without one, an agent does what fits. An agent that cannot go on asks one question on that task, and the rest of the work continues.</dd>
+      </div>
+      <div>
+        <dt>The agents run on your Mac</dt>
+        <dd>GritShip has no server of its own. Your code and keys go only where you already send them, such as your AI vendor and GitHub.</dd>
+      </div>
+      <div>
+        <dt>You bring your own AI</dt>
+        <dd>GritShip starts the AI tools you already have installed and signed in to, such as Claude Code. It never asks for that sign-in and never stores it.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="wrap split" id="how" aria-labelledby="how-h">
+    <div class="side">
+      <p class="eyebrow">How it starts</p>
+      <h2 id="how-h">Three steps to a working team.</h2>
+    </div>
+    <ol class="steps">
+      <li><div><h3>Connect an AI</h3><p>Nothing else opens until one works.</p></div></li>
+      <li><div><h3>Add your project</h3><p>Give a GitHub repo link or a website link. A private repo needs GitHub connected first.</p></div></li>
+      <li><div><h3>Get agents suggested</h3><p>The first AI call reads the project and suggests ready-made agents, each with its own skills.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="wrap split" id="agents" aria-labelledby="agents-h">
+    <div class="side">
+      <p class="eyebrow">The agents</p>
+      <h2 id="agents-h">Four ready-made agents come first.</h2>
+      <p class="note">They are made for a code project.</p>
+    </div>
+    <div>
+      <ul class="agents">
+        <li><h3>Board</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
+        <li><h3>Coder</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
+        <li><h3>Growth</h3><p>Finds search improvements for pages that already exist.</p></li>
+        <li><h3>Outreach</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
+      </ul>
+      <p class="after">You can also set up your own agents and connect the services they need.</p>
+    </div>
+  </section>
+
+  <section class="wrap split" id="release" aria-labelledby="release-h">
+    <div class="side">
+      <p class="eyebrow">Safe releases</p>
+      <h2 id="release-h">How a change reaches your live site.</h2>
+      <p class="note">Releasing without a person watching is the risky part. Each change from the coder passes four steps.</p>
+    </div>
+    <ol class="steps">
+      <li><div><h3>Checks in a sandbox</h3><p>The project's own checks run in a sandbox.</p></div></li>
+      <li><div><h3>A second reader</h3><p>A second AI model reads the change.</p></div></li>
+      <li><div><h3>A live test</h3><p>The live site is tested after the release.</p></div></li>
+      <li><div><h3>An automatic undo</h3><p>A release that fails that test is undone automatically.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="wrap split" id="status" aria-labelledby="status-h">
+    <div class="side">
+      <p class="eyebrow">Where it stands</p>
+      <h2 id="status-h">The engine runs. The app is next.</h2>
+    </div>
+    <div>
+      <ul class="status">
+        <li class="done">The engine behind GritShip already runs several live sites from one Mac.</li>
+        <li>The app around that engine is not built yet.</li>
+        <li>The first version is for the Mac only.</li>
+        <li class="done">The code is open source under the MIT license.</li>
+      </ul>
+      <p class="cta"><a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>
