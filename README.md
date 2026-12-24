@@ -2,6 +2,8 @@
 
 AI agents that look after your project and keep shipping it, on your own Mac.
 
+Website: [www.gritship.com](https://www.gritship.com)
+
 > **Status: just started.** There is nothing to install yet. This page describes what is being built.
 
 ## What it is
