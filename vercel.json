@@ -4,14 +4,14 @@
   "outputDirectory": "site",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [
         {
           "type": "host",
           "value": "gritship.com"
         }
       ],
-      "destination": "https://www.gritship.com/:path*",
+      "destination": "https://www.gritship.com/$1",
       "permanent": false
     }
   ]
