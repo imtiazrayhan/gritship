@@ -1,0 +1,51 @@
+# GritShip
+
+AI agents that look after your project and keep shipping it, on your own Mac.
+
+> **Status: just started.** There is nothing to install yet. This page describes what is being built.
+
+## What it is
+
+GritShip is a Mac app that gives a project a small team of AI agents. The agents find their own work, do it, and report on a board. You steer them with comments.
+
+- **The agents find their own work.** They read real signals: errors, page speed, search data, security advisories and mail.
+- **Nothing waits for you.** A comment from you is an instruction. Without one, an agent does what fits. An agent that cannot go on asks one question on that task, and the rest of the work continues.
+- **The agents run on your Mac.** GritShip has no server of its own. Your code and keys go only where you already send them, such as your AI vendor and GitHub.
+- **You bring your own AI.** GritShip starts the AI tools you already have installed and signed in to, such as Claude Code. It never asks for that sign-in and never stores it.
+
+The name: grit is staying power, and to ship is to release.
+
+## How it starts
+
+1. **Connect an AI.** Nothing else opens until one works.
+2. **Add your project.** Give a GitHub repo link or a website link. A private repo needs GitHub connected first.
+3. **Get agents suggested.** The first AI call reads the project and suggests ready-made agents, each with its own skills.
+
+## The agents
+
+Four ready-made agents come first, for a code project:
+
+| Agent | What it does |
+| --- | --- |
+| Board | Reads errors, logs, security news and mail, and turns them into tasks |
+| Coder | Builds a task, checks it, releases it, and tests the live site |
+| Growth | Finds search improvements for pages that already exist |
+| Outreach | Finds people worth one email, within a low daily limit, and writes to no one twice |
+
+You can also set up your own agents and connect the services they need.
+
+## How a change reaches your live site
+
+Releasing to a live product without a person watching is the risky part. Each change from the coder passes four steps:
+
+1. The project's own checks run in a sandbox.
+2. A second AI model reads the change.
+3. The live site is tested after the release.
+4. A release that fails that test is undone automatically.
+
+## Where it stands
+
+- The engine behind GritShip already runs several live sites from one Mac.
+- The app around that engine is not built yet.
+- The first version is for the Mac only.
+- No licence is chosen yet. One will be added before the first release.
