@@ -19,6 +19,7 @@ import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
+  able,
   data,
   failing,
   isDate,
@@ -204,7 +205,7 @@ export function brief(
           `Priority: ${task.priority}`,
           `State: ${state(task)}`,
           `Added by: ${task.by === 'you' ? 'the owner' : 'an agent'}`,
-          `Forge could do it alone: ${task.auto ? 'yes' : 'no'}`,
+          `Forge could do it alone: ${able(task) ? 'yes' : 'no'}`,
           `Why it matters: ${task.why || 'not said'}`,
           `What was seen: ${task.evidence || 'not said'}`,
           `What to do: ${task.todo || 'not said'}`,
@@ -524,7 +525,12 @@ async function hear(
   force: boolean,
 ): Promise<Heard | null> {
   const board = boardOf(project.name, io.root);
-  const asked = waiting(board.tasks).slice(0, AT_ONCE);
+  const waits = waiting(board.tasks);
+  // Strangers can have had a part in the words of a task. Helm reads such a task in a job of its
+  // own, and none of them beside the others: those words could have it change another task.
+  const alone = waits[0]?.outside !== undefined;
+  const own = (task: Task) => alone || !task.outside;
+  const asked = waits.filter(own).slice(0, alone ? 1 : AT_ONCE);
   if (!asked.length) return null;
   const saved = load(folder);
   // A job that failed would fail again in ten minutes, and each try works on the owner's plan.
@@ -537,7 +543,13 @@ async function hear(
   try {
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
-      prompt: brief(project, profile, asked, board.tasks, saved.on && saved.forge),
+      prompt: brief(
+        project,
+        profile,
+        asked,
+        board.tasks.filter(own),
+        !alone && saved.on && saved.forge,
+      ),
       schema: SHAPE,
       check: (value) => unanswered(value, asked),
       model: models,

@@ -252,6 +252,15 @@ describe('doer', () => {
     expect(doer({ auto: false, by: 'you' })).toBe('You added this task.');
     expect(doer({ auto: true, by: 'you' })).toBe('You added this task. Forge could do it alone.');
   });
+
+  it('says of a task that strangers can have had a part in that Helm never gives it to Forge', () => {
+    expect(doer({ auto: false, by: 'agy', outside: { able: true } })).toBe(
+      'Forge could do this alone, but it waits for you. The agent that filed it had read texts that anybody can write, such as issues. So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.',
+    );
+    expect(doer({ auto: false, by: 'agy', outside: { able: false } })).toBe(
+      'This one needs you. The agent that filed it had read texts that anybody can write, such as issues.',
+    );
+  });
 });
 
 describe('fresh', () => {

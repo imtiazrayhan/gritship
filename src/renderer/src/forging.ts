@@ -8,8 +8,11 @@ import { moment } from './planning';
 import { trouble } from './reading';
 
 /** True for a task that Forge can be asked to do. */
-export function able(task: Pick<Task, 'auto' | 'closed'>, project: Pick<Project, 'repo'>): boolean {
-  return task.auto && !task.closed && project.repo !== null;
+export function able(
+  task: Pick<Task, 'auto' | 'closed' | 'outside'>,
+  project: Pick<Project, 'repo'>,
+): boolean {
+  return (task.outside?.able ?? task.auto) && !task.closed && project.repo !== null;
 }
 
 /** What the button of Forge says. `at` is the number of the task that Forge works on, or null. */

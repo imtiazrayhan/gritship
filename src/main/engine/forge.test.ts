@@ -466,8 +466,25 @@ describe('work', () => {
     expect(ai.jobs[0]?.prompt).toContain('The owner: Use /help.');
   });
 
+  it('works on a task that strangers can have had a part in when the owner asks for it', async () => {
+    const at = projects([old(1, { auto: false, outside: { able: true } })]);
+    const ai = tools();
+    const newest = () =>
+      Promise.resolve({ ok: true as const, commit: gitIn(at.clone, 'rev-parse', 'HEAD') });
+
+    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask, newest });
+
+    expect(did.ok).toBe(true);
+    expect(ai.jobs[0]?.edit).toBe(true);
+  });
+
   it('says at once what stands in the way, and keeps nothing of that', async () => {
-    const at = projects([old(1), old(2, { auto: false }), old(3, { closed: closed() })]);
+    const at = projects([
+      old(1),
+      old(2, { auto: false }),
+      old(3, { closed: closed() }),
+      old(4, { auto: false, outside: { able: false } }),
+    ]);
     const file = at.board();
     const ai = tools();
     const io = { root: at.root, models, ask: ai.ask };
@@ -478,6 +495,7 @@ describe('work', () => {
       expect(await work('thing', id, io)).toEqual(refused('gone'));
     }
     expect(await work('thing', 2, io)).toEqual(refused('owner'));
+    expect(await work('thing', 4, io)).toEqual(refused('owner'));
     expect(await work('thing', 3, io)).toEqual(refused('closed'));
     // A website has no code that Forge could change, whatever its task says.
     expect(await work('example.com', 1, io)).toEqual(refused('repo'));

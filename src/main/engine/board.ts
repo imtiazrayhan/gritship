@@ -107,6 +107,8 @@ const SAVED: Schema = {
     by: { type: 'string', enum: ['agy', 'claude', 'you'] },
     // Read by `markOf`.
     agent: {},
+    // Read by `load`. Whatever it holds, the task counts as one that strangers had a part in.
+    outside: {},
     closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
     notes: {
       type: 'array',
@@ -198,6 +200,16 @@ export type Said = Pick<
   Task,
   'key' | 'title' | 'priority' | 'auto' | 'why' | 'evidence' | 'todo' | 'done'
 >;
+
+/** True when Forge could finish a task alone, also when it may not begin without the owner. */
+export const able = ({ auto, outside }: Pick<Task, 'auto' | 'outside'>) => outside?.able ?? auto;
+
+/**
+ * What a task says of Forge. This holds the limit for what strangers write: with their texts in
+ * the run, no answer of an AI makes a task `auto`, so Helm never gives it to Forge.
+ */
+const could = (yes: boolean, strangers: boolean): Pick<Task, 'auto' | 'outside'> =>
+  strangers ? { auto: false, outside: { able: yes } } : { auto: yes };
 
 /** What was said of one task, as words that can be shown. Null without a title. */
 export function said(value: Record<string, unknown>): Said | null {
@@ -603,6 +615,10 @@ function load(folder: string): Saved | null {
       // An agent files through a tool. On a task of the owner the mark means nothing.
       if (by !== 'you') task.agent = mark;
     }
+    if (one['outside'] !== undefined) {
+      const yes = isRecord(one['outside']) && one['outside']['able'] === true;
+      Object.assign(task, could(yes, true));
+    }
     // The check above saw the shape of these two. What it cannot see is checked here.
     if (one['closed'] !== undefined) {
       const { at, as } = one['closed'] as NonNullable<Task['closed']>;
@@ -664,6 +680,12 @@ export interface Kind<T> {
   rules: readonly string[];
   /** True when the agent may propose the update of a package because of it. */
   updates: boolean;
+  /**
+   * True when anybody can write what is in the list. No task of a run that got such a list is
+   * `auto`: a stranger could have the code changed, and with the release switch on have it go
+   * live, with no person in between. So Radar gets no list of this kind.
+   */
+  strangers: boolean;
   /** One entry as the agent gets it. */
   row: (one: T) => string;
 }
@@ -877,12 +899,15 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
+  const strangers = found.some((one) => one.strangers && one.text);
   const hosts = !project.repo && project.site ? hostsOf(project.site) : [];
   const answer = await ask({
     prompt: (as?.brief ?? brief)(
       project,
       profile,
-      before.tasks,
+      // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
+      // task is still not filed twice: that is looked at below, without an AI.
+      before.tasks.filter((task) => strangers || !task.outside),
       roomOf(before.tasks),
       hosts,
       new Date(),
@@ -916,6 +941,7 @@ async function work(
   const added = choose(wanted, held, roomOf(board.tasks)).map((task): Task => ({
     id: next++,
     ...task,
+    ...could(task.auto, strangers),
     added: at,
     by: answer.by,
     ...(as ? { agent: as.agent } : {}),
@@ -1307,6 +1333,7 @@ export function settle(
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
       if ((task.notes?.length ?? 0) !== (seen.notes?.length ?? 0)) continue;
+      const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,
         title: decision.title || task.title,
@@ -1315,7 +1342,7 @@ export function settle(
         done: decision.done || task.done,
         priority: decision.priority ?? task.priority,
         // Whatever Helm answered: without a repo there is nothing that a coder could change.
-        auto: (decision.auto ?? task.auto) && project.repo !== null,
+        ...could((decision.auto ?? able(task)) && project.repo !== null, strangers),
         notes: [
           ...(task.notes ?? []),
           { at, text: decision.reply, by: 'helm', ...(decision.asks ? { asks: true } : {}) },
@@ -1337,7 +1364,8 @@ export function settle(
         next.push({
           id: nextId(next),
           ...part,
-          auto: part.auto && project.repo !== null,
+          // The words of a part come from those of the task.
+          ...could(part.auto && project.repo !== null, strangers),
           added: at,
           by,
         });

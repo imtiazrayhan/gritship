@@ -283,6 +283,11 @@ describe('pick', () => {
     expect(pick([ready(1)])?.id).toBe(1);
   });
 
+  it('never takes a task that strangers can have had a part in', () => {
+    expect(pick([old(1, { priority: 'p1', outside: { able: true } })])).toBeNull();
+    expect(pick([old(1, { priority: 'p1', outside: { able: true } }), ready(2)])?.id).toBe(2);
+  });
+
   it('takes a task again for which no AI could do the work, whoever had Forge try it', () => {
     const left: Forged = { ok: false, at: ago(1), why: 'later', detail: 'claude: out of quota' };
     const tasks = [ready(1, { priority: 'p1', forged: left }), old(2)];
@@ -834,6 +839,45 @@ describe('round', () => {
       { settled: 2 },
       { settled: AT_ONCE },
     ]);
+  });
+
+  it('reads a task that strangers can have had a part in by itself, away from the other tasks', async () => {
+    const root = projects();
+    const marked = (id: number, more: Partial<Task> = {}) =>
+      old(id, { title: `Words of a stranger ${id}`, outside: { able: false }, ...more });
+    const wrote = { notes: [mine('Can Forge do this?')] };
+    putBoard(root, [old(1, wrote), marked(2, wrote), old(3, wrote), marked(4, wrote), marked(5)]);
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, forge: true }));
+    // Whatever Helm says of a task that it was not asked about changes nothing.
+    const ai = tools({ tasks: [1, 2, 3, 4, 5].map((id) => entry(id, { auto: 'yes' })) });
+    const io = { root, models: both, ask: ai.ask, radar: radar(root).start, now };
+    const forge = smith(root);
+
+    const waits: number[][] = [];
+    for (let n = 0; n < 3; n++) {
+      waits.push((await round('thing', { ...io, forge: forge.start })).waits);
+    }
+
+    expect(waits).toEqual([[2, 4], [4], []]);
+    const [first, second, third] = ai.jobs.map(({ prompt }) => prompt);
+    expect(first).toContain('<data name="task 3">');
+    expect(first).not.toContain('Words of a stranger');
+    expect(first).toContain('GritShip gives Forge open tasks by itself');
+    expect(second).toContain('<data name="task 2">');
+    expect(second).not.toMatch(/<data name="task [1345]">/);
+    // Forge begins on such a task only when the owner presses the button, and Helm is told so.
+    expect(second).toContain('only when the owner presses its button on that task');
+    expect(third).toContain('<data name="task 4">');
+    expect(boardOf('thing', root).tasks).toMatchObject([
+      { auto: true },
+      { auto: false, outside: { able: true } },
+      { auto: true },
+      { auto: false, outside: { able: true } },
+      { auto: false, outside: { able: false } },
+    ]);
+    // Helm gave Forge the two others, and after that nothing.
+    expect(forge.got).toEqual([1, 3]);
+    expect(known('thing', root).forge.next).toBeNull();
   });
 
   it('keeps why no AI could do the job, without an address', async () => {

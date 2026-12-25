@@ -31,6 +31,7 @@ import type { Forge, Forging, Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
 import {
+  able,
   branchName,
   checked,
   commitName,
@@ -1205,7 +1206,7 @@ export function work(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
       ? 'repo'
       : task.closed
         ? 'closed'
-        : !task.auto
+        : !able(task)
           ? 'owner'
           : null;
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));

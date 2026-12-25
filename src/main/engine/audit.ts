@@ -71,6 +71,7 @@ export const ADVISORIES: Kind<Advisory> = {
     '- auto is false for an update of a package. It changes the lockfile, and a coder cannot write that file by hand.',
   ],
   updates: true,
+  strangers: false,
   // Each part stands on a line of its own.
   row: ({ name, versions, severity, title, url, fix, direct }) =>
     [

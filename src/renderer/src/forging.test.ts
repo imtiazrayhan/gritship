@@ -58,6 +58,11 @@ describe('able', () => {
     expect(able({ auto: true, closed: { at, as: 'done' } }, repo)).toBe(false);
     expect(able({ auto: true }, { repo: null })).toBe(false);
   });
+
+  it('is true for a task that strangers can have had a part in, when Forge could do it', () => {
+    expect(able({ auto: false, outside: { able: true } }, repo)).toBe(true);
+    expect(able({ auto: false, outside: { able: false } }, repo)).toBe(false);
+  });
 });
 
 describe('offer', () => {

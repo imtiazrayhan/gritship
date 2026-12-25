@@ -308,7 +308,10 @@ export interface Task {
   key: string;
   title: string;
   priority: Priority;
-  /** True when Forge, the agent that changes code, could finish it alone in the repo. False: it is a note for the owner. */
+  /**
+   * True when Forge, the agent that changes code, could finish it alone in the repo. Helm may
+   * then give it to Forge. False: it is a note for the owner. Always false beside `outside`.
+   */
   auto: boolean;
   /** Why it matters. */
   why: string;
@@ -327,6 +330,12 @@ export interface Task {
    * number and a name. Not there on a task of Radar, of Helm or of the owner.
    */
   agent?: 'growth' | Author;
+  /**
+   * There when the run that filed it got texts that anybody can write, such as issues. Then a
+   * stranger can have had a part in its words, and Forge begins on it only after the owner read
+   * it and pressed the button. `able` says whether Forge could finish it alone.
+   */
+  outside?: { able: boolean };
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
   /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */

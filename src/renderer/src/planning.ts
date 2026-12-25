@@ -125,7 +125,13 @@ export function rank(priority: Priority): string {
 }
 
 /** Who a task waits for. */
-export function doer(task: Pick<Task, 'auto' | 'by'>): string {
+export function doer(task: Pick<Task, 'auto' | 'by' | 'outside'>): string {
+  if (task.outside) {
+    const read = 'The agent that filed it had read texts that anybody can write, such as issues.';
+    return task.outside.able
+      ? `Forge could do this alone, but it waits for you. ${read} So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.`
+      : `This one needs you. ${read}`;
+  }
   // Nobody has judged a task of the user until Helm looked, so it says where it came from.
   if (task.by === 'you') {
     return task.auto ? 'You added this task. Forge could do it alone.' : 'You added this task.';
