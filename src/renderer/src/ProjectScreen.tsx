@@ -4,7 +4,7 @@ import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { Facts } from './Facts';
 import { Tasks } from './Tasks';
-import { blocked, byline, promise, trouble } from './reading';
+import { blocked, BUILT, byline, promise, trouble } from './reading';
 
 const failed = (error: unknown) =>
   trouble('failed', error instanceof Error ? error.message : String(error));
@@ -144,10 +144,7 @@ export function ProjectScreen({
                 </section>
               ))}
             </div>
-            <p className="note">
-              Of these four, Radar works, and Forge changes code when you ask it to, on a task
-              below. Helm, which leads them, is below too. Beacon and Signal are not built yet.
-            </p>
+            <p className="note">{BUILT}</p>
           </section>
 
           {/* A reading replaces the words that Radar works from, so the two take turns. */}

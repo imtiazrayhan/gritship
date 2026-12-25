@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AiState } from '../../shared/ai';
+import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
+import { halt, mark, offer, told, turns } from './beaconing';
 import { refusal as unstarted } from './forging';
 import { Lead } from './Lead';
 import {
@@ -98,6 +100,7 @@ function Item({
         <span className="title">{task.title}</span>
         {isNew && <span className="pill yes">New</span>}
         {task.by === 'you' && <span className="pill off">Yours</span>}
+        {mark(task) && <span className="pill off">{mark(task)}</span>}
         {waits === 'you' && <span className="pill no">Helm asks you</span>}
         {waits === 'helm' && <span className="pill off">Waits for Helm</span>}
         {task.closed ? (
@@ -248,7 +251,7 @@ function Own({ project, locked, change }: { project: Project; locked: boolean; c
   );
 }
 
-/** Helm and the tasks of a project: what the user does with them, and the button that has Radar run. */
+/** Helm and the tasks of a project: what the user does with them, and the buttons that have Radar and Beacon run. */
 export function Tasks({
   project,
   ai,
@@ -271,6 +274,11 @@ export function Tasks({
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
   // The task that Forge works on, and whether its code is changed or its checks run.
   const [forging, setForging] = useState<Forge>(IDLE);
+  // What is known of Beacon. Only this screen has Beacon run, so the looks do not ask for it.
+  const [beacon, setBeacon] = useState<Beacon | null>(null);
+  // True while the screen waits for a run of Beacon.
+  const [seeking, setSeeking] = useState(false);
+  const [fault, setFault] = useState<string | null>(null);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -278,7 +286,7 @@ export function Tasks({
   useEffect(() => {
     // The screen may be left before an answer is there.
     let shown = true;
-    const { board: boards, helm: helms, forge: forges } = window.gritship;
+    const { board: boards, helm: helms, forge: forges, beacon: beacons } = window.gritship;
     const all = () =>
       Promise.all([
         boards.known(project.name),
@@ -321,6 +329,28 @@ export function Tasks({
         if (shown) setBusy(null);
       }
     })();
+    // Beacon is asked apart from the rest, so that a fault here does not hide the board.
+    void (async () => {
+      try {
+        const light = await beacons.known(project.name);
+        if (!shown) return;
+        setBeacon(light);
+        if (!light.running) return;
+        // A run that was started before this screen opened goes on. To ask again is to wait
+        // for the same run. Beacon files on the board, so the board is read again after it.
+        setSeeking(true);
+        const next = await beacons.run(project.name);
+        const after = await boards.known(project.name);
+        if (!shown) return;
+        stamp.current++;
+        setBeacon(next);
+        setBoard(after);
+      } catch (error) {
+        if (shown) setFault(failed(error));
+      } finally {
+        if (shown) setSeeking(false);
+      }
+    })();
     const timer = setInterval(() => void look(), LOOK);
     return () => {
       shown = false;
@@ -339,6 +369,23 @@ export function Tasks({
       setProblem(failed(error));
     } finally {
       setBusy(null);
+    }
+  };
+
+  const seek = async () => {
+    setSeeking(true);
+    setFault(null);
+    try {
+      const next = await window.gritship.beacon.run(project.name);
+      // Beacon files on the board, so the board is read again.
+      const after = await window.gritship.board.known(project.name);
+      stamp.current++;
+      setBeacon(next);
+      setBoard(after);
+    } catch (error) {
+      setFault(failed(error));
+    } finally {
+      setSeeking(false);
     }
   };
 
@@ -420,6 +467,21 @@ export function Tasks({
   const stop = board ? held(project, ai, board) : null;
   // Helm starts runs of Radar too, so a run can go on that this screen did not start.
   const atWork = busy === 'run' || board?.running === true;
+  const beaconAtWork = seeking || beacon?.running === true;
+  // Radar and Beacon run one at a time here, to spare the AI plan of the user.
+  const now =
+    board && beacon
+      ? {
+          project,
+          ai,
+          board,
+          last: beacon.last,
+          atWork: beaconAtWork,
+          radar: atWork,
+          reading: paused,
+          fault,
+        }
+      : null;
   const { open, closed } = split(board?.tasks ?? []);
   const item = (task: Task) => (
     <Item
@@ -427,7 +489,7 @@ export function Tasks({
       task={task}
       project={project}
       // A task that the user closed is dealt with, so it is not shown as new.
-      isNew={!task.closed && fresh(task, board?.last ?? null)}
+      isNew={!task.closed && fresh(task, board?.last ?? null, beacon?.last ?? null)}
       waits={wait(task, helm?.waits ?? [])}
       heard={hint(helm?.on === true)}
       locked={changing}
@@ -490,18 +552,36 @@ export function Tasks({
           )}
           {problem && <p className="note problem">{problem}</p>}
           {board && busy === null && !atWork && (
-            <p className="note">{stop ?? pledge(project, board.room)}</p>
+            <p className="note">
+              {stop ?? (beaconAtWork ? turns('Radar', 'Beacon') : pledge(project, board.room))}
+            </p>
           )}
+          {/* What is said of Beacon stands under what is said of Radar. */}
+          {now
+            ? told(now).map((line, n) => (
+                <p key={n} className={line.problem ? 'note problem' : 'note'}>
+                  {line.text}
+                </p>
+              ))
+            : fault && <p className="note problem">{fault}</p>}
         </div>
 
         <div className="actions">
           <button
             type="button"
             className="button primary"
-            disabled={busy !== null || atWork || paused || !board || stop !== null}
+            disabled={busy !== null || atWork || beaconAtWork || paused || !board || stop !== null}
             onClick={() => void run()}
           >
             {atWork ? 'Radar is at work…' : 'Run Radar now'}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={beaconAtWork || !now || halt(now) !== null}
+            onClick={() => void seek()}
+          >
+            {offer(beaconAtWork)}
           </button>
         </div>
       </section>
