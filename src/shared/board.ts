@@ -348,6 +348,33 @@ export type Unrun =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
+/** Why Radar got no list of the packages that have a known fault. */
+export type Unlisted =
+  /** The repo has no lockfile that GritShip knows. */
+  | 'lockfile'
+  /** The tool that the lockfile names was not found on this Mac. Without a name, node or npm is missing. */
+  | 'tools'
+  /** The tool ended before it asked the package registry, as it does when it cannot read the lockfile. */
+  | 'broken'
+  /** The package registry could not be reached. */
+  | 'offline'
+  /** No answer came in time. */
+  | 'late'
+  /** The tool asked the registry, and ended without a list. */
+  | 'refused'
+  /** What the tool printed is no list that GritShip can read. */
+  | 'unreadable'
+  /** Anything else. */
+  | 'failed';
+
+/**
+ * What Radar got to know of faults in the packages of the lockfile. `got` counts the advisories
+ * in its request, and `more` the ones that did not fit. `tool` is the one that was asked, or
+ * null when there was none to ask.
+ */
+export type Listed =
+  { ok: true; got: number; more: number } | { ok: false; why: Unlisted; tool: string | null };
+
 /** How a run of Radar ended. `at` is when, as an ISO date. */
 export type Ran =
   | { ok: true; at: string; by: 'agy' | 'claude'; added: number; summary: string }
