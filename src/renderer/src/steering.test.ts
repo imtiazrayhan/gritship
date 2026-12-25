@@ -369,6 +369,7 @@ describe('told', () => {
     radar: null,
     beacon: null,
     signal: null,
+    agents: [],
     forge: null,
     ...more,
   });
@@ -522,6 +523,7 @@ describe('wrong', () => {
     radar: null,
     beacon: null,
     signal: null,
+    agents: [],
     forge: null,
     ...more,
   });

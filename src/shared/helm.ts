@@ -47,6 +47,12 @@ export type Given =
    */
   | { ok: false; task: number; why: Exclude<Unstarted, 'busy'>; detail: string | null };
 
+/** A run of an agent of the owner that Helm started: the name of the agent then, and how the run ended. */
+export interface Started {
+  name: string;
+  ran: Ran;
+}
+
 /** One round of Helm in which it did something. */
 export interface Round {
   /** When the round ended, as an ISO date. */
@@ -59,6 +65,8 @@ export interface Round {
   beacon: Ran | null;
   /** How the run of Signal ended that Helm started. Null when it started none. */
   signal: Sought | null;
+  /** The runs of the agents of the owner that Helm started, one after the other. Empty when it started none. */
+  agents: Started[];
   /** The task that Helm gave Forge. Null when it gave none. */
   forge: Given | null;
 }
@@ -107,7 +115,7 @@ export interface Giving {
 
 /** Why no run of an agent is due, whatever the time is. */
 export type Undue =
-  /** The board holds as many open tasks as it takes, so Beacon could add none. */
+  /** The board holds as many open tasks as it takes, so an agent that files tasks could add none. */
   | 'full'
   /** As many drafts of Signal wait for the owner as `drafts` of the pace says, or more. */
   | 'drafts'
@@ -141,6 +149,11 @@ export interface Helm {
   rounds: Round[];
   beacon: Timed;
   signal: Timed;
+  /**
+   * When the next run is due of each agent of the owner that Helm starts by itself, in the order
+   * of their numbers. One that Helm never starts is not in the list.
+   */
+  agents: { id: number; next: Due }[];
   forge: Giving;
   pace: Pace;
 }

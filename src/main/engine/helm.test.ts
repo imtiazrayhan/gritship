@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Agents } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type { Draft, Signal, Sought } from '../../shared/signal';
+import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { forged, known as boardOf, run } from './board';
@@ -180,7 +182,7 @@ const rest = { on: false, next: null, today: 0, again: null };
 /** What is known of Beacon or Signal while the switch for it was never turned and it never ran. */
 const clock = { on: false, next: { ok: true, at: null } };
 /** A round in which Helm did nothing. A test adds what it did. */
-const quiet = { heard: null, radar: null, beacon: null, signal: null, forge: null };
+const quiet = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
 /** What helm.json holds. */
 const saved = (root: string) => JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8')) as object;
 
@@ -475,11 +477,13 @@ describe('round', () => {
           radar: null,
           beacon: null,
           signal: null,
+          agents: [],
           forge: null,
         },
       ],
       beacon: clock,
       signal: clock,
+      agents: [],
       // Helm said that Forge could do task 2 alone.
       forge: { ...rest, next: 2 },
       pace: PACE,
@@ -858,6 +862,7 @@ describe('round', () => {
         radar: null,
         beacon: null,
         signal: null,
+        agents: [],
         forge: null,
       },
     ]);
@@ -1128,6 +1133,7 @@ describe('round', () => {
       rounds: [],
       beacon: clock,
       signal: clock,
+      agents: [],
       forge: rest,
       pace: PACE,
     };
@@ -1692,6 +1698,7 @@ describe('round with Beacon and Signal', () => {
         radar: twoAdded,
         beacon: ranAt(0),
         signal: soughtAt(0),
+        agents: [],
         forge: { ok: true, task: 1, end: 'waits' },
       },
     ]);
@@ -1994,6 +2001,354 @@ describe('round with Beacon and Signal', () => {
   });
 });
 
+describe('round with the agents of the owner', () => {
+  const later = (hours: number) => () => new Date(noon.getTime() + hours * 3_600_000);
+  const agent = (id: number, more: object = {}) => ({
+    id,
+    name: `Agent ${id}`,
+    assignment: 'Check that each price in the docs is the one in the code.',
+    added: ago(900),
+    often: 'day',
+    last: ranAt(30) as Ran | null,
+    ...more,
+  });
+  /** The record of the agents, and a helm.json with only the switch of Helm on. */
+  const set = (root: string, agents: object[], helm: object = {}, name = 'thing') => {
+    fs.writeFileSync(path.join(root, name, 'agents.json'), JSON.stringify({ next: 9, agents }));
+    fs.writeFileSync(file(root, 'helm', name), JSON.stringify({ on: true, rounds: [], ...helm }));
+  };
+
+  /**
+   * Stands in for all that Helm starts, and writes down in which order it was started. A run of
+   * an agent that begins is kept in agents.json, as a real one is.
+   */
+  function crew(root: string, more: object = {}, { kept = true, at = now, ends = ranAt(0) } = {}) {
+    const order: unknown[] = [];
+    const io = {
+      root,
+      models: both,
+      ask: tools({ tasks: [entry(1)] }).ask,
+      radar: () => Promise.reject(new Error('Radar is not due here.')),
+      beacon: (name: string): Promise<Beacon> => {
+        order.push('beacon');
+        fs.writeFileSync(path.join(root, name, 'growth.json'), JSON.stringify({ last: ranAt(0) }));
+        return Promise.resolve(beaconOf(name, root));
+      },
+      signal: (name: string): Promise<Signal> => {
+        order.push('signal');
+        const last = { ...ranAt(0), left: 0 };
+        fs.writeFileSync(
+          path.join(root, name, 'signal.json'),
+          JSON.stringify({ drafts: [], last }),
+        );
+        return Promise.resolve(signalOf(name, root));
+      },
+      agent: (name: string, id: number): Promise<Agents> => {
+        order.push(id);
+        const last: Ran = kept
+          ? { ...ends, at: at().toISOString() }
+          : { ok: false, at: at().toISOString(), why: 'ai', detail: null };
+        const where = path.join(root, name, 'agents.json');
+        const record = JSON.parse(fs.readFileSync(where, 'utf8')) as { agents: { id: number }[] };
+        const agents = record.agents.map((one) => (one.id === id ? { ...one, last } : one));
+        if (kept) fs.writeFileSync(where, JSON.stringify({ ...record, agents }));
+        const known = agentsOf(name, root);
+        return Promise.resolve({
+          ...known,
+          agents: known.agents.map((one) => (one.id === id ? { ...one, last } : one)),
+        });
+      },
+      forge: (name: string, id: number) => {
+        order.push('forge');
+        return smith(root).start(name, id);
+      },
+      now: at,
+      ...more,
+    };
+    return { order, io };
+  }
+
+  it('has each of them run that is due, after Signal and before Forge, in the order of their numbers', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { auto: true })]);
+    set(root, [agent(5), agent(2), agent(3, { often: 'never' }), agent(4, { often: 'week' })], {
+      beacon: true,
+      signal: true,
+      forge: true,
+    });
+    let atWork = 0;
+    let most = 0;
+    const { order, io } = crew(root);
+
+    const helm = await round(
+      'thing',
+      {
+        ...io,
+        agent: async (name, id) => {
+          most = Math.max(most, ++atWork);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          atWork--;
+          return io.agent(name, id);
+        },
+      },
+      false,
+    );
+
+    // The third is never started, and the fourth ran less than a week ago.
+    expect(order).toEqual(['beacon', 'signal', 2, 5, 'forge']);
+    expect(most).toBe(1);
+    expect(helm.rounds).toMatchObject([
+      {
+        beacon: { ok: true },
+        signal: { ok: true },
+        agents: [
+          { name: 'Agent 2', ran: ranAt(0) },
+          { name: 'Agent 5', ran: ranAt(0) },
+        ],
+        forge: { ok: true, task: 1 },
+      },
+    ]);
+    // What is kept says the same when the app reads it again.
+    expect(known('thing', root, noon)).toEqual(helm);
+  });
+
+  it('has one run a day or a week after its last run, however that ended, or when it never ran', async () => {
+    const failed = (hours: number): Ran => ({ ...no, at: ago(hours) });
+    const no: Ran = { ok: false, at: ago(0), why: 'later', detail: null };
+    const week = 7 * 24;
+    const cases: [string, Ran | null, boolean][] = [
+      ['day', null, true],
+      ['day', ranAt(24), true],
+      ['day', ranAt(23.9), false],
+      ['day', failed(24), true],
+      ['day', failed(23.9), false],
+      ['week', null, true],
+      ['week', ranAt(week), true],
+      ['week', ranAt(week - 0.1), false],
+      ['week', failed(week), true],
+      ['week', failed(week - 0.1), false],
+      ['never', null, false],
+      ['never', ranAt(900), false],
+    ];
+
+    for (const [often, last, runs] of cases) {
+      const root = projects();
+      putBoard(root, [old(1)]);
+      set(root, [agent(1, { often, last })]);
+      const { order, io } = crew(root);
+      await round('thing', io, false);
+      // The button of Helm starts no more than that either.
+      await round('thing', io);
+      expect(order, `${often} ${JSON.stringify(last)}`).toEqual(runs ? [1] : []);
+    }
+  });
+
+  it('says when the next run of each is due, or why none is, and nothing of one that it never starts', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root, [
+      agent(1),
+      agent(2, { often: 'week' }),
+      agent(3, { often: 'never' }),
+      agent(4, { last: null }),
+    ]);
+    const dues = () => known('thing', root, noon).agents;
+
+    expect(dues()).toEqual([
+      { id: 1, next: { ok: true, at: ago(6) } },
+      { id: 2, next: { ok: true, at: ago(30 - 7 * 24) } },
+      { id: 4, next: { ok: true, at: null } },
+    ]);
+
+    // Right after a run the next one is due a day later.
+    await round('thing', crew(root).io, false);
+    expect(dues()[0]).toEqual({ id: 1, next: { ok: true, at: ago(-24) } });
+
+    putBoard(
+      root,
+      Array.from({ length: 40 }, (_, n) => old(n + 1)),
+    );
+    expect(dues()).toEqual([1, 2, 4].map((id) => ({ id, next: { ok: false, why: 'full' } })));
+    fs.writeFileSync(path.join(root, 'thing', 'agents.json'), 'not json');
+    expect(dues()).toEqual([]);
+    expect(known('none', root).agents).toEqual([]);
+  });
+
+  it('starts none while Helm is off, on a full board, or from a record that cannot be read', async () => {
+    const root = projects();
+    const { order, io } = crew(root);
+    const looks = async () => {
+      await round('thing', io, false);
+      return (await round('thing', io)).rounds;
+    };
+
+    putBoard(root, [old(1)]);
+    set(root, [agent(1)], { on: false });
+    expect(await looks()).toEqual([]);
+
+    set(root, [agent(1)]);
+    putBoard(
+      root,
+      Array.from({ length: 40 }, (_, n) => old(n + 1)),
+    );
+    expect(await looks()).toEqual([]);
+
+    putBoard(root, [old(1)]);
+    fs.writeFileSync(path.join(root, 'thing', 'agents.json'), 'not json');
+    expect(await looks()).toEqual([]);
+    expect(order).toEqual([]);
+  });
+
+  it('takes each agent as it is when it is its turn', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root, [agent(1), agent(2), agent(3), agent(4), agent(5)]);
+    const { order, io } = crew(root);
+    const words = { name: 'Another name', assignment: 'Check the links of each page once more.' };
+
+    const helm = await round(
+      'thing',
+      {
+        ...io,
+        agent: (name, id) => {
+          if (id === 1) {
+            remove('thing', 2, root);
+            pace('thing', 3, 'never', root);
+            reword('thing', 4, words, root);
+          }
+          // The owner switches Helm off while the fourth works.
+          if (id === 4) turn('thing', false, root);
+          return io.agent(name, id);
+        },
+      },
+      false,
+    );
+
+    expect(order).toEqual([1, 4]);
+    expect(helm.rounds[0]?.agents.map(({ name }) => name)).toEqual(['Agent 1', 'Another name']);
+  });
+
+  it('starts none that would find a board that the one before it filled', async () => {
+    const root = projects();
+    putBoard(
+      root,
+      Array.from({ length: 39 }, (_, n) => old(n + 1)),
+    );
+    set(root, [agent(1), agent(2)]);
+    const { order, io } = crew(root);
+
+    await round(
+      'thing',
+      {
+        ...io,
+        agent: (name, id) => {
+          putBoard(
+            root,
+            Array.from({ length: 40 }, (_, n) => old(n + 1)),
+          );
+          return io.agent(name, id);
+        },
+      },
+      false,
+    );
+
+    expect(order).toEqual([1]);
+  });
+
+  it('keeps a run that failed, and no round for one that could not begin', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root, [agent(1)]);
+    const ends: Ran = { ok: false, at: ago(0), why: 'fetch', detail: 'fatal: no route' };
+
+    const none = crew(root, {}, { kept: false });
+    expect((await round('thing', none.io, false)).rounds).toEqual([]);
+    // Nothing is known of that run, so Helm tries again at its next look.
+    const first = crew(root, {}, { ends });
+    const helm = await round('thing', first.io, false);
+    const next = crew(root, {}, { at: later(23) });
+    putBoard(root, [old(1)], ranAt(-22));
+    await round('thing', next.io, false);
+
+    expect(none.order).toEqual([1]);
+    expect(first.order).toEqual([1]);
+    expect(next.order).toEqual([]);
+    expect(helm.rounds).toEqual([
+      { ...quiet, at: noon.toISOString(), agents: [{ name: 'Agent 1', ran: ends }] },
+    ]);
+  });
+
+  it('starts none while another run goes on, and no Beacon or Signal while one of them runs', async () => {
+    const wait = held<{ value: unknown; by: 'claude' }>();
+    const real = (root: string) => ({
+      root,
+      models: both,
+      ask: () => wait.promise,
+      refresh: () => Promise.resolve(null),
+    });
+    const begun: [string, (root: string) => Promise<unknown>, (root: string) => boolean][] = [
+      ['radar', (root) => run('thing', real(root)), (root) => boardOf('thing', root).running],
+      [
+        'beacon',
+        (root) => runBeacon('thing', real(root)),
+        (root) => beaconOf('thing', root).running,
+      ],
+      [
+        'an agent of the owner',
+        (root) => runAgent('thing', 1, real(root)),
+        (root) => agentsOf('thing', root).agents[0]?.running === true,
+      ],
+    ];
+    const going: Promise<unknown>[] = [];
+
+    for (const [name, start, atWork] of begun) {
+      const root = projects();
+      putBoard(root, [old(1)]);
+      set(root, [agent(1), agent(2)], { beacon: true, signal: true });
+      going.push(start(root));
+      await vi.waitFor(() => expect(atWork(root)).toBe(true));
+      const { order, io } = crew(root);
+      const helm = await round('thing', io, false);
+      expect(order, name).toEqual([]);
+      expect(helm.rounds, name).toEqual([]);
+    }
+    wait.end({ value: { tasks: [], summary: '', blocked: '' }, by: 'claude' });
+    await Promise.all(going);
+  });
+
+  it('runs one with its own assignment, and leaves the other projects alone', async () => {
+    const root = projects();
+    putBoard(root, [old(1)], ranAt(1), 'example.com');
+    set(root, [agent(1, { name: 'Price watch', often: 'week', last: null })], {}, 'example.com');
+    set(root, [agent(1)], { on: false });
+    const jobs: Job[] = [];
+    const found = { tasks: [], summary: 'All is well.', blocked: '' };
+    const { io } = crew(root);
+
+    await tick({
+      ...io,
+      // The real run here, with an AI that the test stands in for.
+      agent: (name, id) =>
+        runAgent(name, id, {
+          root,
+          models: both,
+          refresh: () => Promise.resolve(null),
+          ask: (job) => {
+            jobs.push(job);
+            return Promise.resolve({ value: found, by: 'claude' });
+          },
+        }),
+    });
+
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.prompt).toContain('<assignment>\nCheck that each price in the docs');
+    expect(known('example.com', root).rounds).toMatchObject([
+      { agents: [{ name: 'Price watch', ran: { ok: true, added: 0, summary: 'All is well.' } }] },
+    ]);
+    expect(known('thing', root).rounds).toEqual([]);
+  });
+});
+
 describe('known', () => {
   it('counts the tasks that wait for Helm', () => {
     const root = projects();
@@ -2011,6 +2366,7 @@ describe('known', () => {
       rounds: [],
       beacon: clock,
       signal: clock,
+      agents: [],
       forge: rest,
       pace: PACE,
     });
@@ -2059,6 +2415,7 @@ describe('known', () => {
       radar: null,
       beacon: null,
       signal: null,
+      agents: [],
       forge: null,
     });
     expect(helm.rounds[1]).toEqual({ ...quiet, at: ago(2), radar: ranAt(2) });
@@ -2130,6 +2487,32 @@ describe('known', () => {
     ]);
   });
 
+  it('reads what Helm had the agents of the owner do in the same way', () => {
+    const root = projects();
+    const round = (agents: unknown, more: object = {}) => ({ at: ago(1), agents, ...more });
+    const one = { name: 'Price watch', ran: ranAt(1) };
+    const good = [
+      round([{ ...one, name: ` Price\nwatch ${'x'.repeat(90)}`, extra: 1 }, one]),
+      // A round from before there were such agents.
+      { at: ago(1), radar: ranAt(1) },
+    ];
+    const bad = [
+      round([]),
+      round('Price watch'),
+      round([one, 'Price watch']),
+      round([{ ...one, name: '' }]),
+      round([{ name: 'Price watch' }]),
+      round([{ ...one, ran: { ok: false, at: ago(1), why: 'ai', detail: null } }]),
+      round({}, { radar: ranAt(1) }),
+    ];
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, rounds: [...bad, ...good] }));
+
+    expect(known('thing', root).rounds).toEqual([
+      { ...quiet, at: ago(1), agents: [{ ...one, name: `Price watch ${'x'.repeat(28)}` }, one] },
+      { ...quiet, at: ago(1), radar: ranAt(1) },
+    ]);
+  });
+
   it('counts a file that cannot be used as off, with no round', () => {
     const root = projects();
 
@@ -2142,6 +2525,7 @@ describe('known', () => {
         rounds: [],
         beacon: clock,
         signal: clock,
+        agents: [],
         forge: rest,
         pace: PACE,
       });

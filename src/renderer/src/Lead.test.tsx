@@ -32,6 +32,7 @@ const helm = (forge: Partial<Giving> = {}, more: Partial<Helm> = {}): Helm => ({
   rounds: [],
   beacon: { on: false, next: { ok: true, at: null } },
   signal: { on: false, next: { ok: true, at: null } },
+  agents: [],
   forge: { on: false, next: 1, today: 0, again: null, ...forge },
   pace,
   ...more,
@@ -184,7 +185,7 @@ describe('Lead', () => {
 
   it('names in the list of rounds what Helm gave Forge, and marks one that failed', () => {
     const at = '2026-12-25T10:00:00.000Z';
-    const none = { heard: null, radar: null, beacon: null, signal: null };
+    const none = { heard: null, radar: null, beacon: null, signal: null, agents: [] };
     const html = drawn(
       helm(
         {},
