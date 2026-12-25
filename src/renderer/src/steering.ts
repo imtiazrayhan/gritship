@@ -5,7 +5,7 @@ import type { Forge } from '../../shared/forge';
 import type { End, Helm, Pace, Round } from '../../shared/helm';
 import type { Line } from './beaconing';
 import { refusal } from './forging';
-import { count, reason } from './planning';
+import { clock, count, reason } from './planning';
 
 /** What the screen needs of a task to name it. */
 type Titled = Pick<Task, 'id' | 'title'>;
@@ -45,7 +45,7 @@ export function errand(on: boolean, pace: Pace): string[] {
     ? 'While Helm is on, it gives Forge'
     : 'With this switch on, and while Helm is on, Helm gives Forge';
   return [
-    `${who} one task in each round: the most important open task that Forge could do alone and has not worked on yet. It gives at most ${count(pace.day)} a day, and each task once. After that, only you can have Forge work on it again.`,
+    `${who} one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most ${pace.day} times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits ${pace.retry} minutes and gives Forge the task again.`,
     'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. Any other change waits for you on its task.',
     'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
   ];
@@ -77,11 +77,19 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   release: 'GritShip releases the change and looks at the live page',
 };
 
-/** What comes next while Helm gives Forge tasks. `smith` is what Forge does now. */
+/** How often Helm gave Forge a task. It can be the same task more than once, so no tasks are counted. */
+const often = (times: number) =>
+  times === 0 ? 'no task' : times === 1 ? 'a task once' : `a task ${times} times`;
+
+/**
+ * What comes next while Helm gives Forge tasks. `smith` is what Forge does now, and `zone` the
+ * time zone of the clock: the Mac's own without it.
+ */
 export function ahead(
   { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
   smith: Forge,
   tasks: readonly Titled[],
+  zone?: string,
 ): string {
   if (smith.task !== null) {
     const step = smith.step ? `: ${STEPS[smith.step]}` : '';
@@ -89,12 +97,16 @@ export function ahead(
   }
   if (!on) return 'Helm is off, so it gives Forge no task now.';
   if (forge.today >= pace.day) {
-    return `Helm gave Forge ${count(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
+    return `Helm gave Forge ${often(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
   }
   if (forge.next === null) {
     return 'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.';
   }
-  return `Next, Helm gives Forge ${named(forge.next, tasks)}. It gave Forge ${count(forge.today)} so far today, and it gives ${pace.day} at most.`;
+  const next = named(forge.next, tasks);
+  const said = forge.again
+    ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
+    : `Next, Helm gives Forge ${next}.`;
+  return `${said} It gave Forge ${often(forge.today)} so far today, and it does so ${pace.day} times a day at most.`;
 }
 
 /** How many tasks wait for Helm. */
@@ -119,7 +131,7 @@ const ENDS: Record<End, string> = {
   blocked: 'Forge left the code as it is. Its reason is on the task.',
   empty: 'Forge changed no file of the repo.',
   unsafe: 'GritShip removed the change, because it was not safe. The task says why.',
-  later: 'No AI could do the work then. The task says why.',
+  later: 'No AI could do the work then, and the task says why. Helm gives Forge this task again.',
   failed: 'Forge could not finish its work. The task says why.',
 };
 

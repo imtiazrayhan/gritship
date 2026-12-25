@@ -60,22 +60,25 @@ export function reason(why: Unrun, detail: string | null): string {
   }
 }
 
+/** The time of the day of a moment. `zone` is its time zone: the Mac's own without it. */
+export function clock(at: string, zone?: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: zone,
+  }).format(new Date(at));
+}
+
 /** A moment as the screen shows it. `zone` is its time zone: the Mac's own without it. */
 export function moment(at: string, zone?: string): string {
-  const date = new Date(at);
   const day = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
     timeZone: zone,
-  }).format(date);
-  const time = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: zone,
-  }).format(date);
-  return `${day} at ${time}`;
+  }).format(new Date(at));
+  return `${day} at ${clock(at, zone)}`;
 }
 
 /** How the last run of Radar ended. */

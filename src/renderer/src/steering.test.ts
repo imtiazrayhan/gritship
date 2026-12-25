@@ -67,11 +67,13 @@ describe('busy', () => {
 describe('errand', () => {
   it('says all that follows from the switch, before the user turns it on', () => {
     expect(errand(false, pace)).toEqual([
-      'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It gives at most 3 tasks a day, and each task once. After that, only you can have Forge work on it again.',
+      'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most 3 times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits 30 minutes and gives Forge the task again.',
       'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. Any other change waits for you on its task.',
       'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
     ]);
-    expect(errand(false, { ...pace, day: 5 })[0]).toContain('at most 5 tasks a day');
+    const other = errand(false, { ...pace, day: 5, retry: 45 })[0];
+    expect(other).toContain('at most 5 times a day');
+    expect(other).toContain('waits 45 minutes');
   });
 
   it('says the same while the switch is on', () => {
@@ -115,15 +117,34 @@ describe('ahead', () => {
     pace,
   });
 
-  it('names the task that is next, and how many were given today', () => {
+  it('names the task that is next, and how often one was given today', () => {
     expect(ahead(helm(), rest, tasks)).toBe(
-      'Next, Helm gives Forge the task "Fix the login". It gave Forge no task so far today, and it gives 3 at most.',
+      'Next, Helm gives Forge the task "Fix the login". It gave Forge no task so far today, and it does so 3 times a day at most.',
     );
     expect(ahead(helm({ next: 7, today: 1 }), rest, tasks)).toBe(
-      'Next, Helm gives Forge the task "Add a title". It gave Forge one task so far today, and it gives 3 at most.',
+      'Next, Helm gives Forge the task "Add a title". It gave Forge a task once so far today, and it does so 3 times a day at most.',
     );
+    // It can be the same task both times, so the screen does not speak of two tasks.
+    expect(ahead(helm({ today: 2 }), rest, tasks)).toContain('gave Forge a task 2 times so far');
     // The board that the screen has can be some seconds older.
     expect(ahead(helm({ next: 9 }), rest, tasks)).toContain('gives Forge task 9.');
+  });
+
+  it('says until when Helm waits after a try in which Forge did no work', () => {
+    const waits = helm({ today: 1, again: '2026-12-25T12:30:00.000Z' });
+
+    expect(ahead(waits, rest, tasks, 'UTC')).toBe(
+      'At the last try, Forge did no work, so Helm waits. It gives Forge the task "Fix the login" by itself after 12:30, and at once when you have it look now. It gave Forge a task once so far today, and it does so 3 times a day at most.',
+    );
+    // What keeps Helm from a task after the wait too is said first.
+    const later = { again: '2026-12-25T12:30:00.000Z' };
+    expect(ahead(helm({ ...later, today: 3 }), rest, tasks)).toBe(
+      ahead(helm({ today: 3 }), rest, tasks),
+    );
+    expect(ahead(helm({ ...later, next: null }), rest, tasks)).toBe(
+      ahead(helm({ next: null }), rest, tasks),
+    );
+    expect(ahead(helm(later, false), rest, tasks)).toBe(ahead(helm({}, false), rest, tasks));
   });
 
   it('says why nothing is next', () => {
@@ -131,9 +152,9 @@ describe('ahead', () => {
       'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.',
     );
     expect(ahead(helm({ today: 3 }), rest, tasks)).toBe(
-      'Helm gave Forge 3 tasks today, and that is the most for one day. It can give the next one tomorrow.',
+      'Helm gave Forge a task 3 times today, and that is the most for one day. It can give the next one tomorrow.',
     );
-    expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('gave Forge 4 tasks');
+    expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('a task 4 times today');
     expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
   });
 
@@ -235,6 +256,9 @@ describe('told', () => {
     );
     expect(gave('released')).toContain('the change was released to the main branch.');
     expect(gave('blocked')).toContain('Forge left the code as it is. Its reason is on the task.');
+    expect(gave('later')).toBe(
+      'Helm gave Forge the task "Fix the login". No AI could do the work then, and the task says why. Helm gives Forge this task again.',
+    );
     expect(new Set(ends.map(gave)).size).toBe(ends.length);
     // A task that was taken out of board.json by hand has no title any more.
     expect(told(round({ forge: { ok: true, task: 9, end: 'pushed' } }), tasks)).toMatch(
