@@ -3,6 +3,7 @@
 import type { AiState } from '../../shared/ai';
 import type { Board, Ran, Task, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
+import { called } from './owning';
 import { count, moment, reason as radars } from './planning';
 import { blocked } from './reading';
 
@@ -19,6 +20,8 @@ export interface Now {
   radar: boolean;
   /** True while Signal runs. */
   signal: boolean;
+  /** The agent of the user's own that runs, by its name, or null. */
+  own: string | null;
   /** True while GritShip reads the project. */
   reading: boolean;
   /** What went wrong when the screen asked the app for a run, if anything did. */
@@ -36,19 +39,20 @@ export function offer(atWork: boolean): string {
   return atWork ? 'Beacon is at work…' : 'Run Beacon now';
 }
 
-/** What the pill says on a task that Beacon filed. Null for a task of Radar, of Helm or of the user. */
-export function mark(task: Pick<Task, 'agent'>): string | null {
-  return task.agent === 'growth' ? 'Beacon' : null;
+/**
+ * What the pill says on a task that Beacon or an agent of the user's own filed: the name that the
+ * agent had then. Null for a task of Radar, of Helm or of the user.
+ */
+export function mark({ agent }: Pick<Task, 'agent'>): string | null {
+  if (!agent) return null;
+  return agent === 'growth' ? 'Beacon' : agent.name;
 }
-
-/** The agents that the user has run by a button of their own. */
-type Runner = 'Radar' | 'Beacon' | 'Signal';
 
 /**
  * Why one of these agents waits for another. The screen starts one run at a time: two at once
  * would draw on the AI plan of the user in the same minutes.
  */
-export function turns(waits: Runner, works: Runner): string {
+export function turns(waits: 'Radar' | 'Beacon' | 'Signal', works: string): string {
   return `${waits} waits while ${works} is at work: one run at a time spares your AI plan.`;
 }
 
@@ -59,8 +63,9 @@ export function halt({
   board,
   radar,
   signal,
+  own,
   reading,
-}: Pick<Now, 'project' | 'ai' | 'board' | 'radar' | 'signal' | 'reading'>): string | null {
+}: Pick<Now, 'project' | 'ai' | 'board' | 'radar' | 'signal' | 'own' | 'reading'>): string | null {
   // Beacon reads the project as Radar does, so the same things stand in its way.
   const unread = blocked(project, ai);
   if (unread) return unread;
@@ -70,6 +75,7 @@ export function halt({
   }
   if (radar) return turns('Beacon', 'Radar');
   if (signal) return turns('Beacon', 'Signal');
+  if (own) return turns('Beacon', called(own));
   // A reading replaces what the agents work from, so Beacon waits for it like Radar and Forge.
   return reading ? 'Beacon waits while GritShip reads the project.' : null;
 }

@@ -85,7 +85,16 @@ const drawn = (
   renderToStaticMarkup(
     <Reach
       now={
-        known && { signal: known, ai, atWork, radar: false, beacon: false, reading: false, fault }
+        known && {
+          signal: known,
+          ai,
+          atWork,
+          radar: false,
+          beacon: false,
+          own: null,
+          reading: false,
+          fault,
+        }
       }
       fault={fault}
       acting={acting}

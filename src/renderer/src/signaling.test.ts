@@ -98,6 +98,7 @@ const now = (more: Partial<Now> = {}): Now => ({
   atWork: false,
   radar: false,
   beacon: false,
+  own: null,
   reading: false,
   fault: null,
   ...more,
@@ -184,6 +185,12 @@ describe('halt', () => {
     expect(halt(now({ radar: true }))).toBe(FOR_RADAR);
     expect(halt(now({ beacon: true }))).toBe(FOR_BEACON);
     expect(halt(now({ radar: true, beacon: true }))).toBe(FOR_RADAR);
+  });
+
+  it('has Signal wait while an agent of the user is at work', () => {
+    expect(halt(now({ own: 'Price watch' }))).toBe(
+      'Signal waits while "Price watch" is at work: one run at a time spares your AI plan.',
+    );
   });
 
   it('has Signal wait while GritShip reads the project', () => {

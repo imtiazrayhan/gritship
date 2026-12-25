@@ -16,6 +16,7 @@ import type {
 } from '../../shared/signal';
 import { turns, type Line } from './beaconing';
 import { KINDS } from './mailing';
+import { called } from './owning';
 import { moment, reason as radars } from './planning';
 import { trouble } from './reading';
 
@@ -29,6 +30,8 @@ export interface Now {
   radar: boolean;
   /** True while Beacon runs. */
   beacon: boolean;
+  /** The agent of the user's own that runs, by its name, or null. */
+  own: string | null;
   /** True while GritShip reads the project. */
   reading: boolean;
   /** What went wrong when the screen asked the app about Signal or for a run, if anything did. */
@@ -93,8 +96,9 @@ export function halt({
   ai,
   radar,
   beacon,
+  own,
   reading,
-}: Pick<Now, 'signal' | 'ai' | 'radar' | 'beacon' | 'reading'>): string | null {
+}: Pick<Now, 'signal' | 'ai' | 'radar' | 'beacon' | 'own' | 'reading'>): string | null {
   const tool = barred(ai);
   if (tool) return tool;
   if (!signal.readable) return BROKEN;
@@ -104,6 +108,7 @@ export function halt({
   if (signal.room === 0) return spent(signal.limits.day);
   if (radar) return turns('Signal', 'Radar');
   if (beacon) return turns('Signal', 'Beacon');
+  if (own) return turns('Signal', called(own));
   // A reading replaces what the agents work from, so Signal waits for it like the others.
   return reading ? 'Signal waits while GritShip reads the project.' : null;
 }

@@ -1,6 +1,7 @@
 // What the screen of one project says about its tasks, about a run of Radar, the agent that
 // finds the work, and about what the user does with a task. Words only, so they can be tested
 // without a window.
+import type { Agent } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type {
   Board,
@@ -106,15 +107,22 @@ export function doer(task: Pick<Task, 'auto' | 'by'>): string {
 }
 
 /**
- * True for a task that the last run added. `last` is the last run of Radar and `beacon` that
- * of Beacon: a task is measured by the run of the agent that filed it.
+ * True for a task that the last run added. `last` is the last run of Radar, `beacon` that of
+ * Beacon, and `own` are the agents of the user's own with theirs: a task is measured by the run
+ * of the agent that filed it.
  */
 export function fresh(
   task: Pick<Task, 'added' | 'agent'>,
   last: Ran | null,
   beacon: Ran | null = null,
+  own: readonly Pick<Agent, 'id' | 'last'>[] = [],
 ): boolean {
-  const ran = task.agent === 'growth' ? beacon : last;
+  const { agent } = task;
+  const ran = !agent
+    ? last
+    : agent === 'growth'
+      ? beacon
+      : own.find((one) => one.id === agent.id)?.last;
   return ran?.ok === true && task.added === ran.at;
 }
 
@@ -142,7 +150,7 @@ export function ending(closed: Closed, zone?: string): string {
   const when = moment(closed.at, zone);
   return closed.as === 'done'
     ? `Closed as done on ${when}.`
-    : `Closed as not wanted on ${when}. Radar and Beacon do not file it again.`;
+    : `Closed as not wanted on ${when}. Radar, Beacon and your own agents do not file it again.`;
 }
 
 /** Who wrote a comment, and when. */

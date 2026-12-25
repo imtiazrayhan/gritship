@@ -7,6 +7,7 @@ import {
   ahead,
   busy,
   caution,
+  coming,
   duty,
   errand,
   hint,
@@ -74,12 +75,16 @@ describe('timed', () => {
     const helm = (beacon: boolean, signal: boolean) => ({
       beacon: { on: beacon, next },
       signal: { on: signal, next },
+      agents: [],
     });
 
     expect(timed(helm(false, false))).toEqual([]);
     expect(timed(helm(true, false))).toEqual(['Beacon']);
     expect(timed(helm(false, true))).toEqual(['Signal']);
     expect(timed(helm(true, true))).toEqual(['Beacon', 'Signal']);
+    // The agents of the user have one word for all of them: there can be several.
+    const own = [1, 2].map((id) => ({ id, next }));
+    expect(timed({ ...helm(true, false), agents: own })).toEqual(['Beacon', 'one of your agents']);
   });
 });
 
@@ -92,6 +97,15 @@ describe('rhythm, busy and idle with Beacon and Signal', () => {
       'only when a task waits for it, a run of Radar, Beacon or Signal is due, or it gives Forge a task.',
     );
     expect(rhythm(false, pace, true, ['Beacon'])).toBe(rhythm(false, pace));
+  });
+
+  it('name the agents of the user in the same sentences', () => {
+    expect(rhythm(true, pace, false, ['Beacon', 'one of your agents'])).toContain(
+      'only when a task waits for it or a run of Radar, Beacon or one of your agents is due.',
+    );
+    expect(idle(0, false, ['one of your agents'])).toBe(
+      'Helm looked. No task waits for it, and it started no run of Radar or one of your agents.',
+    );
   });
 
   it('say that a round with more than one run takes longer', () => {
@@ -224,6 +238,28 @@ describe('upcoming', () => {
     );
     expect(upcoming('signal', helm(past), { atWork: false, stop }, now)).toBe(
       'Helm can start no run of Signal now. No AI tool is ready.',
+    );
+  });
+});
+
+describe('coming', () => {
+  it('says the same of an agent of the user, by its name', () => {
+    const helm = { on: true, busy: false, pace };
+    const rest = { atWork: false, stop: null };
+    const said = (next: Due, more: object = {}) =>
+      coming('"Price watch"', next, { ...helm, ...more }, rest, new Date(at), 'UTC');
+
+    expect(said({ ok: true, at: '2026-12-26T09:30:00.000Z' })).toBe(
+      'The next run of "Price watch" is due on 26 December 2026 at 09:30. Helm starts it at its first look after that.',
+    );
+    expect(said({ ok: true, at: null })).toBe(
+      '"Price watch" has not run for this project yet. Helm starts its first run at its next look.',
+    );
+    expect(said({ ok: false, why: 'full' })).toBe(
+      'Helm starts no run of "Price watch" now, because the board is full. Close some tasks first.',
+    );
+    expect(said({ ok: true, at: null }, { on: false })).toBe(
+      'Helm is off, so it starts no run of "Price watch" now.',
     );
   });
 });
@@ -447,6 +483,21 @@ describe('told', () => {
     'broke',
   ];
 
+  it('says how the runs of the agents of the user ended that Helm started, each by its name', () => {
+    expect(
+      told(
+        round({
+          agents: [
+            { name: 'Price watch', ran: { ok: true, at, by: 'agy', added: 2, summary: 'Two.' } },
+            { name: 'Check the docs', ran: { ok: false, at, why: 'later', detail: 'no quota' } },
+          ],
+        }),
+      ),
+    ).toBe(
+      'Helm had "Price watch" run. The run added 2 tasks. Helm had "Check the docs" run. The run added no task. No AI could do the run now: "no quota". Try again later.',
+    );
+  });
+
   it('says which task Helm gave Forge, and how that ended', () => {
     const gave = (end: End) => told(round({ forge: { ok: true, task: 4, end } }), tasks);
 
@@ -493,12 +544,15 @@ describe('told', () => {
           radar: { ok: true, at, by: 'agy', added: 1, summary: '' },
           beacon: { ok: true, at, by: 'agy', added: 0, summary: '' },
           signal: { ok: true, at, by: 'claude', added: 3, left: 0, summary: '' },
+          agents: [
+            { name: 'Price watch', ran: { ok: true, at, by: 'agy', added: 1, summary: '' } },
+          ],
           forge: { ok: true, task: 4, end: 'empty' },
         }),
         tasks,
       ),
     ).toBe(
-      'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm had Beacon run. Beacon added no task. Helm had Signal run. Signal added 3 drafts. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
+      'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm had Beacon run. Beacon added no task. Helm had Signal run. Signal added 3 drafts. Helm had "Price watch" run. The run added one task. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
     );
   });
 
@@ -534,6 +588,9 @@ describe('wrong', () => {
     expect(wrong(round({ radar: { ok: false, at, why: 'fetch', detail: null } }))).toBe(true);
     expect(wrong(round({ beacon: { ok: false, at, why: 'later', detail: null } }))).toBe(true);
     expect(wrong(round({ signal: { ok: false, at, why: 'later', detail: null } }))).toBe(true);
+    const good = { ok: true as const, at, by: 'agy' as const, added: 0, summary: '' };
+    const failed = { ok: false as const, at, why: 'later' as const, detail: null };
+    expect(wrong(round({ agents: [good, failed].map((ran) => ({ name: 'A', ran })) }))).toBe(true);
     expect(wrong(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }))).toBe(true);
     const bad = ['later', 'blocked', 'empty', 'unsafe', 'failed', 'unreleased', 'broke'] as const;
     for (const end of bad) expect(ended(end), end).toBe(true);
@@ -543,6 +600,7 @@ describe('wrong', () => {
     expect(wrong(round({ heard: { ok: true, by: 'agy', settled: 1, added: 0 } }))).toBe(false);
     const beacon = { ok: true as const, at, by: 'agy' as const, added: 0, summary: '' };
     expect(wrong(round({ beacon, signal: { ...beacon, left: 0 } }))).toBe(false);
+    expect(wrong(round({ agents: [{ name: 'A', ran: beacon }] }))).toBe(false);
     for (const end of ['waits', 'pushed', 'released'] as const) expect(ended(end), end).toBe(false);
   });
 });

@@ -663,6 +663,7 @@ export function Tasks({
           atWork: beaconAtWork,
           radar: atWork,
           signal: signalAtWork,
+          own: null,
           reading: paused,
           fault,
         }
@@ -813,6 +814,7 @@ export function Tasks({
             atWork: signalAtWork,
             radar: atWork,
             beacon: beaconAtWork,
+            own: null,
             reading: paused,
             fault: unreached,
           }

@@ -81,6 +81,7 @@ const now = (more: Partial<Now> = {}): Now => ({
   atWork: false,
   radar: false,
   signal: false,
+  own: null,
   reading: false,
   fault: null,
   ...more,
@@ -104,6 +105,10 @@ describe('mark', () => {
     expect(mark(task(1, { agent: 'growth' }))).toBe('Beacon');
     expect(mark(task(2))).toBeNull();
     expect(mark(task(3, { by: 'you' }))).toBeNull();
+  });
+
+  it('names an agent of the user as the task does, by the name that it had then', () => {
+    expect(mark(task(1, { agent: { id: 2, name: 'Price watch' } }))).toBe('Price watch');
   });
 });
 
@@ -158,6 +163,12 @@ describe('halt', () => {
     expect(halt(now({ radar: true }))).toBe(FOR_RADAR);
     expect(halt(now({ signal: true }))).toBe(FOR_SIGNAL);
     expect(halt(now({ radar: true, signal: true }))).toBe(FOR_RADAR);
+  });
+
+  it('has Beacon wait while an agent of the user is at work', () => {
+    expect(halt(now({ own: 'Price watch' }))).toBe(
+      'Beacon waits while "Price watch" is at work: one run at a time spares your AI plan.',
+    );
   });
 
   it('has Beacon wait while GritShip reads the project', () => {
