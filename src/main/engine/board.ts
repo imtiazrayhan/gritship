@@ -703,7 +703,8 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 /**
  * An agent that files tasks the way Radar does, with an assignment of its own. Beacon is one,
- * in beacon.ts. Radar is the agent of this file, and needs none of this.
+ * in beacon.ts, and so is each agent of the owner, in agents.ts. Radar is the agent of this
+ * file, and needs none of this.
  */
 export interface Filer {
   /** The mark on its tasks. */
