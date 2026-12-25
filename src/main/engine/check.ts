@@ -768,12 +768,14 @@ const LIVE = 5;
 function unstarted(did: ExecResult): string | null {
   // The sandbox says so in these words when it does not take the step.
   if (did.code && did.err.startsWith('sandbox-exec: ')) return did.err;
-  // The shell ends with 127 when a program is not there. pnpm 11 makes a 1 of that. It then prints
-  // no number, and it prints one for every script that ran.
+  // The shell ends with 127 when a program is not there, and with 126 when it may not start it.
+  // pnpm 11 makes a 1 of a 127. It then prints no number, and it prints one for every other end.
   const lost = did.out.trimEnd().endsWith('[ELIFECYCLE] Command failed.');
-  if (did.code !== 127 && !lost) return null;
-  const said = /^.*(?:command not found|No such file or directory).*$/m;
-  return said.exec(did.err)?.[0] ?? said.exec(did.out)?.[0] ?? 'It could not be started.';
+  if (did.code !== 126 && did.code !== 127 && !lost) return null;
+  const said = /^.*(?:command not found|No such file or directory|Permission denied).*$/m;
+  return (
+    said.exec(did.err)?.[0] ?? said.exec(did.out)?.[0] ?? 'a program that it names did not start'
+  );
 }
 
 // The copies that a check or an audit uses now.
@@ -855,7 +857,7 @@ export async function check(
     if (live && !live.url.startsWith('https:')) {
       return no(
         'failed',
-        'The address of the live page does not begin with https, and a script reaches no other.',
+        'the address of the live page does not begin with https, and a script reaches no other',
       );
     }
     const own = todo.by === 'npm' ? undefined : at.installer(todo.by, found.node);

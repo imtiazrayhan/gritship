@@ -1367,7 +1367,7 @@ describe('check', () => {
         at: date,
         why: 'failed',
         detail:
-          'The address of the live page does not begin with https, and a script reaches no other.',
+          'the address of the live page does not begin with https, and a script reaches no other',
       });
       expect(steps).toEqual([]);
       expect(gates).toEqual({ opened: 0, closed: 0 });
@@ -1382,9 +1382,17 @@ describe('check', () => {
           { code: 127, err: 'sh: ./live.sh: No such file or directory\n' },
           'sh: ./live.sh: No such file or directory',
         ],
+        // The file of the script is there, and nobody may start it.
+        [
+          { code: 126, err: 'sh: ./live.sh: Permission denied\n' },
+          'sh: ./live.sh: Permission denied',
+        ],
         // pnpm 11 ends with 1, and names no number only then.
         [{ code: 1, out: '[ELIFECYCLE] Command failed.\n', err: `${lost}\n` }, lost],
-        [{ code: 127, err: 'Error: spawn /usr/bin/env ENOENT' }, 'It could not be started.'],
+        [
+          { code: 127, err: 'Error: spawn /usr/bin/env ENOENT' },
+          'a program that it names did not start',
+        ],
       ] as const) {
         const did = await check(files, runner({ 'test:live': how }).io, live);
 
