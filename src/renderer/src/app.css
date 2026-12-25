@@ -726,7 +726,7 @@ dd {
   gap: 12px;
 }
 
-.helm > .about,
+.helm .about,
 .launch > .about,
 .reach > .about {
   max-width: 68ch;
@@ -791,6 +791,21 @@ dd {
   padding: 0;
   list-style: none;
   font-size: 0.9rem;
+}
+
+/* What Helm does with Forge. It is a part of Helm, so a line sets it apart and no card. */
+.helm .give {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border: solid var(--hair);
+  border-width: 1px 0;
+}
+
+.helm .give h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 /* In the section of Helm nothing stands above the row that opens, so it begins at the edge. */

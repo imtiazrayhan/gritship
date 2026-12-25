@@ -45,7 +45,7 @@ const PARTS = [
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 
-/** The time between two looks of the screen at the board and at Helm, which change by themselves. */
+/** The time between two looks of the screen at the board, Helm and Forge, which change by themselves. */
 const LOOK = 10_000;
 
 /** Forge at rest. */
@@ -112,6 +112,8 @@ function Item({
         {isNew && <span className="pill yes">New</span>}
         {task.by === 'you' && <span className="pill off">Yours</span>}
         {mark(task) && <span className="pill off">{mark(task)}</span>}
+        {/* Helm starts Forge too, so the user may not know which task to open. */}
+        {forge.at === task.id && <span className="pill yes">Forge is at work</span>}
         {waits === 'you' && <span className="pill no">Helm asks you</span>}
         {waits === 'helm' && <span className="pill off">Waits for Helm</span>}
         {task.closed ? (
@@ -287,7 +289,7 @@ export function Tasks({
   const [changing, setChanging] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [helm, setHelm] = useState<Helm | null>(null);
-  const [steering, setSteering] = useState<'turn' | 'look' | null>(null);
+  const [steering, setSteering] = useState<'turn' | 'give' | 'look' | null>(null);
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
   // The task that Forge works on, and whether its code is changed or its checks run.
   const [forging, setForging] = useState<Forge>(IDLE);
@@ -573,11 +575,13 @@ export function Tasks({
     }
   };
 
-  const turn = async (on: boolean) => {
-    setSteering('turn');
+  // Turns the switch of Helm, or the one with which Helm gives Forge tasks.
+  const turn = async (which: 'turn' | 'give', on: boolean) => {
+    setSteering(which);
     setSaid(null);
     try {
-      const next = await window.gritship.helm.turn(project.name, on);
+      const helms = window.gritship.helm;
+      const next = await (which === 'turn' ? helms.turn : helms.forge)(project.name, on);
       stamp.current++;
       setHelm(next);
     } catch (error) {
@@ -599,7 +603,7 @@ export function Tasks({
       setBoard(after);
       // A round in which Helm did something is in its list. Of any other, the user is told here.
       if (next.rounds[0]?.at === before) {
-        setSaid({ text: idle(next.waits.length), problem: false });
+        setSaid({ text: idle(next.waits.length, next.forge.on), problem: false });
       }
     } catch (error) {
       setSaid({ text: failed(error), problem: true });
@@ -663,12 +667,16 @@ export function Tasks({
       {helm && (
         <Lead
           helm={helm}
+          release={project.repo ? release : null}
+          smith={forging}
+          tasks={board?.tasks ?? []}
           // Its work needs no tool that reads the web or the repo: any AI that is ready can do it.
           stop={ai.models ? null : trouble('ai', null)}
           doing={steering}
           paused={paused}
           said={said}
-          turn={(on) => void turn(on)}
+          turn={(on) => void turn('turn', on)}
+          give={(on) => void turn('give', on)}
           look={() => void look()}
         />
       )}
