@@ -341,19 +341,36 @@
       <p>These scripts come from the repo, and an AI has just written in that repo. So GritShip runs them where they can do no harm.</p>
       <ol class="steps">
         <li><p>GritShip has git write a copy of the change into the temporary folder of the Mac. The copy holds the files as Forge left them. The folder of the task is not touched: no package is installed in it, and no check writes in it.</p></li>
-        <li><p>It installs the packages with <code>npm ci</code>, exactly as <code>package-lock.json</code> names them. No code of the repo runs in this step, and no script of a package. The step can reach the registry of npm and no other computer.</p></li>
-        <li><p>It runs each check with <code>npm run</code>, shut in by the sandbox of the Mac. A check reads and writes the copy. It cannot read your home folder, it has no network, and it gets no setting, sign-in or key of your Mac.</p></li>
+        <li><p>It installs the packages with <a href="#installers">the tool of the lockfile</a>, exactly as the lockfile names them. No code of the repo runs in this step, and no script of a package. The step can reach the registry of npm and no other computer.</p></li>
+        <li><p>It runs each check with the same tool, as <code>npm run</code> or <code>pnpm run</code> does, shut in by the sandbox of the Mac. A check reads and writes the copy. It cannot read your home folder, it has no network, and it gets no setting, sign-in or key of your Mac.</p></li>
         <li><p>It removes the copy, and writes on the task how each check ended.</p></li>
       </ol>
       <p>The install may take 10 minutes and each check 15 minutes. A step that takes longer is stopped. The limits in full are on the page <a href="/docs/what-a-job-can-touch#checks">What a job can touch</a>.</p>
+      <p id="installers">The lockfile in the repo says which tool installs the packages. When a repo has the lockfile of npm and another one, GritShip uses npm.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Which tool installs the packages">
+        <table>
+          <thead>
+            <tr><th scope="col">Lockfile</th><th scope="col">Tool</th><th scope="col">How it installs</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>package-lock.json</code></td><td>npm</td><td><code>npm ci</code></td></tr>
+            <tr><td><code>pnpm-lock.yaml</code></td><td>pnpm</td><td><code>pnpm install --frozen-lockfile</code></td></tr>
+            <tr><td><code>yarn.lock</code> of yarn 1</td><td>yarn 1</td><td><code>yarn install --frozen-lockfile</code></td></tr>
+            <tr><td><code>yarn.lock</code> of a later yarn</td><td>yarn 2 or later</td><td><code>yarn install --immutable</code></td></tr>
+            <tr><td><code>bun.lock</code> or <code>bun.lockb</code></td><td>bun</td><td><code>bun install --frozen-lockfile</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>With pnpm, the checks were tried on small projects with pnpm 11. They were not tried with a real yarn or a real bun yet. What GritShip does there follows the documentation of these tools.</p>
       <p>The price of these limits is that some checks cannot pass here that pass in your terminal:</p>
       <ul>
-        <li><strong>Only npm.</strong> A project with a lockfile of pnpm, yarn or bun, or with no lockfile, gets no checks yet.</li>
+        <li><strong>Only with a lockfile.</strong> A project without a lockfile of npm, pnpm, yarn or bun gets no checks.</li>
         <li><strong>Only packages from the registry of npm.</strong> A private package, a package from another registry and a package that comes from a git address cannot be installed.</li>
         <li><strong>No install scripts.</strong> A package that builds a part of itself when it is installed is not complete, and a check that needs that part fails.</li>
+        <li><strong>No code of the repo at the install.</strong> A project of yarn 2 or later whose <code>.yarnrc.yml</code> names a plugin gets no checks, because yarn would run the plugin then. With pnpm 11, a project whose <code>.pnpmfile.cjs</code> has hooks cannot be installed: pnpm says that the “pnpmfileChecksum” does not match.</li>
         <li><strong>No network.</strong> A build that fetches a font from the web fails, and so does a test that starts a server and calls it over a port.</li>
         <li><strong>Only what git holds.</strong> A file that is not in the repo is not in the copy: an <code>.env</code> file of your own, for example. A file that Git LFS keeps is there as its pointer.</li>
-        <li><strong>node and npm of the Mac.</strong> GritShip looks for them where the app finds programs, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own.</li>
+        <li><strong>The tools of the Mac.</strong> Each project needs node and npm, and the tool of its lockfile. GritShip looks for them where the app finds programs, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own. It downloads no tool, and it does not use Corepack. It takes the version that it finds, also when the repo names another one or brings its own yarn along.</li>
         <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
       </ul>
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
@@ -553,8 +570,16 @@
           <dd>The repo has no <code>package.json</code> at its top, or that file names none of the four scripts.</dd>
         </div>
         <div>
-          <dt>“GritShip did not run the checks. This project installs its packages with pnpm, and GritShip can only use npm for now.”</dt>
-          <dd>The line names yarn or bun in the same way. A repo without any lockfile gets: “The repo has no package-lock.json, and GritShip installs only what such a file names.”</dd>
+          <dt>“GritShip did not run the checks. The repo has no lockfile of npm, pnpm, yarn or bun, and GritShip installs only what such a file names.”</dt>
+          <dd>Commit the lockfile that your tool writes when it installs the packages. <a href="#installers">The list of lockfiles</a> names the files.</dd>
+        </div>
+        <div>
+          <dt>“GritShip did not run the checks. This project installs its packages with pnpm, and GritShip found no pnpm on this Mac.”</dt>
+          <dd>The line names yarn 1, yarn 2 or later, or bun in the same way. Install that tool and press “Run the checks again”. yarn 1 and the later versions cannot use the lockfile of each other, so the line can name one of them while the other is there. The npm package <code>@yarnpkg/cli-dist</code> holds yarn 2 or later.</dd>
+        </div>
+        <div>
+          <dt>“GritShip did not run the checks on 25 December 2026 at 10:05. It could not install packages with pnpm then, and now it can. Run the checks again.”</dt>
+          <dd>This result is from before GritShip could use pnpm, yarn and bun. Press “Run the checks again”.</dd>
         </div>
         <div>
           <dt>“GritShip did not run the checks. It found no node and npm on this Mac.”</dt>
@@ -562,7 +587,7 @@
         </div>
         <div>
           <dt>“GritShip did not run the checks on 25 December 2026 at 10:05. The packages of the project could not be installed.”</dt>
-          <dd>The box below shows the end of what npm printed. No check ran.</dd>
+          <dd>The box below shows the end of what the tool printed that installs the packages. No check ran.</dd>
         </div>
         <div>
           <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
@@ -784,7 +809,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. The checks work only for a project that installs with npm. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. The checks were not tried with a real yarn or a real bun yet. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

@@ -293,8 +293,12 @@
 <pre tabindex="0"><code>~/.cache/gritship/
   agy-limits.json   <span class="say">the result of the limits test of agy</span>
   agy-limits/       <span class="say">where that test works; empty when no test runs</span>
-  npm/              <span class="say">the packages that npm downloaded for the checks of a project</span></code></pre>
-      <p><code>npm</code> is there after the first <a href="/docs/tasks#checks">checks of a project</a> that installed packages. npm keeps what it downloaded there, so that the next install fetches less. Only the install writes in it, and a check cannot read it. You can delete it at any time.</p>
+  npm/              <span class="say">the packages that npm downloaded for the checks of a project</span>
+  pnpm/             <span class="say">the same, for pnpm</span>
+  yarn/             <span class="say">the same, for yarn 1</span>
+  bun/              <span class="say">the same, for bun</span></code></pre>
+      <p>Each of the last four is there after the first <a href="/docs/tasks#checks">checks of a project</a> that installed packages with that tool. The tool keeps what it downloaded there, so that the next install fetches less. Only the install writes in it, and a check cannot read it. You can delete it at any time.</p>
+      <p>yarn 2 and later keep nothing here. A check of such a project reads the packages out of the folder of downloads, so that folder is in the copy of the change and is removed with it.</p>
       <p>The first two are there only after a first test. The file says which version of agy was tested, whether it passed, which limit it broke when it failed, and when the test ran. See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>. agy names no build that a file can be matched to, so the size and the date of the program stand for the version.</p>
       <p>This folder is not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
 
@@ -330,7 +334,7 @@
             <tr><td>Switch the release off for a project, and forget its live page</td><td><code>release.json</code> in the folder of the project</td></tr>
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
-            <tr><td>Remove the packages that the checks downloaded</td><td><code>~/.cache/gritship/npm</code></td></tr>
+            <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
             <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
           </tbody>
         </table>
