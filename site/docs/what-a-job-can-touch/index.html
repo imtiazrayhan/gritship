@@ -84,7 +84,7 @@
 
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Today four kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first two only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Of the four steps of a release on the home page, these first two are built. Forge releases nothing.</p>
+        <p>Today five kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first three only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Of the four steps of a release on the home page, these first two are built. Forge releases nothing.</p>
       </div>
 
       <h2 id="every">Every job</h2>
@@ -95,7 +95,7 @@
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
-        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar refuses the answer of a model that could read nothing of the product.</li>
+        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar and Beacon refuse the answer of a model that could read nothing of the product.</li>
       </ul>
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
 

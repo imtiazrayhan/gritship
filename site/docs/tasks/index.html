@@ -70,7 +70,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button. Beacon, the agent that helps the product to be found, adds search improvements to the same list when you press its button.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -79,6 +79,7 @@
         <a href="#act">What you can do with a task</a>
         <a href="#helm">Helm</a>
         <a href="#forge">Forge</a>
+        <a href="#beacon">Beacon</a>
         <a href="#limits">How many tasks</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
@@ -105,6 +106,7 @@
         <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
+        <li>The button also waits while <a href="#beacon">Beacon</a> is at work. The two run one at a time, to spare your AI plan.</li>
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
@@ -140,7 +142,7 @@
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h2 id="task">What a task holds</h2>
-      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. Each task has one of three more labels:</p>
+      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. A task that <a href="#beacon">Beacon</a> filed has the label “Beacon”, and it is new after the last run of Beacon. Each task has one of three more labels:</p>
       <dl class="says">
         <div>
           <dt>Broken or unsafe</dt>
@@ -191,15 +193,15 @@
       </dl>
 
       <h2 id="act">What you can do with a task</h2>
-      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while Radar runs, and a run keeps what you did meanwhile.</p>
+      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while Radar or Beacon runs, and a run keeps what you did meanwhile.</p>
       <dl class="says">
         <div>
           <dt>“Done”</dt>
-          <dd>The task is finished. It leaves the list of open tasks. When Radar later finds that the thing is not done, it may file the task again as a new one. It is asked to say what shows that.</dd>
+          <dd>The task is finished. It leaves the list of open tasks. When Radar or Beacon later finds that the thing is not done, it may file the task again as a new one. It is asked to say what shows that.</dd>
         </div>
         <div>
           <dt>“Not wanted”</dt>
-          <dd>You do not want this done. The task leaves the list, and Radar does not file it again, by its short name or by its words.</dd>
+          <dd>You do not want this done. The task leaves the list, and neither Radar nor Beacon files it again, by its short name or by its words.</dd>
         </div>
         <div>
           <dt>“Open again”</dt>
@@ -458,13 +460,83 @@
       </dl>
       <p>After work that left no change, no folder and no branch are kept.</p>
 
+      <h2 id="beacon">Beacon</h2>
+      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Press “Run Beacon now”, below the tasks and beside the button of Radar. Like Radar, Beacon reads and does nothing else.</p>
+
+      <h3>What a run of Beacon does</h3>
+      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same.</p>
+      <ul>
+        <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it.</li>
+        <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
+        <li><strong>For both.</strong> A run works on your AI plan, with the models for “Finding work”. Each model gets twelve minutes at most. You can leave the screen, and the run goes on. The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already.</li>
+      </ul>
+
+      <h3>What Beacon looks for</h3>
+      <ul>
+        <li>A page without a title or a description of its own, or with one that another page has too, or with one that does not say what the page is about.</li>
+        <li>A page without one main heading, or with headings that do not say what stands under them.</li>
+        <li>A page that no other page of the product links to. A link from one page of the product to another that leads nowhere, or whose words do not say where it leads.</li>
+        <li>Structured data that a page of its kind should have and lacks, or that says something else than the page does.</li>
+        <li>A sitemap that is missing, that leaves out a page that exists, or that names a page that does not exist.</li>
+        <li>A robots file that keeps search engines from a page that is meant to be found, or that does not name the sitemap that the product has. A page that is meant to be found and tells search engines to stay away.</li>
+        <li>A page that says too little for a search engine to tell what it is about.</li>
+      </ul>
+
+      <h3 id="beacon-limits">What Beacon does not do</h3>
+      <ul>
+        <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. So Beacon does not know what people search for, or where your product stands in a search engine. It is told never to name a number of searches, a rank or a competitor.</li>
+        <li><strong>It proposes no new page.</strong> It proposes no new post and no new section either. Every task is a change to a page that exists now, to the sitemap or to the robots file.</li>
+        <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button.</li>
+        <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
+        <li><strong>It runs only when you press its button.</strong> Helm does not start it.</li>
+        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar is at work, and “Run Radar now” waits while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
+      </ul>
+      <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
+
+      <h3>The tasks of Beacon</h3>
+      <p>A task of Beacon stands on the same list as the others, with the label “Beacon”. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever of the two agents found it first.</p>
+      <p>How the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>. The tasks themselves are in <code>board.json</code>.</p>
+
+      <h3>What Beacon can say</h3>
+      <dl class="says">
+        <div>
+          <dt>“Beacon has not run for this project yet.”</dt>
+          <dd>Below it the screen says what a run does, and how many tasks it may add.</dd>
+        </div>
+        <div>
+          <dt>“Beacon is at work.”</dt>
+          <dd>A run goes on. It can take a few minutes, and you can leave the screen.</dd>
+        </div>
+        <div>
+          <dt>“Claude Code did the last run of Beacon, on 25 December 2026 at 10:02, and added 2 tasks.”</dt>
+          <dd>The screen names the tool, which is Claude Code or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing adds no task, and that is a good run too.</dd>
+        </div>
+        <div>
+          <dt>“The run of Beacon of 25 December 2026 at 10:02 added no task.”</dt>
+          <dd>The run could not do its work. The reason follows, in the words that <a href="#messages">a run of Radar</a> has for it.</dd>
+        </div>
+        <div>
+          <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>
+          <dd>The button of Beacon is off until the run of Radar ends. While Beacon is at work, the screen says the same of Radar.</dd>
+        </div>
+        <div>
+          <dt>“Beacon waits while GritShip reads the project.”</dt>
+          <dd>A reading replaces the words that Beacon works from.</dd>
+        </div>
+        <div>
+          <dt>“The board is full: it holds 40 open tasks. Close some, and Beacon can add more.”</dt>
+          <dd>See <a href="#limits">How many tasks</a>.</dd>
+        </div>
+      </dl>
+
       <h2 id="limits">How many tasks</h2>
+      <p>Radar and Beacon file on one list, and these limits hold for both.</p>
       <ul>
         <li><strong>A run adds 5 tasks at most.</strong> When the list has room for fewer, the most important ones are kept.</li>
-        <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, Radar adds no more until you close some.</li>
+        <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, Radar and Beacon add no more until you close some.</li>
         <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when an open task has that name already, or when its title shares most of its words with the title of an open task. The same holds for a task that you closed as not wanted. A task that you closed as done holds nothing back.</li>
       </ul>
-      <p>The tasks, and how the last run ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
+      <p>The tasks, and how the last run of Radar ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
@@ -529,7 +601,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, and a second model reads the change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, and a second model reads the change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal is not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

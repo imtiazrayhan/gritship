@@ -86,7 +86,8 @@
   your-repo/
     project.json    <span class="say">the link of the project, and when it was added</span>
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
-    board.json      <span class="say">the tasks, after a run of Radar</span>
+    board.json      <span class="say">the tasks, after a run of Radar or of Beacon</span>
+    growth.json     <span class="say">how the last run of Beacon ended</span>
     helm.json       <span class="say">the switch of Helm, and what it did lately</span>
     repo/           <span class="say">the clone of the repo</span>
     work/           <span class="say">the folders in which Forge changes code, one for each task</span>
@@ -94,8 +95,9 @@
     project.json
     profile.json
     board.json
+    growth.json
     helm.json</code></pre>
-      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a>, or after you add a task of your own. A <code>helm.json</code> is there once you turn the switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. A <code>helm.json</code> is there once you turn the switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
 
       <h3>project.json</h3>
 <pre tabindex="0"><code>{
@@ -162,8 +164,8 @@
     "summary": "The booking route accepts a time that has passed. I saw no other fault."
   }
 }</code></pre>
-      <p><code>priority</code> is <code>p1</code>, <code>p2</code> or <code>p3</code>: broken or unsafe, an improvement, nice to have. <code>auto</code> is true for a task that <a href="/docs/tasks#task">Forge could do alone</a>. <code>key</code> is the short name that keeps a task from being added twice. <code>last</code> says how the last run ended. After a run that failed, it holds the reason in place of a summary.</p>
-      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A closed task also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An answer of <a href="/docs/tasks#helm">Helm</a> is in the same list. It also has <code>"by": "helm"</code>, and <code>"asks": true</code> when it is a question to you. What <a href="/docs/tasks#forge">Forge</a> wrote about its work is in that list too, with <code>"by": "forge"</code>. An open task without comments has neither field.</p>
+      <p><code>priority</code> is <code>p1</code>, <code>p2</code> or <code>p3</code>: broken or unsafe, an improvement, nice to have. <code>auto</code> is true for a task that <a href="/docs/tasks#task">Forge could do alone</a>. <code>key</code> is the short name that keeps a task from being added twice. <code>last</code> says how the last run of Radar ended. After a run that failed, it holds the reason in place of a summary.</p>
+      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A task that <a href="/docs/tasks#beacon">Beacon</a> filed also has <code>"agent": "growth"</code>, and the field takes no other value. A task of Radar, of Helm or of your own does not have it. A closed task also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An answer of <a href="/docs/tasks#helm">Helm</a> is in the same list. It also has <code>"by": "helm"</code>, and <code>"asks": true</code> when it is a question to you. What <a href="/docs/tasks#forge">Forge</a> wrote about its work is in that list too, with <code>"by": "forge"</code>. An open task without comments has neither field.</p>
       <p>A task that Forge worked on has <code>"forged"</code>, which says how that work ended:</p>
 <pre tabindex="0"><code>"forged": {
   "ok": true,
@@ -191,6 +193,18 @@
       <p><code>review</code> says what <a href="/docs/tasks#second">the second reading</a> found. It is not there while a check fails. <code>read</code> is <code>true</code> when a model read the change: <code>by</code> names its tool, <code>found</code> lists at most five things, and <code>then</code> says what followed (<code>fixed</code>, or why the change was not corrected: <code>blocked</code>, <code>same</code>, <code>later</code>, <code>failed</code> or <code>marks</code>). <code>then</code> is <code>null</code> when nothing was found. <code>read</code> is <code>false</code> when no model could read the change, with <code>why</code> (<code>later</code> or <code>failed</code>) and the reason in <code>detail</code>.</p>
       <p><code>fixes</code> is there after a check failed: <code>made</code> counts how often the AI <a href="/docs/tasks#fix">corrected the change</a>, and <code>stop</code> says why it corrected it no further (<code>blocked</code>, <code>same</code>, <code>later</code>, <code>failed</code> or <code>marks</code>), with the reason in <code>detail</code>. <code>stop</code> is <code>null</code> when the checks passed after a correction, or when two corrections were made.</p>
 
+      <h3 id="growth">growth.json</h3>
+<pre tabindex="0"><code>{
+  "last": {
+    "ok": true,
+    "at": "2026-12-25T10:02:00.000Z",
+    "by": "claude",
+    "added": 2,
+    "summary": "Two pages share one title, and the sitemap leaves out the page of prices."
+  }
+}</code></pre>
+      <p>This file says how the last run of <a href="/docs/tasks#beacon">Beacon</a> ended, in the form of <code>last</code> in <code>board.json</code>. The tasks that Beacon filed are in <code>board.json</code>, with the others. The file is named <code>growth</code> because that is the name of Beacon in saved files, as in <code>profile.json</code>. A run that could not begin, for example because the list was full, is not written here.</p>
+
       <h3 id="helm">helm.json</h3>
 <pre tabindex="0"><code>{
   "on": true,
@@ -214,10 +228,11 @@
         <li>An address in <code>project.json</code> counts only in the form that the app writes. A folder without a <code>project.json</code> that names a repo or a website is left out of your projects.</li>
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
         <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
+        <li>A <code>growth.json</code> that does not have this shape counts as “Beacon has not run”. GritShip writes a new one after the next run of Beacon.</li>
         <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds. GritShip writes a new one when you turn the switch, or when Helm does something.</li>
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
       </ul>
-      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
+      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar or of Beacon sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
       <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
 
       <h2 id="cache">The cache folder</h2>
@@ -230,7 +245,7 @@
       <p>This folder is not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
 
       <h2 id="temporary">Temporary folders</h2>
-      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar on a website. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
+      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar or of Beacon on a website. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
 
       <h2 id="never">What GritShip never keeps</h2>
       <ul>
@@ -240,7 +255,7 @@
         <li><strong>An API key.</strong> GritShip uses none.</li>
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar or of Beacon, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -253,6 +268,7 @@
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
+            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
