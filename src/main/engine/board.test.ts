@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Changed, Ran, Task } from '../../shared/board';
+import type { Changed, Forged, Ran, Task } from '../../shared/board';
 import { Later, type Job } from './ask';
 import {
   add,
@@ -10,6 +10,8 @@ import {
   choose,
   close,
   comment,
+  FILES,
+  forged,
   keyOf,
   known,
   NOTES,
@@ -163,6 +165,26 @@ const decision = (id: number, more: Partial<Decision> = {}): Decision => ({
   done: '',
   auto: null,
   split: [],
+  ...more,
+});
+/** A comment of Forge. */
+const forges = (text: string) => ({
+  at: '2026-12-23T10:00:00.000Z',
+  text,
+  by: 'forge' as const,
+});
+/** A change of Forge, as a task holds it. */
+const change = (more: object = {}): Forged => ({
+  ok: true,
+  at: '2026-12-24T10:00:00.000Z',
+  by: 'claude',
+  branch: 'gritship/task-1',
+  folder: '~/.gritship/projects/thing/work/task-1',
+  files: [
+    { path: 'src/Footer.tsx', added: 1, removed: 1 },
+    { path: 'public/logo.png', added: null, removed: null },
+  ],
+  more: 0,
   ...more,
 });
 const done = { at: '2026-12-22T09:00:00.000Z', as: 'done' } as const;
@@ -1034,12 +1056,27 @@ describe('comment', () => {
     expect(comment('thing', 1, 'One too many.', root)).toMatchObject({ ok: false, why: 'many' });
   });
 
+  it('does not count the words of Forge as comments of the owner', () => {
+    const root = projects();
+    const notes = Array.from({ length: NOTES - 1 }, (_, n) => [
+      mine(`Comment ${n}`),
+      forges(`Change ${n}`),
+    ]).flat();
+    putBoard(root, { tasks: [old(1, { notes })], last: null });
+
+    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(
+      2 * NOTES - 1,
+    );
+    expect(comment('thing', 1, 'One too many.', root)).toMatchObject({ ok: false, why: 'many' });
+  });
+
   it('reads who wrote a comment, and whether Helm asks', () => {
     const root = projects();
     const notes = [
       mine('Which one?'),
       helms('The first?', { asks: true }),
       helms('Done.', { asks: false }),
+      forges('I changed the link.'),
     ];
     // Only Helm asks: on a comment of the owner the mark means nothing.
     putBoard(root, {
@@ -1052,7 +1089,22 @@ describe('comment', () => {
       mine('Which one?'),
       helms('The first?', { asks: true }),
       helms('Done.'),
+      forges('I changed the link.'),
     ]);
+  });
+
+  it('takes a comment of an agent that it does not know for one of the owner', () => {
+    const root = projects();
+    putBoard(root, {
+      tasks: [old(1, { notes: [{ ...forges('Changed.'), asks: true }] })],
+      last: null,
+    });
+    // Only Helm asks.
+    expect(known('thing', root).tasks[0]?.notes).toEqual([forges('Changed.')]);
+
+    // A name that no agent has makes the file one that cannot be trusted.
+    putBoard(root, { tasks: [old(1, { notes: [{ ...mine('Hm.'), by: 'radar' } as never] })] });
+    expect(comment('thing', 1, 'Words.', root)).toMatchObject({ ok: false, why: 'unreadable' });
   });
 
   it('takes no more comments than a task takes', () => {
@@ -1089,6 +1141,168 @@ describe('waiting', () => {
 
     expect(waiting(tasks).map((task) => task.id)).toEqual([2, 3, 5, 8]);
     expect(waiting([])).toEqual([]);
+  });
+
+  it('does not take what Forge wrote for a word of the owner or an answer of Helm', () => {
+    const tasks = [
+      // Helm has not answered the owner yet, whatever Forge wrote after.
+      old(1, { notes: [mine('Use the new name.'), forges('I changed the link.')] }),
+      old(2, { notes: [mine('Use the new name.'), helms('Done.'), forges('I changed it.')] }),
+      old(3, { notes: [forges('I changed the link.')] }),
+      old(4, { by: 'you', notes: [forges('I changed the link.')] }),
+    ];
+
+    expect(waiting(tasks).map((task) => task.id)).toEqual([1, 4]);
+  });
+});
+
+describe('forged', () => {
+  it('writes down what Forge changed for a task, and its words under the task', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { notes: [mine('Go.')] }), old(2)], last: null });
+
+    const board = after(
+      forged(
+        'thing',
+        1,
+        change(),
+        '  I changed the link.\r\n\r\n\r\n\r\nTo check: open the footer. ',
+        root,
+      ),
+    );
+
+    expect(board.tasks).toEqual([
+      old(1, {
+        notes: [
+          mine('Go.'),
+          { at: date, text: 'I changed the link.\n\nTo check: open the footer.', by: 'forge' },
+        ],
+        forged: change(),
+      }),
+      old(2),
+    ]);
+    expect(known('thing', root).tasks).toEqual(board.tasks);
+  });
+
+  it('writes down why Forge left no change, with words or without', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1), old(2)], last: null });
+    const blocked: Forged = { ok: false, at: done.at, why: 'blocked', detail: null };
+    const later: Forged = { ok: false, at: done.at, why: 'later', detail: 'agy: out of quota' };
+
+    forged('thing', 1, blocked, 'The task does not say which link.', root);
+    const board = after(forged('thing', 2, later, '', root));
+
+    expect(board.tasks).toEqual([
+      old(1, {
+        notes: [{ at: date, text: 'The task does not say which link.', by: 'forge' }],
+        forged: blocked,
+      }),
+      old(2, { forged: later }),
+    ]);
+  });
+
+  it('puts a new record over the old one, and takes a record away', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { forged: change(), notes: [forges('Changed.')] })] });
+    const again = change({ at: '2026-12-25T10:00:00.000Z', by: 'agy' });
+
+    expect(after(forged('thing', 1, again, '', root)).tasks[0]?.forged).toEqual(again);
+
+    const board = after(forged('thing', 1, null, '', root));
+    // What Forge wrote stays: it is part of what happened to the task.
+    expect(board.tasks).toEqual([old(1, { notes: [forges('Changed.')] })]);
+    expect(JSON.parse(fs.readFileSync(boardFile(root), 'utf8'))).not.toHaveProperty(
+      'tasks.0.forged',
+    );
+  });
+
+  it('cuts the words of Forge to the size of a comment', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(1), last: null });
+
+    forged('thing', 1, change(), 'x'.repeat(5000), root);
+
+    const kept = JSON.parse(fs.readFileSync(boardFile(root), 'utf8')) as { tasks: Task[] };
+    expect(kept.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
+  });
+
+  it('says why nothing was written down', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(1), last: null });
+    const file = fs.readFileSync(boardFile(root), 'utf8');
+
+    expect(forged('nothing', 1, change(), 'Words.', root)).toMatchObject({ why: 'unknown' });
+    for (const id of [2, '1', null]) {
+      expect(forged('thing', id, change(), 'Words.', root)).toMatchObject({ why: 'gone' });
+    }
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+
+    putBoard(root, '{ "tasks": [');
+    expect(forged('thing', 1, change(), 'Words.', root)).toMatchObject({ why: 'unreadable' });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('{ "tasks": [');
+  });
+
+  it('reads a record that was changed by hand like the answer of a model', () => {
+    const root = projects();
+    const read = (record: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: record }], last: null });
+      return known('thing', root).tasks[0];
+    };
+    const failed = { ok: false, at: done.at, why: 'failed', detail: 'git said no.' };
+
+    expect(read(change())?.forged).toEqual(change());
+    expect(read(failed)?.forged).toEqual(failed);
+    expect(read({ ...failed, detail: 5 })?.forged).toEqual({ ...failed, detail: null });
+    expect(read({ ...failed, detail: `a\nb${'x'.repeat(400)}` })?.forged).toMatchObject({
+      detail: `a b${'x'.repeat(297)}`,
+    });
+
+    for (const why of ['later', 'blocked', 'empty', 'unsafe', 'failed']) {
+      expect(read({ ...failed, why })?.forged).toEqual({ ...failed, why });
+    }
+
+    // A record that does not show is left out. The task stays: it is worth more than the record.
+    for (const bad of [
+      'changed',
+      5,
+      [],
+      { ...change(), ok: 'yes' },
+      { ...change(), at: 'yesterday' },
+      { ...change(), by: 'you' },
+      { ...change(), files: [] },
+      { ...change(), files: 'src/Footer.tsx' },
+      { ...change(), files: ['src/Footer.tsx'] },
+      { ...change(), files: [{ path: '', added: 1, removed: 1 }] },
+      { ...change(), files: [{ path: 5, added: 1, removed: 1 }] },
+      { ...change(), files: [{ path: 'x'.repeat(1001), added: 1, removed: 1 }] },
+      { ...failed, why: 'ai' },
+      { ...failed, at: null },
+      { at: done.at, why: 'failed', detail: null },
+    ]) {
+      expect(read(bad)).toEqual(old(1));
+    }
+
+    // What a count is not is read as no count, which is how a file that is no text shows.
+    expect(
+      read(change({ files: [{ path: 'a.ts', added: -1, removed: 1.5 }, { path: 'b.ts' }] }))
+        ?.forged,
+    ).toMatchObject({
+      files: [
+        { path: 'a.ts', added: null, removed: null },
+        { path: 'b.ts', added: null, removed: null },
+      ],
+    });
+    // A long list is cut, and what is shown of the branch and the folder is one line.
+    const many = Array.from({ length: FILES + 5 }, (_, n) => ({
+      path: `src/${n}.ts`,
+      added: 1,
+      removed: 0,
+    }));
+    const kept = read(change({ files: many, more: 'some', branch: 'a\nb', folder: 5 }))?.forged;
+    expect(kept).toMatchObject({ more: 0, branch: 'a b', folder: '' });
+    expect(kept?.ok && kept.files).toHaveLength(FILES);
+    expect(read(change({ more: 12 }))?.forged).toMatchObject({ more: 12 });
   });
 });
 

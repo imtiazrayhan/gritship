@@ -7,7 +7,17 @@ import path from 'node:path';
 import type { AgentId, Known, Profile, Read, Suggestion, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { agy, proven, unfit } from './agy';
-import { ask, engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import {
+  ask,
+  engineFor,
+  fits,
+  isRecord,
+  Later,
+  type Answer,
+  type Job,
+  type Restore,
+  type Schema,
+} from './ask';
 import { claude } from './claude';
 import { aiState } from './connect';
 import { keep } from './keep';
@@ -208,17 +218,18 @@ export const readers = async () => (await aiState()).models?.board ?? null;
 
 /**
  * A job goes to the real tools here. agy gets one only when its version has kept to its limits.
- * `who` names the work in the log.
+ * `who` names the work in the log. `remember` is how a folder is put back before the next model
+ * starts on it, for an agent that knows a better way than `keep`.
  */
 export const live =
-  (who: string) =>
+  (who: string, remember: (cwd: string) => Promise<Restore> = keep) =>
   (job: Job): Promise<Answer> =>
     ask(job, {
       engines: { claude, agy },
       unfit: async (engine, asked) =>
         engine === 'agy' ? (unfit(asked) ?? (await proven())) : null,
       down: {},
-      keep,
+      keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
     });
 

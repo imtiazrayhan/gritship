@@ -13,16 +13,55 @@ export interface Closed {
   as: 'done' | 'unwanted';
 }
 
-/** What was written under a task: by the owner, or by Helm in answer. */
+/** What was written under a task: by the owner, by Helm in answer, or by Forge about its work. */
 export interface Note {
   /** When, as an ISO date. */
   at: string;
   text: string;
-  /** Set when Helm wrote it. Not there when the owner did. */
-  by?: 'helm';
+  /** The agent that wrote it. Not there when the owner did. */
+  by?: 'helm' | 'forge';
   /** True when Helm asks the owner something here. The task then waits for the answer. */
   asks?: true;
 }
+
+/** One file that Forge changed. */
+export interface Filed {
+  /** Its path in the repo, as git names it. */
+  path: string;
+  /** The lines that were added. Null for a file that is no text. */
+  added: number | null;
+  /** The lines that were taken out. Null for a file that is no text. */
+  removed: number | null;
+}
+
+/** Why Forge began its work on a task and left no change. */
+export type Unforged =
+  /** No model did the job now. `detail` holds what the tools said. */
+  | 'later'
+  /** The AI said that it cannot do the task as it stands. Its reason is under the task. */
+  | 'blocked'
+  /** The AI answered, and no file of the repo was changed. */
+  | 'empty'
+  /** The AI left something in the folder that git could be made to run. `detail` names it. */
+  | 'unsafe'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/** What Forge last did for a task. `at` is when, as an ISO date. */
+export type Forged =
+  | {
+      ok: true;
+      at: string;
+      by: 'agy' | 'claude';
+      /** The branch and the folder that hold the change. They are shown, and never used as a path. */
+      branch: string;
+      folder: string;
+      /** The files that were changed, in the order of git. A long list is cut. */
+      files: Filed[];
+      /** How many changed files the list leaves out. */
+      more: number;
+    }
+  | { ok: false; at: string; why: Unforged; detail: string | null };
 
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
@@ -48,8 +87,10 @@ export interface Task {
   by: 'agy' | 'claude' | 'you';
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
-  /** What the owner and Helm wrote under it, the oldest first. Not there when nothing was written. */
+  /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */
   notes?: Note[];
+  /** What Forge last did for it. Not there when Forge never worked on it, or its change was discarded. */
+  forged?: Forged;
 }
 
 /** A task of the owner's own, as the page sends it. */

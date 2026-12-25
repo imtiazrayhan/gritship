@@ -1,0 +1,49 @@
+// What the app's main process and its page tell each other about Forge, the agent that changes
+// code. What Forge did for a task is on the task itself, in src/shared/board.ts. Types only:
+// the page gets no code from here.
+import type { Board } from './board';
+
+/** Why Forge did not begin its work on a task. Nothing of this is kept. */
+export type Unstarted =
+  /** No project has this name. */
+  | 'unknown'
+  /** No task has this number. */
+  | 'gone'
+  /** The project has no repo, so there is no code to change. */
+  | 'repo'
+  /** The task is closed. */
+  | 'closed'
+  /** The task is not marked as one that Forge could do alone. */
+  | 'owner'
+  /** Forge works on another task of this project. `detail` is the number of that task. */
+  | 'busy'
+  /** No AI tool is ready. */
+  | 'ai'
+  /** The newest state of the repo could not be fetched. `detail` holds what git said. */
+  | 'fetch'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * What a request to Forge did: the board after its work, or why it did not begin. How the work
+ * ended is on the task.
+ */
+export type Forging =
+  { ok: true; board: Board } | { ok: false; why: Unstarted; detail: string | null };
+
+/** What Forge does for a project now. */
+export interface Forge {
+  /** The number of the task that it works on, or null. */
+  task: number | null;
+}
+
+/** What Forge changed in one file, as text. */
+export type Patch =
+  | {
+      ok: true;
+      text: string;
+      /** True when the text is longer than what is shown. */
+      cut: boolean;
+    }
+  /** gone: the change, or its folder, is not there anymore. failed: `detail` holds the reason. */
+  | { ok: false; why: 'gone' | 'failed'; detail: string | null };

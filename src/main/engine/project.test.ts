@@ -11,6 +11,7 @@ import {
   gitRefusal,
   githubRemotes,
   list,
+  newest,
   projectsRoot,
   refresh,
   shown,
@@ -518,6 +519,36 @@ describe('refresh', () => {
     expect(await refresh(inner)).toMatch(/not a git repository/i);
 
     expect(readme(theirs)).toBe('not committed yet\n');
+  });
+
+  it('names the newest commit of the repo without a change to the folder of the clone', async () => {
+    const { from, clone } = await cloned();
+    const head = (dir: string) =>
+      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    const before = head(clone);
+    commit(from, 'NEW.md', 'new\n');
+    fs.writeFileSync(path.join(clone, 'README.md'), 'changed here\n');
+
+    const got = await newest(clone);
+
+    expect(got).toEqual({ ok: true, commit: head(from) });
+    expect(head(from)).not.toBe(before);
+    // The folder is as it was: the same commit, the changed file, and no new file.
+    expect(head(clone)).toBe(before);
+    expect(readme(clone)).toBe('changed here\n');
+    expect(fs.existsSync(path.join(clone, 'NEW.md'))).toBe(false);
+  });
+
+  it('says in the words of git why the newest commit could not be fetched', async () => {
+    const { from, clone } = await cloned();
+    expect((await newest(clone)).ok).toBe(true);
+    fs.rmSync(from, { recursive: true, force: true });
+
+    const got = await newest(clone);
+
+    // What an earlier fetch left in the clone does not pass for a new one.
+    expect(got.ok).toBe(false);
+    expect(!got.ok && got.why).toMatch(/^fatal: .*repository/);
   });
 });
 

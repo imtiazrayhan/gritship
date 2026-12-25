@@ -9,11 +9,14 @@ import path from 'node:path';
 import type {
   Board,
   Changed,
+  Filed,
+  Forged,
   Note,
   Priority,
   Ran,
   Task,
   Unchanged,
+  Unforged,
   Unrun,
 } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
@@ -30,6 +33,8 @@ export const OPEN = 40;
 export const NOTES = 50;
 /** The closed tasks of each kind that Radar is told of: the ones that were closed last. */
 const TOLD = 30;
+/** The files of one change of Forge that the board names. */
+export const FILES = 60;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 export const text: Schema = { type: 'string' };
@@ -85,13 +90,15 @@ const SAVED: Schema = {
         properties: {
           at: text,
           text,
-          by: { type: 'string', enum: ['helm'] },
+          by: { type: 'string', enum: ['helm', 'forge'] },
           asks: { type: 'boolean' },
         },
         required: ['at', 'text'],
         additionalProperties: false,
       },
     },
+    // Read by `forgedOf`, which leaves out a record that does not show.
+    forged: {},
   },
   required: [...Object.keys(SAID), 'id', 'added', 'by'],
   additionalProperties: false,
@@ -205,6 +212,39 @@ export function ranOf(value: unknown): Ran | null {
   return { ok: false, at, why, detail: line(detail, 300) || null };
 }
 
+const count = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+
+/** What Forge did for a task, as it was saved. Null when it does not show. */
+export function forgedOf(value: unknown): Forged | null {
+  if (!isRecord(value)) return null;
+  const { at, by, why, detail } = value;
+  if (!isDate(at)) return null;
+  if (value['ok'] === true) {
+    if (by !== 'agy' && by !== 'claude') return null;
+    const files: Filed[] = [];
+    for (const one of Array.isArray(value['files']) ? (value['files'] as unknown[]) : []) {
+      const name = isRecord(one) ? one['path'] : null;
+      // A path is kept letter for letter: it is asked of git again when its changes are shown.
+      if (!isRecord(one) || typeof name !== 'string' || !name || name.length > 1000) return null;
+      files.push({ path: name, added: count(one['added']), removed: count(one['removed']) });
+    }
+    if (!files.length) return null;
+    return {
+      ok: true,
+      at,
+      by,
+      branch: line(value['branch'], 200),
+      folder: line(value['folder'], 300),
+      files: files.slice(0, FILES),
+      more: count(value['more']) ?? 0,
+    };
+  }
+  if (value['ok'] !== false) return null;
+  if (!['later', 'blocked', 'empty', 'unsafe', 'failed'].includes(why as string)) return null;
+  return { ok: false, at, why: why as Unforged, detail: line(detail, 300) || null };
+}
+
 /**
  * The saved board of a project folder: an empty one when Radar never ran, and null
  * when the file is there and cannot be trusted. Nothing may write over such a file: it can
@@ -244,19 +284,19 @@ function load(folder: string): Saved | null {
       task.closed = { at, as };
     }
     if (one['notes'] !== undefined) {
-      const notes = (one['notes'] as NonNullable<Task['notes']>).map((note): Note => {
-        const helm = note.by === 'helm';
-        return {
-          at: note.at,
-          text: lines(note.text, 1200),
-          ...(helm ? { by: 'helm' } : {}),
-          // Only Helm asks. On words of the owner the mark means nothing.
-          ...(helm && note.asks === true ? { asks: true } : {}),
-        };
-      });
+      const notes = (one['notes'] as NonNullable<Task['notes']>).map((note): Note => ({
+        at: note.at,
+        text: lines(note.text, 1200),
+        ...(note.by ? { by: note.by } : {}),
+        // Only Helm asks. On any other words the mark means nothing.
+        ...(note.by === 'helm' && note.asks === true ? { asks: true } : {}),
+      }));
       if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
       if (notes.length) task.notes = notes;
     }
+    // How the work of Forge ended is worth less than the task, so a bad record is only left out.
+    const did = forgedOf(one['forged']);
+    if (did) task.forged = did;
     tasks.push(task);
   }
   // How the last run ended is of no worth without its tasks, so a bad one is only left out.
@@ -597,8 +637,8 @@ export function comment(name: unknown, id: unknown, wrote: unknown, root = proje
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const notes = task.notes ?? [];
-      // The limit is the owner's. What Helm answered does not use it up.
-      if (notes.filter((note) => note.by !== 'helm').length >= NOTES) {
+      // The limit is the owner's. What Helm and Forge wrote does not use it up.
+      if (notes.filter((note) => !note.by).length >= NOTES) {
         return not('many', String(NOTES));
       }
       return { ...task, notes: [...notes, { at: now(), text: words }] };
@@ -622,10 +662,34 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
   ]);
 }
 
+/**
+ * Writes down what Forge did for a task, and puts its words under the task. Without `did` the
+ * record is taken away, and without words nothing is put under the task.
+ */
+export function forged(
+  name: unknown,
+  id: unknown,
+  did: Forged | null,
+  wrote: string,
+  root = projectsRoot,
+): Changed {
+  const words = lines(wrote, 1200);
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const next = { ...task };
+      if (did) next.forged = did;
+      else delete next.forged;
+      if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by: 'forge' }];
+      return next;
+    }),
+  );
+}
+
 /** The tasks that wait for Helm: the owner wrote under them last, or added them and Helm has not looked. */
 export function waiting(tasks: readonly Task[]): Task[] {
   return tasks.filter((task) => {
-    const last = task.notes?.at(-1);
+    // What Forge wrote is no word of the owner, and no answer of Helm to one.
+    const last = task.notes?.findLast((note) => note.by !== 'forge');
     if (last) return last.by !== 'helm';
     // Added by the owner and closed again before Helm looked: nothing is asked of Helm.
     return task.by === 'you' && !task.closed;
