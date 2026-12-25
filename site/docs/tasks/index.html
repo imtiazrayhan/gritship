@@ -301,6 +301,7 @@
         <li><strong>node and npm of the Mac.</strong> GritShip looks for them where the app finds programs, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own.</li>
         <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
       </ul>
+      <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
 
       <h3>What Forge can say</h3>
       <dl class="says">
@@ -355,6 +356,18 @@
         <div>
           <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
           <dd>Something else went wrong, and the screen quotes the reason. The change is kept.</dd>
+        </div>
+        <div>
+          <dt>“While the checks ran, macOS was told to switch a background service of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.”</dt>
+          <dd>A mark at launchd is another one after the checks than before. One line follows for each service, for 20 at most, and a last line counts the rest. Look at the change of Forge, and at the packages that it added, before you keep it.</dd>
+        </div>
+        <div>
+          <dt>“"com.example.sync" is now marked as switched off. macOS does not load it the next time, for example after a restart. To switch it on again, run this in the Terminal: launchctl enable gui/$(id -u)/com.example.sync”</dt>
+          <dd>The service runs on until then. A service that was switched off, and is now marked as switched on, gets the command with <code>disable</code>. A service that had no mark, and is now marked as switched on, gets no command: that mark changes something only when the service's own file says that it is switched off. A name that holds a letter that does not belong in a command gets no command either.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether a check changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)”</dt>
+          <dd>Before the checks or after them, launchd gave no answer within 20 seconds, or its list had a form that GritShip does not know. The checks ran all the same.</dd>
         </div>
         <div>
           <dt>“No AI could do the work of Forge on 25 December 2026 at 10:02.”</dt>
