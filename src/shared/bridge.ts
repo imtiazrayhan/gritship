@@ -1,4 +1,5 @@
 import type { AiState } from './ai';
+import type { Board } from './board';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 
@@ -19,5 +20,11 @@ export interface Bridge {
     read(name: string): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
+  };
+  board: {
+    /** The tasks of a project, how the last run of its Board agent ended, and whether one goes on. No AI is asked. */
+    known(name: string): Promise<Board>;
+    /** Has the Board agent run once, on the user's plan, and returns the board after it. This can take minutes. */
+    run(name: string): Promise<Board>;
   };
 }

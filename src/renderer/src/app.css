@@ -381,3 +381,94 @@ dd {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* The tasks of a project: one column of cards. A card opens to show the rest of its task. */
+.tasks {
+  display: grid;
+  gap: 10px;
+}
+
+.task {
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: var(--lift);
+}
+
+.task summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  border-radius: 16px;
+  /* A row like this has no marker of its own. The arrow below stands in for it. */
+  list-style: none;
+}
+
+.task summary::-webkit-details-marker {
+  display: none;
+}
+
+.task summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.task[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.task summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.task .title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* A task can name a long path, which has no place to break. */
+.task .title,
+.task dd {
+  overflow-wrap: anywhere;
+}
+
+.task dl {
+  display: grid;
+  gap: 12px;
+  padding: 2px 22px 0 38px;
+  font-size: 0.9rem;
+}
+
+.task dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.task dd p + p {
+  margin-top: 6px;
+}
+
+.task > .about {
+  padding: 12px 22px 18px 38px;
+}
+
+/* The button of a section stands under the words that it belongs to. */
+.plan > .actions {
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+
+/* What follows the tasks belongs to the whole screen, not to the button above it. */
+.plan + .told {
+  margin-top: 28px;
+}

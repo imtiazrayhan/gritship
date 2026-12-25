@@ -15,6 +15,10 @@ const bridge: Bridge = {
     read: (name) => ipcRenderer.invoke('projects:read', name),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
   },
+  board: {
+    known: (name) => ipcRenderer.invoke('board:known', name),
+    run: (name) => ipcRenderer.invoke('board:run', name),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

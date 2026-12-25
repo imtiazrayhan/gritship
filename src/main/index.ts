@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
+import { known as boardOf, run } from './engine/board';
 import { aiState, testAgy } from './engine/connect';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
@@ -52,6 +53,8 @@ void app.whenReady().then(() => {
   answer('projects:known', (name) => known(name));
   answer('projects:read', (name) => read(name));
   answer('projects:correct', (name, words) => correct(name, words));
+  answer('board:known', (name) => boardOf(name));
+  answer('board:run', (name) => run(name));
 
   createWindow();
 

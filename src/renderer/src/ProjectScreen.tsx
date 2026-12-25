@@ -3,6 +3,7 @@ import type { AiState } from '../../shared/ai';
 import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { Facts } from './Facts';
+import { Tasks } from './Tasks';
 import { blocked, byline, promise, trouble } from './reading';
 
 const failed = (error: unknown) =>
@@ -143,8 +144,14 @@ export function ProjectScreen({
                 </section>
               ))}
             </div>
-            <p className="note">An agent cannot be switched on yet. That step is not built.</p>
+            <p className="note">
+              Only the Board agent works for now, and it runs when you start it. The other agents
+              are not built yet.
+            </p>
           </section>
+
+          {/* A reading replaces the words that the Board agent works from, so the two take turns. */}
+          <Tasks project={project} ai={ai} paused={busy !== null} />
         </>
       )}
 
