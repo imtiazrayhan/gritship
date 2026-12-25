@@ -150,6 +150,26 @@ export type Pushed =
   /** `commit` is null when no commit was made. */
   | { ok: false; at: string; why: Unpushed; detail: string | null; commit: string | null };
 
+/** Why GritShip has no pull request for a branch that it pushed by itself. */
+export type Unopened =
+  /** gh, the command-line tool of GitHub, was not found on this Mac. */
+  | 'tool'
+  /** gh has no sign-in to GitHub, or its sign-in may not make a pull request in the repo. */
+  | 'access'
+  /** GitHub could not be reached. */
+  | 'offline'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * How the pull request for a pushed change came about. `at` is when, as an ISO date. `number`
+ * is the one that it has on GitHub. A pull request that was open for the branch already counts
+ * as made.
+ */
+export type Opened =
+  | { ok: true; at: string; number: number }
+  | { ok: false; at: string; why: Unopened; detail: string | null };
+
 /** Why a change was not released, or why a release was not undone. */
 export type Unreleased =
   /** The live page did not answer before the release. A test of it would prove nothing then. */
@@ -243,6 +263,11 @@ export type Forged =
       pushed?: Pushed;
       /** Not there unless a release of the change was tried. */
       released?: Released;
+      /**
+       * Not there unless a pull request was tried for: after a push that GritShip made by itself,
+       * of a change that was not released.
+       */
+      opened?: Opened;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 

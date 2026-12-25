@@ -6,6 +6,7 @@ import type {
   Changed,
   Checks,
   Forged,
+  Opened,
   Pushed,
   Ran,
   Released,
@@ -26,6 +27,7 @@ import {
   known,
   NOTES,
   OPEN,
+  opened,
   PER_RUN,
   printed,
   PRINTED,
@@ -1519,6 +1521,80 @@ describe('forged', () => {
       [9, change().at],
     ] as const) {
       expect(released('thing', id, at, out, root)).toMatchObject({ ok: false, why: 'gone' });
+    }
+    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('keeps how the pull request of a change came about', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const pushed = { ok: true, at, commit: 'a'.repeat(40), base: 'main' };
+    const read = (opened: unknown, more: object = { pushed }) => {
+      putBoard(root, {
+        tasks: [{ ...old(1), forged: { ...change(), ...more, opened } }],
+        last: null,
+      });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const kept = (as: object) => change({ pushed, opened: as } as Partial<Forged>);
+    const there = { ok: true, at, number: 12 };
+
+    expect(read({ ...there, url: 'https://evil.example/' })).toEqual(kept(there));
+    for (const why of ['tool', 'access', 'offline', 'failed']) {
+      const not = { ok: false, at, why, detail: 'gh said no' };
+      expect(read(not)).toEqual(kept(not));
+    }
+    // What says nothing is left out, and the change stays with its push. The number becomes
+    // part of a web address, so only a plain one is kept.
+    for (const bad of [
+      'opened',
+      [],
+      {},
+      { ...there, at: 'now' },
+      { ...there, ok: 'yes' },
+      { ...there, number: '12' },
+      { ...there, number: 0 },
+      { ...there, number: -1 },
+      { ...there, number: 1.5 },
+      { ...there, number: 1e21 },
+      { ok: true, at },
+      { ok: false, at, why: 'tired', detail: null },
+      { ok: 'no', at, why: 'tool', detail: null },
+    ]) {
+      expect(read(bad)).toEqual(change({ pushed } as Partial<Forged>));
+    }
+    // A change that is not on GitHub has no pull request, and neither has one that was released.
+    const unsent = { ...pushed, ok: false, why: 'offline', detail: null };
+    expect(read(there, { pushed: unsent })).not.toHaveProperty('opened');
+    expect(read(there, {})).toEqual(change());
+    const url = 'https://thing.example/';
+    const out = { ...pushed, url, test: 'held' };
+    expect(read(there, { pushed, released: out })).toEqual(
+      change({ pushed, released: out } as Partial<Forged>),
+    );
+    const not = { ok: false, at, why: 'moved', detail: null, url };
+    expect(read(there, { pushed, released: not })).toEqual(
+      change({ pushed, released: not, opened: there } as Partial<Forged>),
+    );
+  });
+
+  it('writes a pull request only on the change that it is for', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const sent: Pushed = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
+    const forged = change({ pushed: sent });
+    putBoard(root, { tasks: [{ ...old(1), forged }, old(2)], last: null });
+    const there: Opened = { ok: true, at, number: 12 };
+
+    expect(opened('thing', 1, change().at, there, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, opened: there }));
+    // A change that was replaced meanwhile, a task without one, and a task that is gone.
+    for (const [id, when] of [
+      [1, '2026-12-25T11:00:00.000Z'],
+      [2, change().at],
+      [9, change().at],
+    ] as const) {
+      expect(opened('thing', id, when, there, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });

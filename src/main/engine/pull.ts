@@ -1,0 +1,144 @@
+// The pull request for a change that GritShip pushed by itself. gh, the command-line tool of
+// GitHub, makes it with the sign-in that it holds on this Mac, and GritShip never reads that
+// sign-in. This is all that GritShip has gh do: it merges nothing, closes nothing and writes no
+// comment. No AI is asked, and no AI can start gh.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Opened, Unopened } from '../../shared/board';
+import { exec } from './exec';
+import { short } from './profile';
+import { SSH } from './project';
+
+/** The letters of a title and of a text that GritShip gives gh. GitHub takes 256 and 65,536. */
+export const TITLE = 200;
+export const BODY = 6000;
+
+/** Where Homebrew and the installer of gh put it. An app that the Finder started has neither on its PATH. */
+const PLACES = ['/opt/homebrew/bin', '/usr/local/bin'];
+
+/** Finds gh: on the PATH of the app first, then in the usual places. */
+export function find(
+  dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
+): string | null {
+  for (const dir of dirs) {
+    if (!path.isAbsolute(dir)) continue;
+    const file = path.join(dir, 'gh');
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      if (fs.statSync(file).isFile()) return file;
+    } catch {
+      // Not in this folder.
+    }
+  }
+  return null;
+}
+
+/** What a pull request is made from. */
+export interface Form {
+  /** The branch of the change on GitHub. */
+  head: string;
+  /** The branch that it is for, or null when GitHub did not name the main one. gh asks for it then. */
+  base: string | null;
+  title: string;
+  body: string;
+}
+
+/** Why there is no pull request, from how gh ended and from its own words. */
+export function refusal(code: number, said: string): Unopened {
+  // GitHub says 403 for this too, and no other sign-in would help.
+  if (/rate limit/i.test(said)) return 'failed';
+  // gh ends with 4 when it has no sign-in. To a sign-in that may not see a repo, GitHub says
+  // that there is none.
+  const closed =
+    /gh auth login|HTTP 40[13]|resource not accessible|must be a collaborator|correct permissions|could not resolve to a repository|SAML/i;
+  if (code === 4 || closed.test(said)) return 'access';
+  const unreachable =
+    /error connecting to|dial tcp|no such host|network is unreachable|no route to host|timed out|timeout|connection refused|connection reset|HTTP 50[234]/i;
+  return code === 124 || unreachable.test(said) ? 'offline' : 'failed';
+}
+
+/** The number in the address of a pull request, when it is one of this repo. `name` is owner/repo. */
+function numberIn(said: string, name: string): number | null {
+  for (const row of said.split('\n')) {
+    const at = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,8})$/.exec(row.trim());
+    // GitHub does not tell capital letters apart in a name.
+    if (at?.[1]?.toLowerCase() === name.toLowerCase()) return Number(at[2]);
+  }
+  return null;
+}
+
+const cut = (text: string, max: number) => {
+  const letters = [...text];
+  return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text;
+};
+
+/**
+ * Has gh make a pull request in a repo for a branch that is on GitHub. One that is open for the
+ * branch already counts as made. What gh prints is text from outside: only the number is taken
+ * from it, and only out of the address of a pull request of this repo.
+ */
+export async function open(repo: string, form: Form, bin = find()): Promise<Opened> {
+  const at = () => new Date().toISOString();
+  const not = (why: Unopened, detail: string | null = null): Opened => ({
+    ok: false,
+    at: at(),
+    why,
+    detail: detail ? short(detail) : null,
+  });
+  if (!bin) return not('tool');
+  const name = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(repo)?.[1];
+  if (!name) return not('failed', 'The project names no repo on GitHub.');
+  try {
+    const did = await exec(
+      bin,
+      [
+        'pr',
+        'create',
+        '--repo',
+        name,
+        '--head',
+        form.head,
+        ...(form.base ? ['--base', form.base] : []),
+        '--title',
+        cut(form.title, TITLE),
+        '--body-file',
+        '-',
+      ],
+      {
+        // Outside any repo, so that no settings of one change where the pull request goes.
+        cwd: os.tmpdir(),
+        env: {
+          ...SSH,
+          // gh may be signed in to another host, and would take the name for a repo there.
+          GH_HOST: 'github.com',
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          GH_TELEMETRY: 'false',
+          NO_COLOR: '1',
+        },
+        // gh works with the sign-in that it holds, and GritShip hands it no other.
+        unset: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
+        input: cut(form.body, BODY),
+        soft: true,
+        timeout: 60_000,
+      },
+    );
+    if (did.code === 0) {
+      const number = numberIn(did.out, name);
+      return number
+        ? { ok: true, at: at(), number }
+        : not('failed', 'gh named no pull request of this repo.');
+    }
+    // gh fails when a pull request for the branch is open already, and names that one.
+    const there =
+      did.err.includes(`for branch "${form.head}"`) && /already exists/i.test(did.err)
+        ? numberIn(did.err, name)
+        : null;
+    if (there) return { ok: true, at: at(), number: there };
+    const said = did.err.trim() || did.out.trim();
+    return not(refusal(did.code, said), said.split('\n')[0]);
+  } catch (error) {
+    return not('failed', error instanceof Error ? error.message : String(error));
+  }
+}

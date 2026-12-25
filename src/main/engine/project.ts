@@ -168,12 +168,15 @@ export interface Io {
   reach: (url: string) => Promise<boolean>;
 }
 
-// Git never asks a question here: exec turns off its prompt, and SSH may not ask either.
+/** SSH may not ask a question either, when a program here goes to GitHub through it. */
+export const SSH = { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
+
+// Git never asks a question here: exec turns off its prompt.
 export const git = (args: string[], timeout: number) =>
   exec('git', args, {
     // Outside any repo, so that no repo's own settings change where git goes.
     cwd: os.tmpdir(),
-    env: { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' },
+    env: SSH,
     soft: true,
     timeout,
   });

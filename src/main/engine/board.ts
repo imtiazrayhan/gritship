@@ -16,6 +16,7 @@ import type {
   Mark,
   Marks,
   Note,
+  Opened,
   Priority,
   Pushed,
   Ran,
@@ -28,6 +29,7 @@ import type {
   Unchecked,
   Undone,
   Unforged,
+  Unopened,
   Unpushed,
   Unreleased,
   Unrun,
@@ -426,6 +428,25 @@ function releasedOf(value: unknown): Released | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null, url };
 }
 
+const UNOPENED: readonly Unopened[] = ['tool', 'access', 'offline', 'failed'];
+
+/**
+ * How a pull request came about, as it was saved. Null when it does not show. Its number
+ * becomes part of a web address, so only a plain one is kept.
+ */
+function openedOf(value: unknown): Opened | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at, number } = value;
+  if (value['ok'] === true) {
+    return typeof number === 'number' && Number.isSafeInteger(number) && number > 0
+      ? { ok: true, at, number }
+      : null;
+  }
+  const why = UNOPENED.find((one) => one === value['why']);
+  if (value['ok'] !== false || !why) return null;
+  return { ok: false, at, why, detail: line(value['detail'], 300) || null };
+}
+
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -447,6 +468,8 @@ export function forgedOf(value: unknown): Forged | null {
     const pushed = pushedOf(value['pushed']);
     // Only a change that is on GitHub can be released.
     const released = pushed?.ok ? releasedOf(value['released']) : null;
+    // After a release the main branch holds the change, and GitHub has nothing to pull.
+    const opened = pushed?.ok && !released?.ok ? openedOf(value['opened']) : null;
     return {
       ok: true,
       at,
@@ -460,6 +483,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(review ? { review } : {}),
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
+      ...(opened ? { opened } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -970,6 +994,23 @@ export function released(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, released: result } }
+        : not('gone'),
+    ),
+  );
+}
+
+/** Writes on a task how the pull request came about for the change that Forge made at `at`. */
+export function opened(
+  name: unknown,
+  id: unknown,
+  at: string,
+  result: Opened,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, opened: result } }
         : not('gone'),
     ),
   );
