@@ -149,6 +149,36 @@ describe('ask', () => {
     }
   });
 
+  it('moves to the next model when an answer of the right shape cannot be used', async () => {
+    // The job itself says which answers it cannot use: here, one that says no.
+    const check = (value: unknown) =>
+      JSON.stringify(value) === '{"ok":false}' ? 'it could read nothing' : null;
+    const no = answers({ ok: false });
+
+    const answer = await ask({ ...job, check }, io({ agy: no, claude: answers({ ok: true }) }));
+    expect(answer).toEqual({ value: { ok: true }, by: 'claude' });
+
+    const error = await ask({ ...job, check }, io({ agy: no, claude: no })).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).message).toMatch(
+      /gemini-4-neon-high: it could read nothing \| claude-opus-5-6: it could read nothing/,
+    );
+  });
+
+  it('does not ask the job about an answer in the wrong shape', async () => {
+    const seen: unknown[] = [];
+    const check = (value: unknown) => (seen.push(value), null);
+
+    await ask(
+      { ...job, check },
+      io({ agy: answers({ ok: 'yes' }), claude: answers({ ok: true }) }),
+    );
+
+    expect(seen).toEqual([{ ok: true }]);
+  });
+
   it('does not ask an engine that cannot do the job', async () => {
     let asked = 0;
     const engines: Io['engines'] = {

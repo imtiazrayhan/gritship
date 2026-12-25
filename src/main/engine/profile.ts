@@ -76,7 +76,7 @@ const SHAPE: Schema = {
 };
 
 /** Text from outside as one line of the screen: no line breaks, no control characters, no more than `max` letters. */
-function line(value: unknown, max: number): string {
+export function line(value: unknown, max: number): string {
   const text = typeof value === 'string' ? value : '';
   return [...text.replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, max).join('');
 }
@@ -119,7 +119,7 @@ function ruled(project: Project, said: Words): Words {
 const fileOf = (folder: string) => path.join(folder, 'profile.json');
 
 /** The saved profile of a project folder, or null when there is none that can be trusted. */
-function load(folder: string): Profile | null {
+export function load(folder: string): Profile | null {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
@@ -155,7 +155,7 @@ function save(folder: string, profile: Profile): void {
 }
 
 /** The hosts of a website: its name with and without `www`, because one often leads to the other. */
-function hostsOf(site: string): string[] {
+export function hostsOf(site: string): string[] {
   const host = new URL(site).hostname.replace(/^www\./, '');
   return [host, `www.${host}`];
 }
@@ -198,29 +198,35 @@ export interface Io {
 }
 
 /** The models that find work also do the first reading: it asks for judgement, not for code. */
-const readers = async () => (await aiState()).models?.board ?? null;
+export const readers = async () => (await aiState()).models?.board ?? null;
 
-/** A job goes to the real tools here. agy gets one only when its version has kept to its limits. */
-const live = (job: Job): Promise<Answer> =>
-  ask(job, {
-    engines: { claude, agy },
-    unfit: async (engine, asked) => (engine === 'agy' ? (unfit(asked) ?? (await proven())) : null),
-    down: {},
-    keep,
-    log: (message) => console.log(`reading: ${message}`),
-  });
+/**
+ * A job goes to the real tools here. agy gets one only when its version has kept to its limits.
+ * `who` names the work in the log.
+ */
+export const live =
+  (who: string) =>
+  (job: Job): Promise<Answer> =>
+    ask(job, {
+      engines: { claude, agy },
+      unfit: async (engine, asked) =>
+        engine === 'agy' ? (unfit(asked) ?? (await proven())) : null,
+      down: {},
+      keep,
+      log: (message) => console.log(`${who}: ${message}`),
+    });
 
 const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });
 
 /** A tool's own words, short enough for the screen and without an address: the page has no use for the account. */
-const short = (said: string) =>
+export const short = (said: string) =>
   line(said.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'), 300) || null;
 
 /**
  * The project of this name. What the page sends is only compared with the names that are on
  * the disk, so it never becomes part of a path by itself.
  */
-const find = (name: unknown, root: string) =>
+export const find = (name: unknown, root: string) =>
   list(root).find((project) => project.name === name) ?? null;
 
 async function once(project: Project, folder: string, { models, ask, refresh }: Io): Promise<Read> {
@@ -280,7 +286,7 @@ const reading = new Map<string, Promise<Read>>();
  * on. An earlier profile stays as it is until a new one is whole.
  */
 export function read(name: unknown, io: Partial<Io> = {}): Promise<Read> {
-  const at: Io = { root: projectsRoot, models: readers, ask: live, refresh, ...io };
+  const at: Io = { root: projectsRoot, models: readers, ask: live('reading'), refresh, ...io };
   const project = find(name, at.root);
   if (!project) return Promise.resolve(no('unknown'));
   const folder = path.join(at.root, project.name);

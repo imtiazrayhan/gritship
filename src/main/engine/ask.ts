@@ -33,6 +33,11 @@ export interface Job {
   minutes?: number;
   /** True when the model may change files in the folder. */
   edit?: boolean;
+  /**
+   * Why an answer of the right shape still cannot be used, or null when it can. The job then
+   * moves to the next model, as it does after an answer in the wrong shape.
+   */
+  check?: (value: unknown) => string | null;
 }
 
 export interface Answer {
@@ -123,8 +128,8 @@ function reason(error: unknown): string {
 /**
  * Gives one job to the first of its models that can do it.
  *
- * The job moves to the next model when one is out of quota, unavailable, fails, or answers in
- * the wrong shape. When the job may change files, the folder is put back first, so the next
+ * The job moves to the next model when one is out of quota, unavailable, fails, answers in
+ * the wrong shape, or gives an answer that the job cannot use. When the job may change files, the folder is put back first, so the next
  * model starts from the folder as it was. With one model there is nothing to put back to, and
  * what a failed attempt changed stays in the folder.
  */
@@ -151,7 +156,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         }
         const start = Date.now();
         const value = await io.engines[engine]({ ...job, model });
-        const bad = fits(job.schema, value);
+        const bad = fits(job.schema, value) ?? job.check?.(value);
         if (bad) throw new Later(bad);
         io.log(`${model} answered in ${Math.round((Date.now() - start) / 1000)}s`);
         return { value, by: engine };
