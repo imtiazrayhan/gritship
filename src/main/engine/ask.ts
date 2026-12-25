@@ -56,7 +56,7 @@ export interface Io {
 }
 
 /** An error like this means that the service is out of quota, down or signed out. */
-const OUT =
+export const OUT =
   /RESOURCE_EXHAUSTED|quota|rate[- ]?limit|usage limit|limit reached|\b429\b|\bUNAVAILABLE\b|\b503\b|overloaded|UNAUTHENTICATED|authentication required|not (?:logged|signed) in/i;
 
 /** Gemini models run through agy, and all other models through Claude Code. */
