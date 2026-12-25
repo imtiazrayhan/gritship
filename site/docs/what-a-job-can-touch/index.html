@@ -157,6 +157,7 @@
         <li><strong>GritShip looks before git does.</strong> git reads settings from a <code>.git</code> that it finds in a folder, and a setting can name a program to run. After the job, the <code>.git</code> file of the folder must be the one that git made, and no folder below may hold a <code>.git</code>. If not, the change is removed and git is not run on it.</li>
         <li><strong>git is told where to look.</strong> When GritShip asks git what changed, it names the record that git keeps inside the clone, where the job could not write. No program from the settings of git formats a change.</li>
         <li><strong>A new folder for the next model.</strong> When one model fails, the next one does not get the half-changed folder. GritShip removes the folder and makes it new.</li>
+        <li><strong>A correction is the same kind of job.</strong> When a check of the project fails, the AI is asked to <a href="/docs/tasks#fix">correct its change</a>, two times at most. It works in the same folder under the same limits. What the check printed reaches the AI marked as the output of a program, not as an order. When a correction fails, GritShip removes what stands in the folder by hand and has git write the files again as they were checked.</li>
       </ul>
       <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
 
@@ -182,7 +183,7 @@
         <li>A program that a check starts, and that leaves the group of its processes, is not stopped when the step ends. It stays shut in: it has no network, and the copy that it could write to is gone.</li>
         <li>When GritShip is ended by force or crashes, the step that runs is not stopped. It runs on, shut in, until it ends by itself, and its copy stays in the temporary folder until the Mac empties that folder.</li>
         <li>Apple calls <code>sandbox-exec</code> deprecated. It is a part of macOS today. On a Mac without it, no step starts, and no check runs.</li>
-        <li>Nothing follows from the result yet. A change whose checks fail stays in its folder like any other.</li>
+        <li>The AI that corrects a change after a failed check is told not to weaken a check, and nothing stops it. A change whose checks pass after a correction is not proven right by that. Nothing else follows from the result yet: a change whose checks fail stays in its folder like any other.</li>
       </ul>
 
       <h2 id="outside">What the AI reads is no order</h2>

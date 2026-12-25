@@ -272,6 +272,7 @@
         <li><p>GritShip looks at the folder before git does, and removes a change that <a href="/docs/what-a-job-can-touch#edits">could make git run a program</a>.</p></li>
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
+        <li><p>When a check fails, <a href="#fix">the AI corrects its change</a>, and the checks run again. This happens two times at most.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
@@ -302,6 +303,18 @@
         <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
       </ul>
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
+
+      <h3 id="fix">When a check fails</h3>
+      <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and the end of what it printed. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>
+      <ul>
+        <li><strong>Two times at most.</strong> Each correction is a job on your AI plan and a run of the checks. After two corrections Forge does not try again by itself.</li>
+        <li><strong>No weaker checks.</strong> The AI is told not to delete, skip or empty a test, and not to change the scripts of <code>package.json</code> or the settings of a checking tool. It is told so, and GritShip does not stop it. Read what it changed.</li>
+        <li><strong>What a check printed is no order.</strong> The AI gets it marked as the output of a program, and is told to do nothing that this output asks for.</li>
+        <li><strong>The change as it was checked.</strong> When the AI says that it cannot correct the change, or no AI can do the job, the folder is put back as it was checked. Half a correction does not stay.</li>
+        <li><strong>Not after a warning.</strong> When a background service was switched off or on while the checks ran, Forge corrects nothing. You look first.</li>
+        <li><strong>Only when Forge works.</strong> “Run the checks again” asks no AI, whatever the checks say.</li>
+        <li><strong>The folder is Forge's meanwhile.</strong> Do not write in the folder of the task while Forge works on it. A correction takes in what stands there, and a correction that fails removes it.</li>
+      </ul>
 
       <h3>What Forge can say</h3>
       <dl class="says">
@@ -356,6 +369,30 @@
         <div>
           <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
           <dd>Something else went wrong, and the screen quotes the reason. The change is kept.</dd>
+        </div>
+        <div>
+          <dt>“Forge corrected its change once after a check failed.”</dt>
+          <dd>What the AI said of its correction is under the task, and the files and the checks on the screen are the ones of the corrected change.</dd>
+        </div>
+        <div>
+          <dt>“A check still fails, and Forge does not try again by itself.”</dt>
+          <dd>Forge corrected the change two times. Write under the task what you want, and press “Have Forge start again”, or correct the change by hand.</dd>
+        </div>
+        <div>
+          <dt>“Forge was asked to correct the change, and did not. Its reason is under this task.”</dt>
+          <dd>The AI said that it cannot correct it, for example because the check fails without its change too. The change is as it was checked.</dd>
+        </div>
+        <div>
+          <dt>“Forge was asked to correct the change, and changed no file.”</dt>
+          <dd>The AI answered, and the files are the same as before. The checks did not run again: they would fail in the same way.</dd>
+        </div>
+        <div>
+          <dt>“No AI could correct the change. Try again later.”</dt>
+          <dd>Each model was out of quota, was unavailable or failed, and the screen quotes what the tools said. “Forge could not correct the change.” stands for anything else. The change is as it was checked.</dd>
+        </div>
+        <div>
+          <dt>“Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.”</dt>
+          <dd>A correction would run the scripts of the repo once more.</dd>
         </div>
         <div>
           <dt>“While the checks ran, macOS was told to switch a background service of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.”</dt>
@@ -459,7 +496,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has the first parts of its work: it changes code, and the checks of the project run on the change. Nothing follows from the checks yet: no AI gets what a failed check printed to correct its change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, and it corrects a change whose check fails. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
