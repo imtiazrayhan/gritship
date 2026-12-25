@@ -1,14 +1,24 @@
 // Radar, the agent that finds the work, and the board that it writes on. In one run an AI
 // looks at the product as it is now and says what is worth doing next. It reads and does
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
-// None of it is run. The owner closes tasks, writes under them and adds tasks of their own.
+// None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
+// and Helm puts on the board what it decided about those.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Board, Changed, Priority, Ran, Task, Unchanged, Unrun } from '../../shared/board';
+import type {
+  Board,
+  Changed,
+  Note,
+  Priority,
+  Ran,
+  Task,
+  Unchanged,
+  Unrun,
+} from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { engineFor, fits, isRecord, Later, type Schema } from './ask';
+import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 
@@ -22,7 +32,7 @@ export const NOTES = 50;
 const TOLD = 30;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
-const text: Schema = { type: 'string' };
+export const text: Schema = { type: 'string' };
 
 /** What the agent says of one task. A saved task has the same fields, and three more. */
 const SAID = {
@@ -36,7 +46,7 @@ const SAID = {
   done: text,
 } satisfies Record<string, Schema>;
 
-const object = (properties: Record<string, Schema>): Schema => ({
+export const object = (properties: Record<string, Schema>): Schema => ({
   type: 'object',
   properties,
   required: Object.keys(properties),
@@ -68,7 +78,20 @@ const SAVED: Schema = {
     added: text,
     by: { type: 'string', enum: ['agy', 'claude', 'you'] },
     closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
-    notes: { type: 'array', items: object({ at: text, text }) },
+    notes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          at: text,
+          text,
+          by: { type: 'string', enum: ['helm'] },
+          asks: { type: 'boolean' },
+        },
+        required: ['at', 'text'],
+        additionalProperties: false,
+      },
+    },
   },
   required: [...Object.keys(SAID), 'id', 'added', 'by'],
   additionalProperties: false,
@@ -101,7 +124,7 @@ export function similar(a: string, b: string): boolean {
  * Text from outside as a few paragraphs of the screen: line breaks stay, every other control
  * character goes, and no more than `max` letters are kept.
  */
-function lines(value: unknown, max: number): string {
+export function lines(value: unknown, max: number): string {
   const said = typeof value === 'string' ? value : '';
   const clean = said
     .replace(/\r\n?/g, '\n')
@@ -113,13 +136,13 @@ function lines(value: unknown, max: number): string {
   return [...clean].slice(0, max).join('').trim();
 }
 
-type Said = Pick<
+export type Said = Pick<
   Task,
   'key' | 'title' | 'priority' | 'auto' | 'why' | 'evidence' | 'todo' | 'done'
 >;
 
 /** What was said of one task, as words that can be shown. Null without a title. */
-function said(value: Record<string, unknown>): Said | null {
+export function said(value: Record<string, unknown>): Said | null {
   const title = line(value['title'], 120);
   if (!title) return null;
   const priority = PRIORITIES.find((rank) => rank === value['priority']);
@@ -157,7 +180,7 @@ export function choose(wanted: readonly Said[], board: readonly Said[], room: nu
 
 const fileOf = (folder: string) => path.join(folder, 'board.json');
 
-const isDate = (value: unknown): value is string =>
+export const isDate = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
 
 /** What board.json holds. */
@@ -167,7 +190,7 @@ interface Saved {
 }
 
 /** How a run ended, as it was saved. Null when it does not show. */
-function ranOf(value: unknown): Ran | null {
+export function ranOf(value: unknown): Ran | null {
   if (!isRecord(value)) return null;
   const { at, by, added, summary, why, detail } = value;
   if (!isDate(at)) return null;
@@ -221,10 +244,16 @@ function load(folder: string): Saved | null {
       task.closed = { at, as };
     }
     if (one['notes'] !== undefined) {
-      const notes = (one['notes'] as NonNullable<Task['notes']>).map((note) => ({
-        at: note.at,
-        text: lines(note.text, 1200),
-      }));
+      const notes = (one['notes'] as NonNullable<Task['notes']>).map((note): Note => {
+        const helm = note.by === 'helm';
+        return {
+          at: note.at,
+          text: lines(note.text, 1200),
+          ...(helm ? { by: 'helm' } : {}),
+          // Only Helm asks. On words of the owner the mark means nothing.
+          ...(helm && note.asks === true ? { asks: true } : {}),
+        };
+      });
       if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
       if (notes.length) task.notes = notes;
     }
@@ -247,7 +276,7 @@ function save(folder: string, board: Saved): void {
 }
 
 /** Outside text in a prompt is fenced, so that the model can tell it from its assignment. */
-const data = (name: string, value: string) =>
+export const data = (name: string, value: string) =>
   `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /**
@@ -511,14 +540,18 @@ const not = (why: Unchanged, detail: string | null = null): Changed => ({
  * changed, or says why they stay. The board is read and written in one step, so a run that
  * goes on meanwhile loses nothing of this, and this takes nothing of the run away.
  */
-function change(name: unknown, root: string, to: (tasks: Task[]) => Task[] | Changed): Changed {
+function change(
+  name: unknown,
+  root: string,
+  to: (tasks: Task[], project: Project) => Task[] | Changed,
+): Changed {
   const project = find(name, root);
   if (!project) return not('unknown');
   const folder = path.join(root, project.name);
   try {
     const board = load(folder);
     if (!board) return not('unreadable');
-    const next = to(board.tasks);
+    const next = to(board.tasks, project);
     if (!Array.isArray(next)) return next;
     save(folder, { ...board, tasks: next });
     return { ok: true, board: boardOf(folder) };
@@ -564,7 +597,10 @@ export function comment(name: unknown, id: unknown, wrote: unknown, root = proje
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const notes = task.notes ?? [];
-      if (notes.length >= NOTES) return not('many', String(NOTES));
+      // The limit is the owner's. What Helm answered does not use it up.
+      if (notes.filter((note) => note.by !== 'helm').length >= NOTES) {
+        return not('many', String(NOTES));
+      }
       return { ...task, notes: [...notes, { at: now(), text: words }] };
     }),
   );
@@ -584,4 +620,103 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
     ...tasks,
     { id: nextId(tasks), ...words, added: now(), by: 'you' },
   ]);
+}
+
+/** The tasks that wait for Helm: the owner wrote under them last, or added them and Helm has not looked. */
+export function waiting(tasks: readonly Task[]): Task[] {
+  return tasks.filter((task) => {
+    const last = task.notes?.at(-1);
+    if (last) return last.by !== 'helm';
+    // Added by the owner and closed again before Helm looked: nothing is asked of Helm.
+    return task.by === 'you' && !task.closed;
+  });
+}
+
+/** What Helm decided about one task. Every text in it was checked and cut to size. */
+export interface Decision {
+  id: number;
+  /** What Helm says to the owner under the task. Without it nothing is done. */
+  reply: string;
+  /** True when the reply is a question that the task waits on. */
+  asks: boolean;
+  /** Opens or closes the task. Null leaves it as it stands. */
+  status: 'open' | 'done' | 'unwanted' | null;
+  priority: Priority | null;
+  /** New words for the task. An empty text leaves the words that are there. */
+  title: string;
+  why: string;
+  todo: string;
+  done: string;
+  auto: boolean | null;
+  /** The other parts of a task that Helm split. The task itself is its first part. */
+  split: readonly Said[];
+}
+
+/** The parts of one task that a split may add. */
+const PARTS = 3;
+
+/**
+ * Puts on the board what Helm decided about the tasks that it was asked about, and its answer
+ * under each. `asked` are those tasks as Helm saw them. A task that the owner wrote under since
+ * then is left for the next round: Helm did not see those words. `by` is the tool that did
+ * Helm's job.
+ */
+export function settle(
+  name: unknown,
+  decisions: readonly Decision[],
+  asked: readonly Task[],
+  by: EngineName,
+  root = projectsRoot,
+): { changed: Changed; settled: number; added: number } {
+  let settled = 0;
+  let added = 0;
+  const changed = change(name, root, (tasks, project) => {
+    const next = [...tasks];
+    const at = now();
+    for (const decision of decisions) {
+      const index = next.findIndex((task) => task.id === decision.id);
+      const task = next[index];
+      const seen = asked.find((one) => one.id === decision.id);
+      if (!task || !seen || !decision.reply) continue;
+      if ((task.notes?.length ?? 0) !== (seen.notes?.length ?? 0)) continue;
+      const settledTask: Task = {
+        ...task,
+        title: decision.title || task.title,
+        why: decision.why || task.why,
+        todo: decision.todo || task.todo,
+        done: decision.done || task.done,
+        priority: decision.priority ?? task.priority,
+        // Whatever Helm answered: without a repo there is nothing that a coder could change.
+        auto: (decision.auto ?? task.auto) && project.repo !== null,
+        notes: [
+          ...(task.notes ?? []),
+          { at, text: decision.reply, by: 'helm', ...(decision.asks ? { asks: true } : {}) },
+        ],
+      };
+      if (decision.status === 'open') delete settledTask.closed;
+      else if (decision.status && task.closed?.as !== decision.status) {
+        settledTask.closed = { at, as: decision.status };
+      }
+      next[index] = settledTask;
+      settled++;
+      // The owner asked for the split, so its parts are added also to a full board, and also
+      // when their words are close to each other. Only a part that an open task names is not.
+      const taken = new Set(next.filter((one) => !one.closed).map((one) => keyOf(one.title)));
+      for (const part of decision.split.slice(0, PARTS)) {
+        const called = keyOf(part.title);
+        if (called && taken.has(called)) continue;
+        taken.add(called);
+        next.push({
+          id: nextId(next),
+          ...part,
+          auto: part.auto && project.repo !== null,
+          added: at,
+          by,
+        });
+        added++;
+      }
+    }
+    return next;
+  });
+  return { changed, settled, added };
 }

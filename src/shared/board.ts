@@ -13,11 +13,15 @@ export interface Closed {
   as: 'done' | 'unwanted';
 }
 
-/** What the owner wrote under a task. */
+/** What was written under a task: by the owner, or by Helm in answer. */
 export interface Note {
   /** When, as an ISO date. */
   at: string;
   text: string;
+  /** Set when Helm wrote it. Not there when the owner did. */
+  by?: 'helm';
+  /** True when Helm asks the owner something here. The task then waits for the answer. */
+  asks?: true;
 }
 
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
@@ -44,7 +48,7 @@ export interface Task {
   by: 'agy' | 'claude' | 'you';
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
-  /** What the owner wrote under it, the oldest first. Not there when nothing was written. */
+  /** What the owner and Helm wrote under it, the oldest first. Not there when nothing was written. */
   notes?: Note[];
 }
 

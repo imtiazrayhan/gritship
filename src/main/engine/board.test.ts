@@ -17,7 +17,10 @@ import {
   PER_RUN,
   reopen,
   run,
+  settle,
   similar,
+  waiting,
+  type Decision,
 } from './board';
 
 const made: string[] = [];
@@ -139,6 +142,29 @@ const after = (changed: Changed) => {
   if (!changed.ok) throw new Error(`not changed: ${changed.why}`);
   return changed.board;
 };
+/** A comment of the owner, and one of Helm. */
+const mine = (text: string) => ({ at: '2026-12-23T08:00:00.000Z', text });
+const helms = (text: string, more: object = {}) => ({
+  at: '2026-12-23T09:00:00.000Z',
+  text,
+  by: 'helm' as const,
+  ...more,
+});
+/** What Helm decided about a task, with nothing changed unless the test says so. */
+const decision = (id: number, more: Partial<Decision> = {}): Decision => ({
+  id,
+  reply: 'Noted.',
+  asks: false,
+  status: null,
+  priority: null,
+  title: '',
+  why: '',
+  todo: '',
+  done: '',
+  auto: null,
+  split: [],
+  ...more,
+});
 const done = { at: '2026-12-22T09:00:00.000Z', as: 'done' } as const;
 const unwanted = { at: '2026-12-23T09:00:00.000Z', as: 'unwanted' } as const;
 
@@ -679,6 +705,8 @@ describe('run', () => {
       JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: 'yesterday', text: 'a' }] }] }),
       JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: done.at, text: '  ' }] }] }),
       JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: done.at }] }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: [{ ...mine('a'), by: 'someone' }] }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: [{ ...helms('a'), asks: 'yes' }] }] }),
     ];
 
     for (const file of bad) {
@@ -992,6 +1020,41 @@ describe('comment', () => {
     expect(kept.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
   });
 
+  it('does not count the answers of Helm as comments of the owner', () => {
+    const root = projects();
+    const notes = Array.from({ length: NOTES - 1 }, (_, n) => [
+      mine(`Comment ${n}`),
+      helms(`Answer ${n}`),
+    ]).flat();
+    putBoard(root, { tasks: [old(1, { notes })], last: null });
+
+    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(
+      2 * NOTES - 1,
+    );
+    expect(comment('thing', 1, 'One too many.', root)).toMatchObject({ ok: false, why: 'many' });
+  });
+
+  it('reads who wrote a comment, and whether Helm asks', () => {
+    const root = projects();
+    const notes = [
+      mine('Which one?'),
+      helms('The first?', { asks: true }),
+      helms('Done.', { asks: false }),
+    ];
+    // Only Helm asks: on a comment of the owner the mark means nothing.
+    putBoard(root, {
+      tasks: [old(1, { notes: [{ ...mine('Hm.'), asks: true }, ...notes] })],
+      last: null,
+    });
+
+    expect(known('thing', root).tasks[0]?.notes).toEqual([
+      mine('Hm.'),
+      mine('Which one?'),
+      helms('The first?', { asks: true }),
+      helms('Done.'),
+    ]);
+  });
+
   it('takes no more comments than a task takes', () => {
     const root = projects();
     const notes = Array.from({ length: NOTES - 1 }, (_, n) => ({
@@ -1007,6 +1070,329 @@ describe('comment', () => {
       detail: String(NOTES),
     });
     expect(known('thing', root).tasks[0]?.notes).toHaveLength(NOTES);
+  });
+});
+
+describe('waiting', () => {
+  it('knows the tasks that wait for Helm: the owner wrote last, or added the task', () => {
+    const tasks = [
+      old(1),
+      old(2, { by: 'you' }),
+      old(3, { notes: [mine('Do this first.')] }),
+      old(4, { notes: [mine('Do this first.'), helms('It is p1 now.')] }),
+      old(5, { notes: [helms('Which page?'), mine('The home page.')] }),
+      old(6, { by: 'you', notes: [helms('I filled it in.')] }),
+      // Closed by the owner before Helm looked: nothing is asked of Helm.
+      old(7, { by: 'you', closed: done }),
+      old(8, { closed: done, notes: [mine('Open it again.')] }),
+    ];
+
+    expect(waiting(tasks).map((task) => task.id)).toEqual([2, 3, 5, 8]);
+    expect(waiting([])).toEqual([]);
+  });
+});
+
+describe('settle', () => {
+  it('puts on the board what Helm decided, and its answer under the task', () => {
+    const root = projects();
+    const asked = [
+      old(1, { notes: [mine('Make this the first thing.')] }),
+      old(2, { notes: [mine('Not needed.')] }),
+      old(3, { closed: done, notes: [mine('It broke again.')] }),
+      old(4, { by: 'you', why: '', evidence: '', done: '' }),
+      old(5, { notes: [mine('Is this about the shop?')] }),
+    ];
+    putBoard(root, { tasks: asked, last: null });
+
+    const { changed, settled, added } = settle(
+      'thing',
+      [
+        decision(1, { reply: 'It is first now.', priority: 'p1' }),
+        decision(2, { reply: 'Closed as not wanted.', status: 'unwanted' }),
+        decision(3, { reply: 'Open again.', status: 'open' }),
+        decision(4, {
+          reply: 'I said why and when it is done. Forge could do it alone.',
+          title: 'A clearer title',
+          why: 'A reason.',
+          todo: 'Steps.',
+          done: 'A test passes.',
+          auto: true,
+        }),
+        decision(5, { reply: 'Which shop do you mean?', asks: true }),
+      ],
+      asked,
+      'agy',
+      root,
+    );
+
+    expect([settled, added]).toEqual([5, 0]);
+    expect(after(changed).tasks).toEqual([
+      old(1, {
+        priority: 'p1',
+        notes: [
+          mine('Make this the first thing.'),
+          { at: date, text: 'It is first now.', by: 'helm' },
+        ],
+      }),
+      old(2, {
+        closed: { at: date, as: 'unwanted' },
+        notes: [mine('Not needed.'), { at: date, text: 'Closed as not wanted.', by: 'helm' }],
+      }),
+      old(3, { notes: [mine('It broke again.'), { at: date, text: 'Open again.', by: 'helm' }] }),
+      old(4, {
+        by: 'you',
+        title: 'A clearer title',
+        why: 'A reason.',
+        evidence: '',
+        todo: 'Steps.',
+        done: 'A test passes.',
+        auto: true,
+        notes: [
+          {
+            at: date,
+            text: 'I said why and when it is done. Forge could do it alone.',
+            by: 'helm',
+          },
+        ],
+      }),
+      old(5, {
+        notes: [
+          mine('Is this about the shop?'),
+          { at: date, text: 'Which shop do you mean?', by: 'helm', asks: true },
+        ],
+      }),
+    ]);
+    const open = after(changed).tasks[2];
+    expect(open && 'closed' in open).toBe(false);
+    expect(known('thing', root).tasks).toEqual(after(changed).tasks);
+    // Helm has answered, so nothing waits.
+    expect(waiting(known('thing', root).tasks)).toEqual([]);
+  });
+
+  it('leaves alone what Helm was not asked about, and what the owner wrote under meanwhile', () => {
+    const root = projects();
+    const asked = [
+      old(1, { notes: [mine('First.')] }),
+      old(2, { by: 'you' }),
+      old(9, { by: 'you' }),
+    ];
+    putBoard(root, {
+      tasks: [
+        // The owner wrote once more while Helm worked.
+        old(1, { notes: [mine('First.'), mine('No, wait.')] }),
+        old(2, { by: 'you' }),
+        old(3),
+      ],
+      last: null,
+    });
+
+    const { changed, settled } = settle(
+      'thing',
+      [
+        decision(1, { priority: 'p1' }),
+        decision(2, { reply: '', priority: 'p1' }),
+        // Not asked about, and gone from the board.
+        decision(3, { status: 'unwanted' }),
+        decision(9, { priority: 'p1' }),
+      ],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(settled).toBe(0);
+    expect(after(changed).tasks).toEqual([
+      old(1, { notes: [mine('First.'), mine('No, wait.')] }),
+      old(2, { by: 'you' }),
+      old(3),
+    ]);
+  });
+
+  it('keeps a closing as it was when Helm names the same one, and changes no word for an empty one', () => {
+    const root = projects();
+    const asked = [old(1, { closed: done, notes: [mine('Thanks.')] })];
+    putBoard(root, { tasks: asked, last: null });
+
+    const { changed } = settle('thing', [decision(1, { status: 'done' })], asked, 'claude', root);
+
+    expect(after(changed).tasks).toEqual([
+      old(1, { closed: done, notes: [mine('Thanks.'), { at: date, text: 'Noted.', by: 'helm' }] }),
+    ]);
+  });
+
+  it('adds the parts of a task that Helm split, without a part that the board names already', () => {
+    const root = projects();
+    const asked = [old(1, { notes: [mine('Split this.')] })];
+    putBoard(root, {
+      tasks: [...asked, old(2, { title: 'Fix the link to the docs in the footer' })],
+      last: null,
+    });
+    const part = (title: string) => ({
+      ...audience(),
+      priority: 'p3' as const,
+      key: keyOf(title),
+      title,
+      auto: true,
+    });
+
+    const { changed, settled, added } = settle(
+      'thing',
+      [
+        decision(1, {
+          reply: 'I split it in two.',
+          title: 'Write the page about prices',
+          split: [
+            // Close to the words of the first part, as parts of one task are. It is still a part.
+            part('Translate the page about prices'),
+            part('Fix the link to the docs in the footer'),
+            part('Write the page about prices'),
+          ],
+        }),
+      ],
+      asked,
+      'agy',
+      root,
+    );
+
+    expect([settled, added]).toEqual([1, 1]);
+    expect(after(changed).tasks.map((task) => [task.id, task.title, task.by, task.auto])).toEqual([
+      [1, 'Write the page about prices', 'claude', false],
+      [2, 'Fix the link to the docs in the footer', 'claude', false],
+      [3, 'Translate the page about prices', 'agy', true],
+    ]);
+    expect(after(changed).tasks[2]).toMatchObject({
+      key: 'translate-the-page-about-prices',
+      added: date,
+    });
+  });
+
+  it('leaves a part out only for an open task of that name, or for the same part twice', () => {
+    const root = projects();
+    const asked = [old(1, { notes: [mine('Split this.')] })];
+    const closed = { at: '2026-12-21T08:00:00.000Z', as: 'done' as const };
+    putBoard(root, {
+      tasks: [...asked, old(2, { title: 'Fix the link in the footer', closed })],
+      last: null,
+    });
+    const part = (title: string) => ({
+      ...audience(),
+      priority: 'p3' as const,
+      key: keyOf(title),
+      title,
+    });
+
+    const first = settle(
+      'thing',
+      [
+        decision(1, {
+          // A closed task has this name, so the part is added. It is added once.
+          split: [part('Fix the link in the footer'), part('Fix the link in the footer')],
+        }),
+      ],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(first.added).toBe(1);
+    expect(after(first.changed).tasks.map((task) => [task.id, task.title])).toEqual([
+      [1, 'Old matter number 1'],
+      [2, 'Fix the link in the footer'],
+      [3, 'Fix the link in the footer'],
+    ]);
+  });
+
+  it('adds every part whose title has no short name', () => {
+    const root = projects();
+    const asked = [old(1, { notes: [mine('Split this.')] })];
+    putBoard(root, { tasks: asked, last: null });
+    // Titles in another alphabet have no short name. They are not the same task for that.
+    const part = (title: string) => ({ ...audience(), priority: 'p3' as const, key: '', title });
+    expect(keyOf('Переведи страницу')).toBe('');
+
+    const { changed, added } = settle(
+      'thing',
+      [decision(1, { split: [part('Переведи страницу'), part('Напиши страницу')] })],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(added).toBe(2);
+    expect(after(changed).tasks.map((task) => task.title)).toEqual([
+      'Old matter number 1',
+      'Переведи страницу',
+      'Напиши страницу',
+    ]);
+  });
+
+  it('takes three parts of a split at most, also onto a full board', () => {
+    const root = projects();
+    const asked = [old(1, { notes: [mine('Split this.')] })];
+    putBoard(root, { tasks: [...asked, ...olds(OPEN).slice(1)], last: null });
+    const part = (n: number) => ({
+      ...audience(),
+      priority: 'p3' as const,
+      key: `part-${n}`,
+      title: `Part number ${n}`,
+    });
+
+    const { changed, added } = settle(
+      'thing',
+      [decision(1, { split: [part(1), part(2), part(3), part(4)] })],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(added).toBe(3);
+    expect(
+      after(changed)
+        .tasks.slice(OPEN)
+        .map((task) => [task.id, task.title]),
+    ).toEqual([
+      [OPEN + 1, 'Part number 1'],
+      [OPEN + 2, 'Part number 2'],
+      [OPEN + 3, 'Part number 3'],
+    ]);
+  });
+
+  it('never says of a website that Forge could do a task alone', () => {
+    const root = projects();
+    const asked = [old(1, { by: 'you' })];
+    putBoard(root, { tasks: asked, last: null }, 'example.com');
+    const part = {
+      ...audience(),
+      priority: 'p3' as const,
+      title: 'Another matter entirely',
+      key: 'another',
+      auto: true,
+    };
+
+    const { changed } = settle(
+      'example.com',
+      [decision(1, { auto: true, split: [part] })],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(after(changed).tasks.map((task) => task.auto)).toEqual([false, false]);
+  });
+
+  it('writes over no board that it cannot read, and says so', () => {
+    const root = projects();
+    putBoard(root, 'not json');
+
+    const { changed } = settle('thing', [decision(1)], [old(1, { by: 'you' })], 'claude', root);
+
+    expect(changed).toEqual({ ok: false, why: 'unreadable', detail: null });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('not json');
+    expect(settle('nothing', [decision(1)], [], 'claude', root).changed).toEqual({
+      ok: false,
+      why: 'unknown',
+      detail: null,
+    });
   });
 });
 
