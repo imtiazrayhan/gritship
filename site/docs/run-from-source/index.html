@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Run it from source · GritShip docs</title>
-<meta name="description" content="GritShip has no app to download yet. Run it from its source code on a Mac with Node.js: get the code, install the packages, and open the app.">
+<meta name="description" content="Run GritShip from its source code on a Mac with Node.js: get the code, install the packages, and open the app. For an Intel Mac, and to change the code.">
 <link rel="canonical" href="https://www.gritship.com/docs/run-from-source">
 <meta property="og:url" content="https://www.gritship.com/docs/run-from-source">
 <meta property="og:title" content="Run it from source · GritShip docs">
-<meta property="og:description" content="GritShip has no app to download yet. Run it from its source code on a Mac with Node.js: get the code, install the packages, and open the app.">
+<meta property="og:description" content="Run GritShip from its source code on a Mac with Node.js: get the code, install the packages, and open the app. For an Intel Mac, and to change the code.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -50,6 +50,7 @@
     <p class="side-h">Start</p>
     <ul>
       <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download">Download the app</a></li>
       <li><a href="/docs/run-from-source" aria-current="page">Run it from source</a></li>
     </ul>
     <p class="side-h">The app</p>
@@ -71,7 +72,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · Start</p>
       <h1>Run it from source</h1>
-      <p class="lede">There is no app to download yet. Until there is one, GritShip runs from its source code. That takes a Mac, Node.js and four commands.</p>
+      <p class="lede">GritShip runs from its source code on a Mac with Node.js, with four commands. This is the way on an Intel Mac, before the first release, and when you want to change the code. In other cases you can <a href="/docs/download">download the app</a>.</p>
 
       <h2 id="need">What you need</h2>
       <ul>
@@ -113,10 +114,11 @@ cd gritship</code></pre>
             <tr><td><code>npm run typecheck</code></td><td>Checks the types.</td></tr>
             <tr><td><code>npm run build</code></td><td>Checks the types, then builds the app into <code>out/</code>.</td></tr>
             <tr><td><code>npm start</code></td><td>Builds the app, then opens that build.</td></tr>
+            <tr><td><code>npm run dist</code></td><td>Builds the app, then packs it into one file in <code>dist/</code>, as it is in <a href="/docs/download">the download</a>.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>The build in <code>out/</code> is the code of the app, made ready for Electron. It is not yet a Mac app that you can hand to someone.</p>
+      <p>The build in <code>out/</code> is the code of the app, made ready for Electron. It is not yet a Mac app. <code>npm run dist</code> <a href="/docs/download#make">makes one from it</a>.</p>
 
       <h2 id="code">Where the code is</h2>
       <div class="scroll" tabindex="0" role="region" aria-label="Where the code is">
@@ -130,6 +132,7 @@ cd gritship</code></pre>
             <tr><td><code>src/preload</code></td><td>The bridge between the main process and the screens.</td></tr>
             <tr><td><code>src/renderer</code></td><td>The screens.</td></tr>
             <tr><td><code>src/shared</code></td><td>The types that the main process and the screens share.</td></tr>
+            <tr><td><code>build</code></td><td>The icon of the Mac app. <code>icon.svg</code> says how <code>icon.icns</code> is made from it.</td></tr>
             <tr><td><code>site</code></td><td>This website, with these docs in <code>site/docs</code>.</td></tr>
           </tbody>
         </table>
@@ -146,7 +149,7 @@ cd gritship</code></pre>
       <p>Each push and each pull request runs the lint, the tests and the build on a Mac. What changed in the app is listed in the <a href="https://github.com/imtiazrayhan/gritship/blob/main/CHANGELOG.md">changelog</a>.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
-        <a class="prev" href="/docs"><span>Before</span>Overview</a>
+        <a class="prev" href="/docs/download"><span>Before</span>Download the app</a>
         <a class="next" href="/docs/connect-an-ai"><span>Next</span>Connect an AI</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>

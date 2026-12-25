@@ -4,7 +4,7 @@ AI agents that look after your project and keep shipping it, on your own Mac.
 
 Website: [www.gritship.com](https://www.gritship.com) · Docs: [www.gritship.com/docs](https://www.gritship.com/docs)
 
-> **Status: just started.** There is nothing to install yet. This page describes what is being built.
+> **Status: just started.** Each [release](https://github.com/imtiazrayhan/gritship/releases) holds the app for Macs with Apple silicon. Before the first release, and on an Intel Mac, it runs from its source code. This page describes what is being built.
 
 ## What it is
 
@@ -53,6 +53,12 @@ Releasing to a live product without a person watching is the risky part. Each ch
 - The first version is for the Mac only.
 - The code is under the [MIT license](LICENSE).
 
+## Install
+
+You need a Mac with Apple silicon and macOS 13 or newer. Download the `.dmg` from the [releases page](https://github.com/imtiazrayhan/gritship/releases), open it, and drag GritShip onto the folder Applications.
+
+macOS does not open the app at first, because the project has no Apple Developer ID and Apple has not checked the app. [Download the app](https://www.gritship.com/docs/download) in the docs says how to open it, and what you trust when you do. You can also make the app yourself, with `npm run dist`.
+
 ## Develop
 
 You need a Mac and Node.js 22.12 or newer.
@@ -63,6 +69,9 @@ npm run dev      # opens the app and reloads it when the code changes
 npm test         # runs the tests
 npm run lint     # ESLint and Prettier
 npm run build    # type check, then a production build in out/
+npm run dist     # the build, packed into a .dmg in dist/; publishes nothing
 ```
 
 The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.
+
+A pushed version tag makes a release. The tag is the version in `package.json` with a `v` in front, such as `v1.2.0`. `.github/workflows/release.yml` runs the checks, makes the `.dmg`, and puts it on the releases page.

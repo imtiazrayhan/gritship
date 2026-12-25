@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download the app · GritShip docs</title>
+<meta name="description" content="GritShip for Macs with Apple silicon, as one file to download. How to get it, how to open an app that macOS does not know, how to update it, and how to remove it.">
+<link rel="canonical" href="https://www.gritship.com/docs/download">
+<meta property="og:url" content="https://www.gritship.com/docs/download">
+<meta property="og:title" content="Download the app · GritShip docs">
+<meta property="og:description" content="GritShip for Macs with Apple silicon, as one file to download. How to get it, how to open an app that macOS does not know, how to update it, and how to remove it.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download" aria-current="page">Download the app</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · Start</p>
+      <h1>Download the app</h1>
+      <p class="lede">Each release of GritShip on GitHub holds the app as one file, for Macs with Apple silicon. macOS does not know who made it, so it does not open the app at first. This page says how you open it, and what you trust when you do.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#need">What you need</a>
+        <a href="#get">Get the app</a>
+        <a href="#open">Open it the first time</a>
+        <a href="#why">Why macOS asks</a>
+        <a href="#make">Make the app yourself</a>
+        <a href="#update">Update it</a>
+        <a href="#remove">Remove it</a>
+      </nav>
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><strong>A Mac with Apple silicon.</strong> “About This Mac” in the Apple menu names the chip. The name of such a chip begins with “Apple”, as in Apple M1. On a Mac with an Intel chip, <a href="/docs/run-from-source">run GritShip from its source code</a>.</li>
+        <li><strong>macOS 13 or newer.</strong></li>
+        <li><strong>git.</strong> A Mac offers to install it the first time that you use the command in Terminal.</li>
+        <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing after the first screen works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
+        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. An app that you open from the Finder does not see what your Terminal adds to its PATH. So the downloaded app does not find a Node.js that a version manager, such as nvm, keeps in your home folder.</li>
+      </ul>
+
+      <h2 id="get">Get the app</h2>
+      <ol class="steps">
+        <li><p>Open <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page of GritShip on GitHub</a>. The newest release is at the top. When the page shows no release, there is no file to download yet: <a href="/docs/run-from-source">run GritShip from its source code</a>.</p></li>
+        <li><p>Under “Assets”, click the file whose name ends in <code>-arm64.dmg</code>. It has about 120 MB, and the app in it takes about 270 MB on the disk.</p></li>
+        <li><p>Open the file. A window shows GritShip and the folder Applications. Drag GritShip onto that folder.</p></li>
+        <li><p>Close the window. In the Finder, eject the disk whose name begins with “GritShip”.</p></li>
+      </ol>
+
+      <h2 id="open">Open it the first time</h2>
+      <p>These are the steps of macOS 26. They can differ a little in another version. Apple describes them in <a href="https://support.apple.com/guide/mac-help/mh40616/mac">Open a Mac app from an unknown developer</a>.</p>
+      <ol class="steps">
+        <li><p>Open GritShip in the folder Applications. macOS says that it cannot check the app, and does not open it. Click “Done”, and not “Move to Trash”.</p></li>
+        <li><p>Open System Settings, click “Privacy &amp; Security”, and scroll down to “Security”.</p></li>
+        <li><p>Click “Open Anyway” for GritShip. The button is there for about an hour after you tried to open the app. When it is gone, begin again with the first step.</p></li>
+        <li><p>macOS asks once more. Confirm that you want to open the app, and type the password of your Mac when macOS asks for it.</p></li>
+      </ol>
+      <p>macOS remembers this. From then on, GritShip opens like any other app. The first screen is <a href="/docs/connect-an-ai">Connect an AI</a>.</p>
+      <p>When macOS says that the app is damaged, do not open it. The file was changed or did not arrive whole. Delete it, and download it again from the releases page.</p>
+
+      <h2 id="why">Why macOS asks</h2>
+      <p>Apple gives an ID to developers who pay a yearly fee. They sign their apps with it, and Apple checks such an app for known malware. Apple calls that check notarization. GritShip is an open source project and does not buy that ID. So the app has a signature that names nobody, and Apple has not checked it. This is what that means for you:</p>
+      <ul>
+        <li><strong>macOS cannot tell you who made the file.</strong> The signature shows damage, and nothing more. Someone else could change the app and sign it in the same way. So take the file only from the releases page of the project.</li>
+        <li><strong>Nobody at Apple has looked for malware in it.</strong> Apple warns that <a href="https://support.apple.com/en-us/102445">an app without that check can harm your Mac</a>. Open it only when you trust this project.</li>
+        <li><strong>You can look at what is in it.</strong> The code is public. A computer of GitHub makes the file of a release from the code at the tag of that release, with the steps in <a href="https://github.com/imtiazrayhan/gritship/blob/main/.github/workflows/release.yml">release.yml</a>. The page “Actions” of the repo shows each run.</li>
+        <li><strong>You can make the app yourself.</strong> Then you need no file from anyone.</li>
+      </ul>
+
+      <h2 id="make">Make the app yourself</h2>
+      <p>You need Node.js 22.12 or newer. Get the code and install the packages, as <a href="/docs/run-from-source#open">Run it from source</a> says. Then type:</p>
+<pre tabindex="0"><code>npm run dist</code></pre>
+      <p>This builds the app and packs it. The first time, it downloads Electron and a tool that makes the file. The result is in the folder <code>dist</code>, with the version from <code>package.json</code> in its name: version 1.2.0 makes <code>GritShip-1.2.0-arm64.dmg</code>. Nothing is published. The app is for Apple silicon only, also when you make it on another Mac.</p>
+      <p>Your Mac opens an app that you made on it without <a href="#open">the steps of the first time</a>. They are for an app that carries the mark of a download.</p>
+
+      <h2 id="update">Update it</h2>
+      <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have. The <a href="https://github.com/imtiazrayhan/gritship/blob/main/CHANGELOG.md">changelog</a> says what is new.</p>
+      <ol class="steps">
+        <li><p>Quit GritShip with Command-Q. To close its window is not enough. Work that goes on is stopped.</p></li>
+        <li><p>Download the new file from <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page</a>, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
+        <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again.</p></li>
+      </ol>
+      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>. The app from the source code uses the same folders, so keep only one of the two open.</p>
+
+      <h2 id="remove">Remove it</h2>
+      <p>Quit GritShip, and drag it from the folder Applications to the Trash. What the app wrote stays on your Mac. To remove that too, delete these:</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="What the app leaves on your Mac">
+        <table>
+          <thead>
+            <tr><th scope="col">Folder or file</th><th scope="col">What is in it</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>~/.gritship</code></td><td>Your projects, with their tasks and the changes of Forge.</td></tr>
+            <tr><td><code>~/.cache/gritship</code></td><td>The result of the limits test of agy, and downloaded packages.</td></tr>
+            <tr><td><code>~/Library/Application Support/GritShip</code></td><td>What Electron, the frame that the app runs in, keeps for its window.</td></tr>
+            <tr><td><code>~/Library/Preferences/com.gritship.app.plist</code></td><td>A few settings that macOS keeps for the app.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Before you delete <code>~/.gritship</code>, read <a href="/docs/files-on-your-mac#remove">what goes with it</a>. A change of Forge that is not on GitHub is only there, and so is the list of the people whom Signal proposed.</p>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs"><span>Before</span>Overview</a>
+        <a class="next" href="/docs/run-from-source"><span>Next</span>Run it from source</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

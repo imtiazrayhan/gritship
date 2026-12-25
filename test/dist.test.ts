@@ -61,6 +61,27 @@ describe('the app for download', () => {
   });
 });
 
+describe('the page "Download the app"', () => {
+  const page = read('site/docs/download/index.html');
+
+  it('names the oldest macOS on which this Electron starts', () => {
+    const electron = read('node_modules/electron/dist/Electron.app/Contents/Info.plist');
+    const oldest = /<key>LSMinimumSystemVersion<\/key>\s*<string>(\d+)/.exec(electron)?.[1];
+
+    expect(oldest).toBeTruthy();
+    expect(page).toContain(`macOS ${oldest} or newer`);
+    expect(read('README.md')).toContain(`macOS ${oldest} or newer`);
+  });
+
+  it('names the file, the command and the id as they are', () => {
+    // electron-builder names the file after the product, the version and the kind of Mac.
+    expect(page).toContain(`${productName}-1.2.0-${valuesOf('arch')[0]}.dmg`);
+    expect(page).toContain('npm run dist');
+    expect(page).toContain(`~/Library/Preferences/${valuesOf('appId')[0]}.plist`);
+    expect(page).toContain(`~/Library/Application Support/${productName}`);
+  });
+});
+
 describe('the release on GitHub', () => {
   const release = read('.github/workflows/release.yml');
 
