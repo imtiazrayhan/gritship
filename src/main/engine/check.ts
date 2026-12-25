@@ -252,7 +252,8 @@ export function plan(repo: string): Plan {
   });
   if (!found.length) return { ok: false, why: 'none', detail: null };
   // Only what a lockfile names is installed: the same packages each time, and no newer ones.
-  if (plain('package-lock.json') || plain('npm-shrinkwrap.json'))
+  // GritShip reads no lockfile of npm, so its size does not count.
+  if (file('package-lock.json') || file('npm-shrinkwrap.json'))
     return { ok: true, by: 'npm', scripts: found };
   const lock = LOCKS.find(([name]) => file(name));
   if (!lock) return { ok: false, why: 'manager', detail: null };

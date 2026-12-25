@@ -279,6 +279,31 @@ describe('plan', () => {
     });
   });
 
+  it('takes a long lockfile of npm, and no lockfile of npm that is a link', () => {
+    const scripts = pack({ test: 'vitest run' });
+    const yes = { ok: true, by: 'npm', scripts: ['test'] };
+    // GritShip never reads this file. It only asks whether the file is there.
+    const long = lock + ' '.repeat(2_000_000);
+    for (const name of ['package-lock.json', 'npm-shrinkwrap.json']) {
+      expect(at({ 'package.json': scripts, [name]: long })).toEqual(yes);
+
+      const dir = temp('gritship-plan-');
+      void repoOf({ 'package.json': scripts })(dir);
+      const real = path.join(temp('gritship-else-'), name);
+      fs.writeFileSync(real, lock);
+      fs.symlinkSync(real, path.join(dir, name));
+      expect(plan(dir)).toEqual({ ok: false, why: 'manager', detail: null });
+    }
+    // GritShip does read package.json, so that file still has a limit.
+    expect(
+      at({ 'package.json': scripts + ' '.repeat(2_000_000), 'package-lock.json': lock }),
+    ).toEqual({
+      ok: false,
+      why: 'none',
+      detail: null,
+    });
+  });
+
   it('takes a long lockfile of another tool, and no lockfile that is a link', () => {
     const scripts = pack({ test: 'vitest run' });
     const long = `${yarn4}${'# x\n'.repeat(300_000)}`;
