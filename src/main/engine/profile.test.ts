@@ -67,6 +67,14 @@ describe('AGENTS', () => {
     ]);
   });
 
+  // The request of Radar holds the product as it is now, the board, and lists that GritShip looked
+  // up. Nothing in it tells what changed since the run before.
+  it('says of Radar that it looks at the product as it is now, and who its tasks are for', () => {
+    expect(AGENTS.find(({ id }) => id === 'board')?.does).toBe(
+      'Looks at the product as it is now, decides what is worth doing next, and files that as tasks for Forge or for the owner.',
+    );
+  });
+
   // The screen shows these words on the card of the agent, and the reading AI decides by them.
   it('says of Beacon what its first version does, and no more', () => {
     const beacon = AGENTS.find(({ id }) => id === 'growth');

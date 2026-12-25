@@ -40,7 +40,7 @@ export const AGENTS: readonly Agent[] = [
   {
     id: 'board',
     name: 'Radar',
-    does: 'Looks at the product and at what happened since its last run, decides what is worth doing next, and files that as tasks for the other agents.',
+    does: 'Looks at the product as it is now, decides what is worth doing next, and files that as tasks for Forge or for the owner.',
     when: 'It fits a product that is still being worked on.',
   },
   {
