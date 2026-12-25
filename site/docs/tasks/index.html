@@ -241,10 +241,12 @@
         <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
         <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, before a person read the change. Any other change waits for you on its task.</li>
         <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
-        <li><strong>At most 3 tasks in a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A task counts once Forge began to work on it, whatever came of it. The count stays when you close the app.</li>
+        <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app.</li>
         <li><strong>Each task once.</strong> Helm does not give a task again when Forge left no change, or after you discarded the change. Only you can have Forge work on it again, with the button.</li>
+        <li><strong>When no AI could do the work, the task is given again.</strong> That is so when your plan is out of quota, for example. Forge then did no work on the task, whether you or Helm had it try. Such a try of Helm counts for the day, and Helm waits 30 minutes before it gives Forge a task again by itself.</li>
         <li><strong>One thing at a time.</strong> Helm gives no task while Forge works for the project already, or while the project is read. The round goes on until Forge is done, and Helm answers what you write meanwhile in a later round.</li>
         <li><strong>A try that did not begin does not count.</strong> When the repo cannot be fetched, for example, the round says so. Helm waits 30 minutes before it tries again by itself.</li>
+        <li><strong>You can end a wait.</strong> Press “Have Helm look now”, and Helm tries again at once. That does not change the limit of the day.</li>
       </ul>
       <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. When you quit GritShip while Forge works, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again.</p>
 
@@ -276,14 +278,18 @@
         </div>
         <div>
           <dt>“Next, Helm gives Forge the task …”</dt>
-          <dd>The switch for Forge is on, and this task is the next one as the board stands now. The screen also says how many tasks Helm gave Forge today.</dd>
+          <dd>The switch for Forge is on, and this task is the next one as the board stands now. The screen also says how often Helm gave Forge a task today.</dd>
+        </div>
+        <div>
+          <dt>“At the last try, Forge did no work, so Helm waits.”</dt>
+          <dd>Forge did not begin, or no AI could do the work. The screen names the time after which Helm gives Forge the next task by itself.</dd>
         </div>
         <div>
           <dt>“No open task fits now.”</dt>
           <dd>No open task is one that Forge could do alone and has not worked on yet, or each such task waits for Helm or for you.</dd>
         </div>
         <div>
-          <dt>“Helm gave Forge 3 tasks today, and that is the most for one day.”</dt>
+          <dt>“Helm gave Forge a task 3 times today, and that is the most for one day.”</dt>
           <dd>Helm can give the next one tomorrow. The button on a task still works.</dd>
         </div>
         <div>
