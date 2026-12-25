@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { Forged } from '../../shared/board';
-import { able, named, offer, outcome, plain, pledge, refusal, rest, shown, tally } from './forging';
+import type { Checks, Forged } from '../../shared/board';
+import {
+  able,
+  amiss,
+  named,
+  offer,
+  outcome,
+  plain,
+  pledge,
+  printout,
+  recheck,
+  refusal,
+  rest,
+  rows,
+  shown,
+  tally,
+  verdict,
+} from './forging';
 
 const at = '2026-12-25T09:30:00.000Z';
 const change = (more: object = {}): Forged => ({
@@ -47,7 +63,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it. It runs no command of the repo, and nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -120,6 +136,132 @@ describe('outcome', () => {
     expect(outcome(left('failed', 'git said no.'), 'UTC')).toBe(
       `Forge could not finish its work on ${when}: "git said no.". Try again.`,
     );
+  });
+});
+
+describe('the checks of the project', () => {
+  const ran = (
+    steps: [string, boolean, number, (string | null)?][],
+    rest: string[] = [],
+  ): Checks => ({
+    ran: true,
+    at: '2026-12-25T09:35:00.000Z',
+    steps: steps.map(([name, ok, secs, out]) => ({ name, ok, secs, out: out ?? null })),
+    left: rest,
+  });
+  const not = (why: string, detail: string | null = null) =>
+    ({ ran: false, at: '2026-12-25T09:35:00.000Z', why, detail }) as Checks;
+  const all = ran([
+    ['lint', true, 4],
+    ['typecheck', true, 0],
+    ['test', true, 61],
+    ['build', true, 600],
+  ]);
+  const broke = ran(
+    [
+      ['lint', true, 4],
+      ['test', false, 75, 'FAIL src/a.test.ts\n  expected 1 to be 2'],
+    ],
+    ['build'],
+  );
+
+  it('says how they ended on a change', () => {
+    expect(verdict(all, 'UTC')).toBe(
+      'All 4 checks of the project passed on 25 December 2026 at 09:35.',
+    );
+    expect(verdict(ran([['test', true, 2]]), 'UTC')).toBe(
+      'The check of the project passed on 25 December 2026 at 09:35.',
+    );
+    expect(verdict(broke, 'UTC')).toBe(
+      'The check "test" of the project failed on 25 December 2026 at 09:35. What comes after it was not run.',
+    );
+    expect(verdict(ran([['build', false, 9, null]]), 'UTC')).toBe(
+      'The check "build" of the project failed on 25 December 2026 at 09:35.',
+    );
+    expect(verdict(undefined)).toBe('The checks of the project were not run on this change.');
+  });
+
+  it('says why they did not run', () => {
+    expect(verdict(not('none'), 'UTC')).toBe(
+      'GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.',
+    );
+    expect(verdict(not('manager', 'pnpm'), 'UTC')).toBe(
+      'GritShip did not run the checks. This project installs its packages with pnpm, and GritShip can only use npm for now.',
+    );
+    expect(verdict(not('manager'), 'UTC')).toBe(
+      'GritShip did not run the checks. The repo has no package-lock.json, and GritShip installs only what such a file names.',
+    );
+    expect(verdict(not('tools'), 'UTC')).toBe(
+      'GritShip did not run the checks. It found no node and npm on this Mac.',
+    );
+    expect(verdict(not('install', 'npm error code E404'), 'UTC')).toBe(
+      'GritShip did not run the checks on 25 December 2026 at 09:35. The packages of the project could not be installed.',
+    );
+    expect(verdict(not('failed', 'git could not copy the change.'), 'UTC')).toBe(
+      'GritShip could not run the checks on 25 December 2026 at 09:35: "git could not copy the change.".',
+    );
+    expect(verdict(not('failed'), 'UTC')).toBe(
+      'GritShip could not run the checks on 25 December 2026 at 09:35.',
+    );
+  });
+
+  it('marks what is wrong, and not what is only a limit', () => {
+    expect([all, undefined, not('none'), not('manager', 'pnpm')].map(amiss)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([broke, not('tools'), not('install'), not('failed')].map(amiss)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it('lists them one by one: how long each ran, and what did not run', () => {
+    expect(rows(all)).toEqual([
+      { name: 'lint', said: 'passed in 4 s', state: 'passed' },
+      { name: 'typecheck', said: 'passed in under 1 s', state: 'passed' },
+      { name: 'test', said: 'passed in 1 min 1 s', state: 'passed' },
+      { name: 'build', said: 'passed in 10 min 0 s', state: 'passed' },
+    ]);
+    expect(rows(broke)).toEqual([
+      { name: 'lint', said: 'passed in 4 s', state: 'passed' },
+      { name: 'test', said: 'failed after 1 min 15 s', state: 'failed' },
+      { name: 'build', said: 'not run', state: 'left' },
+    ]);
+    // A full minute is said as a minute.
+    const minute: Checks = {
+      ran: true,
+      at: '2026-12-25T09:35:00.000Z',
+      steps: [
+        { name: 'lint', ok: true, secs: 59, out: null },
+        { name: 'test', ok: true, secs: 60, out: null },
+      ],
+      left: [],
+    };
+    expect(rows(minute).map((row) => row.said)).toEqual(['passed in 59 s', 'passed in 1 min 0 s']);
+    expect(rows(not('none'))).toEqual([]);
+    expect(rows(undefined)).toEqual([]);
+  });
+
+  it('gives what the failed check printed, or npm when it could not install', () => {
+    expect(printout(broke)).toBe('FAIL src/a.test.ts\n  expected 1 to be 2');
+    expect(printout(not('install', 'npm error code E404'))).toBe('npm error code E404');
+    expect(printout(ran([['build', false, 9, null]]))).toBeNull();
+    // A short reason is in the sentence already.
+    expect(printout(not('failed', 'git could not copy the change.'))).toBeNull();
+    expect(printout(not('manager', 'pnpm'))).toBeNull();
+    expect(printout(all)).toBeNull();
+    expect(printout(undefined)).toBeNull();
+  });
+
+  it('names the button by whether they ran before', () => {
+    expect(recheck(undefined)).toBe('Run the checks');
+    expect(recheck(all)).toBe('Run the checks again');
+    expect(recheck(not('tools'))).toBe('Run the checks again');
   });
 });
 

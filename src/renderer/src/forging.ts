@@ -1,6 +1,6 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
-import type { Filed, Forged, Task } from '../../shared/board';
+import type { Checks, Filed, Forged, Task } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { moment } from './planning';
@@ -20,7 +20,7 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
 /** What Forge does, said before the user starts it. `again` is true when the task has a change. */
 export function pledge(again: boolean): string {
   const what =
-    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it. It runs no command of the repo, and nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
+    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -68,6 +68,73 @@ export function outcome(did: Forged, zone?: string): string {
     case 'failed':
       return `Forge could not finish its work on ${when}${quoted(did.detail)}. Try again.`;
   }
+}
+
+/** How the checks of the project ended on a change. Without checks, they did not run on it. */
+export function verdict(checks: Checks | undefined, zone?: string): string {
+  if (!checks) return 'The checks of the project were not run on this change.';
+  const when = moment(checks.at, zone);
+  if (checks.ran) {
+    const failed = checks.steps.find((step) => !step.ok);
+    if (failed) {
+      const rest = checks.left.length ? ' What comes after it was not run.' : '';
+      return `The check "${failed.name}" of the project failed on ${when}.${rest}`;
+    }
+    return checks.steps.length === 1
+      ? `The check of the project passed on ${when}.`
+      : `All ${checks.steps.length} checks of the project passed on ${when}.`;
+  }
+  switch (checks.why) {
+    case 'none':
+      return 'GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.';
+    case 'manager':
+      return checks.detail
+        ? `GritShip did not run the checks. This project installs its packages with ${checks.detail}, and GritShip can only use npm for now.`
+        : 'GritShip did not run the checks. The repo has no package-lock.json, and GritShip installs only what such a file names.';
+    case 'tools':
+      return 'GritShip did not run the checks. It found no node and npm on this Mac.';
+    case 'install':
+      return `GritShip did not run the checks on ${when}. The packages of the project could not be installed.`;
+    case 'failed':
+      return `GritShip could not run the checks on ${when}${quoted(checks.detail)}.`;
+  }
+}
+
+/** True when the checks say that something is wrong: one failed, or they could not be run. */
+export function amiss(checks: Checks | undefined): boolean {
+  if (!checks) return false;
+  if (checks.ran) return checks.steps.some((step) => !step.ok);
+  return checks.why === 'tools' || checks.why === 'install' || checks.why === 'failed';
+}
+
+const took = (secs: number) =>
+  secs < 1 ? 'under 1 s' : secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+
+/** The checks one by one: the ones that ran, with how they ended, and then the ones that did not. */
+export function rows(
+  checks: Checks | undefined,
+): { name: string; said: string; state: 'passed' | 'failed' | 'left' }[] {
+  if (!checks?.ran) return [];
+  return [
+    ...checks.steps.map((step) =>
+      step.ok
+        ? { name: step.name, said: `passed in ${took(step.secs)}`, state: 'passed' as const }
+        : { name: step.name, said: `failed after ${took(step.secs)}`, state: 'failed' as const },
+    ),
+    ...checks.left.map((name) => ({ name, said: 'not run', state: 'left' as const })),
+  ];
+}
+
+/** The end of what was printed by the check that failed, or by npm when it could not install. */
+export function printout(checks: Checks | undefined): string | null {
+  if (!checks) return null;
+  if (checks.ran) return checks.steps.find((step) => !step.ok)?.out ?? null;
+  return checks.why === 'install' ? checks.detail : null;
+}
+
+/** What the button of the checks says. */
+export function recheck(checks: Checks | undefined): string {
+  return checks ? 'Run the checks again' : 'Run the checks';
 }
 
 /** The lines that were added to a file and taken out of it, as its row says. */

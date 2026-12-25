@@ -1,8 +1,10 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
+import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
-import { discard, known as forgeOf, patch, work } from './engine/forge';
+import { stopAll } from './engine/exec';
+import { discard, known as forgeOf, patch, recheck, work } from './engine/forge';
 import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
@@ -68,6 +70,7 @@ void app.whenReady().then(() => {
   answer('helm:round', (name) => round(name));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
+  answer('forge:check', (name, id) => recheck(name, id));
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));
@@ -85,3 +88,10 @@ void app.whenReady().then(() => {
 
 // Without a listener here Electron quits when the last window closes. A Mac app stays open.
 app.on('window-all-closed', () => {});
+
+// A job or a check that still runs has nobody to report to once the app is gone. Its
+// programs are stopped, and then the copy that a check worked in is removed.
+app.on('will-quit', () => {
+  stopAll();
+  tidy();
+});

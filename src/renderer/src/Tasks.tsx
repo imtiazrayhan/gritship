@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
+import type { Forge } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import { refusal as unstarted } from './forging';
@@ -40,6 +41,9 @@ const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 /** The time between two looks of the screen at the board and at Helm, which change by themselves. */
 const LOOK = 10_000;
 
+/** Forge at rest. */
+const IDLE: Forge = { task: null, step: null };
+
 /** Makes a change to the board. True when it was made. */
 type Change = (ask: () => Promise<Changed>) => Promise<boolean>;
 
@@ -47,9 +51,13 @@ type Change = (ask: () => Promise<Changed>) => Promise<boolean>;
 interface Smith {
   /** The number of the task that Forge works on, or null. */
   at: number | null;
+  /** What goes on for that task: an AI changes the code, or the checks of the project run. */
+  step: Forge['step'];
   /** Why Forge cannot begin now, or null when it can. */
   stop: string | null;
   start: (id: number) => void;
+  /** Runs the checks of the project again on the change of a task. */
+  check: (id: number) => void;
 }
 
 /** One task: its parts, what was written under it, what Forge did for it, and what the user can do with it. */
@@ -132,9 +140,11 @@ function Item({
         task={task}
         project={project}
         at={forge.at}
+        step={forge.step}
         stop={forge.stop}
         locked={locked}
         start={() => forge.start(task.id)}
+        check={() => forge.check(task.id)}
         discard={() => void change(() => window.gritship.forge.discard(project.name, task.id))}
       />
       <form className="say" onSubmit={(event) => void say(event)}>
@@ -259,8 +269,8 @@ export function Tasks({
   const [helm, setHelm] = useState<Helm | null>(null);
   const [steering, setSteering] = useState<'turn' | 'look' | null>(null);
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
-  // The number of the task that Forge works on.
-  const [forging, setForging] = useState<number | null>(null);
+  // The task that Forge works on, and whether its code is changed or its checks run.
+  const [forging, setForging] = useState<Forge>(IDLE);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -283,7 +293,7 @@ export function Tasks({
         if (!shown || at !== stamp.current) return;
         setBoard(nextBoard);
         setHelm(nextHelm);
-        setForging(nextForge.task);
+        setForging(nextForge);
       } catch {
         // The next look asks again.
       }
@@ -295,7 +305,7 @@ export function Tasks({
         setBoard(known);
         setHelm(lead);
         // Work of Forge that began before this screen opened goes on, and the looks follow it.
-        setForging(smith.task);
+        setForging(smith);
         if (known.running) {
           // A run that was started before this screen opened goes on. To ask again is to wait
           // for the same run.
@@ -352,13 +362,15 @@ export function Tasks({
     }
   };
 
-  const forge = async (id: number) => {
+  // Has Forge change the code for a task, or only run the checks again on the change it has.
+  const forge = async (id: number, step: 'code' | 'checks') => {
     // What the screen asked before this moment is older than what it knows now.
     stamp.current++;
-    setForging(id);
+    setForging({ task: id, step });
     setRefused(null);
     try {
-      const did = await window.gritship.forge.work(project.name, id);
+      const forges = window.gritship.forge;
+      const did = await (step === 'code' ? forges.work : forges.check)(project.name, id);
       stamp.current++;
       if (did.ok) setBoard(did.board);
       else setRefused(unstarted(did.why, did.detail));
@@ -366,10 +378,7 @@ export function Tasks({
       setRefused(failed(error));
     } finally {
       // Forge can be at work on another task: then that was why it did not begin on this one.
-      void window.gritship.forge.known(project.name).then(
-        (now) => setForging(now.task),
-        () => setForging(null),
-      );
+      void window.gritship.forge.known(project.name).then(setForging, () => setForging(IDLE));
     }
   };
 
@@ -424,14 +433,16 @@ export function Tasks({
       locked={changing}
       change={change}
       forge={{
-        at: forging,
+        at: forging.task,
+        step: forging.step,
         // A reading replaces what the agents work from, so Forge waits for it like Radar.
         stop: !ai.models
           ? trouble('ai', null)
           : paused
             ? 'Forge waits while GritShip reads the project.'
             : null,
-        start: (id) => void forge(id),
+        start: (id) => void forge(id, 'code'),
+        check: (id) => void forge(id, 'checks'),
       }}
     />
   );

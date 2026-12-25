@@ -46,10 +46,12 @@ export interface Bridge {
     round(name: string): Promise<Helm>;
   };
   forge: {
-    /** The task of a project that Forge works on now, if any. No AI is asked. */
+    /** The task of a project that Forge works on now, if any, and what goes on for it. No AI is asked. */
     known(name: string): Promise<Forge>;
     /** Has Forge change the code for one task, on the user's plan. This can take minutes. */
     work(name: string, id: number): Promise<Forging>;
+    /** Runs the checks of the project again on the change of a task. No AI is asked. This can take minutes. */
+    check(name: string, id: number): Promise<Forging>;
     /** Takes the change of a task away: its folder, its branch and its line on the task. */
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */

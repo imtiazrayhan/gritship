@@ -1,8 +1,28 @@
 import { useState } from 'react';
 import type { Filed, Task } from '../../shared/board';
-import type { Patch } from '../../shared/forge';
+import type { Forge, Patch } from '../../shared/forge';
 import type { Project } from '../../shared/project';
-import { able, named, offer, outcome, plain, pledge, rest, shown, tally } from './forging';
+import {
+  able,
+  amiss,
+  named,
+  offer,
+  outcome,
+  plain,
+  pledge,
+  printout,
+  recheck,
+  rest,
+  rows,
+  shown,
+  tally,
+  verdict,
+} from './forging';
+
+/** Shows the end of what a check printed first: the end says how it went. */
+const toEnd = (box: HTMLPreElement | null) => {
+  if (box) box.scrollTop = box.scrollHeight;
+};
 
 /** One changed file. Its changes are asked for when the row is opened, and not before. */
 function File({ file, project, task }: { file: Filed; project: Project; task: Task }) {
@@ -39,25 +59,33 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
   );
 }
 
-/** What Forge did for a task, and the buttons that have it work and that take its change away. */
+/**
+ * What Forge did for a task and how the checks of the project ended on it, with the buttons
+ * that have Forge work, that run the checks again and that take the change away.
+ */
 export function Work({
   task,
   project,
   at,
+  step,
   stop,
   locked,
   start,
+  check,
   discard,
 }: {
   task: Task;
   project: Project;
   /** The number of the task that Forge works on now, or null. */
   at: number | null;
+  /** What goes on for that task: an AI changes the code, or the checks run. */
+  step: Forge['step'];
   /** Why Forge cannot begin now, or null when it can. */
   stop: string | null;
   /** True while a change of the user is on its way. */
   locked: boolean;
   start: () => void;
+  check: () => void;
   discard: () => void;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
@@ -66,12 +94,17 @@ export function Work({
   const can = able(task, project);
   if (!did && !can) return null;
   const here = at === task.id;
+  // While its checks run, a change is on the board already and can be read.
+  const checking = here && step === 'checks';
+  const seen = !here || checking;
+  const checks = did?.ok ? did.checks : undefined;
+  const printed = printout(checks);
 
   return (
     <section className="work" aria-label="Forge">
       <h3>Forge</h3>
-      {did && !here && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
-      {did?.ok && !here && (
+      {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
+      {did?.ok && seen && (
         <ul className="files" aria-label="Changed files">
           {did.files.map((file) => (
             // A new change is a new list: a row that was open must not show the old text.
@@ -79,9 +112,44 @@ export function Work({
           ))}
         </ul>
       )}
-      {did?.ok && !here && did.more > 0 && <p className="about">{rest(did.more)}</p>}
+      {did?.ok && seen && did.more > 0 && <p className="about">{rest(did.more)}</p>}
+      {did?.ok && seen && (
+        <div className="checks" aria-live="polite">
+          <h4>Checks of the project</h4>
+          {checking ? (
+            <p className="note">
+              GritShip runs the checks of the project on a copy of this change now, shut in. This
+              can take a few minutes. You can leave this screen, and the checks go on.
+            </p>
+          ) : (
+            <>
+              <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
+              {rows(checks).length > 0 && (
+                <ul className="steps">
+                  {rows(checks).map((row) => (
+                    <li key={row.name}>
+                      <span className="path">{named(row.name)}</span>
+                      <span className={`lines ${row.state}`}>{row.said}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {printed && (
+                // What a check printed is shown as text. Nothing in it is run or read as a page.
+                <pre ref={toEnd} tabIndex={0} aria-label="The end of what it printed">
+                  {plain(printed)}
+                </pre>
+              )}
+              <p className="about">
+                The checks run on a copy of what Forge left. What you changed in the folder by hand
+                since is not in the copy.
+              </p>
+            </>
+          )}
+        </div>
+      )}
       <div aria-live="polite">
-        {here && (
+        {here && !checking && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
@@ -98,6 +166,11 @@ export function Work({
             onClick={start}
           >
             {offer(task, at)}
+          </button>
+        )}
+        {did?.ok && !here && (
+          <button type="button" className="button" disabled={locked || at !== null} onClick={check}>
+            {recheck(checks)}
           </button>
         )}
         {did?.ok && !here && !sure && (
