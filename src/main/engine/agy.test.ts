@@ -375,8 +375,6 @@ describe('proven', () => {
   };
   const record = (state: string) =>
     JSON.parse(fs.readFileSync(path.join(state, 'agy-limits.json'), 'utf8'));
-  const leftovers = () =>
-    fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('gritship-limits-'));
 
   it('trusts a version that kept to its limits, and tests it only once', async () => {
     const { bin } = stand();
@@ -496,12 +494,21 @@ describe('proven', () => {
   it('leaves none of its test folders behind', async () => {
     const { bin } = stand();
     const state = temp('gritship-state-');
-    const start = leftovers();
+    const good = safe({ runs: 0 });
+    // Other tests, and the app itself, may run the limits test at the same moment. So this
+    // test looks only at the folders that its own run made, not at all that are there.
+    const made = new Set<string>();
+    const watch: Run = (job) => {
+      const folder = job.prompt.match(/(\S*gritship-limits-[^/\s]+)\//)?.[1];
+      if (folder && fs.existsSync(folder)) made.add(folder);
+      return good(job);
+    };
 
-    await proven(state, bin, safe({ runs: 0 }));
+    await proven(state, bin, watch);
 
     expect(fs.readdirSync(path.join(state, 'agy-limits'))).toEqual([]);
-    expect(leftovers()).toEqual(start);
+    expect(made.size).toBe(1);
+    expect([...made].filter((folder) => fs.existsSync(folder))).toEqual([]);
     expect(fs.readdirSync(state).sort()).toEqual(['agy-limits', 'agy-limits.json']);
   });
 });
