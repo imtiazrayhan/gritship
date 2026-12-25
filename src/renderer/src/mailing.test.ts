@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import type { Unconnected } from '../../shared/mail';
+import { facts, KINDS, snag } from './mailing';
+
+const whys = [
+  'address',
+  'name',
+  'form',
+  'keychain',
+  'signin',
+  'sender',
+  'limit',
+  'refused',
+  'offline',
+  'certificate',
+  'unsure',
+  'failed',
+] as const satisfies readonly Unconnected[];
+// A reason that is added later does not compile until it stands in the list above.
+const missing: Exclude<Unconnected, (typeof whys)[number]>[] = [];
+
+describe('KINDS', () => {
+  it('says for both where the secret comes from', () => {
+    expect(KINDS.gmail.how).toBe(
+      'You need an app password of Google. It has 16 letters, and it is not the password of your account. Google makes one at myaccount.google.com/apppasswords. Your account must use 2-Step Verification for that.',
+    );
+    expect(KINDS.resend.how).toBe(
+      'You need an API key of Resend. Resend makes one at resend.com/api-keys. A key that may only send is enough. The sender address must be on a domain that you verified at resend.com/domains.',
+    );
+  });
+
+  it('says which of the two GritShip tests', () => {
+    expect(KINDS.gmail.test).toBe('GritShip signs in to Gmail once to test it, and sends nothing.');
+    expect(KINDS.resend.test).toBe(
+      'GritShip cannot test the key without sending an email. The first email that you send shows whether it works.',
+    );
+  });
+});
+
+describe('snag', () => {
+  it('has a sentence for every reason and both kinds, and says each time that nothing was stored', () => {
+    expect(missing).toEqual([]);
+    for (const service of ['gmail', 'resend'] as const) {
+      const said = whys.map((why) => snag(service, why, false));
+      expect(new Set(said).size).toBe(whys.length);
+      for (const words of said) expect(words).toMatch(/\. Nothing was stored\.$/);
+    }
+  });
+
+  it('says that the older connection stays, when there is one', () => {
+    expect(snag('gmail', 'offline', true)).toBe(
+      'GritShip got no connection to Gmail. Check your internet connection, then try again. Your older connection stays as it was.',
+    );
+  });
+
+  it('names the usual reason why Gmail refuses a sign-in, and where to get an app password', () => {
+    expect(snag('gmail', 'signin', false)).toBe(
+      'Gmail did not take this sign-in. Usually what you typed is not an app password, or 2-Step Verification is off. Google makes one at myaccount.google.com/apppasswords. Check the address too. Nothing was stored.',
+    );
+  });
+
+  it('tells a password of the account from an app password before Gmail is asked', () => {
+    expect(snag('gmail', 'form', false)).toBe(
+      'This is not an app password, so GritShip did not send it to Gmail. An app password has 16 letters. Google makes one at myaccount.google.com/apppasswords. Nothing was stored.',
+    );
+    expect(snag('resend', 'form', false)).toBe(
+      'This is not an API key of Resend. A key begins with re_. Resend makes one at resend.com/api-keys. Nothing was stored.',
+    );
+  });
+});
+
+describe('facts', () => {
+  it('shows the address, the name when there is one, and the day', () => {
+    const connection = {
+      service: 'gmail',
+      address: 'owner@example.com',
+      name: 'Sam Example',
+      added: '2026-12-25T10:02:00.000Z',
+    } as const;
+
+    expect(facts(connection, 'UTC')).toEqual([
+      { label: 'Address', value: 'owner@example.com' },
+      { label: 'Name', value: 'Sam Example' },
+      { label: 'Connected', value: '25 December 2026 at 10:02' },
+    ]);
+    expect(facts({ ...connection, name: '' }, 'UTC').map(({ label }) => label)).toEqual([
+      'Address',
+      'Connected',
+    ]);
+  });
+});

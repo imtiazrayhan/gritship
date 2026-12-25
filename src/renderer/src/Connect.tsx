@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AiState } from '../../shared/ai';
 import { agyCard, claudeCard, outlook, who, type Card } from './cards';
 import { Command } from './Command';
+import { Mail } from './Mail';
 
 function Tool({ card, testing, onTest }: { card: Card; testing: boolean; onTest: () => void }) {
   return (
@@ -94,6 +95,8 @@ export function Connect({ onContinue }: { onContinue: (ai: AiState) => void }) {
           </>
         )}
       </div>
+
+      <Mail />
 
       <div className="actions">
         <button

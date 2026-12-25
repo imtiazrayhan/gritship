@@ -728,6 +728,7 @@ dd {
 
 .helm .about,
 .launch > .about,
+.accounts > .about,
 .reach > .about {
   max-width: 68ch;
 }
@@ -834,4 +835,13 @@ dd {
 
 .reach .task > .row {
   padding: 16px 22px 0 38px;
+}
+
+/* A mail connection is a card with a form in it, so its row that opens begins at the edge. */
+.accounts .shut > summary {
+  padding-left: 0;
+}
+
+.accounts .note {
+  margin-top: 0;
 }

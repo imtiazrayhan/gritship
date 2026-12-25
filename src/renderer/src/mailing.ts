@@ -1,0 +1,119 @@
+// What the screens say about the mail connections of the user: Gmail and Resend. Words only, so
+// they can be tested without a window. What is said of a draft that goes out through one is in
+// signaling.ts.
+import type { Connection, Service, Unconnected } from '../../shared/mail';
+import { moment } from './planning';
+
+// Where a secret comes from. The page opens no address, so the user copies it into a browser.
+const GOOGLE = 'Google makes one at myaccount.google.com/apppasswords.';
+const RESEND = 'Resend makes one at resend.com/api-keys.';
+
+/** What the screen says of each kind of connection. */
+export interface Kind {
+  name: string;
+  about: string;
+  /** What the user needs, and where it comes from. */
+  how: string;
+  /** The names of the two fields that both kinds have, and an address as an example. */
+  address: string;
+  example: string;
+  secret: string;
+  /** Whether GritShip tests the secret before it keeps it. */
+  test: string;
+  /** What stays open once it is connected, if anything does. */
+  open: string | null;
+  /** Said while the app is asked to connect. */
+  wait: string;
+  /** What "Remove" does, and what it leaves with the service. */
+  remove: string;
+}
+
+export const KINDS: Record<Service, Kind> = {
+  gmail: {
+    name: 'Gmail',
+    about: 'Sends from your Gmail address.',
+    how: `You need an app password of Google. It has 16 letters, and it is not the password of your account. ${GOOGLE} Your account must use 2-Step Verification for that.`,
+    address: 'Your Gmail address',
+    example: 'you@gmail.com',
+    secret: 'App password',
+    test: 'GritShip signs in to Gmail once to test it, and sends nothing.',
+    open: null,
+    wait: 'GritShip signs in to Gmail…',
+    remove:
+      '"Remove" deletes the app password from this Mac. It stays valid at Google until you delete it there.',
+  },
+  resend: {
+    name: 'Resend',
+    about: 'Sends from an address of your own domain.',
+    how: `You need an API key of Resend. ${RESEND} A key that may only send is enough. The sender address must be on a domain that you verified at resend.com/domains.`,
+    address: 'Sender address',
+    example: 'you@your-product.com',
+    secret: 'API key',
+    test: 'GritShip cannot test the key without sending an email. The first email that you send shows whether it works.',
+    open: 'GritShip did not test this key when you connected it. The first email that you send shows whether it works.',
+    wait: 'GritShip stores the key…',
+    remove:
+      '"Remove" deletes the API key from this Mac. It stays valid at Resend until you delete it there.',
+  },
+};
+
+/** What a mail connection is for, said above both. */
+export const ABOUT =
+  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. A connection is for all your projects.';
+
+/** What happens with a secret, said before the user gives one. */
+export const KEEPING =
+  'GritShip encrypts an app password or an API key before it stores it on this Mac. The key for that is in your keychain. GritShip sends the secret only to the service that it is for, and gives it to no AI.';
+
+/** Said when the app did not answer, or could not do what it was asked. */
+export const BROKEN = 'That did not work. Try again.';
+
+/** Why nothing was connected. `older` is true when there is a connection of this kind. */
+export function snag(service: Service, why: Unconnected, older: boolean): string {
+  return `${reason(service, why)} ${older ? 'Your older connection stays as it was.' : 'Nothing was stored.'}`;
+}
+
+function reason(service: Service, why: Unconnected): string {
+  const { name } = KINDS[service];
+  const gmail = service === 'gmail';
+  switch (why) {
+    case 'address':
+      return 'GritShip cannot send from this address. Write one email address, such as you@example.com.';
+    case 'name':
+      return 'The name cannot have any of these signs in it: < > " \\. Write it without them.';
+    case 'form':
+      return gmail
+        ? `This is not an app password, so GritShip did not send it to Gmail. An app password has 16 letters. ${GOOGLE}`
+        : `This is not an API key of Resend. A key begins with re_. ${RESEND}`;
+    case 'keychain':
+      return `GritShip could not encrypt the ${gmail ? 'app password' : 'API key'} with your keychain. If macOS asks whether GritShip may use the keychain, allow it. Then try again.`;
+    case 'signin':
+      return gmail
+        ? `Gmail did not take this sign-in. Usually what you typed is not an app password, or 2-Step Verification is off. ${GOOGLE} Check the address too.`
+        : 'Resend did not take this API key.';
+    case 'sender':
+      return `${name} does not let you send from this address.`;
+    case 'limit':
+      return `${name} takes no sign-in from you now. Try again later.`;
+    case 'refused':
+      return `${name} refused the connection. Try again later.`;
+    case 'offline':
+      return `GritShip got no connection to ${name}. Check your internet connection, then try again.`;
+    case 'certificate':
+      return `The connection did not prove that it leads to ${name}, so GritShip did not use it. Something in your network can stand in between. Try another network.`;
+    case 'unsure':
+      return `${name} gave no clear answer. Try again.`;
+    case 'failed':
+      return BROKEN;
+  }
+}
+
+/** What the screen shows about a connection. The app does not tell the page more than this. */
+export function facts(connection: Connection, zone?: string): { label: string; value: string }[] {
+  const { address, name, added } = connection;
+  return [
+    { label: 'Address', value: address },
+    ...(name ? [{ label: 'Name', value: name }] : []),
+    { label: 'Connected', value: moment(added, zone) },
+  ];
+}
