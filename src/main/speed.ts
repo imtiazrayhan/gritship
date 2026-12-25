@@ -20,7 +20,7 @@ import {
 import type { Speed } from '../shared/speed';
 import { AFTER, LIMIT, loadOf, pageOf, READ, reasonOf, step, type Page } from './engine/speed';
 
-/** src/shared/speed.ts names this size too. */
+/** src/shared/speed.ts names this size too, and so does the request of Radar in engine/pagespeed.ts. */
 const SIZE = { width: 1280, height: 800 };
 
 /** In memory alone, for the name does not begin with `persist:`. */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agents, Kept, Source } from '../../shared/agents';
+import type { Agents, Kept } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
@@ -318,7 +318,7 @@ export function Tasks({
   // The services of the project. Only this screen turns them, so the looks do not ask for them.
   const [services, setServices] = useState<Known | null>(null);
   const [serving, setServing] = useState(false);
-  const [unserved, setUnserved] = useState<{ at: Source; text: string } | null>(null);
+  const [unserved, setUnserved] = useState<{ at: keyof Known; text: string } | null>(null);
   // What is known of Signal: its drafts, how its last run ended, and its limits.
   const [signal, setSignal] = useState<Signal | null>(null);
   // True while the screen waits for a run of Signal.
@@ -703,7 +703,7 @@ export function Tasks({
   };
 
   // Switches a service on or off for the project.
-  const serve = async (what: Source, on: boolean) => {
+  const serve = async (what: keyof Known, on: boolean) => {
     setServing(true);
     setUnserved(null);
     try {
@@ -753,6 +753,8 @@ export function Tasks({
   };
 
   const stop = board ? held(project, ai, board) : null;
+  // The page that GritShip measures for Radar: the engine takes the same one.
+  const live = project.repo ? (release?.url ?? null) : project.site;
   // Helm starts runs of Radar too, so a run can go on that this screen did not start.
   const atWork = busy === 'run' || board?.running === true;
   const beaconAtWork = seeking || beacon?.running === true;
@@ -844,6 +846,7 @@ export function Tasks({
         <Services
           services={services}
           repo={project.repo !== null}
+          page={live}
           connected={connections.some(({ service }) => service === 'gmail')}
           doing={serving}
           said={unserved}
@@ -893,7 +896,12 @@ export function Tasks({
                     ? turns('Radar', 'Signal')
                     : own
                       ? turns('Radar', called(own.name))
-                      : pledge(project, board.room, services?.github))}
+                      : pledge(
+                          project,
+                          board.room,
+                          services?.github,
+                          services?.speed && live !== null,
+                        ))}
             </p>
           )}
           {/* What is said of Beacon stands under what is said of Radar. */}

@@ -1,7 +1,9 @@
 // The speed of the live page of a project: the part that needs no window. It holds which address
-// is measured, where the window may go, what is read out of the page, and which numbers count.
-// The window itself is in src/main/speed.ts, for the engine does not know Electron. What the
-// numbers mean, and what they do not, is in src/shared/speed.ts.
+// is measured, where the window may go, what is read out of the page, and which numbers count. It
+// also reads the record of a run again. The window itself is in src/main/speed.ts, for the engine
+// does not know Electron. What the numbers mean, and what they do not, is in src/shared/speed.ts.
+// What Radar gets of them is in pagespeed.ts.
+import type { Loaded, Measured } from '../../shared/board';
 import type { Load, Unmeasured } from '../../shared/speed';
 import { isRecord } from './ask';
 import { hostsOf } from './profile';
@@ -124,4 +126,41 @@ export function loadOf(read: unknown, requests: unknown, bytes: unknown): Load |
     requests: Math.round(requests),
     bytes: Math.round(bytes),
   };
+}
+
+/** The numbers of a load that the record of a run keeps, as they were saved. Null when they do not show. */
+function loadedOf(value: unknown): Loaded | null {
+  if (!isRecord(value)) return null;
+  const { largestPaint, loaded, requests, bytes } = value;
+  if (!isTime(loaded) || (largestPaint !== null && !isTime(largestPaint))) return null;
+  if (!within(requests, 1, REQUESTS) || !within(bytes, 0, BYTES)) return null;
+  return { largestPaint, loaded, requests, bytes };
+}
+
+/** Every reason for no numbers that stands alone. The compiler asks here for a name that is new. */
+const REASONS: Record<Unmeasured | 'none', true> = {
+  none: true,
+  offline: true,
+  certificate: true,
+  late: true,
+  left: true,
+  failed: true,
+};
+
+/** What the measuring before a run gave, as it was saved. Null when it does not show. */
+export function measuredOf(value: unknown): Measured | null {
+  if (!isRecord(value)) return null;
+  if (value['ok'] === true) {
+    const load = loadedOf(value['load']);
+    return load && { ok: true, load };
+  }
+  if (value['ok'] !== false) return null;
+  const { status } = value;
+  if (value['why'] === 'status') {
+    return within(status, 400, 999) ? { ok: false, why: 'status', status } : null;
+  }
+  const why = (Object.keys(REASONS) as (keyof typeof REASONS)[]).find(
+    (one) => one === value['why'],
+  );
+  return why ? { ok: false, why } : null;
 }

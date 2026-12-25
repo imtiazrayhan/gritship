@@ -1,8 +1,9 @@
 // What the app's main process and its page tell each other about the services of a project. A
-// service is a place outside the product where GritShip reads before a run. Types only: the page
-// gets no code from here.
+// service is a place outside the product where GritShip reads before a run. The speed of the live
+// page has its switch here too, though GritShip measures that itself. Types only: the page gets no
+// code from here.
 
-/** The services that the owner switched on for a project. Each is off until then. */
+/** What the owner switched on for a project. Each is off until then. */
 export interface Services {
   /** Before a run, GritShip has gh read the repo of the project on GitHub. */
   github: boolean;
@@ -11,4 +12,6 @@ export interface Services {
    * of the connected Gmail that name the product.
    */
   gmail: boolean;
+  /** Before a run of Radar, GritShip loads the live page once and measures how fast it loads. */
+  speed: boolean;
 }

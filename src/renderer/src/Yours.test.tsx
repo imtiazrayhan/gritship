@@ -98,7 +98,7 @@ const drawn = (
   {
     now = rest as typeof rest | null,
     lead = helm() as Helm | null,
-    services = { github: false, gmail: false } as Services | null,
+    services = { github: false, gmail: false, speed: false } as Services | null,
     works = null as number | null,
     locked = false,
     refused = null as { at: number | null; text: string } | null,
@@ -178,7 +178,7 @@ describe('Yours', () => {
 
   it('offers for each agent that it reads GitHub, only where GitHub is switched on', () => {
     const agents = known([agent(1), agent(2, { github: true })]);
-    const services = { github: true, gmail: false };
+    const services = { github: true, gmail: false, speed: false };
     const html = drawn(agents, { services });
 
     expect(html).toContain(READS.github);
@@ -202,12 +202,12 @@ describe('Yours', () => {
         ([, on, label]) => `${label}: ${on}`,
       );
 
-    const mail = drawn(agents, { services: { github: false, gmail: true } });
+    const mail = drawn(agents, { services: { github: false, gmail: true, speed: false } });
     expect(mail).toContain(READS.gmail);
     expect(mail).not.toContain(READS.github);
     expect(choices(mail)).toEqual(['Agent 1 reads Gmail: true', 'Agent 2 reads Gmail: false']);
 
-    const both = drawn(agents, { services: { github: true, gmail: true } });
+    const both = drawn(agents, { services: { github: true, gmail: true, speed: false } });
     expect(both).toContain(READS.gmail);
     expect(both).toContain(READS.github);
     expect(choices(both)).toEqual([
@@ -218,6 +218,13 @@ describe('Yours', () => {
     ]);
   });
 
+  it('offers no choice for the speed of the live page: only Radar gets that', () => {
+    const agents = known([agent(1)]);
+    const on = { services: { github: false, gmail: false, speed: true } };
+
+    expect(drawn(agents, on)).toBe(drawn(agents));
+  });
+
   it('says what GritShip looked up for the last run of an agent, and not while the next one runs', () => {
     const last = {
       ...{ ok: true as const, at, by: 'claude' as const, added: 0, summary: '' },
@@ -226,7 +233,7 @@ describe('Yours', () => {
       mails: { ok: true as const, got: 3, more: 0 },
     };
     const agents = known([agent(1, { github: true, last })]);
-    const services = { github: true, gmail: true };
+    const services = { github: true, gmail: true, speed: false };
 
     const html = drawn(agents, { services });
     expect(html).toContain('<p class="note">This agent got 12 open issues from GitHub.</p>');

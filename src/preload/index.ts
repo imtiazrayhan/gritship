@@ -57,6 +57,7 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('services:known', name),
     github: (name, on) => ipcRenderer.invoke('services:github', name, on),
     gmail: (name, on) => ipcRenderer.invoke('services:gmail', name, on),
+    speed: (name, on) => ipcRenderer.invoke('services:speed', name, on),
   },
   release: {
     known: (name) => ipcRenderer.invoke('release:known', name),

@@ -122,6 +122,19 @@ describe('pledge', () => {
     );
   });
 
+  it('says that the live page is measured, for a repo and for a website, where that is on', () => {
+    const page =
+      ' GritShip also loads the live page once, measures it, and Radar gets the numbers. A run works on your';
+
+    expect(pledge(code, 5, true, true)).toContain(
+      `alerts of the repo on GitHub for it too.${page} AI plan`,
+    );
+    expect(pledge(site, 5, false, true)).toContain(
+      `adds at most 5 tasks to the list.${page} Claude plan`,
+    );
+    expect(pledge(site, 5, false, false)).not.toContain('live page');
+  });
+
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
       'Radar has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',

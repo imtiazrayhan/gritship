@@ -1,12 +1,13 @@
 // What the screen of one project says about its services, and about what GritShip looked up for
 // an agent before a run. gh, the command-line tool of GitHub, reads GitHub. GritShip reads Gmail
-// itself. Words only, so they can be tested without a window.
+// itself, and it measures the live page itself. Words only, so they can be tested without a window.
 import type { Source } from '../../shared/agents';
-import type { Listed, Ran, Subject, Unanswered, Unlisted } from '../../shared/board';
+import type { Listed, Measured, Ran, Subject, Unanswered, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
+import type { Unmeasured } from '../../shared/speed';
 import { advised } from './planning';
 
-/** The services, in the order of the screen, with the names that a reader knows. */
+/** The services that an agent of the user can read, in the order of the screen, with the names that a reader knows. */
 export const NAMES: Record<Source, string> = { github: 'GitHub', gmail: 'Gmail' };
 
 /** What the switch of each service does, in paragraphs. It is said before the user turns it on, and after. */
@@ -30,6 +31,28 @@ export const unconnected = (on: boolean): string =>
     ? 'Gmail is not connected any more, so your agents get no mail. Go back to the AI tools and connect it in the part "Mail", or turn this switch off.'
     : 'Gmail is not connected, so you cannot turn this switch on yet. Go back to the AI tools and connect it in the part "Mail". That part also says where the app password comes from.';
 
+/** What the switch of page speed does. Only Radar gets the numbers, so no agent has a choice for it. */
+export const SPEED: readonly string[] = [
+  'With this switch on, GritShip loads the live page once before each run of Radar, and measures how long that takes and how much comes over the network. Radar gets the numbers, and no word of the page. It is told to file a task about them only when it sees in the product what makes the page slow or heavy.',
+  'GritShip loads the page on this Mac, in a window that never shows, for 30 seconds at most. The window brings no cookie and no sign-in, and the page gets no permission in it. The numbers are those of one first visit, on this Mac and over your network. They are no average, and not what your visitors get. The visitor counter of your site can count this visit.',
+  'The numbers go to the vendor of the AI tool, with the request of Radar. Beacon, Signal and the agents of your own do not get them. No AI can turn this switch.',
+];
+
+/** Which page is measured, and where its address comes from. */
+export const measures = (page: string, repo: boolean): string =>
+  repo
+    ? `The live page is ${page}. You named it in the part "Release".`
+    : `The live page is ${page}, the site of this project.`;
+
+/**
+ * Said at the switch of page speed while GritShip knows no live page. That is so only for a project
+ * with a repo. `on` is how the switch stands.
+ */
+export const unnamed = (on: boolean): string =>
+  on
+    ? 'GritShip knows no live page of this project any more, so Radar gets no numbers. Name the page again in the part "Release", or turn this switch off.'
+    : 'GritShip knows no live page of this project, so you cannot turn this switch on yet. Name the page in the part "Release" and turn the switch there on. The address stays when you turn that switch off again.';
+
 /** Said above the agents of the user while a service is on: what the choice for each of them means. */
 export const READS: Record<Source, string> = {
   github:
@@ -48,7 +71,7 @@ interface Words {
   access?: string;
 }
 
-const GITHUB: Record<Exclude<Subject, 'advisories' | 'mails'>, Words> = {
+const GITHUB: Record<Exclude<Subject, 'advisories' | 'mails' | 'speed'>, Words> = {
   runs: {
     one: 'one failed run',
     many: 'failed runs',
@@ -126,6 +149,46 @@ function mailed(list: Listed, who: string): string {
   return `${who} got no mail. ${why[list.why] ?? UNREAD.failed}`;
 }
 
+/** A time in seconds, with one decimal: one load tells no more than that. */
+const seconds = (ms: number) =>
+  ms < 50 ? 'under 0.1 seconds' : `${(ms / 1000).toFixed(1)} seconds`;
+
+/** A size as a browser gives it: a kilobyte has 1000 bytes. */
+function size(bytes: number): string {
+  if (bytes >= 999_500) return `${(bytes / 1_000_000).toFixed(1)} megabytes`;
+  const kilobytes = Math.round(bytes / 1000);
+  if (kilobytes < 1) return 'less than 1 kilobyte';
+  return kilobytes === 1 ? '1 kilobyte' : `${kilobytes} kilobytes`;
+}
+
+/** Why GritShip has no numbers of the live page. A page that answered with an error is named by its status. */
+const UNTIMED: Record<Unmeasured | 'none', string> = {
+  none: 'GritShip knows no live page of this project any more. Name it again in the part "Release".',
+  offline: 'GritShip got no connection to the site, or lost it.',
+  certificate:
+    'The site did not prove that it is the right one, so GritShip loaded nothing from it. Its certificate is not in order, or something in your network stands in between.',
+  late: 'The page was not loaded and measured within 30 seconds.',
+  left: 'The page sent the browser on to another site, and GritShip does not follow it there.',
+  failed: 'GritShip could not measure the page, and cannot tell why.',
+};
+
+/** What GritShip measured of the live page, or why it measured nothing. The run went on without it. */
+function timed(speed: Measured, who: string): string {
+  if (!speed.ok) {
+    const why =
+      speed.why === 'status'
+        ? `The page answered with an error: the status ${speed.status}.`
+        : UNTIMED[speed.why];
+    return `${who} got no numbers on the speed of the live page. ${why}`;
+  }
+  const { largestPaint, loaded, requests, bytes } = speed.load;
+  const largest = largestPaint
+    ? `The largest text or picture was there after ${seconds(largestPaint)}. `
+    : '';
+  const asked = requests === 1 ? 'one request' : `${requests} requests`;
+  return `GritShip loaded the live page once and measured it for ${who}. ${largest}The page was loaded after ${seconds(loaded)}, with ${asked} and ${size(bytes)}.`;
+}
+
 /**
  * What GritShip looked up for the last run of an agent, one line for each thing. Empty when it
  * looked up nothing. `who` names the agent at the start of a sentence.
@@ -138,5 +201,6 @@ export function lookedUp(ran: Ran | null | undefined, who: string): string[] {
     if (list) lines.push(given(GITHUB[name], list, who));
   }
   if (ran.mails) lines.push(mailed(ran.mails, who));
+  if (ran.speed) lines.push(timed(ran.speed, who));
   return lines;
 }

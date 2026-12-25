@@ -1,6 +1,6 @@
 import type { Source } from '../../shared/agents';
 import type { Services as Known } from '../../shared/services';
-import { ABOUT, NAMES, unconnected } from './serving';
+import { ABOUT, measures, NAMES, SPEED, unconnected, unnamed } from './serving';
 
 /** One service with its switch. `stop` says what is missing for it, and then it can only go off. */
 function Service({
@@ -54,10 +54,14 @@ function Service({
   );
 }
 
-/** The services of a project, each with its switch. GitHub is there only for a project with a repo. */
+/**
+ * The services of a project and the speed of its live page, each with its switch. GitHub is there
+ * only for a project with a repo.
+ */
 export function Services({
   services,
   repo,
+  page,
   connected,
   doing,
   said,
@@ -65,22 +69,23 @@ export function Services({
 }: {
   services: Known;
   repo: boolean;
+  /** The address of the live page. Null when the user named none. */
+  page: string | null;
   /** True when the user connected Gmail. */
   connected: boolean;
   /** True while a turn of a switch is on its way. */
   doing: boolean;
   /** Why the last turn did not work, and of which switch, when it did not. */
-  said: { at: Source; text: string } | null;
-  turn: (what: Source, on: boolean) => void;
+  said: { at: keyof Known; text: string } | null;
+  turn: (what: keyof Known, on: boolean) => void;
 }) {
-  const of = (what: Source) => ({
-    name: NAMES[what],
-    about: ABOUT[what],
+  const state = (what: keyof Known) => ({
     on: services[what],
     doing,
     said: said?.at === what ? said.text : null,
     turn: (on: boolean) => turn(what, on),
   });
+  const of = (what: Source) => ({ name: NAMES[what], about: ABOUT[what], ...state(what) });
   return (
     <>
       {repo && (
@@ -90,6 +95,13 @@ export function Services({
         label="GritShip reads the mails that name this product for agents of your own"
         stop={connected ? null : unconnected(services.gmail)}
         {...of('gmail')}
+      />
+      <Service
+        name="Page speed"
+        label="GritShip measures how fast the live page of this product loads, for Radar"
+        about={page ? [measures(page, repo), ...SPEED] : SPEED}
+        stop={page ? null : unnamed(services.speed)}
+        {...state('speed')}
       />
     </>
   );

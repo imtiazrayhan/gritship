@@ -1,7 +1,7 @@
 // What can be tested of the speed of a page without a window. The window needs a real Electron.
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { loadOf, pageOf, READ, reasonOf, step } from './speed';
+import { loadOf, measuredOf, pageOf, READ, reasonOf, step } from './speed';
 
 describe('the page that is measured', () => {
   it('is on the host of the address, with and without www', () => {
@@ -191,6 +191,51 @@ describe('the script that reads the page', () => {
       firstPaint: null,
       largestPaint: null,
       shift: 0,
+    });
+  });
+});
+
+describe('the record of a measuring, as a run kept it', () => {
+  const load = { largestPaint: 2300, loaded: 3100, requests: 42, bytes: 1_800_000 };
+
+  it('is read back as it was written', () => {
+    for (const saved of [
+      { ok: true, load },
+      { ok: true, load: { ...load, largestPaint: null } },
+      { ok: false, why: 'status', status: 503 },
+      ...['none', 'offline', 'certificate', 'late', 'left', 'failed'].map((why) => ({
+        ok: false,
+        why,
+      })),
+    ]) {
+      expect(measuredOf(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    }
+  });
+
+  it('is nothing when it does not show, and holds nothing that was put beside it', () => {
+    for (const saved of [
+      null,
+      'fast',
+      {},
+      { ok: true },
+      { ok: true, load: { ...load, loaded: null } },
+      { ok: true, load: { ...load, largestPaint: 'soon' } },
+      { ok: true, load: { ...load, requests: 0 } },
+      { ok: true, load: { ...load, bytes: '1800000' } },
+      { ok: false },
+      { ok: false, why: 'a reason of my own' },
+      { ok: false, why: 'status' },
+      { ok: false, why: 'status', status: 200 },
+      { ok: false, why: 'status', status: '500' },
+      { why: 'late' },
+    ]) {
+      expect(measuredOf(saved), JSON.stringify(saved)).toBeNull();
+    }
+    const more = { ok: true, load: { ...load, title: 'Buy now' }, words: 'Buy now' };
+    expect(measuredOf(more)).toEqual({ ok: true, load });
+    expect(measuredOf({ ok: false, why: 'late', words: 'Buy now' })).toEqual({
+      ok: false,
+      why: 'late',
     });
   });
 });

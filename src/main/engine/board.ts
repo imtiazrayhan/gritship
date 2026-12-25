@@ -16,11 +16,13 @@ import type {
   Listed,
   Mark,
   Marks,
+  Measured,
   Note,
   Opened,
   Priority,
   Pushed,
   Ran,
+  Records,
   Released,
   Review,
   Step,
@@ -43,6 +45,7 @@ import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import { measuredOf } from './speed';
 
 /** The tasks that one run may add. */
 export const PER_RUN = 5;
@@ -280,15 +283,6 @@ const UNLISTED: Record<Unlisted, true> = {
   certificate: true,
 };
 
-/** Everything that GritShip looks up. The compiler asks here for a name that is new. */
-const SUBJECTS: Record<Subject, true> = {
-  advisories: true,
-  runs: true,
-  alerts: true,
-  issues: true,
-  mails: true,
-};
-
 /** What a look-up gave, as it was saved. Null when it does not show. */
 function listedOf(value: unknown): Listed | null {
   if (!isRecord(value)) return null;
@@ -301,9 +295,22 @@ function listedOf(value: unknown): Listed | null {
   return { ok: false, why, tool: line(value['tool'], 40) || null };
 }
 
+/**
+ * Everything that GritShip looks up, each with what reads its record from the disk. The compiler
+ * asks here for a name that is new.
+ */
+const SUBJECTS: Record<Subject, (value: unknown) => Listed | Measured | null> = {
+  advisories: listedOf,
+  runs: listedOf,
+  alerts: listedOf,
+  issues: listedOf,
+  mails: listedOf,
+  speed: measuredOf,
+};
+
 /** The records of look-ups under their names, as a run keeps them. */
-const recordsOf = (all: readonly (readonly [string, Listed | null])[]) =>
-  Object.fromEntries(all.filter(([, record]) => record)) as Partial<Record<Subject, Listed>>;
+const recordsOf = (all: readonly (readonly [string, Listed | Measured | null])[]) =>
+  Object.fromEntries(all.filter(([, record]) => record)) as Records;
 
 /** How a run ended, as it was saved. Null when it does not show. */
 export function ranOf(value: unknown): Ran | null {
@@ -319,7 +326,7 @@ export function ranOf(value: unknown): Ran | null {
       by,
       added,
       summary: line(summary, 300),
-      ...recordsOf(Object.keys(SUBJECTS).map((name) => [name, listedOf(value[name])])),
+      ...recordsOf(Object.entries(SUBJECTS).map(([name, read]) => [name, read(value[name])])),
     };
   }
   if (value['ok'] !== false) return null;
@@ -710,7 +717,8 @@ export interface Kind<T> {
 export interface Looked extends Omit<Kind<never>, 'row'> {
   /** The entries as the agent gets them. Empty when there are none, and when there is no list. */
   text: string;
-  record: Listed;
+  /** The speed of the live page is no list, so it has a record of its own kind. */
+  record: Listed | Measured;
 }
 
 /** What a look-up found, in the form that a run needs. */

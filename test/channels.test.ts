@@ -69,8 +69,13 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  it('lets the page ask which services are on for a project, and turn GitHub and Gmail', () => {
-    for (const channel of ['services:known', 'services:github', 'services:gmail']) {
+  it('lets the page ask which services are on for a project, and turn GitHub, Gmail and page speed', () => {
+    for (const channel of [
+      'services:known',
+      'services:github',
+      'services:gmail',
+      'services:speed',
+    ]) {
       expect(asked).toContain(channel);
       expect(answered).toContain(channel);
     }
@@ -177,12 +182,28 @@ describe('the channels between the page and the app', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(main).toContain("answer('agents:run', (name, id) => startAgent(name, id));");
-    expect(main).toContain("answer('helm:round', (name) => round(name, { agent: startAgent }));");
-    expect(main).toContain('watch(() => void tick({ agent: startAgent }));');
+    expect(main).toContain(
+      "answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));",
+    );
+    expect(main).toContain('watch(() => void tick({ agent: startAgent, radar: startRadar }));');
     // Each of the three is named in its import and in that one place, and nowhere else.
     for (const name of ['round', 'tick', 'watch', 'runAgent']) {
       const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
       expect(uses, name).toHaveLength(2);
     }
+  });
+
+  // The run of Radar in the engine can measure nothing by itself: a window takes Electron. The test
+  // above holds that Helm starts Radar with it too, by hand and by its timer.
+  it('has Radar run with what measures the live page, whoever starts it: the page, or Helm', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toMatch(/import \{ measure \} from '\.\/speed';/);
+    expect(main).toContain('const startRadar = (name: unknown) => radar(name, { measure });');
+    expect(main).toContain("answer('board:run', (name) => startRadar(name));");
+    // The import and that one use: no other agent is started with it, and the page has no way to it.
+    expect(main.match(/\bmeasure\b/g)).toHaveLength(2);
+    // Helm gets the run under this name too, which is no other way to start one.
+    expect(main.match(/(?<!\/)\bradar\b(?!:)/g)).toHaveLength(2);
   });
 });

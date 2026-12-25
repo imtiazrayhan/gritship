@@ -773,7 +773,7 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
     root,
     models: readers,
     ask: live('helm'),
-    radar: (project) => radar(project, root),
+    radar: (project) => radar(project, { root }),
     beacon: (project) => runBeacon(project, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),

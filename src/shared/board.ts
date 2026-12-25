@@ -2,6 +2,7 @@
 // tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
 // page gets no code from here.
 import type { Unfetched } from './mail';
+import type { Load, Speed } from './speed';
 
 /** p1: broken or unsafe now. p2: a clear improvement. p3: nice to have. */
 export type Priority = 'p1' | 'p2' | 'p3';
@@ -377,9 +378,10 @@ export type Unrun =
  * of the agent and in the record of the run. `advisories`: the known faults in the packages of
  * the lockfile. The others come from GitHub. `runs`: the failed runs of GitHub Actions on the
  * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues. `mails` comes
- * from Gmail: the newest mails that name the product.
+ * from Gmail: the newest mails that name the product. `speed` comes from no service: GritShip
+ * loads the live page once and measures it.
  */
-export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails';
+export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed';
 
 /** Why a tool on this Mac gave no list of something that GritShip looks up. */
 export type Unanswered =
@@ -417,10 +419,20 @@ export type Unlisted = Unanswered | Unfetched;
 export type Listed =
   { ok: true; got: number; more: number } | { ok: false; why: Unlisted; tool: string | null };
 
+/** The numbers of one load of the live page that the record of a run keeps: the ones that the screen names. */
+export type Loaded = Pick<Load, 'largestPaint' | 'loaded' | 'requests' | 'bytes'>;
+
 /**
- * How a run of Radar ended. `at` is when, as an ISO date. What was looked up for the run stands
- * in it under its own name, and is not there when nobody looked it up.
+ * What the measuring of the live page before a run gave. `none` is a reason that only a run has:
+ * GritShip knows no live page of the project.
  */
+export type Measured =
+  { ok: true; load: Loaded } | { ok: false; why: 'none' } | Extract<Speed, { ok: false }>;
+
+/** What was looked up for a run, each thing under its own name. One that nobody looked up is not there. */
+export type Records = Partial<Record<Exclude<Subject, 'speed'>, Listed>> & { speed?: Measured };
+
+/** How a run of Radar ended. `at` is when, as an ISO date. */
 export type Ran =
   | ({
       ok: true;
@@ -428,7 +440,7 @@ export type Ran =
       by: 'agy' | 'claude';
       added: number;
       summary: string;
-    } & Partial<Record<Subject, Listed>>)
+    } & Records)
   | { ok: false; at: string; why: Unrun; detail: string | null };
 
 /** The board of a project as it is now. */

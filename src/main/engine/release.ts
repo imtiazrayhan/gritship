@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
 import { find } from './profile';
@@ -52,6 +53,14 @@ export function stateOf(folder: string): Release {
   // On without a page: a release could not be tested, so nothing is released.
   return { on: saved['on'] === true && url !== null, url, ...(script ? { script } : {}) };
 }
+
+/**
+ * The address of the live page of a project, as the owner gave it: the site of a website, and for a
+ * repo the page that releases are tested on, also while the release is switched off. Null when the
+ * owner named none.
+ */
+export const livePage = (project: Project, folder: string): string | null =>
+  project.repo ? stateOf(folder).url : project.site;
 
 function save(folder: string, release: Release): void {
   // Written whole or not at all: Forge may read it in the same moment.

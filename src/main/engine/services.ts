@@ -1,8 +1,9 @@
 // The services that the owner switched on for a project. A service is a place outside the product
 // that holds something about it. With its switch on, GritShip reads a fixed list of things there
 // before a run, and gives the answers to the agent as data. GitHub is in github.ts, and Gmail is
-// in gmail.ts. A switch is off until the owner turns it on, and no AI can turn it: its file is
-// outside the folder of every job.
+// in gmail.ts. The third switch asks no service: with it on, GritShip measures the live page
+// itself, in pagespeed.ts. A switch is off until the owner turns it on, and no AI can turn it: its
+// file is outside the folder of every job.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,8 +12,9 @@ import { isRecord } from './ask';
 import { known as connections } from './mail';
 import { find } from './profile';
 import { projectsRoot } from './project';
+import { livePage } from './release';
 
-const OFF: Services = { github: false, gmail: false };
+const OFF: Services = { github: false, gmail: false, speed: false };
 
 const fileOf = (folder: string) => path.join(folder, 'services.json');
 
@@ -24,9 +26,9 @@ export function stateOf(folder: string): Services {
   } catch {
     return OFF;
   }
-  return isRecord(saved)
-    ? { github: saved['github'] === true, gmail: saved['gmail'] === true }
-    : OFF;
+  if (!isRecord(saved)) return OFF;
+  const on = (name: keyof Services) => saved[name] === true;
+  return { github: on('github'), gmail: on('gmail'), speed: on('speed') };
 }
 
 function save(folder: string, services: Services): void {
@@ -70,6 +72,22 @@ export function turnGmail(name: unknown, on: unknown, root = projectsRoot): Serv
     const folder = path.join(root, project.name);
     const there = connections(path.dirname(root)).some(({ service }) => service === 'gmail');
     save(folder, { ...stateOf(folder), gmail: on === true && there });
+  }
+  return known(name, root);
+}
+
+/**
+ * Switches the measuring of the live page on or off for a project. Only a plain yes switches it on,
+ * and only while GritShip knows that page: what the owner says yes to is the loading of an address
+ * that they gave. When the address is gone later, the switch stays as it is, like the one of Gmail
+ * without its connection.
+ */
+export function turnSpeed(name: unknown, on: unknown, root = projectsRoot): Services {
+  const project = find(name, root);
+  if (project) {
+    const folder = path.join(root, project.name);
+    const there = livePage(project, folder) !== null;
+    save(folder, { ...stateOf(folder), speed: on === true && there });
   }
   return known(name, root);
 }

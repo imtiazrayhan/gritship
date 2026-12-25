@@ -37,16 +37,20 @@ export function held(project: Project, ai: AiState, board: Board): string | null
 
 /**
  * What a run does, said before the user starts one. `room` is the number of tasks that it may
- * add, and `github` is true when the user switched GitHub on.
+ * add. `github` is true when the user switched GitHub on, and `speed` when GritShip measures the
+ * live page for the run.
  */
-export function pledge(project: Project, room: number, github = false): string {
+export function pledge(project: Project, room: number, github = false, speed = false): string {
   const most = `at most ${count(room)}`;
   const more = github
     ? ' gh reads the failed runs and the open Dependabot alerts of the repo on GitHub for it too.'
     : '';
+  const page = speed
+    ? ' GritShip also loads the live page once, measures it, and Radar gets the numbers.'
+    : '';
   return project.repo
-    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list.${more} A run works on your AI plan and can take a few minutes.`
-    : `Radar has Claude Code read pages of this website, and of no other site, and adds ${most} to the list. A run works on your Claude plan and can take a few minutes.`;
+    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list.${more}${page} A run works on your AI plan and can take a few minutes.`
+    : `Radar has Claude Code read pages of this website, and of no other site, and adds ${most} to the list.${page} A run works on your Claude plan and can take a few minutes.`;
 }
 
 /** Why a run added nothing. */

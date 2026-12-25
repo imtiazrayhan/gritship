@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Listed, Ran, Subject, Unlisted } from '../../shared/board';
+import type { Listed, Measured, Ran, Records, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
-import { ABOUT, lookedUp, READS, unconnected } from './serving';
+import { ABOUT, lookedUp, measures, READS, SPEED, unconnected, unnamed } from './serving';
 
-const ran = (more: Partial<Record<Subject, Listed>> = {}): Ran => ({
+const ran = (more: Records = {}): Ran => ({
   ok: true,
   at: '2026-12-25T10:02:00.000Z',
   by: 'claude',
@@ -62,6 +62,42 @@ describe('what the screen says of the switch of Gmail', () => {
         'Go back to the AI tools and connect it in the part "Mail"',
       );
     }
+  });
+});
+
+describe('what the screen says of the switch of page speed', () => {
+  it('says what is loaded, from where, what the numbers are not, who gets them, and where they go', () => {
+    const said = SPEED.join(' ');
+
+    for (const part of [
+      'GritShip loads the live page once before each run of Radar',
+      'Radar gets the numbers, and no word of the page.',
+      'on this Mac, in a window that never shows, for 30 seconds at most',
+      'no cookie and no sign-in, and the page gets no permission',
+      'They are no average, and not what your visitors get.',
+      'The visitor counter of your site can count this visit.',
+      'go to the vendor of the AI tool',
+      'Beacon, Signal and the agents of your own do not get them.',
+    ]) {
+      expect(said).toContain(part);
+    }
+  });
+
+  it('names the page that is measured, and where its address comes from', () => {
+    const page = 'https://www.thing.example/app';
+
+    expect(measures(page, true)).toBe(
+      'The live page is https://www.thing.example/app. You named it in the part "Release".',
+    );
+    expect(measures(page, false)).toBe(
+      'The live page is https://www.thing.example/app, the site of this project.',
+    );
+  });
+
+  it('says how to name one when there is none, and what a switch that is on does then', () => {
+    expect(unnamed(false)).toContain('you cannot turn this switch on yet');
+    expect(unnamed(true)).toContain('so Radar gets no numbers');
+    for (const on of [true, false]) expect(unnamed(on)).toContain('in the part "Release"');
   });
 });
 
@@ -149,6 +185,53 @@ describe('lookedUp', () => {
     }
     // A reason of a tool can only be in a file that was changed by hand.
     expect(line('tools')).toBe(`This agent got no mail. ${said.failed}`);
+  });
+
+  /** The line on the speed of the live page. */
+  const timed = (speed: Measured) => lookedUp(ran({ speed }), 'Radar').join('\n');
+  const load = { largestPaint: 2310, loaded: 3149, requests: 42, bytes: 1_812_345 };
+
+  it('says what was measured of the live page in one line, with units', () => {
+    expect(timed({ ok: true, load })).toBe(
+      'GritShip loaded the live page once and measured it for Radar. The largest text or picture was there after 2.3 seconds. The page was loaded after 3.1 seconds, with 42 requests and 1.8 megabytes.',
+    );
+    expect(timed({ ok: true, load: { ...load, largestPaint: null } })).toBe(
+      'GritShip loaded the live page once and measured it for Radar. The page was loaded after 3.1 seconds, with 42 requests and 1.8 megabytes.',
+    );
+    // After the lists, on a line of its own.
+    const all = lookedUp(ran({ speed: { ok: true, load }, alerts: got(1) }), 'Radar');
+    expect(all).toHaveLength(2);
+    expect(all[1]).toContain('measured it for Radar');
+  });
+
+  it('gives a small number in the unit that a reader can use', () => {
+    const end = (more: object) =>
+      timed({ ok: true, load: { ...load, ...more } }).replace(/^.*The page was loaded /, '');
+
+    expect(end({ loaded: 20, requests: 1, bytes: 900 })).toBe(
+      'after under 0.1 seconds, with one request and 1 kilobyte.',
+    );
+    expect(end({ loaded: 50, bytes: 300 })).toBe(
+      'after 0.1 seconds, with 42 requests and less than 1 kilobyte.',
+    );
+    expect(end({ bytes: 999_400 })).toContain('999 kilobytes');
+    expect(end({ bytes: 999_500 })).toContain('1.0 megabytes');
+  });
+
+  it('says for every reason why the live page was not measured', () => {
+    const start = 'Radar got no numbers on the speed of the live page. ';
+    const said = (why: Exclude<Measured, { ok: true }>['why']) =>
+      timed(why === 'status' ? { ok: false, why, status: 500 } : { ok: false, why });
+
+    expect(said('status')).toBe(start + 'The page answered with an error: the status 500.');
+    expect(said('none')).toContain('Name it again in the part "Release".');
+    expect(said('offline')).toBe(start + 'GritShip got no connection to the site, or lost it.');
+    expect(said('certificate')).toContain('did not prove that it is the right one');
+    expect(said('late')).toBe(start + 'The page was not loaded and measured within 30 seconds.');
+    expect(said('left')).toContain('sent the browser on to another site');
+    expect(said('failed')).toBe(
+      start + 'GritShip could not measure the page, and cannot tell why.',
+    );
   });
 
   it('says nothing when nobody looked anything up, and nothing of a run that failed', () => {

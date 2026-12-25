@@ -37,7 +37,7 @@ import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
-import { known as servicesOf, turnGithub, turnGmail } from './engine/services';
+import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {
   correct as correctLogin,
@@ -47,6 +47,7 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
+import { measure } from './speed';
 import { takePath } from './terminal';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
@@ -169,6 +170,9 @@ const vault: Vault = {
 const startAgent = (name: unknown, id: unknown) =>
   runAgent(name, id, { inbox: (terms) => readMail(terms, vault) });
 
+/** Has Radar run, for the page or for Helm, with what measures the live page for it. */
+const startRadar = (name: unknown) => radar(name, { measure });
+
 function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
@@ -190,7 +194,7 @@ function start(): void {
   answer('projects:read', (name) => read(name));
   answer('projects:correct', (name, words) => correct(name, words));
   answer('board:known', (name) => boardOf(name));
-  answer('board:run', (name) => radar(name));
+  answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the
   // user are cut to size where they are read.
   answer('board:close', (name, id, as) => close(name, id, as));
@@ -218,7 +222,7 @@ function start(): void {
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
-  answer('helm:round', (name) => round(name, { agent: startAgent }));
+  answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
@@ -231,6 +235,8 @@ function start(): void {
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
   answer('services:gmail', (name, on) => turnGmail(name, on));
+  // The page gives no address: the engine reads the one that the owner named from the disk.
+  answer('services:speed', (name, on) => turnSpeed(name, on));
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
@@ -256,7 +262,7 @@ function start(): void {
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
-  watch(() => void tick({ agent: startAgent }));
+  watch(() => void tick({ agent: startAgent, radar: startRadar }));
 
   try {
     if (canLogin()) correctLogin();

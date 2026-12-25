@@ -114,6 +114,11 @@ export interface Bridge {
      * read there before the next run of an agent.
      */
     gmail(name: string, on: boolean): Promise<Services>;
+    /**
+     * Switches the measuring of the live page on or off for a project. It goes on only while
+     * GritShip knows that page. Nothing is loaded before the next run of Radar.
+     */
+    speed(name: string, on: boolean): Promise<Services>;
   };
   release: {
     /** Whether Forge releases by itself for a project, and the live page that it tests then. */
