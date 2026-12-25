@@ -132,6 +132,46 @@ export function printout(checks: Checks | undefined): string | null {
   return checks.why === 'install' ? checks.detail : null;
 }
 
+/** A name that can stand in a command as it is. A check can give a service any name. */
+const usable = (name: string) => /^[\w.-]+$/.test(name);
+
+/**
+ * What to say when macOS was told to switch a background service off or on while the checks
+ * ran. A check can ask for that from inside its box. The first line says what happened, and
+ * one line follows for each service. Empty when no mark changed.
+ */
+export function switched(checks: Checks | undefined): string[] {
+  const marks = checks?.marks;
+  if (!marks) return [];
+  if (marks === 'unread') {
+    return [
+      'GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether a check changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)',
+    ];
+  }
+  const all = marks.changed.length + marks.more;
+  const how = (verb: string, goal: string, name: string) =>
+    usable(name)
+      ? ` To switch it ${goal}, run this in the Terminal: launchctl ${verb} gui/$(id -u)/${name}`
+      : ' Its name holds letters that do not belong in a command, so none is given here.';
+  const said = [
+    `While the checks ran, macOS was told to switch ${all === 1 ? 'a background service' : `${all} background services`} of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.`,
+    ...marks.changed.map(({ name, off, was }) => {
+      const service = `"${named(name)}"`;
+      if (off)
+        return `${service} is now marked as switched off. macOS does not load it the next time, for example after a restart.${how('enable', 'on again', name)}`;
+      if (was === true)
+        return `${service} was switched off, and is now marked as switched on.${how('disable', 'off again', name)}`;
+      return `${service} is now marked as switched on. It had no mark before. That changes something only for a service whose own file says that it is switched off.`;
+    }),
+  ];
+  if (marks.more > 0) {
+    said.push(
+      `${marks.more === 1 ? 'One more mark' : `${marks.more} more marks`} changed. This lists all marks: launchctl print-disabled gui/$(id -u)`,
+    );
+  }
+  return said;
+}
+
 /** What the button of the checks says. */
 export function recheck(checks: Checks | undefined): string {
   return checks ? 'Run the checks again' : 'Run the checks';

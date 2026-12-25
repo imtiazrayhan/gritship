@@ -15,6 +15,7 @@ import {
   rest,
   rows,
   shown,
+  switched,
   tally,
   verdict,
 } from './forging';
@@ -124,6 +125,11 @@ export function Work({
           ) : (
             <>
               <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
+              {switched(checks).map((said) => (
+                <p className="note problem" key={said}>
+                  {said}
+                </p>
+              ))}
               {rows(checks).length > 0 && (
                 <ul className="steps">
                   {rows(checks).map((row) => (

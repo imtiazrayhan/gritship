@@ -14,6 +14,7 @@ import {
   rest,
   rows,
   shown,
+  switched,
   tally,
   verdict,
 } from './forging';
@@ -218,6 +219,70 @@ describe('the checks of the project', () => {
       true,
       true,
     ]);
+  });
+
+  it('says which background services were switched off or on while the checks ran', () => {
+    const marked = (changed: { name: string; off: boolean; was: boolean | null }[], more = 0) =>
+      switched({ ...all, marks: { changed, more } });
+
+    expect(marked([{ name: 'com.me.bot', off: true, was: false }])).toEqual([
+      'While the checks ran, macOS was told to switch a background service of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.',
+      '"com.me.bot" is now marked as switched off. macOS does not load it the next time, for example after a restart. To switch it on again, run this in the Terminal: launchctl enable gui/$(id -u)/com.me.bot',
+    ]);
+    expect(
+      marked(
+        [
+          { name: 'com.me.old', off: false, was: true },
+          { name: 'com.me.new', off: false, was: null },
+        ],
+        1,
+      ),
+    ).toEqual([
+      'While the checks ran, macOS was told to switch 3 background services of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.',
+      '"com.me.old" was switched off, and is now marked as switched on. To switch it off again, run this in the Terminal: launchctl disable gui/$(id -u)/com.me.old',
+      '"com.me.new" is now marked as switched on. It had no mark before. That changes something only for a service whose own file says that it is switched off.',
+      'One more mark changed. This lists all marks: launchctl print-disabled gui/$(id -u)',
+    ]);
+    expect(marked([{ name: 'a', off: true, was: null }], 1)[0]).toMatch(
+      /^While the checks ran, macOS was told to switch 2 background services of this Mac off or on\./,
+    );
+    expect(marked([{ name: 'a', off: true, was: null }], 12).at(-1)).toBe(
+      '12 more marks changed. This lists all marks: launchctl print-disabled gui/$(id -u)',
+    );
+  });
+
+  it('gives no command for a service whose name could do harm in one', () => {
+    // A check can give a mark any name, and the command is made to be copied.
+    for (const name of ['x; rm -rf ~', 'a b', '$(id)', 'a`b`', 'a/../b', 'com.me.bot\u202e', '']) {
+      const [, said] = switched({
+        ...all,
+        marks: { changed: [{ name, off: true, was: null }], more: 0 },
+      });
+
+      expect(said).toMatch(
+        /Its name holds letters that do not belong in a command, so none is given here\.$/,
+      );
+      expect(said).not.toContain('launchctl');
+    }
+    // A letter that cannot be seen is shown as its number.
+    expect(
+      switched({
+        ...all,
+        marks: { changed: [{ name: 'bot\u202e', off: true, was: null }], more: 0 },
+      })[1],
+    ).toMatch(/^"bot\\u\{202e\}" is now marked/);
+  });
+
+  it('says so when the marks of the background services could not be read', () => {
+    expect(switched({ ...all, marks: 'unread' })).toEqual([
+      'GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether a check changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)',
+    ]);
+  });
+
+  it('says nothing of background services when no mark changed', () => {
+    expect(switched(all)).toEqual([]);
+    expect(switched(not('none'))).toEqual([]);
+    expect(switched(undefined)).toEqual([]);
   });
 
   it('lists them one by one: how long each ran, and what did not run', () => {
