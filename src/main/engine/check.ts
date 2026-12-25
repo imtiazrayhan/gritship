@@ -138,6 +138,8 @@ interface At {
 interface How {
   /** What the tool is called on the PATH. Its downloads are kept in a folder of the same name. */
   program: string;
+  /** The names by which a script of the repo can call it. */
+  names: readonly string[];
   /**
    * How it installs exactly what the lockfile names, and runs no script and no other code of the
    * repo or of a package.
@@ -156,6 +158,7 @@ interface How {
 const HOW: Record<Other, How> = {
   pnpm: {
     program: 'pnpm',
+    names: ['pnpm', 'pnpx'],
     install: ({ cache }) => [
       'install',
       '--frozen-lockfile',
@@ -183,6 +186,7 @@ const HOW: Record<Other, How> = {
   },
   'yarn 1': {
     program: 'yarn',
+    names: ['yarn'],
     install: () => ['install', '--frozen-lockfile', '--ignore-scripts'],
     atInstall: ({ cache }) => ({ YARN_CACHE_FOLDER: cache }),
     // The setting yarnPath names a yarn in the repo, which would run in the place of this one.
@@ -192,6 +196,7 @@ const HOW: Record<Other, How> = {
   },
   'yarn 2 or later': {
     program: 'yarn',
+    names: ['yarn'],
     // Without the last option, yarn runs the install scripts of the repo itself, whatever the
     // setting for scripts says. The option had another name in yarn 2.
     install: ({ major }) => [
@@ -213,6 +218,7 @@ const HOW: Record<Other, How> = {
   },
   bun: {
     program: 'bun',
+    names: ['bun', 'bunx'],
     // A clone of a file is a file of its own, so a check cannot change what bun keeps.
     install: () => ['install', '--frozen-lockfile', '--ignore-scripts', '--backend=clonefile'],
     atInstall: ({ cache }) => ({
@@ -430,9 +436,14 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
   }
   const readable = [box, ...open, ...(phase === 'install' ? [cache] : [])];
   const writable = [box, ...(phase === 'install' ? [cache] : [])];
-  const way = [...new Set(readable.flatMap(above))].filter((dir) =>
-    CLOSED.some((closed) => inside(closed, dir)),
-  );
+  // A script of the repo can call the tool by its name. That is a link most of the time, and to
+  // follow a link a step has to ask what it is.
+  const names =
+    phase === 'check' && installer
+      ? HOW[installer.name].names.map((name) => path.join(installer.bin, name))
+      : [];
+  const asked = [...readable.flatMap(above), ...names.flatMap((file) => [file, ...above(file)])];
+  const way = [...new Set(asked)].filter((dir) => CLOSED.some((closed) => inside(closed, dir)));
   for (const file of [...readable, ...way, tools.node]) {
     // A path stands in the rules between quotes.
     if (/["\\\p{Cc}]/u.test(file))

@@ -601,6 +601,30 @@ describe('rules', () => {
     expect(text).not.toContain(base.cache);
   });
 
+  it('lets a check ask what the names of the tool are, and nothing else in their folder', () => {
+    const tool: Installer = {
+      name: 'pnpm',
+      bin: '/Users/someone/.npm-global/bin',
+      cmd: [found.node, '/Users/someone/.npm-global/lib/node_modules/pnpm/bin/pnpm.mjs'],
+      root: '/Users/someone/.npm-global/lib/node_modules/pnpm',
+      major: 11,
+    };
+    const text = rules({ ...base, phase: 'check', installer: tool });
+
+    const of = text.split('\n').filter((row) => row.includes(tool.bin));
+    expect(of).toHaveLength(1);
+    expect(of[0]).toMatch(/^\(allow file-read-metadata /);
+    expect(of[0]?.match(/"[^"]*\.npm-global\/bin[^"]*"/g)).toEqual([
+      `"${tool.bin}/pnpm"`,
+      `"${tool.bin}"`,
+      `"${tool.bin}/pnpx"`,
+    ]);
+    // The install starts the tool by its own file.
+    expect(rules({ ...base, phase: 'install', port: 50123, installer: tool })).not.toContain(
+      tool.bin,
+    );
+  });
+
   it('refuses a tool whose folder would open the home folder', () => {
     const loose: Installer = {
       name: 'yarn 1',
@@ -1702,6 +1726,53 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     }
     expect(four.install.env['YARN_HTTPS_PROXY']).toBe(four.install.env['HTTPS_PROXY']);
     expect(four.run.env['YARN_HTTPS_PROXY']).toBeUndefined();
+  }, 120_000);
+
+  it('lets a script call the tool by its name, through a link in a closed place', async () => {
+    const dir = temp('gritship-tool-');
+    const [bin, root] = [path.join(dir, 'bin'), path.join(dir, 'lib')];
+    fs.mkdirSync(bin);
+    fs.mkdirSync(root);
+    const beside = path.join(bin, 'beside.txt');
+    fs.writeFileSync(beside, 'secret');
+    const script = path.join(root, 'bun.cjs');
+    fs.writeFileSync(
+      script,
+      `#!${found.node}
+      const fs = require('fs'), cp = require('child_process');
+      const [step] = process.argv.slice(2);
+      if (step === 'named') console.log('called as', process.argv[1].split('/').pop());
+      else if (step !== 'install') {
+        const tried = (what, run) => {
+          try { run(); console.log(what, 'ok'); } catch (error) { console.log(what, error.code); }
+        };
+        for (const name of ['bun', 'bunx']) tried(name, () => cp.execFileSync(name, ['named'], { stdio: 'inherit' }));
+        tried('list', () => fs.readdirSync(${JSON.stringify(bin)}));
+        tried('beside', () => fs.readFileSync(${JSON.stringify(beside)}));
+        process.exit(1);
+      }
+      `,
+      { mode: 0o755 },
+    );
+    for (const name of ['bun', 'bunx']) fs.symlinkSync('../lib/bun.cjs', path.join(bin, name));
+
+    const did = await check(repoOf({ 'package.json': pack({ test: 'x' }), 'bun.lock': 'x' }), {
+      // Only the folder of the tool can hold a bun here.
+      tools: () => ({ ...found, bin }),
+      installer: () => ({ name: 'bun', bin, cmd: [found.node, script], root, major: null }),
+      temp: temp('gritship-temp-'),
+      caches: temp('gritship-cache-'),
+    });
+
+    const out = did.ran ? did.steps[0]?.out : null;
+    expect(out?.split('\n')).toEqual([
+      'called as bun',
+      'bun ok',
+      'called as bunx',
+      'bunx ok',
+      'list EPERM',
+      'beside EPERM',
+    ]);
   }, 120_000);
 
   const own = real && installer('pnpm', real.node);
