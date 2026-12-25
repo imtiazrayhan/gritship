@@ -231,6 +231,18 @@ describe('brief', () => {
     expect(prompt).toContain('Never say that something was done to the product.');
   });
 
+  it('tells Helm that Forge works only when the owner asks it to', () => {
+    const asked = [old(4, { by: 'you' })];
+
+    const prompt = brief(code, profile(), asked, asked);
+
+    expect(prompt).toContain(
+      'Forge, the agent that changes code, works on a task only when the owner presses its button on that task. You cannot start it.',
+    );
+    expect(prompt).not.toContain('not built yet');
+    expect(prompt).toContain('Never say that something will be done to it either.');
+  });
+
   it('says what does not show, and that a website has no repo', () => {
     const prompt = brief(site, words, [old(1, { by: 'claude', notes: [mine('Hm.')] })], []);
 
