@@ -1,0 +1,512 @@
+// Projects are made with the real git here. A folder on this disk stands in for GitHub.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  add,
+  answers,
+  gitRefusal,
+  githubRemotes,
+  list,
+  projectsRoot,
+  shown,
+  target,
+} from './project';
+
+const made: string[] = [];
+const temp = (name: string) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  made.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** A repo with one commit, as a stand-in for the repo on GitHub. */
+function origin(): string {
+  const dir = temp('gritship-origin-');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  git('init', '--quiet');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+  // A developer's own setting must not ask for a key here.
+  git('config', 'commit.gpgsign', 'false');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n');
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'first');
+  return dir;
+}
+
+/** A projects folder that does not exist yet, as on a Mac that never had a project. */
+const freshRoot = () => path.join(temp('gritship-home-'), 'GritShip');
+
+const drafts = (root: string) =>
+  fs.existsSync(root) ? fs.readdirSync(root).filter((name) => name.startsWith('.')) : [];
+
+describe('projectsRoot', () => {
+  it('is no folder that a clone of this repo in the home folder would be', () => {
+    // A Mac does not tell capital letters apart: ~/GritShip is ~/gritship, where a
+    // contributor may well keep the code of the app.
+    const inHome = path.relative(os.homedir(), projectsRoot);
+
+    expect(inHome.split(path.sep)[0]?.toLowerCase()).not.toBe('gritship');
+    expect(inHome).toBe(path.join('.gritship', 'projects'));
+  });
+});
+
+describe('shown', () => {
+  it('writes a folder in the home folder with ~, and every other folder in full', () => {
+    expect(shown('/Users/someone/.gritship/projects/thing', '/Users/someone')).toBe(
+      '~/.gritship/projects/thing',
+    );
+    expect(shown('/Users/someone-else/thing', '/Users/someone')).toBe('/Users/someone-else/thing');
+    expect(shown('/Volumes/disk/thing', '/Users/someone')).toBe('/Volumes/disk/thing');
+  });
+});
+
+describe('target', () => {
+  it('reads a GitHub repo in the forms that people paste', () => {
+    const repo = { kind: 'repo', owner: 'Owner', repo: 'my.repo-1', ssh: false };
+
+    for (const link of [
+      'https://github.com/Owner/my.repo-1',
+      'github.com/Owner/my.repo-1',
+      '  https://www.github.com/Owner/my.repo-1/  ',
+      'https://github.com/Owner/my.repo-1.git',
+      'https://github.com/Owner/my.repo-1/tree/main/src?tab=readme#top',
+    ]) {
+      expect(target(link), link).toEqual(repo);
+    }
+    expect(target('git@github.com:Owner/my.repo-1.git')).toEqual({ ...repo, ssh: true });
+    expect(target('ssh://git@github.com/Owner/my.repo-1')).toEqual({ ...repo, ssh: true });
+  });
+
+  it('says so when a GitHub link names no repo', () => {
+    expect(target('https://github.com/owner')).toEqual({ kind: 'none', why: 'account' });
+    expect(target('github.com')).toEqual({ kind: 'none', why: 'account' });
+  });
+
+  it('lets no name through that could leave the projects folder or read as a command', () => {
+    for (const link of [
+      'https://github.com/owner/..',
+      'https://github.com/owner/.',
+      'https://github.com/owner/%2e%2e',
+      'https://github.com/-owner/repo',
+      'https://github.com/owner/repo;rm',
+      'https://github.com/owner/$(id)',
+      'git@github.com:owner/..',
+      'git@github.com:owner/.',
+      'git@github.com:owner/.git',
+      'git@github.com:owner/--upload-pack=x',
+      'git@github.com:../../etc/repo',
+    ]) {
+      expect(target(link).kind, link).toBe('none');
+    }
+  });
+
+  it('says that a repo on another host does not work yet', () => {
+    expect(target('https://gitlab.com/owner/repo')).toEqual({ kind: 'none', why: 'host' });
+    expect(target('bitbucket.org/owner/repo')).toEqual({ kind: 'none', why: 'host' });
+  });
+
+  it('reads a website, with or without https in front', () => {
+    expect(target('example.com')).toEqual({
+      kind: 'site',
+      url: 'https://example.com/',
+      host: 'example.com',
+      name: 'example.com',
+    });
+    expect(target('https://WWW.Example.com/shop?utm=1#top')).toEqual({
+      kind: 'site',
+      url: 'https://www.example.com/shop',
+      host: 'example.com',
+      name: 'example.com',
+    });
+    expect(target('http://example.com:8080')).toMatchObject({
+      url: 'http://example.com:8080/',
+      name: 'example.com-8080',
+    });
+  });
+
+  it('refuses what is neither a repo nor a website on the internet', () => {
+    for (const link of [
+      '',
+      '   ',
+      'owner/repo',
+      'my product',
+      'localhost:3000',
+      'http://127.0.0.1/',
+      'http://0x7f.1/',
+      'http://[::1]/',
+      'ftp://example.com',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'mailto:someone@example.com',
+      `https://example.com/${'a'.repeat(2000)}`,
+      42,
+      null,
+      undefined,
+      { link: 'example.com' },
+    ]) {
+      expect(target(link), String(link)).toEqual({ kind: 'none', why: 'link' });
+    }
+  });
+
+  it('refuses a link with a sign-in in it', () => {
+    expect(target('https://someone:secret@example.com')).toEqual({ kind: 'none', why: 'link' });
+    expect(target('https://token@github.com/owner/repo')).toEqual({ kind: 'none', why: 'link' });
+  });
+});
+
+describe('gitRefusal', () => {
+  // The words of git 2.54 and of GitHub, copied from real runs.
+  const lost =
+    'fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n';
+
+  it('knows a repo that GitHub does not show', () => {
+    const https =
+      "remote: Repository not found.\nfatal: repository 'https://github.com/a/b.git/' not found\n";
+
+    expect(gitRefusal(https)).toBe('access');
+    expect(gitRefusal(`ERROR: Repository not found.\n${lost}`)).toBe('access');
+    expect(gitRefusal(`git@github.com: Permission denied (publickey).\n${lost}`)).toBe('access');
+    expect(
+      gitRefusal(
+        "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+      ),
+    ).toBe('access');
+    expect(gitRefusal(`fatal: '/no/such' does not appear to be a git repository\n${lost}`)).toBe(
+      'access',
+    );
+  });
+
+  it('knows a Mac that cannot reach GitHub', () => {
+    const https =
+      "fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com\n";
+    const ssh = `ssh: Could not resolve hostname github.com: nodename nor servname provided\n${lost}`;
+
+    expect(gitRefusal(https)).toBe('offline');
+    expect(gitRefusal(ssh)).toBe('offline');
+    expect(gitRefusal(https + ssh)).toBe('offline');
+    expect(gitRefusal('', true)).toBe('offline');
+  });
+
+  it('believes a clear no over a second way that only timed out', () => {
+    const closed = 'remote: Repository not found.\n';
+    const slow = `ssh: connect to host github.com port 22: Operation timed out\n${lost}`;
+
+    expect(gitRefusal(closed + slow, true)).toBe('access');
+  });
+
+  it('gives no reason that it does not know', () => {
+    expect(gitRefusal('fatal: early EOF\n')).toBe('failed');
+    expect(gitRefusal('')).toBe('failed');
+  });
+});
+
+describe('githubRemotes', () => {
+  it('tries the way of the link first, and the other way after it', () => {
+    const https = 'https://github.com/owner/repo.git';
+    const ssh = 'git@github.com:owner/repo.git';
+
+    expect(githubRemotes('owner', 'repo', false)).toEqual([https, ssh]);
+    expect(githubRemotes('owner', 'repo', true)).toEqual([ssh, https]);
+  });
+});
+
+describe('add', () => {
+  it('clones a repo into a folder of its own and lists the project', async () => {
+    const root = freshRoot();
+    const from = origin();
+
+    const added = await add('github.com/Owner/Thing', { root, remotes: () => [from] });
+
+    const project = {
+      name: 'thing',
+      folder: path.join(root, 'thing'),
+      repo: 'https://github.com/Owner/Thing',
+      site: null,
+    };
+    expect(added).toEqual({ ok: true, project });
+    expect(fs.readFileSync(path.join(root, 'thing/repo/README.md'), 'utf8')).toBe('# A product\n');
+    expect(
+      JSON.parse(fs.readFileSync(path.join(root, 'thing/project.json'), 'utf8')),
+    ).toMatchObject({ repo: 'https://github.com/Owner/Thing', site: null });
+    expect(list(root)).toEqual([project]);
+    expect(drafts(root)).toEqual([]);
+  });
+
+  it('tells the remotes whether the link was an SSH link', async () => {
+    const seen: unknown[] = [];
+    const from = origin();
+    const remotes = (...args: [string, string, boolean]) => {
+      seen.push(args);
+      return [from];
+    };
+
+    await add('git@github.com:owner/one.git', { root: freshRoot(), remotes });
+    await add('https://github.com/owner/two', { root: freshRoot(), remotes });
+
+    expect(seen).toEqual([
+      ['owner', 'one', true],
+      ['owner', 'two', false],
+    ]);
+  });
+
+  it('takes the next address when the first one stays closed', async () => {
+    const root = freshRoot();
+
+    const added = await add('github.com/owner/thing', {
+      root,
+      remotes: () => ['/no/such/repo', origin()],
+    });
+
+    expect(added.ok).toBe(true);
+    expect(fs.existsSync(path.join(root, 'thing/repo/.git'))).toBe(true);
+  });
+
+  it('does not add a repo twice, whatever the letters', async () => {
+    const root = freshRoot();
+    let asked = 0;
+    const from = origin();
+    const remotes = () => {
+      asked++;
+      return [from];
+    };
+    await add('github.com/Owner/Thing', { root, remotes });
+
+    const again = await add('https://github.com/owner/thing.git', { root, remotes });
+
+    expect(again).toEqual({ ok: false, why: 'exists', detail: 'thing' });
+    expect(asked).toBe(1);
+    expect(list(root)).toHaveLength(1);
+  });
+
+  it('puts the name of the owner in front when the short name is in use', async () => {
+    const root = freshRoot();
+    const remotes = () => [origin()];
+    await add('github.com/first/thing', { root, remotes });
+
+    const second = await add('github.com/Second/Thing', { root, remotes });
+
+    expect(second).toMatchObject({ ok: true, project: { name: 'second-thing' } });
+    expect(list(root).map((project) => project.name)).toEqual(['second-thing', 'thing']);
+  });
+
+  it('touches no folder that is there already', async () => {
+    const root = freshRoot();
+    fs.mkdirSync(path.join(root, 'thing'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'owner-thing'));
+    fs.writeFileSync(path.join(root, 'thing/notes.txt'), 'mine');
+
+    const added = await add('github.com/owner/thing', { root, remotes: () => [origin()] });
+
+    expect(added).toEqual({ ok: false, why: 'taken', detail: path.join(root, 'thing') });
+    expect(fs.readdirSync(path.join(root, 'thing'))).toEqual(['notes.txt']);
+    expect(fs.readdirSync(path.join(root, 'owner-thing'))).toEqual([]);
+  });
+
+  it('gives a repo that starts with a dot a name that can be listed', async () => {
+    const root = freshRoot();
+
+    const added = await add('github.com/owner/.github', { root, remotes: () => [origin()] });
+
+    expect(added).toMatchObject({ ok: true, project: { name: 'owner-.github' } });
+    expect(list(root)).toHaveLength(1);
+  });
+
+  it('says that the repo is closed to this Mac, and makes no folder', async () => {
+    const root = freshRoot();
+
+    const added = await add('github.com/owner/private', {
+      root,
+      remotes: () => ['/no/such/repo', '/no/such/other'],
+    });
+
+    expect(added).toEqual({ ok: false, why: 'access', detail: null });
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
+  it('leaves nothing behind when the clone fails halfway', async () => {
+    const root = freshRoot();
+    const broken = origin();
+    // The names of the branches are still there, so git finds the repo. Its content is not.
+    fs.rmSync(path.join(broken, '.git/objects'), { recursive: true });
+    fs.mkdirSync(path.join(broken, '.git/objects'));
+
+    const added = await add('github.com/owner/thing', { root, remotes: () => [broken] });
+
+    expect(added).toMatchObject({ ok: false, why: 'failed' });
+    expect(added.ok === false && added.detail).toBeTruthy();
+    expect(fs.readdirSync(root)).toEqual([]);
+    expect(list(root)).toEqual([]);
+  });
+
+  it('adds a website that answers', async () => {
+    const root = freshRoot();
+    const asked: string[] = [];
+    const reach = async (url: string) => {
+      asked.push(url);
+      return true;
+    };
+
+    const added = await add('www.example.com/shop?x=1', { root, reach });
+
+    const project = {
+      name: 'example.com',
+      folder: path.join(root, 'example.com'),
+      repo: null,
+      site: 'https://www.example.com/shop',
+    };
+    expect(added).toEqual({ ok: true, project });
+    expect(asked).toEqual(['https://www.example.com/shop']);
+    expect(list(root)).toEqual([project]);
+    expect(fs.readdirSync(path.join(root, 'example.com'))).toEqual(['project.json']);
+    expect(drafts(root)).toEqual([]);
+  });
+
+  it('does not add a website that gives no answer', async () => {
+    const root = freshRoot();
+
+    const added = await add('exmaple.com', { root, reach: async () => false });
+
+    expect(added).toEqual({ ok: false, why: 'silent', detail: 'exmaple.com' });
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
+  it('does not add a website twice, and takes no folder of another project', async () => {
+    const root = freshRoot();
+    const reach = async () => true;
+    await add('example.com', { root, reach });
+
+    expect(await add('https://example.com/', { root, reach })).toEqual({
+      ok: false,
+      why: 'exists',
+      detail: 'example.com',
+    });
+    expect(await add('example.com/other', { root, reach })).toEqual({
+      ok: false,
+      why: 'taken',
+      detail: path.join(root, 'example.com'),
+    });
+  });
+
+  it('refuses a bad link before it does anything', async () => {
+    const root = freshRoot();
+    const never = () => {
+      throw new Error('must not be asked');
+    };
+
+    expect(await add(42, { root, remotes: never, reach: never })).toEqual({
+      ok: false,
+      why: 'link',
+      detail: null,
+    });
+    expect(await add('gitlab.com/a/b', { root, remotes: never })).toMatchObject({ why: 'host' });
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
+  it('adds one project at a time', async () => {
+    const root = freshRoot();
+    let answer: (there: boolean) => void = () => {};
+    const slow = () => new Promise<boolean>((resolve) => (answer = resolve));
+
+    const first = add('example.com', { root, reach: slow });
+    const second = await add('example.org', { root, reach: async () => true });
+    answer(true);
+
+    expect(second).toEqual({ ok: false, why: 'busy', detail: null });
+    expect(await first).toMatchObject({ ok: true });
+    expect(await add('example.org', { root, reach: async () => true })).toMatchObject({ ok: true });
+  });
+
+  it('says what went wrong when a step breaks, and can go on after it', async () => {
+    const root = freshRoot();
+    const breaks = async () => {
+      throw new Error('the network card fell out');
+    };
+
+    const added = await add('example.com', { root, reach: breaks });
+
+    expect(added).toEqual({ ok: false, why: 'failed', detail: 'the network card fell out' });
+    expect(await add('example.com', { root, reach: async () => true })).toMatchObject({ ok: true });
+  });
+});
+
+describe('list', () => {
+  it('finds no project on a Mac that never had one', () => {
+    expect(list(freshRoot())).toEqual([]);
+  });
+
+  it('leaves out folders that are no project', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    fs.mkdirSync(path.join(root, 'my-own-folder'));
+    fs.mkdirSync(path.join(root, '.adding-abc'));
+    fs.writeFileSync(path.join(root, '.adding-abc/project.json'), '{"site":"https://b.example/"}');
+    fs.mkdirSync(path.join(root, 'broken'));
+    fs.writeFileSync(path.join(root, 'broken/project.json'), 'not json');
+    fs.writeFileSync(path.join(root, 'a-file'), '');
+
+    expect(list(root).map((project) => project.name)).toEqual(['example.com']);
+  });
+
+  it('trusts an address in project.json only in the form that the app writes', () => {
+    const root = freshRoot();
+    const write = (name: string, saved: unknown) => {
+      fs.mkdirSync(path.join(root, name), { recursive: true });
+      fs.writeFileSync(path.join(root, name, 'project.json'), JSON.stringify(saved));
+    };
+    write('good', { repo: 'https://github.com/owner/good', site: 'https://good.example/' });
+    write('elsewhere', { repo: 'https://evil.example/owner/repo', site: null });
+    write('signed', { repo: null, site: 'https://user:pass@example.com/' });
+    write('script', { repo: null, site: 'javascript:alert(1)' });
+    write('half', { repo: 'https://github.com/owner/half.git', site: 'https://half.example/' });
+    write('list', ['https://github.com/owner/list']);
+
+    expect(list(root)).toEqual([
+      {
+        name: 'good',
+        folder: path.join(root, 'good'),
+        repo: 'https://github.com/owner/good',
+        site: 'https://good.example/',
+      },
+      { name: 'half', folder: path.join(root, 'half'), repo: null, site: 'https://half.example/' },
+    ]);
+  });
+});
+
+describe('answers', () => {
+  const serve = async (status: number) => {
+    const server = http.createServer((_request, response) => {
+      response.writeHead(status).end('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
+  };
+
+  it('counts every answer of a website, also a refusal', async () => {
+    const fine = await serve(200);
+    const refuses = await serve(403);
+
+    expect(await answers(fine.url)).toBe(true);
+    expect(await answers(refuses.url)).toBe(true);
+
+    fine.close();
+    refuses.close();
+  });
+
+  it('says no when nothing answers', async () => {
+    const gone = await serve(200);
+    gone.close();
+
+    expect(await answers(gone.url, 2000)).toBe(false);
+    expect(await answers('https://no-such-host.invalid/', 2000)).toBe(false);
+  });
+});

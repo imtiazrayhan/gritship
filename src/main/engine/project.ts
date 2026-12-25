@@ -1,0 +1,274 @@
+// Projects: the products that the agents work on. A project is a folder in
+// ~/.gritship/projects. It holds a project.json and, for a code project, a clone of the repo. The clone belongs to the
+// agents: it is never the folder that the user works in.
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import type { Added, Project, Refusal } from '../../shared/project';
+import { isRecord } from './ask';
+import { exec } from './exec';
+
+/**
+ * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
+ * code of this app may well be. And not in ~/Library or ~/.config: agy may not read there, and
+ * a job has to read its folder.
+ */
+export const projectsRoot = path.join(os.homedir(), '.gritship', 'projects');
+
+/** A folder as the screen shows it, with ~ for the home folder. */
+export function shown(folder: string, home = os.homedir()): string {
+  return folder.startsWith(home + path.sep) ? '~' + folder.slice(home.length) : folder;
+}
+
+/** What a link names. */
+export type Target =
+  | { kind: 'repo'; owner: string; repo: string; ssh: boolean }
+  | { kind: 'site'; url: string; host: string; name: string }
+  | { kind: 'none'; why: 'link' | 'account' | 'host' };
+
+/** Hosts whose links are repos that GritShip cannot work with yet. */
+const OTHER_HOSTS = ['gitlab.com', 'bitbucket.org'];
+
+const none = (why: 'link' | 'account' | 'host'): Target => ({ kind: 'none', why });
+
+/** These names become a folder and part of a command, so only GitHub's own letters pass. */
+function repoTarget(owner: string, name: string, ssh: boolean): Target {
+  const repo = name.replace(/\.git$/i, '');
+  if (!/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(owner)) return none('link');
+  if (!/^[\w.-]{1,100}$/.test(repo) || repo === '.' || repo === '..') return none('link');
+  return { kind: 'repo', owner, repo, ssh };
+}
+
+/** Reads what the user typed or pasted. Nothing is fetched. */
+export function target(link: unknown): Target {
+  if (typeof link !== 'string') return none('link');
+  const text = link.trim();
+  if (!text || text.length > 2000 || /\s/.test(text)) return none('link');
+
+  const ssh = text.match(/^(?:ssh:\/\/)?git@github\.com[:/]([^/]+)\/([^/]+?)\/?$/i);
+  if (ssh?.[1] && ssh[2]) return repoTarget(ssh[1], ssh[2], true);
+
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return none('link');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return none('link');
+  // A sign-in in a link would be written to a file and shown on the screen.
+  if (url.username || url.password) return none('link');
+
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'github.com') {
+    const [owner, repo] = url.pathname.split('/').filter(Boolean);
+    return owner && repo ? repoTarget(owner, repo, false) : none('account');
+  }
+  if (OTHER_HOSTS.includes(host)) return none('host');
+  // A website on the internet has a name with a dot in it. A number or a bare word is a
+  // machine on the user's own network.
+  if (net.isIP(host) || host.startsWith('[') || !/^[a-z\d-]+(\.[a-z\d-]+)+$/.test(host)) {
+    return none('link');
+  }
+  return {
+    kind: 'site',
+    url: `${url.protocol}//${url.host}${url.pathname}`,
+    host,
+    // A colon in a folder's name shows as a slash in the Finder.
+    name: url.port ? `${host}-${url.port}` : host,
+  };
+}
+
+/** The projects on this Mac. A folder whose project.json cannot be trusted is left out. */
+export function list(root = projectsRoot): Project[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    // No project was added yet.
+    return [];
+  }
+  const projects: Project[] = [];
+  for (const name of names.sort()) {
+    // A name with a dot in front is a project that is still being added.
+    if (name.startsWith('.')) continue;
+    let saved: unknown;
+    try {
+      saved = JSON.parse(fs.readFileSync(path.join(root, name, 'project.json'), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isRecord(saved)) continue;
+    // The file can be changed by hand, so it is read like a link from the page: an address
+    // counts only in the form that this app writes.
+    const repo = repoAddress(target(saved['repo']));
+    const site = target(saved['site']);
+    const project: Project = {
+      name,
+      folder: shown(path.join(root, name)),
+      repo: repo === saved['repo'] ? repo : null,
+      site: site.kind === 'site' && site.url === saved['site'] ? site.url : null,
+    };
+    if (project.repo || project.site) projects.push(project);
+  }
+  return projects;
+}
+
+const repoAddress = (to: Target) =>
+  to.kind === 'repo' && !to.ssh ? `https://github.com/${to.owner}/${to.repo}` : null;
+
+const no = (why: Refusal, detail: string | null = null): Added => ({ ok: false, why, detail });
+
+/** The last thing a program said, short enough for the screen. */
+const lastLine = (said: string) => said.trim().split('\n').at(-1)?.trim().slice(0, 200) || null;
+
+/**
+ * Why git could not open a repo, from git's own words. GitHub says "not found" for a private
+ * repo too, so a wrong link and a missing sign-in cannot be told apart.
+ */
+export function gitRefusal(said: string, timedOut = false): Refusal {
+  const closed =
+    /repository not found|authentication failed|could not read username|permission denied|host key verification failed/i;
+  if (closed.test(said)) return 'access';
+  const unreachable =
+    /could not resolve host|failed to connect|network is unreachable|no route to host|timed out|connection refused|connection reset/i;
+  if (timedOut || unreachable.test(said)) return 'offline';
+  // Git ends with this when the other side closed the door, and also when there is no network.
+  // That is why it is read last.
+  if (/could not read from remote repository|does not appear to be a git repository/i.test(said)) {
+    return 'access';
+  }
+  return 'failed';
+}
+
+/** A link with `git@` is tried over SSH first. The Mac may be signed in to GitHub either way. */
+export function githubRemotes(owner: string, repo: string, ssh: boolean): string[] {
+  const https = `https://github.com/${owner}/${repo}.git`;
+  const overSsh = `git@github.com:${owner}/${repo}.git`;
+  return ssh ? [overSsh, https] : [https, overSsh];
+}
+
+/** True when a website answers. A refusal is an answer too: it shows that the site is there. */
+export async function answers(url: string, timeout = 15_000): Promise<boolean> {
+  try {
+    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+    await response.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface Io {
+  /** The folder that holds the projects. */
+  root: string;
+  /** The addresses to try for a GitHub repo, in order. */
+  remotes: (owner: string, repo: string, ssh: boolean) => string[];
+  /** True when the website answers. */
+  reach: (url: string) => Promise<boolean>;
+}
+
+// Git never asks a question here: exec turns off its prompt, and SSH may not ask either.
+const git = (args: string[], timeout: number) =>
+  exec('git', args, {
+    // Outside any repo, so that no repo's own settings change where git goes.
+    cwd: os.tmpdir(),
+    env: { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' },
+    soft: true,
+    timeout,
+  });
+
+/** Puts what a project needs into its folder. Returns the reason when it could not. */
+type Fill = (draft: string) => Promise<Added | null>;
+
+/** A project is written in a folder with a dot in front and gets its name when it is whole. */
+async function save(
+  root: string,
+  name: string,
+  project: Pick<Project, 'repo' | 'site'>,
+  fill?: Fill,
+): Promise<Added> {
+  fs.mkdirSync(root, { recursive: true });
+  const draft = fs.mkdtempSync(path.join(root, '.adding-'));
+  try {
+    const failed = await fill?.(draft);
+    if (failed) return failed;
+    const saved = { ...project, added: new Date().toISOString() };
+    fs.writeFileSync(path.join(draft, 'project.json'), JSON.stringify(saved, null, 2) + '\n');
+    fs.renameSync(draft, path.join(root, name));
+    return { ok: true, project: { name, folder: shown(path.join(root, name)), ...project } };
+  } finally {
+    // Gone already when the project got its name.
+    fs.rmSync(draft, { recursive: true, force: true });
+  }
+}
+
+async function addRepo(
+  to: Extract<Target, { kind: 'repo' }>,
+  { root, remotes }: Io,
+): Promise<Added> {
+  const address = `https://github.com/${to.owner}/${to.repo}`;
+  // GitHub does not tell capital letters apart, and neither does the Mac's disk.
+  const same = list(root).find((known) => known.repo?.toLowerCase() === address.toLowerCase());
+  if (same) return no('exists', same.name);
+  const short = to.repo.toLowerCase();
+  const name = [short, `${to.owner.toLowerCase()}-${short}`].find(
+    (free) => !free.startsWith('.') && !fs.existsSync(path.join(root, free)),
+  );
+  if (!name) return no('taken', shown(path.join(root, short)));
+
+  let remote: string | null = null;
+  let said = '';
+  let timedOut = false;
+  for (const candidate of remotes(to.owner, to.repo, to.ssh)) {
+    const seen = await git(['ls-remote', '--heads', candidate], 30_000);
+    if (seen.code === 0) {
+      remote = candidate;
+      break;
+    }
+    said += seen.err + '\n';
+    timedOut ||= seen.code === 124;
+  }
+  if (!remote) {
+    const why = gitRefusal(said, timedOut);
+    return no(why, why === 'failed' ? lastLine(said) : null);
+  }
+  const from = remote;
+  return save(root, name, { repo: address, site: null }, async (draft) => {
+    const cloned = await git(['clone', '--quiet', from, path.join(draft, 'repo')], 600_000);
+    if (cloned.code === 0) return null;
+    const why = gitRefusal(cloned.err, cloned.code === 124);
+    return no(why, why === 'failed' ? lastLine(cloned.err) : null);
+  });
+}
+
+async function addSite(to: Extract<Target, { kind: 'site' }>, { root, reach }: Io): Promise<Added> {
+  const same = list(root).find((known) => known.site === to.url);
+  if (same) return no('exists', same.name);
+  const folder = path.join(root, to.name);
+  if (fs.existsSync(folder)) return no('taken', shown(folder));
+  if (!(await reach(to.url))) return no('silent', to.host);
+  return save(root, to.name, { repo: null, site: to.url });
+}
+
+let adding = false;
+
+/**
+ * Makes a project from a link to a GitHub repo or to a website. A repo is cloned with the git
+ * sign-in that the Mac already has. The app asks for no sign-in and keeps none.
+ */
+export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
+  const to = target(link);
+  if (to.kind === 'none') return no(to.why);
+  // Two projects at once could want the same name.
+  if (adding) return no('busy');
+  adding = true;
+  const at: Io = { root: projectsRoot, remotes: githubRemotes, reach: answers, ...io };
+  try {
+    return await (to.kind === 'repo' ? addRepo(to, at) : addSite(to, at));
+  } catch (error) {
+    return no('failed', lastLine(error instanceof Error ? error.message : String(error)));
+  } finally {
+    adding = false;
+  }
+}
