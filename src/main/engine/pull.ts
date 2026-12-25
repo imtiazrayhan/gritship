@@ -6,16 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Opened, Unopened } from '../../shared/board';
-import { exec } from './exec';
+import { exec, PLACES } from './exec';
 import { short } from './profile';
 import { SSH } from './project';
 
 /** The letters of a title and of a text that GritShip gives gh. GitHub takes 256 and 65,536. */
 export const TITLE = 200;
 export const BODY = 6000;
-
-/** Where Homebrew and the installer of gh put it. An app that the Finder started has neither on its PATH. */
-const PLACES = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /** Finds gh: on the PATH of the app first, then in the usual places. */
 export function find(
