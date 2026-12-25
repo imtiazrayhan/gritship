@@ -504,14 +504,22 @@ describe('the checks of the project', () => {
     expect(verdict(not('none'), 'UTC')).toBe(
       'GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.',
     );
+    // Written on a board before GritShip could use another tool than npm.
     expect(verdict(not('manager', 'pnpm'), 'UTC')).toBe(
-      'GritShip did not run the checks. This project installs its packages with pnpm, and GritShip can only use npm for now.',
+      'GritShip did not run the checks on 25 December 2026 at 09:35. It could not install packages with pnpm then, and now it can. Run the checks again.',
     );
     expect(verdict(not('manager'), 'UTC')).toBe(
-      'GritShip did not run the checks. The repo has no package-lock.json, and GritShip installs only what such a file names.',
+      'GritShip did not run the checks. The repo has no lockfile of npm, pnpm, yarn or bun, and GritShip installs only what such a file names.',
     );
     expect(verdict(not('tools'), 'UTC')).toBe(
       'GritShip did not run the checks. It found no node and npm on this Mac.',
+    );
+    expect(verdict(not('tools', 'pnpm'), 'UTC')).toBe(
+      'GritShip did not run the checks. This project installs its packages with pnpm, and GritShip found no pnpm on this Mac.',
+    );
+    // The other yarn can be there, and cannot read the lockfile.
+    expect(verdict(not('tools', 'yarn 2 or later'), 'UTC')).toBe(
+      'GritShip did not run the checks. This project installs its packages with yarn 2 or later, and GritShip found no yarn 2 or later on this Mac.',
     );
     expect(verdict(not('install', 'npm error code E404'), 'UTC')).toBe(
       'GritShip did not run the checks on 25 December 2026 at 09:35. The packages of the project could not be installed.',
@@ -630,9 +638,11 @@ describe('the checks of the project', () => {
     expect(rows(undefined)).toEqual([]);
   });
 
-  it('gives what the failed check printed, or npm when it could not install', () => {
+  it('gives what the failed check printed, or the tool that could not install', () => {
     expect(printout(broke)).toBe('FAIL src/a.test.ts\n  expected 1 to be 2');
     expect(printout(not('install', 'npm error code E404'))).toBe('npm error code E404');
+    // The name of a missing tool is in the sentence already.
+    expect(printout(not('tools', 'pnpm'))).toBeNull();
     expect(printout(ran([['build', false, 9, null]]))).toBeNull();
     // A short reason is in the sentence already.
     expect(printout(not('failed', 'git could not copy the change.'))).toBeNull();

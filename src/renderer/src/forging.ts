@@ -103,11 +103,14 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
     case 'none':
       return 'GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.';
     case 'manager':
+      // Only a board that an earlier version of GritShip wrote names a tool here.
       return checks.detail
-        ? `GritShip did not run the checks. This project installs its packages with ${checks.detail}, and GritShip can only use npm for now.`
-        : 'GritShip did not run the checks. The repo has no package-lock.json, and GritShip installs only what such a file names.';
+        ? `GritShip did not run the checks on ${when}. It could not install packages with ${checks.detail} then, and now it can. Run the checks again.`
+        : 'GritShip did not run the checks. The repo has no lockfile of npm, pnpm, yarn or bun, and GritShip installs only what such a file names.';
     case 'tools':
-      return 'GritShip did not run the checks. It found no node and npm on this Mac.';
+      return checks.detail
+        ? `GritShip did not run the checks. This project installs its packages with ${checks.detail}, and GritShip found no ${checks.detail} on this Mac.`
+        : 'GritShip did not run the checks. It found no node and npm on this Mac.';
     case 'install':
       return `GritShip did not run the checks on ${when}. The packages of the project could not be installed.`;
     case 'failed':
@@ -140,7 +143,7 @@ export function rows(
   ];
 }
 
-/** The end of what was printed by the check that failed, or by npm when it could not install. */
+/** The end of what was printed by the check that failed, or by the tool that could not install the packages. */
 export function printout(checks: Checks | undefined): string | null {
   if (!checks) return null;
   if (checks.ran) return checks.steps.find((step) => !step.ok)?.out ?? null;
