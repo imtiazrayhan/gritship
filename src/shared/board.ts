@@ -1,14 +1,30 @@
 // What the app's main process and its page tell each other about the board of a project: its
-// tasks, and the run of Radar that adds them. Types only: the page gets no code from here.
+// tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
+// page gets no code from here.
 
 /** p1: broken or unsafe now. p2: a clear improvement. p3: nice to have. */
 export type Priority = 'p1' | 'p2' | 'p3';
 
-/** One thing that is worth doing, in the words of the AI that found it. */
+/** How the owner closed a task. */
+export interface Closed {
+  /** When, as an ISO date. */
+  at: string;
+  /** done: it is finished. unwanted: the owner does not want it, and Radar never files it again. */
+  as: 'done' | 'unwanted';
+}
+
+/** What the owner wrote under a task. */
+export interface Note {
+  /** When, as an ISO date. */
+  at: string;
+  text: string;
+}
+
+/** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
   /** Counted up within the project, from 1. */
   id: number;
-  /** A short name for this exact problem. No second task gets the same one. */
+  /** A short name for this exact problem. Radar files no second task under the name of an open one. */
   key: string;
   title: string;
   priority: Priority;
@@ -24,8 +40,20 @@ export interface Task {
   done: string;
   /** When it was added, as an ISO date. The tasks of one run have the same one as that run. */
   added: string;
-  /** The tool that wrote it. */
-  by: 'agy' | 'claude';
+  /** The tool that wrote it, or `you` for a task that the owner added. */
+  by: 'agy' | 'claude' | 'you';
+  /** Set when the owner closed it. Not there while it is open. */
+  closed?: Closed;
+  /** What the owner wrote under it, the oldest first. Not there when nothing was written. */
+  notes?: Note[];
+}
+
+/** A task of the owner's own, as the page sends it. */
+export interface Own {
+  title: string;
+  /** What to do. It can be empty. */
+  todo: string;
+  priority: Priority;
 }
 
 /** Why Radar added nothing. */
@@ -36,9 +64,9 @@ export type Unrun =
   | 'ai'
   /** The project is a website, which only Claude Code can read, and Claude Code is not ready. */
   | 'web'
-  /** The project was not read yet. The Board works from what GritShip understood of it. */
+  /** The project was not read yet. Radar works from what GritShip understood of it. */
   | 'unread'
-  /** The list holds as many tasks as it takes. `detail` is that number. */
+  /** The board holds as many open tasks as it takes. `detail` is that number. */
   | 'full'
   /** The newest state of the repo could not be fetched. `detail` holds what git said. */
   | 'fetch'
@@ -54,12 +82,31 @@ export type Ran =
 
 /** The board of a project as it is now. */
 export interface Board {
-  /** In the order added, the oldest first. */
+  /** Open and closed, in the order added, the oldest first. */
   tasks: Task[];
   /** How the last run ended, or why it did not start. Null when Radar never ran. */
   last: Ran | null;
   /** True while Radar runs. */
   running: boolean;
-  /** How many tasks the next run may add. 0 when the list is full. */
+  /** How many tasks the next run may add. 0 when the board holds as many open tasks as it takes. */
   room: number;
 }
+
+/** Why a change of the owner was not made. */
+export type Unchanged =
+  /** No project has this name. */
+  | 'unknown'
+  /** The file of the board cannot be read. It is never written over. */
+  | 'unreadable'
+  /** No task has this number. */
+  | 'gone'
+  /** A comment or a title without words. */
+  | 'empty'
+  /** The task has as many comments as it takes. `detail` is that number. */
+  | 'many'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/** What a change of the owner did: the board after it, or why it was not made. */
+export type Changed =
+  { ok: true; board: Board } | { ok: false; why: Unchanged; detail: string | null };

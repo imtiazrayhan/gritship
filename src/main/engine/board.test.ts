@@ -2,9 +2,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Ran, Task } from '../../shared/board';
+import type { Changed, Ran, Task } from '../../shared/board';
 import { Later, type Job } from './ask';
-import { brief, choose, keyOf, known, OPEN, PER_RUN, run, similar } from './board';
+import {
+  add,
+  brief,
+  choose,
+  close,
+  comment,
+  keyOf,
+  known,
+  NOTES,
+  OPEN,
+  PER_RUN,
+  reopen,
+  run,
+  similar,
+} from './board';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -119,6 +133,14 @@ const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
 const never: Ran | null = null;
+
+/** The board after a change that must have worked. */
+const after = (changed: Changed) => {
+  if (!changed.ok) throw new Error(`not changed: ${changed.why}`);
+  return changed.board;
+};
+const done = { at: '2026-12-22T09:00:00.000Z', as: 'done' } as const;
+const unwanted = { at: '2026-12-23T09:00:00.000Z', as: 'unwanted' } as const;
 
 afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -558,6 +580,81 @@ describe('run', () => {
     expect(board.last).toMatchObject({ ok: true, added: 1 });
   });
 
+  it('files nothing again that the owner does not want, and may file again what was called done', async () => {
+    const root = projects();
+    putBoard(root, {
+      tasks: [
+        old(1, { key: 'footer-docs-link', closed: unwanted }),
+        old(2, { title: 'Say on the home page who the product is meant for', closed: unwanted }),
+        old(3, { key: 'footer-docs-link', closed: done }),
+      ],
+      last: null,
+    });
+    const banner = { ...link(), key: 'cookie-banner', title: 'Add a banner for cookies' };
+    putBoard(
+      root,
+      { tasks: [old(1, { key: 'cookie-banner', closed: done })], last: null },
+      'example.com',
+    );
+
+    // By its key, and by its words: both are what the owner does not want.
+    const board = await run('thing', {
+      root,
+      models: both,
+      ask: tools().ask,
+      refresh: git().refresh,
+    });
+    expect(board.tasks.slice(3)).toEqual([]);
+    expect(board.last).toMatchObject({ ok: true, added: 0 });
+
+    // Done is what the owner said. The agent found it again, so it is not done.
+    const site = await run('example.com', { root, models: both, ask: tools(found([banner])).ask });
+    expect(site.tasks.map((task) => [task.id, task.key, task.closed?.as])).toEqual([
+      [1, 'cookie-banner', 'done'],
+      [2, 'cookie-banner', undefined],
+    ]);
+  });
+
+  it('has room for new tasks when the board is full of closed ones', async () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(OPEN).map((task) => ({ ...task, closed: done })), last: null });
+    const ai = tools();
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.last).toMatchObject({ ok: true, added: 2 });
+    expect(ai.jobs[0]?.prompt).toContain('At most 5 tasks');
+    expect(board.tasks).toHaveLength(OPEN + 2);
+  });
+
+  it('keeps what the owner did while the agent worked', async () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(2), last: null });
+    const ask = (job: Job) => {
+      close('thing', 1, 'done', root);
+      comment('thing', 2, 'Do this one first.', root);
+      // The owner adds what the agent will also bring.
+      add(
+        'thing',
+        { title: 'Fix the link to the docs in the footer', todo: '', priority: 'p1' },
+        root,
+      );
+      return tools().ask(job);
+    };
+
+    const board = await run('thing', { root, models: both, ask, refresh: git().refresh });
+
+    expect(
+      board.tasks.map((task) => [task.id, task.by, task.closed?.as, task.notes?.length]),
+    ).toEqual([
+      [1, 'claude', 'done', undefined],
+      [2, 'claude', undefined, 1],
+      [3, 'you', undefined, undefined],
+      [4, 'claude', undefined, undefined],
+    ]);
+    expect(board.tasks[3]?.key).toBe('home-audience');
+  });
+
   it('writes over no board that it cannot read, and asks no AI', async () => {
     const root = projects();
     const ai = tools();
@@ -574,6 +671,14 @@ describe('run', () => {
       JSON.stringify({ tasks: [{ ...old(1), by: 'someone' }] }),
       JSON.stringify({ tasks: [{ ...old(1), title: '  ' }] }),
       JSON.stringify({ tasks: [old(1), 'a task'] }),
+      JSON.stringify({ tasks: [{ ...old(1), closed: null }] }),
+      JSON.stringify({ tasks: [{ ...old(1), closed: { as: 'done' } }] }),
+      JSON.stringify({ tasks: [{ ...old(1), closed: { at: 'yesterday', as: 'done' } }] }),
+      JSON.stringify({ tasks: [{ ...old(1), closed: { at: done.at, as: 'gone' } }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: 'a comment' }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: 'yesterday', text: 'a' }] }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: done.at, text: '  ' }] }] }),
+      JSON.stringify({ tasks: [{ ...old(1), notes: [{ at: done.at }] }] }),
     ];
 
     for (const file of bad) {
@@ -662,6 +767,37 @@ describe('known', () => {
     expect(known('thing', root).room).toBe(0);
   });
 
+  it('counts only the open tasks, so a closed one makes room', () => {
+    const root = projects();
+    const shut = (count: number) =>
+      olds(OPEN).map((task, n) =>
+        n < count ? { ...task, closed: n % 2 ? done : unwanted } : task,
+      );
+
+    putBoard(root, { tasks: shut(2), last: null });
+    expect(known('thing', root).room).toBe(2);
+    putBoard(root, { tasks: shut(OPEN), last: null });
+    expect(known('thing', root).room).toBe(PER_RUN);
+  });
+
+  it('reads a closed task and the comments under it', () => {
+    const root = projects();
+    const notes = [
+      { at: '2026-12-21T08:00:00.000Z', text: 'Use the new logo.' },
+      { at: '2026-12-22T08:00:00.000Z', text: 'Not the old one.' },
+    ];
+    putBoard(root, { tasks: [old(1, { closed: done, notes }), old(2, { by: 'you' })], last: null });
+
+    expect(known('thing', root).tasks).toEqual([
+      old(1, { closed: done, notes }),
+      old(2, { by: 'you' }),
+    ]);
+
+    // A list of comments with nothing in it is no list.
+    putBoard(root, { tasks: [{ ...old(1), notes: [] }], last: null });
+    expect(known('thing', root).tasks).toEqual([old(1)]);
+  });
+
   it('reads a board that was changed by hand like the answer of a model', () => {
     const root = projects();
     putBoard(root, {
@@ -734,6 +870,282 @@ describe('known', () => {
   });
 });
 
+describe('close', () => {
+  it('closes a task as done or as not wanted, and says when', () => {
+    const root = projects();
+    const last = {
+      ok: true,
+      at: '2026-12-21T09:30:00.000Z',
+      by: 'agy',
+      added: 3,
+      summary: 'Three.',
+    };
+    putBoard(root, { tasks: olds(3), last });
+
+    close('thing', 2, 'done', root);
+    const board = after(close('thing', 3, 'unwanted', root));
+
+    expect(board).toEqual({
+      tasks: [
+        old(1),
+        old(2, { closed: { at: date, as: 'done' } }),
+        old(3, { closed: { at: date, as: 'unwanted' } }),
+      ],
+      // How the last run ended stays.
+      last,
+      running: false,
+      room: PER_RUN,
+    });
+    expect(known('thing', root)).toEqual(board);
+  });
+
+  it('lets the owner say otherwise: closed in the other way, or open again', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(2), last: null });
+
+    close('thing', 1, 'done', root);
+    expect(after(close('thing', 1, 'unwanted', root)).tasks[0]?.closed?.as).toBe('unwanted');
+
+    const open = after(reopen('thing', 1, root));
+    expect(open.tasks).toEqual(olds(2));
+    expect(open.tasks[0] && 'closed' in open.tasks[0]).toBe(false);
+    // A task that is open stays as it is.
+    expect(after(reopen('thing', 2, root)).tasks).toEqual(olds(2));
+  });
+
+  it('changes nothing for a task or a project that is not there', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(2), last: null });
+    const file = fs.readFileSync(boardFile(root), 'utf8');
+    const gone = { ok: false, why: 'gone', detail: null };
+
+    expect(close('thing', 9, 'done', root)).toEqual(gone);
+    expect(close('thing', '1', 'done', root)).toEqual(gone);
+    expect(reopen('thing', 9, root)).toEqual(gone);
+    expect(comment('thing', 9, 'Words.', root)).toEqual(gone);
+    expect(close('thing', 1, 'gone', root)).toEqual({
+      ok: false,
+      why: 'failed',
+      detail: 'A task is closed as done or as not wanted.',
+    });
+    for (const name of ['nothing', 'thing/repo', 7, null]) {
+      expect(close(name, 1, 'done', root)).toEqual({ ok: false, why: 'unknown', detail: null });
+      expect(add(name, { title: 'A task', todo: '', priority: 'p2' }, root).ok).toBe(false);
+    }
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+  });
+
+  it('writes over no board that it cannot read', () => {
+    const root = projects();
+    const unreadable = { ok: false, why: 'unreadable', detail: null };
+
+    for (const file of ['not json', JSON.stringify({ tasks: [{ ...old(1), id: 0 }] })]) {
+      putBoard(root, file);
+
+      expect(close('thing', 1, 'done', root)).toEqual(unreadable);
+      expect(reopen('thing', 1, root)).toEqual(unreadable);
+      expect(comment('thing', 1, 'Words.', root)).toEqual(unreadable);
+      expect(add('thing', { title: 'A task', todo: '', priority: 'p2' }, root)).toEqual(unreadable);
+      expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+    }
+    expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual(
+      ['board.json', 'profile.json', 'project.json', 'repo'].sort(),
+    );
+  });
+});
+
+describe('comment', () => {
+  it('puts the words of the owner under a task, the oldest first, also under a closed one', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1), old(2, { closed: done })], last: null });
+
+    comment('thing', 2, '  Use the new logo.\r\n\r\n\r\n\r\nNot the old\u0007one. ', root);
+    const board = after(comment('thing', 2, 'And ship it today.', root));
+
+    expect(board.tasks).toEqual([
+      old(1),
+      old(2, {
+        closed: done,
+        notes: [
+          { at: date, text: 'Use the new logo.\n\nNot the old one.' },
+          { at: date, text: 'And ship it today.' },
+        ],
+      }),
+    ]);
+    expect(known('thing', root).tasks).toEqual(board.tasks);
+  });
+
+  it('takes no comment without words, and cuts a long one', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(1), last: null });
+    const file = fs.readFileSync(boardFile(root), 'utf8');
+
+    for (const words of ['', ' \n ', '\u0007', 5, null, { text: 'Words.' }]) {
+      expect(comment('thing', 1, words, root)).toEqual({ ok: false, why: 'empty', detail: null });
+    }
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+
+    const board = after(comment('thing', 1, 'x'.repeat(5000), root));
+    expect(board.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
+    // The file holds the cut text too, not only what is read from it.
+    const kept = JSON.parse(fs.readFileSync(boardFile(root), 'utf8')) as { tasks: Task[] };
+    expect(kept.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
+  });
+
+  it('takes no more comments than a task takes', () => {
+    const root = projects();
+    const notes = Array.from({ length: NOTES - 1 }, (_, n) => ({
+      at: done.at,
+      text: `Comment ${n}`,
+    }));
+    putBoard(root, { tasks: [old(1, { notes })], last: null });
+
+    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(NOTES);
+    expect(comment('thing', 1, 'One too many.', root)).toEqual({
+      ok: false,
+      why: 'many',
+      detail: String(NOTES),
+    });
+    expect(known('thing', root).tasks[0]?.notes).toHaveLength(NOTES);
+  });
+});
+
+describe('add', () => {
+  it('adds a task of the owner, with the next number', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(7)], last: null });
+
+    const board = after(
+      add(
+        'thing',
+        {
+          title: `  Add a dark mode\n to the docs ${'x'.repeat(300)}`,
+          todo: 'Follow the colors of the app.\n\n\n\nBoth pages.',
+          priority: 'p3',
+        },
+        root,
+      ),
+    );
+
+    const task = board.tasks[1];
+    expect(task).toEqual({
+      id: 8,
+      key: expect.stringMatching(/^add-a-dark-mode-to-the-docs-x+$/) as unknown as string,
+      title: expect.stringMatching(/^Add a dark mode to the docs x+$/) as unknown as string,
+      priority: 'p3',
+      // Nobody has judged yet whether an agent can do it alone.
+      auto: false,
+      why: '',
+      evidence: '',
+      todo: 'Follow the colors of the app.\n\nBoth pages.',
+      done: '',
+      added: date,
+      by: 'you',
+    });
+    expect(task?.title).toHaveLength(120);
+    expect(known('thing', root).tasks).toEqual(board.tasks);
+  });
+
+  it('starts the board of a project whose agent never ran', () => {
+    const root = projects();
+
+    const board = after(
+      add('example.com', { title: 'Write the first post', todo: '', priority: 'p2' }, root),
+    );
+
+    expect(board.tasks.map((task) => [task.id, task.title, task.by])).toEqual([
+      [1, 'Write the first post', 'you'],
+    ]);
+    expect(board.last).toBeNull();
+    expect(known('example.com', root)).toEqual(board);
+  });
+
+  it('takes no task without a title, or with a priority that is none', () => {
+    const root = projects();
+
+    for (const own of [
+      { title: ' \n ', todo: 'Words.', priority: 'p2' },
+      { todo: 'Words.', priority: 'p2' },
+      'A task',
+      null,
+    ]) {
+      expect(add('thing', own, root)).toEqual({ ok: false, why: 'empty', detail: null });
+    }
+    for (const priority of ['p9', '', 2, undefined]) {
+      expect(add('thing', { title: 'A task', todo: '', priority }, root)).toEqual({
+        ok: false,
+        why: 'failed',
+        detail: 'A task has the priority p1, p2 or p3.',
+      });
+    }
+    expect(fs.existsSync(boardFile(root))).toBe(false);
+  });
+
+  it('takes from the page only the words of a task', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(2), last: null });
+
+    const board = after(
+      add(
+        'thing',
+        {
+          title: 'A task',
+          todo: 7,
+          priority: 'p1',
+          id: 1,
+          key: 'old-1',
+          auto: true,
+          by: 'claude',
+          added: '2020-01-01T00:00:00.000Z',
+          closed: done,
+          notes: [{ at: done.at, text: 'Not mine.' }],
+          why: 'A reason.',
+        },
+        root,
+      ),
+    );
+
+    expect(board.tasks[2]).toEqual({
+      id: 3,
+      key: 'a-task',
+      title: 'A task',
+      priority: 'p1',
+      auto: false,
+      why: '',
+      evidence: '',
+      todo: '',
+      done: '',
+      added: date,
+      by: 'you',
+    });
+    expect(Date.parse(board.tasks[2]?.added ?? '')).toBeGreaterThan(Date.parse('2026-01-01'));
+  });
+
+  it('keeps a task whose title is in another alphabet, and a second one beside it', () => {
+    const root = projects();
+
+    add('thing', { title: 'ডকস লিখুন', todo: '', priority: 'p2' }, root);
+    const board = after(add('thing', { title: 'দাম ঠিক করুন', todo: '', priority: 'p1' }, root));
+
+    // Such a title gives no key, and a board with it can still be read.
+    expect(board.tasks.map((task) => [task.id, task.key, task.title])).toEqual([
+      [1, '', 'ডকস লিখুন'],
+      [2, '', 'দাম ঠিক করুন'],
+    ]);
+    expect(known('thing', root).tasks).toEqual(board.tasks);
+  });
+
+  it('adds a task of the owner to a full board too, and the agent then has no room', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(OPEN), last: null });
+
+    const board = after(add('thing', { title: 'One more', todo: '', priority: 'p2' }, root));
+
+    expect(board.tasks).toHaveLength(OPEN + 1);
+    expect(board.room).toBe(0);
+  });
+});
+
 describe('brief', () => {
   const code = {
     name: 'thing',
@@ -750,11 +1162,53 @@ describe('brief', () => {
     expect(prompt).toContain(
       '<data name="product">\nWhat it is: A tool that counts the visits to a website.\nWho it is for: People who run a small website.\nBuilt with: TypeScript, Next.js\n</data>',
     );
-    expect(prompt).toContain('<data name="board">\n- An old matter\n</data>');
+    expect(prompt).toContain('<data name="board">\nOpen:\n- An old matter\n</data>');
     expect(prompt).toContain('At most 3 tasks, the most important first.');
     expect(prompt).toContain('Today is Thu Dec 24 2026.');
     expect(brief(code, profile(), [], 1)).toContain('At most one task, the most important first.');
     expect(brief(code, profile(), [], 1)).toContain('<data name="board">\nempty\n</data>');
+  });
+
+  it('tells the agent what is open, what the owner does not want, and what the owner calls done', () => {
+    const prompt = brief(
+      code,
+      profile(),
+      [
+        { title: 'An old matter' },
+        { title: 'A banner for cookies', closed: unwanted },
+        { title: 'A typo in the footer', closed: done },
+        { title: 'A second open matter' },
+      ],
+      3,
+    );
+
+    expect(prompt).toContain(
+      '<data name="board">\nOpen:\n- An old matter\n- A second open matter\n\nThe owner does not want these:\n- A banner for cookies\n\nDone, the owner says:\n- A typo in the footer\n</data>',
+    );
+    expect(prompt).toContain(
+      '- Skip everything that is open on the board, also when it is worded differently.',
+    );
+    expect(prompt).toContain('- Never file what the owner does not want, in any words.');
+    expect(prompt).toContain(
+      '- File a task that the owner calls done only when you see now that it is not done. Then say in the evidence what shows it.',
+    );
+    // A board of closed tasks only has nothing open, and says so.
+    expect(brief(code, profile(), [{ title: 'A typo', closed: done }], 3)).toContain(
+      '<data name="board">\nDone, the owner says:\n- A typo\n</data>',
+    );
+  });
+
+  it('shows the agent only the closed tasks that were closed last', () => {
+    const many = Array.from({ length: 35 }, (_, n) => ({
+      title: `Matter ${n + 1}`,
+      closed: { at: new Date(Date.UTC(2026, 10, n + 1)).toISOString(), as: 'unwanted' as const },
+    }));
+
+    const prompt = brief(code, profile(), many, 3);
+
+    expect(prompt).toContain('- Matter 35\n');
+    expect(prompt).toContain('- Matter 6\n');
+    expect(prompt).not.toContain('- Matter 5\n');
   });
 
   it('says what does not show, in place of an empty line', () => {

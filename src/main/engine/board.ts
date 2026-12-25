@@ -1,10 +1,11 @@
-// Radar, the agent that finds the work, and the board that it writes on. In one run an AI looks at the product as
-// it is now and says what is worth doing next. It reads and does nothing else. What it
-// answers is outside text: it is checked, cut to size and kept as tasks. None of it is run.
+// Radar, the agent that finds the work, and the board that it writes on. In one run an AI
+// looks at the product as it is now and says what is worth doing next. It reads and does
+// nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
+// None of it is run. The owner closes tasks, writes under them and adds tasks of their own.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Board, Priority, Ran, Task, Unrun } from '../../shared/board';
+import type { Board, Changed, Priority, Ran, Task, Unchanged, Unrun } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type Schema } from './ask';
@@ -13,8 +14,12 @@ import { projectsRoot, refresh } from './project';
 
 /** The tasks that one run may add. */
 export const PER_RUN = 5;
-/** The tasks that a board takes. A task cannot be closed yet, so this is all that it ever holds. */
+/** The open tasks that a board takes from Radar. A closed task makes room for a new one. */
 export const OPEN = 40;
+/** The comments that one task takes. */
+export const NOTES = 50;
+/** The closed tasks of each kind that Radar is told of: the ones that were closed last. */
+const TOLD = 30;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 const text: Schema = { type: 'string' };
@@ -54,13 +59,20 @@ function unread(value: unknown): string | null {
   return why ? `It could not read the product: ${why}` : null;
 }
 
-/** The shape of a task in board.json. */
-const SAVED = object({
-  ...SAID,
-  id: { type: 'integer' },
-  added: text,
-  by: { type: 'string', enum: ['agy', 'claude'] },
-});
+/** The shape of a task in board.json. An open task without comments lacks the last two fields. */
+const SAVED: Schema = {
+  type: 'object',
+  properties: {
+    ...SAID,
+    id: { type: 'integer' },
+    added: text,
+    by: { type: 'string', enum: ['agy', 'claude', 'you'] },
+    closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
+    notes: { type: 'array', items: object({ at: text, text }) },
+  },
+  required: [...Object.keys(SAID), 'id', 'added', 'by'],
+  additionalProperties: false,
+};
 
 /** A text as a short name: lower-case words with hyphens between them. */
 export const keyOf = (name: string) =>
@@ -145,6 +157,9 @@ export function choose(wanted: readonly Said[], board: readonly Said[], room: nu
 
 const fileOf = (folder: string) => path.join(folder, 'board.json');
 
+const isDate = (value: unknown): value is string =>
+  typeof value === 'string' && !Number.isNaN(Date.parse(value));
+
 /** What board.json holds. */
 interface Saved {
   tasks: Task[];
@@ -155,7 +170,7 @@ interface Saved {
 function ranOf(value: unknown): Ran | null {
   if (!isRecord(value)) return null;
   const { at, by, added, summary, why, detail } = value;
-  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
+  if (!isDate(at)) return null;
   if (value['ok'] === true) {
     if (by !== 'agy' && by !== 'claude') return null;
     if (typeof added !== 'number' || !Number.isInteger(added) || added < 0) return null;
@@ -196,9 +211,24 @@ function load(folder: string): Saved | null {
     if (!words || typeof id !== 'number' || id < 1 || tasks.some((task) => task.id === id)) {
       return null;
     }
-    if (typeof added !== 'string' || Number.isNaN(Date.parse(added))) return null;
-    if (by !== 'agy' && by !== 'claude') return null;
-    tasks.push({ id, ...words, added, by });
+    if (!isDate(added)) return null;
+    if (by !== 'agy' && by !== 'claude' && by !== 'you') return null;
+    const task: Task = { id, ...words, added, by };
+    // The check above saw the shape of these two. What it cannot see is checked here.
+    if (one['closed'] !== undefined) {
+      const { at, as } = one['closed'] as NonNullable<Task['closed']>;
+      if (!isDate(at)) return null;
+      task.closed = { at, as };
+    }
+    if (one['notes'] !== undefined) {
+      const notes = (one['notes'] as NonNullable<Task['notes']>).map((note) => ({
+        at: note.at,
+        text: lines(note.text, 1200),
+      }));
+      if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
+      if (notes.length) task.notes = notes;
+    }
+    tasks.push(task);
   }
   // How the last run ended is of no worth without its tasks, so a bad one is only left out.
   return { tasks, last: ranOf(saved['last']) };
@@ -227,12 +257,19 @@ const data = (name: string, value: string) =>
 export function brief(
   project: Project,
   profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
-  board: readonly Pick<Task, 'title'>[],
+  board: readonly Pick<Task, 'title' | 'closed'>[],
   room: number,
   hosts: readonly string[] = [],
   today = new Date(),
 ): string {
   const code = project.repo !== null;
+  const shut = (as: NonNullable<Task['closed']>['as']) =>
+    board
+      .filter((task) => task.closed?.as === as)
+      .sort((a, b) => (a.closed?.at ?? '').localeCompare(b.closed?.at ?? ''))
+      .slice(-TOLD);
+  const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
+    tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
   return [
     'You are Radar, an agent of GritShip, a Mac app that gives a product a team of AI agents. You look at the product as it is now, decide what is worth doing next, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
     code
@@ -260,7 +297,9 @@ export function brief(
       '- Write a task so that another person can finish it without asking you anything. Plain sentences in English, without praise and without marketing words.',
       '- Report only what you saw. An empty list is a good answer. Never invent a number, a link or a quote.',
       '- One small, separate change per task.',
-      '- Skip everything that is on the board already, also when it is worded differently.',
+      '- Skip everything that is open on the board, also when it is worded differently.',
+      '- Never file what the owner does not want, in any words.',
+      '- File a task that the owner calls done only when you see now that it is not done. Then say in the evidence what shows it.',
       `- At most ${room === 1 ? 'one task' : `${room} tasks`}, the most important first.`,
       '- p1 is broken or unsafe now. p2 is a clear improvement. p3 is nice to have.',
       code
@@ -284,7 +323,19 @@ export function brief(
         `Built with: ${profile.stack.join(', ') || 'This does not show.'}`,
       ].join('\n'),
     ),
-    data('board', board.map(({ title }) => `- ${title}`).join('\n') || 'empty'),
+    data(
+      'board',
+      [
+        listed(
+          'Open:',
+          board.filter((task) => !task.closed),
+        ),
+        listed('The owner does not want these:', shut('unwanted')),
+        listed('Done, the owner says:', shut('done')),
+      ]
+        .filter(Boolean)
+        .join('\n\n') || 'empty',
+    ),
   ].join('\n\n');
 }
 
@@ -297,7 +348,10 @@ const no = (why: Unrun, detail: string | null = null): Ran => ({
   detail,
 });
 
-const roomOf = (tasks: readonly Task[]) => Math.max(0, Math.min(PER_RUN, OPEN - tasks.length));
+const roomOf = (tasks: readonly Task[]) =>
+  Math.max(0, Math.min(PER_RUN, OPEN - tasks.filter((task) => !task.closed).length));
+
+const nextId = (tasks: readonly Task[]) => Math.max(0, ...tasks.map((task) => task.id)) + 1;
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -340,8 +394,11 @@ async function work(
   const board = load(folder);
   if (!board) throw new Error('The file board.json of this project cannot be read.');
   const at = now();
-  let next = Math.max(0, ...board.tasks.map((task) => task.id)) + 1;
-  const added = choose(wanted, board.tasks, roomOf(board.tasks)).map((task): Task => ({
+  let next = nextId(board.tasks);
+  // What the owner called done can be found again: then it is not done. What the owner does
+  // not want stays away, like what is open.
+  const held = board.tasks.filter((task) => task.closed?.as !== 'done');
+  const added = choose(wanted, held, roomOf(board.tasks)).map((task): Task => ({
     id: next++,
     ...task,
     added: at,
@@ -441,4 +498,90 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Board> {
 export function known(name: unknown, root = projectsRoot): Board {
   const project = find(name, root);
   return project ? boardOf(path.join(root, project.name)) : nothing(null);
+}
+
+const not = (why: Unchanged, detail: string | null = null): Changed => ({
+  ok: false,
+  why,
+  detail,
+});
+
+/**
+ * A change that the owner makes to the tasks of a project. `to` gets the tasks and returns them
+ * changed, or says why they stay. The board is read and written in one step, so a run that
+ * goes on meanwhile loses nothing of this, and this takes nothing of the run away.
+ */
+function change(name: unknown, root: string, to: (tasks: Task[]) => Task[] | Changed): Changed {
+  const project = find(name, root);
+  if (!project) return not('unknown');
+  const folder = path.join(root, project.name);
+  try {
+    const board = load(folder);
+    if (!board) return not('unreadable');
+    const next = to(board.tasks);
+    if (!Array.isArray(next)) return next;
+    save(folder, { ...board, tasks: next });
+    return { ok: true, board: boardOf(folder) };
+  } catch (error) {
+    return not('failed', short(reason(error)));
+  }
+}
+
+/** The tasks with the one of this number changed. */
+function one(tasks: Task[], id: unknown, to: (task: Task) => Task | Changed): Task[] | Changed {
+  const at = tasks.findIndex((task) => task.id === id);
+  const task = tasks[at];
+  if (!task) return not('gone');
+  const next = to(task);
+  return 'ok' in next ? next : tasks.with(at, next);
+}
+
+/** Closes a task as done or as not wanted. A closed task can be closed in the other way. */
+export function close(name: unknown, id: unknown, as: unknown, root = projectsRoot): Changed {
+  if (as !== 'done' && as !== 'unwanted') {
+    return not('failed', 'A task is closed as done or as not wanted.');
+  }
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => ({ ...task, closed: { at: now(), as } })),
+  );
+}
+
+/** Opens a closed task again. */
+export function reopen(name: unknown, id: unknown, root = projectsRoot): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const open = { ...task };
+      delete open.closed;
+      return open;
+    }),
+  );
+}
+
+/** Puts the words of the owner under a task. */
+export function comment(name: unknown, id: unknown, wrote: unknown, root = projectsRoot): Changed {
+  const words = lines(wrote, 1200);
+  if (!words) return not('empty');
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const notes = task.notes ?? [];
+      if (notes.length >= NOTES) return not('many', String(NOTES));
+      return { ...task, notes: [...notes, { at: now(), text: words }] };
+    }),
+  );
+}
+
+/** Adds a task of the owner's own. Only its title, what to do and its priority are taken. */
+export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
+  const fields = isRecord(own) ? own : {};
+  if (!line(fields['title'], 120)) return not('empty');
+  const words = said({
+    title: fields['title'],
+    todo: fields['todo'],
+    priority: fields['priority'],
+  });
+  if (!words) return not('failed', 'A task has the priority p1, p2 or p3.');
+  return change(name, root, (tasks) => [
+    ...tasks,
+    { id: nextId(tasks), ...words, added: now(), by: 'you' },
+  ]);
 }
