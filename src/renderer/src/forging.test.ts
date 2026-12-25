@@ -337,7 +337,7 @@ describe('the release', () => {
 
   it('says that it watches the live page, while it does', () => {
     expect(said(out({ test: null }), true)).toEqual({
-      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. It now looks at https://thing.example/ every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Keep the app open until then.',
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. It now looks at https://thing.example/ every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.',
       problem: false,
     });
   });

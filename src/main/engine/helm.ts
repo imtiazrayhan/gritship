@@ -776,7 +776,7 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
 }
 
 /**
- * Has Helm look by itself while the app is open: a minute after the start, and then at its
+ * Has Helm look by itself while the app runs: a minute after the start, and then at its
  * pace. Returns the way to stop it.
  */
 export function watch(look: () => unknown = () => void tick()): () => void {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
@@ -19,6 +19,7 @@ import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as signalOf, letter, mark, run as runSignal, source } from './engine/signal';
+import { menuItems } from './menu';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -39,6 +40,41 @@ function createWindow(): void {
   } else {
     void mainWindow.loadFile(pageFile);
   }
+}
+
+/** Opens the window of the app, or brings the one that is open to the front. */
+function showWindow(): void {
+  const [there] = BrowserWindow.getAllWindows();
+  if (!there) createWindow();
+  if (there?.isMinimized()) there.restore();
+  there?.show();
+  // A click in the menu bar, or a second start of the app, does not bring the app to the front.
+  void app.dock?.show().then(() => app.focus({ steal: true }));
+}
+
+/** Takes the icon out of the Dock when no window is open. The one in the menu bar stays. */
+function leaveDock(): void {
+  if (BrowserWindow.getAllWindows().length > 0) return;
+  app.dock?.hide();
+  // Electron does nothing when this comes less than a second after the last change of the Dock.
+  if (app.dock?.isVisible()) setTimeout(leaveDock, 1_100);
+}
+
+// Kept here for as long as the app runs. Without that the icon would go from the menu bar.
+let tray: Tray | null = null;
+
+/** Gives the icon in the menu bar its menu, as things are now. */
+function freshMenu(): void {
+  const items = menuItems(
+    {
+      helm: list().filter((project) => helmOf(project.name).on).length,
+    },
+    {
+      show: showWindow,
+      quit: () => app.quit(),
+    },
+  );
+  tray?.setContextMenu(Menu.buildFromTemplate(items));
 }
 
 /** Answers a request of the app's own page. No frame inside it and no other address is answered. */
@@ -67,7 +103,7 @@ async function open(address: string | null): Promise<boolean> {
   return true;
 }
 
-void app.whenReady().then(() => {
+function start(): void {
   // The names are the ones that src/preload/index.ts calls.
   answer('ai:state', () => aiState());
   answer('ai:test-agy', () => testAgy());
@@ -90,7 +126,11 @@ void app.whenReady().then(() => {
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => runBeacon(name));
   answer('helm:known', (name) => helmOf(name));
-  answer('helm:turn', (name, on) => turn(name, on));
+  answer('helm:turn', (name, on) => {
+    const helm = turn(name, on);
+    freshMenu();
+    return helm;
+  });
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
@@ -116,20 +156,29 @@ void app.whenReady().then(() => {
   answer('signal:mail', (name, id) => open(letter(name, id)));
   answer('signal:page', (name, id) => open(source(name, id)));
 
-  // Helm works by itself for the projects where it is switched on, while the app is open. Where
-  // the owner switched that on too, it has Beacon and Signal run and gives Forge tasks.
+  // Helm works by itself for the projects where it is switched on, for as long as the app runs,
+  // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
+  // and gives Forge tasks.
   watch();
+
+  tray = new Tray(join(__dirname, '../../build/menuTemplate.png'));
+  tray.setToolTip('GritShip');
+  freshMenu();
+  // The projects are folders, and one can also be removed by hand. So the menu is made again in
+  // the moment before it opens.
+  tray.on('mouse-down', freshMenu);
 
   createWindow();
 
-  // A Mac app stays open without windows. A click on its Dock icon opens one again.
+  // The Finder, Spotlight and the Dock do this when the user opens an app that runs already.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) showWindow();
   });
-});
+}
 
-// Without a listener here Electron quits when the last window closes. A Mac app stays open.
-app.on('window-all-closed', () => {});
+// Without a listener here Electron quits when the last window closes. The app stays at work, and
+// its icon in the menu bar is the way back to it.
+app.on('window-all-closed', leaveDock);
 
 // A job or a check that still runs has nobody to report to once the app is gone. Its
 // programs are stopped, and then the copy that a check worked in is removed.
@@ -137,3 +186,11 @@ app.on('will-quit', () => {
   stopAll();
   tidy();
 });
+
+// Two would write the same files. The second one has the first open its window, and ends.
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', showWindow);
+  void app.whenReady().then(start);
+} else {
+  app.quit();
+}

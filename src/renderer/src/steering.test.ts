@@ -49,7 +49,7 @@ describe('duty', () => {
 describe('rhythm', () => {
   it('says how often Helm looks when it is on, and what a look costs', () => {
     expect(rhythm(true, pace)).toBe(
-      'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar is due.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar is due.',
     );
     expect(rhythm(true, { ...pace, every: 30 })).toContain('every 30 minutes');
   });
@@ -63,7 +63,7 @@ describe('rhythm', () => {
 
   it('says that the work of Forge is on the AI plan too, when Helm gives it tasks', () => {
     expect(rhythm(true, pace, true)).toBe(
-      'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
     );
   });
 });
@@ -86,7 +86,7 @@ describe('timed', () => {
 describe('rhythm, busy and idle with Beacon and Signal', () => {
   it('say that their runs are on the AI plan too', () => {
     expect(rhythm(true, pace, false, ['Beacon'])).toBe(
-      'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar or Beacon is due.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar or Beacon is due.',
     );
     expect(rhythm(true, pace, true, ['Beacon', 'Signal'])).toContain(
       'only when a task waits for it, a run of Radar, Beacon or Signal is due, or it gives Forge a task.',

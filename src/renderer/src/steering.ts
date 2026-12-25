@@ -50,7 +50,7 @@ export function rhythm(
   const when = gives
     ? `a task waits for it, ${due}, or it gives Forge a task`
     : `a task waits for it or ${due}`;
-  return `Helm is on. While GritShip is open, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when ${when}.`;
+  return `Helm is on. While GritShip runs, also with its window closed, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when ${when}.`;
 }
 
 /** Said while a round goes on. `others` are the agents beside Radar that Helm has run. */

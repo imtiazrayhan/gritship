@@ -428,7 +428,7 @@ export function launched(
   if (out.test === null) {
     return watching
       ? {
-          said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Keep the app open until then.`,
+          said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.`,
           problem: false,
         }
       : {
