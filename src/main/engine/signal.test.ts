@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Project } from '../../shared/project';
 import type { Draft, Sought } from '../../shared/signal';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
@@ -13,6 +14,7 @@ import {
   choose,
   known,
   PER_DAY,
+  proposed,
   run,
   SUBJECT,
   TOLD,
@@ -96,7 +98,7 @@ const person = (n = 1, more: object = {}) => ({
   body: 'Hello Sam,\n\nI make Thing, a tool that counts the visits to a website. Your page lists tools of this kind. Would you add Thing to it?\n\nIf it does not fit, no answer is needed. Thank you for reading.',
   ...more,
 });
-const found = (people: object[] = [person(1), person(2)]) => ({
+const found = (people: unknown[] = [person(1), person(2)]) => ({
   people,
   summary: 'Two sites that list such tools.',
   blocked: '',
@@ -835,6 +837,46 @@ describe('run', () => {
     expect(one.drafts).toHaveLength(WAITING + 1);
   });
 
+  it('leaves out a person who breaks a rule, keeps the others, and says why without an address', async () => {
+    const root = projects();
+    const logged: string[] = [];
+    const ai = tools(
+      found([
+        person(1, { email: 'someone@elsewhere.example.net' }),
+        person(2),
+        person(3, { body: 'Hello,\n\nSee https://site9.example.net/offer for more.' }),
+        'a person',
+      ]),
+    );
+
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: (message) => logged.push(message),
+    });
+
+    expect(signal.drafts).toEqual([kept(2, 1)]);
+    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 3 });
+    expect(logged).toEqual([
+      'thing: left a person out: its address is not at the site of its page',
+      'thing: left a person out: its mail links to another place than the product',
+      'thing: left a person out: it is no entry',
+    ]);
+  });
+
+  it("proposes nobody of the product's own site", async () => {
+    const root = projects();
+    const own = person(0, { email: 'someone@example.com', page: 'https://example.com/about' });
+    const io = { root, models: both, now, log: quiet };
+
+    const site = await run('example.com', { ...io, ask: tools(found([own, person(1)])).ask });
+
+    expect(site.drafts.map((draft) => draft.site)).toEqual(['site1.example.org']);
+    expect(site.last).toMatchObject({ ok: true, added: 1, left: 1 });
+  });
+
   it('takes an empty list for an answer', async () => {
     const root = projects();
     const ai = tools({ people: [], summary: 'Nobody stands out.', blocked: '' });
@@ -961,6 +1003,298 @@ describe('run', () => {
       'project.json',
       'signal.json',
     ]);
+  });
+});
+
+describe('proposed', () => {
+  const code = { name: 'thing', folder: '~/x', repo: 'https://github.com/owner/thing', site: null };
+  const site = {
+    name: 'example.com',
+    folder: '~/y',
+    repo: null,
+    site: 'https://www.example.com/shop',
+  };
+  /** Why a person is refused, or null when the person is kept. */
+  const refused = (more: object, project: Project = code) => {
+    const read = proposed(person(1, more), project);
+    return typeof read === 'string' ? read : null;
+  };
+  const mail = (body: string) => ({ body: `Hello,\n\n${body}\n\nThank you.` });
+
+  it('keeps a person whose address stands at the site of its page', () => {
+    expect(proposed(person(1), code)).toEqual({
+      kind: 'link',
+      site: 'site1.example.org',
+      name: 'Sam Example',
+      email: 'someone@site1.example.org',
+      page: 'https://site1.example.org/contact',
+      why: 'Their page lists tools that count visits.',
+      subject: 'A tool for your list of visit counters',
+      body: person(1).body,
+    });
+    expect(
+      proposed(
+        person(1, {
+          kind: 'partner',
+          email: ' Someone@WWW.Site1.Example.org ',
+          page: ' HTTPS://WWW.Site1.Example.org/Team?id=7#sam ',
+        }),
+        code,
+      ),
+    ).toMatchObject({
+      kind: 'partner',
+      site: 'site1.example.org',
+      email: 'someone@www.site1.example.org',
+      page: 'https://www.site1.example.org/Team?id=7#sam',
+    });
+  });
+
+  it('refuses a kind of person that Signal does not look for', () => {
+    for (const kind of ['customer', 'lead', 'LINK', '', null, undefined]) {
+      expect(refused({ kind }), String(kind)).toBe('its kind is none that Signal looks for');
+    }
+    expect(proposed(null, code)).toBe('it is no entry');
+    expect(proposed([person(1)], code)).toBe('it is no entry');
+  });
+
+  it('refuses an address that does not have the form of one', () => {
+    for (const email of ['someone', 'a@site1.example.org, b@site1.example.org', '', null]) {
+      expect(refused({ email }), String(email)).toBe('its address does not have the form of one');
+    }
+  });
+
+  it('refuses a page that is no public web page', () => {
+    const pages = [
+      'ftp://site1.example.org/contact',
+      'javascript:alert(1)',
+      'file:///Users/someone/contact.html',
+      'data:text/html,someone@site1.example.org',
+      'site1.example.org/contact',
+      '/contact',
+      'https://someone:secret@site1.example.org/contact',
+      'https://site1.example.org:8080/contact',
+      'http://localhost/contact',
+      'http://127.0.0.1/contact',
+      'http://[::1]/contact',
+      'http://intranet/contact',
+      `https://site1.example.org/${'x'.repeat(300)}`,
+      '',
+      5,
+      null,
+    ];
+
+    for (const page of pages) {
+      expect(refused({ page }), String(page)).toBe('the page of its address is no public web page');
+    }
+  });
+
+  it('refuses an address that is not at the site of its page', () => {
+    const elsewhere = [
+      // A private mailbox, or the address of anyone that a page happens to name.
+      { email: 'someone@mail.example.net' },
+      // The page of another site, such as a list of addresses.
+      { page: 'https://lists.example.net/people' },
+      // A part of a site can belong to another person than the site.
+      { email: 'someone@example.org' },
+      { page: 'https://blog.site1.example.org/about' },
+      { email: 'someone@site1.example.org.example.net' },
+    ];
+
+    for (const more of elsewhere) {
+      expect(refused(more), JSON.stringify(more)).toBe(
+        'its address is not at the site of its page',
+      );
+    }
+    expect(refused({ page: 'http://www.site1.example.org/' })).toBeNull();
+  });
+
+  it('refuses an address that no person reads, or that is kept for another matter', () => {
+    const names = [
+      'noreply',
+      'no-reply',
+      'no_reply',
+      'donotreply',
+      'do-not-reply',
+      'mailer-daemon',
+      'bounce',
+      'bounces+7f3a',
+      'unsubscribe',
+      'notifications',
+      'postmaster',
+      'hostmaster',
+      'abuse',
+      'security',
+      'security.team',
+      'privacy',
+      'legal',
+      'legal-team',
+      'dmca',
+      'dpo',
+      'billing',
+      'invoices',
+      'jobs',
+      'careers',
+    ];
+
+    for (const name of names) {
+      expect(refused({ email: `${name}@site1.example.org` }), name).toBe(
+        'its address is one that no person reads, or that is kept for another matter',
+      );
+    }
+    // A name that only begins like one of these, and the doors that a site opens for mail.
+    const fine = ['jobson', 'legalis', 'sam', 'sam.example', 'hello', 'info', 'contact', 'press'];
+    for (const name of [...fine, 'partners', 'editor', 'team', 'webmaster', 'support']) {
+      expect(refused({ email: `${name}@site1.example.org` }), name).toBeNull();
+    }
+  });
+
+  it('refuses a pattern that a page shows in place of an address', () => {
+    const patterns = [
+      'you',
+      'yourname',
+      'your-name',
+      'name',
+      'name.surname',
+      'firstname',
+      'first.last',
+      'firstname.lastname',
+      'user',
+      'username',
+      'email',
+      'example',
+      'test',
+    ];
+
+    for (const name of patterns) {
+      expect(refused({ email: `${name}@site1.example.org` }), name).toBe(
+        'its address is a pattern, and no address of a person',
+      );
+    }
+    expect(refused({ email: 'youssef@site1.example.org' })).toBeNull();
+  });
+
+  it("refuses the product's own site", () => {
+    const own = { email: 'someone@example.com', page: 'https://www.example.com/about' };
+
+    expect(refused(own, site)).toBe("it is the product's own site");
+    // A project that names no website has none that could be told apart.
+    expect(refused(own, code)).toBeNull();
+  });
+
+  it('refuses a mail that is longer than a short one, and cuts none', () => {
+    expect(refused({ subject: 's'.repeat(SUBJECT) })).toBeNull();
+    expect(refused({ subject: 's'.repeat(SUBJECT + 1) })).toBe(
+      `its subject is longer than ${SUBJECT} letters`,
+    );
+    expect(refused({ body: 'b'.repeat(BODY) })).toBeNull();
+    expect(refused({ body: 'b'.repeat(BODY + 1) })).toBe(`its mail is longer than ${BODY} letters`);
+    for (const empty of [{ subject: ' \n ' }, { body: ' \u0007 ' }, { body: null }]) {
+      expect(refused(empty), JSON.stringify(empty)).toBe('its mail has no words');
+    }
+  });
+
+  it('refuses a mail that links anywhere but to the product', () => {
+    const other = 'its mail links to another place than the product';
+    const elsewhere = [
+      'See https://site9.example.net/offer for more.',
+      'See HTTP://SITE9.EXAMPLE.NET for more.',
+      'See www.site9.example.net for more.',
+      'It is at https://github.com/owner/thing?utm_source=mail now.',
+      'It is at https://github.com/owner/thing#readme now.',
+      'It is at https://github.com/owner/thing-two now.',
+      'It is at https://github.com/other/thing now.',
+      'It is at https://github.com now.',
+      'It is at https://github.com.site9.example.net/owner/thing now.',
+      'It is at https://github.com@site9.example.net/owner/thing now.',
+      'It is at https://someone@github.com/owner/thing now.',
+      'It is at ftp://github.com/owner/thing now.',
+      'It is at https://github.com:8443/owner/thing now.',
+      'It is at https://bit.example/3xYz now.',
+    ];
+
+    for (const body of elsewhere) expect(refused(mail(body)), body).toBe(other);
+    expect(refused({ subject: 'Look at https://site9.example.net' })).toBe(other);
+
+    const own = [
+      'It is at https://github.com/owner/thing now.',
+      'It is at https://github.com/owner/thing.',
+      'Its code (https://github.com/Owner/Thing/) is open.',
+      'The releases are at https://github.com/owner/thing/releases, and they are free.',
+    ];
+    for (const body of own) expect(refused(mail(body)), body).toBeNull();
+
+    // A project with a website: any page of that site, under both of its names.
+    for (const address of [
+      'https://example.com',
+      'http://www.example.com/shop',
+      'www.example.com',
+    ]) {
+      expect(refused(mail(`It is at ${address}.`), site), address).toBeNull();
+    }
+    expect(refused(mail('It is at https://example.com/?ref=signal.'), site)).toBe(other);
+    expect(refused(mail('It is at ftp://example.com/thing.zip now.'), site)).toBe(other);
+    expect(refused(mail('It is at https://github.com/owner/thing.'), site)).toBe(other);
+    expect(refused(mail('It is at https://example.com.site9.example.net.'), site)).toBe(other);
+  });
+
+  it('refuses a mail that names an email address', () => {
+    const named = 'its mail names an email address';
+
+    expect(refused(mail('Write to other@site9.example.net when you like.'))).toBe(named);
+    expect(refused({ subject: 'From other@site9.example.net' })).toBe(named);
+    expect(refused(mail('Its price is 5 @ 3 per month.'))).toBeNull();
+  });
+
+  it('refuses a mail with a blank to fill in, or with markup', () => {
+    const blank = 'its mail has a blank or markup in it';
+    const bodies = [
+      'Hello [name],',
+      'Hello {{first_name}},',
+      'Hello <name>,',
+      'Hello ____,',
+      'This is <b>new</b>.',
+      'See [the product](https://github.com/owner/thing).',
+    ];
+
+    for (const body of bodies) expect(refused(mail(body)), body).toBe(blank);
+    expect(refused({ subject: 'For [site]' })).toBe(blank);
+    expect(refused(mail('It costs less (5 < 9), and more than 2 > 1.'))).toBeNull();
+  });
+
+  it('refuses a mail with a letter in it that cannot be seen', () => {
+    const unseen = 'its mail holds a letter that cannot be seen';
+    // A space without width can hide a link from the check, and an override turns the letters around.
+    const bodies = [
+      'See htt\u200bps://site9.example.net for more.',
+      'It is \u202Eten.elpmaxe.9etis\u202C.',
+      'A soft\u00ADhyphen.',
+    ];
+
+    for (const body of bodies) expect(refused(mail(body)), JSON.stringify(body)).toBe(unseen);
+    expect(refused({ subject: 'A\u2066 tool' })).toBe(unseen);
+    expect(refused(mail('A caf\u00e9, a na\u00efve one.'))).toBeNull();
+  });
+
+  it('cuts the name and the reason to the size of the screen, and keeps the lines of a mail', () => {
+    const read = proposed(
+      person(1, {
+        name: `  Sam\u0007\nExample ${'x'.repeat(200)}`,
+        why: `First line.\r\n\r\n\r\n\r\nSecond\tline.\u0000 ${'y'.repeat(900)}`,
+        subject: '  A\u0007 tool\nfor your list ',
+        body: 'Hello Sam,\r\n\r\n\r\n\r\nA bell\u0007 rings.  \n  Thank you.\u0000',
+      }),
+      code,
+    );
+
+    expect(read).toMatchObject({
+      subject: 'A tool for your list',
+      body: 'Hello Sam,\n\nA bell rings.\nThank you.',
+    });
+    if (typeof read === 'string') return;
+    expect(read.name).toHaveLength(80);
+    expect(read.name.startsWith('Sam Example xxx')).toBe(true);
+    expect(read.why).toHaveLength(400);
+    expect(read.why.startsWith('First line.\n\nSecond line. yyy')).toBe(true);
   });
 });
 

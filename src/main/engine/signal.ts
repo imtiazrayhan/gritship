@@ -11,7 +11,7 @@ import type { Project } from '../../shared/project';
 import type { Closed, Draft, Limits, Signal, Sought, Unsought } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { data, isDate, lines, object, text } from './board';
-import { find, line, live, load as profileOf, readers, short } from './profile';
+import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot } from './project';
 
 /**
@@ -105,11 +105,82 @@ export type Person = Pick<
 >;
 
 /**
+ * The names of addresses that are no door for a first mail. Nobody reads the first ones: a
+ * program sends from them, or they take what came back. The others are kept for one matter
+ * each, such as a report of abuse or an invoice. A mail about anything else there is misuse,
+ * and it lands with people who cannot answer it.
+ */
+const NO_DOOR =
+  /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|bounces?|unsubscribe|notifications?|postmaster|hostmaster|abuse|security|privacy|legal|dmca|dpo|billing|invoices?|jobs|careers)(?:[-_.+]|$)/;
+
+/**
+ * The names that a page shows in place of an address, to say how its addresses are built. A
+ * mail to one reaches nobody, or a stranger. An AI that was told not to guess can still take
+ * such a name for an address.
+ */
+const PATTERN =
+  /^(?:you|your[-_.]?name|name|first[-_.]?name|last[-_.]?name|first[-_.]?last|user(?:name)?|email|example|test)(?:[-_.+]|$)/;
+
+/** The site of the product itself, when the project names a website. */
+const ownSite = (project: Project) => (project.site ? (hostsOf(project.site)[0] ?? null) : null);
+
+/** A web address in running text: one with a scheme, or with `www.` in front. */
+const LINK = /\b[a-z][a-z\d+.-]*:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi;
+const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+/** A bracket, a tag or a line to fill in. */
+const BLANK = /\[[^\]\n]*\]|\{\{|\}\}|<\/?[a-z][^>\n]*>|_{3,}/i;
+
+/** True when a web address in a mail is the product's own: a page of its website, or its repo. */
+function own(link: string, project: Project): boolean {
+  let url: URL;
+  try {
+    // The end of a sentence is no part of the address.
+    const address = link.replace(/[.,;:!?)\]]+$/, '');
+    url = new URL(/^www\./i.test(address) ? `https://${address}` : address);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  // What follows a question mark or a hash can name the reader, and so tell who clicked.
+  if (url.username || url.password || url.port || url.search || url.hash) return false;
+  if (project.site && siteOf(url.hostname) === ownSite(project)) return true;
+  const here = `${url.origin}${url.pathname}/`.toLowerCase();
+  return project.repo !== null && here.startsWith(`${project.repo}/`.toLowerCase());
+}
+
+/**
+ * Why the words of a mail cannot go to a person, or null. The owner sends the mail under their
+ * own name, and a page could have talked the AI into its words. So four things are refused.
+ * A letter that cannot be seen: it can hide a link from this check, or turn the letters
+ * around, and then the owner reads another mail than the one that goes. A link to another
+ * place than the product, or one that can tell who clicked. An email address: the answer goes
+ * to the sender by itself, and another address could only lead the reader elsewhere. And a
+ * blank or markup: the mail is plain text that is ready to go.
+ *
+ * Only an address with a scheme or with `www.` in front is seen as a link. A bare name in a
+ * sentence, such as example.org, is not, and some mail programs make a link of that too. The
+ * owner reads a draft before it goes.
+ */
+function unsendable(subject: string, body: string, project: Project): string | null {
+  const words = `${subject}\n${body}`;
+  if (/\p{Cf}/u.test(words)) return 'its mail holds a letter that cannot be seen';
+  // Links first: one with a sign-in in it reads like an address, and is a link.
+  if ((words.match(LINK) ?? []).some((link) => !own(link, project))) {
+    return 'its mail links to another place than the product';
+  }
+  if (ADDRESS.test(words)) return 'its mail names an email address';
+  return BLANK.test(words) ? 'its mail has a blank or markup in it' : null;
+}
+
+/** More letters than any part of a mail may have, so that a part that is too long shows as such. */
+const LONG = 20_000;
+
+/**
  * What the AI said of one person, as a draft that can be kept, or the reason why it is
  * refused. GritShip opens no page, so it cannot tell whether the page shows the address, or
  * whether the address works. It keeps the address of the page, and only the owner can look.
  */
-export function person(value: unknown): Person | string {
+export function proposed(value: unknown, project: Project): Person | string {
   if (!isRecord(value)) return 'it is no entry';
   const { kind } = value;
   if (kind !== 'link' && kind !== 'partner') return 'its kind is none that Signal looks for';
@@ -117,9 +188,27 @@ export function person(value: unknown): Person | string {
   if (!email) return 'its address does not have the form of one';
   const page = pageOf(value['page']);
   if (!page) return 'the page of its address is no public web page';
-  const subject = line(value['subject'], SUBJECT);
-  const body = lines(value['body'], BODY);
+  // The page is all that ties an address to someone who put it up to be written to. An
+  // address at another name can be anybody's: a page can name a stranger, and a list of
+  // addresses is a page too. This also keeps private mailboxes out, and it lets one site count
+  // as one person. The price: a person who shows a private address on their own site is left
+  // out, and so is an address that stands on a part of a site, such as blog.example.org.
+  if (domainOf(email) !== page.site) return 'its address is not at the site of its page';
+  const name = email.slice(0, email.lastIndexOf('@'));
+  if (NO_DOOR.test(name)) {
+    return 'its address is one that no person reads, or that is kept for another matter';
+  }
+  if (PATTERN.test(name)) return 'its address is a pattern, and no address of a person';
+  // A mail to the owner is no outreach, and the product's site is the one that the AI knows best.
+  if (page.site === ownSite(project)) return "it is the product's own site";
+  const subject = line(value['subject'], LONG);
+  const body = lines(value['body'], LONG);
   if (!subject || !body) return 'its mail has no words';
+  // Refused, and not cut: half a sentence is no mail to send.
+  if ([...subject].length > SUBJECT) return `its subject is longer than ${SUBJECT} letters`;
+  if ([...body].length > BODY) return `its mail is longer than ${BODY} letters`;
+  const bad = unsendable(subject, body, project);
+  if (bad) return bad;
   return {
     kind,
     site: page.site,
@@ -455,7 +544,7 @@ async function work(
   const named: unknown[] = Array.isArray(value['people']) ? (value['people'] as unknown[]) : [];
   const wanted: Person[] = [];
   for (const one of named) {
-    const read = person(one);
+    const read = proposed(one, project);
     if (typeof read === 'string') io.log(`${project.name}: left a person out: ${read}`);
     else wanted.push(read);
   }
