@@ -59,6 +59,18 @@ describe('the app for download', () => {
     // in its output.
     expect(fs.existsSync(root + 'build/icon.icns')).toBe(true);
   });
+
+  it('holds the icon of the menu bar, for a plain and for a sharp screen', () => {
+    // Without the files the app shows an empty place in the menu bar, and says so nowhere.
+    const wide = (file: string) => fs.readFileSync(root + file).readUInt32BE(16);
+    for (const [file, points] of [
+      ['build/menuTemplate.png', 18],
+      ['build/menuTemplate@2x.png', 36],
+    ] as const) {
+      expect(settings, file).toContain(`\n  - ${file}\n`);
+      expect(wide(file), file).toBe(points);
+    }
+  });
 });
 
 describe('the page "Download the app"', () => {

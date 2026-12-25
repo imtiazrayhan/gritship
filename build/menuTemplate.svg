@@ -1,0 +1,15 @@
+<!--
+  The icon of the app in the menu bar: the mark of build/icon.svg without its tile. It is 18
+  points wide, with one point free on each side. macOS reads only how solid each point of it is,
+  and gives it the color that the menu bar needs. The end "Template" in the name asks for that.
+  Electron needs it as two .png files, for a plain and for a sharp screen. The tools of the Mac
+  make them. Run these lines in the folder of the repo after a change here:
+
+    sips -s format png -z 18 18 build/menuTemplate.svg -o build/menuTemplate.png
+    sips -s format png -z 36 36 build/menuTemplate.svg -o build/menuTemplate@2x.png
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="4.75 4.75 22.5 22.5">
+  <path d="M17 6v14H8z"/>
+  <path d="M19 11v9h6z" opacity=".7"/>
+  <path d="M6 22h20l-3 4H9z"/>
+</svg>

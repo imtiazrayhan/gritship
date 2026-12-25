@@ -11,6 +11,8 @@ files:
   - out/main
   - out/preload
   - out/renderer
+  - build/menuTemplate.png
+  - build/menuTemplate@2x.png
   # The build has put React into the page, so its packages stay out. Its license asks that its
   # text goes with it.
   - '!node_modules'
