@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { aiState, testAgy } from './engine/connect';
+import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { isAppPage, staysOnPage, windowOptions } from './window';
@@ -61,6 +62,12 @@ void app.whenReady().then(() => {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
+  answer('helm:known', (name) => helmOf(name));
+  answer('helm:turn', (name, on) => turn(name, on));
+  answer('helm:round', (name) => round(name));
+
+  // Helm works by itself for the projects where it is switched on, while the app is open.
+  watch();
 
   createWindow();
 

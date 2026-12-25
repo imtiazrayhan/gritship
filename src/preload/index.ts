@@ -23,6 +23,11 @@ const bridge: Bridge = {
     comment: (name, id, words) => ipcRenderer.invoke('board:comment', name, id, words),
     add: (name, own) => ipcRenderer.invoke('board:add', name, own),
   },
+  helm: {
+    known: (name) => ipcRenderer.invoke('helm:known', name),
+    turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),
+    round: (name) => ipcRenderer.invoke('helm:round', name),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

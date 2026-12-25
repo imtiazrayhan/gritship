@@ -486,7 +486,7 @@ dd {
   margin-top: 28px;
 }
 
-/* What the user wrote under a task. */
+/* What the user and Helm wrote under a task. */
 .task .notes {
   display: grid;
   gap: 8px;
@@ -503,6 +503,7 @@ dd {
 }
 
 .task .notes .by,
+.rounds .by,
 .say label {
   display: block;
   color: var(--muted);
@@ -512,6 +513,12 @@ dd {
 
 .task .notes p + p {
   margin-top: 6px;
+}
+
+/* An answer of Helm is told apart from the words of the user by its outline. */
+.task .notes li.helm {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .say {
@@ -562,4 +569,83 @@ dd {
 
 .words select {
   width: fit-content;
+}
+
+/* Helm: its name with its switch, and what it did lately. */
+.helm header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.helm > .about {
+  max-width: 68ch;
+}
+
+.helm .note {
+  margin-top: 0;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-over);
+  /* A Mac app keeps the arrow over a switch. */
+  cursor: default;
+  transition: background-color 0.15s;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(22, 24, 28, 0.35);
+  transition: transform 0.15s;
+}
+
+/* On is a state, so it has the color of one. */
+.switch[aria-checked='true'] {
+  background: var(--ok);
+}
+
+.switch[aria-checked='true']::after {
+  transform: translateX(16px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  opacity: 0.4;
+}
+
+.rounds {
+  display: grid;
+  gap: 10px;
+  max-width: 68ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+/* In the section of Helm nothing stands above the row that opens, so it begins at the edge. */
+.helm .shut > summary {
+  padding-left: 0;
+}
+
+.rounds li.no p {
+  color: var(--no);
 }

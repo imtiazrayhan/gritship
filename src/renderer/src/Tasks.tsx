@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
+import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
+import { Lead } from './Lead';
 import {
   doer,
   ending,
@@ -15,10 +17,10 @@ import {
   signed,
   split,
   tally,
-  UNHEARD,
   verdict,
 } from './planning';
 import { trouble } from './reading';
+import { hint, idle, wait } from './steering';
 
 const failed = (error: unknown) =>
   trouble('failed', error instanceof Error ? error.message : String(error));
@@ -33,14 +35,19 @@ const PARTS = [
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 
+/** The time between two looks of the screen at the board and at Helm, which change by themselves. */
+const LOOK = 10_000;
+
 /** Makes a change to the board. True when it was made. */
 type Change = (ask: () => Promise<Changed>) => Promise<boolean>;
 
-/** One task: its parts, what the user wrote under it, and what the user can do with it. */
+/** One task: its parts, what the user and Helm wrote under it, and what the user can do with it. */
 function Item({
   task,
   project,
   isNew,
+  waits,
+  heard,
   locked,
   change,
 }: {
@@ -48,6 +55,10 @@ function Item({
   project: Project;
   /** True for a task of the last run. */
   isNew: boolean;
+  /** Who the task waits for: a look of Helm, or an answer of the user to Helm. */
+  waits: 'helm' | 'you' | null;
+  /** Who reads a comment, said where one is written. */
+  heard: string;
   /** True while a change is on its way. */
   locked: boolean;
   change: Change;
@@ -66,6 +77,8 @@ function Item({
         <span className="title">{task.title}</span>
         {isNew && <span className="pill yes">New</span>}
         {task.by === 'you' && <span className="pill off">Yours</span>}
+        {waits === 'you' && <span className="pill no">Helm asks you</span>}
+        {waits === 'helm' && <span className="pill off">Waits for Helm</span>}
         {task.closed ? (
           <span className={task.closed.as === 'done' ? 'pill yes' : 'pill off'}>
             {verdict(task.closed.as)}
@@ -93,7 +106,7 @@ function Item({
       {task.notes && (
         <ol className="notes" aria-label="Comments">
           {task.notes.map((note, n) => (
-            <li key={n}>
+            <li key={n} className={note.by === 'helm' ? 'helm' : ''}>
               <span className="by">{signed(note)}</span>
               {paragraphs(note.text).map((text, m) => (
                 <p key={m}>{text}</p>
@@ -111,7 +124,7 @@ function Item({
           value={words}
           onChange={(event) => setWords(event.target.value)}
         />
-        <p className="about">{UNHEARD}</p>
+        <p className="about">{heard}</p>
         <div className="row">
           <button type="submit" className="button" disabled={locked || !words.trim()}>
             Add the comment
@@ -203,7 +216,7 @@ function Own({ project, locked, change }: { project: Project; locked: boolean; c
   );
 }
 
-/** The tasks of a project, what the user does with them, and the button that has Radar run. */
+/** Helm and the tasks of a project: what the user does with them, and the button that has Radar run. */
 export function Tasks({
   project,
   ai,
@@ -221,22 +234,44 @@ export function Tasks({
   // A change of the user is quick, and a run can go on beside it.
   const [changing, setChanging] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const [helm, setHelm] = useState<Helm | null>(null);
+  const [steering, setSteering] = useState<'turn' | 'look' | null>(null);
+  const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
+  // Counts what the screen learned from what the user did. An answer to a question that was
+  // asked before that is older, and must not be put over it.
+  const stamp = useRef(0);
 
   useEffect(() => {
     // The screen may be left before an answer is there.
     let shown = true;
-    const boards = window.gritship.board;
+    const { board: boards, helm: helms } = window.gritship;
+    const both = () => Promise.all([boards.known(project.name), helms.known(project.name)]);
+    // Helm and Radar change the board while the screen is open, so the screen asks again.
+    const look = async () => {
+      const at = stamp.current;
+      try {
+        const [nextBoard, nextHelm] = await both();
+        if (!shown || at !== stamp.current) return;
+        setBoard(nextBoard);
+        setHelm(nextHelm);
+      } catch {
+        // The next look asks again.
+      }
+    };
     void (async () => {
       try {
-        const known = await boards.known(project.name);
+        const [known, lead] = await both();
         if (!shown) return;
         setBoard(known);
+        setHelm(lead);
         if (known.running) {
           // A run that was started before this screen opened goes on. To ask again is to wait
           // for the same run.
           setBusy('run');
           const after = await boards.run(project.name);
-          if (shown) setBoard(after);
+          if (!shown) return;
+          stamp.current++;
+          setBoard(after);
         }
       } catch (error) {
         if (shown) setProblem(failed(error));
@@ -244,8 +279,10 @@ export function Tasks({
         if (shown) setBusy(null);
       }
     })();
+    const timer = setInterval(() => void look(), LOOK);
     return () => {
       shown = false;
+      clearInterval(timer);
     };
   }, [project.name]);
 
@@ -253,7 +290,9 @@ export function Tasks({
     setBusy('run');
     setProblem(null);
     try {
-      setBoard(await window.gritship.board.run(project.name));
+      const after = await window.gritship.board.run(project.name);
+      stamp.current++;
+      setBoard(after);
     } catch (error) {
       setProblem(failed(error));
     } finally {
@@ -266,8 +305,12 @@ export function Tasks({
     setRefused(null);
     try {
       const changed = await ask();
-      if (changed.ok) setBoard(changed.board);
-      else setRefused(refusal(changed.why, changed.detail));
+      if (changed.ok) {
+        stamp.current++;
+        setBoard(changed.board);
+        // Helm counts the tasks that wait for it, and the change may be one more.
+        void window.gritship.helm.known(project.name).then(setHelm, () => {});
+      } else setRefused(refusal(changed.why, changed.detail));
       return changed.ok;
     } catch (error) {
       setRefused(failed(error));
@@ -277,7 +320,44 @@ export function Tasks({
     }
   };
 
+  const turn = async (on: boolean) => {
+    setSteering('turn');
+    setSaid(null);
+    try {
+      const next = await window.gritship.helm.turn(project.name, on);
+      stamp.current++;
+      setHelm(next);
+    } catch (error) {
+      setSaid({ text: failed(error), problem: true });
+    } finally {
+      setSteering(null);
+    }
+  };
+
+  const look = async () => {
+    setSteering('look');
+    setSaid(null);
+    const before = helm?.rounds[0]?.at;
+    try {
+      const next = await window.gritship.helm.round(project.name);
+      const after = await window.gritship.board.known(project.name);
+      stamp.current++;
+      setHelm(next);
+      setBoard(after);
+      // A round in which Helm did something is in its list. Of any other, the user is told here.
+      if (next.rounds[0]?.at === before) {
+        setSaid({ text: idle(next.waits.length), problem: false });
+      }
+    } catch (error) {
+      setSaid({ text: failed(error), problem: true });
+    } finally {
+      setSteering(null);
+    }
+  };
+
   const stop = board ? held(project, ai, board) : null;
+  // Helm starts runs of Radar too, so a run can go on that this screen did not start.
+  const atWork = busy === 'run' || board?.running === true;
   const { open, closed } = split(board?.tasks ?? []);
   const item = (task: Task) => (
     <Item
@@ -286,53 +366,71 @@ export function Tasks({
       project={project}
       // A task that the user closed is dealt with, so it is not shown as new.
       isNew={!task.closed && fresh(task, board?.last ?? null)}
+      waits={wait(task, helm?.waits ?? [])}
+      heard={hint(helm?.on === true)}
       locked={changing}
       change={change}
     />
   );
 
   return (
-    <section className="plan" aria-label="Tasks">
-      <h2>Tasks</h2>
-      {/* Said above the list: the task that it is about can stand far from the end. */}
-      <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
-      {open.length > 0 && <div className="tasks">{open.map(item)}</div>}
-      {board && <Own project={project} locked={changing} change={change} />}
-      {closed.length > 0 && (
-        <details className="shut">
-          <summary>{tally(closed.length)}</summary>
-          <div className="tasks">{closed.map(item)}</div>
-        </details>
+    <>
+      {helm && (
+        <Lead
+          helm={helm}
+          // Its work needs no tool that reads the web or the repo: any AI that is ready can do it.
+          stop={ai.models ? null : trouble('ai', null)}
+          doing={steering}
+          paused={paused}
+          said={said}
+          turn={(on) => void turn(on)}
+          look={() => void look()}
+        />
       )}
+      <section className="plan" aria-label="Tasks">
+        <h2>Tasks</h2>
+        {/* Said above the list: the task that it is about can stand far from the end. */}
+        <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
+        {open.length > 0 && <div className="tasks">{open.map(item)}</div>}
+        {board && <Own project={project} locked={changing} change={change} />}
+        {closed.length > 0 && (
+          <details className="shut">
+            <summary>{tally(closed.length)}</summary>
+            <div className="tasks">{closed.map(item)}</div>
+          </details>
+        )}
 
-      <div className="told" aria-live="polite">
-        {/* Also said above tasks of the user: those do not come from a run. */}
-        {board && !board.last && busy === null && (
-          <p className="note">Radar has not run for this project yet.</p>
-        )}
-        {board?.last && busy !== 'run' && (
-          <p className={board.last.ok ? 'note' : 'note problem'}>{outcome(board.last)}</p>
-        )}
-        {busy === 'run' && (
-          <p className="note">
-            Radar is at work. This can take a few minutes. You can leave this screen, and the run
-            goes on.
-          </p>
-        )}
-        {problem && <p className="note problem">{problem}</p>}
-        {board && busy === null && <p className="note">{stop ?? pledge(project, board.room)}</p>}
-      </div>
+        <div className="told" aria-live="polite">
+          {/* Also said above tasks of the user: those do not come from a run. */}
+          {board && !board.last && busy === null && !atWork && (
+            <p className="note">Radar has not run for this project yet.</p>
+          )}
+          {board?.last && !atWork && (
+            <p className={board.last.ok ? 'note' : 'note problem'}>{outcome(board.last)}</p>
+          )}
+          {atWork && (
+            <p className="note">
+              Radar is at work. This can take a few minutes. You can leave this screen, and the run
+              goes on.
+            </p>
+          )}
+          {problem && <p className="note problem">{problem}</p>}
+          {board && busy === null && !atWork && (
+            <p className="note">{stop ?? pledge(project, board.room)}</p>
+          )}
+        </div>
 
-      <div className="actions">
-        <button
-          type="button"
-          className="button primary"
-          disabled={busy !== null || paused || !board || stop !== null}
-          onClick={() => void run()}
-        >
-          {busy === 'run' ? 'Radar is at work…' : 'Run Radar now'}
-        </button>
-      </div>
-    </section>
+        <div className="actions">
+          <button
+            type="button"
+            className="button primary"
+            disabled={busy !== null || atWork || paused || !board || stop !== null}
+            onClick={() => void run()}
+          >
+            {atWork ? 'Radar is at work…' : 'Run Radar now'}
+          </button>
+        </div>
+      </section>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import type { AiState } from './ai';
 import type { Board, Changed, Closed, Own } from './board';
+import type { Helm } from './helm';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 
@@ -30,9 +31,17 @@ export interface Bridge {
     close(name: string, id: number, as: Closed['as']): Promise<Changed>;
     /** Opens a closed task again. */
     reopen(name: string, id: number): Promise<Changed>;
-    /** Puts the user's words under a task. No agent reads them yet. */
+    /** Puts the user's words under a task. Helm reads them in its next round. */
     comment(name: string, id: number, words: string): Promise<Changed>;
     /** Adds a task of the user's own. */
     add(name: string, own: Own): Promise<Changed>;
+  };
+  helm: {
+    /** Whether Helm is on for a project, what its last rounds did, and whether one goes on. No AI is asked. */
+    known(name: string): Promise<Helm>;
+    /** Switches Helm on or off for a project. */
+    turn(name: string, on: boolean): Promise<Helm>;
+    /** Has Helm do one round now, on the user's plan. This can take minutes. */
+    round(name: string): Promise<Helm>;
   };
 }

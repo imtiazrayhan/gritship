@@ -145,8 +145,8 @@ export function ProjectScreen({
               ))}
             </div>
             <p className="note">
-              Only Radar works for now, and it runs when you start it. The other agents are not
-              built yet.
+              Of these four, only Radar works for now. Helm, which leads them, is below. Forge,
+              Beacon and Signal are not built yet.
             </p>
           </section>
 

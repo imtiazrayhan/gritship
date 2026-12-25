@@ -15,7 +15,8 @@ import type {
 import type { Project } from '../../shared/project';
 import { blocked, trouble } from './reading';
 
-const count = (tasks: number) =>
+/** A number of tasks in words. */
+export const count = (tasks: number) =>
   tasks === 0 ? 'no task' : tasks === 1 ? 'one task' : `${tasks} tasks`;
 
 /** Why Radar cannot run now, or null when it can. */
@@ -39,7 +40,7 @@ export function pledge(project: Project, room: number): string {
 }
 
 /** Why a run added nothing. */
-function reason(why: Unrun, detail: string | null): string {
+export function reason(why: Unrun, detail: string | null): string {
   switch (why) {
     case 'unknown':
     case 'ai':
@@ -60,7 +61,7 @@ function reason(why: Unrun, detail: string | null): string {
 }
 
 /** A moment as the screen shows it. `zone` is its time zone: the Mac's own without it. */
-function moment(at: string, zone?: string): string {
+export function moment(at: string, zone?: string): string {
   const date = new Date(at);
   const day = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
@@ -123,27 +124,23 @@ export function verdict(as: Closed['as']): string {
   return as === 'done' ? 'Done' : 'Not wanted';
 }
 
-/** How a task was closed, and when. */
+/** How a task was closed, and when. It names nobody: Helm closes a task too, when the user asks it to. */
 export function ending(closed: Closed, zone?: string): string {
   const when = moment(closed.at, zone);
   return closed.as === 'done'
-    ? `You closed this task as done on ${when}.`
-    : `You closed this task as not wanted on ${when}. Radar does not file it again.`;
+    ? `Closed as done on ${when}.`
+    : `Closed as not wanted on ${when}. Radar does not file it again.`;
 }
 
 /** Who wrote a comment, and when. */
-export function signed(note: Pick<Note, 'at'>, zone?: string): string {
-  return `You, on ${moment(note.at, zone)}`;
+export function signed(note: Pick<Note, 'at' | 'by'>, zone?: string): string {
+  return `${note.by === 'helm' ? 'Helm' : 'You'}, on ${moment(note.at, zone)}`;
 }
 
 /** The number of closed tasks, as the row says that holds them. */
 export function tally(closed: number): string {
   return closed === 1 ? 'One closed task' : `${closed} closed tasks`;
 }
-
-/** Said where a comment is written, so that nobody waits for an answer to it. */
-export const UNHEARD =
-  'A comment is kept with the task. No agent reads it yet: Helm and Forge, which will, are not built yet.';
 
 /** Why a change of the user was not made. */
 export function refusal(why: Unchanged, detail: string | null): string {
