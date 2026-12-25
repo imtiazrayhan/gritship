@@ -142,6 +142,32 @@ describe('open', () => {
     expect(call?.input).toBe(title);
   });
 
+  it('lets GitHub do nothing with the words: it tells no person, ties and closes no issue, and makes no link', async () => {
+    gh({ out: `${repo}/pull/12\n` });
+    const body =
+      'Thanks @octocat. This closes #4 and GH-5, see https://github.com/o/r/issues/6 or www.example.com. Mail a@b.example.';
+
+    await open(repo, { ...form, body }, bin);
+
+    // Each mark that GitHub acts on stands in a code span of its own. So what follows the mark
+    // is never read together with it, and every letter is still there to read.
+    expect(calls()[0]?.input).toBe(
+      'Thanks `@`octocat. This closes `#`4 and `GH-`5, see https`://`github.com/o/r/issues/6 or `www.`example.com. Mail a`@`b.example.',
+    );
+  });
+
+  it('keeps a mark apart from what follows it, whatever stands before the mark', async () => {
+    gh({ out: `${repo}/pull/12\n` });
+    // A backslash or a code span of the writer could otherwise undo the code span of GritShip.
+    const body = '\\@one `npm i @two/three` ` @four \\`@five ``#6`` \\#7 HTTPS://x.example gh-8';
+
+    await open(repo, { ...form, body }, bin);
+
+    const said = calls()[0]?.input ?? '';
+    expect(said).not.toMatch(/@[\w-]|#\d|:\/\/\w|www\.\w|gh-\d/i);
+    expect(said.replaceAll('`', '')).toBe(body.replaceAll('`', ''));
+  });
+
   it('cuts long words, and no letter in two', async () => {
     gh({ out: `${repo}/pull/12\n` });
 

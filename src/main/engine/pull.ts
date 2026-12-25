@@ -74,6 +74,16 @@ const cut = (text: string, max: number) => {
 };
 
 /**
+ * The words of a task as GitHub may read them. Nobody reads them before the pull request is
+ * made, and an AI wrote them. On GitHub a name after an @ sends that person a notice, a number
+ * after a # ties the pull request to an issue, "closes #4" closes one, and an address leaves a
+ * note on the page that it names. So each such mark gets a code span of its own. Whatever
+ * stands before the mark, a backtick then follows it, and GitHub never reads the mark together
+ * with what comes after it. Every letter stays there to read.
+ */
+const inert = (words: string) => words.replace(/@|#|:\/\/|www\.|GH-/gi, (mark) => `\`${mark}\``);
+
+/**
  * Has gh make a pull request in a repo for a branch that is on GitHub. One that is open for the
  * branch already counts as made. What gh prints is text from outside: only the number is taken
  * from it, and only out of the address of a pull request of this repo.
@@ -119,7 +129,7 @@ export async function open(repo: string, form: Form, bin = find()): Promise<Open
         },
         // gh works with the sign-in that it holds, and GritShip hands it no other.
         unset: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
-        input: cut(form.body, BODY),
+        input: inert(cut(form.body, BODY)),
         soft: true,
         timeout: 60_000,
       },
