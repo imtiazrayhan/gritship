@@ -71,7 +71,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button. Beacon, the agent that helps the product to be found, adds search improvements to the same list when you press its button.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button, or when you let Helm give it tasks. Beacon, the agent that helps the product to be found, adds search improvements to the same list when you press its button.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -181,7 +181,7 @@
       <dl class="says">
         <div>
           <dt>“Forge could do this alone.”</dt>
-          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it.</dd>
+          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it, or until Helm gives it to Forge: Helm does that only where you <a href="#give">switched it on</a>.</dd>
         </div>
         <div>
           <dt>“This one needs you.”</dt>
@@ -219,7 +219,7 @@
       </dl>
 
       <h2 id="helm">Helm</h2>
-      <p>Helm is the agent that leads the others. In its first version it does two things: it deals with what you wrote on the board, and it decides when Radar runs. Its section stands above the tasks. It has a switch, the button “Have Helm look now”, and what Helm did lately.</p>
+      <p>Helm is the agent that leads the others. In its first version it does three things: it deals with what you wrote on the board, it decides when Radar runs, and it gives Forge tasks where you switched that on. Its section stands above the tasks. It has a switch, a second one for <a href="#give">the tasks of Forge</a>, the button “Have Helm look now”, and what Helm did lately.</p>
       <h3>What a round does</h3>
       <ol class="steps">
         <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the label “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round.</p></li>
@@ -227,12 +227,26 @@
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
         <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
+        <li><p>Last, Helm <a href="#give">gives Forge one task</a>, where you switched that on.</p></li>
       </ol>
-      <p>Helm changes only the board. It does not change your product, and it does not start Forge. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
+      <p>Helm itself changes only the board. It does not change your product: Forge does that. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
 
       <h3>On and off</h3>
-      <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip is open, the first time one minute after the app starts. A look asks no AI when no task waits and no run is due. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
-      <p>The jobs of Helm run on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Finding work”</a>. The switch and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
+      <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip is open, the first time one minute after the app starts. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
+      <p>The jobs of Helm run on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
+
+      <h3 id="give">Helm gives Forge tasks</h3>
+      <p>For a project with a repo, the section of Helm has a second switch, “Tasks for Forge”. It is off at first. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button.</p>
+      <ul>
+        <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
+        <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, before a person read the change. Any other change waits for you on its task.</li>
+        <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
+        <li><strong>At most 3 tasks in a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A task counts once Forge began to work on it, whatever came of it. The count stays when you close the app.</li>
+        <li><strong>Each task once.</strong> Helm does not give a task again when Forge left no change, or after you discarded the change. Only you can have Forge work on it again, with the button.</li>
+        <li><strong>One thing at a time.</strong> Helm gives no task while Forge works for the project already, or while the project is read. The round goes on until Forge is done, and Helm answers what you write meanwhile in a later round.</li>
+        <li><strong>A try that did not begin does not count.</strong> When the repo cannot be fetched, for example, the round says so. Helm waits 30 minutes before it tries again by itself.</li>
+      </ul>
+      <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. When you quit GritShip while Forge works, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again.</p>
 
       <h3>What Helm can say</h3>
       <dl class="says">
@@ -242,7 +256,7 @@
         </div>
         <div>
           <dt>“Helm is at work.”</dt>
-          <dd>A round goes on. It can take a few minutes, and you can leave the screen.</dd>
+          <dd>A round goes on. It can take a few minutes, and much longer when Helm gives Forge a task. You can leave the screen.</dd>
         </div>
         <div>
           <dt>“Helm answered under 2 tasks, with Claude Code.”</dt>
@@ -258,12 +272,36 @@
         </div>
         <div>
           <dt>“Helm looked. No task waits for it, and it started no run of Radar.”</dt>
-          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked.</dd>
+          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. With the switch for Forge on, the screen also says that Helm gave Forge no task.</dd>
+        </div>
+        <div>
+          <dt>“Next, Helm gives Forge the task …”</dt>
+          <dd>The switch for Forge is on, and this task is the next one as the board stands now. The screen also says how many tasks Helm gave Forge today.</dd>
+        </div>
+        <div>
+          <dt>“No open task fits now.”</dt>
+          <dd>No open task is one that Forge could do alone and has not worked on yet, or each such task waits for Helm or for you.</dd>
+        </div>
+        <div>
+          <dt>“Helm gave Forge 3 tasks today, and that is the most for one day.”</dt>
+          <dd>Helm can give the next one tomorrow. The button on a task still works.</dd>
+        </div>
+        <div>
+          <dt>“Forge works on the task … now”</dt>
+          <dd>The screen names the step that goes on, and the task has the label “Forge is at work”. You see this within about 10 seconds, also when Helm started the work.</dd>
+        </div>
+        <div>
+          <dt>“Helm gave Forge the task …”</dt>
+          <dd>A round, with how the work of Forge ended. What Forge changed, or why it changed nothing, is on the task.</dd>
+        </div>
+        <div>
+          <dt>“Helm wanted to give Forge the task …, and Forge did not begin.”</dt>
+          <dd>The screen says why: the repo could not be fetched, for example, or no AI tool is ready.</dd>
         </div>
       </dl>
 
       <h2 id="forge">Forge</h2>
-      <p>Forge is the agent that changes code. It works on one task when you ask it to: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>, where you make the pull request. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change. That changes only when you switch <a href="#release">the release</a> on for the project.</p>
+      <p>Forge is the agent that changes code. It works on one task when you ask it to, or when <a href="#give">Helm gives it the task</a>: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>, where you make the pull request. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change. That changes only when you switch <a href="#release">the release</a> on for the project.</p>
       <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
@@ -591,7 +629,7 @@
       <ul>
         <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. So Beacon does not know what people search for, or where your product stands in a search engine. It is told never to name a number of searches, a rank or a competitor.</li>
         <li><strong>It proposes no new page.</strong> It proposes no new post and no new section either. Every task is a change to a page that exists now, to the sitemap or to the robots file.</li>
-        <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button.</li>
+        <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button or <a href="#give">let Helm give Forge tasks</a>.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
         <li><strong>It runs only when you press its button.</strong> Helm does not start it.</li>
         <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar or <a href="/docs/signal">Signal</a> is at work, and the buttons of those two wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
@@ -706,7 +744,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself and merges none. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself and merges none. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

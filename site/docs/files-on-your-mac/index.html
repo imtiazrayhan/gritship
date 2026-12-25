@@ -89,7 +89,7 @@
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
     board.json      <span class="say">the tasks, after a run of Radar or of Beacon</span>
     growth.json     <span class="say">how the last run of Beacon ended</span>
-    helm.json       <span class="say">the switch of Helm, and what it did lately</span>
+    helm.json       <span class="say">the two switches of Helm, and what it did</span>
     release.json    <span class="say">the switch of the release, and the live page</span>
     signal.json     <span class="say">everyone whom Signal proposed, with the draft for each</span>
     repo/           <span class="say">the clone of the repo</span>
@@ -101,7 +101,7 @@
     growth.json
     helm.json
     signal.json</code></pre>
-      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. A <code>helm.json</code> is there once you turn the switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>release.json</code> is there once you turn the switch of <a href="/docs/tasks#release">the release</a>. A <code>signal.json</code> is there only after a run of <a href="/docs/signal">Signal</a>. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. A <code>helm.json</code> is there once you turn a switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>release.json</code> is there once you turn the switch of <a href="/docs/tasks#release">the release</a>. A <code>signal.json</code> is there only after a run of <a href="/docs/signal">Signal</a>. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
 
       <h3>project.json</h3>
 <pre tabindex="0"><code>{
@@ -214,15 +214,21 @@
       <h3 id="helm">helm.json</h3>
 <pre tabindex="0"><code>{
   "on": true,
+  "forge": true,
   "rounds": [
     {
       "at": "2026-12-25T09:10:00.000Z",
       "heard": { "ok": true, "by": "claude", "settled": 2, "added": 0 },
-      "radar": null
+      "radar": null,
+      "forge": { "ok": true, "task": 1, "end": "pushed" }
     }
+  ],
+  "starts": [
+    { "task": 1, "at": "2026-12-25T09:01:00.000Z", "ended": true }
   ]
 }</code></pre>
-      <p><code>on</code> is the switch of Helm for this project. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. Each of the two is <code>null</code> when the round had no such part.</p>
+      <p><code>on</code> is the switch of Helm for this project, and <code>forge</code> the one with which <a href="/docs/tasks#give">Helm gives Forge tasks</a>. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. <code>forge</code> in a round names the task that Helm gave Forge. <code>end</code> says how that work ended: <code>pushed</code>, <code>waits</code> for a change that is not on GitHub, <code>released</code>, <code>unreleased</code>, <code>broke</code> for a release after which the live page stopped answering, or why there is no change (<code>blocked</code>, <code>empty</code>, <code>unsafe</code>, <code>later</code> or <code>failed</code>). When Forge did not begin, <code>ok</code> is <code>false</code> and <code>why</code> holds the reason. Each of the three is <code>null</code> when the round had no such part.</p>
+      <p><code>starts</code> holds every task that Helm gave Forge, the oldest first. The limit of 3 tasks a day and the rule of one time for each task both rest on this list, so it is not cut as the rounds are. <code>ended</code> is not there while Forge works, or when the app was closed before the work ended. Such a start counts for its day. Helm can give the task again when it has no <code>forged</code> in <code>board.json</code>.</p>
 
       <h3 id="release">release.json</h3>
 <pre tabindex="0"><code>{
@@ -273,7 +279,7 @@
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
         <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
         <li>A <code>growth.json</code> that does not have this shape counts as “Beacon has not run”. GritShip writes a new one after the next run of Beacon.</li>
-        <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds. GritShip writes a new one when you turn the switch, or when Helm does something.</li>
+        <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds and no task given to Forge. GritShip writes a new one when you turn a switch, or when Helm does something.</li>
         <li>A <code>release.json</code> that does not have this shape counts as “off”. So does one that is on without the address of a page on the web: without a page to look at, nothing is released.</li>
         <li>A <code>signal.json</code> that cannot be read, or that holds one draft without this shape, is not used. The screen shows no draft, and Signal adds nothing until you correct the file. GritShip does not write over such a file, because it says whom Signal proposed before. Correct it, and do not delete it. When you take a draft out of the file by hand, Signal forgets that person and could propose them again.</li>
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
@@ -318,7 +324,7 @@
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
             <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
-            <tr><td>Switch Helm off for a project, and forget its rounds</td><td><code>helm.json</code> in the folder of the project</td></tr>
+            <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Switch the release off for a project, and forget its live page</td><td><code>release.json</code> in the folder of the project</td></tr>
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
