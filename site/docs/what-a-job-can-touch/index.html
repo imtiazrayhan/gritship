@@ -76,20 +76,21 @@
         <a href="#every">Every job</a>
         <a href="#claude">A job of Claude Code</a>
         <a href="#agy">A job of agy</a>
+        <a href="#edits">A job that changes files</a>
         <a href="#outside">What the AI reads is no order</a>
         <a href="#window">The window of the app</a>
       </nav>
 
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Today three kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, and a job of <a href="/docs/tasks#helm">Helm</a>. The first two only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The engine can also give a job that changes files, and no agent uses that yet. The four steps of a release on the home page belong to Forge, which is not built.</p>
+        <p>Today four kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first two only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. The four steps of a release on the home page are not built: Forge runs no check and releases nothing.</p>
       </div>
 
       <h2 id="every">Every job</h2>
       <ul>
         <li><strong>No shell.</strong> A job cannot run a command.</li>
         <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
-        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files.</li>
+        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. The job of Forge gets two more: edit a file, and write a file.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
@@ -110,6 +111,7 @@
             <tr><td><code>--strict-mcp-config</code></td><td>No MCP server from any settings.</td></tr>
             <tr><td><code>--permission-prompts none</code></td><td>Whatever would ask for permission is refused.</td></tr>
             <tr><td><code>--no-session-persistence</code></td><td>Claude Code keeps no session of the job.</td></tr>
+            <tr><td><code>--permission-mode acceptEdits</code></td><td>Only for a job that changes files: a change to a file in the folder of the job needs no yes.</td></tr>
           </tbody>
         </table>
       </div>
@@ -144,6 +146,18 @@
         <li><strong>The folder holds something that agy would run by itself:</strong> a <code>.gemini</code> folder, or hooks, MCP settings, agents, plugins or workflows in <code>.agents</code>. agy asks nobody before it runs them, even in a folder that it has never seen.</li>
       </ul>
       <p>In each case the job goes to Claude Code, when Claude Code is ready.</p>
+
+      <h2 id="edits">A job that changes files</h2>
+      <p>One job changes files: the work of <a href="/docs/tasks#forge">Forge</a> on a task. It runs under every limit above, and under these.</p>
+      <ul>
+        <li><strong>A folder of its own.</strong> The job works in <a href="/docs/files-on-your-mac#work">the work folder of the task</a>, on a branch of its own. The clone that the other agents read is not its folder, and your own copy of the repo is nowhere near it.</li>
+        <li><strong>File tools only.</strong> The AI can open, list, search, edit and write files in that folder. It has no shell and no web. So it runs no test, no build and no script of the repo, it installs nothing, and it cannot use git.</li>
+        <li><strong>Nothing leaves the Mac by git.</strong> GritShip makes no commit and pushes nothing. The change stays in the folder until you do something with it.</li>
+        <li><strong>GritShip looks before git does.</strong> git reads settings from a <code>.git</code> that it finds in a folder, and a setting can name a program to run. After the job, the <code>.git</code> file of the folder must be the one that git made, and no folder below may hold a <code>.git</code>. If not, the change is removed and git is not run on it.</li>
+        <li><strong>git is told where to look.</strong> When GritShip asks git what changed, it names the record that git keeps inside the clone, where the job could not write. No program from the settings of git formats a change.</li>
+        <li><strong>A new folder for the next model.</strong> When one model fails, the next one does not get the half-changed folder. GritShip removes the folder and makes it new.</li>
+      </ul>
+      <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
 
       <h2 id="outside">What the AI reads is no order</h2>
       <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>

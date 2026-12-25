@@ -70,7 +70,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -78,6 +78,7 @@
         <a href="#task">What a task holds</a>
         <a href="#act">What you can do with a task</a>
         <a href="#helm">Helm</a>
+        <a href="#forge">Forge</a>
         <a href="#limits">How many tasks</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
@@ -177,7 +178,7 @@
       <dl class="says">
         <div>
           <dt>“Forge could do this alone.”</dt>
-          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. It is not built yet, so the task waits.</dd>
+          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it.</dd>
         </div>
         <div>
           <dt>“This one needs you.”</dt>
@@ -185,7 +186,7 @@
         </div>
         <div>
           <dt>“You added this task.”</dt>
-          <dd>A task of your own. No AI has judged who could do it.</dd>
+          <dd>A task of your own. No AI has judged who could do it. When Helm looks at the task, it can judge that Forge could do it. The line then reads “You added this task. Forge could do it alone.”</dd>
         </div>
       </dl>
 
@@ -224,7 +225,7 @@
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
         <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
       </ol>
-      <p>Helm changes only the board. It does not change your product, and no agent carries out a task yet. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
+      <p>Helm changes only the board. It does not change your product, and it does not start Forge. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
 
       <h3>On and off</h3>
       <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip is open, the first time one minute after the app starts. A look asks no AI when no task waits and no run is due. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
@@ -257,6 +258,64 @@
           <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked.</dd>
         </div>
       </dl>
+
+      <h2 id="forge">Forge</h2>
+      <p>Forge is the agent that changes code. This is its first version. It works on one task when you ask it to, and it stops before anything leaves your Mac: it commits nothing, pushes nothing, and runs no command of the repo. You look at what it changed, and you decide what happens to it.</p>
+      <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
+
+      <h3>What Forge does</h3>
+      <ol class="steps">
+        <li><p>GritShip fetches the newest state of the repo from GitHub. When that cannot be fetched, no AI is asked.</p></li>
+        <li><p>It makes a folder for the task in <a href="/docs/files-on-your-mac#work">the folder of the project</a>, such as <code>work/task-4</code>. The folder holds the code at the newest commit, on a new branch named <code>gritship/task-4</code>. The clone that Radar reads is not changed, and neither is the main branch.</p></li>
+        <li><p>An AI gets the task and what is written under it. Your comments there are its instructions. So write under the task what you want, and then press the button.</p></li>
+        <li><p>The AI works in that folder with file tools only: it opens, searches, edits and writes files. It has no shell and no web. So it runs no test and no build, and it installs nothing.</p></li>
+        <li><p>GritShip looks at the folder before git does, and removes a change that <a href="/docs/what-a-job-can-touch#edits">could make git run a program</a>.</p></li>
+        <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
+      </ol>
+      <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
+
+      <h3>What you see</h3>
+      <p>The task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
+      <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
+      <p>The AI ran nothing, so nothing proves that the change works. Open the folder that the task names, read the change, and run the checks of your project there yourself.</p>
+      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Discard the change” removes the folder and the branch, after it asked once more. What Forge wrote under the task stays.</p>
+
+      <h3>What Forge can say</h3>
+      <dl class="says">
+        <div>
+          <dt>“Forge changed 2 files on 25 December 2026 at 10:02, with Claude Code.”</dt>
+          <dd>The line also names the branch and the folder that hold the change, and says that it is not committed and not pushed.</dd>
+        </div>
+        <div>
+          <dt>“Forge left the code as it is, on 25 December 2026 at 10:02. Its reason is under this task.”</dt>
+          <dd>The AI said that it cannot do the task as it stands: the task is not clear, it needs a command to run or an access that Forge does not have, or it is too large for one change. Say more under the task, or ask Helm to split it, and press the button again.</dd>
+        </div>
+        <div>
+          <dt>“Forge worked on this task on 25 December 2026 at 10:02, and no file of the repo was changed.”</dt>
+          <dd>The AI answered, and git found no difference. A file that git ignores is no part of a change.</dd>
+        </div>
+        <div>
+          <dt>“Its AI left ".git" in the folder, which can make git run a program. GritShip removed the change.”</dt>
+          <dd>See <a href="/docs/what-a-job-can-touch#edits">A job that changes files</a>. The line names where the <code>.git</code> was.</dd>
+        </div>
+        <div>
+          <dt>“No AI could do the work of Forge on 25 December 2026 at 10:02.”</dt>
+          <dd>Each model was out of quota, was unavailable, failed, or gave an answer that said nothing. The screen quotes what the tools said, and ends with “Try again later.”</dd>
+        </div>
+        <div>
+          <dt>“Forge could not finish its work on 25 December 2026 at 10:02.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason.</dd>
+        </div>
+        <div>
+          <dt>“Forge works on task 4 of this project now. It does one task at a time.”</dt>
+          <dd>Wait until that work is done.</dd>
+        </div>
+        <div>
+          <dt>“This change is not in its folder any more. Discard it, or have Forge start again.”</dt>
+          <dd>You opened a file of a change whose folder was deleted by hand.</dd>
+        </div>
+      </dl>
+      <p>After work that left no change, no folder and no branch are kept.</p>
 
       <h2 id="limits">How many tasks</h2>
       <ul>
@@ -329,7 +388,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>No task is carried out yet: Forge, the agent that changes code, is not built, and neither are Beacon and Signal. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has only the first part of its work. It does not run the checks of your project, makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
