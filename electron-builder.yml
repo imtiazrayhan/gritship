@@ -13,8 +13,9 @@ files:
   - out/renderer
   - build/menuTemplate.png
   - build/menuTemplate@2x.png
-  # The build has put React into the page, so its packages stay out. Its license asks that its
-  # text goes with it.
+  # The build has put React into the page, and nodemailer into the main process, so the packages
+  # stay out. The license of React asks that its text goes with it. The one of nodemailer, MIT-0,
+  # asks for nothing.
   - '!node_modules'
   - LICENSE
   - from: node_modules

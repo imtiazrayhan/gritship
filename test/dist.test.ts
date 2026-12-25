@@ -5,13 +5,15 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import config from '../electron.vite.config';
 import { agentFile, agentFor, APP_ID } from '../src/main/login';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => fs.readFileSync(root + file, 'utf8');
 
 const settings = read('electron-builder.yml');
-const { productName, scripts, version } = JSON.parse(read('package.json')) as {
+const { dependencies, productName, scripts, version } = JSON.parse(read('package.json')) as {
+  dependencies: Record<string, string>;
   productName?: string;
   scripts: Record<string, string>;
   version: string;
@@ -55,6 +57,18 @@ describe('the app for download', () => {
   it('is made from a new build, and is published nowhere', () => {
     expect(scripts['dist']).toBe('npm run build && electron-builder --mac --publish never');
     expect(valuesOf('publish')).toEqual(['null']);
+  });
+
+  // electron-vite leaves the packages of the app out of the main process and has it ask for them
+  // in node_modules. The app for download has no such folder, so it would not start.
+  it('has in its own code every package that it needs', () => {
+    const { main } = config as { main: { build?: { externalizeDeps?: { exclude?: string[] } } } };
+    const page = ['react', 'react-dom'];
+
+    expect(settings).toMatch(/^ +- '!node_modules'$/m);
+    expect(main.build?.externalizeDeps?.exclude).toEqual(
+      Object.keys(dependencies).filter((name) => !page.includes(name)),
+    );
   });
 
   it('has an icon', () => {

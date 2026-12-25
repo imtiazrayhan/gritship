@@ -1,0 +1,58 @@
+// GritShip holds two secrets of the owner: an app password of Gmail and an API key of Resend.
+// These tests read the code of the app and hold it to a few rules: where a secret can go, which
+// file handles one, and what is told of it. No program is started. How an email goes out is
+// tested in src/main/engine/mail.test.ts.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const src = fileURLToPath(new URL('../src', import.meta.url));
+
+/** The code of the app by file. A comment can hold the same words, so it is left out. */
+const code = new Map(
+  fs
+    .readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .map((file) => [
+      file,
+      fs
+        .readFileSync(path.join(src, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|(?<![:'"\\])\/\/.*$/gm, ''),
+    ]),
+);
+const mail = code.get('main/engine/mail.ts') ?? '';
+/** The files whose code holds something. */
+const holding = (what: RegExp) =>
+  [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
+
+describe('the secrets of the mail connections', () => {
+  it('go to two servers, which are written into one file', () => {
+    expect(code.size).toBeGreaterThan(30);
+    expect(mail).toContain("GMAIL = { host: 'smtp.gmail.com', port: 465 } as const;");
+    expect(mail).toContain("RESEND = 'https://api.resend.com/emails';");
+    expect(holding(/smtp\.|api\.resend/)).toEqual(['main/engine/mail.ts']);
+    expect(mail.match(/\bhttps?:\/\/|\bsmtp\.\w+\.com/g)).toHaveLength(2);
+    // One place hands a secret to each of them.
+    expect(mail.match(/(?<!\.)\bfetch\(/g)).toHaveLength(1);
+    expect(mail.match(/new SMTPConnection\(/g)).toHaveLength(1);
+    expect(holding(/nodemailer/)).toEqual(['main/engine/mail.ts']);
+  });
+
+  it('go nowhere that a setting or the environment could name', () => {
+    // The one variable that is read here only stops a request.
+    expect(mail.match(/process\.env\S*/g)).toEqual(["process.env['NODE_TLS_REJECT_UNAUTHORIZED']"]);
+    expect(mail).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED'\] === '0'\) return 'certificate';/);
+    expect(mail).toContain('rejectUnauthorized: true');
+    expect(holding(/rejectUnauthorized: (?!true)/)).toEqual([]);
+  });
+
+  it('are in no log, and in no program that GritShip starts', () => {
+    expect(mail).not.toMatch(/console\.|\blogger\b|\bexec\b|child_process/);
+  });
+
+  // The engine runs in the tests without a window, and the keychain is Electron's to ask.
+  it('leave the engine without Electron', () => {
+    expect(holding(/from 'electron'/).filter((file) => file.includes('engine'))).toEqual([]);
+  });
+});
