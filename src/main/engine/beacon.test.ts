@@ -1101,13 +1101,15 @@ describe('brief', () => {
         '- Every task is a search improvement to a page that exists now, or to the sitemap or the robots file. Propose no new page, no new post and no new section.',
       );
       expect(prompt).toContain('What to look for, on pages that exist now:');
+      // A site needs no robots file, so one that is only missing is no finding.
+      expect(prompt).not.toMatch(/robots file that is missing/);
       for (const matter of [
         'a title or a description of its own',
         'one main heading',
         'no other page of the product links to',
         'Structured data',
         'A sitemap that is missing',
-        'A robots file that is missing',
+        'A robots file that keeps search engines from a page that is meant to be found',
         'says too little',
       ]) {
         expect(prompt).toContain(matter);

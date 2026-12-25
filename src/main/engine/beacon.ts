@@ -51,7 +51,7 @@ export function brief(
       '- A page that no other page of the product links to. A link from one page of the product to another that leads nowhere, or whose words do not say where it leads.',
       '- Structured data that a page of its kind should have and lacks, or that says something else than the page does.',
       '- A sitemap that is missing, that leaves out a page that exists, or that names a page that does not exist.',
-      '- A robots file that is missing, or that keeps search engines from a page that is meant to be found. A page that is meant to be found and tells search engines to stay away.',
+      '- A robots file that keeps search engines from a page that is meant to be found, or that does not name the sitemap that the product has. A page that is meant to be found and tells search engines to stay away.',
       '- A page that says too little for a search engine to tell what it is about.',
     ].join('\n'),
     [
