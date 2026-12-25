@@ -45,6 +45,13 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('release:known', name),
     turn: (name, on, url) => ipcRenderer.invoke('release:turn', name, on, url),
   },
+  signal: {
+    known: (name) => ipcRenderer.invoke('signal:known', name),
+    run: (name) => ipcRenderer.invoke('signal:run', name),
+    mark: (name, id, as) => ipcRenderer.invoke('signal:mark', name, id, as),
+    mail: (name, id) => ipcRenderer.invoke('signal:mail', name, id),
+    page: (name, id) => ipcRenderer.invoke('signal:page', name, id),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

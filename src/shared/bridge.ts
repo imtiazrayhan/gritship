@@ -6,6 +6,7 @@ import type { Helm } from './helm';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
+import type { Marked, Signal } from './signal';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
@@ -80,5 +81,20 @@ export interface Bridge {
      * live page once: `url` must be the address of a page that answers.
      */
     turn(name: string, on: boolean, url: string): Promise<Turned>;
+  };
+  signal: {
+    /** The drafts of Signal for a project, how its last run ended, and its limits. No AI is asked. */
+    known(name: string): Promise<Signal>;
+    /** Has Signal run once, on the user's Claude plan. It adds drafts and sends nothing. This can take minutes. */
+    run(name: string): Promise<Signal>;
+    /** Writes down that the user sent a draft, or dismissed it. Neither can be taken back. */
+    mark(name: string, id: number, as: 'sent' | 'dismissed'): Promise<Marked>;
+    /** Opens a waiting draft in the mail program of the user. False when there is none to open. */
+    mail(name: string, id: number): Promise<boolean>;
+    /**
+     * Opens, in the browser of the user, the page on which the address of a draft was read.
+     * False when there is no such draft.
+     */
+    page(name: string, id: number): Promise<boolean>;
   };
 }

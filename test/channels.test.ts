@@ -38,14 +38,34 @@ describe('the channels between the page and the app', () => {
     }
   });
 
-  // The app opens an address in the browser of the user in one place only. The engine makes
-  // that address, and the page of the app gives no part of it.
-  it('opens no address outside the app but the pull request page that the engine names', () => {
-    const main = read('main/index.ts');
+  // The app opens an address outside itself in one place only: the function `open`. The engine
+  // makes each address that it gets, from the name of a project and a number, and the page of
+  // the app gives no part of one.
+  it('opens no address outside the app but the three that the engine makes from a name and a number', () => {
+    // A comment can hold the same words, so only the code is read.
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(all(main, /\bshell\.(\w+)\(/g)).toEqual(['openExternal']);
+    // The import and that one use: nothing takes `shell` under another name.
+    expect(main.match(/\bshell\b/g)).toHaveLength(2);
     expect(main).toMatch(
-      /const address = page\(name, id\);\s+if \(!address\) return false;\s+await shell\.openExternal\(address\);/,
+      /function open\(address: string \| null\): Promise<boolean> \{\s+if \(!address\) return false;\s+await shell\.openExternal\(address\);\s+return true;\s+\}/,
+    );
+
+    const calls = [
+      ...main.matchAll(/answer\('([^']+)', \(name, id\) => open\((\w+)\(name, id\)\)\);/g),
+    ].map(([, channel, maker]) => [channel, maker]);
+    expect(calls).toEqual([
+      ['forge:page', 'page'],
+      ['signal:mail', 'letter'],
+      ['signal:page', 'source'],
+    ]);
+    // `open` is named where it is written and in these three calls, and nowhere else.
+    expect(main.match(/\bopen\b/g)).toHaveLength(1 + calls.length);
+    // The three that make an address are the engine's own.
+    expect(main).toMatch(/import \{[^}]*\bpage\b[^}]*\} from '\.\/engine\/forge';/);
+    expect(main).toMatch(
+      /import \{[^}]*\bletter\b[^}]*\bsource\b[^}]*\} from '\.\/engine\/signal';/,
     );
   });
 
@@ -61,5 +81,18 @@ describe('the channels between the page and the app', () => {
     expect(asked).toContain('beacon:run');
     expect(answered).toContain('beacon:known');
     expect(answered).toContain('beacon:run');
+  });
+
+  it('lets the page ask what is known of Signal, have it run, mark a draft, and open its mail and its page', () => {
+    for (const channel of [
+      'signal:known',
+      'signal:run',
+      'signal:mark',
+      'signal:mail',
+      'signal:page',
+    ]) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
   });
 });

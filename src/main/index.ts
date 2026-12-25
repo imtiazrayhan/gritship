@@ -10,6 +10,7 @@ import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { known as releaseOf, turn as turnRelease } from './engine/release';
+import { known as signalOf, letter, mark, run as runSignal, source } from './engine/signal';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -47,6 +48,17 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
   });
 }
 
+/**
+ * Opens an address in the program of the user that it is for: the browser, or the mail program.
+ * False when there is none to open. Nothing else here opens an address, and the engine makes
+ * each one that this gets: the page of the app gives no part of it.
+ */
+async function open(address: string | null): Promise<boolean> {
+  if (!address) return false;
+  await shell.openExternal(address);
+  return true;
+}
+
 void app.whenReady().then(() => {
   // The names are the ones that src/preload/index.ts calls.
   answer('ai:state', () => aiState());
@@ -79,17 +91,19 @@ void app.whenReady().then(() => {
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));
   answer('forge:push', (name, id) => publish(name, id));
-  // The engine makes the address, from the repo of the project and the words of the task. The
-  // page of the app gives no part of it.
-  answer('forge:page', async (name, id) => {
-    const address = page(name, id);
-    if (!address) return false;
-    await shell.openExternal(address);
-    return true;
-  });
+  // The engine makes the address, from the repo of the project and the words of the task.
+  answer('forge:page', (name, id) => open(page(name, id)));
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
+  answer('signal:known', (name) => signalOf(name));
+  answer('signal:run', (name) => runSignal(name));
+  // The number of a draft is only compared with the numbers on the record, and only the two
+  // things that an owner can do with a draft are taken.
+  answer('signal:mark', (name, id, as) => mark(name, id, as));
+  // The engine makes both addresses, from the draft as it is on the disk.
+  answer('signal:mail', (name, id) => open(letter(name, id)));
+  answer('signal:page', (name, id) => open(source(name, id)));
 
   // Helm works by itself for the projects where it is switched on, while the app is open.
   watch();
