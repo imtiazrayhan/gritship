@@ -1,25 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AiState } from '../../shared/ai';
 import { agyCard, claudeCard, outlook, who, type Card } from './cards';
-
-function Command({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    // When copying fails, the command can still be selected by hand.
-    void navigator.clipboard.writeText(text).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
-  return (
-    <div className="command">
-      <code>{text}</code>
-      <button type="button" className="button" onClick={copy}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  );
-}
+import { Command } from './Command';
 
 function Tool({ card, testing, onTest }: { card: Card; testing: boolean; onTest: () => void }) {
   return (
@@ -50,7 +32,7 @@ function Tool({ card, testing, onTest }: { card: Card; testing: boolean; onTest:
   );
 }
 
-export function Connect({ onContinue }: { onContinue: () => void }) {
+export function Connect({ onContinue }: { onContinue: (ai: AiState) => void }) {
   const [state, setState] = useState<AiState | null>(null);
   const [busy, setBusy] = useState<'check' | 'test' | null>('check');
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +57,7 @@ export function Connect({ onContinue }: { onContinue: () => void }) {
   const next = state ? outlook(state) : null;
 
   return (
-    <main className="connect">
+    <main className="screen">
       <h1>Connect an AI</h1>
       <p className="lead">
         The agents of GritShip work with an AI tool that is installed on this Mac, on your own plan.
@@ -126,7 +108,7 @@ export function Connect({ onContinue }: { onContinue: () => void }) {
           type="button"
           className="button primary"
           disabled={!next?.canContinue || busy !== null}
-          onClick={onContinue}
+          onClick={() => state && onContinue(state)}
         >
           Continue
         </button>

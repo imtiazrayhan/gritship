@@ -1,19 +1,13 @@
 import { useState } from 'react';
+import type { AiState } from '../../shared/ai';
+import { AddProject } from './AddProject';
 import { Connect } from './Connect';
 
 export function App() {
-  // Nothing in the app works without an AI, so that screen comes first.
-  const [step, setStep] = useState<'connect' | 'project'>('connect');
+  // Nothing in the app works without an AI, so that screen comes first. The screen after it
+  // gets what was found there.
+  const [ai, setAi] = useState<AiState | null>(null);
 
-  if (step === 'connect') return <Connect onContinue={() => setStep('project')} />;
-
-  return (
-    <main className="empty">
-      <h1>Add a project</h1>
-      <p>Nothing here yet. This screen will ask for your GitHub repo or your website.</p>
-      <button type="button" className="button" onClick={() => setStep('connect')}>
-        Back to the AI tools
-      </button>
-    </main>
-  );
+  if (!ai) return <Connect onContinue={setAi} />;
+  return <AddProject ai={ai} onBack={() => setAi(null)} />;
 }

@@ -37,12 +37,3 @@ export interface AiState {
   /** Null while no tool is ready. */
   models: Models | null;
 }
-
-/** Everything that the page can ask the app for. */
-export interface Bridge {
-  ai: {
-    state(): Promise<AiState>;
-    /** Runs agy's limits test: six small jobs on the user's Google plan. */
-    testAgy(): Promise<AiState>;
-  };
-}

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { aiState, testAgy } from './engine/connect';
+import { add, list } from './engine/project';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -24,8 +25,8 @@ function createWindow(): void {
 }
 
 /** Answers a request of the app's own page. No frame inside it and no other address is answered. */
-function answer<T>(channel: string, reply: () => Promise<T>): void {
-  ipcMain.handle(channel, (event) => {
+function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<T>): void {
+  ipcMain.handle(channel, (event, ...asked: unknown[]) => {
     const frame = event.senderFrame;
     if (
       !frame ||
@@ -34,7 +35,7 @@ function answer<T>(channel: string, reply: () => Promise<T>): void {
     ) {
       throw new Error('Only the page of the app may ask for this.');
     }
-    return reply();
+    return reply(...asked);
   });
 }
 
@@ -42,6 +43,9 @@ void app.whenReady().then(() => {
   // The names are the ones that src/preload/index.ts calls.
   answer('ai:state', () => aiState());
   answer('ai:test-agy', () => testAgy());
+  answer('projects:list', () => list());
+  // What the page sends is checked where it is read: add refuses all that is no link.
+  answer('projects:add', (link) => add(link));
 
   createWindow();
 
