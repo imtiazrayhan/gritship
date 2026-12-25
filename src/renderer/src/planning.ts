@@ -11,6 +11,7 @@ import type {
   Priority,
   Ran,
   Task,
+  Unanswered,
   Unchanged,
   Unlisted,
   Unrun,
@@ -111,7 +112,7 @@ export function advised(list: Listed): string {
     return `Radar got ${many(list.got)} about the packages of the lockfile.${rest}`;
   }
   const tool = list.tool ?? 'The tool of the project';
-  const why: Record<Unlisted, string> = {
+  const why: Record<Unanswered, string> & Partial<Record<Unlisted, string>> = {
     lockfile: 'The repo has no lockfile of npm, pnpm, yarn or bun.',
     tools: list.tool
       ? `The project installs its packages with ${tool}, and GritShip found no ${tool} on this Mac.`
@@ -127,7 +128,8 @@ export function advised(list: Listed): string {
     access: 'GritShip could not run the look-up.',
     off: 'GritShip could not run the look-up.',
   };
-  return `Radar got no list of security advisories. ${why[list.why]}`;
+  // A reason of the mail can only be in a file that was changed by hand too.
+  return `Radar got no list of security advisories. ${why[list.why] ?? why.failed}`;
 }
 
 /** A priority in words. */
@@ -138,7 +140,8 @@ export function rank(priority: Priority): string {
 /** Who a task waits for. */
 export function doer(task: Pick<Task, 'auto' | 'by' | 'outside'>): string {
   if (task.outside) {
-    const read = 'The agent that filed it had read texts that anybody can write, such as issues.';
+    const read =
+      'The agent that filed it had read texts that anybody can write, such as issues or mail.';
     return task.outside.able
       ? `Forge could do this alone, but it waits for you. ${read} So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.`
       : `This one needs you. ${read}`;

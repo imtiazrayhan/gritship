@@ -49,6 +49,7 @@ const agent = (id: number, more: Partial<Agent> = {}): Agent => ({
   added: at,
   often: 'never',
   github: false,
+  gmail: false,
   last: null,
   running: false,
   ...more,

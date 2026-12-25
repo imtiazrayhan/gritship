@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the board of a project: its
 // tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
 // page gets no code from here.
+import type { Unfetched } from './mail';
 
 /** p1: broken or unsafe now. p2: a clear improvement. p3: nice to have. */
 export type Priority = 'p1' | 'p2' | 'p3';
@@ -331,9 +332,9 @@ export interface Task {
    */
   agent?: 'growth' | Author;
   /**
-   * There when the run that filed it got texts that anybody can write, such as issues. Then a
-   * stranger can have had a part in its words, and Forge begins on it only after the owner read
-   * it and pressed the button. `able` says whether Forge could finish it alone.
+   * There when the run that filed it got texts that anybody can write, such as issues or mail.
+   * Then a stranger can have had a part in its words, and Forge begins on it only after the owner
+   * read it and pressed the button. `able` says whether Forge could finish it alone.
    */
   outside?: { able: boolean };
   /** Set when the owner closed it. Not there while it is open. */
@@ -375,12 +376,13 @@ export type Unrun =
  * What GritShip looks up before a run and gives to the agent. Each has this name in the request
  * of the agent and in the record of the run. `advisories`: the known faults in the packages of
  * the lockfile. The others come from GitHub. `runs`: the failed runs of GitHub Actions on the
- * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues.
+ * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues. `mails` comes
+ * from Gmail: the newest mails that name the product.
  */
-export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues';
+export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails';
 
-/** Why an agent got no list of something that GritShip looks up. */
-export type Unlisted =
+/** Why a tool on this Mac gave no list of something that GritShip looks up. */
+export type Unanswered =
   /** The repo has no lockfile that GritShip knows. */
   | 'lockfile'
   /** The tool to ask was not found on this Mac. Without a name, node or npm is missing. */
@@ -404,10 +406,13 @@ export type Unlisted =
   /** Anything else. */
   | 'failed';
 
+/** Why an agent got no list. GritShip reads the inbox without a tool, so mail has its own reasons. */
+export type Unlisted = Unanswered | Unfetched;
+
 /**
  * What a look-up before a run gave. `got` counts the entries in the request of the agent, and
  * `more` the ones that did not fit. `tool` is the one that was asked, or null when there was
- * none to ask.
+ * none to ask. Mail needs none: GritShip reads it itself.
  */
 export type Listed =
   { ok: true; got: number; more: number } | { ok: false; why: Unlisted; tool: string | null };

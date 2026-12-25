@@ -7,7 +7,7 @@ import { ABOUT } from './serving';
 
 const drawn = (github: boolean, { doing = false, said = null as string | null } = {}) =>
   renderToStaticMarkup(
-    <Services services={{ github }} doing={doing} said={said} turn={() => {}} />,
+    <Services services={{ github, gmail: false }} doing={doing} said={said} turn={() => {}} />,
   );
 
 describe('Services', () => {

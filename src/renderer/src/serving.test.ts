@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Listed, Ran, Subject, Unlisted } from '../../shared/board';
+import type { Unfetched } from '../../shared/mail';
 import { ABOUT, lookedUp, READS } from './serving';
 
 const ran = (more: Partial<Record<Subject, Listed>> = {}): Ran => ({
@@ -77,9 +78,46 @@ describe('lookedUp', () => {
     expect(said('offline')).toBe(start + 'gh could not reach GitHub.');
     expect(said('late')).toBe(start + 'gh did not finish within a minute.');
     expect(said('unreadable')).toBe(start + 'GritShip could not read a list in what gh printed.');
-    for (const why of ['failed', 'lockfile', 'broken', 'refused'] as const) {
+    // The last one is a reason that only mail has. It can be in a file that was changed by hand.
+    for (const why of ['failed', 'lockfile', 'broken', 'refused', 'locked'] as const) {
       expect(said(why)).toBe(start + 'gh ended without a list, and GritShip cannot tell why.');
     }
+  });
+
+  it('says how many mails an agent got from Gmail', () => {
+    const said = (list: Listed) => lookedUp(ran({ mails: list }), 'This agent');
+
+    expect(said(got(10))).toEqual(['This agent got 10 mails from Gmail.']);
+    expect(said(got(1))).toEqual(['This agent got one mail from Gmail.']);
+    expect(said(got(0))).toEqual(['No mail of the last 14 days in the inbox names the product.']);
+    // After what came from GitHub, each on a line of its own.
+    expect(lookedUp(ran({ mails: got(2), issues: got(1) }), 'This agent')).toEqual([
+      'This agent got one open issue from GitHub.',
+      'This agent got 2 mails from Gmail.',
+    ]);
+  });
+
+  it('says for every reason why an agent got no mail, and names gh in none', () => {
+    const said: Record<Unfetched, string> = {
+      none: 'Gmail is not connected any more.',
+      terms: 'GritShip had no word to look for',
+      locked: 'GritShip could not read the app password. The key for it is in your keychain.',
+      signin: 'Gmail did not take the app password.',
+      imap: 'Google says that IMAP is switched off for this account.',
+      limit: 'Google gives no mail to GritShip now.',
+      offline: 'GritShip got no connection to Gmail.',
+      late: 'Gmail did not finish within half a minute.',
+      certificate: 'The connection did not prove that it leads to Gmail',
+      failed: 'GritShip could not read the inbox, and cannot tell why.',
+    };
+    const line = (why: Unlisted) =>
+      lookedUp(ran({ mails: no(why, null) }), 'This agent').join('\n');
+    for (const [why, words] of Object.entries(said)) {
+      expect(line(why as Unfetched)).toContain(`This agent got no mail. ${words}`);
+      expect(line(why as Unfetched)).not.toMatch(/\bgh\b/);
+    }
+    // A reason of a tool can only be in a file that was changed by hand.
+    expect(line('tools')).toBe(`This agent got no mail. ${said.failed}`);
   });
 
   it('says nothing when nobody looked anything up, and nothing of a run that failed', () => {

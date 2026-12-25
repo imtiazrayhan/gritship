@@ -69,8 +69,8 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  it('lets the page ask which services are on for a project, and turn GitHub', () => {
-    for (const channel of ['services:known', 'services:github']) {
+  it('lets the page ask which services are on for a project, and turn GitHub and Gmail', () => {
+    for (const channel of ['services:known', 'services:github', 'services:gmail']) {
       expect(asked).toContain(channel);
       expect(answered).toContain(channel);
     }
@@ -104,7 +104,7 @@ describe('the channels between the page and the app', () => {
     expect(answered).toContain('beacon:run');
   });
 
-  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does and whether it reads GitHub', () => {
+  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does and what it reads', () => {
     for (const channel of [
       'agents:known',
       'agents:add',
@@ -140,8 +140,9 @@ describe('the channels between the page and the app', () => {
   });
 
   // The page gives a secret once, to connect. What reads one again is handed to the function that
-  // gives an email to a server, and to nothing else, so no answer to the page can hold one.
-  it('can read a secret of the owner for one use only: to give an email to a server', () => {
+  // gives an email to a server and to the one that reads the inbox, and to nothing else, so no
+  // answer to the page can hold one.
+  it('can read a secret of the owner for two uses only: to give an email to a server, and to read the inbox', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     // The import, and the three calls inside `vault`.
@@ -154,13 +155,34 @@ describe('the channels between the page and the app', () => {
     const vault = /const vault: Vault = \{[\s\S]*?\n\};/.exec(main)?.[0] ?? '';
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
-    // `vault` is named where it is written and in these two channels, and nowhere else.
+    // `vault` is named where it is written, in these two channels, and in the run of an agent of
+    // the owner, and nowhere else.
     expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
     expect(main).toMatch(
       /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
     );
-    expect(main.match(/\bvault\b/g)).toHaveLength(3);
-    expect(main).toMatch(/import \{[^}]*\bpost\b[^}]*\} from '\.\/engine\/mail';/);
+    expect(main).toMatch(
+      /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
+    );
+    expect(main.match(/\bvault\b/g)).toHaveLength(4);
+    expect(main.match(/\breadMail\b/g)).toHaveLength(2);
+    expect(main).toMatch(
+      /import \{[^}]*\bpost,\s+read as readMail\b[^}]*\} from '\.\/engine\/mail';/,
+    );
     expect(main).toMatch(/import \{[^}]*\bsend\b[^}]*\} from '\.\/engine\/signal';/);
+  });
+
+  // The engine has a run of its own for each way to begin one, and that one can read no mail.
+  it('has an agent of the owner run with the inbox, whoever starts it: the page, or Helm', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toContain("answer('agents:run', (name, id) => startAgent(name, id));");
+    expect(main).toContain("answer('helm:round', (name) => round(name, { agent: startAgent }));");
+    expect(main).toContain('watch(() => void tick({ agent: startAgent }));');
+    // Each of the three is named in its import and in that one place, and nowhere else.
+    for (const name of ['round', 'tick', 'watch', 'runAgent']) {
+      const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
+      expect(uses, name).toHaveLength(2);
+    }
   });
 });

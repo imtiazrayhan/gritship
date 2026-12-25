@@ -1,17 +1,18 @@
-// The services that the owner switched on for a project. A service is a command-line tool that
-// is signed in on this Mac. With its switch on, GritShip has the tool read a fixed list of
-// things before a run, and gives the answers to the agent as data. The first service is GitHub,
-// in github.ts. A switch is off until the owner turns it on, and no AI can turn it: its file is
+// The services that the owner switched on for a project. A service is a place outside the product
+// that holds something about it. With its switch on, GritShip reads a fixed list of things there
+// before a run, and gives the answers to the agent as data. GitHub is in github.ts, and Gmail is
+// in gmail.ts. A switch is off until the owner turns it on, and no AI can turn it: its file is
 // outside the folder of every job.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Services } from '../../shared/services';
 import { isRecord } from './ask';
+import { known as connections } from './mail';
 import { find } from './profile';
 import { projectsRoot } from './project';
 
-const OFF: Services = { github: false };
+const OFF: Services = { github: false, gmail: false };
 
 const fileOf = (folder: string) => path.join(folder, 'services.json');
 
@@ -23,7 +24,9 @@ export function stateOf(folder: string): Services {
   } catch {
     return OFF;
   }
-  return isRecord(saved) ? { github: saved['github'] === true } : OFF;
+  return isRecord(saved)
+    ? { github: saved['github'] === true, gmail: saved['gmail'] === true }
+    : OFF;
 }
 
 function save(folder: string, services: Services): void {
@@ -38,22 +41,35 @@ function save(folder: string, services: Services): void {
   }
 }
 
-/** The folder of a project that can have a service. One without a repo has nothing on GitHub. */
-function folderOf(name: unknown, root: string): string | null {
-  const project = find(name, root);
-  return project?.repo ? path.join(root, project.name) : null;
-}
-
-/** The services of a project as they are now. */
+/** The services of a project as they are now. One without a repo has nothing on GitHub. */
 export function known(name: unknown, root = projectsRoot): Services {
-  const folder = folderOf(name, root);
-  return folder ? stateOf(folder) : OFF;
+  const project = find(name, root);
+  if (!project) return OFF;
+  const now = stateOf(path.join(root, project.name));
+  return project.repo ? now : { ...now, github: false };
 }
 
-/** Switches GitHub on or off for a project. Only a plain yes switches it on. */
+/** Switches GitHub on or off for a project with a repo. Only a plain yes switches it on. */
 export function turnGithub(name: unknown, on: unknown, root = projectsRoot): Services {
-  const folder = folderOf(name, root);
-  if (!folder) return OFF;
-  save(folder, { ...stateOf(folder), github: on === true });
-  return stateOf(folder);
+  const project = find(name, root);
+  if (project?.repo) {
+    const folder = path.join(root, project.name);
+    save(folder, { ...stateOf(folder), github: on === true });
+  }
+  return known(name, root);
+}
+
+/**
+ * Switches Gmail on or off for a project. Only a plain yes switches it on, and only while Gmail is
+ * connected: what the owner says yes to is the reading of an inbox that they know. The connection
+ * is for all projects, so it stands beside the folder that holds them.
+ */
+export function turnGmail(name: unknown, on: unknown, root = projectsRoot): Services {
+  const project = find(name, root);
+  if (project) {
+    const folder = path.join(root, project.name);
+    const there = connections(path.dirname(root)).some(({ service }) => service === 'gmail');
+    save(folder, { ...stateOf(folder), gmail: on === true && there });
+  }
+  return known(name, root);
 }

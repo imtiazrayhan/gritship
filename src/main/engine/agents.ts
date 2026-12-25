@@ -5,15 +5,25 @@
 // Whatever the assignment says, the agent reads the product and files tasks, and does nothing
 // else: GritShip gives it no other tool, and takes nothing but tasks from its answer.
 //
-// The owner can choose for an agent that it reads GitHub. GritShip then reads there for it, as
-// github.ts says, and the agent gets the answers as data.
+// The owner can choose for an agent that it reads GitHub, that it reads Gmail, or both. GritShip
+// then reads there for it, as github.ts and gmail.ts say, and the agent gets the answers as data.
 //
 // The record of these agents is agents.json. No AI can add an agent, change one or have Helm
 // start it: the file is outside the folder of every job.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Agent, Agents, Kept, Limits, Often, Span, Unkept, Words } from '../../shared/agents';
+import type {
+  Agent,
+  Agents,
+  Kept,
+  Limits,
+  Often,
+  Source,
+  Span,
+  Unkept,
+  Words,
+} from '../../shared/agents';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
@@ -34,6 +44,7 @@ import {
   type Looked,
 } from './board';
 import { alerts, issues, runs } from './github';
+import { mails, type Inbox } from './gmail';
 import { AGENTS, find, live, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 
@@ -167,6 +178,9 @@ function wordsOf(
   return { name, assignment };
 }
 
+/** The services that the owner can choose for an agent. */
+const SOURCES: readonly Source[] = ['github', 'gmail'];
+
 const oftenOf = (value: unknown): Often => (value === 'day' || value === 'week' ? value : 'never');
 
 const isNumber = (value: unknown): value is number =>
@@ -211,6 +225,7 @@ function load(folder: string): Saved | null {
       added,
       often: oftenOf(one['often']),
       github: one['github'] === true,
+      gmail: one['gmail'] === true,
       last: ranOf(one['last']),
     });
   }
@@ -289,7 +304,15 @@ export function add(name: unknown, words: unknown, root = projectsRoot): Kept {
     const said = wordsOf(words, agents);
     if ('ok' in said) return said;
     const added = new Date().toISOString();
-    const agent: Held = { id: next, ...said, added, often: 'never', github: false, last: null };
+    const agent: Held = {
+      id: next,
+      ...said,
+      added,
+      often: 'never',
+      github: false,
+      gmail: false,
+      last: null,
+    };
     return { next: next + 1, agents: [...agents, agent] };
   });
 }
@@ -335,13 +358,21 @@ export function pace(name: unknown, id: unknown, often: unknown, root = projects
   });
 }
 
-/** Chooses whether an agent reads GitHub. Only a plain yes means that it does. */
-export function reads(name: unknown, id: unknown, on: unknown, root = projectsRoot): Kept {
+/** Chooses whether an agent reads GitHub, or Gmail. Only a plain yes means that it does. */
+export function reads(
+  name: unknown,
+  id: unknown,
+  what: unknown,
+  on: unknown,
+  root = projectsRoot,
+): Kept {
   return edit(name, root, (saved) => {
+    const source = SOURCES.find((one) => one === what);
+    if (!source) return no('failed', 'GritShip does not know this service.');
     if (!saved.agents.some((one) => one.id === id)) return no('gone');
     return {
       ...saved,
-      agents: saved.agents.map((one) => (one.id === id ? { ...one, github: on === true } : one)),
+      agents: saved.agents.map((one) => (one.id === id ? { ...one, [source]: on === true } : one)),
     };
   });
 }
@@ -364,6 +395,15 @@ const filer = ({ id, name, assignment }: Held): Filer => ({
 /** What an agent gets that reads GitHub, in the order of its request. */
 const LOOKS: readonly Look[] = [runs(), alerts(), issues()];
 
+/** What a run of an agent of the owner can get beside what every run gets. */
+interface Given extends Required<Extra> {
+  /**
+   * What reads the mail for an agent that reads Gmail. The app hands it in: it takes the app
+   * password, and only the app can open that. Without it no mail is read.
+   */
+  inbox: Inbox;
+}
+
 /**
  * Has one agent of the owner run once, and returns what is known of all of them after the run.
  * Its tasks are on the board. A run works on the user's plan and takes minutes, so a second
@@ -372,14 +412,15 @@ const LOOKS: readonly Look[] = [runs(), alerts(), issues()];
 export async function run(
   name: unknown,
   id: unknown,
-  io: Partial<Io> & Extra = {},
+  io: Partial<Io & Given> = {},
 ): Promise<Agents> {
-  const at: Io & Extra = {
+  const at: Io & Given = {
     root: projectsRoot,
     models: readers,
     ask: live('agents'),
     refresh,
     looks: LOOKS,
+    inbox: () => Promise.reject(new Error('Nothing here can open the app password.')),
     ...io,
   };
   const project = find(name, at.root);
@@ -390,7 +431,7 @@ export async function run(
   const key = keyOf(folder, agent.id);
   let going = running.get(key);
   if (!going) {
-    const looks = agent.github ? at.looks : [];
+    const looks = [...(agent.github ? at.looks : []), ...(agent.gmail ? [mails(at.inbox)] : [])];
     going = once(project, folder, { ...at, looks }, filer(agent)).finally(() =>
       running.delete(key),
     );

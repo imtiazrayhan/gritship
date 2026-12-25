@@ -984,7 +984,9 @@ export function Tasks({
         pace={(id, often) =>
           void tend(id, () => window.gritship.agents.pace(project.name, id, often))
         }
-        reads={(id, on) => void tend(id, () => window.gritship.agents.reads(project.name, id, on))}
+        reads={(id, on) =>
+          void tend(id, () => window.gritship.agents.reads(project.name, id, 'github', on))
+        }
       />
     </>
   );

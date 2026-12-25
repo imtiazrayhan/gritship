@@ -164,6 +164,8 @@ describe('advised', () => {
     expect(said('refused')).toBe(start + 'pnpm asked the package registry and got no list back.');
     expect(said('unreadable')).toBe(start + 'GritShip could not read a list in what pnpm printed.');
     expect(said('failed')).toBe(start + 'GritShip could not run the look-up.');
+    // Only a file that was changed by hand has a reason of the mail here.
+    expect(said('locked')).toBe(start + 'GritShip could not run the look-up.');
     // A board that was changed by hand can lack the name of the tool.
     expect(said('late', null)).toBe(
       start + 'The tool of the project did not finish within a minute.',
@@ -261,10 +263,10 @@ describe('doer', () => {
 
   it('says of a task that strangers can have had a part in that Helm never gives it to Forge', () => {
     expect(doer({ auto: false, by: 'agy', outside: { able: true } })).toBe(
-      'Forge could do this alone, but it waits for you. The agent that filed it had read texts that anybody can write, such as issues. So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.',
+      'Forge could do this alone, but it waits for you. The agent that filed it had read texts that anybody can write, such as issues or mail. So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.',
     );
     expect(doer({ auto: false, by: 'agy', outside: { able: false } })).toBe(
-      'This one needs you. The agent that filed it had read texts that anybody can write, such as issues.',
+      'This one needs you. The agent that filed it had read texts that anybody can write, such as issues or mail.',
     );
   });
 });

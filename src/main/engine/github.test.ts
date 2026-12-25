@@ -511,7 +511,7 @@ describe('what an agent gets from GitHub', () => {
       }),
     );
     add('thing', { name: 'Issue sorter', assignment: 'Sort the open issues of the repo.' }, root);
-    reads('thing', 1, github, root);
+    reads('thing', 1, 'github', github, root);
     const jobs: Job[] = [];
     const go = async () => {
       const after = await run('thing', 1, {

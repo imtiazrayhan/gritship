@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { known, stateOf, turnGithub } from './services';
+import { known, stateOf, turnGithub, turnGmail } from './services';
 
 const made: string[] = [];
 afterEach(() => {
@@ -27,40 +27,43 @@ describe('the switch of GitHub', () => {
   it('is off until the owner turns it on, and is kept in the folder of the project', () => {
     const root = projects();
 
-    expect(known('thing', root)).toEqual({ github: false });
+    expect(known('thing', root)).toEqual({ github: false, gmail: false });
     expect(fs.existsSync(fileOf(root))).toBe(false);
 
-    expect(turnGithub('thing', true, root)).toEqual({ github: true });
-    expect(known('thing', root)).toEqual({ github: true });
-    expect(JSON.parse(fs.readFileSync(fileOf(root), 'utf8'))).toEqual({ github: true });
+    expect(turnGithub('thing', true, root)).toEqual({ github: true, gmail: false });
+    expect(known('thing', root)).toEqual({ github: true, gmail: false });
+    expect(JSON.parse(fs.readFileSync(fileOf(root), 'utf8'))).toEqual({
+      github: true,
+      gmail: false,
+    });
     // No draft of the file is left beside it.
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
       'project.json',
       'services.json',
     ]);
 
-    expect(turnGithub('thing', false, root)).toEqual({ github: false });
-    expect(known('thing', root)).toEqual({ github: false });
+    expect(turnGithub('thing', false, root)).toEqual({ github: false, gmail: false });
+    expect(known('thing', root)).toEqual({ github: false, gmail: false });
   });
 
   it('goes on only with a plain yes', () => {
     const root = projects();
 
     for (const on of [1, 'true', {}, [], null, undefined]) {
-      expect(turnGithub('thing', on, root)).toEqual({ github: false });
+      expect(turnGithub('thing', on, root)).toEqual({ github: false, gmail: false });
     }
   });
 
   it('is there only for a project with a repo', () => {
     const root = projects();
 
-    expect(turnGithub('example.com', true, root)).toEqual({ github: false });
+    expect(turnGithub('example.com', true, root)).toEqual({ github: false, gmail: false });
     expect(fs.existsSync(fileOf(root, 'example.com'))).toBe(false);
     fs.writeFileSync(fileOf(root, 'example.com'), JSON.stringify({ github: true }));
-    expect(known('example.com', root)).toEqual({ github: false });
+    expect(known('example.com', root)).toEqual({ github: false, gmail: false });
     for (const name of ['nothing', '../thing', '', null, 7]) {
-      expect(turnGithub(name, true, root)).toEqual({ github: false });
-      expect(known(name, root)).toEqual({ github: false });
+      expect(turnGithub(name, true, root)).toEqual({ github: false, gmail: false });
+      expect(known(name, root)).toEqual({ github: false, gmail: false });
     }
     expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
   });
@@ -70,10 +73,84 @@ describe('the switch of GitHub', () => {
 
     for (const held of ['', '{', '[]', 'null', '"on"', '{"github":"true"}', '{"github":1}', '{}']) {
       fs.writeFileSync(fileOf(root), held);
-      expect(stateOf(path.join(root, 'thing')), held).toEqual({ github: false });
+      expect(stateOf(path.join(root, 'thing')), held).toEqual({ github: false, gmail: false });
     }
     fs.rmSync(fileOf(root));
     fs.mkdirSync(fileOf(root));
-    expect(known('thing', root)).toEqual({ github: false });
+    expect(known('thing', root)).toEqual({ github: false, gmail: false });
+  });
+});
+
+describe('the switch of Gmail', () => {
+  /** A folder of GritShip with the two projects and, when a test needs one, a Gmail connection. */
+  function home(connected = true) {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-services-')));
+    made.push(base);
+    const root = path.join(base, 'projects');
+    fs.renameSync(projects(), root);
+    const kept = { address: 'ada@gmail.com', name: '', added: '2026-12-24T10:00:00.000Z' };
+    const mail = path.join(base, 'mail.json');
+    const connect = (service: 'gmail' | 'resend') =>
+      fs.writeFileSync(mail, JSON.stringify({ [service]: { ...kept, secret: 'c2VhbGVk' } }));
+    if (connected) connect('gmail');
+    return { root, connect, forget: () => fs.rmSync(mail) };
+  }
+
+  it('is off until the owner turns it on, also for a project without a repo', () => {
+    for (const name of ['thing', 'example.com']) {
+      const { root } = home();
+
+      expect(known(name, root)).toEqual({ github: false, gmail: false });
+      expect(turnGmail(name, true, root)).toEqual({ github: false, gmail: true });
+      expect(known(name, root)).toEqual({ github: false, gmail: true });
+      const saved = JSON.parse(fs.readFileSync(fileOf(root, name), 'utf8')) as object;
+      expect(saved).toEqual({ github: false, gmail: true });
+      expect(turnGmail(name, false, root)).toEqual({ github: false, gmail: false });
+      expect(known(name, root)).toEqual({ github: false, gmail: false });
+    }
+  });
+
+  it('goes on only while Gmail is connected, and goes off also without a connection', () => {
+    const { root, connect, forget } = home(false);
+
+    expect(turnGmail('thing', true, root).gmail).toBe(false);
+    connect('resend');
+    expect(turnGmail('thing', true, root).gmail).toBe(false);
+    connect('gmail');
+    expect(turnGmail('thing', true, root).gmail).toBe(true);
+
+    forget();
+    expect(known('thing', root).gmail).toBe(true);
+    expect(turnGmail('thing', false, root).gmail).toBe(false);
+  });
+
+  it('goes on only with a plain yes, and only for a project that is there', () => {
+    const { root } = home();
+
+    for (const on of [1, 'true', {}, [], null, undefined]) {
+      expect(turnGmail('thing', on, root).gmail).toBe(false);
+    }
+    for (const name of ['nothing', '../thing', '', null, 7]) {
+      expect(turnGmail(name, true, root)).toEqual({ github: false, gmail: false });
+    }
+    expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
+  });
+
+  it('leaves the switch of GitHub as it is, and that one leaves it', () => {
+    const { root } = home();
+
+    turnGithub('thing', true, root);
+    expect(turnGmail('thing', true, root)).toEqual({ github: true, gmail: true });
+    expect(turnGithub('thing', false, root)).toEqual({ github: false, gmail: true });
+    expect(turnGmail('thing', false, root)).toEqual({ github: false, gmail: false });
+  });
+
+  it('is off when its file says anything but yes', () => {
+    const { root } = home();
+
+    for (const held of ['{"gmail":"true"}', '{"gmail":1}', '{"github":true}', '["gmail"]']) {
+      fs.writeFileSync(fileOf(root), held);
+      expect(stateOf(path.join(root, 'thing')).gmail, held).toBe(false);
+    }
   });
 });

@@ -120,6 +120,7 @@ const held = (id: number, more: object = {}) => ({
   added: '2026-12-20T08:00:00.000Z',
   often: 'never',
   github: false,
+  gmail: false,
   last: null,
   ...more,
 });
@@ -141,6 +142,7 @@ describe('add', () => {
         added: date,
         often: 'never',
         github: false,
+        gmail: false,
         last: null,
         running: false,
       },
@@ -335,6 +337,7 @@ describe('change', () => {
       id: 1,
       ...next,
       github: false,
+      gmail: false,
       added: date,
       often: 'week',
       last: null,
@@ -394,7 +397,10 @@ describe('reads', () => {
     add('thing', words(), root);
     add('thing', words({ name: 'Other' }), root);
 
-    expect(after(reads('thing', 1, true, root)).map(({ github }) => github)).toEqual([true, false]);
+    expect(after(reads('thing', 1, 'github', true, root)).map(({ github }) => github)).toEqual([
+      true,
+      false,
+    ]);
     expect(saved(root)).toMatchObject({ agents: [{ id: 1, github: true }, { github: false }] });
     // The rest of what the owner chose and wrote stays.
     pace('thing', 1, 'day', root);
@@ -405,8 +411,34 @@ describe('reads', () => {
       github: true,
     });
     for (const on of [false, 1, 'true', null, undefined, {}]) {
-      expect(after(reads('thing', 1, on, root))[0]?.github, String(on)).toBe(false);
+      expect(after(reads('thing', 1, 'github', on, root))[0]?.github, String(on)).toBe(false);
     }
+  });
+
+  it('has an agent read Gmail or not, whatever was chosen for GitHub, and knows no other service', () => {
+    const root = projects();
+    add('thing', words(), root);
+    const now = () => {
+      const [agent] = known('thing', root).agents;
+      return [agent?.github, agent?.gmail];
+    };
+
+    reads('thing', 1, 'gmail', true, root);
+    expect(now()).toEqual([false, true]);
+    expect(saved(root)).toMatchObject({ agents: [{ id: 1, github: false, gmail: true }] });
+    reads('thing', 1, 'github', true, root);
+    expect(now()).toEqual([true, true]);
+    for (const on of [false, 1, 'true', null, undefined, {}]) {
+      reads('thing', 1, 'gmail', true, root);
+      expect(after(reads('thing', 1, 'gmail', on, root))[0]?.gmail, String(on)).toBe(false);
+    }
+    expect(now()).toEqual([true, false]);
+
+    const before = saved(root);
+    for (const what of ['mail', 'often', 'id', '', null, undefined, ['gmail']]) {
+      expect(reads('thing', 1, what, true, root), String(what)).toMatchObject({ ok: false });
+    }
+    expect(saved(root)).toEqual(before);
   });
 
   it('knows an agent by its number only', () => {
@@ -414,16 +446,19 @@ describe('reads', () => {
     add('thing', words(), root);
 
     for (const id of [2, '1', null]) {
-      expect(reads('thing', id, true, root)).toEqual({ ok: false, why: 'gone', detail: null });
+      const gone = { ok: false, why: 'gone', detail: null };
+      expect(reads('thing', id, 'github', true, root)).toEqual(gone);
     }
-    expect(reads('nothing', 1, true, root)).toEqual({ ok: false, why: 'unknown', detail: null });
+    const unknown = { ok: false, why: 'unknown', detail: null };
+    expect(reads('nothing', 1, 'github', true, root)).toEqual(unknown);
   });
 
   it('is off for an agent whose file says anything else', () => {
     const root = projects();
-    for (const github of [undefined, 'true', 1, null, {}]) {
-      put(root, { next: 2, agents: [{ ...held(1), github }] });
-      expect(known('thing', root).agents, String(github)).toMatchObject([{ id: 1, github: false }]);
+    const off = [{ id: 1, github: false, gmail: false }];
+    for (const chosen of [undefined, 'true', 1, null, {}]) {
+      put(root, { next: 2, agents: [{ ...held(1), github: chosen, gmail: chosen }] });
+      expect(known('thing', root).agents, String(chosen)).toMatchObject(off);
     }
   });
 });
@@ -665,6 +700,7 @@ describe('run', () => {
           added: date,
           often: 'never',
           github: false,
+          gmail: false,
           last: { ...ran, at: date },
         },
       ],
@@ -689,7 +725,7 @@ describe('what GritShip looks up for an agent', () => {
     const root = projects();
     add('thing', words(), root);
     add('thing', words({ name: 'Other' }), root);
-    reads('thing', 2, true, root);
+    reads('thing', 2, 'github', true, root);
     const asked: string[] = [];
     const looks = [
       look(kind('issues'), (_project, folder) => {

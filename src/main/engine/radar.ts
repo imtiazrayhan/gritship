@@ -8,7 +8,8 @@ import { projectsRoot } from './project';
 
 /**
  * What Radar gets, in the order of its request. Nothing in it can be written by a stranger: the
- * tasks of Radar must stay able to be `auto`. So the issues of a repo are not here.
+ * tasks of Radar must stay able to be `auto`. So the issues of a repo and the mail of the owner are
+ * not here.
  */
 export const LOOKS: readonly Look[] = [advisories(), runs(), alerts()];
 

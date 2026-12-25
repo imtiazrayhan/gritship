@@ -259,19 +259,26 @@ interface Saved {
   last: Ran | null;
 }
 
-const UNLISTED: readonly Unlisted[] = [
-  'lockfile',
-  'tools',
-  'broken',
-  'signin',
-  'access',
-  'off',
-  'offline',
-  'late',
-  'refused',
-  'unreadable',
-  'failed',
-];
+/** Every reason for no list. The compiler asks here for a name that is new. */
+const UNLISTED: Record<Unlisted, true> = {
+  lockfile: true,
+  tools: true,
+  broken: true,
+  signin: true,
+  access: true,
+  off: true,
+  offline: true,
+  late: true,
+  refused: true,
+  unreadable: true,
+  failed: true,
+  none: true,
+  terms: true,
+  locked: true,
+  imap: true,
+  limit: true,
+  certificate: true,
+};
 
 /** Everything that GritShip looks up. The compiler asks here for a name that is new. */
 const SUBJECTS: Record<Subject, true> = {
@@ -279,6 +286,7 @@ const SUBJECTS: Record<Subject, true> = {
   runs: true,
   alerts: true,
   issues: true,
+  mails: true,
 };
 
 /** What a look-up gave, as it was saved. Null when it does not show. */
@@ -288,7 +296,7 @@ function listedOf(value: unknown): Listed | null {
     const got = count(value['got']);
     return got === null ? null : { ok: true, got, more: count(value['more']) ?? 0 };
   }
-  const why = UNLISTED.find((one) => one === value['why']);
+  const why = (Object.keys(UNLISTED) as Unlisted[]).find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
   return { ok: false, why, tool: line(value['tool'], 40) || null };
 }

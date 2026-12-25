@@ -18,6 +18,7 @@ import { discard, known as forgeOf, page, patch, publish, recheck, work } from '
 import {
   known as helmOf,
   round,
+  tick,
   turn,
   turnBeacon,
   turnForge,
@@ -28,6 +29,7 @@ import {
   connect as connectMail,
   known as mailOf,
   post,
+  read as readMail,
   remove as removeMail,
   type Vault,
 } from './engine/mail';
@@ -35,7 +37,7 @@ import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
-import { known as servicesOf, turnGithub } from './engine/services';
+import { known as servicesOf, turnGithub, turnGmail } from './engine/services';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {
   correct as correctLogin,
@@ -152,7 +154,8 @@ async function open(address: string | null): Promise<boolean> {
 /**
  * Encrypts a secret of the owner with a key that Electron keeps in the keychain of the Mac, and
  * reads it again. The engine does not know Electron, so it gets these two from here. What reads
- * a secret is handed on for one use only: to give an email to a server.
+ * a secret is handed on for two uses only: to give an email to a server, and to read the inbox
+ * for an agent of the owner.
  */
 const vault: Vault = {
   seal: async (secret) =>
@@ -161,6 +164,10 @@ const vault: Vault = {
       : null,
   unseal: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
 };
+
+/** Has an agent of the owner run, for the page or for Helm, with what reads the inbox for it. */
+const startAgent = (name: unknown, id: unknown) =>
+  runAgent(name, id, { inbox: (terms) => readMail(terms, vault) });
 
 function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
@@ -194,14 +201,14 @@ function start(): void {
   answer('beacon:run', (name) => runBeacon(name));
   answer('agents:known', (name) => agentsOf(name));
   // The name and the assignment of an agent are checked where they are read. Its number is only
-  // compared with the numbers on the record, and only the words for how often and a plain yes
-  // are taken.
+  // compared with the numbers on the record, and only the words for how often, the names of the
+  // two services and a plain yes are taken.
   answer('agents:add', (name, words) => addAgent(name, words));
   answer('agents:change', (name, id, words) => changeAgent(name, id, words));
   answer('agents:remove', (name, id) => removeAgent(name, id));
   answer('agents:pace', (name, id, often) => paceAgent(name, id, often));
-  answer('agents:reads', (name, id, on) => readsAgent(name, id, on));
-  answer('agents:run', (name, id) => runAgent(name, id));
+  answer('agents:reads', (name, id, what, on) => readsAgent(name, id, what, on));
+  answer('agents:run', (name, id) => startAgent(name, id));
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => {
     const helm = turn(name, on);
@@ -211,7 +218,7 @@ function start(): void {
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
-  answer('helm:round', (name) => round(name));
+  answer('helm:round', (name) => round(name, { agent: startAgent }));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
@@ -223,6 +230,7 @@ function start(): void {
   answer('forge:page', (name, id) => open(page(name, id)));
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
+  answer('services:gmail', (name, on) => turnGmail(name, on));
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
@@ -248,7 +256,7 @@ function start(): void {
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
-  watch();
+  watch(() => void tick({ agent: startAgent }));
 
   try {
     if (canLogin()) correctLogin();

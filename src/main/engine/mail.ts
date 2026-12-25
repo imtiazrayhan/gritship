@@ -400,8 +400,8 @@ export async function post(
 }
 
 /** The days that a look into the inbox goes back, and the mails that it brings. */
-const DAYS = 14;
-const MAILS = 10;
+export const DAYS = 14;
+export const MAILS = 10;
 /** The letters that are kept of the text of a mail. Its subject may have as many as `TITLE`. */
 const TEXT = 600;
 const TITLE = 150;

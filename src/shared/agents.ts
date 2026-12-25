@@ -6,6 +6,9 @@ import type { Ran } from './board';
 /** How often Helm starts an agent of the owner by itself. */
 export type Often = 'never' | 'day' | 'week';
 
+/** Where GritShip can read for an agent of the owner. The owner chooses each one for each agent. */
+export type Source = 'github' | 'gmail';
+
 /** What the owner writes of an agent. */
 export interface Words {
   /** One line. The tasks that the agent files are shown under it. */
@@ -27,6 +30,11 @@ export interface Agent extends Words {
    * nothing there while the owner has GitHub switched off for the project.
    */
   github: boolean;
+  /**
+   * True when it gets the mails that name the product. GritShip reads none while the owner has
+   * Gmail switched off for the project.
+   */
+  gmail: boolean;
   /**
    * How its last run ended, or why it did not start. Null when it never ran. A run ends in the
    * ways that a run of Radar ends, and for the same reasons.

@@ -1,4 +1,4 @@
-import type { Agents, Kept, Often, Words } from './agents';
+import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
@@ -60,8 +60,8 @@ export interface Bridge {
     remove(name: string, id: number): Promise<Kept>;
     /** Chooses how often Helm has an agent run by itself, while Helm is on. */
     pace(name: string, id: number, often: Often): Promise<Kept>;
-    /** Chooses whether an agent reads GitHub, where GitHub is switched on for the project. */
-    reads(name: string, id: number, on: boolean): Promise<Kept>;
+    /** Chooses whether an agent reads a service, where that is switched on for the project. */
+    reads(name: string, id: number, what: Source, on: boolean): Promise<Kept>;
     /** Has one agent run once, on the user's plan, and returns what is known of all of them after it. Its tasks are on the board. This can take minutes. */
     run(name: string, id: number): Promise<Agents>;
   };
@@ -109,6 +109,11 @@ export interface Bridge {
     known(name: string): Promise<Services>;
     /** Switches GitHub on or off for a project. Nothing is read there before the next run of an agent. */
     github(name: string, on: boolean): Promise<Services>;
+    /**
+     * Switches Gmail on or off for a project. It goes on only while Gmail is connected. Nothing is
+     * read there before the next run of an agent.
+     */
+    gmail(name: string, on: boolean): Promise<Services>;
   };
   release: {
     /** Whether Forge releases by itself for a project, and the live page that it tests then. */

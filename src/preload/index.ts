@@ -33,7 +33,7 @@ const bridge: Bridge = {
     change: (name, id, words) => ipcRenderer.invoke('agents:change', name, id, words),
     remove: (name, id) => ipcRenderer.invoke('agents:remove', name, id),
     pace: (name, id, often) => ipcRenderer.invoke('agents:pace', name, id, often),
-    reads: (name, id, on) => ipcRenderer.invoke('agents:reads', name, id, on),
+    reads: (name, id, what, on) => ipcRenderer.invoke('agents:reads', name, id, what, on),
     run: (name, id) => ipcRenderer.invoke('agents:run', name, id),
   },
   helm: {
@@ -56,6 +56,7 @@ const bridge: Bridge = {
   services: {
     known: (name) => ipcRenderer.invoke('services:known', name),
     github: (name, on) => ipcRenderer.invoke('services:github', name, on),
+    gmail: (name, on) => ipcRenderer.invoke('services:gmail', name, on),
   },
   release: {
     known: (name) => ipcRenderer.invoke('release:known', name),
