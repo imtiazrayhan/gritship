@@ -20,7 +20,7 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
 /** What Forge does, said before the user starts it. `again` is true when the task has a change. */
 export function pledge(again: boolean): string {
   const what =
-    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
+    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -215,6 +215,70 @@ export function mended(did: Forged | undefined): string | null {
       break;
   }
   return said.join(' ') || null;
+}
+
+/**
+ * What a second model said of a change after it read it, with what it found, or null when no
+ * reading was asked for. `open` is true while something that it found stands uncorrected, and
+ * when nobody read the change.
+ */
+export function second(
+  did: Forged | undefined,
+  zone?: string,
+): { said: string; found: string[]; open: boolean } | null {
+  const review = did?.ok ? did.review : undefined;
+  if (!did?.ok || !review) return null;
+  const when = moment(review.at, zone);
+  if (!review.read) {
+    return {
+      said:
+        review.why === 'later'
+          ? `No second model could read the change on ${when}${quoted(review.detail)}. Nobody has read it yet.`
+          : `The second reading of the change failed on ${when}${quoted(review.detail)}. Nobody has read it yet.`,
+      found: [],
+      open: true,
+    };
+  }
+  const tool = review.by === 'agy' ? 'Gemini through agy' : 'Claude Code';
+  // The tool that wrote a change reads it only when no other could. That is no second model.
+  const who =
+    review.by === did.by
+      ? `No second model could read the change. ${tool}, which wrote it, read it again in a job of its own on ${when}`
+      : `A second model, ${tool}, read the change on ${when}`;
+  const { found, then, detail } = review;
+  if (!found.length) {
+    return { said: `${who} and found nothing that must be corrected.`, found, open: false };
+  }
+  const one = found.length === 1;
+  const them = one ? 'it' : 'them';
+  const said = [
+    `${who} and found ${one ? 'one thing' : `${found.length} things`} to correct, listed below.`,
+  ];
+  switch (then) {
+    case null:
+      break;
+    case 'fixed':
+      said.push('Forge corrected its change after that. Nobody read the corrected change.');
+      break;
+    case 'blocked':
+      said.push(`Forge was asked to correct ${them}, and did not. Its reason is under this task.`);
+      break;
+    case 'same':
+      said.push(`Forge was asked to correct ${them}, and changed no file.`);
+      break;
+    case 'later':
+      said.push(`No AI could correct ${them}${quoted(detail)}. Try again later.`);
+      break;
+    case 'failed':
+      said.push(`Forge could not correct ${them}${quoted(detail)}.`);
+      break;
+    case 'marks':
+      said.push(
+        `Forge did not try to correct ${them}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+      );
+      break;
+  }
+  return { said: said.join(' '), found, open: then !== 'fixed' };
 }
 
 /** What the button of the checks says. */

@@ -658,6 +658,15 @@ dd {
   margin: 0;
 }
 
+/* What the second reader found, one thing each. */
+.work .found {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 10px 0 30px;
+  overflow-wrap: anywhere;
+}
+
 .say {
   display: grid;
   gap: 8px;

@@ -14,6 +14,7 @@ import {
   rest,
   rows,
   mended,
+  second,
   shown,
   switched,
   tally,
@@ -65,7 +66,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -411,6 +412,100 @@ describe('mended', () => {
     expect(mended(change())).toBeNull();
     expect(mended({ ok: false, at, why: 'empty', detail: null })).toBeNull();
     expect(mended(undefined)).toBeNull();
+  });
+});
+
+describe('second', () => {
+  const when = '25 December 2026 at 09:40';
+  const read = (more: object = {}) =>
+    change({
+      review: {
+        read: true,
+        at: '2026-12-25T09:40:00.000Z',
+        by: 'agy',
+        found: [],
+        then: null,
+        detail: null,
+        ...more,
+      },
+    });
+  const two = ['README.md: the link is wrong.', 'old.txt: nothing uses it.'];
+
+  it('says who read the change, and that nothing must be corrected', () => {
+    expect(second(read(), 'UTC')).toEqual({
+      said: `A second model, Gemini through agy, read the change on ${when} and found nothing that must be corrected.`,
+      found: [],
+      open: false,
+    });
+  });
+
+  it('calls it no second model when the tool that wrote the change read it again', () => {
+    const start = `No second model could read the change. Claude Code, which wrote it, read it again in a job of its own on ${when}`;
+    expect(second(read({ by: 'claude' }), 'UTC')?.said).toBe(
+      `${start} and found nothing that must be corrected.`,
+    );
+    expect(second(read({ by: 'claude', found: two, then: 'fixed' }), 'UTC')?.said).toBe(
+      `${start} and found 2 things to correct, listed below. Forge corrected its change after that. Nobody read the corrected change.`,
+    );
+  });
+
+  it('lists what the reader found, and says what Forge did about it', () => {
+    const start = `A second model, Gemini through agy, read the change on ${when} and found 2 things to correct, listed below.`;
+    expect(second(read({ found: two }), 'UTC')).toEqual({ said: start, found: two, open: true });
+    expect(second(read({ found: two, then: 'fixed' }), 'UTC')).toEqual({
+      said: `${start} Forge corrected its change after that. Nobody read the corrected change.`,
+      found: two,
+      open: false,
+    });
+    const after = (then: string, detail: string | null = null) =>
+      second(read({ found: two, then, detail }), 'UTC');
+    expect(after('blocked')).toEqual({
+      said: `${start} Forge was asked to correct them, and did not. Its reason is under this task.`,
+      found: two,
+      open: true,
+    });
+    expect(after('same')?.said).toBe(
+      `${start} Forge was asked to correct them, and changed no file.`,
+    );
+    expect(after('later', 'claude: out of quota')?.said).toBe(
+      `${start} No AI could correct them: "claude: out of quota". Try again later.`,
+    );
+    expect(after('failed', 'The disk is full.')?.said).toBe(
+      `${start} Forge could not correct them: "The disk is full.".`,
+    );
+    expect(after('marks')?.said).toBe(
+      `${start} Forge did not try to correct them, because a background service was switched off or on while the checks ran. Look at the change first.`,
+    );
+  });
+
+  it('counts one thing as one', () => {
+    expect(
+      second(read({ found: ['README.md: the link is wrong.'], then: 'blocked' }), 'UTC')?.said,
+    ).toBe(
+      `A second model, Gemini through agy, read the change on ${when} and found one thing to correct, listed below. Forge was asked to correct it, and did not. Its reason is under this task.`,
+    );
+  });
+
+  it('says so when nobody could read the change', () => {
+    const none = (why: string, detail: string | null) =>
+      second(
+        change({ review: { read: false, at: '2026-12-25T09:40:00.000Z', why, detail } }),
+        'UTC',
+      );
+    expect(none('later', 'claude: out of quota')).toEqual({
+      said: `No second model could read the change on ${when}: "claude: out of quota". Nobody has read it yet.`,
+      found: [],
+      open: true,
+    });
+    expect(none('failed', null)?.said).toBe(
+      `The second reading of the change failed on ${when}. Nobody has read it yet.`,
+    );
+  });
+
+  it('says nothing when no reading was asked for', () => {
+    expect(second(change(), 'UTC')).toBeNull();
+    expect(second({ ok: false, at, why: 'empty', detail: null }, 'UTC')).toBeNull();
+    expect(second(undefined)).toBeNull();
   });
 });
 

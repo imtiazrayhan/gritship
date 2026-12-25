@@ -15,6 +15,7 @@ import {
   recheck,
   rest,
   rows,
+  second,
   shown,
   switched,
   tally,
@@ -100,8 +101,10 @@ export function Work({
   // be read.
   const checking = here && step === 'checks';
   const fixing = here && step === 'fix';
-  const seen = !here || checking || fixing;
+  const reading = here && step === 'read';
+  const seen = !here || checking || fixing || reading;
   const fixed = mended(did);
+  const read = second(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
 
@@ -159,8 +162,33 @@ export function Work({
           )}
         </div>
       )}
+      {did?.ok && seen && (reading || read) && (
+        <div className="checks" aria-live="polite">
+          <h4>Second reading</h4>
+          {reading ? (
+            <p className="note">
+              A second AI model reads the change now. This can take a few minutes. You can leave
+              this screen, and the work goes on.
+            </p>
+          ) : (
+            read && (
+              <>
+                <p className={read.open ? 'note problem' : 'note'}>{read.said}</p>
+                {read.found.length > 0 && (
+                  <ol className="found">
+                    {read.found.map((one, n) => (
+                      // Two findings can have the same words.
+                      <li key={`${n} ${one}`}>{one}</li>
+                    ))}
+                  </ol>
+                )}
+              </>
+            )
+          )}
+        </div>
+      )}
       <div aria-live="polite">
-        {here && !checking && !fixing && (
+        {here && !checking && !fixing && !reading && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
@@ -168,8 +196,8 @@ export function Work({
         )}
         {fixing && (
           <p className="note">
-            A check failed, and Forge corrects its change now. This can take a few minutes. You can
-            leave this screen, and the work goes on.
+            Forge corrects its change now. This can take a few minutes. You can leave this screen,
+            and the work goes on.
           </p>
         )}
         {can && !here && <p className="about">{stop ?? pledge(did?.ok === true)}</p>}
