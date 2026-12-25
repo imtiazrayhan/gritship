@@ -1,16 +1,20 @@
 // Helm, the agent that leads the others. In a round it deals with what the owner wrote on the
-// board, and decides by a rule whether Radar runs. Where the owner switched that on, it also
-// gives Forge one task, by a rule too. Helm itself changes only the board. What an AI answers
-// for it is outside text: it is checked, cut to size and kept as words. None of it is run.
+// board, and decides by a rule whether Radar runs. Where the owner switched that on, it also has
+// Beacon run, has Signal run and gives Forge one task, each by a rule and behind a switch of its
+// own. Helm itself changes only the board. What an AI answers for it is outside text: it is
+// checked, cut to size and kept as words. None of it is run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
-import type { End, Given, Heard, Helm, Pace, Round } from '../../shared/helm';
+import type { Due, End, Given, Heard, Helm, Pace, Round, Timed } from '../../shared/helm';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
+import type { Signal, Sought } from '../../shared/signal';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   data,
   isDate,
@@ -28,19 +32,24 @@ import {
 import { known as forgeOf, work } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
-import { dayOf } from './signal';
+import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
 export const AT_ONCE = 5;
 /**
  * The numbers that Helm works by. The tasks for Forge in a day are few on purpose: each one is
- * several jobs on the plan of the owner, and a change that the owner is to look at.
+ * several jobs on the plan of the owner, and a change that the owner is to look at. Beacon runs
+ * once a week, because the pages of a product change slowly. Signal waits while as many drafts
+ * wait as it may add in a day: nobody reads them then, and more of them would only go stale.
  */
 export const PACE: Pace = {
   every: 10,
   stale: 24,
   quiet: 6,
   few: 5,
+  beacon: 7,
+  signal: 24,
+  drafts: 5,
   retry: 30,
   once: AT_ONCE,
   day: 3,
@@ -220,6 +229,29 @@ export function due(board: Pick<Board, 'tasks' | 'last' | 'room'>, now: Date): b
   return hours >= PACE.stale || (open < PACE.few && hours >= PACE.quiet);
 }
 
+/** When a run is due that comes `hours` after the last one, however that one ended. */
+const after = (last: { at: string } | null, hours: number): Due => ({
+  ok: true,
+  at: last && new Date(Date.parse(last.at) + hours * 3_600_000).toISOString(),
+});
+
+/** The agents that Helm has run by the clock, each behind a switch of its own. */
+type Timer = 'beacon' | 'signal';
+
+/** When the next run of such an agent is due, as the records on the disk say now. */
+const NEXT: Record<Timer, (name: string, root: string) => Due> = {
+  beacon: (name, root) =>
+    boardOf(name, root).room === 0
+      ? { ok: false, why: 'full' }
+      : after(beaconOf(name, root).last, PACE.beacon * 24),
+  signal: (name, root) => {
+    const { drafts, last, readable } = signalOf(name, root);
+    if (!readable) return { ok: false, why: 'unreadable' };
+    const waits = drafts.filter((draft) => !draft.closed).length;
+    return waits >= PACE.drafts ? { ok: false, why: 'drafts' } : after(last, PACE.signal);
+  },
+};
+
 /** A task that Helm gave Forge. */
 interface Start {
   task: number;
@@ -281,6 +313,10 @@ interface Saved {
   on: boolean;
   /** True when Helm gives Forge tasks. */
   forge: boolean;
+  /** True when Helm has Beacon run. */
+  beacon: boolean;
+  /** True when Helm has Signal run. */
+  signal: boolean;
   rounds: Round[];
   /**
    * Every task that Helm gave Forge, the oldest first. The list is not cut as the rounds are:
@@ -343,11 +379,14 @@ function roundOf(value: unknown): Round | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const heard = value['heard'] == null ? null : heardOf(value['heard']);
   const radar = value['radar'] == null ? null : ranOf(value['radar']);
+  const beacon = value['beacon'] == null ? null : ranOf(value['beacon']);
+  const signal = value['signal'] == null ? null : soughtOf(value['signal']);
   const forge = value['forge'] == null ? null : givenOf(value['forge']);
+  const did = { heard, radar, beacon, signal, forge };
   // A round is kept for what it did. One that names nothing, or names it wrongly, says nothing.
-  if ((value['heard'] != null && !heard) || (value['radar'] != null && !radar)) return null;
-  if (value['forge'] != null && !forge) return null;
-  return heard || radar || forge ? { at: value['at'], heard, radar, forge } : null;
+  const parts = Object.entries(did);
+  if (parts.some(([name, part]) => value[name] != null && !part)) return null;
+  return parts.some(([, part]) => part) ? { at: value['at'], ...did } : null;
 }
 
 function startOf(value: unknown): Start | null {
@@ -370,10 +409,14 @@ function load(folder: string): Saved {
   } catch {
     saved = null;
   }
-  if (!isRecord(saved)) return { on: false, forge: false, rounds: [], starts: [] };
+  if (!isRecord(saved)) {
+    return { on: false, forge: false, beacon: false, signal: false, rounds: [], starts: [] };
+  }
   return {
     on: saved['on'] === true,
     forge: saved['forge'] === true,
+    beacon: saved['beacon'] === true,
+    signal: saved['signal'] === true,
     rounds: listOf(saved['rounds'])
       .map(roundOf)
       .filter((round) => round !== null)
@@ -405,6 +448,10 @@ export interface Io {
   ask: (job: Job) => Promise<Answer>;
   /** Has Radar run once for a project, and returns the board after it. */
   radar: (name: string) => Promise<Board>;
+  /** Has Beacon run once for a project, and returns what is known of Beacon after it. */
+  beacon: (name: string) => Promise<Beacon>;
+  /** Has Signal run once for a project, and returns what is known of Signal after it. */
+  signal: (name: string) => Promise<Signal>;
   /** Has Forge work on one task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
@@ -543,25 +590,57 @@ async function give(
   return { ok: false, task: task.id, why: did.why, detail: did.detail };
 }
 
+/**
+ * True when Helm has Beacon or Signal run now. All of it is read when it is the turn of that
+ * agent, and not when the round began: the owner may have turned a switch, started a run, or had
+ * the project read again, while Helm dealt with the rest.
+ */
+function timely(which: Timer, project: Project, folder: string, io: Io): boolean {
+  const { name } = project;
+  const saved = load(folder);
+  if (!saved.on || !saved[which]) return false;
+  if (readingOf(name, io.root).reading) return false;
+  // One run at a time spares the plan of the owner. The buttons on the screen wait in this way too.
+  if ([boardOf, beaconOf, signalOf].some((known) => known(name, io.root).running)) return false;
+  const next = NEXT[which](name, io.root);
+  return next.ok && (!next.at || Date.parse(next.at) <= io.now().getTime());
+}
+
+/**
+ * How a run ended that Helm started, or null when it never began. What stood in the way before a
+ * run began is not in the record of its agent, so `kept` is another run then, and it is not kept
+ * here either.
+ */
+const begun = <T extends { at: string }>(ran: T | null, kept: { at: string } | null) =>
+  ran && kept?.at === ran.at ? ran : null;
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
   const profile = profileOf(folder);
-  if (!profile || readingOf(project.name, io.root).reading) return;
+  const { name } = project;
+  if (!profile || readingOf(name, io.root).reading) return;
   const heard = await hear(project, folder, profile, io, force);
+  // One run after the other: two at the same time would both draw on the plan of the owner.
   let radar: Ran | null = null;
-  const board = boardOf(project.name, io.root);
+  const board = boardOf(name, io.root);
   if (!board.running && due(board, io.now())) {
-    const ran = (await io.radar(project.name)).last;
-    // What stood in the way before a run began is not kept on the board, and not here either.
-    if (ran && boardOf(project.name, io.root).last?.at === ran.at) radar = ran;
+    radar = begun((await io.radar(name)).last, boardOf(name, io.root).last);
   }
-  // Last, so that Forge gets the board as Helm and Radar left it.
+  let beacon: Ran | null = null;
+  if (timely('beacon', project, folder, io)) {
+    beacon = begun((await io.beacon(name)).last, beaconOf(name, io.root).last);
+  }
+  let signal: Sought | null = null;
+  if (timely('signal', project, folder, io)) {
+    signal = begun((await io.signal(name)).last, signalOf(name, io.root).last);
+  }
+  // Last, so that Forge gets the board as Helm, Radar and Beacon left it.
   const forge = await give(project, folder, io, force);
-  if (!heard && !radar && !forge) return;
+  if (!heard && !radar && !beacon && !signal && !forge) return;
   // Read again: the owner may have turned a switch while the round went on.
   const saved = load(folder);
-  const round: Round = { at: io.now().toISOString(), heard, radar, forge };
+  const round: Round = { at: io.now().toISOString(), heard, radar, beacon, signal, forge };
   save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
 }
 
@@ -569,7 +648,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
 const going = new Map<string, Promise<void>>();
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
-  const { on, forge, rounds, starts } = load(folder);
+  const { on, forge, beacon, signal, rounds, starts } = load(folder);
   const { tasks } = boardOf(project.name, root);
   // Forge works on this one already, and until its change is there the task looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -584,6 +663,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     busy: going.has(folder),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
+    beacon: { on: beacon, next: NEXT.beacon(project.name, root) },
+    signal: { on: signal, next: NEXT.signal(project.name, root) },
     forge: {
       on: forge,
       next: next?.id ?? null,
@@ -594,11 +675,15 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   };
 }
 
+const unset: Timed = { on: false, next: { ok: true, at: null } };
+
 const nothing = (): Helm => ({
   on: false,
   busy: false,
   waits: [],
   rounds: [],
+  beacon: unset,
+  signal: unset,
   forge: { on: false, next: null, today: 0, again: null },
   pace: PACE,
 });
@@ -615,6 +700,8 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
     models: readers,
     ask: live('helm'),
     radar: (project) => run(project, { root }),
+    beacon: (project) => runBeacon(project, { root }),
+    signal: (project) => runSignal(project, { root }),
     forge: (project, id) => work(project, id, { root }),
     now: () => new Date(),
     ...io,
@@ -637,8 +724,8 @@ export function known(name: unknown, root = projectsRoot, now = new Date()): Hel
   return project ? helmOf(path.join(root, project.name), project, root, now) : nothing();
 }
 
-/** Turns one of the two switches of a project. Only a plain yes switches it on. */
-function set(name: unknown, what: 'on' | 'forge', to: unknown, root: string): Helm {
+/** Turns one of the switches of a project. Only a plain yes switches it on. */
+function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: string): Helm {
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
@@ -653,6 +740,14 @@ export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
 /** Switches on or off that Helm gives Forge tasks of a project. */
 export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'forge', on, root);
+
+/** Switches on or off that Helm has Beacon run for a project. */
+export const turnBeacon = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'beacon', on, root);
+
+/** Switches on or off that Helm has Signal run for a project. */
+export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'signal', on, root);
 
 let ticking = false;
 

@@ -9,7 +9,18 @@ import type { Release } from '../../shared/release';
 import { Lead } from './Lead';
 import { ahead, caution, errand } from './steering';
 
-const pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: 5, day: 3 };
+const pace = {
+  every: 10,
+  stale: 24,
+  quiet: 6,
+  few: 5,
+  beacon: 7,
+  signal: 24,
+  drafts: 5,
+  retry: 30,
+  once: 5,
+  day: 3,
+};
 const tasks = [
   { id: 1, title: 'Fix the login' },
   { id: 2, title: 'Add a title' },
@@ -19,6 +30,8 @@ const helm = (forge: Partial<Giving> = {}, more: Partial<Helm> = {}): Helm => ({
   busy: false,
   waits: [],
   rounds: [],
+  beacon: { on: false, next: { ok: true, at: null } },
+  signal: { on: false, next: { ok: true, at: null } },
   forge: { on: false, next: 1, today: 0, again: null, ...forge },
   pace,
   ...more,
@@ -94,7 +107,7 @@ describe('Lead', () => {
 
   it('names in the list of rounds what Helm gave Forge, and marks one that failed', () => {
     const at = '2026-12-25T10:00:00.000Z';
-    const none = { heard: null, radar: null };
+    const none = { heard: null, radar: null, beacon: null, signal: null };
     const html = drawn(
       helm(
         {},

@@ -17,7 +17,18 @@ import {
   wrong,
 } from './steering';
 
-const pace: Pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: 5, day: 3 };
+const pace: Pace = {
+  every: 10,
+  stale: 24,
+  quiet: 6,
+  few: 5,
+  beacon: 7,
+  signal: 24,
+  drafts: 5,
+  retry: 30,
+  once: 5,
+  day: 3,
+};
 const at = '2026-12-25T12:00:00.000Z';
 
 describe('duty', () => {
@@ -192,6 +203,8 @@ describe('told', () => {
     at,
     heard: null,
     radar: null,
+    beacon: null,
+    signal: null,
     forge: null,
     ...more,
   });
@@ -318,6 +331,8 @@ describe('wrong', () => {
     at,
     heard: null,
     radar: null,
+    beacon: null,
+    signal: null,
     forge: null,
     ...more,
   });

@@ -2,6 +2,7 @@
 // the others. Types only: the page gets no code from here.
 import type { Ran, Unforged } from './board';
 import type { Unstarted } from './forge';
+import type { Sought } from './signal';
 
 /** Why Helm could not deal with what the owner wrote. */
 export type Unheard =
@@ -54,6 +55,10 @@ export interface Round {
   heard: Heard | null;
   /** How the run of Radar ended that Helm started. Null when it started none. */
   radar: Ran | null;
+  /** How the run of Beacon ended that Helm started. Null when it started none. */
+  beacon: Ran | null;
+  /** How the run of Signal ended that Helm started. Null when it started none. */
+  signal: Sought | null;
   /** The task that Helm gave Forge. Null when it gave none. */
   forge: Given | null;
 }
@@ -67,6 +72,12 @@ export interface Pace {
   /** Radar also runs when its last run is this many hours old and fewer than `few` tasks are open. */
   quiet: number;
   few: number;
+  /** Beacon runs when its last run is this many days old, where the owner switched that on. */
+  beacon: number;
+  /** Signal runs when its last run is this many hours old, where the owner switched that on. */
+  signal: number;
+  /** Signal runs only while fewer than this many of its drafts wait for the owner. */
+  drafts: number;
   /**
    * Minutes that Helm waits after a job that failed, before it asks an AI again by itself. It
    * waits as long before it gives Forge a task again, after Forge did not begin or no AI could
@@ -94,6 +105,30 @@ export interface Giving {
   again: string | null;
 }
 
+/** Why no run of an agent is due, whatever the time is. */
+export type Undue =
+  /** The board holds as many open tasks as it takes, so Beacon could add none. */
+  | 'full'
+  /** As many drafts of Signal wait for the owner as `drafts` of the pace says, or more. */
+  | 'drafts'
+  /** The file signal.json cannot be read, so Signal could add nothing. */
+  | 'unreadable';
+
+/** When the next run of an agent is due that Helm has run by the clock, or why none is. */
+export type Due =
+  /**
+   * `at` is an ISO date, and Helm starts the run at its first look after it. Null when the agent
+   * never ran: then Helm starts the run at its next look.
+   */
+  { ok: true; at: string | null } | { ok: false; why: Undue };
+
+/** Whether Helm has one agent run by the clock for one project, and what comes next. */
+export interface Timed {
+  /** The switch of the owner for this. It does something only while Helm itself is on. */
+  on: boolean;
+  next: Due;
+}
+
 /** What is known of Helm for one project. */
 export interface Helm {
   /** True when Helm works by itself, a round every few minutes while the app is open. */
@@ -104,6 +139,8 @@ export interface Helm {
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */
   rounds: Round[];
+  beacon: Timed;
+  signal: Timed;
   forge: Giving;
   pace: Pace;
 }

@@ -428,7 +428,7 @@ const count = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
 /** How a run ended, as it was saved. Null when it does not show. */
-function soughtOf(value: unknown): Sought | null {
+export function soughtOf(value: unknown): Sought | null {
   if (!isRecord(value)) return null;
   const { at, by, added, left, why, detail } = value;
   if (!isDate(at)) return null;

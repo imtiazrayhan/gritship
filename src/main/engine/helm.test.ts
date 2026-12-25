@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
+import type { Draft, Signal, Sought } from '../../shared/signal';
 import { Later, type Job } from './ask';
+import { known as beaconOf, run as runBeacon } from './beacon';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
@@ -17,10 +20,13 @@ import {
   round,
   tick,
   turn,
+  turnBeacon,
   turnForge,
+  turnSignal,
   watch,
 } from './helm';
 import { read } from './profile';
+import { known as signalOf, run as runSignal } from './signal';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -171,6 +177,10 @@ function smith(root: string, did: Forged | Extract<Forging, { ok: false }> = cha
 
 /** What is known of Helm and Forge while the switch for it was never turned. */
 const rest = { on: false, next: null, today: 0, again: null };
+/** What is known of Beacon or Signal while the switch for it was never turned and it never ran. */
+const clock = { on: false, next: { ok: true, at: null } };
+/** A round in which Helm did nothing. A test adds what it did. */
+const quiet = { heard: null, radar: null, beacon: null, signal: null, forge: null };
 /** What helm.json holds. */
 const saved = (root: string) => JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8')) as object;
 
@@ -463,9 +473,13 @@ describe('round', () => {
           at: noon.toISOString(),
           heard: { ok: true, by: 'claude', settled: 2, added: 0 },
           radar: null,
+          beacon: null,
+          signal: null,
           forge: null,
         },
       ],
+      beacon: clock,
+      signal: clock,
       // Helm said that Forge could do task 2 alone.
       forge: { ...rest, next: 2 },
       pace: PACE,
@@ -589,7 +603,7 @@ describe('round', () => {
     });
 
     expect(scout.names).toEqual(['thing']);
-    expect(helm.rounds).toEqual([{ at: noon.toISOString(), heard: null, radar: ran, forge: null }]);
+    expect(helm.rounds).toEqual([{ ...quiet, at: noon.toISOString(), radar: ran }]);
     expect(ai.jobs).toHaveLength(0);
   });
 
@@ -606,9 +620,7 @@ describe('round', () => {
       now,
     });
 
-    expect(helm.rounds).toEqual([
-      { at: noon.toISOString(), heard: null, radar: failed, forge: null },
-    ]);
+    expect(helm.rounds).toEqual([{ ...quiet, at: noon.toISOString(), radar: failed }]);
   });
 
   it('keeps no round for a run of Radar that could not begin', async () => {
@@ -844,6 +856,8 @@ describe('round', () => {
           detail: 'claude-sonnet-5-6: Claude failed: usage limit reached for [email]',
         },
         radar: null,
+        beacon: null,
+        signal: null,
         forge: null,
       },
     ]);
@@ -1107,13 +1121,24 @@ describe('round', () => {
 
   it('knows nothing of a project that is not there', async () => {
     const root = projects();
-    const none = { on: false, busy: false, waits: [], rounds: [], forge: rest, pace: PACE };
+    const none = {
+      on: false,
+      busy: false,
+      waits: [],
+      rounds: [],
+      beacon: clock,
+      signal: clock,
+      forge: rest,
+      pace: PACE,
+    };
 
     for (const name of ['nothing', 'thing/repo', 7, null]) {
       expect(await round(name, { root, models: both, now })).toEqual(none);
       expect(known(name, root)).toEqual(none);
       expect(turn(name, true, root)).toEqual(none);
       expect(turnForge(name, true, root)).toEqual(none);
+      expect(turnBeacon(name, true, root)).toEqual(none);
+      expect(turnSignal(name, true, root)).toEqual(none);
     }
     expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
   });
@@ -1152,9 +1177,8 @@ describe('round with Forge', () => {
     expect(forge.got).toEqual([2]);
     expect(helm.rounds).toEqual([
       {
+        ...quiet,
         at: noon.toISOString(),
-        heard: null,
-        radar: null,
         forge: { ok: true, task: 2, end: 'waits' },
       },
     ]);
@@ -1324,9 +1348,8 @@ describe('round with Forge', () => {
 
     expect(helm.rounds).toEqual([
       {
+        ...quiet,
         at: noon.toISOString(),
-        heard: null,
-        radar: null,
         forge: { ok: false, task: 1, why: 'fetch', detail: 'fatal: no route' },
       },
     ]);
@@ -1536,6 +1559,441 @@ describe('round with Forge', () => {
   });
 });
 
+describe('round with Beacon and Signal', () => {
+  const later = (hours: number) => () => new Date(noon.getTime() + hours * 3_600_000);
+  const soughtAt = (hours: number): Sought => ({
+    ok: true,
+    at: ago(hours),
+    by: 'claude',
+    added: 1,
+    left: 0,
+    summary: 'One site.',
+  });
+  /** A draft as signal.json holds it. */
+  const draft = (id: number, more: Partial<Draft> = {}): Draft => ({
+    id,
+    kind: 'link',
+    site: `site${id}.example.org`,
+    name: 'Sam Example',
+    email: `sam@site${id}.example.org`,
+    page: `https://site${id}.example.org/contact`,
+    why: 'Their page lists such tools.',
+    subject: 'A tool for your list',
+    body: 'Hello Sam,\n\nWould you add Thing to your list?',
+    added: ago(30),
+    by: 'claude',
+    ...more,
+  });
+  const drafts = (many: number, more: Partial<Draft> = {}, from = 1) =>
+    Array.from({ length: many }, (_, n) => draft(from + n, more));
+  const put = (root: string, what: 'growth' | 'signal', value: unknown, name = 'thing') =>
+    fs.writeFileSync(path.join(root, name, `${what}.json`), JSON.stringify(value));
+  /** The records of the two agents, and a helm.json with all switches on that this is about. */
+  const set = (
+    root: string,
+    {
+      beacon = ranAt(200) as Ran | null,
+      signal = soughtAt(30) as Sought | null,
+      waiting = [] as Draft[],
+      helm = {} as object,
+    } = {},
+  ) => {
+    put(root, 'growth', { last: beacon });
+    put(root, 'signal', { drafts: waiting, last: signal });
+    fs.writeFileSync(
+      file(root, 'helm'),
+      JSON.stringify({ on: true, beacon: true, signal: true, rounds: [], ...helm }),
+    );
+  };
+
+  /**
+   * Stands in for all that Helm starts, and writes down in which order it was started. A run
+   * that begins is kept in the record of its agent, as a real one is.
+   */
+  function crew(root: string, more: object = {}, { kept = true, at = now } = {}) {
+    const order: string[] = [];
+    const scout = radar(root);
+    const forge = smith(root);
+    const io = {
+      root,
+      models: both,
+      ask: (job: Job) => {
+        order.push('helm');
+        return tools({ tasks: [entry(1)] }).ask(job);
+      },
+      radar: (name: string) => {
+        order.push('radar');
+        return scout.start(name);
+      },
+      beacon: (name: string): Promise<Beacon> => {
+        order.push('beacon');
+        const last: Ran = kept
+          ? { ...ranAt(0), at: at().toISOString() }
+          : { ok: false, at: at().toISOString(), why: 'ai', detail: null };
+        if (kept) put(root, 'growth', { last }, name);
+        return Promise.resolve({ last, running: false });
+      },
+      signal: (name: string): Promise<Signal> => {
+        order.push('signal');
+        const last: Sought = kept
+          ? { ...soughtAt(0), at: at().toISOString() }
+          : { ok: false, at: at().toISOString(), why: 'web', detail: null };
+        const before = signalOf(name, root).drafts;
+        if (kept) put(root, 'signal', { drafts: before, last }, name);
+        return Promise.resolve({ ...signalOf(name, root), last });
+      },
+      forge: (name: string, id: number) => {
+        order.push('forge');
+        return forge.start(name, id);
+      },
+      now: at,
+      ...more,
+    };
+    return { order, io };
+  }
+
+  it('has each of them run that is due, one after the other, and gives Forge its task last', async () => {
+    const root = projects();
+    const waits = { auto: true, notes: [mine('Hm.')] };
+    putBoard(root, [old(1, waits), old(2, { auto: true })], null);
+    set(root, { helm: { forge: true } });
+    let atWork = 0;
+    let most = 0;
+    const { order, io } = crew(root);
+    /** Takes a moment, so that two that go on at the same time show. */
+    const slow =
+      <A extends unknown[], T>(start: (...asked: A) => Promise<T>) =>
+      async (...asked: A) => {
+        most = Math.max(most, ++atWork);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        atWork--;
+        return start(...asked);
+      };
+
+    const helm = await round(
+      'thing',
+      {
+        ...io,
+        ask: slow(io.ask),
+        radar: slow(io.radar),
+        beacon: slow(io.beacon),
+        signal: slow(io.signal),
+        forge: slow(io.forge),
+      },
+      false,
+    );
+
+    expect(order).toEqual(['helm', 'radar', 'beacon', 'signal', 'forge']);
+    expect(most).toBe(1);
+    expect(helm.rounds).toEqual([
+      {
+        at: noon.toISOString(),
+        heard: { ok: true, by: 'claude', settled: 1, added: 0 },
+        radar: twoAdded,
+        beacon: ranAt(0),
+        signal: soughtAt(0),
+        forge: { ok: true, task: 1, end: 'waits' },
+      },
+    ]);
+    // What is kept says the same when the app reads it again.
+    expect(known('thing', root, noon)).toEqual(helm);
+  });
+
+  it('has nothing run again at the next look, and says when each run is due', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root);
+    const first = crew(root);
+    await round('thing', first.io, false);
+    expect(first.order).toEqual(['beacon', 'signal']);
+
+    const next = crew(root);
+    const helm = await round('thing', { ...next.io, now: later(1 / 6) }, false);
+
+    expect(next.order).toEqual([]);
+    expect(helm.rounds).toHaveLength(1);
+    expect(helm.beacon).toEqual({
+      on: true,
+      next: { ok: true, at: '2027-01-01T12:00:00.000Z' },
+    });
+    expect(helm.signal).toEqual({
+      on: true,
+      next: { ok: true, at: '2026-12-26T12:00:00.000Z' },
+    });
+  });
+
+  it('has Beacon run when its last run is 7 days old, however it ended, or when it never ran', async () => {
+    const failed = (hours: number): Ran => ({
+      ok: false,
+      at: ago(hours),
+      why: 'later',
+      detail: null,
+    });
+    const week = 7 * 24;
+    const cases: [Ran | null, boolean][] = [
+      [null, true],
+      [ranAt(week), true],
+      [ranAt(week - 0.1), false],
+      [failed(week), true],
+      [failed(week - 0.1), false],
+    ];
+    expect(PACE.beacon).toBe(7);
+
+    for (const [beacon, runs] of cases) {
+      const root = projects();
+      putBoard(root, [old(1)]);
+      set(root, { beacon, helm: { signal: false } });
+      const { order, io } = crew(root);
+      await round('thing', io, false);
+      expect(order, JSON.stringify(beacon)).toEqual(runs ? ['beacon'] : []);
+    }
+  });
+
+  it('has Signal run when its last run is 24 hours old, however it ended, or when it never ran', async () => {
+    const failed = (hours: number): Sought => ({
+      ok: false,
+      at: ago(hours),
+      why: 'later',
+      detail: null,
+    });
+    const cases: [Sought | null, boolean][] = [
+      [null, true],
+      [soughtAt(24), true],
+      [soughtAt(23.9), false],
+      [failed(24), true],
+      [failed(23.9), false],
+    ];
+    expect(PACE.signal).toBe(24);
+
+    for (const [signal, runs] of cases) {
+      const root = projects();
+      putBoard(root, [old(1)]);
+      set(root, { signal, helm: { beacon: false } });
+      const { order, io } = crew(root);
+      await round('thing', io, false);
+      expect(order, JSON.stringify(signal)).toEqual(runs ? ['signal'] : []);
+    }
+  });
+
+  it('has Signal run only while fewer than 5 drafts wait for the owner', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    const closed = drafts(3, { closed: { at: ago(2), as: 'sent' } }, 11);
+    set(root, { waiting: [...drafts(5), ...closed], helm: { beacon: false } });
+    const { order, io } = crew(root);
+
+    const full = await round('thing', io, false);
+    // The owner cannot get past it with the button of Helm either.
+    await round('thing', io);
+
+    expect(PACE.drafts).toBe(5);
+    expect(order).toEqual([]);
+    expect(full.rounds).toEqual([]);
+    expect(full.signal).toEqual({ on: true, next: { ok: false, why: 'drafts' } });
+
+    // Drafts that were sent or dismissed do not wait.
+    set(root, { waiting: [...drafts(4), ...closed], helm: { beacon: false } });
+    expect(known('thing', root).signal.next).toEqual({ ok: true, at: ago(6) });
+    await round('thing', io, false);
+    expect(order).toEqual(['signal']);
+  });
+
+  it('starts neither while its switch or the one of Helm is off, also when the owner has Helm look', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    const { order, io } = crew(root);
+    const starts = async (helm: object) => {
+      set(root, { helm });
+      order.length = 0;
+      await round('thing', io, false);
+      await round('thing', io);
+      return [...order];
+    };
+
+    expect(await starts({ on: false })).toEqual([]);
+    expect(await starts({ beacon: false, signal: false })).toEqual([]);
+    // A file from before these switches were there, and one that was changed by hand.
+    expect(await starts({ beacon: undefined, signal: undefined })).toEqual([]);
+    expect(await starts({ beacon: 'yes', signal: 1 })).toEqual([]);
+    expect(await starts({ beacon: false })).toEqual(['signal']);
+    expect(await starts({ signal: false })).toEqual(['beacon']);
+  });
+
+  it('keeps a run that failed too, and does not try it again before the next one is due', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root);
+    const beacon: Ran = { ok: false, at: ago(0), why: 'fetch', detail: 'fatal: no route' };
+    const signal: Sought = { ok: false, at: ago(0), why: 'later', detail: 'out of quota' };
+    let runs = 0;
+    const { io } = crew(root, {
+      beacon: () => {
+        runs++;
+        put(root, 'growth', { last: beacon });
+        return Promise.resolve({ last: beacon, running: false });
+      },
+      signal: () => {
+        runs++;
+        put(root, 'signal', { drafts: [], last: signal });
+        return Promise.resolve({ ...signalOf('thing', root), last: signal });
+      },
+    });
+
+    const helm = await round('thing', io, false);
+    // Radar ran an hour before the second look, so that look has no reason of its own to start it.
+    putBoard(root, [old(1)], ranAt(-22));
+    await round('thing', { ...io, now: later(23) }, false);
+
+    expect(helm.rounds).toEqual([{ ...quiet, at: noon.toISOString(), beacon, signal }]);
+    expect(known('thing', root, noon).rounds).toEqual(helm.rounds);
+    expect(runs).toBe(2);
+  });
+
+  it('keeps no round for a run that could not begin, and tries again at the next look', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root, { beacon: null, signal: null });
+    const { order, io } = crew(root, {}, { kept: false });
+
+    const helm = await round('thing', io, false);
+
+    expect(order).toEqual(['beacon', 'signal']);
+    expect(helm.rounds).toEqual([]);
+    expect(helm.beacon.next).toEqual({ ok: true, at: null });
+    expect(helm.signal.next).toEqual({ ok: true, at: null });
+
+    const next = crew(root);
+    await round('thing', { ...next.io, now: later(1 / 6) }, false);
+    expect(next.order).toEqual(['beacon', 'signal']);
+  });
+
+  it('starts no run that could add nothing: on a full board, or with a record that cannot be read', async () => {
+    const root = projects();
+    putBoard(
+      root,
+      Array.from({ length: 40 }, (_, n) => old(n + 1)),
+    );
+    set(root);
+    fs.writeFileSync(path.join(root, 'thing', 'signal.json'), 'not json');
+    const { order, io } = crew(root);
+
+    const helm = await round('thing', io, false);
+
+    expect(boardOf('thing', root).room).toBe(0);
+    expect(order).toEqual([]);
+    expect(helm.beacon.next).toEqual({ ok: false, why: 'full' });
+    expect(helm.signal.next).toEqual({ ok: false, why: 'unreadable' });
+  });
+
+  it('starts neither while a run goes on that the owner started', async () => {
+    const wait = held<{ value: unknown; by: 'claude' }>();
+    const real = (root: string) => ({
+      root,
+      models: both,
+      ask: () => wait.promise,
+      refresh: () => Promise.resolve(null),
+    });
+    const begun: [string, (root: string) => Promise<unknown>, (root: string) => boolean][] = [
+      ['radar', (root) => run('thing', real(root)), (root) => boardOf('thing', root).running],
+      [
+        'beacon',
+        (root) => runBeacon('thing', real(root)),
+        (root) => beaconOf('thing', root).running,
+      ],
+      [
+        'signal',
+        (root) => runSignal('thing', { ...real(root), log: () => {} }),
+        (root) => signalOf('thing', root).running,
+      ],
+    ];
+    const going: Promise<unknown>[] = [];
+
+    for (const [name, start, atWork] of begun) {
+      const root = projects();
+      putBoard(root, [old(1)]);
+      set(root);
+      going.push(start(root));
+      await vi.waitFor(() => expect(atWork(root)).toBe(true));
+      const { order, io } = crew(root);
+      const helm = await round('thing', io, false);
+      expect(order, name).toEqual([]);
+      expect(helm.rounds, name).toEqual([]);
+    }
+    wait.end({ value: { tasks: [], people: [], summary: '', blocked: '' }, by: 'claude' });
+    await Promise.all(going);
+  });
+
+  it('starts neither when a reading of the project began while Helm was at work', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { notes: [mine('Hm.')] })]);
+    set(root);
+    const wait = held<{ value: unknown; by: 'claude' }>();
+    let reading: Promise<unknown> = Promise.resolve();
+    const { order, io } = crew(root);
+
+    await round(
+      'thing',
+      {
+        ...io,
+        ask: (job) => {
+          reading = read('thing', {
+            root,
+            models: both,
+            ask: () => wait.promise,
+            refresh: () => Promise.resolve(null),
+          });
+          return io.ask(job);
+        },
+      },
+      false,
+    );
+
+    expect(order).toEqual(['helm']);
+    wait.end({ value: null, by: 'claude' });
+    await reading;
+  });
+
+  it('takes the switches as they are when it is the turn of an agent, and keeps them', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    set(root);
+    const { order, io } = crew(root);
+
+    const helm = await round(
+      'thing',
+      {
+        ...io,
+        beacon: (name) => {
+          turnSignal('thing', false, root);
+          turnBeacon('thing', false, root);
+          return io.beacon(name);
+        },
+      },
+      false,
+    );
+
+    expect(order).toEqual(['beacon']);
+    expect(helm).toMatchObject({ on: true, beacon: { on: false }, signal: { on: false } });
+    expect(helm.rounds[0]).toMatchObject({ beacon: { ok: true }, signal: null });
+  });
+
+  it('works for a website too, and leaves the other projects alone', async () => {
+    const root = projects();
+    putBoard(root, [old(1)]);
+    putBoard(root, [old(1)], ranAt(1), 'example.com');
+    turn('example.com', true, root);
+    turnBeacon('example.com', true, root);
+    turnSignal('example.com', true, root);
+    const { order, io } = crew(root);
+
+    await tick(io);
+
+    expect(order).toEqual(['beacon', 'signal']);
+    expect(known('example.com', root).rounds).toHaveLength(1);
+    expect(known('thing', root).rounds).toEqual([]);
+  });
+});
+
 describe('known', () => {
   it('counts the tasks that wait for Helm', () => {
     const root = projects();
@@ -1551,6 +2009,8 @@ describe('known', () => {
       busy: false,
       waits: [1, 2],
       rounds: [],
+      beacon: clock,
+      signal: clock,
       forge: rest,
       pace: PACE,
     });
@@ -1597,9 +2057,11 @@ describe('known', () => {
       at: ago(1),
       heard: { ok: true, by: 'agy', settled: 2, added: 1 },
       radar: null,
+      beacon: null,
+      signal: null,
       forge: null,
     });
-    expect(helm.rounds[1]).toEqual({ at: ago(2), heard: null, radar: ranAt(2), forge: null });
+    expect(helm.rounds[1]).toEqual({ ...quiet, at: ago(2), radar: ranAt(2) });
     const heard = helm.rounds[2]?.heard;
     expect(heard?.ok === false && heard.detail?.startsWith('a b xxx')).toBe(true);
     expect(heard?.ok === false && heard.detail).toHaveLength(300);
@@ -1642,6 +2104,32 @@ describe('known', () => {
     expect(helm.forge).toEqual({ on: true, next: null, today: 2, again: null });
   });
 
+  it('reads what Helm had Beacon and Signal do in the same way', () => {
+    const root = projects();
+    const round = (more: object) => ({ at: ago(1), heard: null, radar: null, ...more });
+    const sought = { ok: true, at: ago(1), by: 'claude', added: 2, left: 1, summary: 'Two.' };
+    const good = [
+      round({ beacon: { ...ranAt(1), extra: 1 } }),
+      round({ signal: { ...sought, extra: 1 } }),
+      round({ signal: { ok: false, at: ago(1), why: 'later', detail: 'a\nb' } }),
+    ];
+    const bad = [
+      round({ beacon: 'ran' }),
+      round({ beacon: { ...ranAt(1), added: -1 } }),
+      round({ signal: { ...sought, by: 'someone' } }),
+      // Such a run never began, so Helm keeps none.
+      round({ signal: { ok: false, at: ago(1), why: 'web', detail: null } }),
+      round({ beacon: ranAt(1), signal: 'ran' }),
+    ];
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, rounds: [...bad, ...good] }));
+
+    expect(known('thing', root).rounds).toEqual([
+      { ...quiet, at: ago(1), beacon: ranAt(1) },
+      { ...quiet, at: ago(1), signal: sought },
+      { ...quiet, at: ago(1), signal: { ok: false, at: ago(1), why: 'later', detail: 'a b' } },
+    ]);
+  });
+
   it('counts a file that cannot be used as off, with no round', () => {
     const root = projects();
 
@@ -1652,6 +2140,8 @@ describe('known', () => {
         busy: false,
         waits: [],
         rounds: [],
+        beacon: clock,
+        signal: clock,
         forge: rest,
         pace: PACE,
       });
@@ -1672,7 +2162,9 @@ describe('turn', () => {
     expect(saved(root)).toEqual({
       on: false,
       forge: false,
-      rounds: [{ ...rounds[0], forge: null }],
+      beacon: false,
+      signal: false,
+      rounds: [{ ...quiet, ...rounds[0] }],
       starts: [],
     });
   });
@@ -1693,7 +2185,14 @@ describe('turn', () => {
     fs.writeFileSync(file(root, 'helm'), 'not json');
 
     expect(turn('thing', true, root)).toMatchObject({ on: true, rounds: [] });
-    expect(saved(root)).toEqual({ on: true, forge: false, rounds: [], starts: [] });
+    expect(saved(root)).toEqual({
+      on: true,
+      forge: false,
+      beacon: false,
+      signal: false,
+      rounds: [],
+      starts: [],
+    });
   });
 });
 
@@ -1723,6 +2222,45 @@ describe('turnForge', () => {
     for (const on of ['true', 1, {}, null, undefined]) {
       expect(turnForge('thing', on, root).forge.on, String(on)).toBe(false);
     }
+  });
+});
+
+describe('turnBeacon and turnSignal', () => {
+  const switches = (root: string, name = 'thing') => {
+    const { on, beacon, signal, forge } = known(name, root);
+    return { on, beacon: beacon.on, signal: signal.on, forge: forge.on };
+  };
+  const none = { on: false, beacon: false, signal: false, forge: false };
+
+  it('switches on and off that Helm has each of them run, for one project', () => {
+    const root = projects();
+    const rounds = [{ at: ago(2), heard: null, radar: ranAt(2) }];
+    // A file from before these switches were there.
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, forge: true, rounds }));
+    const was = { ...none, on: true, forge: true };
+    expect(switches(root)).toEqual(was);
+
+    expect(turnBeacon('thing', true, root)).toMatchObject({ beacon: { on: true }, rounds });
+    expect(switches(root)).toEqual({ ...was, beacon: true });
+    turnSignal('thing', true, root);
+    expect(switches(root)).toEqual({ ...was, beacon: true, signal: true });
+    expect(switches(root, 'example.com')).toEqual(none);
+    // The switch of Helm leaves them as they are.
+    turn('thing', false, root);
+    expect(switches(root)).toEqual({ ...was, on: false, beacon: true, signal: true });
+    turnBeacon('thing', false, root);
+    turnSignal('thing', false, root);
+    expect(switches(root)).toEqual({ ...was, on: false });
+  });
+
+  it('are switched on by a plain yes only', () => {
+    const root = projects();
+
+    for (const on of ['true', 1, {}, null, undefined]) {
+      expect(turnBeacon('thing', on, root).beacon.on, String(on)).toBe(false);
+      expect(turnSignal('thing', on, root).signal.on, String(on)).toBe(false);
+    }
+    expect(switches(root)).toEqual(none);
   });
 });
 
