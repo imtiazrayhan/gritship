@@ -37,10 +37,10 @@ export interface Forge {
   task: number | null;
   /**
    * What goes on for that task: an AI changes the code, the checks of the project run, an AI
-   * corrects the change, a second model reads it, its branch is pushed to GitHub, or it is
-   * released and the live page is watched.
+   * corrects the change, a second model reads it, its branch is pushed to GitHub, it is released
+   * and the live page is watched, or gh makes its pull request.
    */
-  step: 'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | null;
+  step: 'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | 'open' | null;
 }
 
 /** What Forge changed in one file, as text. */

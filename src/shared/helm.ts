@@ -28,7 +28,7 @@ export type End =
   | Unforged
   /** The code is changed, and the change waits for a look of the owner. It is not on GitHub. */
   | 'waits'
-  /** The branch of the change is on GitHub, for a pull request. */
+  /** The branch of the change is on GitHub. The task says whether it has a pull request. */
   | 'pushed'
   /** Its branch is on GitHub. The release is switched on, and the change was not released. */
   | 'unreleased'

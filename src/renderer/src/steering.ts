@@ -75,6 +75,7 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   read: 'a second AI model reads the change',
   push: 'GritShip pushes the branch of the change to GitHub',
   release: 'GritShip releases the change and looks at the live page',
+  open: 'GritShip makes the pull request on GitHub',
 };
 
 /** How often Helm gave Forge a task. It can be the same task more than once, so no tasks are counted. */

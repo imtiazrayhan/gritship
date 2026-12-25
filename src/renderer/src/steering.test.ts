@@ -160,12 +160,13 @@ describe('ahead', () => {
 
   it('says what Forge works on now, and which step goes on', () => {
     const at = (step: NonNullable<Forge['step']>) => ahead(helm(), { task: 7, step }, tasks);
-    const steps = ['code', 'checks', 'fix', 'read', 'push', 'release'] as const;
+    const steps = ['code', 'checks', 'fix', 'read', 'push', 'release', 'open'] as const;
 
     expect(at('code')).toBe(
       'Forge works on the task "Add a title" now: an AI changes the code. Helm gives it no other task before that is done.',
     );
     expect(at('checks')).toContain('the checks of the project run on the change.');
+    expect(at('open')).toContain('GritShip makes the pull request on GitHub.');
     expect(new Set(steps.map(at)).size).toBe(steps.length);
     // Also at the last task of the day, and after the user switched Helm off meanwhile.
     expect(ahead(helm({ today: 3 }, false), { task: 7, step: 'read' }, tasks)).toContain(

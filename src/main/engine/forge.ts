@@ -3,9 +3,9 @@
 // the task which files it changed, for the owner to look at, and runs the checks of the project
 // on a copy of the change. A check that fails goes back to the AI with what it printed, a few
 // times at most. A second model then reads the change, and what it finds goes back to the AI
-// once. A change that passed all of this is committed, and its branch is pushed to GitHub for
-// a pull request. Nothing reaches the main branch of the repo, unless the owner switched the
-// release on for the project: then the main branch gets such a change too, the live page is
+// once. A change that passed all of this is committed, its branch is pushed to GitHub, and gh
+// makes the pull request. Nothing reaches the main branch of the repo, unless the owner switched
+// the release on for the project: then the main branch gets such a change too, the live page is
 // watched for a while, and a release after which the page stops answering is undone.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,7 @@ import type {
   Checks,
   Filed,
   Forged,
+  Opened,
   Pushed,
   Released,
   Review,
@@ -39,6 +40,7 @@ import {
   known as boardOf,
   lines,
   object,
+  opened,
   pushed,
   released,
   reviewed,
@@ -49,6 +51,7 @@ import { aiState } from './connect';
 import { exec } from './exec';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
+import { open, type Form } from './pull';
 import { fine, holds, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
@@ -443,6 +446,8 @@ export interface Io {
   look: (url: string) => Promise<boolean>;
   /** Waits between two looks at the live page. */
   pause: (ms: number) => Promise<void>;
+  /** Has gh make a pull request in a repo. */
+  open: (repo: string, form: Form) => Promise<Opened>;
 }
 
 /** The strong models write code, and a change is read by a model that did not write it. */
@@ -785,7 +790,7 @@ async function once(
   if (!after.ok && after.why === 'gone') await clear();
   return after;
 
-  /** The push of a change that needs no look of the owner first. */
+  /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
     if (!after.ok) return after;
     const task = after.board.tasks.find((one) => one.id === id);
@@ -806,14 +811,24 @@ async function once(
     }
     now.step = 'push';
     const sent = await send(folder, task);
-    const kept = told(pushed(project.name, id, change.at, sent, io.root));
-    // Only here, after a push that Forge made by itself, is a change released. What the owner
-    // pushes with the button goes to its branch and no further.
+    let kept = told(pushed(project.name, id, change.at, sent, io.root));
+    if (!kept.ok || !sent.ok) return kept;
+    // Only here, after a push that Forge made by itself, is a change released or gets a pull
+    // request. What the owner pushes with the button goes to its branch and no further.
     const to = stateOf(folder);
-    if (!kept.ok || !sent.ok || !to.on || !to.url) return kept;
-    now.step = 'release';
-    const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
-    return note(await release(folder, task, sent, to.url, io, note));
+    if (to.on && to.url) {
+      now.step = 'release';
+      const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
+      const out = await release(folder, task, sent, to.url, io, note);
+      kept = note(out);
+      // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
+      if (out.ok) return kept;
+    }
+    if (!kept.ok || !project.repo) return kept;
+    now.step = 'open';
+    const form = { head: branchOf(id), base: sent.base, title: task.title, body: wordsFor(task) };
+    const made = await io.open(project.repo, form);
+    return told(opened(project.name, id, change.at, made, io.root));
   }
 
   /** The second reading of a change that no check failed on, and what follows from it. */
@@ -1093,6 +1108,7 @@ const ready = (io: Partial<Io>): Io => ({
   check,
   look: fine,
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+  open,
   ...io,
 });
 
@@ -1181,10 +1197,15 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
   return done;
 }
 
+/** What a pull request says of a task: why it matters, what was to do and when it is done. */
+const wordsFor = (task: Task) =>
+  [task.why, task.todo, task.done && `Done when: ${task.done}`].filter(Boolean).join('\n\n');
+
 /**
- * The page of GitHub on which a pull request is made for the pushed branch of a task, or null
- * when the change of the task is not pushed. The words of the task fill the form there, and
- * the user can change them before the pull request is made.
+ * The page of GitHub for the pull request of a task, or null when the change of the task is not
+ * pushed. It is the pull request itself when GritShip knows of one, and otherwise the page on
+ * which one is made. The words of the task fill the form there, and the user can change them
+ * before the pull request is made.
  */
 export function page(name: unknown, id: unknown, root = projectsRoot): string | null {
   const project = find(name, root);
@@ -1195,9 +1216,8 @@ export function page(name: unknown, id: unknown, root = projectsRoot): string | 
   const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.exec(project?.repo ?? '')?.[0];
   // After a release the main branch holds the commit, and GitHub has nothing to pull.
   if (!task || !sent?.ok || !repo || change?.released?.ok) return null;
-  const words = [task.why, task.todo, task.done && `Done when: ${task.done}`]
-    .filter(Boolean)
-    .join('\n\n');
+  if (change?.opened?.ok) return `${repo}/pull/${change.opened.number}`;
+  const words = wordsFor(task);
   const branches = sent.base ? `${sent.base}...${branchOf(task.id)}` : branchOf(task.id);
   const link = (body: string) =>
     `${repo}/compare/${branches}?${new URLSearchParams({ quick_pull: '1', title: task.title, body })}`;

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Checks, Forged, Task } from '../../shared/board';
+import type { Checks, Forged, Opened, Task } from '../../shared/board';
 import { Later, type Answer, type Job } from './ask';
 import { comment, FILES, FOUND, known as boardOf } from './board';
 import { tools as nodeTools } from './check';
@@ -24,10 +24,27 @@ import {
   releaseRefusal,
   SHOWN,
   unsound,
-  work,
+  work as begin,
   type Io,
 } from './forge';
+import type { Form } from './pull';
 import { LOOKS, PACE, STRIKES } from './release';
+
+const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
+
+/** Stands in for gh. It keeps what it got, and says how it went. `during` runs while gh is at work. */
+function gh(how: Opened = there12, during: () => void = () => {}) {
+  const got: { repo: string; form: Form }[] = [];
+  const open: Io['open'] = (repo, form) => {
+    got.push({ repo, form });
+    during();
+    return Promise.resolve(how);
+  };
+  return { got, open };
+}
+
+/** Has Forge work. The real gh is never started here: each test gets the stand-in, or gives its own. */
+const work: typeof begin = (name, id, io = {}) => begin(name, id, { open: gh().open, ...io });
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -1623,12 +1640,13 @@ describe('the push', () => {
   const main = (at: At) => gitIn(at.from, 'branch', '--show-current');
   const local = (at: At, id = 1) => gitIn(at.clone, 'rev-parse', `gritship/task-${id}`);
   /** Has Forge change the code, with checks that pass and a reader that finds nothing. */
-  const sound = (at: At, edit: (dir: string) => void = fixLink) =>
+  const sound = (at: At, edit: (dir: string) => void = fixLink, open = gh().open) =>
     work('thing', 1, {
       root: at.root,
       models: readers,
       ask: acts({ edit }, { value: fine }).ask,
       check: inTurn(passed).check,
+      open,
     });
   /** Has Forge change the code, with checks that pass and nobody to read the change. */
   const unread = (at: At) =>
@@ -2012,6 +2030,113 @@ describe('the push', () => {
     expect(there(at)).toBeNull();
   });
 
+  it('has gh make the pull request after a push that GritShip made by itself', async () => {
+    const at = projects();
+    signed();
+    let seen: unknown;
+    const tool = gh(there12, () => {
+      seen = { now: known('thing', at.root), forged: at.task(1)?.forged, sent: there(at) };
+    });
+
+    const did = await sound(at, fixLink, tool.open);
+
+    // The words are the ones of the task, and nothing of an AI tool.
+    expect(tool.got).toEqual([
+      {
+        repo: 'https://github.com/owner/thing',
+        form: {
+          head: 'gritship/task-1',
+          base: main(at),
+          title: 'Fix the link number 1',
+          body: 'A visitor gets an error page.\n\nChange the link to /docs.\n\nDone when: The link opens the docs.',
+        },
+      },
+    ]);
+    // The branch is on GitHub then, and the task says so already: the app may be closed now.
+    const commit = there(at);
+    expect(commit).not.toBeNull();
+    expect(seen).toMatchObject({
+      now: { task: 1, step: 'open' },
+      forged: { pushed: { ok: true, commit } },
+      sent: commit,
+    });
+    expect(seen).not.toHaveProperty('forged.opened');
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit }, opened: there12 });
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
+  it('keeps why there is no pull request, and the push with it', async () => {
+    const at = projects();
+    signed();
+    const not: Opened = { ok: false, at: there12.at, why: 'access', detail: 'gh auth login' };
+    const tool = gh(not);
+
+    const did = await sound(at, fixLink, tool.open);
+
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(at.task(1)?.forged).toMatchObject({
+      pushed: { ok: true, commit: there(at) },
+      opened: not,
+    });
+    // Nothing is tried again by itself.
+    expect(tool.got).toHaveLength(1);
+  });
+
+  it('asks gh for nothing when GritShip did not push the change by itself', async () => {
+    const tool = gh();
+    // What the owner should look at first, and then pushes with the button.
+    const at = projects();
+    signed();
+    await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: acts({ edit: fixLink }).ask,
+      check: inTurn(passed).check,
+      open: tool.open,
+    });
+    expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+    await publish('thing', 1, at.root);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+    expect(at.board()).not.toContain('"opened"');
+
+    // A push that did not work.
+    const other = projects();
+    signed();
+    gitIn(other.from, 'branch', 'gritship/task-1');
+    await sound(other, fixLink, tool.open);
+    expect(other.task(1)?.forged).toMatchObject({ pushed: { ok: false, why: 'moved' } });
+    expect(other.board()).not.toContain('"opened"');
+
+    expect(tool.got).toEqual([]);
+  });
+
+  it('asks gh again after a change of the task was replaced or discarded', async () => {
+    const at = projects();
+    signed();
+    const tool = gh();
+
+    await sound(at, fixLink, tool.open);
+    await sound(at, mend, tool.open);
+    await discard('thing', 1, at.root);
+    // The pull request is still open then. gh names it again, and nothing is made twice.
+    await sound(at, fixLink, tool.open);
+
+    expect(tool.got).toHaveLength(3);
+    expect(at.task(1)?.forged).toMatchObject({ opened: there12 });
+  });
+
+  it('says that the task is gone when it was taken off the board meanwhile', async () => {
+    const at = projects();
+    signed();
+    const file = path.join(at.root, 'thing', 'board.json');
+    const tool = gh(there12, () =>
+      fs.writeFileSync(file, JSON.stringify({ tasks: [old(2)], last: null })),
+    );
+
+    expect(await sound(at, fixLink, tool.open)).toEqual({ ok: false, why: 'gone', detail: null });
+  });
+
   describe('with the release switched on', () => {
     const url = 'https://thing.example/';
     /** Switches the release on for the project, and has the stand-in for GitHub take a push to its main branch. */
@@ -2056,6 +2181,7 @@ describe('the push', () => {
       page: ReturnType<typeof live>,
       time = waits(),
       edit: (dir: string) => void = fixLink,
+      open = gh().open,
     ) =>
       work('thing', 1, {
         root: at.root,
@@ -2064,6 +2190,7 @@ describe('the push', () => {
         check: inTurn(passed).check,
         look: page.look,
         pause: time.pause,
+        open,
       });
 
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
@@ -2374,6 +2501,33 @@ describe('the push', () => {
       expect(tip(at)).toBe(commit);
     });
 
+    it('has gh make a pull request only for a change that was not released', async () => {
+      // Released, and released and then undone: the main branch holds the commit after both, so
+      // GitHub has nothing to pull.
+      for (const answers of [[true], [true, false]]) {
+        const at = projects();
+        signed();
+        on(at);
+        const tool = gh();
+        await releasing(at, live(...answers), waits(), fixLink, tool.open);
+        expect(at.task(1)?.forged).toMatchObject({ released: { ok: true } });
+        expect(tool.got).toEqual([]);
+      }
+
+      const at = projects();
+      signed();
+      on(at);
+      const tool = gh();
+      const did = await releasing(at, live(false), waits(), fixLink, tool.open);
+      expect(tool.got).toHaveLength(1);
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true },
+        released: { ok: false, why: 'down' },
+        opened: there12,
+      });
+      expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    });
+
     it('names no pull request page for a change that is on the main branch', async () => {
       const at = projects();
       signed();
@@ -2391,7 +2545,8 @@ describe('the push', () => {
       signed();
       on(at);
 
-      await releasing(at, live(false));
+      const not: Opened = { ok: false, at: there12.at, why: 'tool', detail: null };
+      await releasing(at, live(false), waits(), fixLink, gh(not).open);
 
       expect(at.task(1)?.forged).toMatchObject({ released: { ok: false, why: 'down' } });
       expect(page('thing', 1, at.root)).toContain('/compare/');
@@ -2497,6 +2652,27 @@ describe('page', () => {
     expect(page('thing', 1, at.root)).toMatch(
       /^https:\/\/github\.com\/owner\/thing\/compare\/gritship\/task-1\?quick_pull=1&title=/,
     );
+  });
+
+  it('names the pull request itself when one was made, by the repo and its number', () => {
+    const at = projects();
+    const opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
+    const read = (how: object) => {
+      put(at.root, [{ ...old(1), forged: change({ pushed: pushed('main'), opened: how }) }]);
+      return page('thing', 1, at.root);
+    };
+
+    expect(read(opened)).toBe('https://github.com/owner/thing/pull/12');
+    // Nothing else in the record becomes part of the address.
+    expect(read({ ...opened, url: 'https://evil.example/', repo: 'someone/else' })).toBe(
+      'https://github.com/owner/thing/pull/12',
+    );
+    for (const how of [
+      { ...opened, number: '12/../../../someone' },
+      { ok: false, at: opened.at, why: 'access', detail: null },
+    ]) {
+      expect(read(how)).toContain('https://github.com/owner/thing/compare/main...gritship/task-1?');
+    }
   });
 
   it('cuts long words of a task, so that the address stays one that GitHub takes', () => {

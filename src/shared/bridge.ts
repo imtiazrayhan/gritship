@@ -76,8 +76,8 @@ export interface Bridge {
     /** Commits the change of a task and pushes its branch to GitHub. No AI is asked. */
     push(name: string, id: number): Promise<Forging>;
     /**
-     * Opens, in the browser of the user, the page of GitHub on which a pull request is made
-     * for the pushed branch of a task. False when the task has no pushed change.
+     * Opens, in the browser of the user, the pull request of a task on GitHub, or the page on
+     * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
   };
