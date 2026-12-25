@@ -1,11 +1,11 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
-import { discard, known as forgeOf, patch, recheck, work } from './engine/forge';
+import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
 import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
@@ -77,6 +77,15 @@ void app.whenReady().then(() => {
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));
+  answer('forge:push', (name, id) => publish(name, id));
+  // The engine makes the address, from the repo of the project and the words of the task. The
+  // page of the app gives no part of it.
+  answer('forge:page', async (name, id) => {
+    const address = page(name, id);
+    if (!address) return false;
+    await shell.openExternal(address);
+    return true;
+  });
 
   // Helm works by itself for the projects where it is switched on, while the app is open.
   watch();

@@ -20,7 +20,7 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
 /** What Forge does, said before the user starts it. `again` is true when the task has a change. */
 export function pledge(again: boolean): string {
   const what =
-    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
+    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. Nothing reaches the main branch: for that you make a pull request on GitHub and merge it. The work is on your AI plan and can take a few minutes.';
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -54,7 +54,12 @@ export function outcome(did: Forged, zone?: string): string {
   if (did.ok) {
     const all = did.files.length + did.more;
     const tool = did.by === 'agy' ? 'Gemini, through agy' : 'Claude Code';
-    return `Forge changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}. The change is on the branch ${did.branch}, in the folder ${did.folder}. It is not committed and not pushed.`;
+    const where = `Forge changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}. The change is on the branch ${did.branch}, in the folder ${did.folder}.`;
+    // What follows a push that worked is said with the push.
+    if (did.pushed?.ok) return where;
+    return did.pushed?.commit
+      ? `${where} It is committed there, and not pushed.`
+      : `${where} It is not committed and not pushed.`;
   }
   switch (did.why) {
     case 'blocked':
@@ -279,6 +284,54 @@ export function second(
       break;
   }
   return { said: said.join(' '), found, open: then !== 'fixed' };
+}
+
+/**
+ * What the screen says of the way of a change to GitHub, or null for work that left no change.
+ * `sent` is true when the branch of the task is on GitHub.
+ */
+export function shipped(
+  did: Forged | undefined,
+  zone?: string,
+): { said: string; problem: boolean; sent: boolean } | null {
+  if (!did?.ok) return null;
+  const push = did.pushed;
+  if (!push) {
+    return {
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button below commits it and pushes its branch to GitHub.',
+      problem: false,
+      sent: false,
+    };
+  }
+  const when = moment(push.at, zone);
+  if (push.ok) {
+    return {
+      said: `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}. Nothing reached the main branch. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.`,
+      problem: false,
+      sent: true,
+    };
+  }
+  const said = (() => {
+    switch (push.why) {
+      case 'identity':
+        return `GritShip committed nothing on ${when}: git on this Mac has no name or no email to put on a commit. Set both in Terminal, with git config --global user.name and git config --global user.email. Then try the push again.`;
+      case 'access':
+        return `GitHub did not let git on this Mac write to the repo on ${when}${quoted(push.detail)}. Sign git in to an account that may write to this repo, then try the push again.`;
+      case 'offline':
+        return `GitHub could not be reached on ${when}${quoted(push.detail)}. Nothing was pushed. Try again later.`;
+      case 'moved':
+        return `GritShip pushed nothing on ${when}. The branch ${did.branch} on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.`;
+      case 'failed':
+        return `The push failed on ${when}${quoted(push.detail)}. Nothing was pushed.`;
+    }
+  })();
+  return { said, problem: true, sent: false };
+}
+
+/** What the button says that pushes a change. Null when there is nothing left to push. */
+export function ship(did: Forged | undefined): string | null {
+  if (!did?.ok || did.pushed?.ok) return null;
+  return did.pushed ? 'Try the push again' : 'Commit and push the branch';
 }
 
 /** What the button of the checks says. */

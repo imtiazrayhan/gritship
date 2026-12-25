@@ -15,6 +15,8 @@ import {
   rows,
   mended,
   second,
+  ship,
+  shipped,
   shown,
   switched,
   tally,
@@ -66,7 +68,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. Nothing reaches the main branch: for that you make a pull request on GitHub and merge it. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -139,6 +141,82 @@ describe('outcome', () => {
     expect(outcome(left('failed', 'git said no.'), 'UTC')).toBe(
       `Forge could not finish its work on ${when}: "git said no.". Try again.`,
     );
+  });
+});
+
+describe('the push', () => {
+  const when = '2026-12-25T09:45:00.000Z';
+  const commit = 'a'.repeat(40);
+  const failed = (why: string, detail: string | null = null, made: string | null = commit) =>
+    change({ pushed: { ok: false, at: when, why, detail, commit: made } });
+  const sent = change({ pushed: { ok: true, at: when, commit, base: 'main' } });
+
+  it('says in the line of the change whether it is committed', () => {
+    expect(outcome(change(), 'UTC')).toMatch(/task-4\. It is not committed and not pushed\.$/);
+    expect(outcome(failed('identity', null, null), 'UTC')).toMatch(
+      /task-4\. It is not committed and not pushed\.$/,
+    );
+    expect(outcome(failed('offline'), 'UTC')).toMatch(
+      /task-4\. It is committed there, and not pushed\.$/,
+    );
+    // What follows a push that worked is said with the push.
+    expect(outcome(sent, 'UTC')).toMatch(
+      /in the folder ~\/\.gritship\/projects\/thing\/work\/task-4\.$/,
+    );
+  });
+
+  it('says why a change waits for the owner before it is pushed', () => {
+    expect(shipped(change(), 'UTC')).toEqual({
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button below commits it and pushes its branch to GitHub.',
+      problem: false,
+      sent: false,
+    });
+    expect(shipped(undefined)).toBeNull();
+    expect(shipped(left('empty'))).toBeNull();
+  });
+
+  it('says where the change is after a push, and what the button opens', () => {
+    expect(shipped(sent, 'UTC')).toEqual({
+      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45. Nothing reached the main branch. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.',
+      problem: false,
+      sent: true,
+    });
+  });
+
+  it('says why a push did not work, and what to do about it', () => {
+    const said = (why: string, detail: string | null = null) => shipped(failed(why, detail), 'UTC');
+
+    expect(said('identity')).toEqual({
+      said: 'GritShip committed nothing on 25 December 2026 at 09:45: git on this Mac has no name or no email to put on a commit. Set both in Terminal, with git config --global user.name and git config --global user.email. Then try the push again.',
+      problem: true,
+      sent: false,
+    });
+    expect(said('access', 'remote: Permission denied')?.said).toBe(
+      'GitHub did not let git on this Mac write to the repo on 25 December 2026 at 09:45: "remote: Permission denied". Sign git in to an account that may write to this repo, then try the push again.',
+    );
+    expect(said('offline', 'Could not resolve host')?.said).toBe(
+      'GitHub could not be reached on 25 December 2026 at 09:45: "Could not resolve host". Nothing was pushed. Try again later.',
+    );
+    expect(said('moved')?.said).toBe(
+      'GritShip pushed nothing on 25 December 2026 at 09:45. The branch gritship/task-4 on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.',
+    );
+    expect(said('failed', 'pack-objects died')?.said).toBe(
+      'The push failed on 25 December 2026 at 09:45: "pack-objects died". Nothing was pushed.',
+    );
+    expect(said('failed')?.said).toBe(
+      'The push failed on 25 December 2026 at 09:45. Nothing was pushed.',
+    );
+    for (const why of ['access', 'offline', 'moved', 'failed']) {
+      expect(said(why)).toMatchObject({ problem: true, sent: false });
+    }
+  });
+
+  it('names the button that pushes, and shows none when the branch is on GitHub', () => {
+    expect(ship(change())).toBe('Commit and push the branch');
+    expect(ship(failed('offline'))).toBe('Try the push again');
+    expect(ship(sent)).toBeNull();
+    expect(ship(left('empty'))).toBeNull();
+    expect(ship(undefined)).toBeNull();
   });
 });
 

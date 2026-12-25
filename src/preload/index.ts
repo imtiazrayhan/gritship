@@ -38,6 +38,8 @@ const bridge: Bridge = {
     check: (name, id) => ipcRenderer.invoke('forge:check', name, id),
     discard: (name, id) => ipcRenderer.invoke('forge:discard', name, id),
     patch: (name, id, file) => ipcRenderer.invoke('forge:patch', name, id, file),
+    push: (name, id) => ipcRenderer.invoke('forge:push', name, id),
+    page: (name, id) => ipcRenderer.invoke('forge:page', name, id),
   },
 };
 

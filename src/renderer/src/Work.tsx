@@ -16,6 +16,8 @@ import {
   rest,
   rows,
   second,
+  ship,
+  shipped,
   shown,
   switched,
   tally,
@@ -63,8 +65,9 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
 }
 
 /**
- * What Forge did for a task and how the checks of the project ended on it, with the buttons
- * that have Forge work, that run the checks again and that take the change away.
+ * What Forge did for a task, how the checks of the project ended on it and where the change is,
+ * with the buttons that have Forge work, that run the checks again, that push the change to
+ * GitHub and that take it away.
  */
 export function Work({
   task,
@@ -75,13 +78,15 @@ export function Work({
   locked,
   start,
   check,
+  push,
+  page,
   discard,
 }: {
   task: Task;
   project: Project;
   /** The number of the task that Forge works on now, or null. */
   at: number | null;
-  /** What goes on for that task: an AI changes the code, or the checks run. */
+  /** What goes on for that task: an AI changes the code, the checks run, and so on. */
   step: Forge['step'];
   /** Why Forge cannot begin now, or null when it can. */
   stop: string | null;
@@ -89,6 +94,10 @@ export function Work({
   locked: boolean;
   start: () => void;
   check: () => void;
+  /** Commits the change and pushes its branch to GitHub. */
+  push: () => void;
+  /** Opens the page of GitHub on which the pull request is made. */
+  page: () => void;
   discard: () => void;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
@@ -102,9 +111,12 @@ export function Work({
   const checking = here && step === 'checks';
   const fixing = here && step === 'fix';
   const reading = here && step === 'read';
-  const seen = !here || checking || fixing || reading;
+  const pushing = here && step === 'push';
+  const seen = !here || checking || fixing || reading || pushing;
   const fixed = mended(did);
   const read = second(did);
+  const sent = shipped(did);
+  const offered = ship(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
 
@@ -187,8 +199,21 @@ export function Work({
           )}
         </div>
       )}
+      {sent && (!here || pushing) && (
+        <div className="checks" aria-live="polite">
+          <h4>GitHub</h4>
+          {pushing ? (
+            <p className="note">
+              GritShip commits the change and pushes its branch to GitHub now. Nothing reaches the
+              main branch.
+            </p>
+          ) : (
+            <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
+          )}
+        </div>
+      )}
       <div aria-live="polite">
-        {here && !checking && !fixing && !reading && (
+        {here && !checking && !fixing && !reading && !pushing && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
@@ -216,6 +241,17 @@ export function Work({
         {did?.ok && !here && (
           <button type="button" className="button" disabled={locked || at !== null} onClick={check}>
             {recheck(checks)}
+          </button>
+        )}
+        {offered && !here && (
+          <button type="button" className="button" disabled={locked || at !== null} onClick={push}>
+            {offered}
+          </button>
+        )}
+        {sent?.sent && !here && (
+          // The address is made by the app itself, and opens in the browser of the user.
+          <button type="button" className="button" onClick={page}>
+            Open the pull request page
           </button>
         )}
         {did?.ok && !here && !sure && (

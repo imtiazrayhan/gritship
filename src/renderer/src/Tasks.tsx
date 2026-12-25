@@ -60,6 +60,10 @@ interface Smith {
   start: (id: number) => void;
   /** Runs the checks of the project again on the change of a task. */
   check: (id: number) => void;
+  /** Commits the change of a task and pushes its branch to GitHub. */
+  push: (id: number) => void;
+  /** Opens the page of GitHub on which the pull request for a pushed change is made. */
+  page: (id: number) => void;
 }
 
 /** One task: its parts, what was written under it, what Forge did for it, and what the user can do with it. */
@@ -148,6 +152,8 @@ function Item({
         locked={locked}
         start={() => forge.start(task.id)}
         check={() => forge.check(task.id)}
+        push={() => forge.push(task.id)}
+        page={() => forge.page(task.id)}
         discard={() => void change(() => window.gritship.forge.discard(project.name, task.id))}
       />
       <form className="say" onSubmit={(event) => void say(event)}>
@@ -409,15 +415,17 @@ export function Tasks({
     }
   };
 
-  // Has Forge change the code for a task, or only run the checks again on the change it has.
-  const forge = async (id: number, step: 'code' | 'checks') => {
+  // Has Forge change the code for a task, or only run the checks again on the change it has,
+  // or only push that change.
+  const forge = async (id: number, step: 'code' | 'checks' | 'push') => {
     // What the screen asked before this moment is older than what it knows now.
     stamp.current++;
     setForging({ task: id, step });
     setRefused(null);
     try {
       const forges = window.gritship.forge;
-      const did = await (step === 'code' ? forges.work : forges.check)(project.name, id);
+      const ask = step === 'code' ? forges.work : step === 'checks' ? forges.check : forges.push;
+      const did = await ask(project.name, id);
       stamp.current++;
       if (did.ok) setBoard(did.board);
       else setRefused(unstarted(did.why, did.detail));
@@ -426,6 +434,18 @@ export function Tasks({
     } finally {
       // Forge can be at work on another task: then that was why it did not begin on this one.
       void window.gritship.forge.known(project.name).then(setForging, () => setForging(IDLE));
+    }
+  };
+
+  // Opens the page of GitHub on which the user makes the pull request for a pushed change.
+  const page = async (id: number) => {
+    setRefused(null);
+    try {
+      if (!(await window.gritship.forge.page(project.name, id))) {
+        setRefused('This task has no pushed change to make a pull request for.');
+      }
+    } catch (error) {
+      setRefused(failed(error));
     }
   };
 
@@ -505,6 +525,8 @@ export function Tasks({
             : null,
         start: (id) => void forge(id, 'code'),
         check: (id) => void forge(id, 'checks'),
+        push: (id) => void forge(id, 'push'),
+        page: (id) => void page(id),
       }}
     />
   );
