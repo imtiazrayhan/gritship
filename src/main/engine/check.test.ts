@@ -84,6 +84,19 @@ describe('tools', () => {
     });
   });
 
+  it('names the folder itself when the PATH has a link to it, as fnm does', () => {
+    const full = bin('npm-cli.js');
+    const link = path.join(temp('gritship-bin-'), 'bin');
+    fs.symlinkSync(full, link);
+
+    // A check can read the folder of node, and no link to it in a closed place.
+    expect(tools([link])).toEqual({
+      bin: full,
+      node: path.join(full, 'node'),
+      npm: path.join(full, 'lib', 'npm-cli.js'),
+    });
+  });
+
   it('finds none where npm is not a script that node can run', () => {
     expect(tools([bin('npm-shim'), temp('gritship-bin-')])).toBeNull();
     expect(tools([])).toBeNull();

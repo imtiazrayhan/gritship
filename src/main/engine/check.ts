@@ -40,8 +40,9 @@ export function tools(dirs: readonly string[] = places()): Tools | null {
       const node = fs.realpathSync(path.join(bin, 'node'));
       const npm = fs.realpathSync(path.join(bin, 'npm'));
       // npm is a script that node runs. What a version manager puts in its place is a program
-      // of its own, which node cannot run.
-      if (/\.c?js$/.test(npm)) return { bin, node, npm };
+      // of its own, which node cannot run. fnm puts a link to the folder on the PATH, and a
+      // check can read the folder of node, and no link to it in the home folder.
+      if (/\.c?js$/.test(npm)) return { bin: fs.realpathSync(bin), node, npm };
     } catch {
       // Not in this folder.
     }
