@@ -3,10 +3,11 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
+import type { Connected, Connection, Form, Service } from './mail';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
-import type { Marked, Signal } from './signal';
+import type { Marked, Sent, Signal } from './signal';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
@@ -108,5 +109,21 @@ export interface Bridge {
      * False when there is no such draft.
      */
     page(name: string, id: number): Promise<boolean>;
+    /**
+     * Sends one waiting draft, as it is on the disk, through a connection of the owner, and
+     * writes down that it was sent. This cannot be taken back.
+     */
+    send(name: string, id: number, service: Service): Promise<Sent>;
+  };
+  mail: {
+    /** The mail connections of the owner. They belong to no project. No answer holds a secret. */
+    known(): Promise<Connection[]>;
+    /**
+     * Connects Gmail or Resend, in place of an older connection of the same kind. For Gmail this
+     * signs in once and sends nothing. The key of Resend is not tried.
+     */
+    connect(form: Form): Promise<Connected>;
+    /** Deletes a connection and its secret from this Mac, and returns the ones that are left. */
+    remove(service: Service): Promise<Connection[]>;
   };
 }

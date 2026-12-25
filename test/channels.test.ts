@@ -109,4 +109,36 @@ describe('the channels between the page and the app', () => {
       expect(answered).toContain(channel);
     }
   });
+
+  it('lets the page connect Gmail or Resend, ask what is connected, remove it, and send one draft', () => {
+    for (const channel of ['mail:known', 'mail:connect', 'mail:remove', 'signal:send']) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
+  // The page gives a secret once, to connect. What reads one again is handed to the function that
+  // gives an email to a server, and to nothing else, so no answer to the page can hold one.
+  it('can read a secret of the owner for one use only: to give an email to a server', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    // The import, and the three calls inside `vault`.
+    expect(all(main, /\bsafeStorage\.(\w+)\(/g)).toEqual([
+      'isAsyncEncryptionAvailable',
+      'encryptStringAsync',
+      'decryptStringAsync',
+    ]);
+    expect(main.match(/\bsafeStorage\b/g)).toHaveLength(4);
+    const vault = /const vault: Vault = \{[\s\S]*?\n\};/.exec(main)?.[0] ?? '';
+    expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
+
+    // `vault` is named where it is written and in these two channels, and nowhere else.
+    expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
+    expect(main).toMatch(
+      /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
+    );
+    expect(main.match(/\bvault\b/g)).toHaveLength(3);
+    expect(main).toMatch(/import \{[^}]*\bpost\b[^}]*\} from '\.\/engine\/mail';/);
+    expect(main).toMatch(/import \{[^}]*\bsend\b[^}]*\} from '\.\/engine\/signal';/);
+  });
 });

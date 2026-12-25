@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
@@ -15,10 +15,17 @@ import {
   turnSignal,
   watch,
 } from './engine/helm';
+import {
+  connect as connectMail,
+  known as mailOf,
+  post,
+  remove as removeMail,
+  type Vault,
+} from './engine/mail';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { known as releaseOf, turn as turnRelease } from './engine/release';
-import { known as signalOf, letter, mark, run as runSignal, source } from './engine/signal';
+import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {
   correct as correctLogin,
   lasts,
@@ -131,6 +138,19 @@ async function open(address: string | null): Promise<boolean> {
   return true;
 }
 
+/**
+ * Encrypts a secret of the owner with a key that Electron keeps in the keychain of the Mac, and
+ * reads it again. The engine does not know Electron, so it gets these two from here. What reads
+ * a secret is handed on for one use only: to give an email to a server.
+ */
+const vault: Vault = {
+  seal: async (secret) =>
+    (await safeStorage.isAsyncEncryptionAvailable())
+      ? safeStorage.encryptStringAsync(secret)
+      : null,
+  unseal: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
+};
+
 function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
@@ -191,6 +211,14 @@ function start(): void {
   // The engine makes both addresses, from the draft as it is on the disk.
   answer('signal:mail', (name, id) => open(letter(name, id)));
   answer('signal:page', (name, id) => open(source(name, id)));
+  // The page names a draft and a connection. The email is the draft as it is on the disk.
+  answer('signal:send', (name, id, service) =>
+    send(name, id, service, (...email) => post(...email, vault)),
+  );
+  answer('mail:known', () => mailOf());
+  // What the owner typed is checked where it is read. It holds a secret, and no answer does.
+  answer('mail:connect', (form) => connectMail(form, vault));
+  answer('mail:remove', (service) => removeMail(service));
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run

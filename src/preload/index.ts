@@ -54,6 +54,12 @@ const bridge: Bridge = {
     mark: (name, id, as) => ipcRenderer.invoke('signal:mark', name, id, as),
     mail: (name, id) => ipcRenderer.invoke('signal:mail', name, id),
     page: (name, id) => ipcRenderer.invoke('signal:page', name, id),
+    send: (name, id, service) => ipcRenderer.invoke('signal:send', name, id, service),
+  },
+  mail: {
+    known: () => ipcRenderer.invoke('mail:known'),
+    connect: (form) => ipcRenderer.invoke('mail:connect', form),
+    remove: (service) => ipcRenderer.invoke('mail:remove', service),
   },
 };
 
