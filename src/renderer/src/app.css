@@ -1,40 +1,67 @@
-/* The same colors as the website in site/index.html. */
+/* The same colors as the website in site/index.html. Chrome is the main color: a run of metal
+   tones from polished silver to graphite, with no hue. Only a state (ready, not ready) has one. */
 :root {
-  --bg: #f6f3ec;
-  --ink: #141a24;
-  --muted: #5a6373;
-  --card: #fffdf8;
-  --line: #e2dccf;
-  --accent: #b4441c;
-  --on-accent: #ffffff;
-  --ok: #1d6b45;
-  --no: #8a4b12;
+  --bg: #f5f6f8;
+  --ink: #16181c;
+  --muted: #5f646d;
+  --card: #ffffff;
+  --line: #c9cdd4;
+  --hair: rgba(22, 24, 28, 0.08);
+  --fill: rgba(22, 24, 28, 0.06);
+  --fill-over: rgba(22, 24, 28, 0.11);
+  --focus: #5d626b;
+  --ring: rgba(93, 98, 107, 0.3);
+  --button: linear-gradient(180deg, #4a4e56 0%, #22252a 50%, #121316 100%);
+  --on-button: #ffffff;
+  --press: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(22, 24, 28, 0.3);
+  --lift:
+    0 0 0 1px var(--hair), 0 1px 2px rgba(22, 24, 28, 0.04),
+    0 10px 28px -16px rgba(22, 24, 28, 0.16);
+  --glow: #ffffff;
+  --ok: #1c7a43;
+  --ok-fill: rgba(28, 122, 67, 0.1);
+  --no: #8a5a00;
+  --no-fill: rgba(138, 90, 0, 0.1);
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f141c;
-    --ink: #ece8df;
-    --muted: #9aa3b2;
-    --card: #161d28;
-    --line: #2a3445;
-    --accent: #f0895a;
-    --on-accent: #141a24;
-    --ok: #7fd3a6;
-    --no: #f0b56a;
+    --bg: #08090a;
+    --ink: #f4f5f7;
+    --muted: #a0a5ae;
+    --card: #141518;
+    --line: #3a3d44;
+    --hair: rgba(255, 255, 255, 0.09);
+    --fill: rgba(255, 255, 255, 0.1);
+    --fill-over: rgba(255, 255, 255, 0.16);
+    --focus: #c4c8cf;
+    --ring: rgba(196, 200, 207, 0.3);
+    --button: linear-gradient(180deg, #ffffff 0%, #dfe2e7 50%, #b9bdc5 100%);
+    --on-button: #111215;
+    --press: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.5);
+    --lift: 0 0 0 1px var(--hair);
+    --glow: rgba(255, 255, 255, 0.08);
+    --ok: #4cd080;
+    --ok-fill: rgba(76, 208, 128, 0.14);
+    --no: #f2c14e;
+    --no-fill: rgba(242, 193, 78, 0.14);
   }
 }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: radial-gradient(70% 420px at 50% 0, var(--glow), transparent) no-repeat var(--bg);
   color: var(--ink);
   font:
     15px/1.5 system-ui,
     -apple-system,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--ring);
 }
 
 h1,
@@ -49,12 +76,14 @@ dd {
 .screen {
   max-width: 780px;
   margin: 0 auto;
-  padding: 56px 32px 40px;
+  padding: 64px 40px 48px;
 }
 
 .screen h1 {
-  font-size: 1.75rem;
-  letter-spacing: -0.02em;
+  font-size: 2rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .add {
@@ -95,22 +124,29 @@ dd {
 
 .field input,
 .words textarea {
-  padding: 7px 10px;
+  padding: 8px 12px;
   background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   font: inherit;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .field input::placeholder {
   color: var(--muted);
 }
 
+/* The border takes the color of the focus, and a soft ring goes around it. */
 .field input:focus-visible,
 .words textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--focus);
+  box-shadow:
+    0 0 0 1px var(--focus),
+    0 0 0 4px var(--ring);
 }
 
 .told {
@@ -120,13 +156,16 @@ dd {
 }
 
 .lead {
-  margin: 8px 0 28px;
-  max-width: 60ch;
+  margin: 10px 0 32px;
+  max-width: 58ch;
   color: var(--muted);
+  font-size: 1.0625rem;
+  line-height: 1.47;
+  letter-spacing: -0.01em;
 }
 
 .summary {
-  margin: 12px 0 28px;
+  margin: 16px 0 32px;
   max-width: 620px;
 }
 
@@ -137,14 +176,25 @@ dd {
   align-items: start;
 }
 
+.card,
+.summary,
+.plan > .rows {
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: var(--lift);
+}
+
 .card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  padding: 22px;
+}
+
+/* A list that stands alone is a card of its own, and its rows bring their own space. */
+.summary,
+.plan > .rows {
+  padding: 8px 22px;
 }
 
 .card header {
@@ -155,15 +205,21 @@ dd {
 }
 
 .card h2,
-.card h3,
+.card h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
 .plan h2,
 .words h2 {
-  font-size: 1.05rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .pill {
-  padding: 1px 10px;
-  border: 1px solid currentColor;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -175,15 +231,24 @@ dd {
   color: var(--ok);
 }
 
+.pill.yes {
+  background: var(--ok-fill);
+}
+
 .pill.no,
 .rows dd.no::before,
 .note.problem {
   color: var(--no);
 }
 
+.pill.no {
+  background: var(--no-fill);
+}
+
 /* Not a fault: an agent that does not fit is only left out. */
 .pill.off {
   color: var(--muted);
+  background: var(--fill);
 }
 
 .about,
@@ -194,7 +259,6 @@ dd {
 
 .rows {
   display: grid;
-  gap: 6px;
   font-size: 0.9rem;
 }
 
@@ -202,6 +266,11 @@ dd {
   display: grid;
   grid-template-columns: 8.5em 1fr;
   gap: 12px;
+  padding: 7px 0;
+}
+
+.rows > div + div {
+  border-top: 1px solid var(--hair);
 }
 
 .rows dt {
@@ -243,18 +312,17 @@ dd {
 
 .command code {
   flex: 1;
-  padding: 6px 10px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--fill);
+  border-radius: 10px;
   /* One click selects the whole command. */
   user-select: all;
 }
 
 .plan {
-  margin-top: 28px;
+  margin-top: 36px;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .note {
@@ -266,32 +334,50 @@ dd {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 32px;
+  margin-top: 36px;
 }
 
 .button {
-  padding: 7px 14px;
-  background: transparent;
+  padding: 7px 16px;
+  background: var(--fill);
   color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 999px;
   font: inherit;
-  cursor: pointer;
+  font-weight: 500;
+  /* A Mac app keeps the arrow over a button. */
+  cursor: default;
+  transition:
+    background-color 0.15s,
+    filter 0.15s,
+    transform 0.1s;
 }
 
-.button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+.button:enabled:hover {
+  background: var(--fill-over);
+}
+
+.button:enabled:active {
+  transform: scale(0.97);
+}
+
+.button.primary,
+.button.primary:enabled:hover {
+  background: var(--button);
+  color: var(--on-button);
+  box-shadow: var(--press);
   font-weight: 600;
 }
 
+.button.primary:enabled:hover {
+  filter: brightness(1.12);
+}
+
 .button:disabled {
-  opacity: 0.45;
-  cursor: default;
+  opacity: 0.4;
 }
 
 .button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

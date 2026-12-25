@@ -11,205 +11,290 @@
 <meta property="og:description" content="AI agents that look after your project and keep shipping it, on your own Mac.">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b4441c'/%3E%3Cpath d='M17 6v14H8z' fill='%23fff'/%3E%3Cpath d='M19 11v9h6z' fill='%23fff' opacity='.75'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%23fff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
 <style>
-  /* Colors are checked for a contrast of 4.5 or more against their background, in both modes. */
+  /* Chrome is the main color: a run of metal tones from polished silver to graphite, with no hue.
+     Text colors are checked for a contrast of 4.5 or more against their background, in both modes. */
   :root {
-    --bg: #f6f3ec;
-    --surface: #fffdf8;
-    --ink: #141a24;
-    --muted: #5a6373;
-    --line: #e0dacb;
-    --accent: #b4441c;
-    --on-accent: #ffffff;
-    --ok: #2f6b4f;
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --well: #f5f6f8;
+    --ink: #16181c;
+    --muted: #5f646d;
+    --steel: #5d626b;
+    --line: #dfe1e6;
+    --hair: rgba(22, 24, 28, 0.08);
+    --focus: #5d626b;
+    --chrome: linear-gradient(180deg, #ffffff 0%, #dcdfe4 60%, #bfc3ca 100%);
+    --sheen: linear-gradient(180deg, #5d626b 0%, #16181c 72%);
+    --button: linear-gradient(180deg, #4a4e56 0%, #22252a 50%, #121316 100%);
+    --on-button: #ffffff;
+    --press: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(22, 24, 28, 0.3);
+    --ok: #1c7a43;
+    --bar: rgba(245, 246, 248, 0.78);
+    --glow: #ffffff;
+    --shade: 0 1px 2px rgba(22, 24, 28, 0.04), 0 30px 70px -28px rgba(22, 24, 28, 0.28);
+    --band: #0b0c0e;
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f141c;
-      --surface: #161d28;
-      --ink: #ece8df;
-      --muted: #9aa3b2;
-      --line: #263042;
-      --accent: #f0895a;
-      --on-accent: #1a0f08;
-      --ok: #7fc8a2;
+      --bg: #08090a;
+      --surface: #141518;
+      --well: #1d1f23;
+      --ink: #f4f5f7;
+      --muted: #a0a5ae;
+      --steel: #a0a5ae;
+      --line: #27292e;
+      --hair: rgba(255, 255, 255, 0.09);
+      --focus: #c4c8cf;
+      --sheen: linear-gradient(180deg, #ffffff 25%, #9da2ab 100%);
+      --button: linear-gradient(180deg, #ffffff 0%, #dfe2e7 50%, #b9bdc5 100%);
+      --on-button: #111215;
+      --press: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.5);
+      --ok: #4cd080;
+      --bar: rgba(8, 9, 10, 0.78);
+      --glow: rgba(255, 255, 255, 0.1);
+      --shade: 0 30px 80px -30px #000000;
+      --band: #111214;
     }
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  /* The top bar stays in view, so a jump to a section stops below it. */
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 76px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 17px/1.6 var(--sans);
+    font: 17px/1.5 var(--sans);
     -webkit-font-smoothing: antialiased;
   }
   h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
   ul, ol { list-style: none; }
   a { color: inherit; }
-  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
 
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-  .skip { position: absolute; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; border-radius: 6px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .skip { position: absolute; z-index: 10; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; border-radius: 8px; }
   .skip:focus { left: 8px; }
 
-  /* Top bar */
-  .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; padding-bottom: 22px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; font-size: 1.05rem; letter-spacing: -0.01em; text-decoration: none; }
-  .brand svg { width: 26px; height: 26px; flex: none; }
-  .top nav { display: flex; align-items: center; gap: 26px; font-size: 0.94rem; }
-  .top nav a { text-decoration: none; color: var(--muted); }
-  .top nav a:hover { color: var(--ink); }
-  .top nav a.gh { color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 6px 14px; border-radius: 999px; }
-  .top nav a.gh:hover { border-color: var(--muted); }
+  /* Top bar: the page shows through it, blurred */
+  .top {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bar); border-bottom: 1px solid var(--hair);
+    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; height: 52px; }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 1.02rem; letter-spacing: -0.015em; text-decoration: none; }
+  .brand svg { width: 24px; height: 24px; flex: none; }
+  .top nav { display: flex; align-items: center; gap: 28px; font-size: 0.8rem; }
+  /* Ink, not the muted gray: the bar also passes over the dark section. */
+  .top nav a { text-decoration: none; color: var(--ink); opacity: 0.82; transition: opacity 0.2s; }
+  .top nav a:hover { opacity: 1; }
+  .top nav a.gh { opacity: 1; color: var(--on-button); background: var(--button); box-shadow: var(--press); font-weight: 500; padding: 5px 13px; border-radius: 999px; }
+  .top nav a.gh:hover { filter: brightness(1.12); }
 
   /* Hero */
-  .hero { padding-top: 72px; padding-bottom: 56px; }
+  .hero { text-align: center; padding: 84px 0 68px; background: radial-gradient(60% 520px at 50% 0, var(--glow), transparent) no-repeat; }
   .pill {
-    display: inline-flex; align-items: center; gap: 9px;
-    font: 500 0.8rem/1.4 var(--mono); color: var(--muted);
-    border: 1px solid var(--line); background: var(--surface);
-    padding: 6px 13px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.8rem; font-weight: 500; line-height: 1.4; color: var(--muted);
+    background: var(--surface); box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgba(22, 24, 28, 0.04);
+    padding: 6px 14px; border-radius: 999px;
   }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--steel); flex: none; }
   h1 {
-    margin-top: 26px;
-    font-size: clamp(2.5rem, 6.4vw, 4.4rem);
-    line-height: 1.03; letter-spacing: -0.035em; font-weight: 700;
-    max-width: 14ch; text-wrap: balance;
+    margin: 26px auto 0;
+    font-size: clamp(2.6rem, 7.2vw, 5.25rem);
+    line-height: 1.04; letter-spacing: -0.035em; font-weight: 650;
+    max-width: 12em; text-wrap: balance;
   }
-  .lede { margin-top: 24px; font-size: clamp(1.08rem, 1.6vw, 1.26rem); line-height: 1.55; color: var(--muted); max-width: 50ch; }
-  .cta { margin-top: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 22px; }
+  /* The large headings carry a metal sheen: the letters show a gradient in place of one color. */
+  h1, .band h2 {
+    padding-bottom: 0.08em;
+    background: var(--sheen); -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  @media (forced-colors: active) {
+    h1, .band h2 { background: none; -webkit-text-fill-color: currentColor; }
+  }
+  .lede { margin: 20px auto 0; font-size: clamp(1.1rem, 1.9vw, 1.36rem); line-height: 1.45; letter-spacing: -0.01em; color: var(--muted); max-width: 33em; text-wrap: pretty; }
+  .cta { margin-top: 34px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 28px; }
   .btn {
-    display: inline-block; background: var(--accent); color: var(--on-accent);
-    font-weight: 600; text-decoration: none; padding: 13px 22px; border-radius: 10px;
+    display: inline-block; background: var(--button); color: var(--on-button); box-shadow: var(--press);
+    font-weight: 500; font-size: 1.04rem; text-decoration: none; padding: 12px 24px; border-radius: 999px;
+    transition: filter 0.2s, transform 0.2s;
   }
-  .btn:hover { filter: brightness(1.08); }
-  .link { color: var(--ink); text-underline-offset: 4px; }
-  .facts { margin-top: 44px; display: flex; flex-wrap: wrap; gap: 10px 30px; font: 0.82rem/1.4 var(--mono); color: var(--muted); }
-  .facts li { display: flex; align-items: center; gap: 9px; }
-  .facts li::before { content: ""; width: 14px; height: 1px; background: var(--muted); }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:active { transform: scale(0.98); }
+  .link { color: var(--ink); font-size: 1.04rem; text-decoration: none; }
+  .link:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .link::after {
+    content: ""; display: inline-block; width: 0.42em; height: 0.42em; margin-left: 0.42em;
+    border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.1em) rotate(45deg);
+  }
+  .facts { margin-top: 40px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; font-size: 0.86rem; color: var(--muted); }
+  .facts li { display: flex; align-items: center; gap: 14px; }
+  .facts li + li::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 
-  /* Board illustration */
-  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
-  .col-h { font: 500 0.74rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 4px 4px 12px; }
-  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px 14px; }
+  /* Board illustration, in the frame of an app window */
+  .window { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--hair), var(--shade); overflow: hidden; }
+  .bar { position: relative; display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px; border-bottom: 1px solid var(--hair); }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+  .bar span { position: absolute; left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 18px; }
+  .col-h { font-size: 0.74rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 4px 4px 12px; }
+  .card { background: var(--well); border-radius: 12px; padding: 13px 15px 14px; }
   .card + .card { margin-top: 10px; }
-  .tag { font: 500 0.7rem/1 var(--mono); color: var(--accent); }
-  .card p { margin-top: 8px; font-size: 0.95rem; line-height: 1.35; font-weight: 550; }
-  .card small { display: block; margin-top: 7px; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
+  .tag { font-size: 0.7rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--steel); }
+  .card p { margin-top: 8px; font-size: 0.95rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; }
+  .card small { display: block; margin-top: 6px; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
   .card small.ok { color: var(--ok); }
-  .caption { margin-top: 12px; font-size: 0.84rem; color: var(--muted); }
+  .caption { margin-top: 16px; text-align: center; font-size: 0.82rem; color: var(--muted); }
 
-  /* Sections: a label on the left, the content on the right */
-  .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 56px; padding-top: 84px; padding-bottom: 8px; }
-  .eyebrow { font: 500 0.76rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); }
-  h2 { margin-top: 14px; font-size: clamp(1.55rem, 2.7vw, 2.05rem); line-height: 1.14; letter-spacing: -0.022em; font-weight: 680; text-wrap: balance; }
-  .side p.note { margin-top: 14px; color: var(--muted); font-size: 0.96rem; }
+  /* Sections: a heading in the middle, and tiles below it */
+  .sec { padding-top: 128px; }
+  .head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+  .eyebrow { font-size: 0.82rem; font-weight: 600; letter-spacing: 0.02em; color: var(--steel); }
+  h2 { margin-top: 10px; font-size: clamp(1.9rem, 4.2vw, 3rem); line-height: 1.08; letter-spacing: -0.03em; font-weight: 650; text-wrap: balance; }
+  .head .note { margin-top: 14px; font-size: 1.06rem; color: var(--muted); text-wrap: pretty; }
 
-  .points > div { padding: 20px 0; border-top: 1px solid var(--line); }
-  .points > div:last-child { border-bottom: 1px solid var(--line); }
-  .points dt { font-weight: 650; }
-  .points dd { margin-top: 5px; color: var(--muted); }
+  .points > div, .steps li, .agents li, .status {
+    background: var(--surface); border-radius: 22px; box-shadow: 0 0 0 1px var(--hair);
+  }
+  .points > div, .steps li, .agents li { padding: 28px 28px 30px; }
+  .points dt, .steps h3, .agents h3 { font-size: 1.18rem; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+  .points dd, .steps p, .agents p { margin-top: 8px; color: var(--muted); font-size: 0.98rem; }
 
+  .points { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .steps, .agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
   .steps { counter-reset: step; }
-  .steps li { counter-increment: step; display: grid; grid-template-columns: 52px 1fr; padding: 20px 0; border-top: 1px solid var(--line); }
-  .steps li:last-child { border-bottom: 1px solid var(--line); }
-  .steps li::before { content: counter(step, decimal-leading-zero); font: 500 0.86rem/1.9 var(--mono); color: var(--accent); }
-  .steps h3 { font-size: 1rem; font-weight: 650; }
-  .steps p { margin-top: 4px; color: var(--muted); }
+  .steps li { counter-increment: step; }
+  /* The number of a step sits on a small disc of chrome. */
+  .steps li::before {
+    content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 22px;
+    border-radius: 50%; background: var(--chrome); color: #16181c; font-size: 0.95rem; font-weight: 650;
+    box-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(22, 24, 28, 0.14), 0 1px 2px rgba(22, 24, 28, 0.1);
+  }
+  .after { margin-top: 26px; text-align: center; color: var(--muted); }
 
-  .agents { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  .agents li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 20px; }
-  .agents h3 { font-size: 1rem; font-weight: 650; }
-  .agents p { margin-top: 6px; color: var(--muted); font-size: 0.96rem; line-height: 1.5; }
-  .after { margin-top: 18px; color: var(--muted); }
+  /* One section is dark in both modes, so its colors are set here and not by the mode. */
+  .band {
+    --ink: #f4f5f7; --muted: #a0a5ae; --steel: #a0a5ae; --surface: #1a1b1f;
+    --hair: rgba(255, 255, 255, 0.09); --focus: #c4c8cf;
+    --sheen: linear-gradient(180deg, #ffffff 25%, #9da2ab 100%);
+    margin-top: 128px; padding-bottom: 120px;
+    background: var(--band); color: var(--ink); border-block: 1px solid var(--hair);
+  }
+  .band.sec { padding-top: 112px; }
 
-  .status li { display: grid; grid-template-columns: 22px 1fr; padding: 14px 0; border-top: 1px solid var(--line); }
-  .status li:last-child { border-bottom: 1px solid var(--line); }
-  .status li::before { content: ""; width: 7px; height: 7px; margin-top: 10px; border-radius: 50%; background: var(--muted); }
-  .status li.done::before { background: var(--ok); }
-  .status + .cta { margin-top: 28px; }
+  .status { max-width: 720px; margin: 0 auto; padding: 6px 28px; }
+  .status li { display: grid; grid-template-columns: 24px 1fr; padding: 17px 0; }
+  .status li + li { border-top: 1px solid var(--hair); }
+  /* A full dot is done and a ring is not, so the state does not depend on color. */
+  .status li::before { content: ""; width: 8px; height: 8px; margin-top: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+  .status li.done::before { background: var(--ok); box-shadow: none; }
+  .status + .cta { margin-top: 36px; }
 
-  footer { margin-top: 96px; border-top: 1px solid var(--line); }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding-top: 26px; padding-bottom: 40px; font-size: 0.9rem; color: var(--muted); }
+  footer { margin-top: 128px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 22px; padding-bottom: 36px; font-size: 0.8rem; color: var(--muted); }
   footer a { text-underline-offset: 3px; }
+  footer a:hover { color: var(--ink); }
 
-  @media (max-width: 820px) {
-    .split { grid-template-columns: 1fr; gap: 26px; padding-top: 64px; }
-    .board { grid-template-columns: 1fr; }
-    .hero { padding-top: 48px; }
+  @media (max-width: 760px) {
+    .hero { padding: 56px 0 52px; }
+    .sec { padding-top: 88px; }
+    .head { margin-bottom: 36px; }
+    .band { margin-top: 88px; padding-bottom: 88px; }
+    .band.sec { padding-top: 80px; }
+    .points, .board { grid-template-columns: 1fr; }
+    footer { margin-top: 88px; }
   }
   @media (max-width: 520px) {
     .top nav a:not(.gh) { display: none; }
-    .agents { grid-template-columns: 1fr; }
-    .steps li { grid-template-columns: 40px 1fr; }
+    .facts { flex-direction: column; align-items: center; }
+    .facts li + li::before { display: none; }
+    .points > div, .steps li, .agents li { padding: 24px 22px 26px; }
+    .status { padding: 4px 22px; }
   }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="wrap top">
-  <a class="brand" href="/" aria-label="GritShip, home">
-    <svg viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="var(--accent)"/>
-      <path d="M17 6v14H8z" fill="var(--on-accent)"/>
-      <path d="M19 11v9h6z" fill="var(--on-accent)" opacity=".75"/>
-      <path d="M6 22h20l-3 4H9z" fill="var(--on-accent)"/>
-    </svg>
-    <span>GritShip</span>
-  </a>
-  <nav aria-label="Main">
-    <a href="#how">How it starts</a>
-    <a href="#agents">The agents</a>
-    <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
-  </nav>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#how">How it starts</a>
+      <a href="#agents">The agents</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
 </header>
 
 <main id="main">
-  <section class="wrap hero">
-    <p class="pill"><span class="dot"></span>In development. Nothing to install yet.</p>
-    <h1>AI agents that keep shipping your project.</h1>
-    <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
-    <p class="cta">
-      <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
-      <a class="link" href="#how">See how it starts</a>
-    </p>
-    <ul class="facts">
-      <li>Runs on your own Mac</li>
-      <li>Uses the AI plan you already have</li>
-      <li>Open source, MIT license</li>
-    </ul>
+  <section class="hero">
+    <div class="wrap">
+      <p class="pill"><span class="dot"></span>In development. Nothing to install yet.</p>
+      <h1>AI agents that keep shipping your project.</h1>
+      <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
+      <p class="cta">
+        <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
+        <a class="link" href="#how">See how it starts</a>
+      </p>
+      <ul class="facts">
+        <li>Runs on your own Mac</li>
+        <li>Uses the AI plan you already have</li>
+        <li>Open source, MIT license</li>
+      </ul>
+    </div>
   </section>
 
   <div class="wrap">
-    <div class="board" role="img" aria-label="Illustration of the board with three columns. Found: two tasks the agents found. In progress: one fix the coder is building. Released: two finished tasks.">
-      <div>
-        <div class="col-h">Found</div>
-        <div class="card"><span class="tag">Board</span><p>Signup fails on Safari</p><small>From the error log</small></div>
-        <div class="card"><span class="tag">Growth</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
-      </div>
-      <div>
-        <div class="col-h">In progress</div>
-        <div class="card"><span class="tag">Coder</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
-      </div>
-      <div>
-        <div class="col-h">Released</div>
-        <div class="card"><span class="tag">Coder</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
-        <div class="card"><span class="tag">Outreach</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
+    <div class="window" role="img" aria-label="Illustration of the board with three columns. Found: two tasks the agents found. In progress: one fix the coder is building. Released: two finished tasks.">
+      <div class="bar"><i></i><i></i><i></i><span>GritShip</span></div>
+      <div class="board">
+        <div>
+          <div class="col-h">Found</div>
+          <div class="card"><span class="tag">Board</span><p>Signup fails on Safari</p><small>From the error log</small></div>
+          <div class="card"><span class="tag">Growth</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
+        </div>
+        <div>
+          <div class="col-h">In progress</div>
+          <div class="card"><span class="tag">Coder</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
+        </div>
+        <div>
+          <div class="col-h">Released</div>
+          <div class="card"><span class="tag">Coder</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
+          <div class="card"><span class="tag">Outreach</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
+        </div>
       </div>
     </div>
     <p class="caption">An illustration of the board. The app is not built yet.</p>
   </div>
 
-  <section class="wrap split" id="what" aria-labelledby="what-h">
-    <div class="side">
+  <section class="wrap sec" id="what" aria-labelledby="what-h">
+    <div class="head">
       <p class="eyebrow">What it is</p>
       <h2 id="what-h">A team that does not wait for you.</h2>
     </div>
@@ -233,63 +318,61 @@
     </dl>
   </section>
 
-  <section class="wrap split" id="how" aria-labelledby="how-h">
-    <div class="side">
+  <section class="wrap sec" id="how" aria-labelledby="how-h">
+    <div class="head">
       <p class="eyebrow">How it starts</p>
       <h2 id="how-h">Three steps to a working team.</h2>
     </div>
     <ol class="steps">
-      <li><div><h3>Connect an AI</h3><p>Nothing else opens until one works.</p></div></li>
-      <li><div><h3>Add your project</h3><p>Give a GitHub repo link or a website link. A private repo needs GitHub connected first.</p></div></li>
-      <li><div><h3>Get agents suggested</h3><p>The first AI call reads the project and suggests ready-made agents, each with its own skills.</p></div></li>
+      <li><h3>Connect an AI</h3><p>Nothing else opens until one works.</p></li>
+      <li><h3>Add your project</h3><p>Give a GitHub repo link or a website link. A private repo needs GitHub connected first.</p></li>
+      <li><h3>Get agents suggested</h3><p>The first AI call reads the project and suggests ready-made agents, each with its own skills.</p></li>
     </ol>
   </section>
 
-  <section class="wrap split" id="agents" aria-labelledby="agents-h">
-    <div class="side">
+  <section class="wrap sec" id="agents" aria-labelledby="agents-h">
+    <div class="head">
       <p class="eyebrow">The agents</p>
       <h2 id="agents-h">Four ready-made agents come first.</h2>
       <p class="note">They are made for a code project.</p>
     </div>
-    <div>
-      <ul class="agents">
-        <li><h3>Board</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
-        <li><h3>Coder</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
-        <li><h3>Growth</h3><p>Finds search improvements for pages that already exist.</p></li>
-        <li><h3>Outreach</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
-      </ul>
-      <p class="after">You can also set up your own agents and connect the services they need.</p>
+    <ul class="agents">
+      <li><h3>Board</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
+      <li><h3>Coder</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
+      <li><h3>Growth</h3><p>Finds search improvements for pages that already exist.</p></li>
+      <li><h3>Outreach</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
+    </ul>
+    <p class="after">You can also set up your own agents and connect the services they need.</p>
+  </section>
+
+  <section class="band sec" id="release" aria-labelledby="release-h">
+    <div class="wrap">
+      <div class="head">
+        <p class="eyebrow">Safe releases</p>
+        <h2 id="release-h">How a change reaches your live site.</h2>
+        <p class="note">Releasing without a person watching is the risky part. Each change from the coder passes four steps.</p>
+      </div>
+      <ol class="steps">
+        <li><h3>Checks in a sandbox</h3><p>The project's own checks run in a sandbox.</p></li>
+        <li><h3>A second reader</h3><p>A second AI model reads the change.</p></li>
+        <li><h3>A live test</h3><p>The live site is tested after the release.</p></li>
+        <li><h3>An automatic undo</h3><p>A release that fails that test is undone automatically.</p></li>
+      </ol>
     </div>
   </section>
 
-  <section class="wrap split" id="release" aria-labelledby="release-h">
-    <div class="side">
-      <p class="eyebrow">Safe releases</p>
-      <h2 id="release-h">How a change reaches your live site.</h2>
-      <p class="note">Releasing without a person watching is the risky part. Each change from the coder passes four steps.</p>
-    </div>
-    <ol class="steps">
-      <li><div><h3>Checks in a sandbox</h3><p>The project's own checks run in a sandbox.</p></div></li>
-      <li><div><h3>A second reader</h3><p>A second AI model reads the change.</p></div></li>
-      <li><div><h3>A live test</h3><p>The live site is tested after the release.</p></div></li>
-      <li><div><h3>An automatic undo</h3><p>A release that fails that test is undone automatically.</p></div></li>
-    </ol>
-  </section>
-
-  <section class="wrap split" id="status" aria-labelledby="status-h">
-    <div class="side">
+  <section class="wrap sec" id="status" aria-labelledby="status-h">
+    <div class="head">
       <p class="eyebrow">Where it stands</p>
       <h2 id="status-h">The engine runs. The app is next.</h2>
     </div>
-    <div>
-      <ul class="status">
-        <li class="done">The engine behind GritShip already runs several live sites from one Mac.</li>
-        <li>The app around that engine is not built yet.</li>
-        <li>The first version is for the Mac only.</li>
-        <li class="done">The code is open source under the MIT license.</li>
-      </ul>
-      <p class="cta"><a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a></p>
-    </div>
+    <ul class="status">
+      <li class="done">The engine behind GritShip already runs several live sites from one Mac.</li>
+      <li>The app around that engine is not built yet.</li>
+      <li>The first version is for the Mac only.</li>
+      <li class="done">The code is open source under the MIT license.</li>
+    </ul>
+    <p class="cta"><a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a></p>
   </section>
 </main>
 
