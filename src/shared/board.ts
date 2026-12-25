@@ -122,6 +122,30 @@ export interface Fixes {
   detail: string | null;
 }
 
+/** What a second model said of a change after it read it. `at` is when, as an ISO date. */
+export type Review =
+  | {
+      read: true;
+      at: string;
+      by: 'agy' | 'claude';
+      /** What it found wrong, the most important first. Empty when it found nothing. */
+      found: string[];
+      /**
+       * What followed from what it found. `fixed`: the AI that wrote the change corrected it,
+       * and nobody read the corrected change. Otherwise why it was not corrected. null when
+       * nothing was found, and while nothing followed yet.
+       */
+      then: 'fixed' | Unfixed | null;
+      detail: string | null;
+    }
+  | {
+      read: false;
+      at: string;
+      /** `later`: no model could read the change now. `failed`: anything else. */
+      why: 'later' | 'failed';
+      detail: string | null;
+    };
+
 /** What Forge last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -139,6 +163,8 @@ export type Forged =
       checks?: Checks;
       /** Not there when no check failed, and when Forge was not asked to work since. */
       fixes?: Fixes;
+      /** Not there while a check fails on the change, and when no second model is there. */
+      review?: Review;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 

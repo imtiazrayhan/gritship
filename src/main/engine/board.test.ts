@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Changed, Checks, Forged, Ran, Task } from '../../shared/board';
+import type { Changed, Checks, Forged, Ran, Review, Task } from '../../shared/board';
 import { Later, type Job } from './ask';
 import {
   add,
@@ -21,6 +21,7 @@ import {
   printed,
   PRINTED,
   reopen,
+  reviewed,
   run,
   settle,
   similar,
@@ -1280,6 +1281,87 @@ describe('forged', () => {
     ]) {
       expect(read(bad)).toEqual(change());
     }
+  });
+
+  it('keeps what a second model said of a change', () => {
+    const root = projects();
+    const read = (review: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), review } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const at = '2026-12-25T09:40:00.000Z';
+    const fine = { read: true, at, by: 'agy', found: [], then: null, detail: null };
+    const two = ['README.md: the link is wrong.', 'old.txt: nothing uses it.'];
+
+    expect(read(fine)).toEqual(change({ review: fine }));
+    for (const then of ['fixed', 'blocked', 'same', 'later', 'failed', 'marks', null]) {
+      const review = { ...fine, found: two, then, detail: then === 'later' ? 'claude: out' : null };
+      expect(read(review)).toEqual(change({ review }));
+    }
+    for (const why of ['later', 'failed']) {
+      const none = { read: false, at, why, detail: 'claude: out of quota' };
+      expect(read(none)).toEqual(change({ review: none }));
+    }
+    // Changed by hand: nothing follows from nothing, an unknown end is none, and a list is cut.
+    expect(read({ ...fine, then: 'fixed', detail: 'x' })).toEqual(change({ review: fine }));
+    expect(read({ ...fine, found: two, then: 'tired', detail: 'x' })).toEqual(
+      change({ review: { ...fine, found: two } }),
+    );
+    expect(
+      read({
+        ...fine,
+        found: ['a\r\nb', 5, '  ', 'x'.repeat(700), 'c', 'd', 'e', 'f'],
+        then: 'same',
+      }),
+    ).toEqual(
+      change({
+        review: { ...fine, found: ['a\nb', 'x'.repeat(600), 'c', 'd', 'e'], then: 'same' },
+      }),
+    );
+    // What says nothing is left out, and the change stays.
+    for (const bad of [
+      'read',
+      5,
+      [],
+      {},
+      { ...fine, at: 'yesterday' },
+      { ...fine, by: 'you' },
+      { ...fine, read: 'yes' },
+      { read: 'no', at, why: 'later', detail: null },
+      { read: false, at, why: 'tired', detail: null },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+  });
+
+  it('writes a reading only on the change that was read', () => {
+    const root = projects();
+    putBoard(root, { tasks: [{ ...old(1), forged: change() }, old(2)], last: null });
+    const review: Review = {
+      read: true,
+      at: '2026-12-25T09:40:00.000Z',
+      by: 'agy',
+      found: [],
+      then: null,
+      detail: null,
+    };
+
+    expect(reviewed('thing', 1, change().at, review, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ review }));
+    // A change that was replaced meanwhile, a task without one, and a task that is gone.
+    expect(reviewed('thing', 1, '2026-12-25T11:00:00.000Z', review, root)).toMatchObject({
+      ok: false,
+      why: 'gone',
+    });
+    expect(reviewed('thing', 2, change().at, review, root)).toMatchObject({
+      ok: false,
+      why: 'gone',
+    });
+    expect(reviewed('thing', 9, change().at, review, root)).toMatchObject({
+      ok: false,
+      why: 'gone',
+    });
+    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });
 
   it('reads a record that was changed by hand like the answer of a model', () => {

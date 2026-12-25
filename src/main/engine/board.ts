@@ -18,6 +18,7 @@ import type {
   Note,
   Priority,
   Ran,
+  Review,
   Step,
   Task,
   Unchanged,
@@ -42,6 +43,8 @@ export const NOTES = 50;
 const TOLD = 30;
 /** The files of one change of Forge that the board names. */
 export const FILES = 60;
+/** The things that a second model can name as wrong in one change. */
+export const FOUND = 5;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 export const text: Schema = { type: 'string' };
@@ -321,6 +324,26 @@ function fixesOf(value: unknown): Fixes | null {
   return { made, stop, detail: line(value['detail'], 300) || null };
 }
 
+function reviewOf(value: unknown): Review | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at, by, why } = value;
+  const detail = line(value['detail'], 300) || null;
+  if (value['read'] === true) {
+    if (by !== 'agy' && by !== 'claude') return null;
+    const found = (Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
+      .map((one) => lines(one, 600))
+      .filter(Boolean)
+      .slice(0, FOUND);
+    // Nothing follows from a reading that found nothing.
+    const then = found.length
+      ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
+      : null;
+    return { read: true, at, by, found, then, detail: then ? detail : null };
+  }
+  if (value['read'] !== false || (why !== 'later' && why !== 'failed')) return null;
+  return { read: false, at, why, detail };
+}
+
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -338,6 +361,7 @@ export function forgedOf(value: unknown): Forged | null {
     // Checks that do not show are only left out. The change is worth more than their record.
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
+    const review = reviewOf(value['review']);
     return {
       ok: true,
       at,
@@ -348,6 +372,7 @@ export function forgedOf(value: unknown): Forged | null {
       more: count(value['more']) ?? 0,
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
+      ...(review ? { review } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -822,6 +847,23 @@ export function forged(
       if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by: 'forge' }];
       return next;
     }),
+  );
+}
+
+/** Writes on a task what a second model said of the change that Forge made at `at`. */
+export function reviewed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  review: Review,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, review } }
+        : not('gone'),
+    ),
   );
 }
 

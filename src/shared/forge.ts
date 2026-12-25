@@ -36,10 +36,10 @@ export interface Forge {
   /** The number of the task that it works on, or null. */
   task: number | null;
   /**
-   * What goes on for that task: an AI changes the code, the checks of the project run, or an
-   * AI corrects the change after a check failed.
+   * What goes on for that task: an AI changes the code, the checks of the project run, an AI
+   * corrects the change, or a second model reads it.
    */
-  step: 'code' | 'checks' | 'fix' | null;
+  step: 'code' | 'checks' | 'fix' | 'read' | null;
 }
 
 /** What Forge changed in one file, as text. */
