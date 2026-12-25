@@ -1,8 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { AiState } from '../../shared/ai';
-import type { Board } from '../../shared/board';
+import type { Board, Changed, Priority, Task } from '../../shared/board';
 import type { Project } from '../../shared/project';
-import { doer, fresh, held, ordered, outcome, paragraphs, pledge, rank } from './planning';
+import {
+  doer,
+  ending,
+  fresh,
+  held,
+  outcome,
+  paragraphs,
+  pledge,
+  rank,
+  refusal,
+  signed,
+  split,
+  tally,
+  UNHEARD,
+  verdict,
+} from './planning';
 import { trouble } from './reading';
 
 const failed = (error: unknown) =>
@@ -16,7 +31,179 @@ const PARTS = [
   ['done', 'Done when'],
 ] as const;
 
-/** The tasks of a project, and the button that has Radar run. */
+const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
+
+/** Makes a change to the board. True when it was made. */
+type Change = (ask: () => Promise<Changed>) => Promise<boolean>;
+
+/** One task: its parts, what the user wrote under it, and what the user can do with it. */
+function Item({
+  task,
+  project,
+  isNew,
+  locked,
+  change,
+}: {
+  task: Task;
+  project: Project;
+  /** True for a task of the last run. */
+  isNew: boolean;
+  /** True while a change is on its way. */
+  locked: boolean;
+  change: Change;
+}) {
+  const [words, setWords] = useState('');
+  const boards = window.gritship.board;
+
+  const say = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await change(() => boards.comment(project.name, task.id, words))) setWords('');
+  };
+
+  return (
+    <details className="task">
+      <summary>
+        <span className="title">{task.title}</span>
+        {isNew && <span className="pill yes">New</span>}
+        {task.by === 'you' && <span className="pill off">Yours</span>}
+        {task.closed ? (
+          <span className={task.closed.as === 'done' ? 'pill yes' : 'pill off'}>
+            {verdict(task.closed.as)}
+          </span>
+        ) : (
+          <span className={task.priority === 'p1' ? 'pill no' : 'pill off'}>
+            {rank(task.priority)}
+          </span>
+        )}
+      </summary>
+      <dl>
+        {/* A task of the user has a title and perhaps what to do, and no other part. */}
+        {PARTS.filter(([part]) => task[part]).map(([part, label]) => (
+          <div key={part}>
+            <dt>{label}</dt>
+            <dd>
+              {paragraphs(task[part]).map((text, n) => (
+                <p key={n}>{text}</p>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
+      {task.notes && (
+        <ol className="notes" aria-label="Comments">
+          {task.notes.map((note, n) => (
+            <li key={n}>
+              <span className="by">{signed(note)}</span>
+              {paragraphs(note.text).map((text, m) => (
+                <p key={m}>{text}</p>
+              ))}
+            </li>
+          ))}
+        </ol>
+      )}
+      <form className="say" onSubmit={(event) => void say(event)}>
+        <label htmlFor={`say-${task.id}`}>Your comment</label>
+        <textarea
+          id={`say-${task.id}`}
+          rows={2}
+          maxLength={1200}
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+        />
+        <p className="about">{UNHEARD}</p>
+        <div className="row">
+          <button type="submit" className="button" disabled={locked || !words.trim()}>
+            Add the comment
+          </button>
+          {task.closed ? (
+            <button
+              type="button"
+              className="button"
+              disabled={locked}
+              onClick={() => void change(() => boards.reopen(project.name, task.id))}
+            >
+              Open again
+            </button>
+          ) : (
+            (['done', 'unwanted'] as const).map((as) => (
+              <button
+                key={as}
+                type="button"
+                className="button"
+                disabled={locked}
+                onClick={() => void change(() => boards.close(project.name, task.id, as))}
+              >
+                {verdict(as)}
+              </button>
+            ))
+          )}
+        </div>
+      </form>
+    </details>
+  );
+}
+
+/** The form for a task of the user's own. */
+function Own({ project, locked, change }: { project: Project; locked: boolean; change: Change }) {
+  const [title, setTitle] = useState('');
+  const [todo, setTodo] = useState('');
+  const [priority, setPriority] = useState<Priority>('p2');
+
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    const own = { title, todo, priority };
+    if (await change(() => window.gritship.board.add(project.name, own))) {
+      setTitle('');
+      setTodo('');
+      setPriority('p2');
+    }
+  };
+
+  return (
+    <details className="own">
+      <summary>Add a task of your own</summary>
+      <form className="words" onSubmit={(event) => void add(event)}>
+        <label htmlFor="own-title">What is to be done</label>
+        <input
+          id="own-title"
+          maxLength={120}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <label htmlFor="own-todo">More about it, if you like</label>
+        <textarea
+          id="own-todo"
+          rows={3}
+          maxLength={1200}
+          value={todo}
+          onChange={(event) => setTodo(event.target.value)}
+        />
+        <label htmlFor="own-priority">Priority</label>
+        <select
+          id="own-priority"
+          value={priority}
+          onChange={(event) =>
+            setPriority(PRIORITIES.find((one) => one === event.target.value) ?? 'p2')
+          }
+        >
+          {PRIORITIES.map((one) => (
+            <option key={one} value={one}>
+              {rank(one)}
+            </option>
+          ))}
+        </select>
+        <div>
+          <button type="submit" className="button" disabled={locked || !title.trim()}>
+            Add the task
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+/** The tasks of a project, what the user does with them, and the button that has Radar run. */
 export function Tasks({
   project,
   ai,
@@ -31,6 +218,9 @@ export function Tasks({
   // look: the app is asked what the board holds. run: Radar runs.
   const [busy, setBusy] = useState<'look' | 'run' | null>('look');
   const [problem, setProblem] = useState<string | null>(null);
+  // A change of the user is quick, and a run can go on beside it.
+  const [changing, setChanging] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
 
   useEffect(() => {
     // The screen may be left before an answer is there.
@@ -71,42 +261,53 @@ export function Tasks({
     }
   };
 
+  const change: Change = async (ask) => {
+    setChanging(true);
+    setRefused(null);
+    try {
+      const changed = await ask();
+      if (changed.ok) setBoard(changed.board);
+      else setRefused(refusal(changed.why, changed.detail));
+      return changed.ok;
+    } catch (error) {
+      setRefused(failed(error));
+      return false;
+    } finally {
+      setChanging(false);
+    }
+  };
+
   const stop = board ? held(project, ai, board) : null;
+  const { open, closed } = split(board?.tasks ?? []);
+  const item = (task: Task) => (
+    <Item
+      key={task.id}
+      task={task}
+      project={project}
+      // A task that the user closed is dealt with, so it is not shown as new.
+      isNew={!task.closed && fresh(task, board?.last ?? null)}
+      locked={changing}
+      change={change}
+    />
+  );
 
   return (
     <section className="plan" aria-label="Tasks">
       <h2>Tasks</h2>
-      {board && board.tasks.length > 0 && (
-        <div className="tasks">
-          {ordered(board.tasks).map((task) => (
-            <details className="task" key={task.id}>
-              <summary>
-                <span className="title">{task.title}</span>
-                {fresh(task, board.last) && <span className="pill yes">New</span>}
-                <span className={task.priority === 'p1' ? 'pill no' : 'pill off'}>
-                  {rank(task.priority)}
-                </span>
-              </summary>
-              <dl>
-                {PARTS.map(([part, label]) => (
-                  <div key={part}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {paragraphs(task[part]).map((text, n) => (
-                        <p key={n}>{text}</p>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="about">{doer(task)}</p>
-            </details>
-          ))}
-        </div>
+      {/* Said above the list: the task that it is about can stand far from the end. */}
+      <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
+      {open.length > 0 && <div className="tasks">{open.map(item)}</div>}
+      {board && <Own project={project} locked={changing} change={change} />}
+      {closed.length > 0 && (
+        <details className="shut">
+          <summary>{tally(closed.length)}</summary>
+          <div className="tasks">{closed.map(item)}</div>
+        </details>
       )}
 
       <div className="told" aria-live="polite">
-        {board && !board.last && board.tasks.length === 0 && busy === null && (
+        {/* Also said above tasks of the user: those do not come from a run. */}
+        {board && !board.last && busy === null && (
           <p className="note">Radar has not run for this project yet.</p>
         )}
         {board?.last && busy !== 'run' && (

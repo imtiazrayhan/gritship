@@ -1,7 +1,17 @@
-// What the screen of one project says about its tasks and about a run of Radar, the agent that finds the work.
-// Words only, so they can be tested without a window.
+// What the screen of one project says about its tasks, about a run of Radar, the agent that
+// finds the work, and about what the user does with a task. Words only, so they can be tested
+// without a window.
 import type { AiState } from '../../shared/ai';
-import type { Board, Priority, Ran, Task, Unrun } from '../../shared/board';
+import type {
+  Board,
+  Closed,
+  Note,
+  Priority,
+  Ran,
+  Task,
+  Unchanged,
+  Unrun,
+} from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { blocked, trouble } from './reading';
 
@@ -14,7 +24,8 @@ export function held(project: Project, ai: AiState, board: Board): string | null
   const unread = blocked(project, ai);
   if (unread) return unread;
   if (board.room === 0) {
-    return `The board is full: it holds ${count(board.tasks.length)}, and a task cannot be closed yet. Radar adds no more.`;
+    const open = board.tasks.filter((task) => !task.closed).length;
+    return `The board is full: it holds ${open} open tasks. Close some, and Radar can add more.`;
   }
   return null;
 }
@@ -40,7 +51,9 @@ function reason(why: Unrun, detail: string | null): string {
     case 'unread':
       return 'GritShip has not read this project yet. Have it read first: Radar works from what GritShip understood.';
     case 'full':
-      return `The board is full${detail ? ` with ${detail} tasks` : ''}, and a task cannot be closed yet.`;
+      return detail
+        ? `The board is full with ${detail} open tasks. Close some, and Radar can add more.`
+        : 'The board is full. Close some tasks, and Radar can add more.';
     case 'later':
       return `No AI could do the run now${detail ? `: "${detail}"` : ''}. Try again later.`;
   }
@@ -80,7 +93,9 @@ export function rank(priority: Priority): string {
 }
 
 /** Who a task waits for. */
-export function doer(task: Pick<Task, 'auto'>): string {
+export function doer(task: Pick<Task, 'auto' | 'by'>): string {
+  // Nobody has judged a task of the user yet, so it says only where it came from.
+  if (task.by === 'you') return 'You added this task.';
   return task.auto ? 'Forge could do this alone.' : 'This one needs you.';
 }
 
@@ -92,6 +107,61 @@ export function fresh(task: Pick<Task, 'added'>, last: Ran | null): boolean {
 /** The tasks in the order shown: the most important first, and the newest first among equals. */
 export function ordered(tasks: readonly Task[]): Task[] {
   return [...tasks].sort((a, b) => a.priority.localeCompare(b.priority) || b.id - a.id);
+}
+
+/** The open tasks in the order shown, and the closed ones apart, the last closed first. */
+export function split(tasks: readonly Task[]): { open: Task[]; closed: Task[] } {
+  const at = (task: Task) => task.closed?.at ?? '';
+  return {
+    open: ordered(tasks.filter((task) => !task.closed)),
+    closed: tasks.filter((task) => task.closed).sort((a, b) => at(b).localeCompare(at(a))),
+  };
+}
+
+/** A way to close a task, as its button and its label say it. */
+export function verdict(as: Closed['as']): string {
+  return as === 'done' ? 'Done' : 'Not wanted';
+}
+
+/** How a task was closed, and when. */
+export function ending(closed: Closed, zone?: string): string {
+  const when = moment(closed.at, zone);
+  return closed.as === 'done'
+    ? `You closed this task as done on ${when}.`
+    : `You closed this task as not wanted on ${when}. Radar does not file it again.`;
+}
+
+/** Who wrote a comment, and when. */
+export function signed(note: Pick<Note, 'at'>, zone?: string): string {
+  return `You, on ${moment(note.at, zone)}`;
+}
+
+/** The number of closed tasks, as the row says that holds them. */
+export function tally(closed: number): string {
+  return closed === 1 ? 'One closed task' : `${closed} closed tasks`;
+}
+
+/** Said where a comment is written, so that nobody waits for an answer to it. */
+export const UNHEARD =
+  'A comment is kept with the task. No agent reads it yet: Helm and Forge, which will, are not built yet.';
+
+/** Why a change of the user was not made. */
+export function refusal(why: Unchanged, detail: string | null): string {
+  switch (why) {
+    case 'unknown':
+    case 'failed':
+      return trouble(why, detail);
+    case 'unreadable':
+      return 'The file board.json in the folder of this project cannot be read, so nothing was changed. Correct the file or move it away, then try again.';
+    case 'gone':
+      return 'This task is not on the board any more.';
+    case 'empty':
+      return 'Write a few words first.';
+    case 'many':
+      return detail
+        ? `This task has ${detail} comments, and it takes no more.`
+        : 'This task takes no more comments.';
+  }
 }
 
 /** A text of a task as the paragraphs that it has. */

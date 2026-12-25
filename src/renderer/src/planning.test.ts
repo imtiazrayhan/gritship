@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Board, Ran, Task, Unrun } from '../../shared/board';
+import type { Board, Ran, Task, Unchanged, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
-import { doer, fresh, held, ordered, outcome, paragraphs, pledge, rank } from './planning';
+import {
+  doer,
+  ending,
+  fresh,
+  held,
+  ordered,
+  outcome,
+  paragraphs,
+  pledge,
+  rank,
+  refusal,
+  signed,
+  split,
+  tally,
+  UNHEARD,
+  verdict,
+} from './planning';
 
 const ai = (claudeReady: boolean, agyReady: boolean): AiState => ({
   claude: {
@@ -80,11 +96,14 @@ describe('held', () => {
     );
   });
 
-  it('says that the board is full, and why it stays so', () => {
-    const tasks = Array.from({ length: 40 }, (_, n) => task(n + 1));
+  it('says that the board is full, and what makes room', () => {
+    const tasks = Array.from({ length: 43 }, (_, n) =>
+      // Three are closed, and those do not count.
+      task(n + 1, n < 3 ? { closed: { at: '2026-12-22T09:00:00.000Z', as: 'done' } } : {}),
+    );
 
     expect(held(code, ai(true, true), board(tasks, 0))).toBe(
-      'The board is full: it holds 40 tasks, and a task cannot be closed yet. Radar adds no more.',
+      'The board is full: it holds 40 open tasks. Close some, and Radar can add more.',
     );
   });
 });
@@ -154,9 +173,11 @@ describe('outcome', () => {
         'GritShip has not read this project yet. Have it read first: Radar works from what GritShip understood.',
     );
     expect(said('full', '40')).toBe(
-      start + 'The board is full with 40 tasks, and a task cannot be closed yet.',
+      start + 'The board is full with 40 open tasks. Close some, and Radar can add more.',
     );
-    expect(said('full')).toBe(start + 'The board is full, and a task cannot be closed yet.');
+    expect(said('full')).toBe(
+      start + 'The board is full. Close some tasks, and Radar can add more.',
+    );
     expect(said('fetch', 'fatal: no route')).toBe(
       start +
         'The newest state of the repo could not be fetched: "fatal: no route". Check your internet connection and this Mac\'s sign-in to GitHub, then try again.',
@@ -183,8 +204,10 @@ describe('rank', () => {
 
 describe('doer', () => {
   it('says who a task waits for', () => {
-    expect(doer({ auto: true })).toBe('Forge could do this alone.');
-    expect(doer({ auto: false })).toBe('This one needs you.');
+    expect(doer({ auto: true, by: 'agy' })).toBe('Forge could do this alone.');
+    expect(doer({ auto: false, by: 'claude' })).toBe('This one needs you.');
+    // Nobody has judged a task of the owner yet.
+    expect(doer({ auto: false, by: 'you' })).toBe('You added this task.');
   });
 });
 
@@ -220,5 +243,95 @@ describe('paragraphs', () => {
   it('shows a text of a task as the paragraphs that it has', () => {
     expect(paragraphs('First.\n\nSecond.\n  Third.  ')).toEqual(['First.', 'Second.', 'Third.']);
     expect(paragraphs('')).toEqual([]);
+  });
+});
+
+describe('split', () => {
+  it('shows the open tasks in their order, and the closed ones apart, the last closed first', () => {
+    const shut = (day: number, as: 'done' | 'unwanted' = 'done') => ({
+      closed: { at: `2026-12-${day}T09:00:00.000Z`, as },
+    });
+    const tasks = [
+      task(1, { priority: 'p3' }),
+      task(2, shut(21)),
+      task(3, { priority: 'p1' }),
+      task(4, { priority: 'p1', ...shut(23, 'unwanted') }),
+      task(5, shut(22)),
+      task(6),
+    ];
+
+    const { open, closed } = split(tasks);
+
+    expect(open.map(({ id }) => id)).toEqual([3, 6, 1]);
+    expect(closed.map(({ id }) => id)).toEqual([4, 5, 2]);
+    expect(split([])).toEqual({ open: [], closed: [] });
+  });
+});
+
+describe('ending', () => {
+  it('says how a task was closed, and when', () => {
+    const at = '2026-12-24T21:05:00.000Z';
+
+    expect(ending({ at, as: 'done' }, 'UTC')).toBe(
+      'You closed this task as done on 24 December 2026 at 21:05.',
+    );
+    expect(ending({ at, as: 'unwanted' }, 'UTC')).toBe(
+      'You closed this task as not wanted on 24 December 2026 at 21:05. Radar does not file it again.',
+    );
+    expect(ending({ at, as: 'done' }, 'Asia/Dhaka')).toContain('25 December 2026 at 03:05');
+  });
+});
+
+describe('verdict', () => {
+  it('names the two ways to close a task', () => {
+    expect(verdict('done')).toBe('Done');
+    expect(verdict('unwanted')).toBe('Not wanted');
+  });
+});
+
+describe('signed', () => {
+  it('says who wrote a comment, and when', () => {
+    expect(signed({ at: '2026-12-24T21:05:00.000Z' }, 'UTC')).toBe(
+      'You, on 24 December 2026 at 21:05',
+    );
+  });
+});
+
+describe('tally', () => {
+  it('counts the closed tasks in words', () => {
+    expect(tally(1)).toBe('One closed task');
+    expect(tally(12)).toBe('12 closed tasks');
+  });
+});
+
+describe('UNHEARD', () => {
+  it('says that no agent reads a comment yet', () => {
+    expect(UNHEARD).toBe(
+      'A comment is kept with the task. No agent reads it yet: Helm and Forge, which will, are not built yet.',
+    );
+  });
+});
+
+describe('refusal', () => {
+  it('says for every reason why the board was not changed', () => {
+    const all: Record<Unchanged, [string | null, string]> = {
+      unknown: [
+        null,
+        'This project is not in the folder of GritShip any more. Go back to the projects.',
+      ],
+      unreadable: [
+        null,
+        'The file board.json in the folder of this project cannot be read, so nothing was changed. Correct the file or move it away, then try again.',
+      ],
+      gone: [null, 'This task is not on the board any more.'],
+      empty: [null, 'Write a few words first.'],
+      many: ['50', 'This task has 50 comments, and it takes no more.'],
+      failed: ['boom', 'That did not work: "boom". Try again.'],
+    };
+
+    for (const [why, [detail, words]] of Object.entries(all)) {
+      expect(refusal(why as Unchanged, detail), why).toBe(words);
+    }
+    expect(refusal('many', null)).toBe('This task takes no more comments.');
   });
 });

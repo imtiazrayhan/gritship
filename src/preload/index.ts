@@ -18,6 +18,10 @@ const bridge: Bridge = {
   board: {
     known: (name) => ipcRenderer.invoke('board:known', name),
     run: (name) => ipcRenderer.invoke('board:run', name),
+    close: (name, id, as) => ipcRenderer.invoke('board:close', name, id, as),
+    reopen: (name, id) => ipcRenderer.invoke('board:reopen', name, id),
+    comment: (name, id, words) => ipcRenderer.invoke('board:comment', name, id, words),
+    add: (name, own) => ipcRenderer.invoke('board:add', name, own),
   },
 };
 

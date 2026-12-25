@@ -113,7 +113,8 @@ dd {
   margin-top: 8px;
 }
 
-.words textarea {
+.words textarea,
+.say textarea {
   resize: vertical;
 }
 
@@ -123,7 +124,10 @@ dd {
 }
 
 .field input,
-.words textarea {
+.words input,
+.words select,
+.words textarea,
+.say textarea {
   padding: 8px 12px;
   background: var(--card);
   color: var(--ink);
@@ -141,7 +145,10 @@ dd {
 
 /* The border takes the color of the focus, and a soft ring goes around it. */
 .field input:focus-visible,
-.words textarea:focus-visible {
+.words input:focus-visible,
+.words select:focus-visible,
+.words textarea:focus-visible,
+.say textarea:focus-visible {
   outline: none;
   border-color: var(--focus);
   box-shadow:
@@ -404,11 +411,15 @@ dd {
   list-style: none;
 }
 
-.task summary::-webkit-details-marker {
+.task summary::-webkit-details-marker,
+.own > summary::-webkit-details-marker,
+.shut > summary::-webkit-details-marker {
   display: none;
 }
 
-.task summary::before {
+.task summary::before,
+.own > summary::before,
+.shut > summary::before {
   content: '';
   flex: none;
   width: 6px;
@@ -419,7 +430,9 @@ dd {
   transition: transform 0.15s;
 }
 
-.task[open] summary::before {
+.task[open] summary::before,
+.own[open] > summary::before,
+.shut[open] > summary::before {
   transform: rotate(45deg);
 }
 
@@ -471,4 +484,82 @@ dd {
 /* What follows the tasks belongs to the whole screen, not to the button above it. */
 .plan + .told {
   margin-top: 28px;
+}
+
+/* What the user wrote under a task. */
+.task .notes {
+  display: grid;
+  gap: 8px;
+  padding: 0 22px 4px 38px;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.task .notes li {
+  padding: 10px 14px;
+  background: var(--fill);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.task .notes .by,
+.say label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.task .notes p + p {
+  margin-top: 6px;
+}
+
+.say {
+  display: grid;
+  gap: 8px;
+  padding: 10px 22px 18px 38px;
+}
+
+/* The words above the comment field end where the field begins. */
+.task > .about:has(+ .say),
+.task > .about:has(+ .notes) {
+  padding-bottom: 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Two rows that open: the form for a task of the user, and the closed tasks. */
+.own > summary,
+.shut > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  /* The arrow stands under the arrows of the tasks. */
+  padding: 6px 22px;
+  border-radius: 8px;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.own > summary:focus-visible,
+.shut > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.own[open] > summary,
+.shut[open] > summary {
+  margin-bottom: 8px;
+}
+
+.words select {
+  width: fit-content;
 }

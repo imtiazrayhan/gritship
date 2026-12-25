@@ -49,7 +49,7 @@ Releasing to a live product without a person watching is the risky part. Each ch
 ## Where it stands
 
 - The engine behind GritShip already runs several live sites from one Mac.
-- The app around that engine is at its start, with three screens. "Connect an AI" finds Claude Code and Google's Antigravity tool (agy) on your Mac and says whether each is ready for work. "Add a project" takes the link of a GitHub repo or of a website and keeps the project in `~/.gritship/projects`. On the screen of a project, an AI reads the project, says what it understood, and suggests which agents fit. The first agent works there too: Radar runs when you press its button, looks at the product as it is now, and adds tasks to a list. No agent runs on a schedule yet, a task cannot be closed or changed yet, and Helm, Forge, Beacon and Signal are not built yet.
+- The app around that engine is at its start, with three screens. "Connect an AI" finds Claude Code and Google's Antigravity tool (agy) on your Mac and says whether each is ready for work. "Add a project" takes the link of a GitHub repo or of a website and keeps the project in `~/.gritship/projects`. On the screen of a project, an AI reads the project, says what it understood, and suggests which agents fit. The first agent works there too: Radar runs when you press its button, looks at the product as it is now, and adds tasks to a list. You can close a task as done or as not wanted, write a comment under it, and add tasks of your own. No agent runs on a schedule yet, no agent reads a comment or carries out a task yet, and Helm, Forge, Beacon and Signal are not built yet.
 - The first version is for the Mac only.
 - The code is under the [MIT license](LICENSE).
 

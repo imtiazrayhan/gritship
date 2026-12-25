@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
-import { known as boardOf, run } from './engine/board';
+import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { aiState, testAgy } from './engine/connect';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
@@ -55,6 +55,12 @@ void app.whenReady().then(() => {
   answer('projects:correct', (name, words) => correct(name, words));
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => run(name));
+  // The number of a task is only compared with the numbers on the board, and the words of the
+  // user are cut to size where they are read.
+  answer('board:close', (name, id, as) => close(name, id, as));
+  answer('board:reopen', (name, id) => reopen(name, id));
+  answer('board:comment', (name, id, words) => comment(name, id, words));
+  answer('board:add', (name, own) => addTask(name, own));
 
   createWindow();
 

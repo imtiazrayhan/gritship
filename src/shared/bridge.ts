@@ -1,5 +1,5 @@
 import type { AiState } from './ai';
-import type { Board } from './board';
+import type { Board, Changed, Closed, Own } from './board';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 
@@ -26,5 +26,13 @@ export interface Bridge {
     known(name: string): Promise<Board>;
     /** Has Radar run once, on the user's plan, and returns the board after it. This can take minutes. */
     run(name: string): Promise<Board>;
+    /** Closes a task as done or as not wanted. */
+    close(name: string, id: number, as: Closed['as']): Promise<Changed>;
+    /** Opens a closed task again. */
+    reopen(name: string, id: number): Promise<Changed>;
+    /** Puts the user's words under a task. No agent reads them yet. */
+    comment(name: string, id: number, words: string): Promise<Changed>;
+    /** Adds a task of the user's own. */
+    add(name: string, own: Own): Promise<Changed>;
   };
 }
