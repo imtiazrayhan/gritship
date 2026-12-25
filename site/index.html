@@ -15,7 +15,9 @@
 <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
 <style>
-  /* Chrome is the main color: a run of metal tones from polished silver to graphite, with no hue.
+  /* Chrome is the main color: a run of metal tones from polished silver to graphite. Color comes
+     in as accents. Blue is the accent: links and the small labels above headings. Each agent has a
+     color of its own, and a state has one too. site/docs/docs.css keeps the same values.
      Text colors are checked for a contrast of 4.5 or more against their background, in both modes. */
   :root {
     --bg: #f5f6f8;
@@ -33,6 +35,19 @@
     --on-button: #ffffff;
     --press: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(22, 24, 28, 0.3);
     --ok: #1c7a43;
+    --accent: #0066cc;
+    --accent-fill: rgba(0, 102, 204, 0.14);
+    --tint: rgba(0, 102, 204, 0.08);
+    /* The four agents */
+    --board: #0066cc;
+    --coder: #6941d8;
+    --growth: #0a7a72;
+    --outreach: #b84a0c;
+    /* The small icons: a white sign on a square of color. The same in both modes. */
+    --i-blue: linear-gradient(180deg, #3586ee, #0a5fd0);
+    --i-violet: linear-gradient(180deg, #8763ee, #5f38d6);
+    --i-teal: linear-gradient(180deg, #12998e, #07776f);
+    --i-orange: linear-gradient(180deg, #e2691a, #c44a08);
     --bar: rgba(245, 246, 248, 0.78);
     --glow: #ffffff;
     --shade: 0 1px 2px rgba(22, 24, 28, 0.04), 0 30px 70px -28px rgba(22, 24, 28, 0.28);
@@ -55,6 +70,13 @@
       --on-button: #111215;
       --press: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.5);
       --ok: #4cd080;
+      --accent: #5cabff;
+      --accent-fill: rgba(92, 171, 255, 0.24);
+      --tint: rgba(92, 171, 255, 0.1);
+      --board: #5cabff;
+      --coder: #ab94ff;
+      --growth: #45cfc0;
+      --outreach: #ff9a5c;
       --bar: rgba(8, 9, 10, 0.78);
       --glow: rgba(255, 255, 255, 0.1);
       --shade: 0 30px 80px -30px #000000;
@@ -76,7 +98,8 @@
   h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
   ul, ol { list-style: none; }
   a { color: inherit; }
-  a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  ::selection { background: var(--accent-fill); }
 
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
   .skip { position: absolute; z-index: 10; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; border-radius: 8px; }
@@ -99,14 +122,20 @@
   .top nav a.gh:hover { filter: brightness(1.12); }
 
   /* Hero */
-  .hero { text-align: center; padding: 84px 0 68px; background: radial-gradient(60% 520px at 50% 0, var(--glow), transparent) no-repeat; }
+  /* A breath of the accent behind the headline, over the white glow. */
+  .hero {
+    text-align: center; padding: 84px 0 68px;
+    background:
+      radial-gradient(44% 400px at 50% 0, var(--tint), transparent) no-repeat,
+      radial-gradient(60% 520px at 50% 0, var(--glow), transparent) no-repeat;
+  }
   .pill {
     display: inline-flex; align-items: center; gap: 8px;
     font-size: 0.8rem; font-weight: 500; line-height: 1.4; color: var(--muted);
     background: var(--surface); box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgba(22, 24, 28, 0.04);
     padding: 6px 14px; border-radius: 999px;
   }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--steel); flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
   h1 {
     margin: 26px auto 0;
     font-size: clamp(2.6rem, 7.2vw, 5.25rem);
@@ -131,7 +160,7 @@
   }
   .btn:hover { filter: brightness(1.12); }
   .btn:active { transform: scale(0.98); }
-  .link { color: var(--ink); font-size: 1.04rem; text-decoration: none; }
+  .link { color: var(--accent); font-size: 1.04rem; text-decoration: none; }
   .link:hover { text-decoration: underline; text-underline-offset: 4px; }
   .link::after {
     content: ""; display: inline-block; width: 0.42em; height: 0.42em; margin-left: 0.42em;
@@ -145,12 +174,22 @@
   .window { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--hair), var(--shade); overflow: hidden; }
   .bar { position: relative; display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px; border-bottom: 1px solid var(--hair); }
   .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+  /* The three buttons of a Mac window, in their own colors. */
+  .bar i:nth-child(1) { background: #ff5f57; }
+  .bar i:nth-child(2) { background: #febc2e; }
+  .bar i:nth-child(3) { background: #28c840; }
   .bar span { position: absolute; left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
   .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 18px; }
   .col-h { font-size: 0.74rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 4px 4px 12px; }
   .card { background: var(--well); border-radius: 12px; padding: 13px 15px 14px; }
   .card + .card { margin-top: 10px; }
-  .tag { font-size: 0.7rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--steel); }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 0.7rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--steel); }
+  /* The tag of a task carries the color of its agent, and a dot in it. */
+  .tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .t-board { color: var(--board); }
+  .t-coder { color: var(--coder); }
+  .t-growth { color: var(--growth); }
+  .t-outreach { color: var(--outreach); }
   .card p { margin-top: 8px; font-size: 0.95rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; }
   .card small { display: block; margin-top: 6px; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
   .card small.ok { color: var(--ok); }
@@ -159,7 +198,7 @@
   /* Sections: a heading in the middle, and tiles below it */
   .sec { padding-top: 128px; }
   .head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
-  .eyebrow { font-size: 0.82rem; font-weight: 600; letter-spacing: 0.02em; color: var(--steel); }
+  .eyebrow { font-size: 0.82rem; font-weight: 600; letter-spacing: 0.02em; color: var(--accent); }
   h2 { margin-top: 10px; font-size: clamp(1.9rem, 4.2vw, 3rem); line-height: 1.08; letter-spacing: -0.03em; font-weight: 650; text-wrap: balance; }
   .head .note { margin-top: 14px; font-size: 1.06rem; color: var(--muted); text-wrap: pretty; }
 
@@ -181,11 +220,20 @@
     box-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(22, 24, 28, 0.14), 0 1px 2px rgba(22, 24, 28, 0.1);
   }
   .after { margin-top: 26px; text-align: center; color: var(--muted); }
+  /* The icon of an agent: a white sign on a small square in the color of that agent. */
+  .ico { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 20px; border-radius: 11px; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 2px rgba(22, 24, 28, 0.22); }
+  .ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .i-blue { background: var(--i-blue); }
+  .i-violet { background: var(--i-violet); }
+  .i-teal { background: var(--i-teal); }
+  .i-orange { background: var(--i-orange); }
+  /* The quiet kind: a sign in the accent on a wash of it. */
+  .ico.soft { margin-bottom: 18px; background: var(--accent-fill); color: var(--accent); box-shadow: none; }
 
   /* One section is dark in both modes, so its colors are set here and not by the mode. */
   .band {
     --ink: #f4f5f7; --muted: #a0a5ae; --steel: #a0a5ae; --surface: #1a1b1f;
-    --hair: rgba(255, 255, 255, 0.09); --focus: #c4c8cf;
+    --hair: rgba(255, 255, 255, 0.09); --focus: #c4c8cf; --accent: #5cabff;
     --sheen: linear-gradient(180deg, #ffffff 25%, #9da2ab 100%);
     margin-top: 128px; padding-bottom: 120px;
     background: var(--band); color: var(--ink); border-block: 1px solid var(--hair);
@@ -198,6 +246,7 @@
   /* A full dot is done and a ring is not, so the state does not depend on color. */
   .status li::before { content: ""; width: 8px; height: 8px; margin-top: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
   .status li.done::before { background: var(--ok); box-shadow: none; }
+  .status a { color: var(--accent); text-underline-offset: 3px; }
   .status + .cta { margin-top: 36px; }
 
   footer { margin-top: 128px; border-top: 1px solid var(--line); }
@@ -277,17 +326,17 @@
       <div class="board">
         <div>
           <div class="col-h">Found</div>
-          <div class="card"><span class="tag">Board</span><p>Signup fails on Safari</p><small>From the error log</small></div>
-          <div class="card"><span class="tag">Growth</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
+          <div class="card"><span class="tag t-board">Board</span><p>Signup fails on Safari</p><small>From the error log</small></div>
+          <div class="card"><span class="tag t-growth">Growth</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
         </div>
         <div>
           <div class="col-h">In progress</div>
-          <div class="card"><span class="tag">Coder</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
+          <div class="card"><span class="tag t-coder">Coder</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
         </div>
         <div>
           <div class="col-h">Released</div>
-          <div class="card"><span class="tag">Coder</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
-          <div class="card"><span class="tag">Outreach</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
+          <div class="card"><span class="tag t-coder">Coder</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
+          <div class="card"><span class="tag t-outreach">Outreach</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
         </div>
       </div>
     </div>
@@ -301,19 +350,19 @@
     </div>
     <dl class="points">
       <div>
-        <dt>The agents find their own work</dt>
+        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.5 4.5a6 6 0 100 12 6 6 0 000-12zM15 15l4.5 4.5"/></svg></i>The agents find their own work</dt>
         <dd>They read real signals: errors, page speed, search data, security advisories and mail.</dd>
       </div>
       <div>
-        <dt>Nothing waits for you</dt>
+        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5L5.5 13.5H11l-1 7 7.5-10H12z"/></svg></i>Nothing waits for you</dt>
         <dd>A comment from you is an instruction. Without one, an agent does what fits. An agent that cannot go on asks one question on that task, and the rest of the work continues.</dd>
       </div>
       <div>
-        <dt>The agents run on your Mac</dt>
+        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 6h13v9.5h-13zM3 18.5h18"/></svg></i>The agents run on your Mac</dt>
         <dd>GritShip has no server of its own. Your code and keys go only where you already send them, such as your AI vendor and GitHub.</dd>
       </div>
       <div>
-        <dt>You bring your own AI</dt>
+        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/></svg></i>You bring your own AI</dt>
         <dd>GritShip starts the AI tools you already have installed and signed in to, such as Claude Code. It never asks for that sign-in and never stores it.</dd>
       </div>
     </dl>
@@ -338,10 +387,10 @@
       <p class="note">They are made for a code project.</p>
     </div>
     <ul class="agents">
-      <li><h3>Board</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
-      <li><h3>Coder</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
-      <li><h3>Growth</h3><p>Finds search improvements for pages that already exist.</p></li>
-      <li><h3>Outreach</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
+      <li><i class="ico i-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5.5h3.5v13H5zM10.25 5.5h3.5v8.5h-3.5zM15.5 5.5H19v5.5h-3.5z"/></svg></i><h3>Board</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
+      <li><i class="ico i-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg></i><h3>Coder</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
+      <li><i class="ico i-teal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16.5l5-5 3.5 3.5L20 7.5M15 7.5h5v5"/></svg></i><h3>Growth</h3><p>Finds search improvements for pages that already exist.</p></li>
+      <li><i class="ico i-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 7h15v10.5h-15zM4.5 8l7.5 5.5L19.5 8"/></svg></i><h3>Outreach</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
     </ul>
     <p class="after">You can also set up your own agents and connect the services they need.</p>
   </section>

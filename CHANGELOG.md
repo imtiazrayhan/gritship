@@ -22,6 +22,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Changed
 
 - The look of the website and of the app. Chrome is now the main color: neutral metal tones from polished silver to graphite take the place of the orange, in light and in dark mode. The website has a top bar that stays in view, larger headings in the middle, rounded tiles and one dark section. The app has rounded cards, capsule buttons and filled status labels. No words and no behavior changed.
+- Color accents on the website. Chrome stays the main color. Blue is now the accent: links, the small labels above headings, and the page that is open in the list of the docs. Each agent has a color of its own: Board blue, Coder violet, Growth teal, Outreach orange. The tiles of the landing page and of the docs have small icons. The app's screens did not change.
 
 ### Fixed
 
