@@ -47,7 +47,7 @@ export interface Bridge {
     run(name: string): Promise<Beacon>;
   };
   helm: {
-    /** The two switches of Helm for a project, what its last rounds did, whether one goes on, and the task that it would give Forge next. No AI is asked. */
+    /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Beacon and Signal are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;
@@ -56,9 +56,13 @@ export interface Bridge {
      * while Helm is on too.
      */
     forge(name: string, on: boolean): Promise<Helm>;
+    /** Switches on or off that Helm has Beacon run for a project by itself, while Helm is on too. */
+    beacon(name: string, on: boolean): Promise<Helm>;
+    /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
+    signal(name: string, on: boolean): Promise<Helm>;
     /**
      * Has Helm do one round now, on the user's plan. This can take minutes, and longer when
-     * Helm gives Forge a task: the round ends when Forge is done.
+     * Helm has other agents work: the round ends when the last of them is done.
      */
     round(name: string): Promise<Helm>;
   };

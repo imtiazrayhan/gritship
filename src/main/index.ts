@@ -6,7 +6,15 @@ import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
 import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
-import { known as helmOf, round, turn, turnForge, watch } from './engine/helm';
+import {
+  known as helmOf,
+  round,
+  turn,
+  turnBeacon,
+  turnForge,
+  turnSignal,
+  watch,
+} from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { known as releaseOf, turn as turnRelease } from './engine/release';
@@ -84,6 +92,8 @@ void app.whenReady().then(() => {
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => turn(name, on));
   answer('helm:forge', (name, on) => turnForge(name, on));
+  answer('helm:beacon', (name, on) => turnBeacon(name, on));
+  answer('helm:signal', (name, on) => turnSignal(name, on));
   answer('helm:round', (name) => round(name));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
@@ -107,7 +117,7 @@ void app.whenReady().then(() => {
   answer('signal:page', (name, id) => open(source(name, id)));
 
   // Helm works by itself for the projects where it is switched on, while the app is open. Where
-  // the owner switched that on too, it gives Forge tasks.
+  // the owner switched that on too, it has Beacon and Signal run and gives Forge tasks.
   watch();
 
   createWindow();
