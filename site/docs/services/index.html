@@ -116,9 +116,12 @@
       <h2 id="speed">Switch page speed on</h2>
       <p>Page speed is for <a href="/docs/tasks">Radar</a> only. It works for a project with a repo and for a website.</p>
       <ol class="steps">
-        <li><p>GritShip has to know the live page. For a website, that is the site of the project, and you have nothing to do. For a project with a repo, name the page in the part “Release” and turn <a href="/docs/tasks#release">the switch there</a> on. The address stays when you turn that switch off again. While that switch is on, Forge can release changes by itself.</p></li>
-        <li><p>Open the project. The part “Page speed” stands above the tasks, below “Gmail”. It shows once the project <a href="/docs/read-a-project">has been read</a>. It names the page that is measured, or says that GritShip knows none. Read there what the switch does, and turn it on.</p></li>
+        <li><p>Open the project. The part “Page speed” stands above the tasks, below “Gmail”. It shows once the project <a href="/docs/read-a-project">has been read</a>.</p></li>
+        <li><p>For a project with a repo, type the address of a page of your product under “The live page of the product”, such as its home page. For a website there is no field: GritShip measures the site of the project.</p></li>
+        <li><p>Read there what the switch does, and turn it on. For a project with a repo, that also saves the address.</p></li>
       </ol>
+      <p>GritShip measures an address that begins with <code>https://</code> or <code>http://</code> and has a host with a dot in its name, such as <code>www.your-product.com</code>, but not <code>localhost</code>, not the number of a machine, and not an address with a sign-in in it. When you type neither of the two, GritShip takes <code>https://</code>. An address of another form is not saved, and the switch stays off. GritShip does not look whether the page answers when you turn the switch. When it does not answer before a run, <a href="#messages">the screen says why</a> there are no numbers.</p>
+      <p><strong>One address for two parts.</strong> A project with a repo has one live page. <a href="/docs/tasks#release">The part “Release”</a> shows the address that you typed here, and this part shows the one that you typed there. To name a page here does not turn the release on. To change the address here, turn page speed off, type the new one and turn page speed on again. While the release is on, the field here is closed, and you change the address in the part “Release”: a release depends on that page, so GritShip looks there whether it answers.</p>
       <p>Page speed is off for every project until you do this. Nothing is loaded when you turn the switch: that happens before the next run of Radar, also when <a href="/docs/tasks#helm">Helm</a> starts it. When GritShip does not know the live page any more, the switch stays as it was, and Radar gets no numbers. The screen says so.</p>
 
       <h2 id="reads">What GritShip reads on GitHub</h2>
@@ -211,7 +214,7 @@ gh issue list --repo you/your-repo --state open --limit 20
         <li><strong>To your site</strong>, and to each host from which your page loads something, goes what goes there when somebody visits the page. They see a visit from your network.</li>
         <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub. The mails that the agent gets go there too, with the names and the addresses of the people who wrote them. The numbers of the live page go there with its address.</li>
       </ul>
-      <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and for the last run how many entries the agent got, or why it got none. Of the live page it keeps the four numbers that the screen names, for the last run of Radar and for the runs in <a href="/docs/files-on-your-mac#helm">the last rounds of Helm</a>. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
+      <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and of a run how many entries the agent got, or why it got none. Of the live page it keeps the four numbers that the screen names. It keeps this for the last run of each agent, and in <code>helm.json</code> for the runs in <a href="/docs/files-on-your-mac#helm">the last rounds of Helm</a>. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <p>After a run, the screen has one line for each list, one for the mails, and one for the live page: below the tasks for Radar, and on its card for an agent of your own.</p>
@@ -339,7 +342,7 @@ gh issue list --repo you/your-repo --state open --limit 20
         </div>
         <div>
           <dt>“GritShip knows no live page of this project any more.”</dt>
-          <dd>The switch is still on, but the file <a href="/docs/files-on-your-mac">release.json</a> names no page. Name it again in the part “Release”, or turn the switch off.</dd>
+          <dd>The switch is still on, but the file <a href="/docs/files-on-your-mac">release.json</a> names no page. Turn page speed off, type the address and turn it on again, or leave it off.</dd>
         </div>
         <div>
           <dt>“GritShip could not measure the page, and cannot tell why.”</dt>
