@@ -46,7 +46,7 @@ export const PER_RUN = 5;
 export const OPEN = 40;
 /** The comments that one task takes. */
 export const NOTES = 50;
-/** The closed tasks of each kind that Radar is told of: the ones that were closed last. */
+/** The closed tasks of each kind that an agent is told of: the ones that were closed last. */
 const TOLD = 30;
 /** The files of one change of Forge that the board names. */
 export const FILES = 60;
@@ -568,6 +568,46 @@ export const data = (name: string, value: string) =>
   `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /**
+ * What an agent that files tasks is told of the product and of the board, each in a block of
+ * its own. Of the closed tasks it gets the ones that were closed last.
+ */
+export function material(
+  profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
+  board: readonly Pick<Task, 'title' | 'closed'>[],
+): string[] {
+  const shut = (as: NonNullable<Task['closed']>['as']) =>
+    board
+      .filter((task) => task.closed?.as === as)
+      .sort((a, b) => (a.closed?.at ?? '').localeCompare(b.closed?.at ?? ''))
+      .slice(-TOLD);
+  const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
+    tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
+  return [
+    data(
+      'product',
+      [
+        `What it is: ${profile.about}`,
+        `Who it is for: ${profile.audience || 'This does not show.'}`,
+        `Built with: ${profile.stack.join(', ') || 'This does not show.'}`,
+      ].join('\n'),
+    ),
+    data(
+      'board',
+      [
+        listed(
+          'Open:',
+          board.filter((task) => !task.closed),
+        ),
+        listed('The owner does not want these:', shut('unwanted')),
+        listed('Done, the owner says:', shut('done')),
+      ]
+        .filter(Boolean)
+        .join('\n\n') || 'empty',
+    ),
+  ];
+}
+
+/**
  * What Radar is asked. `room` is the number of tasks that it may add, and `hosts`
  * are the only places that it can fetch from.
  */
@@ -580,13 +620,6 @@ export function brief(
   today = new Date(),
 ): string {
   const code = project.repo !== null;
-  const shut = (as: NonNullable<Task['closed']>['as']) =>
-    board
-      .filter((task) => task.closed?.as === as)
-      .sort((a, b) => (a.closed?.at ?? '').localeCompare(b.closed?.at ?? ''))
-      .slice(-TOLD);
-  const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
-    tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
   return [
     'You are Radar, an agent of GritShip, a Mac app that gives a product a team of AI agents. You look at the product as it is now, decide what is worth doing next, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
     code
@@ -632,27 +665,7 @@ export function brief(
       '- blocked: empty when you could read the product. When you could read nothing of it, one sentence that says what stopped you. A part that you could not read is no reason for this: name it in the summary.',
     ].join('\n'),
     `Today is ${today.toDateString()}.`,
-    data(
-      'product',
-      [
-        `What it is: ${profile.about}`,
-        `Who it is for: ${profile.audience || 'This does not show.'}`,
-        `Built with: ${profile.stack.join(', ') || 'This does not show.'}`,
-      ].join('\n'),
-    ),
-    data(
-      'board',
-      [
-        listed(
-          'Open:',
-          board.filter((task) => !task.closed),
-        ),
-        listed('The owner does not want these:', shut('unwanted')),
-        listed('Done, the owner says:', shut('done')),
-      ]
-        .filter(Boolean)
-        .join('\n\n') || 'empty',
-    ),
+    ...material(profile, board),
   ].join('\n\n');
 }
 

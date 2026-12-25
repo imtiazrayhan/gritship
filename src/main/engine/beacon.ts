@@ -12,12 +12,9 @@ import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
-import { data, once, ranOf, type Filer } from './board';
+import { material, once, ranOf, type Filer } from './board';
 import { find, live, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
-
-/** The closed tasks of each kind that Beacon is told of, as many as Radar is: the ones that were closed last. */
-const TOLD = 30;
 
 /**
  * What Beacon is asked. It gets what Radar's `brief` gets: `room` is the number of tasks that
@@ -32,13 +29,6 @@ export function brief(
   today = new Date(),
 ): string {
   const code = project.repo !== null;
-  const shut = (as: NonNullable<Task['closed']>['as']) =>
-    board
-      .filter((task) => task.closed?.as === as)
-      .sort((a, b) => (a.closed?.at ?? '').localeCompare(b.closed?.at ?? ''))
-      .slice(-TOLD);
-  const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
-    tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
   return [
     'You are Beacon, an agent of GritShip, a Mac app that gives a product a team of AI agents. You help the product to be found through search engines. You look at the pages that the product has now, find what keeps a search engine from finding them or from understanding them, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
     code
@@ -82,27 +72,7 @@ export function brief(
       '- blocked: empty when you could read the product. When you could read nothing of it, one sentence that says what stopped you. A part that you could not read is no reason for this: name it in the summary.',
     ].join('\n'),
     `Today is ${today.toDateString()}.`,
-    data(
-      'product',
-      [
-        `What it is: ${profile.about}`,
-        `Who it is for: ${profile.audience || 'This does not show.'}`,
-        `Built with: ${profile.stack.join(', ') || 'This does not show.'}`,
-      ].join('\n'),
-    ),
-    data(
-      'board',
-      [
-        listed(
-          'Open:',
-          board.filter((task) => !task.closed),
-        ),
-        listed('The owner does not want these:', shut('unwanted')),
-        listed('Done, the owner says:', shut('done')),
-      ]
-        .filter(Boolean)
-        .join('\n\n') || 'empty',
-    ),
+    ...material(profile, board),
   ].join('\n\n');
 }
 
