@@ -1,14 +1,26 @@
 // Forge works with the real git here. A folder on this disk stands in for GitHub, and a function
 // that writes files stands in for the AI.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Forged, Task } from '../../shared/board';
+import type { Checks, Forged, Task } from '../../shared/board';
 import { Later, type Answer, type Job } from './ask';
 import { FILES, known as boardOf } from './board';
-import { branchOf, brief, discard, known, patch, SHOWN, unsound, work, type Io } from './forge';
+import { tools as nodeTools } from './check';
+import {
+  branchOf,
+  brief,
+  discard,
+  known,
+  patch,
+  recheck,
+  SHOWN,
+  unsound,
+  work,
+  type Io,
+} from './forge';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -19,6 +31,7 @@ const temp = (name: string) => {
 
 afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  delete process.env['GIT_CONFIG_GLOBAL'];
 });
 
 const gitIn = (dir: string, ...args: string[]) =>
@@ -111,6 +124,30 @@ function fixLink(dir: string): void {
 const models = () => Promise.resolve(['gemini-4-neon-high', 'claude-opus-5-6']);
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
 
+const passed: Checks = {
+  ran: true,
+  at: '2026-12-25T10:05:00.000Z',
+  steps: [{ name: 'test', ok: true, secs: 3, out: null }],
+  left: [],
+};
+
+/**
+ * Stands in for the checks of the project. It has the copy of the change written, as the real
+ * checks do, and keeps the names of the files in it.
+ */
+function checks(how: Checks | Error = passed, during: (copy: string) => void = () => {}) {
+  const copies: string[][] = [];
+  const check: Io['check'] = async (fill) => {
+    const to = temp('gritship-copy-');
+    await fill(to + path.sep);
+    copies.push(fs.readdirSync(to, { recursive: true, encoding: 'utf8' }).sort());
+    during(to);
+    if (how instanceof Error) throw how;
+    return how;
+  };
+  return { copies, check };
+}
+
 describe('work', () => {
   it('changes the code for a task in a folder and on a branch of its own, and notes what changed', async () => {
     const at = projects([old(1, { notes: [{ at: '2026-12-23T08:00:00.000Z', text: 'Go.' }] })]);
@@ -122,7 +159,13 @@ describe('work', () => {
       fs.writeFileSync(path.join(dir, 'logo.bin'), Buffer.from([0, 1, 2, 0]));
     });
 
-    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
+    const none: Checks = { ran: false, at: passed.at, why: 'none', detail: null };
+    const did = await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: ai.ask,
+      check: checks(none).check,
+    });
 
     const change: Forged = {
       ok: true,
@@ -137,6 +180,7 @@ describe('work', () => {
         { path: 'src/new file.txt', added: 2, removed: 0 },
       ],
       more: 0,
+      checks: none,
     };
     expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
     expect(at.task(1)?.forged).toEqual(change);
@@ -157,7 +201,133 @@ describe('work', () => {
     expect(fs.readFileSync(path.join(at.clone, 'README.md'), 'utf8')).toContain('/doc.');
     expect(gitIn(at.clone, 'status', '--porcelain')).toBe('');
     expect(gitIn(at.clone, 'rev-parse', '--abbrev-ref', 'HEAD')).not.toBe('gritship/task-1');
-    expect(known('thing', at.root)).toEqual({ task: null });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
+  it('runs the checks of the project on a copy of the change, once the change is on the board', async () => {
+    const at = projects();
+    const ai = tools((dir) => {
+      fixLink(dir);
+      fs.mkdirSync(path.join(dir, 'src'));
+      fs.writeFileSync(path.join(dir, 'src', 'new.txt'), 'new\n');
+      fs.rmSync(path.join(dir, 'old.txt'));
+      // What git ignores is no part of the change, and no part of the copy.
+      fs.mkdirSync(path.join(dir, 'dist'));
+      fs.writeFileSync(path.join(dir, 'dist', 'built.js'), 'built\n');
+    });
+    const seen: unknown[] = [];
+    const run = checks(passed, (copy) => {
+      seen.push(
+        known('thing', at.root),
+        at.task(1)?.forged,
+        fs.readFileSync(path.join(copy, 'README.md'), 'utf8'),
+      );
+    });
+
+    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(run.copies).toEqual([['.gitignore', 'README.md', 'src', 'src/new.txt']]);
+    // While the checks ran, the change stood on the board without them.
+    expect(seen).toEqual([
+      { task: 1, step: 'checks' },
+      expect.objectContaining({ ok: true, at: date }),
+      '# A product\n\nSee /docs.\n',
+    ]);
+    expect(seen[1]).not.toHaveProperty('checks');
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, checks: passed });
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+    // The checks did not touch the folder of the task.
+    expect(gitIn(at.folder(1), 'status', '--porcelain').split('\n')).toHaveLength(3);
+  });
+
+  it('runs no check for work that left no change', async () => {
+    const at = projects();
+    const run = checks();
+
+    await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: tools(() => {}, said({ summary: '', blocked: 'The task does not say which link.' })).ask,
+      check: run.check,
+    });
+    await work('thing', 2, { root: at.root, models, ask: tools(() => {}).ask, check: run.check });
+
+    expect(run.copies).toEqual([]);
+    expect(at.task(1)?.forged).toMatchObject({ ok: false, why: 'blocked' });
+    expect(at.task(2)?.forged).toMatchObject({ ok: false, why: 'empty' });
+  });
+
+  it('keeps the change when its checks cannot be run, and says why', async () => {
+    const at = projects();
+    const run = checks(new Error('The sandbox of this Mac did not start.'));
+
+    const did = await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: tools().ask,
+      check: run.check,
+    });
+
+    expect(did.ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      checks: {
+        ran: false,
+        at: date,
+        why: 'failed',
+        detail: 'The sandbox of this Mac did not start.',
+      },
+    });
+    expect(fs.existsSync(at.folder(1))).toBe(true);
+  });
+
+  it('takes the change away when its task left the board while the checks ran', async () => {
+    const at = projects();
+    const run = checks(passed, () =>
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'board.json'),
+        JSON.stringify({ tasks: [old(2)], last: null }),
+      ),
+    );
+
+    const did = await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: tools().ask,
+      check: run.check,
+    });
+
+    expect(did).toEqual({ ok: false, why: 'gone', detail: null });
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+    expect(at.branches()).toHaveLength(1);
+  });
+
+  it('has no program from the settings of git write the copy', async () => {
+    const at = projects();
+    const fired = path.join(temp('gritship-fired-'), 'fired');
+    const program = path.join(path.dirname(fired), 'run.sh');
+    fs.writeFileSync(program, `#!/bin/sh\ntouch '${fired}'\ncat\n`, { mode: 0o755 });
+    // Such a filter is the user's own, as the one of Git LFS, which fetches a file from a
+    // server that the repo names. An AI cannot write it, but it can write the file that tells
+    // git to use it for the files of a kind.
+    const settings = path.join(path.dirname(fired), 'gitconfig');
+    fs.writeFileSync(settings, `[filter "fetch"]\n\tsmudge = ${program}\n`);
+    process.env['GIT_CONFIG_GLOBAL'] = settings;
+    const ai = tools((dir) => {
+      fixLink(dir);
+      fs.writeFileSync(path.join(dir, '.gitattributes'), '*.md filter=fetch\n');
+    });
+    const run = checks();
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(run.copies).toEqual([['.gitattributes', '.gitignore', 'README.md', 'old.txt']]);
+    expect(fs.existsSync(fired)).toBe(false);
+    // The settings are live: git runs the program when it is not told otherwise.
+    const other = temp('gritship-copy-');
+    gitIn(at.folder(1), 'checkout-index', '--all', `--prefix=${other}/`);
+    expect(fs.existsSync(fired)).toBe(true);
   });
 
   it('gives the AI file tools in the folder of the task, and nothing else', async () => {
@@ -272,7 +442,7 @@ describe('work', () => {
     const io = { root: at.root, models, ask: ai.ask };
 
     const first = work('thing', 1, io);
-    expect(known('thing', at.root)).toEqual({ task: 1 });
+    expect(known('thing', at.root)).toEqual({ task: 1, step: 'code' });
     const same = work('thing', 1, io);
     expect(await work('thing', 2, io)).toEqual({ ok: false, why: 'busy', detail: '1' });
     // A change is not taken away under the hands of the work that makes it.
@@ -280,12 +450,12 @@ describe('work', () => {
     expect(await discard('thing', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
     expect(fs.existsSync(at.folder(1))).toBe(true);
     // Another project is not held up.
-    expect(known('example.com', at.root)).toEqual({ task: null });
+    expect(known('example.com', at.root)).toEqual({ task: null, step: null });
     finish();
 
     expect(await same).toEqual(await first);
     expect(ai.jobs).toHaveLength(1);
-    expect(known('thing', at.root)).toEqual({ task: null });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
     expect((await work('thing', 2, io)).ok).toBe(true);
   });
 
@@ -512,6 +682,178 @@ describe('work', () => {
     expect(fs.existsSync(at.folder(1))).toBe(false);
     expect(at.branches()).toHaveLength(1);
   });
+});
+
+describe('recheck', () => {
+  it('runs the checks again on what Forge left, and asks no AI', async () => {
+    const at = projects();
+    const ai = tools();
+    const failed: Checks = {
+      ran: true,
+      at: '2026-12-25T10:05:00.000Z',
+      steps: [{ name: 'test', ok: false, secs: 3, out: 'FAIL a.test.ts' }],
+      left: ['build'],
+    };
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: checks(failed).check });
+    const change = at.task(1)?.forged;
+    // The owner writes in the folder by hand. That is no part of what Forge left.
+    fs.writeFileSync(path.join(at.folder(1), 'README.md'), 'By hand.\n');
+    fs.writeFileSync(path.join(at.folder(1), 'mine.txt'), 'mine\n');
+    const seen: unknown[] = [];
+    const run = checks(passed, (copy) => {
+      seen.push(known('thing', at.root), fs.readFileSync(path.join(copy, 'README.md'), 'utf8'));
+    });
+
+    const did = await recheck('thing', 1, { root: at.root, check: run.check });
+
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(at.task(1)?.forged).toEqual({ ...change, checks: passed });
+    expect(seen).toEqual([{ task: 1, step: 'checks' }, '# A product\n\nSee /docs.\n']);
+    expect(run.copies).toEqual([['.gitignore', 'README.md', 'old.txt']]);
+    expect(ai.jobs).toHaveLength(1);
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+    // What the owner wrote by hand is still in the folder.
+    expect(fs.readFileSync(path.join(at.folder(1), 'mine.txt'), 'utf8')).toBe('mine\n');
+  });
+
+  it('checks one change of a project at a time, and Forge does not start meanwhile', async () => {
+    const at = projects();
+    const io = { root: at.root, models, ask: tools().ask, check: checks().check };
+    await work('thing', 1, io);
+    let finish = (): void => {};
+    const waits = new Promise<void>((resolve) => (finish = resolve));
+    const slow: Io['check'] = async () => {
+      await waits;
+      return passed;
+    };
+
+    const first = recheck('thing', 1, { root: at.root, check: slow });
+    const same = recheck('thing', 1, { root: at.root, check: slow });
+    expect(await recheck('thing', 2, io)).toEqual({ ok: false, why: 'busy', detail: '1' });
+    expect(await work('thing', 2, io)).toEqual({ ok: false, why: 'busy', detail: '1' });
+    // A change is not taken away under the hands of its checks.
+    expect(await discard('thing', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
+    finish();
+
+    expect(await same).toEqual(await first);
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+    expect((await work('thing', 2, io)).ok).toBe(true);
+  });
+
+  it('says why no check was run', async () => {
+    const at = projects([old(1), old(2), old(3)]);
+    const run = checks();
+    const io = { root: at.root, models, ask: tools().ask, check: run.check };
+    await work('thing', 1, io);
+    await work('thing', 2, { ...io, ask: tools(() => {}).ask });
+    run.copies.length = 0;
+    const none = {
+      ok: false,
+      why: 'failed',
+      detail: 'This task has no change in its folder to check.',
+    };
+
+    expect(await recheck('nothing', 1, io)).toEqual({ ok: false, why: 'unknown', detail: null });
+    for (const id of [9, '1', null]) {
+      expect(await recheck('thing', id, io)).toEqual({ ok: false, why: 'gone', detail: null });
+    }
+    // A task that Forge did not work on, and one whose work left no change.
+    expect(await recheck('thing', 3, io)).toEqual(none);
+    expect(await recheck('thing', 2, io)).toEqual(none);
+    // The folder of the change was removed by hand.
+    fs.rmSync(at.folder(1), { recursive: true });
+    expect(await recheck('thing', 1, io)).toEqual(none);
+    expect(run.copies).toEqual([]);
+  });
+
+  it('gives the words of git when the change cannot be copied, and keeps the change', async () => {
+    const at = projects();
+    await work('thing', 1, { root: at.root, models, ask: tools().ask, check: checks().check });
+    const locked: Io['check'] = async (fill) => {
+      const to = temp('gritship-copy-');
+      // git cannot write here.
+      fs.chmodSync(to, 0o500);
+      try {
+        await fill(to + path.sep);
+      } finally {
+        fs.chmodSync(to, 0o700);
+      }
+      return passed;
+    };
+
+    const did = await recheck('thing', 1, { root: at.root, check: locked });
+
+    expect(did.ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      checks: {
+        ran: false,
+        why: 'failed',
+        detail: expect.stringMatching(/^(fatal|error): .*Permission denied/) as unknown,
+      },
+    });
+    expect(fs.existsSync(at.folder(1))).toBe(true);
+  });
+});
+
+// A sandbox cannot be started inside a sandbox, and the checks need node and npm.
+const boxable =
+  spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true'])
+    .status === 0 && nodeTools() !== null;
+
+describe.skipIf(!boxable)('the checks that GritShip ships', () => {
+  it('run the scripts of the project on the change, shut in, and leave the folder of the task alone', async () => {
+    const at = projects();
+    const outside = temp('gritship-outside-');
+    const lock = {
+      name: 'thing',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      requires: true,
+      packages: { '': { name: 'thing', version: '1.0.0' } },
+    };
+    const scripts = {
+      // Passes on the change of Forge alone.
+      lint: `node -e "process.exit(require('fs').readFileSync('README.md','utf8').includes('/docs.') ? 0 : 1)"`,
+      // Writes into the copy, and tries to write outside of it.
+      test: `node -e "require('fs').writeFileSync('made.txt','x'); require('fs').writeFileSync('${outside}/x','x')"`,
+      build: 'node -e 1',
+    };
+    const ai = tools((dir) => {
+      fixLink(dir);
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ name: 'thing', version: '1.0.0', scripts }),
+      );
+      fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify(lock));
+    });
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask });
+
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({
+      ok: true,
+      checks: {
+        ran: true,
+        steps: [
+          { name: 'lint', ok: true, out: null },
+          { name: 'test', ok: false },
+        ],
+        left: ['build'],
+      },
+    });
+    expect(change?.ok && change.checks?.ran && change.checks.steps[1]?.out).toContain('EPERM');
+    expect(fs.readdirSync(outside)).toEqual([]);
+    // No package was installed in the folder of the task, and no check wrote there.
+    expect(fs.readdirSync(at.folder(1)).sort()).toEqual([
+      '.git',
+      '.gitignore',
+      'README.md',
+      'old.txt',
+      'package-lock.json',
+      'package.json',
+    ]);
+  }, 120_000);
 });
 
 const closed = () => ({ at: '2026-12-22T09:00:00.000Z', as: 'done' }) as const;

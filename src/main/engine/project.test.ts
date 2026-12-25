@@ -595,7 +595,15 @@ describe('list', () => {
   });
 });
 
-describe('answers', () => {
+// GritShip runs the checks of a project shut in, and its own are such checks. There no port can
+// be opened, and these tests need one.
+const online = await new Promise<boolean>((resolve) => {
+  const probe = http.createServer();
+  probe.once('error', () => resolve(false));
+  probe.listen(0, '127.0.0.1', () => probe.close(() => resolve(true)));
+});
+
+describe.skipIf(!online)('answers', () => {
   const serve = async (status: number) => {
     const server = http.createServer((_request, response) => {
       response.writeHead(status).end('x');

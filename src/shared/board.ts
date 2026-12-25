@@ -47,6 +47,38 @@ export type Unforged =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
+/** How one check of a project ended on a change. */
+export interface Step {
+  /** The script of package.json that was run. */
+  name: string;
+  ok: boolean;
+  /** How long it ran, in seconds. */
+  secs: number;
+  /** The end of what it printed, kept only for a step that failed. */
+  out: string | null;
+}
+
+/** Why no check ran on a change. */
+export type Unchecked =
+  /** The project has no package.json, or it names none of the scripts that GritShip runs. */
+  | 'none'
+  /** GritShip cannot install the packages. `detail` names the tool that the project uses, or is null without a lockfile. */
+  | 'manager'
+  /** node or npm was not found on this Mac. */
+  | 'tools'
+  /** The packages could not be installed. `detail` holds the end of what npm printed. */
+  | 'install'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * How the checks of the project ended on a change of Forge. They stop at the first one that
+ * fails: `left` names the ones that did not run after it.
+ */
+export type Checks =
+  | { ran: true; at: string; steps: Step[]; left: string[] }
+  | { ran: false; at: string; why: Unchecked; detail: string | null };
+
 /** What Forge last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -60,6 +92,8 @@ export type Forged =
       files: Filed[];
       /** How many changed files the list leaves out. */
       more: number;
+      /** How the checks of the project ended on this change. Not there before they ran. */
+      checks?: Checks;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 

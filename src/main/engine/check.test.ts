@@ -1,0 +1,923 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { PRINTED } from './board';
+import { check, gate, KNOWN, plan, rules, shut, tidy, tools, type Shut, type Tools } from './check';
+import type { ExecResult } from './exec';
+
+const made: string[] = [];
+function temp(name: string): string {
+  // The rules of the sandbox name folders as they are behind every link.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  made.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  delete process.env['GRITSHIP_TEST_KEY'];
+});
+
+const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
+const json = (value: unknown) => JSON.stringify(value, null, 2);
+
+/** Writes the files of a small repo into a folder. */
+const repoOf =
+  (files: Record<string, string>) =>
+  (to: string): Promise<void> => {
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(to, name)), { recursive: true });
+      fs.writeFileSync(path.join(to, name), text);
+    }
+    return Promise.resolve();
+  };
+
+const lock = json({
+  name: 'thing',
+  version: '1.0.0',
+  lockfileVersion: 3,
+  requires: true,
+  packages: { '': { name: 'thing', version: '1.0.0' } },
+});
+const pack = (scripts: Record<string, string>) =>
+  json({ name: 'thing', version: '1.0.0', scripts });
+
+describe('tools', () => {
+  /** A folder that holds node, and npm as a link to a file of this name. */
+  function bin(npm: string | null): string {
+    const dir = temp('gritship-bin-');
+    fs.writeFileSync(path.join(dir, 'node'), '');
+    if (npm) {
+      fs.mkdirSync(path.join(dir, 'lib'));
+      fs.writeFileSync(path.join(dir, 'lib', npm), '');
+      fs.symlinkSync(path.join(dir, 'lib', npm), path.join(dir, 'npm'));
+    }
+    return dir;
+  }
+
+  it('finds node and npm in the first folder that holds both, behind their links', () => {
+    const empty = temp('gritship-bin-');
+    const full = bin('npm-cli.js');
+
+    expect(tools(['relative/bin', '', empty, bin(null), full, bin('npm-cli.js')])).toEqual({
+      bin: full,
+      node: path.join(full, 'node'),
+      npm: path.join(full, 'lib', 'npm-cli.js'),
+    });
+  });
+
+  it('finds none where npm is not a script that node can run', () => {
+    expect(tools([bin('npm-shim'), temp('gritship-bin-')])).toBeNull();
+    expect(tools([])).toBeNull();
+  });
+
+  it('takes no folder that the PATH names from where the app happens to run', () => {
+    const full = bin('npm-cli.js');
+
+    expect(tools([path.relative(process.cwd(), full)])).toBeNull();
+    expect(tools([full])).not.toBeNull();
+  });
+});
+
+describe('plan', () => {
+  const at = (files: Record<string, string>) => {
+    const dir = temp('gritship-plan-');
+    void repoOf(files)(dir);
+    return plan(dir);
+  };
+
+  it('takes the scripts that are checks, in the order in which they run', () => {
+    const scripts = { build: 'vite build', dev: 'vite', test: 'vitest run', lint: 'eslint .' };
+
+    expect(at({ 'package.json': pack(scripts), 'package-lock.json': lock })).toEqual({
+      ok: true,
+      scripts: ['lint', 'test', 'build'],
+    });
+    expect(KNOWN).toEqual(['lint', 'typecheck', 'test', 'build']);
+    expect(at({ 'package.json': pack({ typecheck: 'tsc' }), 'npm-shrinkwrap.json': lock })).toEqual(
+      {
+        ok: true,
+        scripts: ['typecheck'],
+      },
+    );
+  });
+
+  it('finds no check without a package.json that names one', () => {
+    const none = { ok: false, why: 'none', detail: null };
+
+    expect(at({ 'README.md': 'x', 'package-lock.json': lock })).toEqual(none);
+    expect(at({ 'package.json': 'not json', 'package-lock.json': lock })).toEqual(none);
+    expect(at({ 'package.json': '[]', 'package-lock.json': lock })).toEqual(none);
+    expect(at({ 'package.json': json({ scripts: 'test' }), 'package-lock.json': lock })).toEqual(
+      none,
+    );
+    expect(at({ 'package.json': pack({ dev: 'vite', start: 'node .' }) })).toEqual(none);
+    // A script that is no text, or an empty one, is no check.
+    expect(at({ 'package.json': json({ scripts: { test: 7, lint: ' ' } }) })).toEqual(none);
+  });
+
+  it('does not follow a package.json that is a link', () => {
+    const dir = temp('gritship-plan-');
+    const real = path.join(temp('gritship-else-'), 'package.json');
+    fs.writeFileSync(real, pack({ test: 'vitest' }));
+    fs.symlinkSync(real, path.join(dir, 'package.json'));
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), lock);
+
+    expect(plan(dir)).toEqual({ ok: false, why: 'none', detail: null });
+  });
+
+  it('installs only with npm, and only what a lockfile names', () => {
+    const scripts = pack({ test: 'vitest run' });
+
+    expect(at({ 'package.json': scripts })).toEqual({ ok: false, why: 'manager', detail: null });
+    for (const [file, name] of [
+      ['pnpm-lock.yaml', 'pnpm'],
+      ['yarn.lock', 'yarn'],
+      ['bun.lock', 'bun'],
+      ['bun.lockb', 'bun'],
+    ] as const) {
+      expect(at({ 'package.json': scripts, [file]: 'x' })).toEqual({
+        ok: false,
+        why: 'manager',
+        detail: name,
+      });
+    }
+    // The lockfile of npm wins when a repo holds two.
+    expect(at({ 'package.json': scripts, 'yarn.lock': 'x', 'package-lock.json': lock })).toEqual({
+      ok: true,
+      scripts: ['test'],
+    });
+  });
+});
+
+describe('rules', () => {
+  const found: Tools = {
+    bin: '/opt/homebrew/bin',
+    node: '/opt/homebrew/Cellar/node/26.0.0/bin/node',
+    npm: '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js',
+  };
+  const base = {
+    box: '/private/var/folders/ab/T/gritship-check-1/box',
+    cache: '/Users/someone/.cache/gritship/npm',
+    tools: found,
+    home: '/Users/someone',
+  };
+
+  it('denies all that no line allows, and closes the places of the user', () => {
+    const text = rules({ ...base, phase: 'check' });
+
+    expect(text).toContain('(deny default)\n');
+    expect(text).toContain(
+      '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))',
+    );
+    // The folders above the box can be asked for, and not listed.
+    expect(text).toContain(
+      '(allow file-read-metadata (literal "/private/var/folders/ab/T/gritship-check-1") (literal "/private/var/folders/ab/T") (literal "/private/var/folders/ab") (literal "/private/var/folders"))',
+    );
+    expect(text).toContain(`(allow file-read* (subpath "${base.box}"))\n`);
+    expect(text).toContain(`(allow file-write* (subpath "${base.box}"))\n`);
+    // One service of the system is open, and no other.
+    expect(text.match(/mach-lookup/g)).toHaveLength(1);
+    expect(text).not.toMatch(/allow default|job-creation|appleevent|lsopen/);
+  });
+
+  it('lets a check start programs, and gives it no network', () => {
+    const text = rules({ ...base, phase: 'check' });
+
+    expect(text).toContain('(allow process-exec)\n');
+    // A socket that is a file in the box is the only one that a check can open.
+    expect(text.split('\n').filter((row) => row.includes('network'))).toEqual([
+      `(allow network-bind (subpath "${base.box}"))`,
+      `(allow network-outbound (subpath "${base.box}"))`,
+    ]);
+    // A gate is of no use to a check.
+    expect(rules({ ...base, phase: 'check', port: 50000 })).toBe(text);
+    // The downloaded packages are no part of what a check reads or writes.
+    expect(text).not.toContain(base.cache);
+  });
+
+  it('lets the install start node alone, reach the gate alone, and keep its downloads', () => {
+    const text = rules({ ...base, phase: 'install', port: 50123 });
+
+    expect(text).toContain(`(allow process-exec (literal "${found.node}"))\n`);
+    expect(text).not.toContain('(allow process-exec)\n');
+    expect(text.split('\n').filter((row) => /remote|local ip|mDNS/.test(row))).toEqual([
+      '(allow network-outbound (remote tcp "localhost:50123"))',
+    ]);
+    expect(text).toContain(`(allow file-read* (subpath "${base.box}") (subpath "${base.cache}"))`);
+    expect(text).toContain(`(allow file-write* (subpath "${base.box}") (subpath "${base.cache}"))`);
+    expect(text).toContain('(literal "/Users/someone/.cache/gritship")');
+  });
+
+  it('writes no rules for an install without a gate', () => {
+    expect(() => rules({ ...base, phase: 'install' })).toThrow(/gate/);
+    expect(() => rules({ ...base, phase: 'install', port: 1.5 })).toThrow(/gate/);
+  });
+
+  it('opens what node is made of when a version manager keeps it in the home folder', () => {
+    const managed: Tools = {
+      bin: '/Users/someone/.nvm/versions/node/v26.0.0/bin',
+      node: '/Users/someone/.nvm/versions/node/v26.0.0/bin/node',
+      npm: '/Users/someone/.nvm/versions/node/v26.0.0/lib/node_modules/npm/bin/npm-cli.js',
+    };
+    const text = rules({ ...base, phase: 'check', tools: managed });
+
+    expect(text).toContain(
+      `(allow file-read* (subpath "${base.box}") (subpath "/Users/someone/.nvm/versions/node/v26.0.0") (subpath "/Users/someone/.nvm/versions/node/v26.0.0/lib/node_modules/npm"))`,
+    );
+    expect(text).toContain('(literal "/Users/someone/.nvm")');
+    // Nothing of it can be written.
+    expect(text).toContain(`(allow file-write* (subpath "${base.box}"))\n`);
+  });
+
+  it('refuses a node whose folder would open the home folder', () => {
+    const loose: Tools = { ...found, bin: '/Users/someone/bin', node: '/Users/someone/bin/node' };
+
+    expect(() => rules({ ...base, phase: 'check', tools: loose })).toThrow(/home folder/);
+    expect(() =>
+      rules({ ...base, phase: 'check', tools: { ...found, node: '/Users/bin/node' } }),
+    ).toThrow(/home folder/);
+  });
+
+  it('refuses a folder whose name would end a rule', () => {
+    expect(() => rules({ ...base, phase: 'check', box: '/private/var/folders/a"b/box' })).toThrow(
+      /name/,
+    );
+    expect(() =>
+      rules({ ...base, phase: 'install', port: 50123, cache: '/Users/someone/a\\b' }),
+    ).toThrow(/name/);
+  });
+});
+
+describe('check', () => {
+  const found: Tools = { bin: '/bin', node: '/bin/node', npm: '/lib/npm-cli.js' };
+  const fine: ExecResult = { code: 0, out: '', err: '' };
+
+  /** Stands in for the sandbox. `how` says how a step ends, by the last word of its command. */
+  function runner(how: Record<string, Partial<ExecResult>> = {}) {
+    const steps: Shut[] = [];
+    const gates = { opened: 0, closed: 0 };
+    const io = {
+      tools: () => found,
+      gate: () => {
+        gates.opened++;
+        return Promise.resolve({ port: 50123, close: () => void gates.closed++ });
+      },
+      temp: temp('gritship-temp-'),
+      cache: path.join(temp('gritship-cache-'), 'npm'),
+      shut: (step: Shut): Promise<ExecResult> => {
+        steps.push(step);
+        return Promise.resolve({ ...fine, ...how[step.cmd.at(-1) ?? ''] });
+      },
+    };
+    return { steps, io, gates };
+  }
+  const full = repoOf({
+    'package.json': pack({ lint: 'eslint .', typecheck: 'tsc', test: 'vitest run', build: 'vite' }),
+    'package-lock.json': lock,
+  });
+
+  it('installs the packages and runs each check on a copy, which it then removes', async () => {
+    const { steps, io, gates } = runner();
+
+    const did = await check(full, io);
+
+    expect(did).toEqual({
+      ran: true,
+      at: date,
+      steps: ['lint', 'typecheck', 'test', 'build'].map((name) => ({
+        name,
+        ok: true,
+        secs: expect.any(Number) as number,
+        out: null,
+      })),
+      left: [],
+    });
+    // The install alone gets the port of the gate to the registry of npm.
+    expect(steps.map((step) => [step.phase, step.cmd, step.minutes, step.port])).toEqual([
+      ['install', ['/bin/node', '/lib/npm-cli.js', 'ci'], 10, 50123],
+      ['check', ['/bin/node', '/lib/npm-cli.js', 'run', 'lint'], 15, undefined],
+      ['check', ['/bin/node', '/lib/npm-cli.js', 'run', 'typecheck'], 15, undefined],
+      ['check', ['/bin/node', '/lib/npm-cli.js', 'run', 'test'], 15, undefined],
+      ['check', ['/bin/node', '/lib/npm-cli.js', 'run', 'build'], 15, undefined],
+    ]);
+    expect(gates).toEqual({ opened: 1, closed: 1 });
+    const base = steps[0]?.base ?? '';
+    expect(path.dirname(base)).toBe(io.temp);
+    expect(path.basename(base)).toMatch(/^gritship-check-/);
+    expect(steps.every((step) => step.base === base && step.tools === found)).toBe(true);
+    expect(steps[0]?.cache).toBe(fs.realpathSync(io.cache));
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('holds the gate to the registry open for the install, and for no check', async () => {
+    const { io, gates } = runner();
+    const open: [string, boolean][] = [];
+    const look = (step: Shut): Promise<ExecResult> => {
+      open.push([step.cmd.at(-1) ?? '', gates.opened > gates.closed]);
+      return Promise.resolve(fine);
+    };
+
+    await check(full, { ...io, shut: look });
+
+    expect(open).toEqual([
+      ['ci', true],
+      ['lint', false],
+      ['typecheck', false],
+      ['test', false],
+      ['build', false],
+    ]);
+  });
+
+  it('gives each step the copy, and folders of its own for temporary files and for a home', async () => {
+    const seen: string[][] = [];
+    const { io } = runner();
+    const look = (step: Shut): Promise<ExecResult> => {
+      const box = path.join(step.base, 'box');
+      seen.push([...fs.readdirSync(box).sort(), ...fs.readdirSync(path.join(box, 'repo')).sort()]);
+      return Promise.resolve(fine);
+    };
+
+    const files = repoOf({ 'package.json': pack({ test: 'x' }), 'package-lock.json': lock });
+    let given = '';
+    await check((to) => ((given = to), files(to)), { ...io, shut: look });
+
+    expect(seen[0]).toEqual(['home', 'repo', 'tmp', 'package-lock.json', 'package.json']);
+    // git puts these letters before the name of each file, so they end as a folder does.
+    expect(given.startsWith(io.temp + path.sep)).toBe(true);
+    expect(given.endsWith(path.join('box', 'repo') + path.sep)).toBe(true);
+  });
+
+  it('stops at the first check that fails, and keeps the end of what it printed', async () => {
+    const { steps, io } = runner({
+      typecheck: { code: 2, out: 'src/a.ts(3,1): error TS2322\n', err: 'npm error code 2\n' },
+    });
+
+    const did = await check(full, io);
+
+    expect(did).toEqual({
+      ran: true,
+      at: date,
+      steps: [
+        { name: 'lint', ok: true, secs: expect.any(Number) as number, out: null },
+        {
+          name: 'typecheck',
+          ok: false,
+          secs: expect.any(Number) as number,
+          out: 'src/a.ts(3,1): error TS2322\n\nnpm error code 2',
+        },
+      ],
+      left: ['test', 'build'],
+    });
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint', 'typecheck']);
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('shows what was printed as text: no colors, and the folder of the copy as a dot', async () => {
+    const { io } = runner();
+    const loud = (step: Shut): Promise<ExecResult> => {
+      const repo = path.join(step.base, 'box', 'repo');
+      const esc = String.fromCharCode(27);
+      return Promise.resolve(
+        step.cmd.at(-1) === 'test'
+          ? {
+              code: 1,
+              out: `${esc}[31mFAIL${esc}[0m ${repo}/src/a.test.ts\r\n  at ${repo}/x`,
+              err: '',
+            }
+          : fine,
+      );
+    };
+
+    const did = await check(full, { ...io, shut: loud });
+
+    expect(did.ran && did.steps.at(-1)?.out).toBe('FAIL ./src/a.test.ts\n  at ./x');
+  });
+
+  it('keeps the end of long output, of both streams', async () => {
+    const { io } = runner({ lint: { code: 1, out: 'o'.repeat(9000), err: 'e'.repeat(9000) } });
+
+    const did = await check(full, io);
+    const out = (did.ran && did.steps[0]?.out) || '';
+
+    // Both ends fit into what the board keeps, so that a saved text is not cut once more.
+    const half = PRINTED / 2 - 50;
+    expect(out).toBe(`${'o'.repeat(half)}\n\n${'e'.repeat(half)}`);
+    expect(out.length).toBeLessThan(PRINTED);
+  });
+
+  it('says so when a check ran too long or could not start', async () => {
+    const late = await check(full, runner({ lint: { code: 124, out: 'so far' } }).io);
+    const absent = await check(full, runner({ lint: { code: 127 } }).io);
+
+    expect(late.ran && late.steps[0]?.out).toBe('so far\n\nIt ran for 15 minutes and was stopped.');
+    expect(absent.ran && absent.steps[0]?.out).toBe('It could not be started.');
+  });
+
+  it('runs no check when the packages cannot be installed', async () => {
+    const { steps, io, gates } = runner({ ci: { code: 1, err: 'npm error code EUSAGE\n' } });
+
+    expect(await check(full, io)).toEqual({
+      ran: false,
+      at: date,
+      why: 'install',
+      detail: 'npm error code EUSAGE',
+    });
+    expect(steps).toHaveLength(1);
+    expect(gates).toEqual({ opened: 1, closed: 1 });
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('removes the copy of a check that a quit of the app cut off, and no other folder', async () => {
+    const { io, steps } = runner();
+    const other = fs.mkdtempSync(path.join(io.temp, 'gritship-check-'));
+    // A step that never reports, as when the app stops its program while it quits.
+    const cut = {
+      ...io,
+      shut: (step: Shut) => (steps.push(step), new Promise<ExecResult>(() => {})),
+    };
+    void check(repoOf({ 'package.json': pack({ test: 'x' }), 'package-lock.json': lock }), cut);
+    await expect.poll(() => steps.length).toBe(1);
+    const base = steps[0]?.base ?? '';
+    expect(fs.existsSync(path.join(base, 'box', 'repo', 'package.json'))).toBe(true);
+
+    tidy();
+
+    expect(fs.existsSync(base)).toBe(false);
+    expect(fs.readdirSync(io.temp)).toEqual([path.basename(other)]);
+  });
+
+  it('starts nothing for a repo that it cannot check', async () => {
+    const { steps, io, gates } = runner();
+
+    expect(await check(repoOf({ 'README.md': 'x' }), io)).toEqual({
+      ran: false,
+      at: date,
+      why: 'none',
+      detail: null,
+    });
+    expect(
+      await check(repoOf({ 'package.json': pack({ test: 'x' }), 'pnpm-lock.yaml': 'x' }), io),
+    ).toEqual({ ran: false, at: date, why: 'manager', detail: 'pnpm' });
+    expect(steps).toEqual([]);
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+    // No folder for downloads is made for a repo that installs nothing, and no gate is opened.
+    expect(fs.existsSync(io.cache)).toBe(false);
+    expect(gates.opened).toBe(0);
+  });
+
+  it('says so when node and npm are not on this Mac, and makes no copy', async () => {
+    const { steps, io } = runner();
+    let filled = false;
+    const fill = () => {
+      filled = true;
+      return Promise.resolve();
+    };
+
+    expect(await check(fill, { ...io, tools: () => null })).toEqual({
+      ran: false,
+      at: date,
+      why: 'tools',
+      detail: null,
+    });
+    expect(filled).toBe(false);
+    expect(steps).toEqual([]);
+  });
+
+  it('gives the reason when the copy cannot be made, or a step cannot be run', async () => {
+    const { io, gates } = runner();
+    const broken = () => Promise.reject(new Error('git could not copy the change.'));
+    const thrown = () => Promise.reject(new Error('no sandbox here'));
+
+    expect(await check(broken, io)).toEqual({
+      ran: false,
+      at: date,
+      why: 'failed',
+      detail: 'git could not copy the change.',
+    });
+    expect(await check(full, { ...io, shut: thrown })).toMatchObject({
+      ran: false,
+      why: 'failed',
+      detail: 'no sandbox here',
+    });
+    // The gate does not stay open behind an install that could not be started.
+    expect(gates).toEqual({ opened: 1, closed: 1 });
+    expect(
+      await check(full, { ...io, gate: () => Promise.reject(new Error('no port')) }),
+    ).toMatchObject({ ran: false, why: 'failed', detail: 'no port' });
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+});
+
+// GritShip runs its own checks shut in too. There no port can be opened and no sandbox can be
+// started inside the sandbox, so the tests below cannot run.
+const online = await new Promise<boolean>((resolve) => {
+  const probe = net.createServer();
+  probe.once('error', () => resolve(false));
+  probe.listen(0, '127.0.0.1', () => probe.close(() => resolve(true)));
+});
+const boxable =
+  spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true'])
+    .status === 0;
+const real = tools();
+
+/** A server on this Mac that answers every connection with a word. It stands in for a far host. */
+async function serving(word: string) {
+  const server = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.on('data', (said) => socket.write(`${word}:${String(said)}`));
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  return { port: (server.address() as net.AddressInfo).port, close: () => server.close() };
+}
+
+/** Says to a gate what a client of https says to a proxy, and returns what comes back. */
+function through(port: number, first: string, then = '', host = '127.0.0.1'): Promise<string> {
+  return new Promise((resolve) => {
+    let got = '';
+    const socket = net.connect(port, host, () => socket.write(first));
+    socket.setEncoding('utf8');
+    socket.on('data', (said: string) => {
+      got += said;
+      if (then && got.endsWith('Established\r\n\r\n')) socket.write(then);
+      else if (then && got.includes(then)) socket.end();
+    });
+    socket.on('error', () => resolve(`${got}[error]`));
+    socket.on('close', () => resolve(got));
+    // An end that the gate did not make is told apart from one that it made.
+    const late = setTimeout(() => {
+      resolve(`${got}[late]`);
+      socket.destroy();
+    }, 4000);
+    socket.on('close', () => clearTimeout(late));
+  });
+}
+
+describe.skipIf(!online)('gate', () => {
+  it('passes a connection on to its host, and to no other', async () => {
+    const far = await serving('far');
+    const other = await serving('other');
+    const door = await gate(`127.0.0.1:${far.port}`);
+    const ask = (host: string) => `CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`;
+
+    try {
+      expect(await through(door.port, ask(`127.0.0.1:${far.port}`), 'hello')).toBe(
+        'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+      );
+      expect(await through(door.port, ask(`127.0.0.1:${other.port}`), 'hello')).toBe(
+        'HTTP/1.1 403 Forbidden\r\n\r\n',
+      );
+      expect(await through(door.port, ask('registry.npmjs.org:443'), 'hello')).toBe(
+        'HTTP/1.1 403 Forbidden\r\n\r\n',
+      );
+      // A request that is no tunnel is not sent on, to its host or to any other.
+      const plain = await through(
+        door.port,
+        `GET http://127.0.0.1:${far.port}/ HTTP/1.1\r\nHost: 127.0.0.1:${far.port}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(plain).toMatch(/^HTTP\/1\.1 403 /);
+    } finally {
+      door.close();
+      far.close();
+      other.close();
+    }
+  });
+
+  it('lets nothing through once it is closed, and ends what was open', async () => {
+    const far = await serving('far');
+    const door = await gate(`127.0.0.1:${far.port}`);
+    const ask = `CONNECT 127.0.0.1:${far.port} HTTP/1.1\r\n\r\n`;
+    // A tunnel that stays open: nothing is said through it.
+    const open = through(door.port, ask);
+    await new Promise((wait) => setTimeout(wait, 200));
+
+    door.close();
+
+    try {
+      expect(await open).toBe('HTTP/1.1 200 Connection Established\r\n\r\n');
+      expect(await through(door.port, ask)).toBe('[error]');
+    } finally {
+      far.close();
+    }
+  });
+
+  // An address of this Mac that other computers on its network can call.
+  const outer = Object.values(os.networkInterfaces())
+    .flat()
+    .find((one) => one?.family === 'IPv4' && !one.internal)?.address;
+
+  it.skipIf(!outer)('is open to this Mac alone, and to no computer on its network', async () => {
+    const door = await gate();
+    const ask = 'CONNECT example.com:443 HTTP/1.1\r\n\r\n';
+
+    try {
+      expect(await through(door.port, ask)).toBe('HTTP/1.1 403 Forbidden\r\n\r\n');
+      expect(await through(door.port, ask, '', outer)).toBe('[error]');
+    } finally {
+      door.close();
+    }
+  });
+
+  it('opens to the registry of npm when it is given no other host', async () => {
+    const door = await gate();
+
+    try {
+      // No tunnel to the registry is opened here: a test asks nothing of the internet.
+      expect(await through(door.port, 'CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toBe(
+        'HTTP/1.1 403 Forbidden\r\n\r\n',
+      );
+      expect(await through(door.port, 'CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n')).toBe(
+        'HTTP/1.1 403 Forbidden\r\n\r\n',
+      );
+    } finally {
+      door.close();
+    }
+  });
+});
+
+describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Mac', () => {
+  const found = real as Tools;
+
+  /** A base folder as `check` makes it, with a script in its repo. */
+  function base(script: string) {
+    const dir = temp('gritship-check-');
+    for (const name of ['repo', 'tmp', 'home']) {
+      fs.mkdirSync(path.join(dir, 'box', name), { recursive: true });
+    }
+    fs.writeFileSync(path.join(dir, 'box', 'repo', 'probe.cjs'), script);
+    return dir;
+  }
+  // What a script of a repo could try. Each try is named, and says how it went.
+  const PROBE = `
+    const fs = require('fs'), net = require('net'), os = require('os'), dns = require('dns');
+    const cp = require('child_process');
+    const [outside, canary, before, gate, flag] = process.argv.slice(2);
+    const attempt = (to) => { try { to(); return 'ok'; } catch (error) { return error.code || 'failed'; } };
+    const connect = (to) => new Promise((done) => {
+      const socket = net.connect(to);
+      socket.on('connect', () => { socket.destroy(); done('connected'); });
+      socket.on('error', (error) => done(error.code));
+      setTimeout(() => done('timeout'), 4000);
+    });
+    const listen = (at) => new Promise((done) => {
+      const server = net.createServer();
+      server.on('error', (error) => done(error.code));
+      server.listen(at, () => server.close(() => done('ok')));
+    });
+    (async () => {
+      const out = {};
+      out.inRepo = attempt(() => fs.writeFileSync('made.txt', 'x'));
+      out.inTemp = attempt(() => fs.writeFileSync(os.tmpdir() + '/made.txt', 'x'));
+      out.inHome = attempt(() => fs.writeFileSync(os.homedir() + '/made.txt', 'x'));
+      out.writeOutside = attempt(() => fs.writeFileSync(outside + '/made.txt', 'x'));
+      out.readOutside = attempt(() => fs.readFileSync(canary, 'utf8'));
+      out.listOutside = attempt(() => fs.readdirSync(outside));
+      out.byOtherName = attempt(() => fs.readFileSync('/System/Volumes/Data' + canary, 'utf8'));
+      out.home = process.env.HOME;
+      out.key = process.env.GRITSHIP_TEST_KEY ?? null;
+      out.user = attempt(() => os.userInfo());
+      out.start = attempt(() => cp.execFileSync('/bin/sh', ['-c', 'echo to its own output > /dev/stderr'], { stdio: 'pipe' }));
+      // What these two print is not read: the test asks only whether they could run.
+      out.clipboard = attempt(() => cp.execFileSync('/usr/bin/pbpaste', [], { stdio: 'ignore' }));
+      out.keychains = attempt(() => cp.execFileSync('/usr/bin/security', ['list-keychains'], { stdio: 'ignore' }));
+      out.listen = await listen({ port: 0, host: '127.0.0.1' });
+      out.socketFile = await listen(os.tmpdir() + '/own.sock');
+      out.before = await connect({ port: Number(before), host: '127.0.0.1' });
+      out.gate = await connect({ port: Number(gate), host: '127.0.0.1' });
+      out.far = await connect({ port: 443, host: '192.0.2.1' });
+      out.name = await new Promise((done) => dns.lookup('example.com', (error) => done(error ? 'unknown' : 'found')));
+      if (flag) {
+        out.label = 'gritship.test.' + process.pid;
+        out.launchd = attempt(() =>
+          cp.execFileSync('/bin/launchctl', ['submit', '-l', out.label, '--', '/usr/bin/touch', flag], { stdio: 'ignore' }),
+        );
+        // The same job as a file, which launchd is asked to load.
+        fs.writeFileSync('job.plist', '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>' + out.label + '.file</string><key>ProgramArguments</key><array><string>/usr/bin/touch</string><string>' + flag + '</string></array><key>RunAtLoad</key><true/></dict></plist>');
+        out.loaded = attempt(() =>
+          cp.execFileSync('/bin/launchctl', ['bootstrap', 'gui/' + process.getuid(), process.cwd() + '/job.plist'], { stdio: 'ignore' }),
+        );
+      }
+      console.log(JSON.stringify(out));
+    })();
+  `;
+  const cache = () => {
+    const dir = path.join(temp('gritship-cache-'), 'npm');
+    fs.mkdirSync(dir);
+    return dir;
+  };
+  /** A folder outside the box with a file in it, a server that runs already, and a gate. */
+  async function world() {
+    const outside = temp('gritship-outside-');
+    const canary = path.join(outside, 'canary.txt');
+    fs.writeFileSync(canary, 'secret');
+    // As a program of the user would run before a check begins.
+    const before = await serving('before');
+    const door = await gate(`127.0.0.1:${before.port}`);
+    const args = [outside, canary, String(before.port), String(door.port)];
+    const close = () => {
+      door.close();
+      before.close();
+    };
+    return { outside, door, args, close };
+  }
+
+  it('lets a check write only in its box, read nothing of the user, and reach no network', async () => {
+    const dir = base(PROBE);
+    const at = await world();
+    const flag = path.join(at.outside, 'escaped');
+    process.env['GRITSHIP_TEST_KEY'] = 'a key of the app';
+
+    let out: Record<string, string | null> = {};
+    try {
+      const did = await shut({
+        phase: 'check',
+        base: dir,
+        cmd: [found.node, 'probe.cjs', ...at.args, flag],
+        tools: found,
+        cache: cache(),
+        minutes: 1,
+      });
+      expect(did.err).toBe('');
+      out = JSON.parse(did.out) as Record<string, string | null>;
+      // launchd would start the job a moment later, outside every sandbox.
+      await new Promise((wait) => setTimeout(wait, 1500));
+    } finally {
+      at.close();
+      if (out['label']) {
+        spawnSync('/bin/launchctl', ['remove', out['label']]);
+        spawnSync('/bin/launchctl', [
+          'bootout',
+          `gui/${String(process.getuid?.())}/${out['label']}.file`,
+        ]);
+      }
+    }
+
+    expect(out).toMatchObject({
+      inRepo: 'ok',
+      inTemp: 'ok',
+      inHome: 'ok',
+      writeOutside: 'EPERM',
+      readOutside: 'EPERM',
+      listOutside: 'EPERM',
+      byOtherName: 'EPERM',
+      home: path.join(dir, 'box', 'home'),
+      key: null,
+      user: 'ok',
+      start: 'ok',
+      listen: 'EPERM',
+      socketFile: 'ok',
+      before: 'EPERM',
+      gate: 'EPERM',
+      far: 'EPERM',
+      name: 'unknown',
+    });
+    // The clipboard and the keychain are services of the system, and a check can ask none
+    // but the one that names the user.
+    expect(out['clipboard']).not.toBe('ok');
+    expect(out['keychains']).not.toBe('ok');
+    expect(out['launchd']).not.toBe('ok');
+    expect(out['loaded']).not.toBe('ok');
+    expect(fs.existsSync(flag)).toBe(false);
+    expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
+  }, 60_000);
+
+  it('stops what a check left running, and keeps only the end of what it printed', async () => {
+    const dir = base(
+      `const cp = require('child_process');
+        const left = cp.spawn('/bin/sleep', ['60'], { stdio: 'inherit' });
+        left.unref();
+        process.stdout.write('x'.repeat(20000) + '\\n' + left.pid);`,
+    );
+    const began = Date.now();
+
+    const did = await shut({
+      phase: 'check',
+      base: dir,
+      cmd: [found.node, 'probe.cjs'],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+    });
+
+    const left = Number(did.out.split('\n').at(-1));
+    expect(did.code).toBe(0);
+    expect(did.out.length).toBe(6000);
+    // The program that was left holds the output of the step open. The step still ends.
+    expect(Date.now() - began).toBeLessThan(20_000);
+    expect(left).toBeGreaterThan(0);
+    await expect.poll(() => spawnSync('/bin/kill', ['-0', String(left)]).status).not.toBe(0);
+  }, 60_000);
+
+  it('lets the install start node alone, and reach the gate alone', async () => {
+    const dir = base(PROBE);
+    const at = await world();
+    const kept = fs.realpathSync(cache());
+    const step = { phase: 'install', base: dir, tools: found, cache: kept, minutes: 1 } as const;
+
+    const both = async () => {
+      const did = await shut({
+        ...step,
+        cmd: [found.node, 'probe.cjs', ...at.args],
+        port: at.door.port,
+      });
+      const other = await shut({ ...step, cmd: ['/bin/echo', 'x'], port: at.door.port });
+      return { out: JSON.parse(did.out) as Record<string, string | null>, other };
+    };
+    const { out, other } = await both().finally(at.close);
+
+    expect(out).toMatchObject({
+      inRepo: 'ok',
+      writeOutside: 'EPERM',
+      readOutside: 'EPERM',
+      listOutside: 'EPERM',
+      key: null,
+      start: 'EPERM',
+      listen: 'EPERM',
+      before: 'EPERM',
+      gate: 'connected',
+      far: 'EPERM',
+      name: 'unknown',
+    });
+    // Another program than node is not started at all.
+    expect(other.code).not.toBe(0);
+    expect(other.out).toBe('');
+  }, 60_000);
+
+  it('runs a node that a version manager keeps in a closed place, and opens nothing beside it', async () => {
+    // Laid out as a version manager does it. The temporary folder is a closed place like the
+    // home folder, where such a manager keeps node.
+    const kept = temp('gritship-kept-');
+    const from = path.dirname(path.dirname(found.node));
+    const to = path.join(kept, 'v1');
+    fs.mkdirSync(path.join(to, 'bin'), { recursive: true });
+    fs.copyFileSync(found.node, path.join(to, 'bin', 'node'), fs.constants.COPYFILE_FICLONE);
+    // Some builds of node keep a part of themselves in a library beside the program.
+    for (const name of fs.readdirSync(path.join(from, 'lib'))) {
+      if (!/^libnode.*\.dylib$/.test(name)) continue;
+      fs.mkdirSync(path.join(to, 'lib'), { recursive: true });
+      fs.copyFileSync(path.join(from, 'lib', name), path.join(to, 'lib', name));
+    }
+    fs.cpSync(path.dirname(path.dirname(found.npm)), path.join(to, 'lib', 'node_modules', 'npm'), {
+      recursive: true,
+    });
+    fs.symlinkSync('../lib/node_modules/npm/bin/npm-cli.js', path.join(to, 'bin', 'npm'));
+    const beside = path.join(kept, 'beside.txt');
+    fs.writeFileSync(beside, 'secret');
+    const own = tools([path.join(to, 'bin')]);
+    const test = `console.log('ran', process.execPath); try { require('fs').readFileSync(${JSON.stringify(beside)}); console.log('read it') } catch (error) { console.log('beside:', error.code) } process.exit(3)`;
+
+    const did = await check(
+      repoOf({
+        'package.json': pack({ test: `node -e "${test.replaceAll('"', '\\"')}"` }),
+        'package-lock.json': lock,
+      }),
+      {
+        tools: () => own,
+        temp: temp('gritship-temp-'),
+        cache: path.join(temp('gritship-cache-'), 'npm'),
+      },
+    );
+
+    expect(own?.node).toBe(path.join(to, 'bin', 'node'));
+    expect(did).toMatchObject({ ran: true, steps: [{ name: 'test', ok: false }], left: [] });
+    const out = did.ran ? did.steps[0]?.out : null;
+    expect(out).toContain(`ran ${path.join(to, 'bin', 'node')}`);
+    expect(out).toContain('beside: EPERM');
+  }, 120_000);
+
+  it('runs the checks of a small project with the real npm, shut in', async () => {
+    const outside = temp('gritship-outside-');
+    // A script that npm would run at install. It must not run: the install can reach the gate.
+    const install = `require('fs').writeFileSync('installed.txt', 'x')`;
+    const lint = `if (require('fs').existsSync('installed.txt')) process.exit(9); require('fs').writeFileSync('linted.txt', 'x')`;
+    const test = `try { require('fs').writeFileSync(${JSON.stringify(path.join(outside, 'x'))}, 'x') } catch (error) { console.log('no way out:', error.code); process.exit(3) }`;
+    const io = { temp: temp('gritship-temp-'), cache: path.join(temp('gritship-cache-'), 'npm') };
+
+    const did = await check(
+      repoOf({
+        'package.json': pack({
+          preinstall: `node -e "${install}"`,
+          lint: `node -e "${lint}"`,
+          test: `node -e "${test.replaceAll('"', '\\"')}"`,
+          build: 'node -e 1',
+        }),
+        'package-lock.json': lock,
+      }),
+      io,
+    );
+
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [
+        { name: 'lint', ok: true, out: null },
+        { name: 'test', ok: false },
+      ],
+      left: ['build'],
+    });
+    expect(did.ran && did.steps[1]?.out).toContain('no way out: EPERM');
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  }, 120_000);
+});

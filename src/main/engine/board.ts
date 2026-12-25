@@ -9,13 +9,16 @@ import path from 'node:path';
 import type {
   Board,
   Changed,
+  Checks,
   Filed,
   Forged,
   Note,
   Priority,
   Ran,
+  Step,
   Task,
   Unchanged,
+  Unchecked,
   Unforged,
   Unrun,
 } from '../../shared/board';
@@ -143,6 +146,32 @@ export function lines(value: unknown, max: number): string {
   return [...clean].slice(0, max).join('').trim();
 }
 
+/** The letters that are kept of what a check printed. */
+export const PRINTED = 6000;
+
+// Colors and cursor moves, which a program writes for a terminal.
+const STYLED = new RegExp(String.fromCharCode(27) + '\\[[0-?]*[ -/]*[@-~]', 'g');
+
+/**
+ * What a program printed, as text for the screen. Its spaces and line breaks stay, since they
+ * line up what it shows. Colors and control characters go, and the newest `max` letters are
+ * kept, from the start of a line: the end says how it went.
+ */
+export function printed(value: unknown, max: number): string {
+  const said = typeof value === 'string' ? value : '';
+  const clean = said
+    .replace(STYLED, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n\t]/gu, '')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n');
+  const letters = [...clean];
+  const kept = letters.slice(-max).join('');
+  // A cut leaves the rest of a line at the top, which reads as a line of its own.
+  const whole = letters.length > max && kept.includes('\n') ? kept.replace(/^.*\n/, '') : kept;
+  return whole.replace(/^\n+/, '').trimEnd();
+}
+
 export type Said = Pick<
   Task,
   'key' | 'title' | 'priority' | 'auto' | 'why' | 'evidence' | 'todo' | 'done'
@@ -215,6 +244,39 @@ export function ranOf(value: unknown): Ran | null {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 
+const UNCHECKED: readonly Unchecked[] = ['none', 'manager', 'tools', 'install', 'failed'];
+
+/** How the checks ended on a change, as it was saved. Null when it does not show. */
+export function checksOf(value: unknown): Checks | null {
+  if (!isRecord(value)) return null;
+  const { at, why } = value;
+  if (!isDate(at)) return null;
+  const names = (list: unknown) =>
+    (Array.isArray(list) ? (list as unknown[]) : []).map((name) => line(name, 40)).filter(Boolean);
+  if (value['ran'] === true) {
+    const steps: Step[] = [];
+    for (const one of Array.isArray(value['steps']) ? (value['steps'] as unknown[]) : []) {
+      const name = isRecord(one) ? line(one['name'], 40) : '';
+      if (!isRecord(one) || !name || typeof one['ok'] !== 'boolean') return null;
+      steps.push({
+        name,
+        ok: one['ok'],
+        secs: count(one['secs']) ?? 0,
+        out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
+      });
+    }
+    if (!steps.length) return null;
+    return { ran: true, at, steps: steps.slice(0, 8), left: names(value['left']).slice(0, 8) };
+  }
+  if (value['ran'] !== false || !UNCHECKED.includes(why as Unchecked)) return null;
+  return {
+    ran: false,
+    at,
+    why: why as Unchecked,
+    detail: printed(value['detail'], PRINTED) || null,
+  };
+}
+
 /** What Forge did for a task, as it was saved. Null when it does not show. */
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
@@ -230,6 +292,8 @@ export function forgedOf(value: unknown): Forged | null {
       files.push({ path: name, added: count(one['added']), removed: count(one['removed']) });
     }
     if (!files.length) return null;
+    // Checks that do not show are only left out. The change is worth more than their record.
+    const checks = checksOf(value['checks']);
     return {
       ok: true,
       at,
@@ -238,6 +302,7 @@ export function forgedOf(value: unknown): Forged | null {
       folder: line(value['folder'], 300),
       files: files.slice(0, FILES),
       more: count(value['more']) ?? 0,
+      ...(checks ? { checks } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -682,6 +747,26 @@ export function forged(
       if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by: 'forge' }];
       return next;
     }),
+  );
+}
+
+/**
+ * Writes down how the checks of the project ended on the change that Forge made at `at`. A
+ * change that was replaced or taken away meanwhile is left as it is: the checks were not its own.
+ */
+export function checked(
+  name: unknown,
+  id: unknown,
+  at: string,
+  checks: Checks,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, checks } }
+        : not('gone'),
+    ),
   );
 }
 

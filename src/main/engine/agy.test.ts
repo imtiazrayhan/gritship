@@ -129,16 +129,30 @@ describe('rules', () => {
     expect(deny).toContain(`read_file(${home}/.ssh)`);
   });
 
-  it('leaves /tmp open for a job in /private/tmp, which is the same place on a Mac', () => {
-    const cwd = fs.mkdtempSync('/private/tmp/gritship-work-');
-    made.push(cwd);
+  // GritShip runs the checks of a project shut in, and its own are such checks. There
+  // /private/tmp is closed, and this test needs a folder in it.
+  const closed = (() => {
+    try {
+      fs.rmdirSync(fs.mkdtempSync('/private/tmp/gritship-probe-'));
+      return false;
+    } catch {
+      return true;
+    }
+  })();
 
-    const { deny } = rules({ tools: ['Read'], cwd }, temp('gritship-home-'));
+  it.skipIf(closed)(
+    'leaves /tmp open for a job in /private/tmp, which is the same place on a Mac',
+    () => {
+      const cwd = fs.mkdtempSync('/private/tmp/gritship-work-');
+      made.push(cwd);
 
-    expect(deny).not.toContain('read_file(/tmp)');
-    expect(deny).not.toContain('read_file(/private/tmp)');
-    expect(deny).toContain('read_file(/var/tmp)');
-  });
+      const { deny } = rules({ tools: ['Read'], cwd }, temp('gritship-home-'));
+
+      expect(deny).not.toContain('read_file(/tmp)');
+      expect(deny).not.toContain('read_file(/private/tmp)');
+      expect(deny).toContain('read_file(/var/tmp)');
+    },
+  );
 
   it('never closes a place that holds the folder of the job', () => {
     const home = temp('gritship-home-');

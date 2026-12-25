@@ -35,6 +35,8 @@ export type Forging =
 export interface Forge {
   /** The number of the task that it works on, or null. */
   task: number | null;
+  /** What goes on for that task: an AI changes the code, or the checks of the project run. */
+  step: 'code' | 'checks' | null;
 }
 
 /** What Forge changed in one file, as text. */

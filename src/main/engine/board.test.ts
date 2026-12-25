@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Changed, Forged, Ran, Task } from '../../shared/board';
+import type { Changed, Checks, Forged, Ran, Task } from '../../shared/board';
 import { Later, type Job } from './ask';
 import {
   add,
   brief,
+  checked,
   choose,
   close,
   comment,
@@ -17,6 +18,8 @@ import {
   NOTES,
   OPEN,
   PER_RUN,
+  printed,
+  PRINTED,
   reopen,
   run,
   settle,
@@ -1303,6 +1306,151 @@ describe('forged', () => {
     expect(kept).toMatchObject({ more: 0, branch: 'a b', folder: '' });
     expect(kept?.ok && kept.files).toHaveLength(FILES);
     expect(read(change({ more: 12 }))?.forged).toMatchObject({ more: 12 });
+  });
+});
+
+describe('printed', () => {
+  it('keeps the lines and the spaces of what a program printed, and takes its colors out', () => {
+    const esc = String.fromCharCode(27);
+    const said = `\n\n${esc}[1m${esc}[31m FAIL ${esc}[0m src/a.test.ts  \r\n    at one (a.ts:3:1)\r\tat two\u0007\n\n\n\n${esc}[2K1 failed\n\n`;
+
+    expect(printed(said, 500)).toBe(
+      ' FAIL  src/a.test.ts\n    at one (a.ts:3:1)\n\tat two\n\n1 failed',
+    );
+    // A line that a program wrote over, as a progress bar does, is a line of its own.
+    expect(printed('10%\r20%\rdone', 500)).toBe('10%\n20%\ndone');
+    expect(printed(5, 500)).toBe('');
+    expect(printed(null, 500)).toBe('');
+  });
+
+  it('keeps the end of a long text, which says how it went', () => {
+    // The rest of a line that was cut is left out: it would read as a line of its own.
+    expect(printed(`${'x'.repeat(50)}\nline two\nthe end`, 20)).toBe('line two\nthe end');
+    expect(printed(`${'x'.repeat(50)}\nthe end`, 9)).toBe('the end');
+    // One long line is kept as far as it fits.
+    expect(printed('x'.repeat(50), 9)).toBe('x'.repeat(9));
+    // A text that fits is not cut at all.
+    expect(printed('  first\nthe end', 500)).toBe('  first\nthe end');
+    // A cut that falls on a line break leaves no empty line at the top.
+    expect(printed('abc\n\nthe end', 8)).toBe('the end');
+    // A letter of two parts is not cut in half.
+    expect(printed('😀😀😀', 2)).toBe('😀😀');
+  });
+});
+
+describe('checked', () => {
+  const passed: Checks = {
+    ran: true,
+    at: '2026-12-24T10:05:00.000Z',
+    steps: [
+      { name: 'lint', ok: true, secs: 4, out: null },
+      { name: 'test', ok: false, secs: 61, out: 'FAIL src/a.test.ts\n  expected 1 to be 2' },
+    ],
+    left: ['build'],
+  };
+  const none: Checks = { ran: false, at: '2026-12-24T10:05:00.000Z', why: 'none', detail: null };
+
+  it('writes onto the change of a task how the checks of the project ended', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { forged: change(), notes: [forges('Changed.')] }), old(2)] });
+
+    const board = after(checked('thing', 1, change().at, passed, root));
+
+    expect(board.tasks).toEqual([
+      old(1, { forged: change({ checks: passed }), notes: [forges('Changed.')] }),
+      old(2),
+    ]);
+    expect(known('thing', root).tasks).toEqual(board.tasks);
+    // Checks that ran again take the place of the ones before.
+    expect(after(checked('thing', 1, change().at, none, root)).tasks[0]?.forged).toEqual(
+      change({ checks: none }),
+    );
+  });
+
+  it('writes nothing onto a change that is not the one that was checked', () => {
+    const root = projects();
+    const failed: Forged = { ok: false, at: change().at, why: 'empty', detail: null };
+    putBoard(root, { tasks: [old(1, { forged: change() }), old(2), old(3, { forged: failed })] });
+    const file = fs.readFileSync(boardFile(root), 'utf8');
+
+    // Forge started again meanwhile: the change has another date.
+    expect(checked('thing', 1, '2026-12-24T09:00:00.000Z', passed, root)).toMatchObject({
+      why: 'gone',
+    });
+    // No change, a change that failed, no such task, no such project.
+    expect(checked('thing', 2, change().at, passed, root)).toMatchObject({ why: 'gone' });
+    expect(checked('thing', 3, change().at, passed, root)).toMatchObject({ why: 'gone' });
+    expect(checked('thing', 9, change().at, passed, root)).toMatchObject({ why: 'gone' });
+    expect(checked('nothing', 1, change().at, passed, root)).toMatchObject({ why: 'unknown' });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+  });
+
+  it('reads checks that were changed by hand like the answer of a model', () => {
+    const root = projects();
+    const read = (checks: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+
+    expect(read(passed)).toEqual(change({ checks: passed }));
+    expect(read(none)).toEqual(change({ checks: none }));
+    for (const why of ['none', 'manager', 'tools', 'install', 'failed']) {
+      expect(read({ ...none, why, detail: 'pnpm' })).toEqual(
+        change({ checks: { ...none, why, detail: 'pnpm' } }),
+      );
+    }
+
+    // Checks that do not show are left out. The change stays: it is worth more than they are.
+    for (const bad of [
+      'passed',
+      5,
+      [],
+      { ...passed, ran: 'yes' },
+      { ...passed, at: 'yesterday' },
+      { ...passed, steps: [] },
+      { ...passed, steps: 'lint' },
+      { ...passed, steps: ['lint'] },
+      { ...passed, steps: [{ name: '', ok: true, secs: 1, out: null }] },
+      { ...passed, steps: [{ name: 'lint', ok: 'yes', secs: 1, out: null }] },
+      { ...none, why: 'tired' },
+      { ...none, at: null },
+      { at: none.at, why: 'none', detail: null },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+
+    // What was printed is kept for a step that failed, cleaned and cut. A name is one line.
+    const esc = String.fromCharCode(27);
+    const odd = read({
+      ran: true,
+      at: passed.at,
+      steps: [
+        { name: 'li\nnt', ok: true, secs: -3, out: 'all fine' },
+        { name: 'test', ok: false, secs: 2.5, out: `${'x'.repeat(PRINTED)}${esc}[31m\n  the end` },
+        { name: 'build', ok: false, secs: 7, out: 5 },
+      ],
+      left: ['a\nb', 5, '', 'build'],
+    });
+    expect(odd?.ok && odd.checks).toEqual({
+      ran: true,
+      at: passed.at,
+      steps: [
+        { name: 'li nt', ok: true, secs: 0, out: null },
+        { name: 'test', ok: false, secs: 0, out: '  the end' },
+        { name: 'build', ok: false, secs: 7, out: null },
+      ],
+      left: ['a b', 'build'],
+    });
+    expect(read({ ...none, why: 'install', detail: `a\n  b${esc}[0m` })).toMatchObject({
+      checks: { detail: 'a\n  b' },
+    });
+    expect(read({ ...none, detail: 5 })).toMatchObject({ checks: { detail: null } });
+    // Long lists are cut.
+    const many = Array.from({ length: 12 }, (_, n) => ({ name: `s${n}`, ok: true, secs: 1 }));
+    const long = read({ ...passed, steps: many, left: many.map((one) => one.name) });
+    expect(
+      long?.ok && long.checks?.ran && [long.checks.steps.length, long.checks.left.length],
+    ).toEqual([8, 8]);
   });
 });
 
