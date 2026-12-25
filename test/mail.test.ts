@@ -51,6 +51,18 @@ describe('the secrets of the mail connections', () => {
     expect(mail).not.toMatch(/console\.|\blogger\b|\bexec\b|child_process/);
   });
 
+  // The page asks for a sending in one place. That place is the part that the first press opens,
+  // which shows who sends, to whom and the subject.
+  it('are used for an email only after a second press', () => {
+    expect(holding(/\bsignal\s*\.send\(/)).toEqual(['renderer/src/Tasks.tsx']);
+    const drafts = code.get('renderer/src/Reach.tsx') ?? '';
+    expect(drafts.match(/\bsend\(/g)).toHaveLength(1);
+    expect(drafts).toMatch(
+      /<Confirm\s[^<]*?send=\{\(\) => \{\s+setAsked\(null\);\s+send\(draft\.id, connection\.service\);/,
+    );
+    expect(drafts).toContain('onClick={() => setAsked(service)}');
+  });
+
   // The engine runs in the tests without a window, and the keychain is Electron's to ask.
   it('leave the engine without Electron', () => {
     expect(holding(/from 'electron'/).filter((file) => file.includes('engine'))).toEqual([]);

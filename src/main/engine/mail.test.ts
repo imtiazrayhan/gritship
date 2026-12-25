@@ -378,6 +378,29 @@ describe('connect', () => {
     expect(fs.readdirSync(io.root)).toEqual([]);
   });
 
+  // A Mac is often named after its user, and every reader of an email can see the greeting in it.
+  it('tells the server no name of this Mac', async () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('mac-of-sam.example.com');
+    const { smtp, said, letters } = await gmail();
+
+    await connect(google, { ...io, smtp });
+    await post('gmail', mail, once, { ...io, smtp });
+
+    expect(said.map(({ host }) => host)).toEqual(['[127.0.0.1]', '[127.0.0.1]']);
+    expect(letters).toHaveLength(1);
+    expect(letters[0]).not.toContain('mac-of-sam');
+  });
+
+  it('says only that it failed when the record cannot be written', async () => {
+    const { smtp } = await gmail();
+    // A file stands where the folder of GritShip should be.
+    const root = path.join(io.root, 'taken');
+    fs.writeFileSync(root, '');
+
+    expect(await connect(google, { ...io, smtp, root })).toEqual({ ok: false, why: 'failed' });
+    expect(await connect(api, { ...io, root })).toEqual({ ok: false, why: 'failed' });
+  });
+
   it('writes no word about a sign-in, also when it fails', async () => {
     const { smtp } = await gmail();
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
