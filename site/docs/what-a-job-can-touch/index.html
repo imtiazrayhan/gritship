@@ -60,6 +60,7 @@
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -82,6 +83,7 @@
         <a href="#edits">A job that changes files</a>
         <a href="#checks">The checks of a project</a>
         <a href="#outside">What the AI reads is no order</a>
+        <a href="#mail">Your mail connections</a>
         <a href="#window">The window of the app</a>
       </nav>
 
@@ -98,6 +100,7 @@
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
+        <li><strong>No secret of your mail.</strong> A job never gets the app password or the API key of a <a href="#mail">mail connection</a>.</li>
         <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar and Beacon refuse the answer of a model that could read nothing of the product. Signal refuses the answer of a model that could not search the web.</li>
       </ul>
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
@@ -126,7 +129,7 @@
       <ul>
         <li><strong>Nothing of your Mac to read.</strong> The job has no file tool, and it runs in an empty folder.</li>
         <li><strong>No address of a person.</strong> A page could talk the AI into passing on what it was told. So of your project the job is told only its name, what the product is, who it is for, its address, and the names of the sites of the people whom Signal proposed before.</li>
-        <li><strong>Nothing is sent.</strong> The job gives back a list of drafts. GritShip <a href="/docs/signal#checks">checks each one</a> and sends none.</li>
+        <li><strong>Nothing is sent.</strong> The job gives back a list of drafts. GritShip <a href="/docs/signal#checks">checks each one</a>, and none goes out before you send it.</li>
       </ul>
       <p>This job can start by itself. While Helm and its switch “Runs of Signal” are on, <a href="/docs/tasks#runs">Helm starts a run</a> about once a day, and you press no button. The switch is off until you turn it on. No AI can turn it: it is in a file outside the folder of every job. The same limits hold for such a run.</p>
       <p>What these limits do not cover: a page can hold words that are written to put a person or a sentence into a draft. The AI is told to leave the site of such a page out, and that is no guarantee. GritShip opens no page of a person. So look at the page and read the whole draft before you send it.</p>
@@ -212,6 +215,15 @@
       </ul>
       <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list. Forge works on one when you press its button, or when you <a href="/docs/tasks#give">let Helm give it tasks</a>. With that switch on, a wrong task can lead to a changed branch and a pull request on GitHub before a person read the task or the change. With <a href="/docs/tasks#release">the release</a> on too, it can reach the main branch. No AI can turn either switch: both are in files outside the folder of every job. A fooled run of Signal can give a draft with a wrong address or wrong words, and no draft goes out before you send it.</p>
 
+      <h2 id="mail">Your mail connections</h2>
+      <p>When you <a href="/docs/mail">connect Gmail or Resend</a>, GritShip holds a secret of yours: an app password or an API key. GritShip itself sends the email, and no AI takes part in that.</p>
+      <ul>
+        <li><strong>No AI gets the secret.</strong> It is in no prompt, and in the environment of no program that GritShip starts. The file that holds it is outside the folder of every job, and the secret in it is encrypted.</li>
+        <li><strong>Two servers, and no other.</strong> An app password goes to <code>smtp.gmail.com</code>, and an API key to <code>api.resend.com</code>. Both names are written into the code. No setting and no variable of the environment changes them.</li>
+        <li><strong>Two presses for one draft.</strong> No job, no agent and no timer sends an email. The app refuses a second send of a draft while the first goes on.</li>
+        <li><strong>The draft is still text from outside.</strong> An AI wrote it from pages of strangers. So GritShip checks its address, its subject and its lengths once more right before it sends. A draft with a line break in the subject, which could add a receiver, is not sent.</li>
+      </ul>
+
       <h2 id="window">The window of the app</h2>
       <p>The screens are a web page inside the app, and they are kept apart from your Mac as well.</p>
       <ul>
@@ -219,6 +231,7 @@
         <li>It reaches the rest of the app through a fixed list of questions, such as “which projects are there” and “read this project”. It cannot name a file, a program or a channel of its own.</li>
         <li>The app answers only its own page. It opens no other window and loads no other address.</li>
         <li>Three buttons open an address outside the app. “Open the pull request page”, or “Open pull request 12” when there is one, opens a page of GitHub in your browser. “Open the page” opens, in your browser too, the page on which the AI of Signal says that it read an address. “Open in your mail program” opens a draft of Signal in the program that your Mac uses for mail. The app itself makes each of these addresses: the first from the address of the repo on GitHub and the words of the task or the number of its pull request, and the other two from <code>signal.json</code>. The page of the app gives no part of them.</li>
+        <li>A secret goes one way. When you connect mail, the page gives the app password or the API key to the app once and empties the field. No answer of the app to the page holds it.</li>
         <li>What the page sends is checked where it is read. A name of a project is only compared with the folders that are on the disk, so it never becomes part of a path. The address of a live page must be one of a page on the web: a name without a dot, a number of a machine and an address with a sign-in in it are refused before anything is asked for.</li>
       </ul>
       <p>Did you find a limit that does not hold? Please <a href="https://github.com/imtiazrayhan/gritship/issues">open an issue on GitHub</a>.</p>

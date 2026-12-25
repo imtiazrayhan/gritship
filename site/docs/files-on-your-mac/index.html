@@ -60,6 +60,7 @@
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -72,10 +73,11 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · On your Mac</p>
       <h1>Files on your Mac</h1>
-      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. This page lists what it writes there, what it never keeps, and how to remove it.</p>
+      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. When you connect mail, one key is in your keychain too. This page lists what it writes there, what it never keeps, and how to remove it.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#projects">The projects</a>
+        <a href="#mail">Your mail connections</a>
         <a href="#cache">The cache folder</a>
         <a href="#temporary">Temporary folders</a>
         <a href="#login">The file for the start at login</a>
@@ -270,7 +272,7 @@
     "summary": "One site lists booking tools for small shops and has none for hair salons."
   }
 }</code></pre>
-      <p><code>drafts</code> holds a draft for each person whom <a href="/docs/signal">Signal</a> proposed. <code>kind</code> is <code>link</code> for a person whose site could link to the product, and <code>partner</code> for a person whose own product fits together with it. <code>page</code> is the page on which the AI says that it read the address. <code>name</code> is empty when that page gave no name. A draft that you sent or dismissed also has <code>"closed": { "at": "2026-12-25T11:00:00.000Z", "as": "sent" }</code>, where <code>as</code> is <code>sent</code> or <code>dismissed</code>.</p>
+      <p><code>drafts</code> holds a draft for each person whom <a href="/docs/signal">Signal</a> proposed. <code>kind</code> is <code>link</code> for a person whose site could link to the product, and <code>partner</code> for a person whose own product fits together with it. <code>page</code> is the page on which the AI says that it read the address. <code>name</code> is empty when that page gave no name. A draft that you sent or dismissed also has <code>"closed": { "at": "2026-12-25T11:00:00.000Z", "as": "sent" }</code>, where <code>as</code> is <code>sent</code> or <code>dismissed</code>. When GritShip sent it through a <a href="/docs/mail">mail connection</a>, <code>closed</code> also has <code>"through": "gmail"</code> or <code>"through": "resend"</code>.</p>
       <p><code>last</code> says how the last run of Signal ended. <code>left</code> counts the people whom the AI named and GritShip left out. After a run that failed, <code>last</code> holds the reason. A run that could not begin, for example because 10 drafts waited, is not written here.</p>
       <p>A draft is never removed from this file. The list is also the record of everyone whom Signal proposed, and nobody on it is proposed again.</p>
       <p>The file holds the addresses of other people. So GritShip writes it with the mode <code>0600</code>: your user account on the Mac can read it, and the other user accounts cannot.</p>
@@ -293,6 +295,28 @@
       </ul>
       <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar or of Beacon sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
       <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
+
+      <h2 id="mail">Your mail connections</h2>
+      <p>When you <a href="/docs/mail">connect Gmail or Resend</a>, GritShip writes one more file. It stands beside the folder <code>projects</code>, because a connection is for all your projects.</p>
+<pre tabindex="0"><code>~/.gritship/
+  mail.json         <span class="say">your mail connections, with each secret encrypted</span>
+  projects/</code></pre>
+<pre tabindex="0"><code>{
+  "gmail": {
+    "address": "you@gmail.com",
+    "name": "Your Name",
+    "added": "2026-12-25T10:50:00.000Z",
+    "secret": "…"
+  },
+  "resend": {
+    "address": "you@your-product.com",
+    "name": "",
+    "added": "2026-12-25T10:55:00.000Z",
+    "secret": "…"
+  }
+}</code></pre>
+      <p>The file holds only the kinds that you connected. <code>name</code> is empty when you gave none. <code>secret</code> is the app password or the API key, encrypted. The key for it is not in the file. It is in the keychain of your Mac, in the entry “GritShip Safe Storage”. GritShip makes that entry when you connect mail for the first time.</p>
+      <p>GritShip writes the file with the mode <code>0600</code>, as it does <code>signal.json</code>. A connection that does not have this shape, for example after a change by hand, counts as not connected. When you connect again, GritShip writes the file anew. “Remove” takes a connection out of it, and with the last one the file is deleted. The entry in the keychain stays: see <a href="/docs/mail#remove">Remove a connection</a>.</p>
 
       <h2 id="cache">The cache folder</h2>
 <pre tabindex="0"><code>~/.cache/gritship/
@@ -339,11 +363,12 @@
         <li><strong>Your AI sign-in.</strong> It stays with Claude Code or agy. GritShip does not read it.</li>
         <li><strong>The name of your plan.</strong> The first screen shows it, and it is written to no file.</li>
         <li><strong>A GitHub sign-in.</strong> A clone uses the one that git on your Mac already has.</li>
-        <li><strong>A sign-in to your mail.</strong> GritShip sends no email. It opens a draft in your mail program, and it does not see what you send.</li>
-        <li><strong>An API key.</strong> GritShip uses none.</li>
+        <li><strong>A secret of your mail that can be read.</strong> An app password or an API key of Resend is written only encrypted, and only when you <a href="/docs/mail">connect mail</a>.</li>
+        <li><strong>Your mail.</strong> GritShip reads none. When it opens a draft in your mail program, it does not see what you send.</li>
+        <li><strong>An API key for an AI.</strong> GritShip uses none.</li>
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon or of Signal, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon or of Signal, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -362,17 +387,18 @@
             <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Switch the release off for a project, and forget its live page</td><td><code>release.json</code> in the folder of the project</td></tr>
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look.</td></tr>
+            <tr><td>Remove a mail connection</td><td>Nothing by hand: press “Remove” in the part “Mail” of the first screen.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
             <tr><td>Have macOS no longer start GritShip when you log in</td><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td></tr>
-            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code>, and the file for the start at login</td></tr>
+            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code>, and the file for the start at login. When you connected mail, also the entry “GritShip Safe Storage” in the app Keychain Access.</td></tr>
           </tbody>
         </table>
       </div>
       <p>A folder whose name starts with a dot is hidden in the Finder. Press Command-Shift-Period there to show it, or use Terminal.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
-        <a class="prev" href="/docs/signal"><span>Before</span>Signal</a>
+        <a class="prev" href="/docs/mail"><span>Before</span>Mail</a>
         <a class="next" href="/docs/what-a-job-can-touch"><span>Next</span>What a job can touch</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>

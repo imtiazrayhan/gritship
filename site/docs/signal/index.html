@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signal · GritShip docs</title>
-<meta name="description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and you send it from your own mail program.">
+<meta name="description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
 <link rel="canonical" href="https://www.gritship.com/docs/signal">
 <meta property="og:url" content="https://www.gritship.com/docs/signal">
 <meta property="og:title" content="Signal · GritShip docs">
-<meta property="og:description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and you send it from your own mail program.">
+<meta property="og:description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -60,6 +60,7 @@
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal" aria-current="page">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -72,7 +73,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Press “Run Signal now”, or <a href="/docs/tasks#runs">let Helm start the runs</a>. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends no email. You read a draft, send it from your own mail program, and say so in the app.</p>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Press “Run Signal now”, or <a href="/docs/tasks#runs">let Helm start the runs</a>. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app. Or you <a href="/docs/mail">connect Gmail or Resend</a>, and send it from the app with two presses.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -178,15 +179,19 @@
           <dd>Opens the draft in the program that your Mac uses for mail, with the address, the subject and the text filled in. This sends nothing. Change the words there if you want to, add your name, and send the email yourself. GritShip does not see what you send.</dd>
         </div>
         <div>
+          <dt>“Send with Gmail” and “Send with Resend”</dt>
+          <dd>One button for each <a href="/docs/mail">mail connection</a> that you made. Without one, neither is there. The first press shows who sends, to whom, and the subject. The second press, on “Send now”, <a href="/docs/mail#send">sends the email</a> as it stands and marks the draft as sent.</dd>
+        </div>
+        <div>
           <dt>“I sent it”</dt>
-          <dd>Press this after you sent the email. GritShip cannot see whether you did, so it takes your word.</dd>
+          <dd>Press this after you sent the email from your mail program. GritShip cannot see whether you did, so it takes your word.</dd>
         </div>
         <div>
           <dt>“Dismiss”</dt>
           <dd>You do not want this email sent.</dd>
         </div>
       </dl>
-      <p>Each draft that waits says of the last two: “"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.” A draft that you sent or dismissed has no button for the mail program, so that nobody gets the same email twice.</p>
+      <p>Each draft that waits says of the last two: “"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.” A draft that you sent or dismissed has no button for the mail program and none that sends, so that nobody gets the same email twice.</p>
       <p>The draft itself stays. It moves to a row below the others, such as “3 drafts that were sent or dismissed”. GritShip never removes a draft, because the list is also the record of everyone whom Signal proposed.</p>
 
       <h2 id="limits">How many drafts</h2>
@@ -200,7 +205,7 @@
 
       <h2 id="does-not">What Signal does not do</h2>
       <ul>
-        <li><strong>It sends no email.</strong> GritShip has no sign-in to your mail and does not read your mail. So it does not know whether a person answered.</li>
+        <li><strong>It sends no email by itself.</strong> GritShip sends a draft only when you <a href="/docs/mail">connected Gmail or Resend</a>, and only after two presses of yours for that one draft. It does not read your mail. So it does not know whether a person answered.</li>
         <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
         <li><strong>It adds no task.</strong> What Signal finds is in its own part of the screen, and it changes no code.</li>
         <li><strong>It does not start by itself, unless you switch that on.</strong> The section of Helm has the switch “Runs of Signal”, which is off at first. With it on, and while Helm is on, <a href="/docs/tasks#runs">Helm has Signal run</a> when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you.</li>
@@ -277,7 +282,7 @@
           <dd>The draft was taken out of the file while the screen showed it.</dd>
         </div>
         <div>
-          <dt>“There is no draft to open. It does not wait for you any more, or the file signal.json cannot be read.”</dt>
+          <dt>“There is no draft to open. It does not wait for you any more, GritShip sends it now, or the file signal.json cannot be read.”</dt>
           <dd>No mail program was opened.</dd>
         </div>
         <div>
@@ -294,6 +299,8 @@
         </div>
       </dl>
 
+      <p>What the screen says about an email that GritShip sends is on the page <a href="/docs/mail#sending">Mail</a>.</p>
+
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
@@ -302,7 +309,7 @@
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs/tasks"><span>Before</span>Tasks</a>
-        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+        <a class="next" href="/docs/mail"><span>Next</span>Mail</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
     </article>

@@ -60,6 +60,7 @@
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -80,6 +81,7 @@
         <a href="#limits-test">The limits test of agy</a>
         <a href="#models">Who does what</a>
         <a href="#account">What GritShip sees of your account</a>
+        <a href="#mail">Mail</a>
       </nav>
 
       <h2 id="tools">The two tools</h2>
@@ -190,12 +192,15 @@
 
       <h2 id="account">What GritShip sees of your account</h2>
       <ul>
-        <li>GritShip never asks for a sign-in, and has no field for one. You sign in to a tool in Terminal, and the tool keeps that sign-in itself.</li>
+        <li>GritShip never asks for the sign-in of an AI tool, and has no field for one. You sign in to a tool in Terminal, and the tool keeps that sign-in itself.</li>
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
         <li>From agy, it takes whether the list of your quota came back.</li>
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
         <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run. For agy it also takes out <code>GEMINI_API_KEY</code> and <code>GOOGLE_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
+
+      <h2 id="mail">Mail</h2>
+      <p>The part “Mail” of this screen is no part of the AI tools, and it is optional. There you connect Gmail or Resend, to send the drafts of <a href="/docs/signal">Signal</a> from the app. The page <a href="/docs/mail">Mail</a> says how, and what GritShip stores for it.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs/run-from-source"><span>Before</span>Run it from source</a>

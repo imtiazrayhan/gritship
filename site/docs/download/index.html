@@ -60,6 +60,7 @@
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -143,7 +144,7 @@
       <ol class="steps">
         <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped.</p></li>
         <li><p>Download the new file from <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page</a>, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
-        <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again.</p></li>
+        <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again. When you connected mail, it can also <a href="/docs/mail#keychain">ask about the keychain</a>.</p></li>
       </ol>
       <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>. The app from the source code uses the same folders, so only one of the two runs at a time. When you start the second one, the first one opens its window, and the second one ends.</p>
 
@@ -155,7 +156,7 @@
             <tr><th scope="col">Folder or file</th><th scope="col">What is in it</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>~/.gritship</code></td><td>Your projects, with their tasks and the changes of Forge.</td></tr>
+            <tr><td><code>~/.gritship</code></td><td>Your projects, with their tasks and the changes of Forge, and your mail connections.</td></tr>
             <tr><td><code>~/.cache/gritship</code></td><td>The result of the limits test of agy, and downloaded packages.</td></tr>
             <tr><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td><td>What has macOS start GritShip when you log in. It is there only while that has a tick.</td></tr>
             <tr><td><code>~/Library/Application Support/GritShip</code></td><td>What Electron, the frame that the app runs in, keeps for its window.</td></tr>
@@ -163,6 +164,7 @@
           </tbody>
         </table>
       </div>
+      <p>When you connected mail, there is also the entry “GritShip Safe Storage” in the app Keychain Access. It holds the key for <a href="/docs/mail#stores">the secrets of your mail connections</a>.</p>
       <p>Before you delete <code>~/.gritship</code>, read <a href="/docs/files-on-your-mac#remove">what goes with it</a>. A change of Forge that is not on GitHub is only there, and so is the list of the people whom Signal proposed.</p>
 
       <nav class="pager" aria-label="The page before and the page after">

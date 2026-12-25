@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail · GritShip docs</title>
+<meta name="description" content="How to connect Gmail with an app password or Resend with an API key, what GritShip stores and where, and how to send a draft of Signal with two presses.">
+<link rel="canonical" href="https://www.gritship.com/docs/mail">
+<meta property="og:url" content="https://www.gritship.com/docs/mail">
+<meta property="og:title" content="Mail · GritShip docs">
+<meta property="og:description" content="How to connect Gmail with an app password or Resend with an API key, what GritShip stores and where, and how to send a draft of Signal with two presses.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download">Download the app</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail" aria-current="page">Mail</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Mail</h1>
+      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. This is optional. Without a connection you send a draft from your own mail program.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#connection">What a connection is</a>
+        <a href="#gmail">Connect Gmail</a>
+        <a href="#resend">Connect Resend</a>
+        <a href="#stores">What GritShip stores</a>
+        <a href="#secret">What it does with the secret</a>
+        <a href="#send">Send a draft</a>
+        <a href="#remove">Remove a connection</a>
+        <a href="#keychain">When macOS asks about the keychain</a>
+        <a href="#connecting">If a connection does not work</a>
+        <a href="#sending">If an email does not go out</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <h2 id="connection">What a connection is</h2>
+      <p>A connection holds the address that sends, and a secret that the mail service gave you for it. There are two kinds, and you can have one of each:</p>
+      <ul>
+        <li><strong>Gmail</strong> sends from your Gmail address. The secret is an app password of Google.</li>
+        <li><strong>Resend</strong> sends from an address of your own domain. The secret is an API key of Resend.</li>
+      </ul>
+      <p>A connection is for all your projects. You find it in the part “Mail” on the first screen, <a href="/docs/connect-an-ai">Connect an AI</a>. To get there from a project, press “Back to the projects”, and then “Back to the AI tools”.</p>
+      <p>For both kinds you can also give your name. The reader of an email then sees it beside the address.</p>
+
+      <h2 id="gmail">Connect Gmail</h2>
+      <p>An app password lets one program use your Google account. It has 16 letters, and it is not the password of your account. Google describes it in <a href="https://support.google.com/accounts/answer/185833">Sign in with app passwords</a>.</p>
+      <ol class="steps">
+        <li><p>Switch on 2-Step Verification for your Google account. Google gives no app password without it.</p></li>
+        <li><p>Open <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, and make an app password. Give it a name that you know again, such as GritShip.</p></li>
+        <li><p>In GritShip, open “Connect Gmail”. Type your Gmail address and the app password. The spaces between the letters do not matter.</p></li>
+        <li><p>Press “Connect”. GritShip signs in to Gmail once to test the app password, and sends nothing. It stores the connection only when that worked.</p></li>
+      </ol>
+      <p>Google does not offer app passwords for every account. Google names these cases: the account belongs to a company or a school, its 2-Step Verification uses security keys only, or it has Advanced Protection.</p>
+      <p>An app password can do more than send. A program that has it can also read your mail. GritShip uses it only to sign in to the server that sends.</p>
+
+      <h2 id="resend">Connect Resend</h2>
+      <p><a href="https://resend.com">Resend</a> is a service that sends email from an address of your own domain.</p>
+      <ol class="steps">
+        <li><p>Add your domain at <a href="https://resend.com/domains">resend.com/domains</a>, and have Resend verify it.</p></li>
+        <li><p>Make an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>. A key that may only send is enough, and it is the safer choice. Resend shows a key only once.</p></li>
+        <li><p>In GritShip, open “Connect Resend”. Type the address that sends, which must be on that domain, and the API key.</p></li>
+        <li><p>Press “Connect”. GritShip stores the connection.</p></li>
+      </ol>
+      <p>GritShip does not test the key here. Resend has no call for that which works with every key and sends nothing. The screen says so, and the first email that you send shows whether the key works.</p>
+
+      <h2 id="stores">What GritShip stores</h2>
+      <p>GritShip writes both connections into one file, <a href="/docs/files-on-your-mac#mail"><code>~/.gritship/mail.json</code></a>. It holds the address, the name, the day on which you connected, and the secret.</p>
+      <ul>
+        <li><strong>The secret is encrypted before it is written.</strong> The key for that is in the keychain of your Mac, in an entry with the name “GritShip Safe Storage”. The file is of no use without that key.</li>
+        <li><strong>Only your user account can read the file.</strong> The other user accounts of the Mac cannot.</li>
+        <li><strong>No keychain, no connection.</strong> When GritShip cannot encrypt the secret, it stores nothing and says so.</li>
+      </ul>
+
+      <h2 id="secret">What it does with the secret</h2>
+      <p>GritShip reads the secret again only when you send an email. It sends it to one place, over an encrypted connection to a server that has to prove who it is:</p>
+      <ul>
+        <li>An app password goes to <code>smtp.gmail.com</code>, on port 465.</li>
+        <li>An API key goes to <code>api.resend.com</code>.</li>
+      </ul>
+      <p>Both names are written into the code, and no setting changes them. No AI gets the secret, and neither does any program that GritShip starts. The screen does not get it back either: the field is emptied when you press “Connect”, and after that the screen knows only the address, the name and the day.</p>
+
+      <h2 id="send">Send a draft</h2>
+      <p>A draft of Signal that waits has one more button for each connection: “Send with Gmail”, “Send with Resend”, or both.</p>
+      <ol class="steps">
+        <li><p>Read the draft, and <a href="/docs/signal#checks">look at the page</a> on which the AI says that it read the address.</p></li>
+        <li><p>Press “Send with Gmail” or “Send with Resend”. This sends nothing. The screen shows who sends the email, to whom it goes, and its subject.</p></li>
+        <li><p>Press “Send now”, and the email goes out. Or press “Do not send”, and the draft waits as before.</p></li>
+      </ol>
+      <ul>
+        <li><strong>A sent email cannot be taken back.</strong></li>
+        <li><strong>One draft at a time.</strong> No button sends more than one, and GritShip sends nothing without the two presses. While a draft goes out, GritShip refuses to send it a second time.</li>
+        <li><strong>The email goes out as it stands.</strong> It is plain text. GritShip adds nothing to it, not even your name at the end. To change the words, press “Open in your mail program” and send the email there.</li>
+        <li><strong>GritShip checks it once more.</strong> It looks at the address, at the subject and at the lengths right before it sends.</li>
+        <li><strong>The draft is then marked as sent.</strong> It says “Sent with Gmail” or “Sent with Resend”, and when. You do not press “I sent it”.</li>
+        <li><strong>An answer goes to the address that sent.</strong> GritShip reads no mail, so look for it there.</li>
+      </ul>
+
+      <h2 id="remove">Remove a connection</h2>
+      <p>Press “Remove” in the part “Mail”. GritShip deletes the connection, with its secret, from your Mac. With the last one it deletes the file too. The drafts stay as they are.</p>
+      <p>The secret still works until you delete it where it came from. Delete an app password at <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, and an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>.</p>
+      <p>The entry “GritShip Safe Storage” stays in your keychain. It holds only the key, and no secret of your mail. When both connections are gone, you can delete it in the app Keychain Access.</p>
+      <p>To put a new secret in the place of an old one, you do not have to remove anything. Open “Connect again” and type the new one. The old connection stays until the new one is stored.</p>
+
+      <h2 id="keychain">When macOS asks about the keychain</h2>
+      <p>The entry in the keychain names the app that made it. macOS can ask you when another app wants to read it.</p>
+      <p>The app is not signed with an ID of a developer that Apple gave out: see <a href="/docs/download#why">Why macOS asks</a>. So macOS knows one version of it by its exact content, and a new version can count as another app. After <a href="/docs/download#update">an update</a>, macOS can therefore ask whether GritShip may use “GritShip Safe Storage”, and want the password of your keychain. That is normally the password of your Mac. The same can happen when you use both the downloaded app and the app from the source code.</p>
+      <p>GritShip needs that entry when you connect and when you send. So a question that comes at such a moment, right after an update, is to be expected. When you refuse it, GritShip cannot read the secret, and no email goes out. The draft then waits.</p>
+
+      <h2 id="connecting">If a connection does not work</h2>
+      <p>After each of these messages the screen says “Nothing was stored.” When you had a connection of this kind before, it says “Your older connection stays as it was.”</p>
+      <dl class="says">
+        <div>
+          <dt>“This is not an app password, so GritShip did not send it to Gmail.”</dt>
+          <dd>You typed something that does not have 16 letters. The password of your account does not work here. For Resend, the screen says “This is not an API key of Resend.” Such a key begins with <code>re_</code>.</dd>
+        </div>
+        <div>
+          <dt>“Gmail did not take this sign-in.”</dt>
+          <dd>Usually what you typed is not an app password, or 2-Step Verification is off. The address can also be wrong, or you deleted the app password.</dd>
+        </div>
+        <div>
+          <dt>“Gmail takes no sign-in from you now. Try again later.”</dt>
+          <dd>Google limits how often a program may sign in.</dd>
+        </div>
+        <div>
+          <dt>“Gmail refused the connection. Try again later.”</dt>
+          <dd>Gmail answered, but did not let GritShip sign in, and gave none of the reasons above.</dd>
+        </div>
+        <div>
+          <dt>“GritShip got no connection to Gmail. Check your internet connection, then try again.”</dt>
+          <dd>Your Mac is offline, or something in your network blocks port 465.</dd>
+        </div>
+        <div>
+          <dt>“The connection did not prove that it leads to Gmail, so GritShip did not use it.”</dt>
+          <dd>The certificate of the server was not right. Something in your network can stand in between, such as the sign-in page of a hotel or a program that looks into connections. The secret was not sent.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not encrypt the app password with your keychain.”</dt>
+          <dd>macOS did not let GritShip use the keychain, or you refused it. See <a href="#keychain">When macOS asks about the keychain</a>.</dd>
+        </div>
+        <div>
+          <dt>“GritShip cannot send from this address.”</dt>
+          <dd>Write one email address, such as <code>you@example.com</code>, without a name.</dd>
+        </div>
+        <div>
+          <dt>“The name cannot have any of these signs in it: &lt; &gt; " \.”</dt>
+          <dd>These signs have a meaning of their own in the line that names the sender.</dd>
+        </div>
+      </dl>
+
+      <h2 id="sending">If an email does not go out</h2>
+      <p>The reason stands under the draft. When it begins with “The email was not sent.”, the draft waits as before, and you can try again.</p>
+      <dl class="says">
+        <div>
+          <dt>“Gmail did not take the app password.”</dt>
+          <dd>You deleted the app password, or you changed the password of your account. Google ends all app passwords then. Make a new one, and connect Gmail again. For Resend, the screen says “Resend did not take the API key.” The key was deleted, or it may not send.</dd>
+        </div>
+        <div>
+          <dt>“Resend does not let you send from your address.”</dt>
+          <dd>The domain of the address is not verified at Resend.</dd>
+        </div>
+        <div>
+          <dt>“Gmail takes no email from you now.”</dt>
+          <dd>Your account may have reached a limit. Google and Resend both limit how much an account may send. Try again later.</dd>
+        </div>
+        <div>
+          <dt>“Gmail refused it.”</dt>
+          <dd>Gmail or Resend did not take this email. The address can be wrong, or the service does not accept the words.</dd>
+        </div>
+        <div>
+          <dt>“GritShip got no connection to Gmail.”</dt>
+          <dd>This message and the one about the certificate mean the same as <a href="#connecting">when you connect</a>.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not read the app password.”</dt>
+          <dd>macOS did not give GritShip the key in the keychain, or the key is not there any more. See <a href="#keychain">When macOS asks about the keychain</a>. If that does not help, connect again.</dd>
+        </div>
+        <div>
+          <dt>“Its address, its subject or its text cannot go into an email as it is.”</dt>
+          <dd>The draft did not pass the check right before the send. Open it in your mail program and correct it there.</dd>
+        </div>
+        <div>
+          <dt>“Gmail is not connected any more.”</dt>
+          <dd>You removed the connection, or the file <code>mail.json</code> cannot be read.</dd>
+        </div>
+      </dl>
+      <p>These messages are different. Read them before you try again, so that nobody gets the same email twice:</p>
+      <dl class="says">
+        <div>
+          <dt>“GritShip cannot tell whether this email went out.”</dt>
+          <dd>The connection broke after GritShip gave the email to the service, and before a clear answer came. GritShip does not mark the draft. Look in the Sent folder of Gmail, or at <a href="https://resend.com/emails">resend.com/emails</a>. If the email is there, press “I sent it”. If it is not there, send the draft again. Resend knows the draft again for 24 hours after the first try, and does not send it a second time in that time. Gmail has nothing like that. This message is only on the screen: it is gone when you leave the project.</dd>
+        </div>
+        <div>
+          <dt>“The email went out, but GritShip could not write that into the file signal.json.”</dt>
+          <dd>Do not send it again. Press “I sent it” when the file can be written. Until you quit GritShip, it refuses to send this draft again.</dd>
+        </div>
+        <div>
+          <dt>“GritShip sends this draft now. Wait until that ended.”</dt>
+          <dd>You pressed a button of the draft while it goes out. Nothing was changed.</dd>
+        </div>
+      </dl>
+      <p>When you quit GritShip while an email goes out, nothing is written down about it. Look in the Sent folder, or at resend.com/emails, before you send that draft again.</p>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>GritShip reads no mail, so it does not know whether a person answered. It sends only drafts of Signal, and only to one person at a time. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/signal"><span>Before</span>Signal</a>
+        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>
