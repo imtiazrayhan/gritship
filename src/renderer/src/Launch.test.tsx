@@ -1,0 +1,60 @@
+// The release switch of a project, drawn as text without a window. What the sentences say is
+// tested in forging.test.ts.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { Release } from '../../shared/release';
+import { mandate, proof, unturned } from './forging';
+import { Launch } from './Launch';
+
+const url = 'https://thing.example/';
+
+/** The section as HTML, with the quotes as a reader sees them. */
+const drawn = (release: Release, more: { doing?: boolean; unnamed?: string } = {}) =>
+  renderToStaticMarkup(
+    <Launch
+      release={release}
+      doing={more.doing ?? false}
+      said={null}
+      turn={() => {}}
+      unnamed={more.unnamed ?? null}
+      choose={() => {}}
+    />,
+  ).replaceAll('&quot;', '"');
+const field = (html: string) => /<input id="proof"[^>]*>/.exec(html)?.[0];
+const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]+)</g)].map(([, on]) => on);
+
+describe('Launch', () => {
+  it('says what a script of the owner is above its field, before one is named', () => {
+    const release = { on: false, url: null };
+    const html = drawn(release);
+
+    for (const text of [mandate(release), ...proof(release)]) {
+      expect(html).toContain(`<p class="about">${text}</p>`);
+      expect(html.indexOf(text)).toBeLessThan(html.indexOf('id="proof"'));
+    }
+    expect(field(html)).toContain('value=""');
+    expect(field(html)).not.toContain('disabled');
+    expect(buttons(html)).toEqual(['Save']);
+  });
+
+  it('lets the owner change the script and take it away, also while the switch is on', () => {
+    const html = drawn({ on: true, url, script: 'test:live' });
+
+    expect(field(html)).toContain('value="test:live"');
+    expect(field(html)).not.toContain('disabled');
+    // Nothing was typed yet, so there is nothing to save.
+    expect(html).toContain('<button type="submit" class="button" disabled="">Save</button>');
+    expect(html).toContain('<button type="button" class="button">Use no script</button>');
+  });
+
+  it('waits while GritShip looks at the page, and says why a name was not taken', () => {
+    const html = drawn({ on: true, url, script: 'test:live' }, { doing: true });
+    expect(field(html)).toContain('disabled=""');
+    expect(html).toContain('disabled="">Use no script</button>');
+
+    const no = unturned('script');
+    expect(drawn({ on: true, url }, { unnamed: no })).toContain(
+      `<p class="note problem">${no}</p>`,
+    );
+  });
+});

@@ -79,6 +79,7 @@ export function Work({
   step,
   stop,
   live,
+  script,
   locked,
   start,
   check,
@@ -96,6 +97,8 @@ export function Work({
   stop: string | null;
   /** The live page of the project when the release is switched on for it, or null. */
   live: string | null;
+  /** The script of the owner that tests the live site after a release, when there is one. */
+  script: string | undefined;
   /** True while a change of the user is on its way. */
   locked: boolean;
   start: () => void;
@@ -119,7 +122,7 @@ export function Work({
   const reading = here && step === 'read';
   const pushing = here && step === 'push';
   // The change is on GitHub then, and the main branch gets it or has it.
-  const releasing = here && step === 'release';
+  const releasing = here && (step === 'release' || step === 'trial');
   // The branch is on GitHub, and gh makes the pull request for it.
   const opening = here && step === 'open';
   const seen = !here || checking || fixing || reading || pushing || releasing || opening;
@@ -127,10 +130,12 @@ export function Work({
   const read = second(did);
   const sent = shipped(did);
   const out = launched(did, releasing);
+  const trial = did?.ok && did.released?.ok ? did.released.trial : undefined;
   const pull = pulled(did);
   const offered = ship(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
+  const proved = printout(trial?.end);
 
   return (
     <section className="work" aria-label="Forge">
@@ -233,6 +238,17 @@ export function Work({
             <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
           )}
           {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
+          {switched(trial?.end, trial?.script).map((said) => (
+            <p className="note problem" key={said}>
+              {said}
+            </p>
+          ))}
+          {proved && (
+            // What the script printed is shown as text, like the words of a check.
+            <pre ref={toEnd} tabIndex={0} aria-label="The end of what your script printed">
+              {plain(proved)}
+            </pre>
+          )}
           {pull && <p className={pull.problem ? 'note problem' : 'note'}>{pull.said}</p>}
         </div>
       )}
@@ -249,7 +265,7 @@ export function Work({
             and the work goes on.
           </p>
         )}
-        {can && !here && <p className="about">{stop ?? pledge(did?.ok === true, live)}</p>}
+        {can && !here && <p className="about">{stop ?? pledge(did?.ok === true, live, script)}</p>}
       </div>
       <div className="row">
         {can && (

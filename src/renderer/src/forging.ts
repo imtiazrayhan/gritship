@@ -22,13 +22,20 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
 export const WITH_GH =
   'with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac';
 
+/** What the script of the owner adds to the words about a release. Nothing without one. */
+export const probed = (script: string | undefined): string =>
+  script
+    ? ` After that, your script ${script} tests the live site, and GritShip undoes the release when the script fails.`
+    : '';
+
 /**
  * What Forge does, said before the user starts it. `again` is true when the task has a change.
- * `live` is the live page of the project when the release is switched on for it.
+ * `live` is the live page of the project when the release is switched on for it, and `script` the
+ * script that tests the live site then.
  */
-export function pledge(again: boolean, live: string | null = null): string {
+export function pledge(again: boolean, live: string | null = null, script?: string): string {
   const main = live
-    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
     : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
   const what = `Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
@@ -144,7 +151,7 @@ export function rows(
 }
 
 /** The end of what was printed by the check that failed, or by the tool that could not install the packages. */
-export function printout(checks: Checks | undefined): string | null {
+export function printout(checks: Checks | null | undefined): string | null {
   if (!checks) return null;
   if (checks.ran) return checks.steps.find((step) => !step.ok)?.out ?? null;
   return checks.why === 'install' ? checks.detail : null;
@@ -155,15 +162,17 @@ const usable = (name: string) => /^[\w.-]+$/.test(name);
 
 /**
  * What to say when macOS was told to switch a background service off or on while the checks
- * ran. A check can ask for that from inside its box. The first line says what happened, and
- * one line follows for each service. Empty when no mark changed.
+ * ran, or while `script` tested the live site. Both can ask for that from inside their box. The
+ * first line says what happened, and one line follows for each service. Empty when no mark
+ * changed.
  */
-export function switched(checks: Checks | undefined): string[] {
+export function switched(checks: Checks | null | undefined, script?: string): string[] {
   const marks = checks?.marks;
   if (!marks) return [];
+  const own = script && `your script ${script}`;
   if (marks === 'unread') {
     return [
-      'GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether a check changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)',
+      `GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether ${own ?? 'a check'} changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)`,
     ];
   }
   const all = marks.changed.length + marks.more;
@@ -172,7 +181,7 @@ export function switched(checks: Checks | undefined): string[] {
       ? ` To switch it ${goal}, run this in the Terminal: launchctl ${verb} gui/$(id -u)/${name}`
       : ' Its name holds letters that do not belong in a command, so none is given here.';
   const said = [
-    `While the checks ran, macOS was told to switch ${all === 1 ? 'a background service' : `${all} background services`} of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.`,
+    `While ${own ?? 'the checks'} ran, macOS was told to switch ${all === 1 ? 'a background service' : `${all} background services`} of this Mac off or on. ${own ? 'A script' : 'A check'} can do that. So can you, or another program. GritShip changed nothing.`,
     ...marks.changed.map(({ name, off, was }) => {
       const service = `"${named(name)}"`;
       if (off)
@@ -386,9 +395,26 @@ export function way(did: Forged | undefined): string {
     : 'Open the pull request page';
 }
 
+/** Why the script of the owner did not run against the live site. */
+function unproven(end: Extract<Checks, { ran: false }>): string {
+  switch (end.why) {
+    case 'none':
+      return 'the released commit has no script of that name in its package.json.';
+    case 'manager':
+      return 'the repo has no lockfile of npm, pnpm, yarn or bun, and GritShip installs only what such a file names.';
+    case 'tools':
+      return `GritShip found no ${end.detail ?? 'node and npm'} on this Mac.`;
+    case 'install':
+      return 'the packages of the project could not be installed.';
+    case 'failed':
+      return `it could not be started${quoted(end.detail)}.`;
+  }
+}
+
 /**
  * What the screen says of the release of a change, or null when none was tried. `watching` is
- * true while GritShip looks at the live page after the release.
+ * true while GritShip looks at the live page after the release, or the script of the owner
+ * tests the live site.
  */
 export function launched(
   did: Forged | undefined,
@@ -419,11 +445,38 @@ export function launched(
   }
   const pushed = `GritShip pushed the change to the main branch ${out.base} on ${when}.`;
   const hand = `To undo the release by hand, revert the commit ${out.commit.slice(0, 10)} on the main branch.`;
-  if (out.test === 'held') {
+  const held = `${pushed} The live page ${out.url} still answered 10 minutes later.`;
+  const trial = out.trial;
+  const failed = trial?.end?.ran === true && trial.end.steps.some((step) => !step.ok);
+  if (out.test === 'held' && !trial) {
     return {
-      said: `${pushed} The live page ${out.url} still answered 10 minutes later. That shows that the page is up. It does not show that the change is right.`,
+      said: `${held} That shows that the page is up. It does not show that the change is right.`,
       problem: false,
     };
+  }
+  if (trial && !failed) {
+    const { script, end } = trial;
+    if (end?.ran) {
+      return {
+        said: `${held} Your script ${script} passed against the live site on ${moment(end.at, zone)}. That shows only what the script tests.`,
+        problem: false,
+      };
+    }
+    if (end) {
+      return {
+        said: `${held} Your script ${script} did not run: ${unproven(end)} That says nothing about the live site, and the release stays.`,
+        problem: true,
+      };
+    }
+    return watching
+      ? {
+          said: `${held} GritShip now runs your script ${script} against the live site. This can take a few minutes. When the script fails, GritShip undoes the release. Do not quit GritShip until then.`,
+          problem: false,
+        }
+      : {
+          said: `${held} The run of your script ${script} did not end: the app was closed before. Look at ${out.url} yourself. ${hand}`,
+          problem: true,
+        };
   }
   if (out.test === null) {
     return watching
@@ -436,7 +489,9 @@ export function launched(
           problem: true,
         };
   }
-  const broke = `${pushed} Then the live page ${out.url} stopped answering.`;
+  const broke = trial
+    ? `${held} Then your script ${trial.script} failed against the live site.`
+    : `${pushed} Then the live page ${out.url} stopped answering.`;
   const undo = out.undo;
   if (!undo) return { said: `${broke} The release was not undone. ${hand}`, problem: true };
   if (undo.ok) {
@@ -473,7 +528,19 @@ export function mandate(release: Release): string {
     : `With this switch on, Forge releases by itself: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;
 }
 
-/** Why the release switch was not turned. */
+/** What the script of the owner is and does, said next to its field: one text for each paragraph. */
+export function proof(release: Release): string[] {
+  const what = release.script
+    ? `The script ${release.script} of package.json tests the live site after each release.`
+    : 'You can name a script of package.json that tests the live site after each release.';
+  return [
+    `${what} GritShip runs it once, when the live page still answered 10 minutes after the release. When the script fails, or takes longer than 5 minutes, GritShip undoes the release. When it could not run, the release stays, and the task says why.`,
+    'The script runs on a copy of the released commit, shut in like the checks. It reads no file of yours and gets no secret. Over https it reaches the host of the live page. When the site sends a visitor of that page on to another host, it reaches that one too. It reaches no other computer. The address of the live page is in the variable LIVE_URL. The fetch of Node.js 22.21 or later works there, and so does curl. A test that starts a browser, such as a test of a page with Playwright, does not.',
+    'The script is the one of the released commit. So a change of Forge can also change what the script tests.',
+  ];
+}
+
+/** Why the release switch was not turned, or the script not taken. */
 export function unturned(why: Unturned): string {
   switch (why) {
     case 'unknown':

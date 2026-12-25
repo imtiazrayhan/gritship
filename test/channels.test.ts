@@ -69,8 +69,8 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  it('lets the page ask for the release switch of a project, and turn it', () => {
-    for (const channel of ['release:known', 'release:turn']) {
+  it('lets the page ask for the release switch of a project, turn it, and name its script', () => {
+    for (const channel of ['release:known', 'release:turn', 'release:script']) {
       expect(asked).toContain(channel);
       expect(answered).toContain(channel);
     }

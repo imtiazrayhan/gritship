@@ -70,6 +70,8 @@ interface Smith {
   stop: string | null;
   /** The live page of the project when the release is switched on for it, or null. */
   live: string | null;
+  /** The script of the owner that tests the live site after a release, when there is one. */
+  script: string | undefined;
   start: (id: number) => void;
   /** Runs the checks of the project again on the change of a task. */
   check: (id: number) => void;
@@ -165,6 +167,7 @@ function Item({
         step={forge.step}
         stop={forge.stop}
         live={forge.live}
+        script={forge.script}
         locked={locked}
         start={() => forge.start(task.id)}
         check={() => forge.check(task.id)}
@@ -308,6 +311,8 @@ export function Tasks({
   const [release, setRelease] = useState<Release | null>(null);
   const [turning, setTurning] = useState(false);
   const [unreleased, setUnreleased] = useState<string | null>(null);
+  // Why the script that tests a release was not taken, when it was not.
+  const [unnamed, setUnnamed] = useState<string | null>(null);
   // What is known of Signal: its drafts, how its last run ended, and its limits.
   const [signal, setSignal] = useState<Signal | null>(null);
   // True while the screen waits for a run of Signal.
@@ -674,6 +679,18 @@ export function Tasks({
     }
   };
 
+  // Names the script that tests the live site after a release. An empty name takes it away.
+  const choose = async (script: string) => {
+    setUnnamed(null);
+    try {
+      const did = await window.gritship.release.script(project.name, script);
+      setRelease(did.release);
+      if (!did.ok) setUnnamed(unturned(did.why));
+    } catch (error) {
+      setUnnamed(failed(error));
+    }
+  };
+
   // Turns the switch of Helm, or one of those with which Helm has other agents work.
   const turn = async (which: 'turn' | 'give' | Timer, on: boolean) => {
     setSteering(which);
@@ -755,6 +772,7 @@ export function Tasks({
             ? 'Forge waits while GritShip reads the project.'
             : null,
         live: release?.on ? release.url : null,
+        script: release?.script,
         start: (id) => void forge(id, 'code'),
         check: (id) => void forge(id, 'checks'),
         push: (id) => void forge(id, 'push'),
@@ -794,6 +812,8 @@ export function Tasks({
           doing={turning}
           said={unreleased}
           turn={(on, url) => void launch(on, url)}
+          unnamed={unnamed}
+          choose={(script) => void choose(script)}
         />
       )}
       <section className="plan" aria-label="Tasks">

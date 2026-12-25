@@ -109,6 +109,11 @@ export interface Bridge {
      * live page once: `url` must be the address of a page that answers.
      */
     turn(name: string, on: boolean, url: string): Promise<Turned>;
+    /**
+     * Names the script of package.json that tests the live site after a release, or takes it
+     * away with an empty name. The switch stays as it is.
+     */
+    script(name: string, script: string): Promise<Turned>;
   };
   signal: {
     /** The drafts of Signal for a project, how its last run ended, and its limits. No AI is asked. */

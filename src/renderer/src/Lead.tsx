@@ -131,7 +131,7 @@ export function Lead({
   const atWork = helm.busy || doing === 'look';
   const gives = release !== null && helm.forge.on;
   const others = timed(helm);
-  const limit = caution(release?.on ? release.url : null);
+  const limit = caution(release?.on ? release.url : null, release?.script);
   const entry = (round: Round) => (
     <li key={round.at} className={wrong(round) ? 'no' : ''}>
       <span className="by">{moment(round.at)}</span>

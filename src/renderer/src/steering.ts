@@ -4,7 +4,7 @@ import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
 import { reason as beacons, type Line } from './beaconing';
-import { refusal, WITH_GH } from './forging';
+import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
 import { clock, count, moment, reason } from './planning';
 import { count as drafts, reason as signals } from './signaling';
@@ -157,12 +157,12 @@ export function errand(on: boolean, pace: Pace): string[] {
 
 /**
  * How far a change can go that Helm has Forge make. `live` is the live page of the project when
- * the release is switched on for it, or null.
+ * the release is switched on for it, or null, and `script` the script that tests the live site then.
  */
-export function caution(live: string | null): Line {
+export function caution(live: string | null, script?: string): Line {
   return live
     ? {
-        text: `Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.`,
+        text: `Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
         problem: true,
       }
     : {

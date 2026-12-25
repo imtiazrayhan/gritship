@@ -308,6 +308,15 @@ describe('caution', () => {
     });
   });
 
+  it('names the script of the owner that tests a release, when there is one', () => {
+    const live = 'https://thing.example/';
+    expect(caution(live, 'test:live')).toEqual({
+      text: `${caution(live).text} After that, your script test:live tests the live site, and GritShip undoes the release when the script fails.`,
+      problem: true,
+    });
+    expect(caution(null, 'test:live')).toEqual(caution(null));
+  });
+
   it('says that nothing reaches the main branch when the release is off', () => {
     expect(caution(null)).toEqual({
       text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you merge the pull request on GitHub.',

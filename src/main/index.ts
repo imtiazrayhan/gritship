@@ -33,7 +33,7 @@ import {
 } from './engine/mail';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
-import { known as releaseOf, turn as turnRelease } from './engine/release';
+import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {
   correct as correctLogin,
@@ -220,6 +220,8 @@ function start(): void {
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
+  // The name from the page is checked there too, because it becomes part of an order to npm.
+  answer('release:script', (name, script) => choose(name, script));
   answer('signal:known', (name) => signalOf(name));
   answer('signal:run', (name) => runSignal(name));
   // The number of a draft is only compared with the numbers on the record, and only the two

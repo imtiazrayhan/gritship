@@ -11,6 +11,7 @@ import {
   plain,
   pledge,
   printout,
+  proof,
   pulled,
   recheck,
   refusal,
@@ -95,6 +96,19 @@ describe('pledge', () => {
       off.replace(/For a branch that it pushed by itself.*?merge the pull request on GitHub\./, ''),
     );
     expect(pledge(true, 'https://thing.example/')).toMatch(/replaced\.$/);
+  });
+
+  it('names the script of the owner that tests a release, when there is one', () => {
+    const live = 'https://thing.example/';
+    const more =
+      ' After that, your script test:live tests the live site, and GritShip undoes the release when the script fails.';
+
+    expect(pledge(false, live, 'test:live')).toContain(
+      `undoes the release when the page stops answering.${more} When it does not release`,
+    );
+    // The rest is the same, and a script alone releases nothing.
+    expect(pledge(false, live, 'test:live').replace(more, '')).toBe(pledge(false, live));
+    expect(pledge(false, null, 'test:live')).toBe(pledge(false));
   });
 });
 
@@ -388,6 +402,105 @@ describe('the release', () => {
     });
   });
 
+  describe('with a script of the owner', () => {
+    const script = 'test:live';
+    const at = '2026-12-25T09:58:00.000Z';
+    const tried = (end: Checks | null, more: object = {}) =>
+      out({ test: 'held', trial: { script, end }, ...more });
+    const ran = (ok: boolean): Checks => ({
+      ran: true,
+      at,
+      steps: [{ name: script, ok, secs: 4, out: ok ? null : 'expected 200, got 500' }],
+      left: [],
+    });
+    const start =
+      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The live page https://thing.example/ still answered 10 minutes later.';
+    const hand = ' To undo the release by hand, revert the commit abcdef0123 on the main branch.';
+
+    it('says that the script runs, and when the app was closed before its end', () => {
+      expect(said(tried(null), true)).toEqual({
+        said: `${start} GritShip now runs your script test:live against the live site. This can take a few minutes. When the script fails, GritShip undoes the release. Do not quit GritShip until then.`,
+        problem: false,
+      });
+      expect(said(tried(null))).toEqual({
+        said: `${start} The run of your script test:live did not end: the app was closed before. Look at https://thing.example/ yourself.${hand}`,
+        problem: true,
+      });
+    });
+
+    it('says that the script passed, and what that shows', () => {
+      expect(said(tried(ran(true)))).toEqual({
+        said: `${start} Your script test:live passed against the live site on 25 December 2026 at 09:58. That shows only what the script tests.`,
+        problem: false,
+      });
+    });
+
+    it('says that the script failed, and what came of the undo', () => {
+      const failed = `${start} Then your script test:live failed against the live site.`;
+      const undo = { ok: true, at: '2026-12-25T09:59:00.000Z', commit: 'b'.repeat(40) };
+
+      expect(said(tried(ran(false), { undo }))).toEqual({
+        said: `${failed} GritShip undid the release on 25 December 2026 at 09:59: the main branch got one more commit, which puts the files back as they were. Nothing was forced. Your host may need some minutes until the page shows that. The change is still on the branch gritship/task-4.`,
+        problem: true,
+      });
+      const moved = { ok: false, at, why: 'moved', detail: null };
+      expect(said(tried(ran(false), { undo: moved }))).toEqual({
+        said: `${failed} GritShip could not undo the release: the main branch got other commits since, and GritShip forces nothing.${hand}`,
+        problem: true,
+      });
+      expect(said(tried(ran(false)))).toEqual({
+        said: `${failed} The release was not undone.${hand}`,
+        problem: true,
+      });
+    });
+
+    it('says why the script did not run, and that this says nothing about the site', () => {
+      const why = (kind: string, detail: string | null = null) =>
+        said(tried({ ran: false, at, why: kind, detail } as Checks));
+      const text = (reason: string) => ({
+        said: `${start} Your script test:live did not run: ${reason} That says nothing about the live site, and the release stays.`,
+        problem: true,
+      });
+
+      expect(why('none')).toEqual(
+        text('the released commit has no script of that name in its package.json.'),
+      );
+      expect(why('manager')).toEqual(
+        text(
+          'the repo has no lockfile of npm, pnpm, yarn or bun, and GritShip installs only what such a file names.',
+        ),
+      );
+      expect(why('tools')).toEqual(text('GritShip found no node and npm on this Mac.'));
+      expect(why('tools', 'pnpm')).toEqual(text('GritShip found no pnpm on this Mac.'));
+      expect(why('install', 'npm error code EUSAGE')).toEqual(
+        text('the packages of the project could not be installed.'),
+      );
+      expect(why('failed', 'sh: playwright: command not found')).toEqual(
+        text('it could not be started: "sh: playwright: command not found".'),
+      );
+    });
+  });
+
+  it('says what a script of the owner is, when it runs and what it reaches, before one is named', () => {
+    const rest =
+      'GritShip runs it once, when the live page still answered 10 minutes after the release. When the script fails, or takes longer than 5 minutes, GritShip undoes the release. When it could not run, the release stays, and the task says why.';
+    const reach =
+      'The script runs on a copy of the released commit, shut in like the checks. It reads no file of yours and gets no secret. Over https it reaches the host of the live page. When the site sends a visitor of that page on to another host, it reaches that one too. It reaches no other computer. The address of the live page is in the variable LIVE_URL. The fetch of Node.js 22.21 or later works there, and so does curl. A test that starts a browser, such as a test of a page with Playwright, does not.';
+    const whose =
+      'The script is the one of the released commit. So a change of Forge can also change what the script tests.';
+
+    expect(proof({ on: false, url: null })).toEqual([
+      `You can name a script of package.json that tests the live site after each release. ${rest}`,
+      reach,
+      whose,
+    ]);
+    expect(proof({ on: true, url, script: 'test:live' })).toEqual([
+      `The script test:live of package.json tests the live site after each release. ${rest}`,
+      reach,
+      whose,
+    ]);
+  });
+
   it('says why a change was not released, and that it stays on its branch', () => {
     const stays = ' The change stays on its branch, for a pull request.';
     const told = (why: string, detail: string | null = null) => said(not(why, detail))?.said;
@@ -610,6 +723,14 @@ describe('the checks of the project', () => {
 
   it('says nothing of background services when no mark changed', () => {
     expect(switched(all)).toEqual([]);
+    // The script of the owner that tests the live site can do the same.
+    const [first] = switched({ ...all, marks: { changed: [], more: 1 } }, 'test:live');
+    expect(first).toBe(
+      'While your script test:live ran, macOS was told to switch a background service of this Mac off or on. A script can do that. So can you, or another program. GritShip changed nothing.',
+    );
+    expect(switched({ ...all, marks: 'unread' }, 'test:live')).toEqual([
+      'GritShip could not read which background services of this Mac are marked as switched off. So it cannot say whether your script test:live changed a mark. This lists the marks: launchctl print-disabled gui/$(id -u)',
+    ]);
     expect(switched(not('none'))).toEqual([]);
     expect(switched(undefined)).toEqual([]);
   });
