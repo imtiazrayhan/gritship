@@ -2,7 +2,7 @@
 
 AI agents that look after your project and keep shipping it, on your own Mac.
 
-Website: [www.gritship.com](https://www.gritship.com)
+Website: [www.gritship.com](https://www.gritship.com) · Docs: [www.gritship.com/docs](https://www.gritship.com/docs)
 
 > **Status: just started.** There is nothing to install yet. This page describes what is being built.
 
@@ -64,4 +64,4 @@ npm run lint     # ESLint and Prettier
 npm run build    # type check, then a production build in out/
 ```
 
-The app's code is in `src/`. The website is one page in `site/`.
+The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.

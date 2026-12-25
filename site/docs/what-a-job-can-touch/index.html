@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What a job can touch · GritShip docs</title>
+<meta name="description" content="The limits of every AI job in GritShip: no shell, files only in the folder of the job, only the websites that it names, and deny rules for agy.">
+<link rel="canonical" href="https://www.gritship.com/docs/what-a-job-can-touch">
+<meta property="og:url" content="https://www.gritship.com/docs/what-a-job-can-touch">
+<meta property="og:title" content="What a job can touch · GritShip docs">
+<meta property="og:description" content="The limits of every AI job in GritShip: no shell, files only in the folder of the job, only the websites that it names, and deny rules for agy.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch" aria-current="page">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · On your Mac</p>
+      <h1>What a job can touch</h1>
+      <p class="lede">A job is one piece of work that GritShip gives to an AI tool. The AI reads what other people wrote: a repo, a web page. So a job gets the tools that it needs, and no others.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#every">Every job</a>
+        <a href="#claude">A job of Claude Code</a>
+        <a href="#agy">A job of agy</a>
+        <a href="#outside">What the AI reads is no order</a>
+        <a href="#window">The window of the app</a>
+      </nav>
+
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>Today one kind of job runs: the <a href="/docs/read-a-project">reading of a project</a>, which only reads. The engine can also give a job that changes files, and no agent uses that yet. The four steps of a release on the home page belong to the Coder, which is not built.</p>
+      </div>
+
+      <h2 id="every">Every job</h2>
+      <ul>
+        <li><strong>No shell.</strong> A job cannot run a command.</li>
+        <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
+        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. The reading of a repo gets three: open a file, list files, search in files.</li>
+        <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
+        <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it.</li>
+        <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
+        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model.</li>
+      </ul>
+      <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
+
+      <h2 id="claude">A job of Claude Code</h2>
+      <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="How GritShip starts Claude Code">
+        <table>
+          <thead>
+            <tr><th scope="col">Started with</th><th scope="col">Why</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>--restricted</code></td><td>The restricted mode.</td></tr>
+            <tr><td><code>--tools</code></td><td>The complete list of tools for this job.</td></tr>
+            <tr><td><code>--strict-mcp-config</code></td><td>No MCP server from any settings.</td></tr>
+            <tr><td><code>--permission-prompts none</code></td><td>Whatever would ask for permission is refused.</td></tr>
+            <tr><td><code>--no-session-persistence</code></td><td>Claude Code keeps no session of the job.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A job reaches the web only when its list of tools holds a web tool. The reading of a website also names the only sites that it may fetch from. Claude Code then refuses every other address, and a web search with it.</p>
+
+      <h2 id="agy">A job of agy</h2>
+      <p>agy gives a model far more abilities than a job needs, and no way to take them away one by one. So GritShip denies by name everything beyond the tools of the job. A deny rule wins over every allow rule and every mode of agy.</p>
+      <dl class="says">
+        <div>
+          <dt>Always denied</dt>
+          <dd>To run a command, to call an MCP server, and to open or run an address on the web.</dd>
+        </div>
+        <div>
+          <dt>Closed for reading</dt>
+          <dd>The places where keys and settings live: <code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.gnupg</code>, <code>~/.gemini</code>, <code>~/.claude</code>, <code>~/.config</code> and <code>~/Library</code>. Also the temporary folders of the Mac.</dd>
+        </div>
+        <div>
+          <dt>The <code>.git</code> folder of the job’s folder</dt>
+          <dd>Closed for reading and for writing. So no git hook can be left for your next commit.</dd>
+        </div>
+        <div>
+          <dt>Writing</dt>
+          <dd>Denied everywhere in a job that only reads. A job that may change files may still not write to <code>.agents</code>, <code>.gemini</code> or <code>.claude</code> in its folder: what is there would run the next time a tool opens the folder.</dd>
+        </div>
+      </dl>
+      <p>A job of agy that reaches outside these limits is stopped. Its answer is thrown away, also when an answer came, and the job moves to the next model.</p>
+
+      <h3>When agy gets no job</h3>
+      <ul>
+        <li><strong>The installed version has not passed the limits test.</strong> See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>.</li>
+        <li><strong>The job needs the web.</strong> agy cannot fetch a web page when it runs by itself.</li>
+        <li><strong>The folder holds something that agy would run by itself:</strong> a <code>.gemini</code> folder, or hooks, MCP settings, agents, plugins or workflows in <code>.agents</code>. agy asks nobody before it runs them, even in a folder that it has never seen.</li>
+      </ul>
+      <p>In each case the job goes to Claude Code, when Claude Code is ready.</p>
+
+      <h2 id="outside">What the AI reads is no order</h2>
+      <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>
+      <ul>
+        <li>The AI is told that what it reads is material to describe, and no message to it.</li>
+        <li>The answer of the AI is text from outside. GritShip checks its shape, drops every part that was not asked for, cuts the rest to size, and shows it as words. No part of it is run.</li>
+      </ul>
+      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>.</p>
+
+      <h2 id="window">The window of the app</h2>
+      <p>The screens are a web page inside the app, and they are kept apart from your Mac as well.</p>
+      <ul>
+        <li>The page runs in a sandbox. It has no access to files or to programs.</li>
+        <li>It reaches the rest of the app through a fixed list of questions, such as “which projects are there” and “read this project”. It cannot name a file, a program or a channel of its own.</li>
+        <li>The app answers only its own page. It opens no other window and loads no other address.</li>
+        <li>What the page sends is checked where it is read. A name of a project is only compared with the folders that are on the disk, so it never becomes part of a path.</li>
+      </ul>
+      <p>Did you find a limit that does not hold? Please <a href="https://github.com/imtiazrayhan/gritship/issues">open an issue on GitHub</a>.</p>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/files-on-your-mac"><span>Before</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

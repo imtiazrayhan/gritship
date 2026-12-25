@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files on your Mac · GritShip docs</title>
+<meta name="description" content="Every folder and file that GritShip writes on your Mac, what is in each, what it never keeps, and how to remove a project or everything.">
+<link rel="canonical" href="https://www.gritship.com/docs/files-on-your-mac">
+<meta property="og:url" content="https://www.gritship.com/docs/files-on-your-mac">
+<meta property="og:title" content="Files on your Mac · GritShip docs">
+<meta property="og:description" content="Every folder and file that GritShip writes on your Mac, what is in each, what it never keeps, and how to remove a project or everything.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac" aria-current="page">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · On your Mac</p>
+      <h1>Files on your Mac</h1>
+      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. This page lists what it writes there, what it never keeps, and how to remove it.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#projects">The projects</a>
+        <a href="#cache">The limits test</a>
+        <a href="#temporary">Temporary folders</a>
+        <a href="#never">What GritShip never keeps</a>
+        <a href="#remove">Remove a project, or everything</a>
+      </nav>
+
+      <h2 id="projects">The projects</h2>
+      <p>Each project is one folder in <code>~/.gritship/projects</code>.</p>
+<pre tabindex="0"><code>~/.gritship/projects/
+  your-repo/
+    project.json    <span class="say">the link of the project, and when it was added</span>
+    profile.json    <span class="say">what an AI understood of it, after a reading</span>
+    repo/           <span class="say">the clone of the repo</span>
+  yoursite.com/
+    project.json
+    profile.json</code></pre>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>.</p>
+
+      <h3>project.json</h3>
+<pre tabindex="0"><code>{
+  "repo": "https://github.com/you/your-repo",
+  "site": null,
+  "added": "2026-12-24T18:03:11.000Z"
+}</code></pre>
+
+      <h3>profile.json</h3>
+<pre tabindex="0"><code>{
+  "about": "A booking page for small hair salons. A customer picks a time, and the salon gets a message.",
+  "audience": "Owners of small hair salons.",
+  "stack": [
+    "TypeScript",
+    "Next.js",
+    "Postgres"
+  ],
+  "read": "2026-12-24T18:09:40.000Z",
+  "by": "claude",
+  "corrected": false,
+  "agents": {
+    "board": {
+      "fits": true,
+      "why": "The repo had commits this month, so the product is still being worked on."
+    },
+    "coder": {
+      "fits": true,
+      "why": "The repo holds the code of the product, with tests and a build script."
+    },
+    "growth": {
+      "fits": true,
+      "why": "The site has a public page for each city."
+    },
+    "outreach": {
+      "fits": false,
+      "why": "The pricing page says that sign-ups are closed for now."
+    }
+  }
+}</code></pre>
+      <p><code>by</code> is the tool that read the project: <code>claude</code> or <code>agy</code>. <code>corrected</code> is true after you <a href="/docs/read-a-project#correct">changed the words</a>.</p>
+
+      <h3>If you change a file by hand</h3>
+      <p>GritShip reads these files each time it needs them, and it trusts them no more than text from outside.</p>
+      <ul>
+        <li>An address in <code>project.json</code> counts only in the form that the app writes. A folder without a <code>project.json</code> that names a repo or a website is left out of your projects.</li>
+        <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
+      </ul>
+      <p>The clone in <code>repo</code> belongs to the agents. Do your own work in your own copy of the repo.</p>
+
+      <h2 id="cache">The limits test</h2>
+<pre tabindex="0"><code>~/.cache/gritship/
+  agy-limits.json   <span class="say">the result of the limits test of agy</span>
+  agy-limits/       <span class="say">where that test works; empty when no test runs</span></code></pre>
+      <p>Both are there only after a first test. The file says which version of agy was tested, whether it passed, which limit it broke when it failed, and when the test ran. See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>. agy names no build that a file can be matched to, so the size and the date of the program stand for the version.</p>
+      <p>These two are not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
+
+      <h2 id="temporary">Temporary folders</h2>
+      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one.</p>
+
+      <h2 id="never">What GritShip never keeps</h2>
+      <ul>
+        <li><strong>Your AI sign-in.</strong> It stays with Claude Code or agy. GritShip does not read it.</li>
+        <li><strong>The name of your plan.</strong> The first screen shows it, and it is written to no file.</li>
+        <li><strong>A GitHub sign-in.</strong> A clone uses the one that git on your Mac already has.</li>
+        <li><strong>An API key.</strong> GritShip uses none.</li>
+        <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
+      </ul>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
+
+      <h2 id="remove">Remove a project, or everything</h2>
+      <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="What to delete">
+        <table>
+          <thead>
+            <tr><th scope="col">To</th><th scope="col">Delete</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
+            <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
+            <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
+            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A folder whose name starts with a dot is hidden in the Finder. Press Command-Shift-Period there to show it, or use Terminal.</p>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/read-a-project"><span>Before</span>Read a project</a>
+        <a class="next" href="/docs/what-a-job-can-touch"><span>Next</span>What a job can touch</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

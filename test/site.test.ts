@@ -1,0 +1,137 @@
+// The website in site/ is written by hand. Every docs page repeats the same list of pages, and
+// every link is typed. These tests read the files and fail when a link leads nowhere, or when one
+// page has fallen behind the others. Nothing is fetched.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const site = fileURLToPath(new URL('../site', import.meta.url));
+const ORIGIN = 'https://www.gritship.com';
+
+/** Every page of the site, as a path inside site/: `index.html`, `docs/index.html`. */
+function pagesIn(folder = ''): string[] {
+  return fs
+    .readdirSync(path.join(site, folder), { withFileTypes: true })
+    .flatMap((entry) => {
+      const inside = path.posix.join(folder, entry.name);
+      if (entry.isDirectory()) return pagesIn(inside);
+      return entry.name.endsWith('.html') ? [inside] : [];
+    })
+    .sort();
+}
+
+/** The address that a page is served at: `docs/index.html` is `/docs`. */
+const addressOf = (page: string) => '/' + page.replace(/(^|\/)index\.html$/, '');
+
+/** The file that an address of the site leads to, or null. `/docs` leads to `docs/index.html`. */
+function fileAt(address: string): string | null {
+  const inside = address.replace(/^\/+|\/+$/g, '');
+  const candidates = inside ? [inside, `${inside}/index.html`] : ['index.html'];
+  return (
+    candidates.find((candidate) => {
+      const full = path.join(site, candidate);
+      return fs.existsSync(full) && fs.statSync(full).isFile();
+    }) ?? null
+  );
+}
+
+const read = (page: string) => fs.readFileSync(path.join(site, page), 'utf8');
+const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((found) => found[1]);
+const one = (text: string, pattern: RegExp) => text.match(pattern)?.[1] ?? null;
+
+/** What a page links to or loads. A picture that is written into the page itself is no link. */
+const linksOf = (html: string) =>
+  all(html, /\s(?:href|src)="([^"]*)"/g).filter((link) => !link.startsWith('data:'));
+
+const pages = pagesIn();
+const docs = pages.filter((page) => page.startsWith('docs/'));
+
+/** The list of pages on the left of a docs page. */
+const listOf = (page: string) => one(read(page), /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/) ?? '';
+
+/** The addresses in the list, in the order shown. */
+const listed = (page: string) => all(listOf(page), /href="([^"]*)"/g);
+
+describe('the website', () => {
+  it('has a landing page and docs', () => {
+    expect(pages).toContain('index.html');
+    expect(docs).toContain('docs/index.html');
+    expect(docs.length).toBeGreaterThan(1);
+  });
+
+  it('has no link that leads nowhere', () => {
+    const dead: string[] = [];
+    for (const page of pages) {
+      for (const link of linksOf(read(page))) {
+        // Another website. It is not fetched here.
+        if (link.startsWith('https://')) continue;
+        const [address = '', heading] = link.split('#');
+        const target = address ? fileAt(address) : page;
+        if (!target) dead.push(`${page}: ${link} is no page of the site`);
+        else if (heading && !read(target).includes(` id="${heading}"`)) {
+          dead.push(`${page}: ${link} names a heading that ${target} does not have`);
+        }
+      }
+    }
+    expect(dead).toEqual([]);
+  });
+
+  // A page is served at /docs and at /docs/ alike. A link that starts from the folder of its
+  // page leads to two different places from those two addresses.
+  it('starts every link at the root, at a heading of the same page, or at https', () => {
+    const loose = pages.flatMap((page) =>
+      linksOf(read(page))
+        .filter((link) => !/^(?:\/|#|https:\/\/)/.test(link))
+        .map((link) => `${page}: ${link}`),
+    );
+    expect(loose).toEqual([]);
+  });
+
+  it('gives every page its own address, title and description', () => {
+    for (const page of pages) {
+      const html = read(page);
+      expect(one(html, /<link rel="canonical" href="([^"]*)">/), page).toBe(
+        ORIGIN + addressOf(page),
+      );
+      expect(one(html, /<title>([^<]+)<\/title>/), page).toBeTruthy();
+      expect(one(html, /<meta name="description" content="([^"]+)">/), page).toBeTruthy();
+    }
+    for (const what of [/<title>([^<]+)<\/title>/, /<meta name="description" content="([^"]+)">/]) {
+      const said = pages.map((page) => one(read(page), what));
+      expect(new Set(said).size, String(what)).toBe(pages.length);
+    }
+  });
+});
+
+describe('the docs', () => {
+  it('show the same list of pages on every page', () => {
+    const unmarked = (page: string) => listOf(page).replace(' aria-current="page"', '');
+    const first = unmarked('docs/index.html');
+    expect(first).not.toBe('');
+    for (const page of docs) expect(unmarked(page), page).toBe(first);
+  });
+
+  it('list every docs page once, and no other page', () => {
+    expect(listed('docs/index.html').toSorted()).toEqual(docs.map(addressOf).toSorted());
+  });
+
+  it('mark in the list the page that is open, and only that one', () => {
+    for (const page of docs) {
+      expect(all(listOf(page), /href="([^"]*)" aria-current="page"/g), page).toEqual([
+        addressOf(page),
+      ]);
+      expect(listOf(page).match(/aria-current/g), page).toHaveLength(1);
+    }
+  });
+
+  it('lead to the page before and the page after in the order of the list', () => {
+    const order = listed('docs/index.html');
+    for (const page of docs) {
+      const html = read(page);
+      const at = order.indexOf(addressOf(page));
+      expect(one(html, /<a class="prev" href="([^"]*)"/), page).toBe(order[at - 1] ?? null);
+      expect(one(html, /<a class="next" href="([^"]*)"/), page).toBe(order[at + 1] ?? null);
+    }
+  });
+});

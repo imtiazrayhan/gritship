@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GritShip docs: what the app does today</title>
+<meta name="description" content="The docs of GritShip, an open-source Mac app that gives a project a small team of AI agents. What the app does today, screen by screen.">
+<link rel="canonical" href="https://www.gritship.com/docs">
+<meta property="og:url" content="https://www.gritship.com/docs">
+<meta property="og:title" content="GritShip docs: what the app does today">
+<meta property="og:description" content="The docs of GritShip, an open-source Mac app that gives a project a small team of AI agents. What the app does today, screen by screen.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs" aria-current="page">Overview</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow">Docs</p>
+      <h1>What GritShip does today.</h1>
+      <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. These pages go through the app screen by screen. They also say what the app keeps on your Mac, and what an AI can touch there.</p>
+
+      <div class="note todo">
+        <p class="label">In development</p>
+        <p>There is nothing to install yet. You can <a href="/docs/run-from-source">run the app from its source code</a>. These pages describe only what is built. What is not built is named as not built.</p>
+      </div>
+
+      <h2 id="pages">The pages</h2>
+      <div class="tiles">
+        <a href="/docs/run-from-source"><strong>Run it from source</strong><span>What you need, and four commands that open the app.</span></a>
+        <a href="/docs/connect-an-ai"><strong>Connect an AI</strong><span>The first screen. Which AI tools work, what “ready” means, and the limits test.</span></a>
+        <a href="/docs/add-a-project"><strong>Add a project</strong><span>From a link to a GitHub repo or to a website. Private repos, and what each message means.</span></a>
+        <a href="/docs/read-a-project"><strong>Read a project</strong><span>An AI reads the project, says what it understood, and suggests agents.</span></a>
+        <a href="/docs/files-on-your-mac"><strong>Files on your Mac</strong><span>Every folder and file that GritShip writes, and how to remove them.</span></a>
+        <a href="/docs/what-a-job-can-touch"><strong>What a job can touch</strong><span>The limits that every job of an AI runs under.</span></a>
+      </div>
+
+      <h2 id="built">What is built, and what is not</h2>
+      <p>The app is at its start. It has three screens, and they come in this order.</p>
+      <ul class="built">
+        <li class="done"><span><strong>Connect an AI.</strong> The app finds Claude Code and Google’s Antigravity tool (agy) on your Mac, and says whether each is ready for work.</span></li>
+        <li class="done"><span><strong>Add a project.</strong> A link to a GitHub repo or to a website becomes a project in <code>~/.gritship/projects</code>.</span></li>
+        <li class="done"><span><strong>Read a project.</strong> An AI reads the project, says what it understood, and suggests which of the four agents fit. You can correct its words.</span></li>
+        <li><span><strong>Not built: to switch an agent on.</strong> The four agents (Board, Coder, Growth and Outreach) are suggested. None of them works yet.</span></li>
+        <li><span><strong>Not built: the board,</strong> where the agents report their tasks and you steer them with comments.</span></li>
+        <li><span><strong>Not built: your own agents,</strong> and the services that they connect to.</span></li>
+        <li><span><strong>Not built: an app to download.</strong> Today the app runs from its source code.</span></li>
+      </ul>
+
+      <h2 id="made">How the app is made</h2>
+      <p>Five things hold for every part of GritShip.</p>
+      <ul>
+        <li><strong>It has no server.</strong> The app and the AI tools run on your Mac. There is no GritShip account and nothing to sign up for.</li>
+        <li><strong>It never sees your AI sign-in.</strong> It starts the AI tool that you have installed and signed in to. It does not ask for that sign-in, read it or store it.</li>
+        <li><strong>It works on the AI plan that you already have.</strong> An API key is not used, so no work is billed to one.</li>
+        <li><strong>It is for the Mac.</strong> It does not run on Windows or Linux.</li>
+        <li><strong>It is open source.</strong> The code is on <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> under the MIT license. The app takes no payment and checks no license key.</li>
+      </ul>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="next" href="/docs/run-from-source"><span>Next</span>Run it from source</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

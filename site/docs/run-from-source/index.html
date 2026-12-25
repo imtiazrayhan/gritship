@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run it from source · GritShip docs</title>
+<meta name="description" content="GritShip has no app to download yet. Run it from its source code on a Mac with Node.js: get the code, install the packages, and open the app.">
+<link rel="canonical" href="https://www.gritship.com/docs/run-from-source">
+<meta property="og:url" content="https://www.gritship.com/docs/run-from-source">
+<meta property="og:title" content="Run it from source · GritShip docs">
+<meta property="og:description" content="GritShip has no app to download yet. Run it from its source code on a Mac with Node.js: get the code, install the packages, and open the app.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/run-from-source" aria-current="page">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · Start</p>
+      <h1>Run it from source</h1>
+      <p class="lede">There is no app to download yet. Until there is one, GritShip runs from its source code. That takes a Mac, Node.js and four commands.</p>
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><strong>A Mac.</strong> GritShip does not run on Windows or Linux.</li>
+        <li><strong>Node.js 22.12 or newer.</strong> <code>node --version</code> says which one you have.</li>
+        <li><strong>git.</strong> A Mac offers to install it the first time that you use the command.</li>
+        <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing after the first screen works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
+      </ul>
+
+      <h2 id="open">Open the app</h2>
+      <ol class="steps">
+        <li>
+          <p>Get the code.</p>
+<pre tabindex="0"><code>git clone https://github.com/imtiazrayhan/gritship.git
+cd gritship</code></pre>
+        </li>
+        <li>
+          <p>Install the packages. This also downloads Electron, the frame that the app runs in.</p>
+<pre tabindex="0"><code>npm install</code></pre>
+        </li>
+        <li>
+          <p>Open the app.</p>
+<pre tabindex="0"><code>npm run dev</code></pre>
+          <p>A window opens with the first screen, <a href="/docs/connect-an-ai">Connect an AI</a>. While this command runs, a screen loads again when its code changes.</p>
+        </li>
+      </ol>
+      <p>GritShip stays open when you close its window, as Mac apps do. A click on its icon in the Dock opens the window again. To quit, press Command-Q.</p>
+
+      <h2 id="commands">The other commands</h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="The other commands">
+        <table>
+          <thead>
+            <tr><th scope="col">Command</th><th scope="col">What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>npm test</code></td><td>Runs the tests.</td></tr>
+            <tr><td><code>npm run lint</code></td><td>Checks the code with ESLint, and its format with Prettier.</td></tr>
+            <tr><td><code>npm run format</code></td><td>Writes the files in Prettier’s format.</td></tr>
+            <tr><td><code>npm run typecheck</code></td><td>Checks the types.</td></tr>
+            <tr><td><code>npm run build</code></td><td>Checks the types, then builds the app into <code>out/</code>.</td></tr>
+            <tr><td><code>npm start</code></td><td>Builds the app, then opens that build.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The build in <code>out/</code> is the code of the app, made ready for Electron. It is not yet a Mac app that you can hand to someone.</p>
+
+      <h2 id="code">Where the code is</h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="Where the code is">
+        <table>
+          <thead>
+            <tr><th scope="col">Folder</th><th scope="col">What is in it</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>src/main</code></td><td>The main process of the app.</td></tr>
+            <tr><td><code>src/main/engine</code></td><td>The agents’ engine: the part that gives jobs to the AI tools.</td></tr>
+            <tr><td><code>src/preload</code></td><td>The bridge between the main process and the screens.</td></tr>
+            <tr><td><code>src/renderer</code></td><td>The screens.</td></tr>
+            <tr><td><code>src/shared</code></td><td>The types that the main process and the screens share.</td></tr>
+            <tr><td><code>site</code></td><td>This website, with these docs in <code>site/docs</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="change">Change something</h2>
+      <p>The rules for a change are in <a href="https://github.com/imtiazrayhan/gritship/blob/main/AGENTS.md">AGENTS.md</a>. The main ones:</p>
+      <ul>
+        <li>Read the related code before you change it.</li>
+        <li>Make the smallest change that solves the problem.</li>
+        <li>Add a test for each new behavior.</li>
+        <li>Run the tests and the lint before you call a change complete.</li>
+      </ul>
+      <p>Each push and each pull request runs the lint, the tests and the build on a Mac. What changed in the app is listed in the <a href="https://github.com/imtiazrayhan/gritship/blob/main/CHANGELOG.md">changelog</a>.</p>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs"><span>Before</span>Overview</a>
+        <a class="next" href="/docs/connect-an-ai"><span>Next</span>Connect an AI</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>
