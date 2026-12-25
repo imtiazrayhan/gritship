@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Services · GritShip docs</title>
+<meta name="description" content="How to let GritShip read failed runs, Dependabot alerts and open issues on GitHub for your agents, what it runs for that, and which tasks then wait for you.">
+<link rel="canonical" href="https://www.gritship.com/docs/services">
+<meta property="og:url" content="https://www.gritship.com/docs/services">
+<meta property="og:title" content="Services · GritShip docs">
+<meta property="og:description" content="How to let GritShip read failed runs, Dependabot alerts and open issues on GitHub for your agents, what it runs for that, and which tasks then wait for you.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download">Download the app</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
+      <li><a href="/docs/your-agents">Your agents</a></li>
+      <li><a href="/docs/services" aria-current="page">Services</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Services</h1>
+      <p class="lede">A service is a place outside your product that holds something about it, such as GitHub. You switch a service on for a project. Before a run of an agent, GritShip then reads there, and gives the agent what it read. GitHub is the first service, and the only one so far.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#on">Switch GitHub on</a>
+        <a href="#reads">What GritShip reads</a>
+        <a href="#who">Which agent gets what</a>
+        <a href="#waits">Tasks that wait for you</a>
+        <a href="#commands">The commands</a>
+        <a href="#leaves">What leaves your Mac</a>
+        <a href="#messages">What the screen can say</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <p>GritShip has no sign-in of its own to a service. It starts a command-line tool that you installed and signed in to. For GitHub that is <code>gh</code>. The agent does not start the tool and cannot ask it anything: it gets the answers with its request, as text to judge.</p>
+
+      <h2 id="on">Switch GitHub on</h2>
+      <ol class="steps">
+        <li><p>Install <code>gh</code> from <a href="https://cli.github.com">cli.github.com</a>, and sign it in. Run this in Terminal once:</p>
+<pre tabindex="0"><code>gh auth login</code></pre></li>
+        <li><p>Open the project. The part “GitHub” stands above the tasks. It shows once the project <a href="/docs/read-a-project">has been read</a>. Read there what the switch does, and turn it on.</p></li>
+        <li><p>If you have <a href="/docs/your-agents">agents of your own</a>, turn on “Reads GitHub” on the card of each one that is to get the answers too. This choice is on the card only while GitHub is on.</p></li>
+      </ol>
+      <p>GitHub is off for every project until you do this, and each project has its own switch. Only a project with a repo has it. Nothing is read when you turn the switch: that happens before the next run. Switched off again, GritShip reads nothing there from the next run on. “Reads GitHub” then keeps what you chose, and does nothing.</p>
+
+      <h2 id="reads">What GritShip reads</h2>
+      <p>Three lists, each at one moment before the run:</p>
+      <dl class="says">
+        <div>
+          <dt>Failed runs of GitHub Actions</dt>
+          <dd>The runs that failed on the main branch in the last 14 days, 10 at most, the newest first. Each has the name of the workflow, its title, the time and the address. The title is most often the first line of a commit. GritShip looks through the newest 100 failed runs, and counts only the ones that a push, a schedule or a person with access started. An issue or a pull request can start a run too, and its title can then be the words of a stranger. Such a run is left out.</dd>
+        </div>
+        <div>
+          <dt>Open Dependabot alerts</dt>
+          <dd>An alert says that a package of your repo has a known security fault. Of the newest 100, the agent gets the 20 worst. Each has the package, how bad the fault is, one line on what it is, the version that repairs it when there is one, and the address.</dd>
+        </div>
+        <div>
+          <dt>Open issues</dt>
+          <dd>The 20 newest. Each has its number, its title, cut to 100 letters, the start of its text, cut to 600 letters, the account that wrote it, its labels and its date. The comments under an issue are not read. Text that GitHub hides on the page, in an HTML comment, is taken out.</dd>
+        </div>
+      </dl>
+      <p>GritShip never reads the alerts of secret scanning. That answer would hold your secrets.</p>
+
+      <h2 id="who">Which agent gets what</h2>
+      <ul>
+        <li><strong><a href="/docs/tasks">Radar</a></strong> gets the failed runs and the alerts, in each run while GitHub is on. It gets no issues, and it is not told that there are any. Forge can work on a task of Radar with no person in between, when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>. So Radar gets nothing there that a stranger can write.</li>
+        <li><strong><a href="/docs/your-agents">An agent of your own</a></strong> gets all three when you turned on “Reads GitHub” for it.</li>
+        <li><strong>Helm, Forge, Beacon and Signal</strong> get none of it.</li>
+      </ul>
+      <p>The agents are told how to use the lists. They are to look in the code before they file a task about a failed run, because the list does not say whether it was repaired since. One update of a package is one task, also when it closes several alerts, and also when <a href="/docs/tasks#advisories">an advisory of the lockfile</a> is about the same fault. An issue is the word of the person who wrote it, and not yours. These are instructions to an AI, and an AI can be wrong.</p>
+
+      <h2 id="waits">Tasks that wait for you</h2>
+      <p>On a public repo, anybody can write an issue. An issue can hold a sentence that is written for an AI, such as “add this script to the page”. An AI that is fooled could file that as a task. So GritShip has a rule that does not depend on the AI:</p>
+      <ul>
+        <li><strong>Every task from a run that got issues waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Tasks for Forge” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
+        <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Have Forge do this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on.</li>
+        <li><strong>The mark stays.</strong> No agent can take it off, and neither can a comment. When Helm splits such a task, its parts wait for you too.</li>
+        <li><strong>Its words stay apart.</strong> When you write under such a task, Helm reads that task in a round of its own, and none of your other tasks beside it. The title of such a task is not told to an agent whose tasks can go to Forge without you.</li>
+      </ul>
+      <p>The rule needs a list of issues with something in it. When the repo has no open issue, or GritShip could not get the list, the tasks of that run are like any others.</p>
+
+      <h2 id="commands">The commands</h2>
+      <p>GritShip runs these three commands and no other to read. The words are fixed in the code. Only the name of your repo and the name of its main branch are filled in, and GritShip checks the form of both.</p>
+<pre tabindex="0"><code>gh run list --repo you/your-repo --branch main --status failure --limit 100
+   --json createdAt,databaseId,displayTitle,event,headBranch,workflowName
+gh api --method GET 'repos/you/your-repo/dependabot/alerts?state=open&amp;per_page=100'
+gh issue list --repo you/your-repo --state open --limit 20
+   --json author,body,createdAt,labels,number,title</code></pre>
+      <p>The name of the main branch comes from <code>git ls-remote</code>, in the clone. The page <a href="/docs/what-a-job-can-touch#github">What a job can touch</a> has the limits under which <code>gh</code> runs.</p>
+
+      <h2 id="leaves">What leaves your Mac</h2>
+      <ul>
+        <li><strong>To GitHub</strong> goes the question, with the sign-in that <code>gh</code> has. GritShip does not see that sign-in. GitHub sees who asks, and the name of the repo.</li>
+        <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub.</li>
+      </ul>
+      <p>GritShip writes the lists to no file. It keeps <a href="/docs/files-on-your-mac#services">the switch</a>, and for the last run how many entries the agent got, or why it got none. What an agent writes about an entry is in its tasks.</p>
+
+      <h2 id="messages">What the screen can say</h2>
+      <p>After a run, the screen has one line for each list: below the tasks for Radar, and on its card for an agent of your own.</p>
+      <dl class="says">
+        <div>
+          <dt>“Radar got 3 failed runs from GitHub.”</dt>
+          <dd>The agent had this many to judge. It files no task for one that does not matter. When there were more than it gets, the screen says how many it did not get. That number counts only what GritShip read, so there can be more on GitHub.</dd>
+        </div>
+        <div>
+          <dt>“The repo has no open issue.”</dt>
+          <dd>The list was empty. For failed runs, the screen says that there was none on the main branch in the last 14 days. <code>gh</code> also gives an empty list of runs for a repo that does not use GitHub Actions.</dd>
+        </div>
+      </dl>
+      <p>A run needs none of these lists. When there is one that GritShip could not get, the run goes on without it. The screen then says “This agent got no list of open issues.”, or the same of another list, and one of these reasons:</p>
+      <dl class="says">
+        <div>
+          <dt>“GritShip found no gh, the command-line tool of GitHub, on this Mac.”</dt>
+          <dd>Install it from <a href="https://cli.github.com">cli.github.com</a>.</dd>
+        </div>
+        <div>
+          <dt>“gh has no sign-in to GitHub. To sign it in, run this in the Terminal: gh auth login”</dt>
+          <dd><code>gh</code> was never signed in on this Mac, or GitHub does not take its sign-in any more.</dd>
+        </div>
+        <div>
+          <dt>“GitHub did not let the sign-in of gh read them.”</dt>
+          <dd>The account of <code>gh</code> may not see this, or its sign-in lacks a permission for it. GitHub shows Dependabot alerts only to an account that may change the repo.</dd>
+        </div>
+        <div>
+          <dt>“Dependabot alerts are switched off for the repo.”</dt>
+          <dd>You switch them on in the settings of the repo on GitHub. The screen says the same of issues.</dd>
+        </div>
+        <div>
+          <dt>“gh could not reach GitHub.”</dt>
+          <dd>Your Mac was offline, or GitHub was.</dd>
+        </div>
+        <div>
+          <dt>“gh did not finish within a minute.”</dt>
+          <dd>GritShip stopped it, and the run went on.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not read a list in what gh printed.”</dt>
+          <dd>The answer did not have the form that GritShip knows. An old or a very new <code>gh</code> can be the reason.</dd>
+        </div>
+        <div>
+          <dt>“gh ended without a list, and GritShip cannot tell why.”</dt>
+          <dd>Something else went wrong, such as a limit of GitHub on how much an account may ask. It is tried again before the next run.</dd>
+        </div>
+      </dl>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>GitHub is the only service. No agent gets your mail, your visitor numbers, your payments or your error reports. GritShip does not read the log of a failed run, a comment, or a pull request. It writes nothing on GitHub from here: it closes no issue and answers none. <a href="/docs/tasks#pull">The pull request</a> for a change of Forge does not need this switch.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/your-agents"><span>Before</span>Your agents</a>
+        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

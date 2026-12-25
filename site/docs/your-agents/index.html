@@ -62,6 +62,7 @@
       <li><a href="/docs/signal">Signal</a></li>
       <li><a href="/docs/mail">Mail</a></li>
       <li><a href="/docs/your-agents" aria-current="page">Your agents</a></li>
+      <li><a href="/docs/services">Services</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -82,6 +83,7 @@
         <a href="#can">What it can do, and what it cannot</a>
         <a href="#run">What a run does</a>
         <a href="#starts">Who starts it</a>
+        <a href="#github">Have it read GitHub</a>
         <a href="#change">Change it or remove it</a>
         <a href="#record">What the record holds</a>
         <a href="#messages">What the screen can say</a>
@@ -126,7 +128,7 @@ Assignment:  Read the first page and the help pages like a person who
              and that the page does not explain.
              Quote the sentence, and write how it could read.
              Leave out the legal pages.</code></pre>
-      <p>An assignment that needs something outside the product does not work. “Tell me each morning how many people visited” is one: the agent cannot see your visitor numbers. It then leaves that part out, does the rest, and is told to say so at the end of its run.</p>
+      <p>An assignment that needs something outside the product does not work. “Tell me each morning how many people visited” is one: the agent cannot see your visitor numbers. It then leaves that part out, does the rest, and is told to say so at the end of its run. The one thing from outside that it can get is <a href="#github">what GritShip reads on GitHub</a>.</p>
 
       <h2 id="can">What it can do, and what it cannot</h2>
       <p>GritShip starts each run of your agent with the same tools and the same limits as a run of <a href="/docs/tasks#beacon">Beacon</a>. Nothing that you write in the assignment gives it another tool.</p>
@@ -136,12 +138,12 @@ Assignment:  Read the first page and the help pages like a person who
         <li><strong>It changes nothing.</strong> It has no tool that writes a file or runs a command. A task is words on the list. Forge works on one only when you press the button on it, or when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>.</li>
         <li><strong>It sends nothing.</strong> It cannot write an email or a message to anyone.</li>
         <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site.</li>
-        <li><strong>It reaches no service.</strong> Your mail, your visitor numbers, your payments and your error reports are closed to it.</li>
+        <li><strong>It reaches no service itself.</strong> Where you <a href="#github">switched GitHub on</a>, GritShip reads there and gives it the answers. Your mail, your visitor numbers, your payments and your error reports are closed to it.</li>
       </ul>
       <p>The AI also gets the rules that Radar and Beacon have for a task: to report only what it saw, to file nothing twice, and to leave out what you do not want. The rules stand around your assignment, and the AI is told that the assignment cannot change them. A text in the product that looks like an assignment is no assignment. All of this is said to an AI, and an AI can be wrong. The tools do not depend on that: GritShip itself sets them, and no words of an assignment change them.</p>
 
       <h2 id="run">What a run does</h2>
-      <p>Press “Run it now” on the card of the agent. A run is <a href="/docs/tasks#run">a run of Radar</a> with your assignment.</p>
+      <p>Press “Run it now” on the card of the agent. A run is <a href="/docs/tasks#run">a run of Radar</a> with your assignment, but without <a href="/docs/tasks#advisories">the known security faults</a> in the packages.</p>
       <ul>
         <li>A run works on your AI plan and can take a few minutes. For a website it needs Claude Code, because agy cannot fetch a page when it runs by itself.</li>
         <li>You can leave the screen, and the run goes on. The card shows “At work” until it ends.</li>
@@ -157,17 +159,30 @@ Assignment:  Read the first page and the help pages like a person who
         <li><strong>Only while Helm is on.</strong> Helm looks at a project while GritShip is open. It starts a run at its first look after the run is due.</li>
         <li><strong>One after the other.</strong> In a round, your agents come after Signal and before Forge, in the order in which you added them. Helm starts none while Radar, Beacon, Signal or another of your agents is at work, while the project is read, or when the list of tasks is full.</li>
         <li><strong>A run that could not begin does not count.</strong> When no AI tool is ready, for example, Helm tries again at its next look.</li>
-        <li><strong>Forge can get a task before you read it.</strong> That is so when you also switched on that <a href="/docs/tasks#give">Helm gives Forge tasks</a>.</li>
+        <li><strong>Forge can get a task before you read it.</strong> That is so when you also switched on that <a href="/docs/tasks#give">Helm gives Forge tasks</a>. It is never so for a task from <a href="#github">a run that got issues</a>.</li>
       </ul>
       <p>The card says when the next run is due, or why Helm starts none. The rounds of Helm name each agent that it had run, and how that ended.</p>
+
+      <h2 id="github">Have it read GitHub</h2>
+      <p>For a project with a repo you can switch on <a href="/docs/services">GitHub</a>. The card of each agent then has the choice “Reads GitHub”, which is off at first. With it on, GritShip reads three lists before each run of this agent, and gives them to it: the failed runs of GitHub Actions on the main branch, the open Dependabot alerts, and the 20 newest open issues.</p>
+      <p>An assignment can be about these lists. An example:</p>
+<pre tabindex="0"><code>Name:        Issue sorter
+Assignment:  Read the open issues. Look in the code whether each one is
+             right. Add a task for each issue that is right and that a
+             change of the code repairs. Name the issue in the task.</code></pre>
+      <ul>
+        <li><strong>Each task from a run that got issues waits for you.</strong> Anybody can write an issue on a public repo. So Helm never gives such a task to Forge, and you press the button on it <a href="/docs/services#waits">after you read it</a>.</li>
+        <li><strong>The agent answers nobody.</strong> It closes no issue and writes nothing on GitHub.</li>
+        <li><strong>It gets the start of each issue only.</strong> The page <a href="/docs/services#reads">Services</a> says what is in each list. The agent cannot ask for more.</li>
+      </ul>
 
       <h2 id="change">Change it or remove it</h2>
       <p>“Change” opens the name and the assignment. The next run works from the new words. “Remove” takes the agent off the list, after it asked you once more. Both wait while the agent is at work.</p>
       <p>The tasks that the agent filed stay on the list in both cases. They keep the name that the agent had when it filed them.</p>
 
       <h2 id="record">What the record holds</h2>
-      <p>Your agents are in one file, <code>agents.json</code> in <a href="/docs/files-on-your-mac#agents">the folder of the project</a>. For each one it holds a number, the name, the assignment, the day on which you added it, how often Helm starts it, and how its last run ended. The number of an agent that you removed is not used again. The tasks are not in this file: they are in <code>board.json</code> with the others.</p>
-      <p>No AI can add an agent, change one, or have Helm start it. The file is outside the folder of every job.</p>
+      <p>Your agents are in one file, <code>agents.json</code> in <a href="/docs/files-on-your-mac#agents">the folder of the project</a>. For each one it holds a number, the name, the assignment, the day on which you added it, how often Helm starts it, whether it reads GitHub, and how its last run ended. The number of an agent that you removed is not used again. The tasks are not in this file: they are in <code>board.json</code> with the others.</p>
+      <p>No AI can add an agent, change one, have Helm start it, or have it read GitHub. The file is outside the folder of every job.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
@@ -178,6 +193,10 @@ Assignment:  Read the first page and the help pages like a person who
         <div>
           <dt>“Claude Code did the last run, on 25 December 2026 at 10:02, and added 2 tasks.”</dt>
           <dd>The time is the time on your Mac. After that the screen quotes what the AI said about its run. There it names what the assignment asks for and what it could not do.</dd>
+        </div>
+        <div>
+          <dt>“This agent got 3 open issues from GitHub.”</dt>
+          <dd>The agent reads GitHub. There is one line for each of the three lists. The page on services says <a href="/docs/services#messages">what each line means</a>, also when the agent got no list.</dd>
         </div>
         <div>
           <dt>“The run of 25 December 2026 at 10:02 added no task.”</dt>
@@ -220,12 +239,12 @@ Assignment:  Read the first page and the help pages like a person who
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>An agent of your own cannot connect to a service. It has no way to your mail, your visitor numbers, your payments or your error reports. It works only while GritShip is open. Helm can start it once a day or once a week, and at no hour that you choose.</p>
+        <p><a href="/docs/services">GitHub</a> is the only service from which an agent of your own can get something. It has no way to your mail, your visitor numbers, your payments or your error reports. It works only while GritShip is open. Helm can start it once a day or once a week, and at no hour that you choose.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs/mail"><span>Before</span>Mail</a>
-        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+        <a class="next" href="/docs/services"><span>Next</span>Services</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
     </article>
