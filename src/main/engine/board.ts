@@ -536,6 +536,19 @@ const nextId = (tasks: readonly Task[]) => Math.max(0, ...tasks.map((task) => ta
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/**
+ * An agent that files tasks the way Radar does, with an assignment of its own. Beacon is one,
+ * in beacon.ts. Radar is the agent of this file, and needs none of this.
+ */
+export interface Filer {
+  /** The mark on its tasks. */
+  agent: NonNullable<Task['agent']>;
+  /** What the agent is asked. It gets what `brief` gets. */
+  brief: typeof brief;
+  /** Keeps how a run ended that got to its work. How a run of Radar ended is kept on the board. */
+  keep: (folder: string, ran: Ran) => void;
+}
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
@@ -543,6 +556,7 @@ async function work(
   profile: Profile,
   able: readonly string[],
   { ask, refresh }: Io,
+  as?: Filer,
 ): Promise<Ran> {
   const clone = path.join(folder, 'repo');
   if (project.repo) {
@@ -553,7 +567,7 @@ async function work(
   if (!before) throw new Error('The file board.json of this project cannot be read.');
   const hosts = !project.repo && project.site ? hostsOf(project.site) : [];
   const answer = await ask({
-    prompt: brief(project, profile, before.tasks, roomOf(before.tasks), hosts),
+    prompt: (as?.brief ?? brief)(project, profile, before.tasks, roomOf(before.tasks), hosts),
     schema: SHAPE,
     check: unread,
     model: able,
@@ -584,6 +598,7 @@ async function work(
     ...task,
     added: at,
     by: answer.by,
+    ...(as ? { agent: as.agent } : {}),
   }));
   const ran: Ran = {
     ok: true,
@@ -592,11 +607,16 @@ async function work(
     added: added.length,
     summary: line(value['summary'], 300),
   };
-  save(folder, { tasks: [...board.tasks, ...added], last: ran });
+  // The board says how the last run of Radar ended, also after a run of another agent.
+  save(folder, { tasks: [...board.tasks, ...added], last: as ? board.last : ran });
   return ran;
 }
 
-async function once(project: Project, folder: string, io: Io): Promise<Ran> {
+/**
+ * One run of Radar, or of the agent that `as` describes: what stands in its way, its work, and
+ * how it ended.
+ */
+export async function once(project: Project, folder: string, io: Io, as?: Filer): Promise<Ran> {
   // What stands in the way before a run begins is said at once, and not kept.
   let profile: Profile;
   let able: readonly string[];
@@ -623,13 +643,21 @@ async function once(project: Project, folder: string, io: Io): Promise<Ran> {
   // From here a run takes minutes, and the user may have left the screen. How it ends is kept.
   let ran: Ran;
   try {
-    ran = await work(project, folder, profile, able, io);
+    ran = await work(project, folder, profile, able, io, as);
   } catch (error) {
     // The screen says in its own words that no model did the job. What follows is the reason.
     ran = no(
       error instanceof Later ? 'later' : 'failed',
       short(reason(error).replace(/^No model did the job\. /, '')),
     );
+  }
+  if (as) {
+    try {
+      as.keep(folder, ran);
+    } catch {
+      // The run is over, and how it ended goes to the screen. This would only hide it.
+    }
+    return ran;
   }
   if (!ran.ok) {
     try {

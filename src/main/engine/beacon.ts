@@ -1,11 +1,20 @@
 // Beacon, the agent that helps the product to be found through search engines. In one run an
 // AI looks at the pages that the product has now, and says what would help a search engine to
 // find them and to understand them. It reads and does nothing else, and it looks nothing up
-// outside the product. It proposes no new page.
-import type { Task } from '../../shared/board';
+// outside the product. It proposes no new page. A run of Beacon is a run of Radar with another
+// assignment: what it finds lands as tasks on the same board, under the same limits, and each
+// task says that Beacon filed it.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Beacon } from '../../shared/beacon';
+import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { data } from './board';
+import { isRecord } from './ask';
+import { data, once, ranOf, type Filer } from './board';
+import { find, live, readers, type Io } from './profile';
+import { projectsRoot, refresh } from './project';
 
 /** The closed tasks of each kind that Beacon is told of, as many as Radar is: the ones that were closed last. */
 const TOLD = 30;
@@ -95,4 +104,73 @@ export function brief(
         .join('\n\n') || 'empty',
     ),
   ].join('\n\n');
+}
+
+// Named after the id of the agent, which stays when the name on the screen changes.
+const fileOf = (folder: string) => path.join(folder, 'growth.json');
+
+/**
+ * How the last run of Beacon ended, as growth.json holds it, or null when Beacon never ran.
+ * The file can be changed by hand, so it is read like the answer of a model. One that cannot
+ * be used counts as no run: it holds nothing that would be lost.
+ */
+function load(folder: string): Ran | null {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
+  } catch {
+    // No run yet.
+    return null;
+  }
+  return isRecord(saved) ? ranOf(saved['last']) : null;
+}
+
+function save(folder: string, last: Ran): void {
+  // Written whole or not at all: the page may ask for it in the same moment.
+  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(draft, JSON.stringify({ last }, null, 2) + '\n');
+    fs.renameSync(draft, fileOf(folder));
+  } finally {
+    // Gone already when the file got its name.
+    fs.rmSync(draft, { force: true });
+  }
+}
+
+/** Beacon as the run of Radar needs it: its mark, its assignment, and where its record goes. */
+const BEACON: Filer = { agent: 'growth', brief, keep: save };
+
+/** The runs that are going on, by project folder. Radar has its own, and can run meanwhile. */
+const running = new Map<string, Promise<Ran>>();
+
+const nothing = (last: Ran | null): Beacon => ({ last, running: false });
+
+/**
+ * Has Beacon run once for a project, and returns what is known of Beacon after the run. Its
+ * tasks are on the board. A run works on the user's plan and takes minutes, so a second request
+ * for the same project gets the run that is going on.
+ */
+export async function run(name: unknown, io: Partial<Io> = {}): Promise<Beacon> {
+  const at: Io = { root: projectsRoot, models: readers, ask: live('beacon'), refresh, ...io };
+  const project = find(name, at.root);
+  if (!project) {
+    return nothing({ ok: false, at: new Date().toISOString(), why: 'unknown', detail: null });
+  }
+  const folder = path.join(at.root, project.name);
+  let going = running.get(folder);
+  if (!going) {
+    going = once(project, folder, at, BEACON).finally(() => running.delete(folder));
+    running.set(folder, going);
+  }
+  // What stood in the way before a run began is said here, and is not in the file.
+  const last = await going;
+  return { last, running: running.has(folder) };
+}
+
+/** What is known of Beacon for a project now. It asks no AI. */
+export function known(name: unknown, root = projectsRoot): Beacon {
+  const project = find(name, root);
+  if (!project) return nothing(null);
+  const folder = path.join(root, project.name);
+  return { last: load(folder), running: running.has(folder) };
 }
