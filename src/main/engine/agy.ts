@@ -63,9 +63,21 @@ export function rules(
     return { deny: [...deny, 'read_file(*)', 'write_file(*)'] };
   }
   const dirs = [...new Set([cwd, fs.realpathSync(cwd)])];
+  // A place can be a link, as /tmp is on a Mac. agy follows the link, so a place counts under
+  // both of its names.
+  const names = (place: string) => {
+    try {
+      return [place, fs.realpathSync(place)];
+    } catch {
+      // Not there, so it leads nowhere.
+      return [place];
+    }
+  };
   // A deny rule beats an allow rule, so a place that holds the job's own folder is never closed.
   const holds = (place: string) =>
-    dirs.some((dir) => dir === place || dir.startsWith(place + path.sep));
+    names(place).some((name) =>
+      dirs.some((dir) => dir === name || dir.startsWith(name + path.sep)),
+    );
   // A read outside the folder already ends the job, except in two places that agy opens
   // without asking: the Mac's temporary folders and parts of its own. Those are closed by
   // name, and so are the places where keys live.

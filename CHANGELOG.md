@@ -20,3 +20,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Changed
 
 - The look of the website and of the app. Chrome is now the main color: neutral metal tones from polished silver to graphite take the place of the orange, in light and in dark mode. The website has a top bar that stays in view, larger headings in the middle, rounded tiles and one dark section. The app has rounded cards, capsule buttons and filled status labels. No words and no behavior changed.
+
+### Fixed
+
+- agy could read nothing in a job's folder under `/private/tmp` when the folder was named by that path. The app closed `/tmp` to it, and on a Mac that is the same place. A closed place that is another name for one that holds the job's folder now stays open. Projects in `~/.gritship/projects` were not affected.

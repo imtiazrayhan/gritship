@@ -116,6 +116,30 @@ describe('rules', () => {
     }
   });
 
+  it('never closes a place that is another name for one that holds the folder of the job', () => {
+    // agy follows a link, so a closed link would close the folder that it leads to.
+    const home = temp('gritship-home-');
+    const under = path.join(home, 'elsewhere', 'work');
+    fs.mkdirSync(under, { recursive: true });
+    fs.symlinkSync(path.join(home, 'elsewhere'), path.join(home, '.config'));
+
+    const { deny } = rules({ tools: ['Read'], cwd: under }, home);
+
+    expect(deny).not.toContain(`read_file(${home}/.config)`);
+    expect(deny).toContain(`read_file(${home}/.ssh)`);
+  });
+
+  it('leaves /tmp open for a job in /private/tmp, which is the same place on a Mac', () => {
+    const cwd = fs.mkdtempSync('/private/tmp/gritship-work-');
+    made.push(cwd);
+
+    const { deny } = rules({ tools: ['Read'], cwd }, temp('gritship-home-'));
+
+    expect(deny).not.toContain('read_file(/tmp)');
+    expect(deny).not.toContain('read_file(/private/tmp)');
+    expect(deny).toContain('read_file(/var/tmp)');
+  });
+
   it('never closes a place that holds the folder of the job', () => {
     const home = temp('gritship-home-');
     const under = path.join(home, '.config', 'site', 'work');
@@ -132,8 +156,8 @@ describe('rules', () => {
   });
 
   it('closes the temporary folders to a job that works elsewhere', () => {
-    // The repository itself: a folder that is in no temporary place.
-    const { deny } = rules({ tools: ['Read', 'Edit'], cwd: process.cwd(), edit: true });
+    // The home folder is in no temporary place. The repo can be: it may be checked out in /tmp.
+    const { deny } = rules({ tools: ['Read', 'Edit'], cwd: os.homedir(), edit: true });
 
     for (const place of [os.tmpdir(), fs.realpathSync(os.tmpdir()), '/tmp', '/private/tmp']) {
       expect(deny).toContain(`read_file(${place})`);
