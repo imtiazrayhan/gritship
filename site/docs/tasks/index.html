@@ -262,7 +262,7 @@
       </dl>
 
       <h2 id="forge">Forge</h2>
-      <p>Forge is the agent that changes code. It works on one task when you ask it to: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. Forge stops before anything leaves your Mac: it commits nothing and pushes nothing. You look at what it changed, and you decide what happens to it.</p>
+      <p>Forge is the agent that changes code. It works on one task when you ask it to: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>, where you make the pull request. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change.</p>
       <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
@@ -276,6 +276,7 @@
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
         <li><p>When a check fails, <a href="#fix">the AI corrects its change</a>, and the checks run again. This happens two times at most.</p></li>
         <li><p>When no check fails, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
+        <li><p>When every check passed and the second reading left nothing to correct, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
@@ -284,7 +285,8 @@
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
-      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch, after it asked once more. What Forge wrote under the task stays.</p>
+      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. “Open the pull request page” opens GitHub in your browser, on the page where you make the pull request.</p>
+      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails. No AI is asked, so the checks spend nothing of your AI plan.</p>
@@ -331,11 +333,57 @@
         <li><strong>On your AI plan.</strong> The reading is one more job, and a correction after it is another.</li>
       </ul>
 
+      <h3 id="push">The push to GitHub</h3>
+      <p>GritShip commits a change and pushes the branch of its task to GitHub, so that you can make a pull request from it. It pushes to no other branch, it makes no pull request, and it merges nothing.</p>
+      <ul>
+        <li><strong>By itself, for a change that passed everything.</strong> Every check of the project passed, a second model read the change, and nothing that it found is left open. No background service was switched while the checks ran, and the change touches nothing in the folder <code>.github</code>. Any other change waits: you look at it, and “Commit and push the branch” sends it when you want that.</li>
+        <li><strong>Why .github waits.</strong> GitHub runs a workflow as soon as its branch arrives, with the secrets that the repo gives to workflows. So a change to that folder leaves your Mac only after you read it.</li>
+        <li><strong>A push can start things.</strong> Your repo may run GitHub Actions on each branch, and a host such as Vercel may build a preview of it. They run the code of the change with what your repo gives them, outside <a href="/docs/what-a-job-can-touch#checks">the limits that GritShip sets on your Mac</a>. At that moment only AI models have read the change.</li>
+        <li><strong>The commit is yours.</strong> git makes it with the name and the email that it has for you on this Mac, and with the title of the task as its message. No line in it names an AI. Your own git settings count: a commit hook that you set for all your repos runs and can refuse the commit, and the commit is signed when you set that. When git has no name or no email for you, GritShip commits nothing, because git would make them up from the name of your Mac.</li>
+        <li><strong>Only what Forge left.</strong> What you changed in the folder by hand after Forge is not in the commit. It stays in the folder.</li>
+        <li><strong>With the sign-in of git.</strong> GritShip has no sign-in to GitHub and asks for none. git pushes with the sign-in that it has on this Mac, the one that also fetched the repo. When that sign-in may not write to the repo, the task says so.</li>
+        <li><strong>It writes over its own branch only.</strong> GritShip remembers the commit that it pushed for a task. “Have Forge start again” puts the new change in the place of the pushed one. A branch named <code>gritship/task-4</code> that GritShip did not push, or that someone moved since, is left as it is, and the task says so.</li>
+        <li><strong>The pull request is yours to make.</strong> “Open the pull request page” opens the page of GitHub that compares the branch with the main branch, with the title and the words of the task filled in. You can change them there. Very long words are cut.</li>
+        <li><strong>Discard does not reach GitHub.</strong> “Discard the change” removes the folder and the branch on your Mac. A pushed branch stays on GitHub until you delete it there.</li>
+      </ul>
+
       <h3>What Forge can say</h3>
       <dl class="says">
         <div>
           <dt>“Forge changed 2 files on 25 December 2026 at 10:02, with Claude Code.”</dt>
-          <dd>The line also names the branch and the folder that hold the change, and says that it is not committed and not pushed.</dd>
+          <dd>The line also names the branch and the folder that hold the change. Before a push it says whether the change is committed.</dd>
+        </div>
+        <div>
+          <dt>“GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 10:09. Nothing reached the main branch.”</dt>
+          <dd>The branch is on GitHub. “Open the pull request page” is below.</dd>
+        </div>
+        <div>
+          <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github.”</dt>
+          <dd>The change waits for you. Read it, and press “Commit and push the branch” when you want it on GitHub.</dd>
+        </div>
+        <div>
+          <dt>“GritShip committed nothing on 25 December 2026 at 10:09: git on this Mac has no name or no email to put on a commit.”</dt>
+          <dd>Set both in Terminal, with <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>. Then press “Try the push again”.</dd>
+        </div>
+        <div>
+          <dt>“GitHub did not let git on this Mac write to the repo on 25 December 2026 at 10:09.”</dt>
+          <dd>git has no sign-in to GitHub on this Mac, or its sign-in may read the repo and not write to it. The screen quotes what git said. The change is committed on its branch in the folder, and nothing was pushed.</dd>
+        </div>
+        <div>
+          <dt>“GitHub could not be reached on 25 December 2026 at 10:09.”</dt>
+          <dd>Nothing was pushed. Press “Try the push again” later.</dd>
+        </div>
+        <div>
+          <dt>“GritShip pushed nothing on 25 December 2026 at 10:09. The branch gritship/task-4 on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others.”</dt>
+          <dd>Someone made a branch of that name on GitHub, or moved the one that GritShip pushed. Delete it there or give it another name, then press “Try the push again”.</dd>
+        </div>
+        <div>
+          <dt>“The push failed on 25 December 2026 at 10:09.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason: for example a commit hook of yours that refused the commit.</dd>
+        </div>
+        <div>
+          <dt>“This task has no pushed change to make a pull request for.”</dt>
+          <dd>The change was replaced or discarded after the screen was drawn. Open the task again.</dd>
         </div>
         <div>
           <dt>“Forge left the code as it is, on 25 December 2026 at 10:02. Its reason is under this task.”</dt>
@@ -601,7 +649,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, and a second model reads the change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal is not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself, merges nothing and releases nothing. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal is not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
