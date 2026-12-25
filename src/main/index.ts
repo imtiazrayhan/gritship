@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
@@ -19,12 +19,21 @@ import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as signalOf, letter, mark, run as runSignal, source } from './engine/signal';
+import {
+  correct as correctLogin,
+  lasts,
+  startsAtLogin,
+  startsHidden,
+  turn as turnLogin,
+} from './login';
 import { menuItems } from './menu';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const pageFile = join(__dirname, '../renderer/index.html');
+// macOS starts the app this way at login: it works, and no window opens.
+const hidden = startsHidden(process.argv);
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
@@ -63,14 +72,32 @@ function leaveDock(): void {
 // Kept here for as long as the app runs. Without that the icon would go from the menu bar.
 let tray: Tray | null = null;
 
+/**
+ * True when macOS can start this app at login. From its source code it is no program of its own,
+ * and it can also run from a place that is gone by then.
+ */
+const canLogin = () => app.isPackaged && lasts();
+
 /** Gives the icon in the menu bar its menu, as things are now. */
 function freshMenu(): void {
   const items = menuItems(
     {
       helm: list().filter((project) => helmOf(project.name).on).length,
+      login: canLogin() ? startsAtLogin() : null,
     },
     {
       show: showWindow,
+      login: (on) => {
+        try {
+          turnLogin(on);
+        } catch (error) {
+          dialog.showErrorBox(
+            'GritShip could not change what starts at login.',
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        freshMenu();
+      },
       quit: () => app.quit(),
     },
   );
@@ -161,6 +188,13 @@ function start(): void {
   // and gives Forge tasks.
   watch();
 
+  try {
+    if (canLogin()) correctLogin();
+  } catch (error) {
+    // The app works without that file. The menu still shows whether it is there.
+    console.error('login:', error);
+  }
+
   tray = new Tray(join(__dirname, '../../build/menuTemplate.png'));
   tray.setToolTip('GritShip');
   freshMenu();
@@ -168,7 +202,7 @@ function start(): void {
   // the moment before it opens.
   tray.on('mouse-down', freshMenu);
 
-  createWindow();
+  if (!hidden) createWindow();
 
   // The Finder, Spotlight and the Dock do this when the user opens an app that runs already.
   app.on('activate', () => {
@@ -187,9 +221,15 @@ app.on('will-quit', () => {
   tidy();
 });
 
+// Before the app is ready, or its icon jumps in the Dock at each login.
+if (hidden) app.dock?.hide();
+
 // Two would write the same files. The second one has the first open its window, and ends.
 if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', showWindow);
+  app.on('second-instance', (_event, argv) => {
+    // macOS can start the app at login while it runs already. Nobody asked for a window then.
+    if (!startsHidden(argv)) showWindow();
+  });
   void app.whenReady().then(start);
 } else {
   app.quit();

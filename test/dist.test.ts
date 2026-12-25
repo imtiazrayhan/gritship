@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { APP_ID } from '../src/main/login';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => fs.readFileSync(root + file, 'utf8');
@@ -24,6 +25,8 @@ describe('the app for download', () => {
   it('has one id that stays', () => {
     // macOS keeps the settings of an app under its id. With another id it is another app.
     expect(valuesOf('appId')).toEqual(['com.gritship.app']);
+    // The app names itself by it to macOS, in the file that starts it at login.
+    expect(APP_ID).toBe('com.gritship.app');
   });
 
   it('is named GritShip, also in its menu', () => {
