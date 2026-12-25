@@ -288,8 +288,9 @@ async function hear(
   const asked = waiting(board.tasks).slice(0, AT_ONCE);
   if (!asked.length) return null;
   // A job that failed would fail again in ten minutes, and each try works on the owner's plan.
-  // So by itself Helm waits. The owner can have it look at once.
-  const last = load(folder).rounds[0];
+  // So by itself Helm waits. The owner can have it look at once. A round after that job can have
+  // done something else, so the last round is not always the one that tells.
+  const last = load(folder).rounds.find((one) => one.heard);
   const since = last ? io.now().getTime() - Date.parse(last.at) : Infinity;
   if (!force && last?.heard?.ok === false && since < PACE.retry * 60_000) return null;
   const models = await io.models();

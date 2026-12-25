@@ -758,6 +758,24 @@ describe('round', () => {
     expect(later.waits).toEqual([]);
   });
 
+  it('waits after a job that failed also when a round after it did something else', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { by: 'you' })]);
+    const rounds = [
+      { at: ago(0.2), heard: null, radar: ranAt(0.2) },
+      { at: ago(0.4), heard: { ok: false, why: 'later', detail: null }, radar: null },
+    ];
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, rounds }));
+    const ai = tools({ tasks: [entry(1)] });
+    const io = { root, models: both, ask: ai.ask, radar: radar(root).start };
+
+    // 24 minutes after the job that failed, and then 30.
+    await round('thing', { ...io, now }, false);
+    expect(ai.jobs).toHaveLength(0);
+    await round('thing', { ...io, now: () => new Date(noon.getTime() + 6 * 60_000) }, false);
+    expect(ai.jobs).toHaveLength(1);
+  });
+
   it('keeps no round when the owner wrote under every task while the AI worked', async () => {
     const root = projects();
     putBoard(root, [old(1, { notes: [mine('First.')] })]);
