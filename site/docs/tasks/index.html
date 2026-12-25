@@ -113,7 +113,7 @@
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
         <li>The button also waits while <a href="#beacon">Beacon</a> <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work. They run one at a time, to spare your AI plan.</li>
-        <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already. It is not told the title of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues.</li>
+        <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already. It is not told the title of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
         <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run.</li>
@@ -207,7 +207,7 @@
         </div>
         <div>
           <dt>“Forge could do this alone, but it waits for you.”</dt>
-          <dd>The agent that filed the task had read texts that anybody can write, such as issues on GitHub. Helm never gives <a href="/docs/services#waits">such a task</a> to Forge. Read it first. When you want it, press “Have Forge do this”. When Forge could not do it alone, the line is “This one needs you.”, with the same reason.</dd>
+          <dd>The agent that filed the task had read texts that anybody can write, such as issues on GitHub or mails. Helm never gives <a href="/docs/services#waits">such a task</a> to Forge. Read it first. When you want it, press “Have Forge do this”. When Forge could not do it alone, the line is “This one needs you.”, with the same reason.</dd>
         </div>
         <div>
           <dt>“You added this task.”</dt>
@@ -244,8 +244,8 @@
       <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board, and it decides when Radar runs. Where you switched that on, it also has Beacon and Signal run, and gives Forge tasks. Its section stands above the tasks. It has a switch, others for <a href="#give">the tasks of Forge</a> and for <a href="#runs">the runs of Beacon and of Signal</a>, the button “Have Helm look now”, and what Helm did lately.</p>
       <h3>What a round does</h3>
       <ol class="steps">
-        <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the label “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues</a> gets a round to itself.</p></li>
-        <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
+        <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the label “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
+        <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues or mails are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
         <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
@@ -263,7 +263,7 @@
       <p>For a project with a repo, the section of Helm has a second switch, “Tasks for Forge”. It is off at first. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button.</p>
       <ul>
         <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
-        <li><strong>Never a task from a run that got issues.</strong> Strangers can write an issue on GitHub. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
+        <li><strong>Never a task from a run that got issues or mails.</strong> Strangers can write both. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
         <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, with <a href="#pull">a pull request</a>, before a person read the change. Any other change waits for you on its task.</li>
         <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
         <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app.</li>

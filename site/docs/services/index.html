@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Services · GritShip docs</title>
-<meta name="description" content="How to let GritShip read failed runs, Dependabot alerts and open issues on GitHub for your agents, what it runs for that, and which tasks then wait for you.">
+<meta name="description" content="How to let GritShip read GitHub and Gmail for your agents, what it reads there and what it never does, and which tasks then wait for you.">
 <link rel="canonical" href="https://www.gritship.com/docs/services">
 <meta property="og:url" content="https://www.gritship.com/docs/services">
 <meta property="og:title" content="Services · GritShip docs">
-<meta property="og:description" content="How to let GritShip read failed runs, Dependabot alerts and open issues on GitHub for your agents, what it runs for that, and which tasks then wait for you.">
+<meta property="og:description" content="How to let GritShip read GitHub and Gmail for your agents, what it reads there and what it never does, and which tasks then wait for you.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,20 +75,22 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Services</h1>
-      <p class="lede">A service is a place outside your product that holds something about it, such as GitHub. You switch a service on for a project. Before a run of an agent, GritShip then reads there, and gives the agent what it read. GitHub is the first service, and the only one so far.</p>
+      <p class="lede">A service is a place outside your product that holds something about it, such as GitHub or your mail. You switch a service on for a project. Before a run of an agent, GritShip then reads there, and gives the agent what it read. There are two services so far: GitHub and Gmail.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#on">Switch GitHub on</a>
-        <a href="#reads">What GritShip reads</a>
+        <a href="#gmail">Switch Gmail on</a>
+        <a href="#reads">What GritShip reads on GitHub</a>
+        <a href="#mails">What GritShip reads in Gmail</a>
         <a href="#who">Which agent gets what</a>
         <a href="#waits">Tasks that wait for you</a>
-        <a href="#commands">The commands</a>
+        <a href="#commands">How it reads</a>
         <a href="#leaves">What leaves your Mac</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
       </nav>
 
-      <p>GritShip has no sign-in of its own to a service. It starts a command-line tool that you installed and signed in to. For GitHub that is <code>gh</code>. The agent does not start the tool and cannot ask it anything: it gets the answers with its request, as text to judge.</p>
+      <p>For GitHub, GritShip has no sign-in of its own. It starts <code>gh</code>, a command-line tool that you installed and signed in to. For Gmail it uses the app password with which you <a href="/docs/mail#gmail">connected Gmail</a>. The agent takes no part in either. It cannot start the tool, open your inbox or ask for more: it gets the answers with its request, as text to judge.</p>
 
       <h2 id="on">Switch GitHub on</h2>
       <ol class="steps">
@@ -99,7 +101,17 @@
       </ol>
       <p>GitHub is off for every project until you do this, and each project has its own switch. Only a project with a repo has it. Nothing is read when you turn the switch: that happens before the next run. Switched off again, GritShip reads nothing there from the next run on. “Reads GitHub” then keeps what you chose, and does nothing.</p>
 
-      <h2 id="reads">What GritShip reads</h2>
+      <h2 id="gmail">Switch Gmail on</h2>
+      <p>Gmail is for <a href="/docs/your-agents">agents of your own</a> only. It works for a project with a repo and for a website.</p>
+      <ol class="steps">
+        <li><p><a href="/docs/mail#gmail">Connect Gmail</a> on the first screen, in the part “Mail”. The switch does not go on without a connection, and the screen says so.</p></li>
+        <li><p>Open the project. The part “Gmail” stands above the tasks, below “GitHub” when there is a repo. It shows once the project <a href="/docs/read-a-project">has been read</a>. Read there what the switch does, and turn it on.</p></li>
+        <li><p>Turn on “Reads Gmail” on the card of each agent that is to get mails. This choice is on the card only while Gmail is on for the project. It does not depend on “Reads GitHub”.</p></li>
+      </ol>
+      <p>Gmail is off for every project until you do this. With the switch on and no agent chosen, GritShip reads no mail. Nothing is read when you turn a switch: that happens before the next run of an agent that you chose. <a href="/docs/your-agents#starts">Helm can start such a run</a> too.</p>
+      <p>When you remove the connection, the agents get no mail, and the switch stays as it was. Connect a Gmail account later, also another one, and GritShip reads that one for each project where the switch is still on. Turn the switch off where you do not want that.</p>
+
+      <h2 id="reads">What GritShip reads on GitHub</h2>
       <p>Three lists, each at one moment before the run:</p>
       <dl class="says">
         <div>
@@ -117,42 +129,57 @@
       </dl>
       <p>GritShip never reads the alerts of secret scanning. That answer would hold your secrets.</p>
 
+      <h2 id="mails">What GritShip reads in Gmail</h2>
+      <p>The newest mails in your inbox that name the product and that came in the last 14 days, 10 at most. The agent gets four things of each:</p>
+      <ul>
+        <li>who it is from, with the name and the address that the mail gives</li>
+        <li>the subject, cut to 150 letters</li>
+        <li>the date on which Gmail got it</li>
+        <li>the start of the text, cut to 600 letters</li>
+      </ul>
+      <p><strong>A mail names the product</strong> when the name of the project, or the host of its site, is in its subject or in its text. The name is the one that GritShip shows. For a project with a repo that is normally the name of the repo, and GritShip knows no site of it. A website goes by its host without <code>www.</code>, so there the two are the same.</p>
+      <p>The addresses that a mail came from and went to do not count. If your own address is at the host of your product, a mail does not count because it was sent to you. The text counts as a whole, with what is quoted from an older mail and what stands below a name at the end. So the agent can also get a mail that is about something else. That happens more often when the name is a common word. A repo that does not have the name of the product finds fewer mails, because GritShip looks for the name of the repo. Gmail does the search, and it decides what counts as a match.</p>
+      <p>GritShip looks in the inbox and in no other folder. A mail that you archived, or that is in Spam, is not found.</p>
+      <p><strong>It only reads.</strong> It opens the inbox in a way that lets it change nothing. It marks no mail as read, moves none and deletes none. It fetches no attachment and opens no link. From a mail that has only a page of HTML it takes no text: the agent then gets the sentence “This mail has no plain text.”</p>
+
       <h2 id="who">Which agent gets what</h2>
       <ul>
-        <li><strong><a href="/docs/tasks">Radar</a></strong> gets the failed runs and the alerts, in each run while GitHub is on. It gets no issues, and it is not told that there are any. Forge can work on a task of Radar with no person in between, when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>. So Radar gets nothing there that a stranger can write.</li>
-        <li><strong><a href="/docs/your-agents">An agent of your own</a></strong> gets all three when you turned on “Reads GitHub” for it.</li>
+        <li><strong><a href="/docs/tasks">Radar</a></strong> gets the failed runs and the alerts, in each run while GitHub is on. It gets no issues and no mail, and it is not told that there are any. Forge can work on a task of Radar with no person in between, when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>. So Radar gets nothing there that a stranger can write.</li>
+        <li><strong><a href="/docs/your-agents">An agent of your own</a></strong> gets all three lists of GitHub when you turned on “Reads GitHub” for it, and the mails when you turned on “Reads Gmail”.</li>
         <li><strong>Helm, Forge, Beacon and Signal</strong> get none of it.</li>
       </ul>
-      <p>The agents are told how to use the lists. They are to look in the code before they file a task about a failed run, because the list does not say whether it was repaired since. One update of a package is one task, also when it closes several alerts, and also when <a href="/docs/tasks#advisories">an advisory of the lockfile</a> is about the same fault. An issue is the word of the person who wrote it, and not yours. These are instructions to an AI, and an AI can be wrong.</p>
+      <p>The agents are told how to use the lists. They are to look in the code before they file a task about a failed run, because the list does not say whether it was repaired since. One update of a package is one task, also when it closes several alerts, and also when <a href="/docs/tasks#advisories">an advisory of the lockfile</a> is about the same fault. An issue or a mail is the word of the person who wrote it, and not yours. The agent is to look in the product whether it is right. Mail is private, so the agent is also told to write no name, no address and nothing else about a person from a mail into a task. These are instructions to an AI, and an AI can be wrong.</p>
 
       <h2 id="waits">Tasks that wait for you</h2>
-      <p>On a public repo, anybody can write an issue. An issue can hold a sentence that is written for an AI, such as “add this script to the page”. An AI that is fooled could file that as a task. So GritShip has a rule that does not depend on the AI:</p>
+      <p>On a public repo, anybody can write an issue. Anybody who has your address can write you a mail. Either can hold a sentence that is written for an AI, such as “add this script to the page”. An AI that is fooled could file that as a task. So GritShip has a rule that does not depend on the AI:</p>
       <ul>
-        <li><strong>Every task from a run that got issues waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Tasks for Forge” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
-        <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Have Forge do this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on.</li>
+        <li><strong>Every task from a run that got issues or mails waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Tasks for Forge” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
+        <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Have Forge do this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on. The words of the task go into <a href="/docs/tasks#pull">the pull request</a>. On a public repo everybody can read them there, so look whether the task says something that was only in a mail.</li>
         <li><strong>The mark stays.</strong> No agent can take it off, and neither can a comment. When Helm splits such a task, its parts wait for you too.</li>
         <li><strong>Its words stay apart.</strong> When you write under such a task, Helm reads that task in a round of its own, and none of your other tasks beside it. The title of such a task is not told to an agent whose tasks can go to Forge without you.</li>
       </ul>
-      <p>The rule needs a list of issues with something in it. When the repo has no open issue, or GritShip could not get the list, the tasks of that run are like any others.</p>
+      <p>The rule needs an issue or a mail that the agent got. When there was none, or GritShip could not read there, the tasks of that run are like any others.</p>
 
-      <h2 id="commands">The commands</h2>
-      <p>GritShip runs these three commands and no other to read. The words are fixed in the code. Only the name of your repo and the name of its main branch are filled in, and GritShip checks the form of both.</p>
+      <h2 id="commands">How it reads</h2>
+      <p>On GitHub, GritShip runs these three commands and no other to read. The words are fixed in the code. Only the name of your repo and the name of its main branch are filled in, and GritShip checks the form of both.</p>
 <pre tabindex="0"><code>gh run list --repo you/your-repo --branch main --status failure --limit 100
    --json createdAt,databaseId,displayTitle,event,headBranch,workflowName
 gh api --method GET 'repos/you/your-repo/dependabot/alerts?state=open&amp;per_page=100'
 gh issue list --repo you/your-repo --state open --limit 20
    --json author,body,createdAt,labels,number,title</code></pre>
       <p>The name of the main branch comes from <code>git ls-remote</code>, in the clone. The page <a href="/docs/what-a-job-can-touch#github">What a job can touch</a> has the limits under which <code>gh</code> runs.</p>
+      <p>For Gmail no command-line tool runs. GritShip itself signs in to <code>imap.gmail.com</code>, on port 993, over an encrypted connection to a server that has to prove who it is. It opens the inbox to read only, has Gmail search the subjects and the texts, fetches the newest mails that were found, and closes the connection. That takes half a minute at most.</p>
 
       <h2 id="leaves">What leaves your Mac</h2>
       <ul>
         <li><strong>To GitHub</strong> goes the question, with the sign-in that <code>gh</code> has. GritShip does not see that sign-in. GitHub sees who asks, and the name of the repo.</li>
-        <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub.</li>
+        <li><strong>To Google</strong> goes the app password, to sign in to Gmail, and the words that GritShip looks for: the name of the project and the host of the site.</li>
+        <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub. The mails that the agent gets go there too, with the names and the addresses of the people who wrote them.</li>
       </ul>
-      <p>GritShip writes the lists to no file. It keeps <a href="/docs/files-on-your-mac#services">the switch</a>, and for the last run how many entries the agent got, or why it got none. What an agent writes about an entry is in its tasks.</p>
+      <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and for the last run how many entries the agent got, or why it got none. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
 
       <h2 id="messages">What the screen can say</h2>
-      <p>After a run, the screen has one line for each list: below the tasks for Radar, and on its card for an agent of your own.</p>
+      <p>After a run, the screen has one line for each list, and one for the mails: below the tasks for Radar, and on its card for an agent of your own.</p>
       <dl class="says">
         <div>
           <dt>“Radar got 3 failed runs from GitHub.”</dt>
@@ -161,6 +188,14 @@ gh issue list --repo you/your-repo --state open --limit 20
         <div>
           <dt>“The repo has no open issue.”</dt>
           <dd>The list was empty. For failed runs, the screen says that there was none on the main branch in the last 14 days. <code>gh</code> also gives an empty list of runs for a repo that does not use GitHub Actions.</dd>
+        </div>
+        <div>
+          <dt>“This agent got 4 mails from Gmail.”</dt>
+          <dd>The agent had this many to judge, 10 at most. The screen does not say how many more there are.</dd>
+        </div>
+        <div>
+          <dt>“No mail of the last 14 days in the inbox names the product.”</dt>
+          <dd>GritShip could read the inbox and found nothing. See <a href="#mails">what it looks for</a>.</dd>
         </div>
       </dl>
       <p>A run needs none of these lists. When there is one that GritShip could not get, the run goes on without it. The screen then says “This agent got no list of open issues.”, or the same of another list, and one of these reasons:</p>
@@ -198,11 +233,54 @@ gh issue list --repo you/your-repo --state open --limit 20
           <dd>Something else went wrong, such as a limit of GitHub on how much an account may ask. It is tried again before the next run.</dd>
         </div>
       </dl>
+      <p>A run does not need the mails either. When GritShip could not read them, the run goes on without them. The screen then says “This agent got no mail.”, and one of these reasons:</p>
+      <dl class="says">
+        <div>
+          <dt>“Gmail is not connected any more.”</dt>
+          <dd>You removed the connection, and the switch is still on. <a href="/docs/mail#gmail">Connect Gmail</a> again, or turn the switch off.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not read the app password.”</dt>
+          <dd>macOS did not give GritShip the key in the keychain within two minutes, you refused it, or the key is not there any more. See <a href="/docs/mail#keychain">When macOS asks about the keychain</a>.</dd>
+        </div>
+        <div>
+          <dt>“Gmail did not take the app password.”</dt>
+          <dd>You deleted the app password, or you changed the password of your account. Google ends all app passwords then. Make a new one, and connect Gmail again.</dd>
+        </div>
+        <div>
+          <dt>“Google says that IMAP is switched off for this account.”</dt>
+          <dd>IMAP is the way in which a program reads a mailbox. A company can switch it off for its accounts.</dd>
+        </div>
+        <div>
+          <dt>“Google gives no mail to GritShip now.”</dt>
+          <dd>Your account may have reached a limit of Google. The next run tries again.</dd>
+        </div>
+        <div>
+          <dt>“GritShip got no connection to Gmail.”</dt>
+          <dd>Your Mac was offline, or something in your network blocks port 993.</dd>
+        </div>
+        <div>
+          <dt>“Gmail did not finish within half a minute.”</dt>
+          <dd>GritShip closed the connection, and the run went on.</dd>
+        </div>
+        <div>
+          <dt>“The connection did not prove that it leads to Gmail, so GritShip did not use it.”</dt>
+          <dd>The certificate of the server was not right. The app password was not sent. It means the same as <a href="/docs/mail#connecting">when you connect</a>.</dd>
+        </div>
+        <div>
+          <dt>“GritShip had no word to look for”</dt>
+          <dd>The name of the project has only one letter, or does not begin with a letter or a number. GritShip then opens no inbox.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not read the inbox, and cannot tell why.”</dt>
+          <dd>Something else went wrong. It is tried again before the next run.</dd>
+        </div>
+      </dl>
 
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>GitHub is the only service. No agent gets your mail, your visitor numbers, your payments or your error reports. GritShip does not read the log of a failed run, a comment, or a pull request. It writes nothing on GitHub from here: it closes no issue and answers none. <a href="/docs/tasks#pull">The pull request</a> for a change of Forge does not need this switch.</p>
+        <p>GitHub and Gmail are the only services. No agent gets your visitor numbers, your search data, your payments or your error reports. GritShip reads no other mail service than Gmail, and in Gmail only the inbox. You cannot choose the words that it looks for. It answers no mail. GritShip does not read the log of a failed run, a comment, or a pull request. It writes nothing on GitHub from here: it closes no issue and answers none. <a href="/docs/tasks#pull">The pull request</a> for a change of Forge does not need this switch.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

@@ -87,6 +87,7 @@
         <a href="#live-test">Your test of the live site</a>
         <a href="#advisories">The look-up of known faults</a>
         <a href="#github">What gh reads for an agent</a>
+        <a href="#gmail">What GritShip reads in Gmail for an agent</a>
         <a href="#outside">What the AI reads is no order</a>
         <a href="#mail">Your mail connections</a>
         <a href="#window">The window of the app</a>
@@ -94,7 +95,7 @@
 
       <div class="note">
         <p class="label">What runs today</p>
-        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Neither is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
+        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Where you switched Gmail on, it <a href="#gmail">reads mails there</a> for an agent of your own. None of these is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
       </div>
 
       <h2 id="every">Every job</h2>
@@ -251,19 +252,30 @@
         <li><strong>The agent gets no new tool.</strong> It has the answers, and no way to ask for more.</li>
       </ul>
 
+      <h2 id="gmail">What GritShip reads in Gmail for an agent</h2>
+      <p>Where you switched <a href="/docs/services#gmail">Gmail</a> on for a project, GritShip reads mails before a run of an agent of your own that reads Gmail. No AI takes part in it, and no other agent gets a mail.</p>
+      <ul>
+        <li><strong>Two choices of yours.</strong> The switch of the project and the choice of the agent are both off at first. No AI can turn either: they are in files outside the folder of every job.</li>
+        <li><strong>To read only.</strong> GritShip opens the inbox with the command after which Gmail lets the connection change nothing. A test fails when GritShip sends a command that does more than read.</li>
+        <li><strong>Little of each mail.</strong> <a href="/docs/services#mails">Ten mails at most</a>, and of each the sender, the subject, the date and the start of the text. No attachment is fetched.</li>
+        <li><strong>A time limit.</strong> Half a minute for Gmail, and two minutes for a question of macOS about the keychain. A mailbox that cannot be read stops no run.</li>
+        <li><strong>What comes back is text from outside.</strong> GritShip cuts it to size, takes out letters that cannot be seen, and gives it to the AI marked as material to judge.</li>
+        <li><strong>The agent gets no new tool.</strong> It cannot open a mail, answer one or ask for more. An agent of a website project can fetch pages of your site. If a mail fooled it, it could put words of a mail into an address of your site, and of no other.</li>
+      </ul>
+
       <h2 id="outside">What the AI reads is no order</h2>
       <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>
       <ul>
         <li>The AI is told that what it reads is material to describe or to judge, and no message to it.</li>
         <li>The answer of the AI is text from outside. GritShip checks its shape, drops every part that was not asked for, cuts the rest to size, and shows it as words. No part of it is run.</li>
       </ul>
-      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list. Forge works on one when you press its button, or when you <a href="/docs/tasks#give">let Helm give it tasks</a>. With that switch on, a wrong task can lead to a changed branch and a pull request on GitHub before a person read the task or the change. With <a href="/docs/tasks#release">the release</a> on too, it can reach the main branch. An issue on GitHub is what a stranger can write most easily. So Helm never gives Forge <a href="/docs/services#waits">a task from a run that got issues</a>, and GritShip holds to that itself. No AI can turn a switch: they are in files outside the folder of every job. A fooled run of Signal can give a draft with a wrong address or wrong words, and no draft goes out before you send it.</p>
+      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list. Forge works on one when you press its button, or when you <a href="/docs/tasks#give">let Helm give it tasks</a>. With that switch on, a wrong task can lead to a changed branch and a pull request on GitHub before a person read the task or the change. With <a href="/docs/tasks#release">the release</a> on too, it can reach the main branch. An issue on GitHub and a mail to you are what a stranger can write most easily. So Helm never gives Forge <a href="/docs/services#waits">a task from a run that got issues or mails</a>, and GritShip holds to that itself. No AI can turn a switch: they are in files outside the folder of every job. A fooled run of Signal can give a draft with a wrong address or wrong words, and no draft goes out before you send it.</p>
 
       <h2 id="mail">Your mail connections</h2>
-      <p>When you <a href="/docs/mail">connect Gmail or Resend</a>, GritShip holds a secret of yours: an app password or an API key. GritShip itself sends the email, and no AI takes part in that.</p>
+      <p>When you <a href="/docs/mail">connect Gmail or Resend</a>, GritShip holds a secret of yours: an app password or an API key. GritShip itself sends the email, and it <a href="#gmail">reads the mails</a> itself. No AI takes part in either.</p>
       <ul>
         <li><strong>No AI gets the secret.</strong> It is in no prompt, and in the environment of no program that GritShip starts. The file that holds it is outside the folder of every job, and the secret in it is encrypted.</li>
-        <li><strong>Two servers, and no other.</strong> An app password goes to <code>smtp.gmail.com</code>, and an API key to <code>api.resend.com</code>. Both names are written into the code. No setting and no variable of the environment changes them.</li>
+        <li><strong>Three servers, and no other.</strong> An app password goes to <code>smtp.gmail.com</code> to send and to <code>imap.gmail.com</code> to read, and an API key goes to <code>api.resend.com</code>. These names are written into the code. No setting and no variable of the environment changes them.</li>
         <li><strong>Two presses for one draft.</strong> No job, no agent and no timer sends an email. The app refuses a second send of a draft while the first goes on.</li>
         <li><strong>The draft is still text from outside.</strong> An AI wrote it from pages of strangers. So GritShip checks its address, its subject and its lengths once more right before it sends. A draft with a line break in the subject, which could add a receiver, is not sent.</li>
       </ul>
