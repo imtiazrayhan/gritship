@@ -165,7 +165,9 @@ const HOW: Record<Other, How> = {
       // that writes to it would change the package for every other project.
       '--package-import-method=copy',
     ],
-    atInstall: () => ({}),
+    // pnpm 12 locks its store while it installs. Without this the lock is in /tmp, where no step
+    // can write, and pnpm ends there.
+    atInstall: ({ cache }) => ({ XDG_RUNTIME_DIR: cache }),
     env: () => ({
       // A repo can name the version of pnpm that it wants, and pnpm would download it. The second
       // line says the same to pnpm 10 and older.

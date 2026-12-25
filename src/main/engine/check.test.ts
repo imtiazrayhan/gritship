@@ -1564,7 +1564,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
   const STANDIN = `
     const fs = require('fs'), cp = require('child_process'), path = require('path');
     const [step] = process.argv.slice(2);
-    const keep = /^(YARN|BUN|pnpm|HTTPS_PROXY|HOME$|PATH$|npm_config_(manage|https))/;
+    const keep = /^(YARN|BUN|XDG|pnpm|HTTPS_PROXY|HOME$|PATH$|npm_config_(manage|https))/;
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => keep.test(name)));
     let start = 'ok';
     try { cp.execFileSync(process.execPath, ['-e', '1']); } catch (error) { start = error.code; }
@@ -1624,7 +1624,9 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       'pnpm_config_pm_on_fail=ignore',
       'pnpm_config_verify_deps_before_run=false',
     ];
-    expect([pnpm.installRows, pnpm.runRows]).toEqual([still, still]);
+    expect(pnpm.runRows).toEqual(still);
+    // pnpm 12 locks its store while it installs, in a folder of the Mac if it is told no other.
+    expect(pnpm.installRows).toEqual(['XDG_RUNTIME_DIR=caches/pnpm', ...still]);
     expect(one.installRows).toEqual(['YARN_CACHE_FOLDER=caches/yarn', 'YARN_IGNORE_PATH=1']);
     expect(one.runRows).toEqual(['YARN_IGNORE_PATH=1']);
     expect(four.installRows).toEqual([
