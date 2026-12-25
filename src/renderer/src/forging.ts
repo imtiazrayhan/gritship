@@ -18,14 +18,18 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
   return task.forged?.ok ? 'Have Forge start again' : 'Have Forge do this';
 }
 
+/** What GritShip makes a pull request with. */
+export const WITH_GH =
+  'with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac';
+
 /**
  * What Forge does, said before the user starts it. `again` is true when the task has a change.
  * `live` is the live page of the project when the release is switched on for it.
  */
 export function pledge(again: boolean, live: string | null = null): string {
   const main = live
-    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.`
-    : 'Nothing reaches the main branch: for that you make a pull request on GitHub and merge it.';
+    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+    : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
   const what = `Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
 }
@@ -292,6 +296,10 @@ export function second(
   return { said: said.join(' '), found, open: then !== 'fixed' };
 }
 
+/** How the user makes a pull request when GritShip has none. */
+const BY_HAND =
+  'The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
+
 /**
  * What the screen says of the way of a change to GitHub, or null for work that left no change.
  * `sent` is true when the branch of the task is on GitHub.
@@ -310,20 +318,13 @@ export function shipped(
     };
   }
   const when = moment(push.at, zone);
-  if (push.ok && did.released?.ok) {
-    // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
-    return {
-      said: `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}.`,
-      problem: false,
-      sent: false,
-    };
-  }
   if (push.ok) {
-    return {
-      said: `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}. Nothing reached the main branch. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.`,
-      problem: false,
-      sent: true,
-    };
+    const said = `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}.`;
+    // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
+    if (did.released?.ok) return { said, problem: false, sent: false };
+    // When GritShip tried for a pull request, what came of it is said in a line of its own.
+    const next = did.opened ? '' : ` ${BY_HAND}`;
+    return { said: `${said} Nothing reached the main branch.${next}`, problem: false, sent: true };
   }
   const said = (() => {
     switch (push.why) {
@@ -340,6 +341,46 @@ export function shipped(
     }
   })();
   return { said, problem: true, sent: false };
+}
+
+/**
+ * What the screen says of the pull request of a change, or null when GritShip did not try for
+ * one. GritShip asks GitHub once, so the line says when: the user can have merged it since.
+ */
+export function pulled(
+  did: Forged | undefined,
+  zone?: string,
+): { said: string; problem: boolean } | null {
+  const pull = did?.ok ? did.opened : undefined;
+  if (!pull) return null;
+  const when = moment(pull.at, zone);
+  if (pull.ok) {
+    return {
+      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button below opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
+      problem: false,
+    };
+  }
+  const why = (() => {
+    switch (pull.why) {
+      case 'tool':
+        return `GritShip made no pull request on ${when}: gh, the command-line tool of GitHub, is not on this Mac. To have GritShip make the next one, install gh from cli.github.com, and run gh auth login in Terminal.`;
+      case 'access':
+        return `GritShip made no pull request on ${when}. gh, the command-line tool of GitHub, has no sign-in on this Mac that may make one in this repo${quoted(pull.detail)}. To have GritShip make the next one, run gh auth login in Terminal, with an account that may write to this repo.`;
+      case 'offline':
+        return `GitHub could not be reached for the pull request on ${when}${quoted(pull.detail)}.`;
+      case 'failed':
+        // gh can have made one and not named it, so this does not say that there is none.
+        return `GritShip got no pull request from gh, the command-line tool of GitHub, on ${when}${quoted(pull.detail)}.`;
+    }
+  })();
+  return { said: `${why} GritShip does not try again by itself. ${BY_HAND}`, problem: true };
+}
+
+/** What the button says that opens a page of GitHub for a pushed change. */
+export function way(did: Forged | undefined): string {
+  return did?.ok && did.opened?.ok
+    ? `Open pull request ${did.opened.number}`
+    : 'Open the pull request page';
 }
 
 /**

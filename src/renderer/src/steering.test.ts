@@ -68,7 +68,7 @@ describe('errand', () => {
   it('says all that follows from the switch, before the user turns it on', () => {
     expect(errand(false, pace)).toEqual([
       'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most 3 times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits 30 minutes and gives Forge the task again.',
-      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. Any other change waits for you on its task.',
+      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
       'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
     ]);
     const other = errand(false, { ...pace, day: 5, retry: 45 })[0];
@@ -99,7 +99,7 @@ describe('caution', () => {
 
   it('says that nothing reaches the main branch when the release is off', () => {
     expect(caution(null)).toEqual({
-      text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you make a pull request on GitHub and merge it.',
+      text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you merge the pull request on GitHub.',
       problem: false,
     });
   });
@@ -250,7 +250,10 @@ describe('told', () => {
     const gave = (end: End) => told(round({ forge: { ok: true, task: 4, end } }), tasks);
 
     expect(gave('pushed')).toBe(
-      'Helm gave Forge the task "Fix the login". Forge changed the code, and the branch of the change is on GitHub.',
+      'Helm gave Forge the task "Fix the login". Forge changed the code, and the branch of the change is on GitHub. The task says whether it has a pull request.',
+    );
+    expect(gave('unreleased')).toMatch(
+      /It was not released\. The task says why, and whether it has a pull request\.$/,
     );
     expect(gave('waits')).toBe(
       'Helm gave Forge the task "Fix the login". Forge changed the code. The change is not on GitHub, and waits for you on the task.',

@@ -11,6 +11,7 @@ import {
   plain,
   pledge,
   printout,
+  pulled,
   recheck,
   refusal,
   rest,
@@ -24,6 +25,7 @@ import {
   tally,
   unturned,
   verdict,
+  way,
 } from './forging';
 
 const at = '2026-12-25T09:30:00.000Z';
@@ -71,7 +73,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. Nothing reaches the main branch: for that you make a pull request on GitHub and merge it. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -81,16 +83,16 @@ describe('pledge', () => {
     const on = pledge(false, 'https://thing.example/');
 
     expect(off).toContain(
-      'Nothing reaches the main branch: for that you make a pull request on GitHub and merge it.',
+      'For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub.',
     );
     expect(pledge(false, null)).toBe(off);
     expect(on).not.toContain('Nothing reaches the main branch');
     expect(on).toContain(
-      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
+      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
     );
     // The rest is the same, word for word.
-    expect(on.replace(/The release is switched on.*?stops answering\./, '')).toBe(
-      off.replace(/Nothing reaches the main branch.*?merge it\./, ''),
+    expect(on.replace(/The release is switched on.*?gh has on this Mac\./, '')).toBe(
+      off.replace(/For a branch that it pushed by itself.*?merge the pull request on GitHub\./, ''),
     );
     expect(pledge(true, 'https://thing.example/')).toMatch(/replaced\.$/);
   });
@@ -171,7 +173,9 @@ describe('the push', () => {
   const commit = 'a'.repeat(40);
   const failed = (why: string, detail: string | null = null, made: string | null = commit) =>
     change({ pushed: { ok: false, at: when, why, detail, commit: made } });
-  const sent = change({ pushed: { ok: true, at: when, commit, base: 'main' } });
+  const pushed = { ok: true, at: when, commit, base: 'main' };
+  const sent = change({ pushed });
+  const then = '2026-12-25T09:46:00.000Z';
 
   it('says in the line of the change whether it is committed', () => {
     expect(outcome(change(), 'UTC')).toMatch(/task-4\. It is not committed and not pushed\.$/);
@@ -203,6 +207,66 @@ describe('the push', () => {
       problem: false,
       sent: true,
     });
+  });
+
+  it('names the pull request of a change, and has the button open it', () => {
+    const did = change({ pushed, opened: { ok: true, at: then, number: 12 } });
+
+    // The push is said without the way to a pull request by hand.
+    expect(shipped(did, 'UTC')).toEqual({
+      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45. Nothing reached the main branch.',
+      problem: false,
+      sent: true,
+    });
+    expect(pulled(did, 'UTC')).toEqual({
+      said: 'Pull request 12 for this change was open on GitHub on 25 December 2026 at 09:46. The button below opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.',
+      problem: false,
+    });
+    expect(way(did)).toBe('Open pull request 12');
+  });
+
+  it('says why there is no pull request, and what the owner can do', () => {
+    const not = (why: string, detail: string | null = null) =>
+      change({ pushed, opened: { ok: false, at: then, why, detail } });
+    const said = (why: string, detail: string | null = null) => pulled(not(why, detail), 'UTC');
+    const hand =
+      ' GritShip does not try again by itself. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
+
+    expect(said('tool')).toEqual({
+      said: `GritShip made no pull request on 25 December 2026 at 09:46: gh, the command-line tool of GitHub, is not on this Mac. To have GritShip make the next one, install gh from cli.github.com, and run gh auth login in Terminal.${hand}`,
+      problem: true,
+    });
+    expect(said('access', 'To get started with GitHub CLI, please run: gh auth login')?.said).toBe(
+      `GritShip made no pull request on 25 December 2026 at 09:46. gh, the command-line tool of GitHub, has no sign-in on this Mac that may make one in this repo: "To get started with GitHub CLI, please run: gh auth login". To have GritShip make the next one, run gh auth login in Terminal, with an account that may write to this repo.${hand}`,
+    );
+    expect(said('offline', 'error connecting to api.github.com')?.said).toBe(
+      `GitHub could not be reached for the pull request on 25 December 2026 at 09:46: "error connecting to api.github.com".${hand}`,
+    );
+    // gh can also end well and name no pull request, so this does not say that there is none.
+    expect(said('failed', 'gh named no pull request of this repo.')?.said).toBe(
+      `GritShip got no pull request from gh, the command-line tool of GitHub, on 25 December 2026 at 09:46: "gh named no pull request of this repo.".${hand}`,
+    );
+    expect(said('failed')?.said).toBe(
+      `GritShip got no pull request from gh, the command-line tool of GitHub, on 25 December 2026 at 09:46.${hand}`,
+    );
+    for (const why of ['tool', 'access', 'offline', 'failed']) {
+      expect(said(why)).toMatchObject({ problem: true });
+      // The way by hand is said once.
+      expect(shipped(not(why), 'UTC')).toEqual({
+        said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45. Nothing reached the main branch.',
+        problem: false,
+        sent: true,
+      });
+      expect(way(not(why))).toBe('Open the pull request page');
+    }
+  });
+
+  it('says nothing of a pull request that was not tried for', () => {
+    expect(pulled(undefined)).toBeNull();
+    expect(pulled(left('empty'))).toBeNull();
+    expect(pulled(change())).toBeNull();
+    expect(pulled(sent)).toBeNull();
+    expect(way(sent)).toBe('Open the pull request page');
   });
 
   it('says why a push did not work, and what to do about it', () => {

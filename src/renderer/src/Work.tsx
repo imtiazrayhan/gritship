@@ -13,6 +13,7 @@ import {
   plain,
   pledge,
   printout,
+  pulled,
   recheck,
   rest,
   rows,
@@ -23,6 +24,7 @@ import {
   switched,
   tally,
   verdict,
+  way,
 } from './forging';
 
 /** Shows the end of what a check printed first: the end says how it went. */
@@ -68,7 +70,7 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
 /**
  * What Forge did for a task, how the checks of the project ended on it and where the change is,
  * with the buttons that have Forge work, that run the checks again, that push the change to
- * GitHub and that take it away. A release is said here too.
+ * GitHub and that take it away. A release and a pull request are said here too.
  */
 export function Work({
   task,
@@ -100,7 +102,7 @@ export function Work({
   check: () => void;
   /** Commits the change and pushes its branch to GitHub. */
   push: () => void;
-  /** Opens the page of GitHub on which the pull request is made. */
+  /** Opens the pull request on GitHub, or the page there on which it is made. */
   page: () => void;
   discard: () => void;
 }) {
@@ -118,11 +120,14 @@ export function Work({
   const pushing = here && step === 'push';
   // The change is on GitHub then, and the main branch gets it or has it.
   const releasing = here && step === 'release';
-  const seen = !here || checking || fixing || reading || pushing || releasing;
+  // The branch is on GitHub, and gh makes the pull request for it.
+  const opening = here && step === 'open';
+  const seen = !here || checking || fixing || reading || pushing || releasing || opening;
   const fixed = mended(did);
   const read = second(did);
   const sent = shipped(did);
   const out = launched(did, releasing);
+  const pull = pulled(did);
   const offered = ship(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
@@ -206,7 +211,7 @@ export function Work({
           )}
         </div>
       )}
-      {sent && (!here || pushing || releasing) && (
+      {sent && (!here || pushing || releasing || opening) && (
         <div className="checks" aria-live="polite">
           <h4>GitHub</h4>
           {pushing ? (
@@ -220,14 +225,19 @@ export function Work({
               The branch of the task is on GitHub. GritShip now looks at the live page, and then
               pushes the change to the main branch.
             </p>
+          ) : opening ? (
+            <p className="note">
+              The branch of the task is on GitHub. GritShip now makes the pull request there.
+            </p>
           ) : (
             <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
           )}
           {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
+          {pull && <p className={pull.problem ? 'note problem' : 'note'}>{pull.said}</p>}
         </div>
       )}
       <div aria-live="polite">
-        {here && !checking && !fixing && !reading && !pushing && !releasing && (
+        {here && !checking && !fixing && !reading && !pushing && !releasing && !opening && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
@@ -265,7 +275,7 @@ export function Work({
         {sent?.sent && !here && (
           // The address is made by the app itself, and opens in the browser of the user.
           <button type="button" className="button" onClick={page}>
-            Open the pull request page
+            {way(did)}
           </button>
         )}
         {did?.ok && !here && !sure && (
@@ -289,7 +299,7 @@ export function Work({
                 discard();
               }}
             >
-              Yes, remove its folder and branch
+              Yes, remove its folder and branch on this Mac
             </button>
             <button type="button" className="button" onClick={() => setSure(false)}>
               Keep it

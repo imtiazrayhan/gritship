@@ -69,7 +69,7 @@ interface Smith {
   check: (id: number) => void;
   /** Commits the change of a task and pushes its branch to GitHub. */
   push: (id: number) => void;
-  /** Opens the page of GitHub on which the pull request for a pushed change is made. */
+  /** Opens the pull request of a pushed change on GitHub, or the page there on which it is made. */
   page: (id: number) => void;
 }
 
@@ -548,7 +548,7 @@ export function Tasks({
     }
   };
 
-  // Opens the page of GitHub on which the user makes the pull request for a pushed change.
+  // Opens the pull request of a pushed change on GitHub, or the page on which the user makes it.
   const page = async (id: number) => {
     setRefused(null);
     try {
