@@ -114,7 +114,7 @@ export function outlook({ claude, agy }: AiState): { canContinue: boolean; note:
   if (agy.ready) {
     return {
       canContinue: true,
-      note: 'agy cannot read the web when it runs by itself. Jobs that need the web, such as security news, wait until Claude Code is connected.',
+      note: 'agy cannot read the web when it runs by itself. Jobs that need the web, such as a run of Signal, wait until Claude Code is connected.',
     };
   }
   return { canContinue: false, note: 'Connect one tool to go on.' };

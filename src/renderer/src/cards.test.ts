@@ -155,6 +155,8 @@ describe('outlook', () => {
     expect(outlook(state(true, false)).note).toMatch(/Claude Code does all the work/);
     expect(outlook(state(false, true))).toMatchObject({ canContinue: true });
     expect(outlook(state(false, true)).note).toMatch(/Jobs that need the web.*wait/);
+    // The known faults of packages come from the registry, with no AI, so they are no such job.
+    expect(outlook(state(false, true)).note).toMatch(/such as a run of Signal/);
   });
 
   it('says who goes first with both tools', () => {
