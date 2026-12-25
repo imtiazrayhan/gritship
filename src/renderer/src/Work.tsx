@@ -5,6 +5,7 @@ import type { Project } from '../../shared/project';
 import {
   able,
   amiss,
+  mended,
   named,
   offer,
   outcome,
@@ -95,9 +96,12 @@ export function Work({
   const can = able(task, project);
   if (!did && !can) return null;
   const here = at === task.id;
-  // While its checks run, a change is on the board already and can be read.
+  // While its checks run, and while it is corrected, a change is on the board already and can
+  // be read.
   const checking = here && step === 'checks';
-  const seen = !here || checking;
+  const fixing = here && step === 'fix';
+  const seen = !here || checking || fixing;
+  const fixed = mended(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
 
@@ -146,6 +150,7 @@ export function Work({
                   {plain(printed)}
                 </pre>
               )}
+              {fixed && <p className="note">{fixed}</p>}
               <p className="about">
                 The checks run on a copy of what Forge left. What you changed in the folder by hand
                 since is not in the copy.
@@ -155,10 +160,16 @@ export function Work({
         </div>
       )}
       <div aria-live="polite">
-        {here && !checking && (
+        {here && !checking && !fixing && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
+          </p>
+        )}
+        {fixing && (
+          <p className="note">
+            A check failed, and Forge corrects its change now. This can take a few minutes. You can
+            leave this screen, and the work goes on.
           </p>
         )}
         {can && !here && <p className="about">{stop ?? pledge(did?.ok === true)}</p>}

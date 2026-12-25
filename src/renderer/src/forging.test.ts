@@ -13,6 +13,7 @@ import {
   refusal,
   rest,
   rows,
+  mended,
   shown,
   switched,
   tally,
@@ -64,7 +65,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -327,6 +328,89 @@ describe('the checks of the project', () => {
     expect(recheck(undefined)).toBe('Run the checks');
     expect(recheck(all)).toBe('Run the checks again');
     expect(recheck(not('tools'))).toBe('Run the checks again');
+  });
+});
+
+describe('mended', () => {
+  const passed: Checks = {
+    ran: true,
+    at: '2026-12-25T09:35:00.000Z',
+    steps: [{ name: 'test', ok: true, secs: 3, out: null }],
+    left: [],
+  };
+  const broke: Checks = {
+    ...passed,
+    steps: [{ name: 'test', ok: false, secs: 3, out: 'FAIL a.test.ts' }],
+    left: ['build'],
+  };
+  const fixed = (made: number, stop: string | null, checks: Checks, detail: string | null = null) =>
+    mended(change({ checks, fixes: { made, stop, detail } }));
+
+  it('says how often Forge corrected its change after a check failed', () => {
+    expect(fixed(1, null, passed)).toBe('Forge corrected its change once after a check failed.');
+    expect(fixed(2, null, passed)).toBe('Forge corrected its change 2 times after a check failed.');
+  });
+
+  it('says that Forge tries no more by itself when a check still fails', () => {
+    expect(fixed(2, null, broke)).toBe(
+      'Forge corrected its change 2 times after a check failed. A check still fails, and Forge does not try again by itself.',
+    );
+  });
+
+  it('says why Forge did not correct a change', () => {
+    expect(fixed(0, 'blocked', broke)).toBe(
+      'Forge was asked to correct the change, and did not. Its reason is under this task.',
+    );
+    expect(fixed(0, 'same', broke)).toBe(
+      'Forge was asked to correct the change, and changed no file.',
+    );
+    expect(fixed(0, 'later', broke, 'claude: out of quota')).toBe(
+      'No AI could correct the change: "claude: out of quota". Try again later.',
+    );
+    expect(fixed(0, 'later', broke)).toBe('No AI could correct the change. Try again later.');
+    expect(fixed(0, 'failed', broke, 'The disk is full.')).toBe(
+      'Forge could not correct the change: "The disk is full.".',
+    );
+    expect(fixed(0, 'marks', broke)).toBe(
+      'Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.',
+    );
+  });
+
+  it('says both when Forge corrected a change and then stopped', () => {
+    expect(fixed(1, 'blocked', broke)).toBe(
+      'Forge corrected its change once after a check failed. Forge was asked to correct the change again, and did not. Its reason is under this task.',
+    );
+    expect(fixed(1, 'same', broke)).toBe(
+      'Forge corrected its change once after a check failed. Forge was asked to correct the change again, and changed no file.',
+    );
+    expect(fixed(1, 'later', broke)).toBe(
+      'Forge corrected its change once after a check failed. No AI could correct the change again. Try again later.',
+    );
+    expect(fixed(1, 'failed', broke)).toBe(
+      'Forge corrected its change once after a check failed. Forge could not correct the change again.',
+    );
+    expect(fixed(1, 'marks', broke)).toBe(
+      'Forge corrected its change once after a check failed. Forge did not try to correct the change again, because a background service was switched off or on while the checks ran. Look at the change first.',
+    );
+  });
+
+  it('says only what Forge did once the checks pass', () => {
+    // "Run the checks again" can pass later. Why Forge stopped then is no news any more.
+    expect(fixed(1, 'later', passed, 'claude: out of quota')).toBe(
+      'Forge corrected its change once after a check failed.',
+    );
+    expect(fixed(0, 'blocked', passed)).toBeNull();
+    // The same holds when the checks could not run then: no check is known to fail.
+    const unrun: Checks = { ran: false, at: passed.at, why: 'install', detail: 'npm error' };
+    expect(fixed(2, null, unrun)).toBe('Forge corrected its change 2 times after a check failed.');
+    expect(fixed(0, 'same', unrun)).toBeNull();
+  });
+
+  it('says nothing when no check failed, and of work that left no change', () => {
+    expect(mended(change({ checks: passed }))).toBeNull();
+    expect(mended(change())).toBeNull();
+    expect(mended({ ok: false, at, why: 'empty', detail: null })).toBeNull();
+    expect(mended(undefined)).toBeNull();
   });
 });
 

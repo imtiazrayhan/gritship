@@ -20,7 +20,7 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
 /** What Forge does, said before the user starts it. `again` is true when the task has a change. */
 export function pledge(again: boolean): string {
   const what =
-    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
+    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. Nothing is committed or pushed. The work is on your AI plan and can take a few minutes.';
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -170,6 +170,51 @@ export function switched(checks: Checks | undefined): string[] {
     );
   }
   return said;
+}
+
+/**
+ * What Forge did about a check that failed on its change: how often it corrected the change,
+ * and why it corrected it no further. null when there is nothing to say.
+ */
+export function mended(did: Forged | undefined): string | null {
+  if (!did?.ok || !did.fixes) return null;
+  const { made, stop, detail } = did.fixes;
+  const again = made ? ' again' : '';
+  // Why Forge stopped is news only while a check fails: the checks can pass when they run again.
+  const open = did.checks?.ran === true && did.checks.steps.some((step) => !step.ok);
+  const said: string[] = [];
+  if (made) {
+    said.push(
+      `Forge corrected its change ${made === 1 ? 'once' : `${made} times`} after a check failed.`,
+    );
+  }
+  switch (open ? stop : undefined) {
+    case undefined:
+      break;
+    case null:
+      said.push('A check still fails, and Forge does not try again by itself.');
+      break;
+    case 'blocked':
+      said.push(
+        `Forge was asked to correct the change${again}, and did not. Its reason is under this task.`,
+      );
+      break;
+    case 'same':
+      said.push(`Forge was asked to correct the change${again}, and changed no file.`);
+      break;
+    case 'later':
+      said.push(`No AI could correct the change${again}${quoted(detail)}. Try again later.`);
+      break;
+    case 'failed':
+      said.push(`Forge could not correct the change${again}${quoted(detail)}.`);
+      break;
+    case 'marks':
+      said.push(
+        `Forge did not try to correct the change${again}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+      );
+      break;
+  }
+  return said.join(' ') || null;
 }
 
 /** What the button of the checks says. */
