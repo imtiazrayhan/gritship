@@ -61,6 +61,7 @@
       <li><a href="/docs/tasks">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
       <li><a href="/docs/mail">Mail</a></li>
+      <li><a href="/docs/your-agents">Your agents</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -93,6 +94,7 @@
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
     board.json      <span class="say">the tasks, after a run of Radar or of Beacon</span>
     growth.json     <span class="say">how the last run of Beacon ended</span>
+    agents.json     <span class="say">your own agents, and how the last run of each ended</span>
     helm.json       <span class="say">the switches of Helm, and what it did</span>
     release.json    <span class="say">the switch of the release, and the live page</span>
     signal.json     <span class="say">everyone whom Signal proposed, with the draft for each</span>
@@ -103,9 +105,10 @@
     profile.json
     board.json
     growth.json
+    agents.json
     helm.json
     signal.json</code></pre>
-      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. A <code>helm.json</code> is there once you turn a switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>release.json</code> is there once you turn the switch of <a href="/docs/tasks#release">the release</a>. A <code>signal.json</code> is there only after a run of <a href="/docs/signal">Signal</a>. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. An <code>agents.json</code> is there once you add <a href="/docs/your-agents">an agent of your own</a>. A run of such an agent also makes a <code>board.json</code>. A <code>helm.json</code> is there once you turn a switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>release.json</code> is there once you turn the switch of <a href="/docs/tasks#release">the release</a>. A <code>signal.json</code> is there only after a run of <a href="/docs/signal">Signal</a>. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
 
       <h3>project.json</h3>
 <pre tabindex="0"><code>{
@@ -173,7 +176,7 @@
   }
 }</code></pre>
       <p><code>priority</code> is <code>p1</code>, <code>p2</code> or <code>p3</code>: broken or unsafe, an improvement, nice to have. <code>auto</code> is true for a task that <a href="/docs/tasks#task">Forge could do alone</a>. <code>key</code> is the short name that keeps a task from being added twice. <code>last</code> says how the last run of Radar ended. After a run that failed, it holds the reason in place of a summary.</p>
-      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A task that <a href="/docs/tasks#beacon">Beacon</a> filed also has <code>"agent": "growth"</code>, and the field takes no other value. A task of Radar, of Helm or of your own does not have it. A closed task also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An answer of <a href="/docs/tasks#helm">Helm</a> is in the same list. It also has <code>"by": "helm"</code>, and <code>"asks": true</code> when it is a question to you. What <a href="/docs/tasks#forge">Forge</a> wrote about its work is in that list too, with <code>"by": "forge"</code>. An open task without comments has neither field.</p>
+      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A task that <a href="/docs/tasks#beacon">Beacon</a> filed also has <code>"agent": "growth"</code>. A task that <a href="/docs/your-agents">an agent of your own</a> filed has <code>"agent": { "id": 1, "name": "Price watch" }</code>, with the number of the agent and the name that it had then. A task of Radar, of Helm or of your own does not have the field. A closed task also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An answer of <a href="/docs/tasks#helm">Helm</a> is in the same list. It also has <code>"by": "helm"</code>, and <code>"asks": true</code> when it is a question to you. What <a href="/docs/tasks#forge">Forge</a> wrote about its work is in that list too, with <code>"by": "forge"</code>. An open task without comments has neither field.</p>
       <p>A task that Forge worked on has <code>"forged"</code>, which says how that work ended:</p>
 <pre tabindex="0"><code>"forged": {
   "ok": true,
@@ -216,6 +219,28 @@
 }</code></pre>
       <p>This file says how the last run of <a href="/docs/tasks#beacon">Beacon</a> ended, in the form of <code>last</code> in <code>board.json</code>. The tasks that Beacon filed are in <code>board.json</code>, with the others. The file is named <code>growth</code> because that is the name of Beacon in saved files, as in <code>profile.json</code>. A run that could not begin, for example because the list was full, is not written here.</p>
 
+      <h3 id="agents">agents.json</h3>
+<pre tabindex="0"><code>{
+  "next": 2,
+  "agents": [
+    {
+      "id": 1,
+      "name": "Price watch",
+      "assignment": "Compare the prices on the pages with the prices in the code.\nAdd a task for each price that is not the same in both.",
+      "added": "2026-12-25T09:30:00.000Z",
+      "often": "day",
+      "last": {
+        "ok": true,
+        "at": "2026-12-25T10:02:00.000Z",
+        "by": "claude",
+        "added": 1,
+        "summary": "One price on the page of prices is not the one in the code."
+      }
+    }
+  ]
+}</code></pre>
+      <p><code>agents</code> holds <a href="/docs/your-agents">the agents of your own</a>, 5 at most. <code>often</code> says how often Helm starts the agent: <code>never</code>, <code>day</code> or <code>week</code>. <code>last</code> says how its last run ended, in the form of <code>last</code> in <code>board.json</code>, and is <code>null</code> when the agent never ran. A run that could not begin is not written here. <code>next</code> is the number that the next agent gets. It only goes up, so no number is used again.</p>
+
       <h3 id="helm">helm.json</h3>
 <pre tabindex="0"><code>{
   "on": true,
@@ -229,6 +254,7 @@
       "radar": null,
       "beacon": { "ok": true, "at": "2026-12-25T09:00:00.000Z", "by": "claude", "added": 2, "summary": "Two pages have no description." },
       "signal": null,
+      "agents": [],
       "forge": { "ok": true, "task": 1, "end": "pushed" }
     }
   ],
@@ -236,7 +262,7 @@
     { "task": 1, "at": "2026-12-25T09:01:00.000Z", "ended": true }
   ]
 }</code></pre>
-      <p><code>on</code> is the switch of Helm for this project, and <code>forge</code> the one with which <a href="/docs/tasks#give">Helm gives Forge tasks</a>. <code>beacon</code> and <code>signal</code> are the ones with which <a href="/docs/tasks#runs">Helm has Beacon and Signal run</a>. A switch counts as on only when it says <code>true</code>. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. <code>beacon</code> in a round says the same of a run of Beacon. <code>signal</code> in a round does so of a run of Signal, in the form of <code>last</code> in <code>signal.json</code>. <code>forge</code> in a round names the task that Helm gave Forge. <code>end</code> says how that work ended: <code>pushed</code>, <code>waits</code> for a change that is not on GitHub, <code>released</code>, <code>unreleased</code>, <code>broke</code> for a release after which the live page stopped answering, or why there is no change (<code>blocked</code>, <code>empty</code>, <code>unsafe</code>, <code>later</code> or <code>failed</code>). When Forge did not begin, <code>ok</code> is <code>false</code> and <code>why</code> holds the reason. Each of the five is <code>null</code> when the round had no such part.</p>
+      <p><code>on</code> is the switch of Helm for this project, and <code>forge</code> the one with which <a href="/docs/tasks#give">Helm gives Forge tasks</a>. <code>beacon</code> and <code>signal</code> are the ones with which <a href="/docs/tasks#runs">Helm has Beacon and Signal run</a>. A switch counts as on only when it says <code>true</code>. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. <code>beacon</code> in a round says the same of a run of Beacon. <code>signal</code> in a round does so of a run of Signal, in the form of <code>last</code> in <code>signal.json</code>. <code>agents</code> in a round lists the runs of <a href="/docs/your-agents">your own agents</a> that Helm started: the <code>name</code> of each agent then, and in <code>ran</code> how its run ended. The list is empty when Helm started none. <code>forge</code> in a round names the task that Helm gave Forge. <code>end</code> says how that work ended: <code>pushed</code>, <code>waits</code> for a change that is not on GitHub, <code>released</code>, <code>unreleased</code>, <code>broke</code> for a release after which the live page stopped answering, or why there is no change (<code>blocked</code>, <code>empty</code>, <code>unsafe</code>, <code>later</code> or <code>failed</code>). When Forge did not begin, <code>ok</code> is <code>false</code> and <code>why</code> holds the reason. Each of the others is <code>null</code> when the round had no such part.</p>
       <p><code>starts</code> holds every task that Helm gave Forge, the oldest first. The limit of 3 times a day rests on this list, and so does the rule that Helm gives no task again after Forge worked on it. So the list is not cut as the rounds are. <code>ended</code> is not there while Forge works, when the app was closed before the work ended, or when no AI could do the work. Such a start counts for its day. Helm can give the task again when it has no <code>forged</code> in <code>board.json</code>, or one that says <code>later</code>.</p>
 
       <h3 id="release">release.json</h3>
@@ -288,12 +314,13 @@
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
         <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
         <li>A <code>growth.json</code> that does not have this shape counts as “Beacon has not run”. GritShip writes a new one after the next run of Beacon.</li>
+        <li>An <code>agents.json</code> that does not have this shape is not used, also when only one agent in it breaks a rule for a name or an assignment. The screen shows no agent, none of them runs, and none can be added. GritShip does not write over such a file, because it holds your assignments. Correct it or move it away. An <code>often</code> with another word counts as <code>never</code>.</li>
         <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds and no task given to Forge. GritShip writes a new one when you turn a switch, or when Helm does something.</li>
         <li>A <code>release.json</code> that does not have this shape counts as “off”. So does one that is on without the address of a page on the web: without a page to look at, nothing is released.</li>
         <li>A <code>signal.json</code> that cannot be read, or that holds one draft without this shape, is not used. The screen shows no draft, and Signal adds nothing until you correct the file. GritShip does not write over such a file, because it says whom Signal proposed before. Correct it, and do not delete it. When you take a draft out of the file by hand, Signal forgets that person and could propose them again.</li>
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
       </ul>
-      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar or of Beacon sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
+      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar, of Beacon or of an agent of your own sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
       <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
 
       <h2 id="mail">Your mail connections</h2>
@@ -332,7 +359,7 @@
       <p>This folder is not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
 
       <h2 id="temporary">Temporary folders</h2>
-      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar or of Beacon on a website. Every run of Signal does too. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
+      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar, of Beacon or of an agent of your own on a website. Every run of Signal does too. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
 
       <h2 id="login">The file for the start at login</h2>
       <p>One file is outside these folders, and GritShip writes it only when you ask for it. It does so when you give “Start GritShip when I log in” a tick, in the menu of its <a href="/docs/download#work">icon in the menu bar</a>. The file is <code>~/Library/LaunchAgents/com.gritship.app.plist</code>. For an app in the folder Applications, this is all that is in it:</p>
@@ -368,7 +395,7 @@
         <li><strong>An API key for an AI.</strong> GritShip uses none.</li>
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon or of Signal, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon, of Signal or of an agent of your own, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -383,6 +410,7 @@
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
             <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project. Where Helm has Beacon run, it then starts a run at its next look.</td></tr>
+            <tr><td>Remove all your own agents of a project</td><td><code>agents.json</code> in the folder of the project. Their tasks stay in <code>board.json</code>. To remove one agent, press “Remove” on its card.</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Switch the release off for a project, and forget its live page</td><td><code>release.json</code> in the folder of the project</td></tr>
@@ -398,7 +426,7 @@
       <p>A folder whose name starts with a dot is hidden in the Finder. Press Command-Shift-Period there to show it, or use Terminal.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
-        <a class="prev" href="/docs/mail"><span>Before</span>Mail</a>
+        <a class="prev" href="/docs/your-agents"><span>Before</span>Your agents</a>
         <a class="next" href="/docs/what-a-job-can-touch"><span>Next</span>What a job can touch</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>

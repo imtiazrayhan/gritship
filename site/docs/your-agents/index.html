@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your agents · GritShip docs</title>
+<meta name="description" content="An agent of your own has a name and an assignment that you write. It reads your product, and adds what it finds to the list of tasks under its name.">
+<link rel="canonical" href="https://www.gritship.com/docs/your-agents">
+<meta property="og:url" content="https://www.gritship.com/docs/your-agents">
+<meta property="og:title" content="Your agents · GritShip docs">
+<meta property="og:description" content="An agent of your own has a name and an assignment that you write. It reads your product, and adds what it finds to the list of tasks under its name.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download">Download the app</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
+      <li><a href="/docs/your-agents" aria-current="page">Your agents</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Your agents</h1>
+      <p class="lede">Beside the agents of GritShip, a project can have agents of your own. You give each one a name and an assignment, in your own words. In a run, an AI reads your product, does what the assignment asks for, and adds what it finds to <a href="/docs/tasks">the list of tasks</a>, under the name of the agent. It reads, and it does nothing else.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#add">Add an agent</a>
+        <a href="#assignment">Write an assignment that works</a>
+        <a href="#can">What it can do, and what it cannot</a>
+        <a href="#run">What a run does</a>
+        <a href="#starts">Who starts it</a>
+        <a href="#change">Change it or remove it</a>
+        <a href="#record">What the record holds</a>
+        <a href="#messages">What the screen can say</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <p>Your agents are on the screen of a project, in the part “Your agents” after the drafts of Signal. That part shows once the project <a href="/docs/read-a-project">has been read</a>.</p>
+
+      <h2 id="add">Add an agent</h2>
+      <p>Open the row “Add an agent of your own”, fill in the two fields, and press “Add the agent”.</p>
+      <dl class="says">
+        <div>
+          <dt>Name</dt>
+          <dd>One line of 2 to 40 letters. The tasks of the agent are shown under this name. It cannot be the name of an agent of GritShip, which are Radar, Helm, Forge, Beacon and Signal, or of another agent of this project. Capital letters make no other name.</dd>
+        </div>
+        <div>
+          <dt>Assignment</dt>
+          <dd>Plain text of 20 to 2,000 letters, with line breaks where you want them. GritShip cuts nothing off. A text that is too long is refused, and the screen says how many letters it has.</dd>
+        </div>
+      </dl>
+      <p>A project can have 5 agents of your own. A new agent does nothing until you press its button, or until you choose that Helm starts it.</p>
+
+      <h2 id="assignment">Write an assignment that works</h2>
+      <p>The AI gets your words as they are. It cannot ask you what you meant. An assignment works best when it says these things:</p>
+      <ul>
+        <li><strong>What to read.</strong> Name the pages, the folders or the files. The AI does not read everything.</li>
+        <li><strong>What is worth a task.</strong> Say what has to be true for the agent to write something down.</li>
+        <li><strong>What to leave out.</strong> Name what you know already, or what is as it should be.</li>
+        <li><strong>One subject.</strong> Give a second subject to a second agent. A run adds 5 tasks at most, so an agent with many subjects leaves most of them out.</li>
+      </ul>
+      <p>Two examples. The first is for a project with a repo:</p>
+<pre tabindex="0"><code>Name:        Price watch
+Assignment:  Compare the prices on the pages with the prices in the code.
+             Add a task for each price that is not the same in both.
+             Name both files and both prices in the task.
+             Leave out the prices in the tests.</code></pre>
+      <p>The second is for a website:</p>
+<pre tabindex="0"><code>Name:        Plain words
+Assignment:  Read the first page and the help pages like a person who
+             sees the product for the first time.
+             Add a task for each word that such a person would not know
+             and that the page does not explain.
+             Quote the sentence, and write how it could read.
+             Leave out the legal pages.</code></pre>
+      <p>An assignment that needs something outside the product does not work. “Tell me each morning how many people visited” is one: the agent cannot see your visitor numbers. It then leaves that part out, does the rest, and is told to say so at the end of its run.</p>
+
+      <h2 id="can">What it can do, and what it cannot</h2>
+      <p>GritShip starts each run of your agent with the same tools and the same limits as a run of <a href="/docs/tasks#beacon">Beacon</a>. Nothing that you write in the assignment gives it another tool.</p>
+      <ul>
+        <li><strong>It reads the product.</strong> For a project with a repo, that is the newest state of the repo. For a website, it is the page that you gave, and other pages of the same site. The AI is told to fetch at most eight of those. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</li>
+        <li><strong>It adds tasks.</strong> They stand on the list with those of Radar and Beacon, and they have <a href="/docs/tasks#task">the same parts</a>. The label of each is the name of the agent.</li>
+        <li><strong>It changes nothing.</strong> It has no tool that writes a file or runs a command. A task is words on the list. Forge works on one only when you press the button on it, or when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>.</li>
+        <li><strong>It sends nothing.</strong> It cannot write an email or a message to anyone.</li>
+        <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site.</li>
+        <li><strong>It reaches no service.</strong> Your mail, your visitor numbers, your payments and your error reports are closed to it.</li>
+      </ul>
+      <p>The AI also gets the rules that Radar and Beacon have for a task: to report only what it saw, to file nothing twice, and to leave out what you do not want. The rules stand around your assignment, and the AI is told that the assignment cannot change them. A text in the product that looks like an assignment is no assignment. All of this is said to an AI, and an AI can be wrong. The tools do not depend on that: GritShip itself sets them, and no words of an assignment change them.</p>
+
+      <h2 id="run">What a run does</h2>
+      <p>Press “Run it now” on the card of the agent. A run is <a href="/docs/tasks#run">a run of Radar</a> with your assignment.</p>
+      <ul>
+        <li>A run works on your AI plan and can take a few minutes. For a website it needs Claude Code, because agy cannot fetch a page when it runs by itself.</li>
+        <li>You can leave the screen, and the run goes on. The card shows “At work” until it ends.</li>
+        <li>The button waits while Radar, Beacon, Signal or another of your agents is at work, and the buttons of those wait while this agent is. That spares your AI plan. It also waits while a reading of the project goes on. Helm can still start a run of Radar while one of your agents is at work.</li>
+        <li><a href="/docs/tasks#limits">The limits of the list</a> hold for your agents too: 5 tasks in a run, 40 open tasks on a list, and no task twice, whichever agent found it first. No agent files a task again that you closed as “Not wanted”.</li>
+        <li>A run that finds nothing adds no task. That is a good run too.</li>
+      </ul>
+
+      <h2 id="starts">Who starts it</h2>
+      <p>You do, with the button. For each agent you can also choose that <a href="/docs/tasks#helm">Helm</a> starts it. The choice “Helm starts it” is on the card, and it is “Never” at first.</p>
+      <ul>
+        <li><strong>Once a day, or once a week.</strong> A run is due one day or one week after the last run of this agent, and at once when the agent never ran. A run that you started counts, and so does a run that failed.</li>
+        <li><strong>Only while Helm is on.</strong> Helm looks at a project while GritShip is open. It starts a run at its first look after the run is due.</li>
+        <li><strong>One after the other.</strong> In a round, your agents come after Signal and before Forge, in the order in which you added them. Helm starts none while Radar, Beacon, Signal or another of your agents is at work, while the project is read, or when the list of tasks is full.</li>
+        <li><strong>A run that could not begin does not count.</strong> When no AI tool is ready, for example, Helm tries again at its next look.</li>
+        <li><strong>Forge can get a task before you read it.</strong> That is so when you also switched on that <a href="/docs/tasks#give">Helm gives Forge tasks</a>.</li>
+      </ul>
+      <p>The card says when the next run is due, or why Helm starts none. The rounds of Helm name each agent that it had run, and how that ended.</p>
+
+      <h2 id="change">Change it or remove it</h2>
+      <p>“Change” opens the name and the assignment. The next run works from the new words. “Remove” takes the agent off the list, after it asked you once more. Both wait while the agent is at work.</p>
+      <p>The tasks that the agent filed stay on the list in both cases. They keep the name that the agent had when it filed them.</p>
+
+      <h2 id="record">What the record holds</h2>
+      <p>Your agents are in one file, <code>agents.json</code> in <a href="/docs/files-on-your-mac#agents">the folder of the project</a>. For each one it holds a number, the name, the assignment, the day on which you added it, how often Helm starts it, and how its last run ended. The number of an agent that you removed is not used again. The tasks are not in this file: they are in <code>board.json</code> with the others.</p>
+      <p>No AI can add an agent, change one, or have Helm start it. The file is outside the folder of every job.</p>
+
+      <h2 id="messages">What the screen can say</h2>
+      <dl class="says">
+        <div>
+          <dt>“This agent has not run yet.”</dt>
+          <dd>Below the cards the screen says what a run does, and how many tasks it may add.</dd>
+        </div>
+        <div>
+          <dt>“Claude Code did the last run, on 25 December 2026 at 10:02, and added 2 tasks.”</dt>
+          <dd>The time is the time on your Mac. After that the screen quotes what the AI said about its run. There it names what the assignment asks for and what it could not do.</dd>
+        </div>
+        <div>
+          <dt>“The run of 25 December 2026 at 10:02 added no task.”</dt>
+          <dd>The run could not do its work, and the reason follows. The reasons are <a href="/docs/tasks#messages">those of a run of Radar</a>.</dd>
+        </div>
+        <div>
+          <dt>“Your agents wait while Radar is at work: one run at a time spares your AI plan.”</dt>
+          <dd>The buttons work again when that run ends. The screen says the same of Beacon and of Signal. While one of your agents is at work, it says so of your other agents.</dd>
+        </div>
+        <div>
+          <dt>“The next run of "Price watch" is due on 26 December 2026 at 10:02.”</dt>
+          <dd>Helm starts it at its first look after that time, while GritShip is open.</dd>
+        </div>
+        <div>
+          <dt>“Helm is off, so it starts no run of "Price watch" now.”</dt>
+          <dd>You chose that Helm starts this agent. Switch Helm on for this project, in its section above the tasks.</dd>
+        </div>
+        <div>
+          <dt>“Radar is the name of an agent of GritShip. Give yours another name.”</dt>
+          <dd>A task of your agent would look like one of Radar. When another agent of yours has the name, the screen says that.</dd>
+        </div>
+        <div>
+          <dt>“An assignment has 20 to 2000 letters, and this one has 5.”</dt>
+          <dd>Nothing was kept, and your words are still in the field.</dd>
+        </div>
+        <div>
+          <dt>“The assignment holds a hidden character that GritShip does not keep. Write it as plain text.”</dt>
+          <dd>A text that is copied from another program can hold such a character. Type the text again, or paste it as plain text.</dd>
+        </div>
+        <div>
+          <dt>“A project has at most 5 agents of your own. Remove one, and you can add another.”</dt>
+          <dd>This stands in the place of the form.</dd>
+        </div>
+        <div>
+          <dt>“GritShip cannot use the file agents.json in the folder of this project, because something in it is not as GritShip writes it.”</dt>
+          <dd>GritShip does not write over the file, and none of your agents runs. See <a href="/docs/files-on-your-mac#by-hand">If you change a file by hand</a>.</dd>
+        </div>
+      </dl>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>An agent of your own cannot connect to a service. It has no way to your mail, your visitor numbers, your payments or your error reports. It works only while GritShip is open. Helm can start it once a day or once a week, and at no hour that you choose.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/mail"><span>Before</span>Mail</a>
+        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

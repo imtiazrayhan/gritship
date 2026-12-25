@@ -61,6 +61,7 @@
       <li><a href="/docs/tasks" aria-current="page">Tasks</a></li>
       <li><a href="/docs/signal">Signal</a></li>
       <li><a href="/docs/mail">Mail</a></li>
+      <li><a href="/docs/your-agents">Your agents</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -73,7 +74,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button, or when you let Helm give it tasks. Beacon, the agent that helps the product to be found, adds search improvements to the same list when you press its button, or when you let Helm start it.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when you press its button, or when you let Helm give it tasks. Beacon, the agent that helps the product to be found, adds search improvements to the same list when you press its button, or when you let Helm start it. <a href="/docs/your-agents">Agents of your own</a> add tasks there too.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -109,7 +110,7 @@
         <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
-        <li>The button also waits while <a href="#beacon">Beacon</a> or <a href="/docs/signal">Signal</a> is at work. The three run one at a time, to spare your AI plan.</li>
+        <li>The button also waits while <a href="#beacon">Beacon</a> <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work. They run one at a time, to spare your AI plan.</li>
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
@@ -145,7 +146,7 @@
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h2 id="task">What a task holds</h2>
-      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. A task that <a href="#beacon">Beacon</a> filed has the label “Beacon”, and it is new after the last run of Beacon. Each task has one of three more labels:</p>
+      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. A task that <a href="#beacon">Beacon</a> filed has the label “Beacon”, and it is new after the last run of Beacon. A task that <a href="/docs/your-agents">an agent of your own</a> filed has the name of that agent as its label, and it is new after the last run of that agent. Each task has one of three more labels:</p>
       <dl class="says">
         <div>
           <dt>Broken or unsafe</dt>
@@ -196,15 +197,15 @@
       </dl>
 
       <h2 id="act">What you can do with a task</h2>
-      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while Radar or Beacon runs, and a run keeps what you did meanwhile.</p>
+      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while an agent runs, and a run keeps what you did meanwhile.</p>
       <dl class="says">
         <div>
           <dt>“Done”</dt>
-          <dd>The task is finished. It leaves the list of open tasks. When Radar or Beacon later finds that the thing is not done, it may file the task again as a new one. It is asked to say what shows that.</dd>
+          <dd>The task is finished. It leaves the list of open tasks. When Radar, Beacon or an agent of your own later finds that the thing is not done, it may file the task again as a new one. It is asked to say what shows that.</dd>
         </div>
         <div>
           <dt>“Not wanted”</dt>
-          <dd>You do not want this done. The task leaves the list, and neither Radar nor Beacon files it again, by its short name or by its words.</dd>
+          <dd>You do not want this done. The task leaves the list, and no agent files it again, by its short name or by its words.</dd>
         </div>
         <div>
           <dt>“Open again”</dt>
@@ -230,6 +231,7 @@
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
         <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
         <li><p>After Radar, Helm <a href="#runs">has Beacon run, and then Signal</a>, where you switched that on and when a run is due. A rule decides that too.</p></li>
+        <li><p>Then Helm has <a href="/docs/your-agents#starts">your own agents</a> run, the ones for which you chose that and whose run is due.</p></li>
         <li><p>Last, Helm <a href="#give">gives Forge one task</a>, where you switched that on.</p></li>
       </ol>
       <p>Helm itself changes only the board. It does not change your product: Forge does that. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
@@ -261,7 +263,7 @@
         <li><strong>A search of the whole web starts by itself.</strong> With the switch for Signal on, a job that <a href="/docs/what-a-job-can-touch#web">can reach the whole web</a> starts with no step of yours. No email is sent: you still read each draft, and you send each one yourself.</li>
         <li><strong>A run that failed counts too.</strong> When no AI could do the run, for example, Helm has Beacon run again after 7 days, and Signal after 24 hours. You can have them run sooner with their buttons.</li>
         <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not in the list of rounds.</li>
-        <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon or Signal runs because you pressed a button, or while the project is read. It looks again in its next round.</li>
+        <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon, Signal or one of your agents runs because you pressed a button, or while the project is read. It looks again in its next round.</li>
         <li><strong>Forge can get a task of Beacon before you read it.</strong> That is so when you also switched on that <a href="#give">Helm gives Forge tasks</a>.</li>
       </ul>
       <p>Each run works on your AI plan. A run of Signal works on your Claude plan.</p>
@@ -278,7 +280,7 @@
         </div>
         <div>
           <dt>“Helm answered under 2 tasks, with Claude Code.”</dt>
-          <dd>The last round, with its time. The screen names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way. Earlier rounds are in a row that opens.</dd>
+          <dd>The last round, with its time. The screen names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way, and so does the name of each agent of your own that Helm had run. Earlier rounds are in a row that opens.</dd>
         </div>
         <div>
           <dt>“No AI could do the work of Helm now.”</dt>
@@ -290,7 +292,7 @@
         </div>
         <div>
           <dt>“Helm looked. No task waits for it, and it started no run of Radar.”</dt>
-          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. With the switch for Forge on, the screen also says that Helm gave Forge no task. Where Helm has Beacon or Signal run, it names them beside Radar.</dd>
+          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. With the switch for Forge on, the screen also says that Helm gave Forge no task. Where Helm has Beacon, Signal or your own agents run, it names them beside Radar.</dd>
         </div>
         <div>
           <dt>“The next run of Beacon is due on 1 January 2027 at 10:02.”</dt>
@@ -720,12 +722,12 @@
         <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button or <a href="#give">let Helm give Forge tasks</a>.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
         <li><strong>It does not start by itself, unless you switch that on.</strong> A run begins when you press the button. <a href="#runs">Helm starts one</a> only while its switch “Runs of Beacon” is on.</li>
-        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar or <a href="/docs/signal">Signal</a> is at work, and the buttons of those two wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
+        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work, and the buttons of those wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
       </ul>
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h3>The tasks of Beacon</h3>
-      <p>A task of Beacon stands on the same list as the others, with the label “Beacon”. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever of the two agents found it first.</p>
+      <p>A task of Beacon stands on the same list as the others, with the label “Beacon”. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever agent found it first.</p>
       <p>How the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>. The tasks themselves are in <code>board.json</code>.</p>
 
       <h3>What Beacon can say</h3>
@@ -748,7 +750,7 @@
         </div>
         <div>
           <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>
-          <dd>The button of Beacon is off until the run of Radar ends. The screen says the same while Signal is at work. While Beacon is at work, it says this of Radar and of Signal.</dd>
+          <dd>The button of Beacon is off until the run of Radar ends. The screen says the same while Signal or one of your agents is at work. While Beacon is at work, it says this of Radar, of Signal and of your agents.</dd>
         </div>
         <div>
           <dt>“Beacon waits while GritShip reads the project.”</dt>
@@ -761,10 +763,10 @@
       </dl>
 
       <h2 id="limits">How many tasks</h2>
-      <p>Radar and Beacon file on one list, and these limits hold for both.</p>
+      <p>Radar, Beacon and <a href="/docs/your-agents">your own agents</a> file on one list, and these limits hold for each of them.</p>
       <ul>
         <li><strong>A run adds 5 tasks at most.</strong> When the list has room for fewer, the most important ones are kept.</li>
-        <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, Radar and Beacon add no more until you close some.</li>
+        <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, these agents add no more until you close some.</li>
         <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when an open task has that name already, or when its title shares most of its words with the title of an open task. The same holds for a task that you closed as not wanted. A task that you closed as done holds nothing back.</li>
       </ul>
       <p>The tasks, and how the last run of Radar ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
