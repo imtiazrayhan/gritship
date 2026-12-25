@@ -1,0 +1,28 @@
+<!--
+  The icon of the Mac app: the mark in the header of site/index.html, in the size and the place
+  that the icons of a Mac have. A Mac app needs it as build/icon.icns. The tools of the Mac make
+  that file. Run these lines in the folder of the repo after a change here:
+
+    mkdir -p dist/icon.iconset
+    for s in 16 32 128 256 512; do
+      sips -s format png -z $s $s build/icon.svg -o dist/icon.iconset/icon_${s}x${s}.png
+      sips -s format png -z $((s * 2)) $((s * 2)) build/icon.svg -o dist/icon.iconset/icon_${s}x${s}@2x.png
+    done
+    iconutil -c icns dist/icon.iconset -o build/icon.icns
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#dde0e5"/>
+      <stop offset="1" stop-color="#b4b8c0"/>
+    </linearGradient>
+  </defs>
+  <!-- 824 of 1024 points, with 100 points free on each side. The mark is 32 points wide. -->
+  <g transform="translate(100 100) scale(25.75)">
+    <rect x=".25" y=".25" width="31.5" height="31.5" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18" stroke-width=".5"/>
+    <path d="M17 6v14H8z" fill="#16181c"/>
+    <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+    <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+  </g>
+</svg>
