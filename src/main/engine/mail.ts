@@ -486,15 +486,20 @@ function unfetched(error: ImapFlowError): Unfetched {
   return broken.test(code) || code === 'CONNECT_TIMEOUT' ? 'offline' : 'failed';
 }
 
-/** The newest mails of a client that is signed in, of those that hold one of the terms. */
+/** The newest mails of a client that is signed in, of those with a term in the subject or the text. */
 async function newest(client: ImapFlow, terms: readonly string[], now: Date): Promise<Received[]> {
   // Opened to read: Gmail then lets this connection change nothing, and marks no mail as read.
   await client.mailboxOpen('INBOX', { readOnly: true });
   const since = now.getTime() - DAYS * DAY;
   const found = await client.search(
-    // A search knows days and no hours, and the days of a time zone of its own. So it starts one
-    // day early, and the dates below decide.
-    { since: new Date(since - DAY), or: terms.map((text) => ({ text })) },
+    {
+      // A search knows days and no hours, and the days of a time zone of its own. So it starts one
+      // day early, and the dates below decide.
+      since: new Date(since - DAY),
+      // Not in the whole mail. That has the line that says to whom it went, and an owner whose
+      // address is at the host of the product would get every mail of the inbox.
+      or: terms.flatMap((term) => [{ subject: term }, { body: term }]),
+    },
     { uid: true, strict: true },
   );
   // The package says so when Gmail refused the search. That must not read as an empty inbox.
@@ -539,9 +544,10 @@ async function newest(client: ImapFlow, terms: readonly string[], now: Date): Pr
 
 /**
  * Reads the newest mail of the connected Gmail that names a product: at most 10 mails of the last
- * 14 days that hold one of the terms, such as the name of the project and the host of its site. A
- * term that does not have the form of one is left out. It changes nothing in the mailbox, fetches
- * no attachment, and keeps nothing. Strangers wrote what comes back: see `Received`.
+ * 14 days that have one of the terms in the subject or in the text, such as the name of the project
+ * and the host of its site. A term that does not have the form of one is left out. It changes
+ * nothing in the mailbox, fetches no attachment, and keeps nothing. Strangers wrote what comes
+ * back: see `Received`.
  */
 export async function read(terms: readonly string[], io: Vault & Partial<Io>): Promise<Fetched> {
   const at = real(io);

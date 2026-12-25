@@ -175,6 +175,8 @@ interface Mailed {
   subject?: string;
   /** The name of the sender, and the two halves of the address. */
   from?: [name: string, box: string, host: string];
+  /** The line that says to whom it went. Only a search of the whole mail looks there. */
+  to?: string;
   /** One part alone is a mail that has no parts. */
   parts?: Part[];
 }
@@ -193,7 +195,10 @@ const structure = ({ type, body, beside, encoding = '7BIT', place = 'NIL' }: Par
   return `("${kind}" "${sub}" ${beside ? `(${beside})` : 'NIL'} NIL NIL "${encoding}" ${body.length}${rows} NIL ${place} NIL NIL)`;
 };
 
-/** What a search asks of a mail. The stand-in knows the three words of it that Gmail is asked. */
+/**
+ * What a search asks of a mail. The stand-in knows the words of it that Gmail is asked, and TEXT,
+ * which looks at a mail with all the lines of its head.
+ */
 function asks(search: string): (mail: Mailed) => boolean {
   const said = search.match(/"[^"]*"|\S+/g) ?? [];
   const next = () => (said.shift() ?? '').replaceAll('"', '');
@@ -203,9 +208,15 @@ function asks(search: string): (mail: Mailed) => boolean {
       const day = Date.parse(`${next()} UTC`);
       return ({ date }) => Date.parse(date) >= day;
     }
-    if (word === 'TEXT') {
+    const places: Record<string, (mail: Mailed) => unknown> = {
+      SUBJECT: ({ subject }) => subject,
+      BODY: (mail) => partsOf(mail).map(({ body }) => body),
+      TEXT: (mail) => mail,
+    };
+    const place = places[word];
+    if (place) {
       const term = next().toLowerCase();
-      return (mail) => JSON.stringify(mail).toLowerCase().includes(term);
+      return (mail) => (JSON.stringify(place(mail)) ?? '').toLowerCase().includes(term);
     }
     if (word !== 'OR') throw new Error(`The stand-in does not know ${word}`);
     const [one, other] = [key(), key()];
@@ -980,6 +991,26 @@ describe('read', () => {
     );
   });
 
+  // An owner whose own address is at the host of the product gets every mail there. Without this,
+  // the 10 newest of the whole inbox would go to the vendor of an AI, whatever they are about.
+  it('looks for the product in the subject and in the text, and not in who wrote or got a mail', async () => {
+    const lunch = [plain('Lunch on Friday?')];
+    const { imap, said } = await inbox([
+      { date: ago(1), subject: 'Lunch', parts: lunch, to: 'Olive <olive@www.gritship.com>' },
+      { date: ago(2), subject: 'Rent', parts: lunch, from: ['GritShip', 'kim', 'gritship.com'] },
+      { date: ago(3), subject: 'GritShip is down', parts: lunch },
+      { date: ago(4), subject: 'Hello', parts: [plain('Is www.gritship.com yours?')] },
+    ]);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([
+      { subject: 'GritShip is down' },
+      { subject: 'Hello' },
+    ]);
+    expect(said.filter((command) => command.includes('SEARCH'))).toEqual([
+      'UID SEARCH SINCE 10-Dec-2026 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
+    ]);
+  });
+
   it('compares the dates of the last 500 mails, which is what one command can hold', async () => {
     const mails = Array.from({ length: 700 }, (_, at) => ({
       date: ago(1 + (at % 300)),
@@ -1198,8 +1229,8 @@ describe('read', () => {
     // A name with a space in it stays one word.
     await read(['Grit Ship', 'gritship.com'], { ...io, imap });
     expect(said.filter((command) => command.includes('SEARCH'))).toEqual([
-      'UID SEARCH SINCE 10-Dec-2026 TEXT GritShip',
-      'UID SEARCH SINCE 10-Dec-2026 OR TEXT "Grit Ship" TEXT gritship.com',
+      'UID SEARCH SINCE 10-Dec-2026 OR SUBJECT GritShip BODY GritShip',
+      'UID SEARCH SINCE 10-Dec-2026 OR OR SUBJECT "Grit Ship" BODY "Grit Ship" OR SUBJECT gritship.com BODY gritship.com',
     ]);
   });
 
