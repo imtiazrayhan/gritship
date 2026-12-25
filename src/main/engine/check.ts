@@ -113,7 +113,9 @@ export function installer(
         return { name, bin, cmd: [node, file], root, major };
       }
       // What a version manager puts in the place of a tool has another name, or is a shell script.
-      if (path.basename(file, '.exe') !== program || head(file).startsWith('#!')) continue;
+      // npm leaves a script there too when it may run no install script. No script holds a zero
+      // byte, and every program does.
+      if (path.basename(file, '.exe') !== program || !head(file).includes('\0')) continue;
       // Such a yarn does not say which yarn it is.
       if (program === 'yarn') continue;
       return { name, bin, cmd: [file], root: file, major: null };

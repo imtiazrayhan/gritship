@@ -108,6 +108,8 @@ describe('installer', () => {
     return path.join(dir, 'bin');
   }
   const pack = (version: string) => json({ version });
+  // How a program begins, as bytes that are no text.
+  const program = '\xcf\xfa\xed\xfe\0';
   const yarn = (version: string) =>
     bin('yarn', 'lib/yarn/bin/yarn.js', {
       'lib/yarn/bin/yarn.js': '#!/usr/bin/env node\n',
@@ -131,7 +133,6 @@ describe('installer', () => {
   });
 
   it('finds a tool that is a program of its own', () => {
-    const program = '\xcf\xfa\xed\xfe';
     for (const [name, file] of [
       ['bun', 'bin/bun'],
       ['bun', 'lib/bun/bin/bun.exe'],
@@ -186,13 +187,28 @@ describe('installer', () => {
       'lib/node_modules/corepack/package.json': pack('0.34.0'),
     });
     const shell = bin('pnpm', 'bin/pnpm', { 'bin/pnpm': '#!/bin/sh\nexec asdf exec pnpm\n' });
-    const other = bin('pnpm', 'bin/volta-shim', { 'bin/volta-shim': '\xcf\xfa\xed\xfe' });
+    const other = bin('pnpm', 'bin/volta-shim', { 'bin/volta-shim': program });
 
     expect(installer('pnpm', node, [corepack, shell, other])).toBeNull();
   });
 
+  it('does not take the text that npm leaves in the place of a program', () => {
+    // npm puts this there when the user has switched install scripts off. The text starts node, or
+    // only says what is missing.
+    const left = {
+      pnpm: bin('pnpm', 'lib/pnpm/pnpm', { 'lib/pnpm/pnpm': '# Until then this hands over\n' }),
+      bun: bin('bun', 'lib/bun/bin/bun.exe', { 'lib/bun/bin/bun.exe': 'echo "Error" >&2\n' }),
+    };
+    for (const name of ['pnpm', 'bun'] as const) {
+      const full = bin(name, `bin/${name}`, { [`bin/${name}`]: program });
+
+      expect(installer(name, node, [left[name]])).toBeNull();
+      expect(installer(name, node, [left[name], full])).toMatchObject({ bin: full });
+    }
+  });
+
   it('takes no folder that the PATH names from where the app happens to run', () => {
-    const full = bin('bun', 'bin/bun', { 'bin/bun': 'x' });
+    const full = bin('bun', 'bin/bun', { 'bin/bun': program });
 
     expect(installer('bun', node, [path.relative(process.cwd(), full)])).toBeNull();
     expect(installer('bun', node, [full])).not.toBeNull();
