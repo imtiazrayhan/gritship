@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · On your Mac</p>
       <h1>Files on your Mac</h1>
-      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. When you connect mail, one key is in your keychain too. This page lists what it writes there, what it never keeps, and how to remove it.</p>
+      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. When you connect mail, one key is in your keychain too. The window of the app has a third folder, with nothing of your projects in it. This page lists what it writes there, what it never keeps, and how to remove it.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#projects">The projects</a>
@@ -83,6 +83,7 @@
         <a href="#cache">The cache folder</a>
         <a href="#temporary">Temporary folders</a>
         <a href="#login">The file for the start at login</a>
+        <a href="#window">The folder of the window</a>
         <a href="#never">What GritShip never keeps</a>
         <a href="#remove">Remove a project, or everything</a>
       </nav>
@@ -401,6 +402,9 @@
       <p>macOS reads the file when you log in, and starts GritShip once, with no window. It does not start GritShip again after you quit it. When you move the app, open it once: GritShip then writes its new place into the file.</p>
       <p>To remove the file, take the tick away, or delete it by hand. The file itself is the switch, and GritShip keeps no other note of it. macOS lists GritShip for this in System Settings, under “General” and “Login Items &amp; Extensions”. When it is switched off there, macOS does not start it, and the tick in the menu does not show that.</p>
 
+      <h2 id="window">The folder of the window</h2>
+      <p>GritShip is built with Electron, which shows the window of the app with the browser Chromium. Chromium keeps a folder of its own for each app, and the one of the downloaded app is <code>~/Library/Application Support/GritShip</code>. It holds what a browser keeps for a page: caches of code and of drawing, and a few small files of settings. GritShip writes nothing there itself, and its page stores nothing in the browser. In two trials with a project, no file there held the name of the project or a word of a task. macOS also keeps one small file of settings for the app, <code>~/Library/Preferences/com.gritship.app.plist</code>. You can delete both while GritShip is closed, and the next start makes them again.</p>
+
       <h2 id="never">What GritShip never keeps</h2>
       <ul>
         <li><strong>Your AI sign-in.</strong> It stays with Claude Code or agy. GritShip does not read it.</li>
@@ -438,7 +442,7 @@
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
             <tr><td>Have macOS no longer start GritShip when you log in</td><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td></tr>
-            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code>, and the file for the start at login. When you connected mail, also the entry “GritShip Safe Storage” in the app Keychain Access.</td></tr>
+            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code>, the file for the start at login, and <a href="#window">the folder of the window</a> with the file of settings beside it. When you connected mail, also the entry “GritShip Safe Storage” in the app Keychain Access.</td></tr>
           </tbody>
         </table>
       </div>

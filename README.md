@@ -4,14 +4,14 @@ AI agents that look after your project and keep shipping it, on your own Mac.
 
 Website: [www.gritship.com](https://www.gritship.com) · Docs: [www.gritship.com/docs](https://www.gritship.com/docs)
 
-> **Status: just started.** Each [release](https://github.com/imtiazrayhan/gritship/releases) holds the app for Macs with Apple silicon. Before the first release, and on an Intel Mac, it runs from its source code. This page describes what is being built.
+> **Status: just started.** Each [release](https://github.com/imtiazrayhan/gritship/releases) holds the app for Macs with Apple silicon. Before the first release, and on an Intel Mac, it runs from its source code. This page describes what is built. Each part is a first version.
 
 ## What it is
 
 GritShip is a Mac app that gives a project a small team of AI agents. The agents find their own work, do it, and report on a board. You steer them with comments.
 
 - **The agents find their own work.** They read the product as it is now. Radar also gets the known security faults of its packages. Where you switch GitHub on, it gets the failed runs and the Dependabot alerts of the repo, and where you switch page speed on, how fast the live page loads. An agent of your own can also get the open issues, and the newest mails in your Gmail that name the product.
-- **Nothing waits for you.** A comment from you is an instruction. Without one, an agent does what fits. An agent that cannot go on asks one question on that task, and the rest of the work continues.
+- **Little waits for you.** A comment from you is an instruction, and Helm acts on it. With their switches on, Helm has the other agents run and gives Forge the tasks that it could do alone. When Helm needs an answer, it asks one question on that task, and the rest of the work continues. What waits for you: a task that needs an account, a payment or a decision of yours, a task from a run that got issues or mails, a change of Forge that did not pass every check, each pull request unless you switch the release on, and each email of Signal.
 - **The agents run on your Mac.** GritShip has no server of its own. Your code and keys go only where you already send them, such as your AI vendor and GitHub.
 - **You bring your own AI.** GritShip starts the AI tools you already have installed and signed in to, such as Claude Code. It never asks for that sign-in and never stores it.
 
@@ -20,8 +20,8 @@ The name: grit is staying power, and to ship is to release.
 ## How it starts
 
 1. **Connect an AI.** Nothing else opens until one works.
-2. **Add your project.** Give a GitHub repo link or a website link. A private repo needs GitHub connected first.
-3. **Get agents suggested.** The first AI call reads the project and suggests ready-made agents, each with its own skills.
+2. **Add your project.** Give a GitHub repo link or a website link. For a private repo, git on your Mac must be signed in to GitHub.
+3. **Get agents suggested.** The first AI call reads the project and says which of the ready-made agents fit, and why.
 
 ## The agents
 
@@ -39,10 +39,10 @@ You can also set up your own agents and connect the services they need. You give
 
 ## How a change reaches your live site
 
-Releasing to a live product without a person watching is the risky part. Each change from the coder passes four steps:
+Releasing to a live product without a person watching is the risky part. Each change from Forge passes the first two of these steps. Where you switch the release on for a project, it passes the last two as well:
 
 1. The project's own checks run in a sandbox.
-2. A second AI model reads the change.
+2. A second AI model reads the change. With one AI tool, that tool reads its own change again, and the task says so.
 3. The live site is tested after the release.
 4. A release that fails that test is undone automatically.
 
