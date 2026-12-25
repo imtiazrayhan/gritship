@@ -47,6 +47,29 @@ const linksOf = (html: string) =>
 const pages = pagesIn();
 const docs = pages.filter((page) => page.startsWith('docs/'));
 
+/** The styles of the site: the stylesheets that its pages load, and the styles inside a page. */
+const styles = new Map<string, string>();
+for (const page of pages) {
+  const html = read(page);
+  styles.set(page, all(html, /<style>([\s\S]*?)<\/style>/g).join('\n'));
+  for (const sheet of all(html, /<link rel="stylesheet" href="([^"]*)">/g)) {
+    const file = fileAt(sheet);
+    if (file) styles.set(file, read(file));
+  }
+}
+
+/** The files that styles load, such as a font. A picture that is written into the styles is none. */
+const loadsOf = (css: string) =>
+  all(css, /url\(\s*["']?([^"')]+)["']?\s*\)/g).filter((link) => !link.startsWith('data:'));
+
+/** The font files of the site, as addresses: `/fonts/name.woff2`. */
+const fonts = fs.existsSync(path.join(site, 'fonts'))
+  ? fs
+      .readdirSync(path.join(site, 'fonts'))
+      .filter((name) => name.endsWith('.woff2'))
+      .map((name) => `/fonts/${name}`)
+  : [];
+
 /** The list of pages on the left of a docs page. */
 const listOf = (page: string) => one(read(page), /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/) ?? '';
 
@@ -100,6 +123,27 @@ describe('the website', () => {
     for (const what of [/<title>([^<]+)<\/title>/, /<meta name="description" content="([^"]+)">/]) {
       const said = pages.map((page) => one(read(page), what));
       expect(new Set(said).size, String(what)).toBe(pages.length);
+    }
+  });
+
+  // A font that is not there does not fail a page: the browser draws another one in its place,
+  // and nobody sees an error.
+  it('has every file that its styles load, and names each from the root', () => {
+    const missing: string[] = [];
+    for (const [file, css] of styles) {
+      for (const link of loadsOf(css)) {
+        if (!link.startsWith('/') || !fileAt(link)) missing.push(`${file}: ${link}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  // The license of a font asks that its text goes with the files.
+  it('uses every font file that it holds, and keeps the license next to the fonts', () => {
+    const loaded = new Set([...styles.values()].flatMap(loadsOf));
+    expect(fonts.filter((font) => !loaded.has(font))).toEqual([]);
+    if (fonts.length > 0) {
+      expect(read('fonts/OFL.txt')).toContain('SIL OPEN FONT LICENSE Version 1.1');
     }
   });
 });
