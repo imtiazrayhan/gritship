@@ -146,7 +146,7 @@ interface How {
    * repo or of a package.
    */
   install: (at: Pick<At, 'cache' | 'major'>) => string[];
-  /** Settings for the install alone, which the repo cannot change. */
+  /** Settings for the install, and for an audit, which the repo cannot change. */
   atInstall: (at: At) => Record<string, string>;
   /** Settings for each step. A script that calls the tool once more gets them too. */
   env: (at: Pick<At, 'cache'>) => Record<string, string>;
@@ -155,6 +155,9 @@ interface How {
   /** True for a tool that reads the packages out of its folder of downloads when a script runs. */
   boxed?: boolean;
 }
+
+/** The name that yarn 1 has for the registry of npm. */
+export const YARN_REGISTRY = 'registry.yarnpkg.com:443';
 
 const HOW: Record<Other, How> = {
   pnpm: {
@@ -193,7 +196,7 @@ const HOW: Record<Other, How> = {
     // The setting yarnPath names a yarn in the repo, which would run in the place of this one.
     env: () => ({ YARN_IGNORE_PATH: '1' }),
     // Its own name for the registry of npm. yarn 1 writes it into each address of the lockfile.
-    host: 'registry.yarnpkg.com:443',
+    host: YARN_REGISTRY,
   },
   'yarn 2 or later': {
     program: 'yarn',
@@ -243,17 +246,38 @@ const LOCKS: readonly (readonly [string, (text: string) => Other])[] = [
   ['bun.lockb', () => 'bun'],
 ];
 
+/** The names of the lockfiles that GritShip knows. The first two are of npm. */
+export const LOCKFILES = [
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  ...LOCKS.map(([name]) => name),
+] as const;
+
+/**
+ * A file of a copy of a repo, or null. A link is not followed: it could lead to a file of the
+ * user, and GritShip is not shut in.
+ */
+function fileOf(repo: string, name: string): fs.Stats | null {
+  const found = fs.lstatSync(path.join(repo, name), { throwIfNoEntry: false });
+  return found?.isFile() === true ? found : null;
+}
+
+/** True for a file that is short enough for GritShip to read it. */
+const plain = (repo: string, name: string) => (fileOf(repo, name)?.size ?? Infinity) <= 1_000_000;
+
+/** The tool that the lockfile of a repo names. null when the repo has none that GritShip knows. */
+export function managerOf(repo: string): Manager | null {
+  // GritShip reads no lockfile of npm, so its size does not count.
+  if (fileOf(repo, 'package-lock.json') || fileOf(repo, 'npm-shrinkwrap.json')) return 'npm';
+  const lock = LOCKS.find(([name]) => fileOf(repo, name));
+  return lock ? lock[1](head(path.join(repo, lock[0]))) : null;
+}
+
 /** Reads from a copy of a repo which of its scripts are checks, and what installs its packages. */
 export function plan(repo: string): Plan {
-  // A link is not followed: it could lead to a file of the user, and GritShip is not shut in.
-  const file = (name: string) => {
-    const found = fs.lstatSync(path.join(repo, name), { throwIfNoEntry: false });
-    return found?.isFile() === true ? found : null;
-  };
-  const plain = (name: string) => (file(name)?.size ?? Infinity) <= 1_000_000;
   let scripts: unknown = null;
   try {
-    const all: unknown = plain('package.json')
+    const all: unknown = plain(repo, 'package.json')
       ? JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
       : null;
     scripts = isRecord(all) ? all['scripts'] : null;
@@ -267,13 +291,9 @@ export function plan(repo: string): Plan {
   });
   if (!found.length) return { ok: false, why: 'none', detail: null };
   // Only what a lockfile names is installed: the same packages each time, and no newer ones.
-  // GritShip reads no lockfile of npm, so its size does not count.
-  if (file('package-lock.json') || file('npm-shrinkwrap.json'))
-    return { ok: true, by: 'npm', scripts: found };
-  const lock = LOCKS.find(([name]) => file(name));
-  if (!lock) return { ok: false, why: 'manager', detail: null };
-  const by = lock[1](head(path.join(repo, lock[0])));
-  if (by === 'yarn 2 or later' && plugged(repo, plain)) {
+  const by = managerOf(repo);
+  if (!by) return { ok: false, why: 'manager', detail: null };
+  if (by === 'yarn 2 or later' && plugged(repo)) {
     return {
       ok: false,
       why: 'failed',
@@ -283,7 +303,7 @@ export function plan(repo: string): Plan {
   }
   if (
     by === 'bun' &&
-    plain('bunfig.toml') &&
+    plain(repo, 'bunfig.toml') &&
     rows(path.join(repo, 'bunfig.toml')).some((row) => /\bscanner["']?\s*=/.test(row))
   ) {
     // The sandbox stops the scanner by itself, but bun then says only "EPERM".
@@ -309,10 +329,10 @@ const rows = (file: string) =>
  * GritShip cannot read YAML. So the word is enough, and so is a backslash: YAML can write a
  * letter as its number behind one.
  */
-function plugged(repo: string, plain: (name: string) => boolean): boolean {
+export function plugged(repo: string): boolean {
   const rc = path.join(repo, '.yarnrc.yml');
   if (!fs.lstatSync(rc, { throwIfNoEntry: false })) return false;
-  if (!plain('.yarnrc.yml')) return true;
+  if (!plain(repo, '.yarnrc.yml')) return true;
   return rows(rc).some((row) => /plugins|\\/.test(row));
 }
 
@@ -340,6 +360,11 @@ export interface Gate {
   /** The port of this Mac that the gate listens on. */
   port: number;
   close: () => void;
+  /**
+   * What became of the calls for a host that the gate passes on. null: there was none. false:
+   * no such host could be reached.
+   */
+  met: () => boolean | null;
 }
 
 /**
@@ -348,9 +373,18 @@ export interface Gate {
  * to no other host. So nothing that a repo holds, such as an address in its lockfile, can have
  * the install talk to another computer. Hosts that are given take the place of the registry.
  */
-export function gate(...hosts: string[]): Promise<Gate> {
+export const gate = (...hosts: string[]): Promise<Gate> => openGate(hosts, false);
+
+/**
+ * The gate of an audit. Where the gate of an install only hangs up, this one says that it cannot
+ * reach a host. Without that word pnpm 11 calls again and again, thousands of times in a second.
+ */
+export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, true);
+
+function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
   const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
+  let met: boolean | null = null;
   const hold = (socket: net.Socket) => {
     open.add(socket);
     socket.on('error', () => socket.destroy());
@@ -365,16 +399,23 @@ export function gate(...hosts: string[]): Promise<Gate> {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
+    met ??= false;
     const [name, port] = host.split(':');
     const far = net.connect(Number(port), name);
     hold(far);
     far.on('connect', () => {
+      met = true;
+      through = true;
       near.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       far.write(head);
       far.pipe(near);
       near.pipe(far);
     });
-    far.on('close', () => near.destroy());
+    let through = false;
+    far.on('close', () => {
+      if (says && !through) near.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      else near.destroy();
+    });
     near.on('close', () => far.destroy());
   });
   return new Promise((resolve, reject) => {
@@ -384,7 +425,7 @@ export function gate(...hosts: string[]): Promise<Gate> {
         server.close();
         for (const socket of open) socket.destroy();
       };
-      resolve({ port: (server.address() as net.AddressInfo).port, close });
+      resolve({ port: (server.address() as net.AddressInfo).port, close, met: () => met });
     });
   });
 }
@@ -400,16 +441,23 @@ function above(folder: string): string[] {
 }
 
 export interface Rules {
-  /** install: the packages are downloaded, and no code of the repo runs. check: one script of the repo runs. */
-  phase: 'install' | 'check';
-  /** The only folder that the step may write to. It may read it too. */
+  /**
+   * install: the packages are downloaded, and no code of the repo runs. check: one script of the
+   * repo runs. audit: the tool asks which packages of the lockfile have a known fault, and
+   * nothing is installed.
+   */
+  phase: 'install' | 'check' | 'audit';
+  /**
+   * The only folder that the step may write to. It may read it too. An audit writes only to
+   * `home` and `tmp` in it.
+   */
   box: string;
   /** The folder of downloaded packages. Only the install reads and writes it. */
   cache: string;
   tools: Tools;
   /** The tool that installs the packages and runs the scripts. Not there when that is npm. */
   installer?: Installer;
-  /** The port of the gate to the registry of npm. Only the install has one. */
+  /** The port of the gate to the registry of npm. A check has none. */
   port?: number;
   /** The home folder of the user. */
   home: string;
@@ -436,7 +484,10 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
     );
   }
   const readable = [box, ...open, ...(phase === 'install' ? [cache] : [])];
-  const writable = [box, ...(phase === 'install' ? [cache] : [])];
+  const writable =
+    phase === 'audit'
+      ? [path.join(box, 'home'), path.join(box, 'tmp')]
+      : [box, ...(phase === 'install' ? [cache] : [])];
   // A script of the repo can call the tool by its name. That is a link most of the time, and to
   // follow a link a step has to ask what it is.
   const names =
@@ -457,14 +508,15 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
     '(version 1)',
     '(deny default)',
     // The install of another tool than npm starts no second program. A repo could name one: bun
-    // runs the scanner that the settings of a repo name, also with install scripts off.
-    ...(phase === 'install' && installer ? [] : ['(allow process-fork)']),
-    // The install starts node, or the tool that is a program of its own, and nothing else. A
-    // check starts what its script names, and each program that it starts is shut in by these
-    // same rules.
-    phase === 'install'
-      ? `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`
-      : '(allow process-exec)',
+    // runs the scanner that the settings of a repo name, also with install scripts off. An audit
+    // starts none with any tool.
+    ...(phase === 'audit' || (phase === 'install' && installer) ? [] : ['(allow process-fork)']),
+    // The install and the audit start node, or the tool that is a program of its own, and
+    // nothing else. A check starts what its script names, and each program that it starts is
+    // shut in by these same rules.
+    phase === 'check'
+      ? '(allow process-exec)'
+      : `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`,
     '(allow signal (target same-sandbox))',
     '(allow sysctl-read)',
     // The names of the users of the Mac, which many tools ask for. No other service of the
@@ -478,14 +530,18 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
     `(allow file-write* ${each('subpath', writable)})`,
     // A script may write to its own output by name.
     '(allow file-write-data (literal "/dev/null") (literal "/dev/stdout") (literal "/dev/stderr") (subpath "/dev/fd"))',
-    // Tools talk to their own helpers over a socket that is a file in the box. No other
-    // network is open to a check.
-    `(allow network-bind ${each('subpath', [box])})`,
-    `(allow network-outbound ${each('subpath', [box])})`,
   ];
-  if (phase === 'install') {
+  if (phase !== 'audit') {
+    // Tools talk to their own helpers over a socket that is a file in the box. No other
+    // network is open to a check. An audit starts no helper.
+    lines.push(
+      `(allow network-bind ${each('subpath', [box])})`,
+      `(allow network-outbound ${each('subpath', [box])})`,
+    );
+  }
+  if (phase !== 'check') {
     if (typeof port !== 'number' || !Number.isInteger(port)) {
-      throw new Error('The install has no gate to the registry of npm.');
+      throw new Error(`The ${phase} has no gate to the registry of npm.`);
     }
     // The gate, and through it the registry of npm. No code of the repo runs in this step.
     lines.push(`(allow network-outbound (remote tcp "localhost:${port}"))`);
@@ -505,8 +561,15 @@ export interface Shut {
   cache: string;
   /** How long the step may run. */
   minutes: number;
-  /** The port of the gate to the registry of npm, for the install. */
+  /** The port of the gate to the registry of npm, for the install and for an audit. */
   port?: number;
+  /** Settings of this step alone. They win over what each step gets. */
+  env?: Record<string, string>;
+  /**
+   * How many letters of what it prints are kept, the newest ones. Without it, as many as the
+   * screen shows.
+   */
+  last?: number;
 }
 
 /** Runs one program shut in, in the copy of the repo. Returns how it ended and the end of what it printed. */
@@ -519,6 +582,8 @@ export function shut({
   cache,
   minutes,
   port,
+  env: extra = {},
+  last = PRINTED,
 }: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
@@ -543,7 +608,7 @@ export function shut({
     npm_config_fund: 'false',
     npm_config_audit: 'false',
   };
-  if (phase === 'install') {
+  if (phase !== 'check') {
     // No package runs a script of its own at install, and npm starts no git. These win over
     // an .npmrc in the repo.
     env['npm_config_ignore_scripts'] = 'true';
@@ -554,7 +619,7 @@ export function shut({
   if (installer) {
     const how = HOW[installer.name];
     Object.assign(env, how.env({ cache }));
-    if (phase === 'install') {
+    if (phase !== 'check') {
       const proxy = `http://127.0.0.1:${String(port)}`;
       Object.assign(
         env,
@@ -563,6 +628,7 @@ export function shut({
       );
     }
   }
+  Object.assign(env, extra);
   // `env -i` gives the step these values and nothing of the app's own environment, which can
   // hold keys.
   const values = Object.entries(env).map(([name, value]) => `${name}=${value}`);
@@ -570,7 +636,7 @@ export function shut({
     cwd: path.join(box, 'repo'),
     timeout: minutes * 60_000,
     soft: true,
-    last: PRINTED,
+    last,
     sweep: true,
   });
 }
@@ -625,7 +691,7 @@ async function launchd(args: readonly string[]): Promise<string | null> {
 export interface Io {
   tools: () => Tools | null;
   installer: (name: Other, node: string) => Installer | null;
-  gate: (...hosts: string[]) => Promise<Gate>;
+  gate: (...hosts: string[]) => Promise<Pick<Gate, 'port' | 'close'>>;
   shut: (step: Shut) => Promise<ExecResult>;
   /** Runs launchctl with these arguments and returns what it printed, or null. */
   launchd: (args: readonly string[]) => Promise<string | null>;
@@ -647,18 +713,33 @@ function said(did: ExecResult, repo: string, minutes: number): string | null {
   return parts.filter(Boolean).join('\n\n') || null;
 }
 
-/**
- * Runs the checks of a project on a copy of a change. `fill` writes the copy into the folder
- * that it is given. The packages are installed first, as the lockfile names them, and then the
- * checks run one after the other until one fails.
- */
-// The copies that a check uses now.
+// The copies that a check or an audit uses now.
 const copies = new Set<string>();
 
+/** Makes a folder of GritShip's own with a box in it for a copy of a repo. `drop` removes it. */
+export function box(temp: string, name: string): string {
+  // The rules of the sandbox name folders as they are behind every link.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(temp, name)));
+  copies.add(base);
+  for (const dir of ['repo', 'tmp', 'home']) {
+    fs.mkdirSync(path.join(base, 'box', dir), { recursive: true });
+  }
+  return base;
+}
+
+export function drop(base: string): void {
+  try {
+    copies.delete(base);
+    fs.rmSync(base, { recursive: true, force: true });
+  } catch {
+    // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
+  }
+}
+
 /**
- * Removes the copy of each check that still runs. The app calls it when it quits, after it
- * stopped the programs: such a check is never told that its step ended, so it removes nothing
- * itself.
+ * Removes the copy of each check and of each audit that still runs. The app calls it when it
+ * quits, after it stopped the programs: such a check is never told that its step ended, so it
+ * removes nothing itself.
  */
 export function tidy(): void {
   for (const base of copies) {
@@ -671,6 +752,11 @@ export function tidy(): void {
   copies.clear();
 }
 
+/**
+ * Runs the checks of a project on a copy of a change. `fill` writes the copy into the folder
+ * that it is given. The packages are installed first, as the lockfile names them, and then the
+ * checks run one after the other until one fails.
+ */
 export async function check(
   fill: (to: string) => Promise<void>,
   io: Partial<Io> = {},
@@ -696,13 +782,8 @@ export async function check(
   if (!found) return no('tools');
   let base: string | null = null;
   try {
-    // The rules of the sandbox name folders as they are behind every link.
-    base = fs.realpathSync(fs.mkdtempSync(path.join(at.temp, 'gritship-check-')));
-    copies.add(base);
+    base = box(at.temp, 'gritship-check-');
     const repo = path.join(base, 'box', 'repo');
-    for (const dir of ['repo', 'tmp', 'home']) {
-      fs.mkdirSync(path.join(base, 'box', dir), { recursive: true });
-    }
     await fill(repo + path.sep);
     const todo = plan(repo);
     if (!todo.ok) return no(todo.why, todo.detail);
@@ -772,13 +853,6 @@ export async function check(
   } catch (error) {
     return no('failed', short(reason(error)));
   } finally {
-    try {
-      if (base) {
-        copies.delete(base);
-        fs.rmSync(base, { recursive: true, force: true });
-      }
-    } catch {
-      // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
-    }
+    if (base) drop(base);
   }
 }

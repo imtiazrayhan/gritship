@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PRINTED } from './board';
 import {
+  auditGate,
   check,
   gate,
   installer,
@@ -595,6 +596,42 @@ describe('rules', () => {
     expect(text).toContain(`(allow file-write* (subpath "${base.box}") (subpath "${base.cache}"))`);
   });
 
+  it('lets an audit start the tool alone, write beside the copy alone, and reach the gate alone', () => {
+    const pnpm: Installer = {
+      name: 'pnpm',
+      bin: '/opt/homebrew/bin',
+      cmd: [found.node, '/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.mjs'],
+      root: '/opt/homebrew/lib/node_modules/pnpm',
+      major: 11,
+    };
+    const own = '/Users/someone/.bun/bin/bun';
+    const bun: Installer = {
+      name: 'bun',
+      bin: '/Users/someone/.bun/bin',
+      cmd: [own],
+      root: own,
+      major: null,
+    };
+    const audit = { ...base, phase: 'audit', port: 50123 } as const;
+
+    for (const [installer, start, open] of [
+      [undefined, found.node, ''],
+      [pnpm, found.node, ''],
+      [bun, own, ` (subpath "${own}")`],
+    ] as const) {
+      const rows = rules({ ...audit, installer }).split('\n');
+      const of = (word: string) => rows.filter((row) => row.startsWith(`(allow ${word}`));
+      expect(of('process')).toEqual([`(allow process-exec (literal "${start}"))`]);
+      expect(of('network')).toEqual(['(allow network-outbound (remote tcp "localhost:50123"))']);
+      // The copy itself is read, and never changed.
+      expect(of('file-write*')).toEqual([
+        `(allow file-write* (subpath "${base.box}/home") (subpath "${base.box}/tmp"))`,
+      ]);
+      expect(rows).toContain(`(allow file-read* (subpath "${base.box}")${open})`);
+      expect(rows.join('\n')).not.toContain(base.cache);
+    }
+  });
+
   it('gives a check the same rules with every tool, but for what the tool is made of', () => {
     const own = '/Users/someone/.bun/bin/bun';
     const bun: Installer = {
@@ -652,7 +689,8 @@ describe('rules', () => {
     );
   });
 
-  it('writes no rules for an install without a gate', () => {
+  it('writes no rules for an install or an audit without a gate', () => {
+    expect(() => rules({ ...base, phase: 'audit' })).toThrow(/gate/);
     expect(() => rules({ ...base, phase: 'install' })).toThrow(/gate/);
     expect(() => rules({ ...base, phase: 'install', port: 1.5 })).toThrow(/gate/);
   });
@@ -1341,6 +1379,50 @@ describe.skipIf(!online)('gate', () => {
     }
   });
 
+  it('tells whether a call for a host that it knows got through', async () => {
+    const far = await serving('far');
+    const gone = await serving('gone');
+    gone.close();
+    const door = await gate(`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`);
+    const ask = (port: number) => through(door.port, `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`);
+
+    try {
+      expect(door.met()).toBeNull();
+      // A host that the gate does not know says nothing about the network.
+      expect(await ask(1)).toBe('HTTP/1.1 403 Forbidden\r\n\r\n');
+      expect(door.met()).toBeNull();
+      // The gate of the checks hangs up, as it always did.
+      expect(await ask(gone.port)).toBe('');
+      expect(door.met()).toBe(false);
+      void ask(far.port);
+      await expect.poll(() => door.met()).toBe(true);
+      await ask(gone.port);
+      expect(door.met()).toBe(true);
+    } finally {
+      door.close();
+      far.close();
+    }
+  });
+
+  it('tells an audit in words that a host cannot be reached', async () => {
+    const far = await serving('far');
+    const gone = await serving('gone');
+    gone.close();
+    const door = await auditGate(`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`);
+    const ask = (port: number) => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`;
+
+    try {
+      expect(await through(door.port, ask(gone.port))).toBe('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      expect(await through(door.port, ask(1))).toBe('HTTP/1.1 403 Forbidden\r\n\r\n');
+      expect(await through(door.port, ask(far.port), 'hello')).toBe(
+        'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+      );
+    } finally {
+      door.close();
+      far.close();
+    }
+  });
+
   it('opens to the registry of npm when it is given no other host', async () => {
     const door = await gate();
 
@@ -1562,6 +1644,56 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       name: 'unknown',
     });
     // Another program than node is not started at all.
+    expect(other.code).not.toBe(0);
+    expect(other.out).toBe('');
+  }, 60_000);
+
+  it('lets an audit read the copy, write beside it alone, start nothing, and reach the gate alone', async () => {
+    const dir = base(PROBE);
+    const at = await world();
+    process.env['GRITSHIP_TEST_KEY'] = 'a key of the app';
+    const step = { phase: 'audit', base: dir, tools: found, minutes: 1 } as const;
+    const home = path.join(dir, 'box', 'home');
+
+    const both = async () => {
+      const more = { cache: path.join(home, 'cache'), port: at.door.port, last: 20_000 };
+      const did = await shut({
+        ...step,
+        ...more,
+        cmd: [found.node, 'probe.cjs', ...at.args],
+        // It wins over what every step gets.
+        env: { HOME: path.join(home, 'own') },
+      });
+      const long = await shut({
+        ...step,
+        ...more,
+        cmd: [found.node, '-e', "process.stdout.write('x'.repeat(30_000))"],
+      });
+      const other = await shut({ ...step, ...more, cmd: ['/bin/echo', 'x'] });
+      return { out: JSON.parse(did.out) as Record<string, string | null>, long, other };
+    };
+    const { out, long, other } = await both().finally(at.close);
+
+    expect(out).toMatchObject({
+      inRepo: 'EPERM',
+      inTemp: 'ok',
+      // The folder that the setting names was not made.
+      inHome: 'ENOENT',
+      home: path.join(home, 'own'),
+      writeOutside: 'EPERM',
+      readOutside: 'EPERM',
+      listOutside: 'EPERM',
+      byOtherName: 'EPERM',
+      key: null,
+      start: 'EPERM',
+      listen: 'EPERM',
+      socketFile: 'EPERM',
+      before: 'EPERM',
+      gate: 'connected',
+      far: 'EPERM',
+      name: 'unknown',
+    });
+    expect(long.out).toHaveLength(20_000);
     expect(other.code).not.toBe(0);
     expect(other.out).toBe('');
   }, 60_000);
