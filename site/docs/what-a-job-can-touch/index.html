@@ -83,6 +83,7 @@
         <a href="#agy">A job of agy</a>
         <a href="#edits">A job that changes files</a>
         <a href="#checks">The checks of a project</a>
+        <a href="#advisories">The look-up of known faults</a>
         <a href="#outside">What the AI reads is no order</a>
         <a href="#mail">Your mail connections</a>
         <a href="#window">The window of the app</a>
@@ -90,7 +91,7 @@
 
       <div class="note">
         <p class="label">What runs today</p>
-        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
+        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>, and that is no job of an AI either. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
       </div>
 
       <h2 id="every">Every job</h2>
@@ -206,6 +207,19 @@
         <li>Apple calls <code>sandbox-exec</code> deprecated. It is a part of macOS today. On a Mac without it, no step starts, and no check runs.</li>
         <li>The second reader is an AI, and it runs nothing. What it calls right can be wrong, and a change can hold words that are written to talk it into that. It is told to list such words as a fault.</li>
         <li>The AI that corrects a change after a failed check is told not to weaken a check, and nothing stops it. A change whose checks pass after a correction is not proven right by that. Nothing else follows from the result yet: a change whose checks fail stays in its folder like any other.</li>
+      </ul>
+
+      <h2 id="advisories">The look-up of known faults</h2>
+      <p>Before a run of Radar for a project with a repo, GritShip has npm, pnpm, yarn or bun ask <a href="/docs/tasks#advisories">which packages of the lockfile have a known security fault</a>. No AI takes part in it, nothing is installed, and no code of the repo runs. The tool runs under <code>sandbox-exec</code>, with rules that deny everything that they do not name.</p>
+      <ul>
+        <li><strong>A copy of a few files.</strong> git writes the lockfile and each <code>package.json</code> of the clone into a new folder in the temporary folder of the Mac. The folder is removed when the tool is done, and when you quit GritShip. No settings file is copied, such as an <code>.npmrc</code>, and no code. There is one exception: for yarn 2 or later, <code>.yarnrc.yml</code> is copied too, because it can hold versions of packages. It is left out when it names a plugin.</li>
+        <li><strong>What it can read.</strong> The copy, and the system and the tools of the Mac, with the same closed places as for a check. So it cannot read your home folder, except what the tool itself is made of when you keep it there.</li>
+        <li><strong>What it can write.</strong> A temporary folder and an empty home folder beside the copy, and nothing else. It cannot change the copy.</li>
+        <li><strong>One program.</strong> The sandbox lets node start, or the tool when it is a program of its own. That program can start no second one.</li>
+        <li><strong>What it can reach.</strong> A gate that GritShip holds open on a port of the Mac, as for the install. The gate passes a connection on to <code>registry.npmjs.org</code> and to no other host. For yarn 1 it passes one on to <code>registry.yarnpkg.com</code> and to no other. A repo that names another registry or a proxy cannot make the tool talk to another computer. Such a setting in a <code>.yarnrc.yml</code> can keep the list from coming.</li>
+        <li><strong>What leaves your Mac.</strong> The names and the versions of the packages in the lockfile, and the version of the tool. Older versions of the tools <a href="/docs/tasks#advisories">can send more</a>. It goes to the registry of npm and to nobody else.</li>
+        <li><strong>A time limit.</strong> One minute. Then the tool is stopped, and Radar runs without the list.</li>
+        <li><strong>What comes back is text from outside.</strong> Strangers wrote the titles of the advisories. GritShip drops what does not have the right form, cuts a title to 200 letters, and gives the list to the AI marked as material to judge.</li>
       </ul>
 
       <h2 id="outside">What the AI reads is no order</h2>

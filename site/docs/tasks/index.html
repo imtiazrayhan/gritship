@@ -95,6 +95,7 @@
       <h3>A project with a repo</h3>
       <ol class="steps">
         <li><p>GritShip fetches the newest state of the repo from GitHub, whatever branch is the main one there, and sets the clone to that state.</p></li>
+        <li><p>GritShip asks the package registry which packages of the lockfile have a known security fault. The AI gets <a href="#advisories">that list</a>.</p></li>
         <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. So a run changes no file and runs no command of the repo.</p></li>
         <li><p>GritShip checks the answer of the AI and adds its tasks to the list.</p></li>
       </ol>
@@ -118,12 +119,24 @@
       </ul>
       <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
+      <h3 id="advisories">Known security faults in your packages</h3>
+      <p>When someone finds a security fault in a package, it is written down in a public list. An entry of that list is called an advisory. For a project with a repo, GritShip looks up the packages of your lockfile there before each run of Radar.</p>
+      <ul>
+        <li><strong>The tool of the project asks.</strong> GritShip starts the tool that the lockfile names, npm, pnpm, yarn or bun, with its command for this, <code>audit</code>. The lockfile must be at the top of the repo, and the tool must be on this Mac. The tool gets a copy of the lockfile and of each <code>package.json</code>. It installs nothing. It has one minute, and it runs <a href="/docs/what-a-job-can-touch#advisories">under limits of its own</a>.</li>
+        <li><strong>What Radar gets.</strong> 20 advisories at most, the worst first. Each one names the package, the versions with the fault, how bad the fault is, the title and the address of the advisory. Where the tool says so, it also names the version that repairs the fault, and says whether your product names the package itself or gets it through another one. yarn 4 and bun do not say which version repairs a fault.</li>
+        <li><strong>What Radar is told to do with it.</strong> It files a task only where the fault matters for your product. One update of a package is one task, also when it closes several advisories. An advisory that an open task covers gets no second task. The part “What was seen” names the package and the address of the advisory. Such a task is to say “This one needs you”: an update changes the lockfile, and Forge cannot run the tool that writes it.</li>
+        <li><strong>What leaves your Mac.</strong> The names and the versions of the packages in the lockfile go to the registry of npm, as they do when <a href="#checks">the checks</a> install them. This includes private packages. The registry can also see which version of the tool asks. npm 11, pnpm 11 and 12, yarn 4 and bun 1.5 send nothing else of the project. Older versions can also send which package needs which, and the name or the folder of your product and of the packages that are part of the repo, with their versions.</li>
+        <li><strong>Radar does not need the list.</strong> When there is none, the run goes on, and the screen <a href="#no-advisories">says why</a>. No list is no sign that the packages are without a fault.</li>
+      </ul>
+      <p>Beacon does not get this list, and a project without a repo has none.</p>
+
       <h2 id="looks-for">What Radar looks for</h2>
       <h3>In a repo</h3>
       <ul>
         <li>Something that is broken or unsafe now, and that the code shows. The task names the file and the line.</li>
         <li>Something that the README, the docs or a page promises, and that the code does not do.</li>
         <li>A part that carries risk and that no test covers.</li>
+        <li>A package with a <a href="#advisories">known security fault</a> that matters for the product.</li>
         <li>A public page that fails at its job: it has no clear title or description, a link in it leads nowhere, or its first sentences do not say what the product is.</li>
         <li>A small change that clearly helps the people the product is for.</li>
       </ul>
@@ -697,7 +710,7 @@
       <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Press “Run Beacon now”, below the tasks and beside the button of Radar, or <a href="#runs">let Helm start the runs</a>. Like Radar, Beacon reads and does nothing else.</p>
 
       <h3>What a run of Beacon does</h3>
-      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same.</p>
+      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon does not get <a href="#advisories">the known security faults</a> in the packages.</p>
       <ul>
         <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it.</li>
         <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
@@ -784,6 +797,14 @@
         <div>
           <dt>“Claude Code did the last run, on 24 December 2026 at 18:20, and added 3 tasks.”</dt>
           <dd>The screen names the tool, which is Claude Code or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing new adds no task, and that is a good run too.</dd>
+        </div>
+        <div>
+          <dt>“Radar got 3 security advisories about the packages of the lockfile.”</dt>
+          <dd>Radar had this many <a href="#advisories">known security faults</a> to judge in its last run. It files no task for a fault that does not matter for the product. When the registry knows no fault, the screen says that instead.</dd>
+        </div>
+        <div>
+          <dt id="no-advisories">“Radar got no list of security advisories.”</dt>
+          <dd>The run went on without the list. One of these reasons follows: the repo has no lockfile, the tool is not on this Mac, the tool stopped before it asked, it could not reach the registry, it did not finish within a minute, it got no list back, or GritShip could not run the look-up or read what the tool printed. A tool can stop before it asks when the lockfile is broken, or when the repo asks for another version of the tool.</dd>
         </div>
         <div>
           <dt>“The run of 24 December 2026 at 18:20 added no task.”</dt>
