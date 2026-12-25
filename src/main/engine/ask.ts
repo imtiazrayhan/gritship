@@ -64,7 +64,7 @@ export function engineFor(model: string): EngineName {
   return model.startsWith('gemini-') ? 'agy' : 'claude';
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 

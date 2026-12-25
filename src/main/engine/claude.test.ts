@@ -1,0 +1,202 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Later, type Job } from './ask';
+import { claude } from './claude';
+
+const made: string[] = [];
+const temp = (name: string) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  made.push(dir);
+  return dir;
+};
+
+/**
+ * A program that stands in for Claude Code. It writes down how it was started, then prints
+ * the answer and ends with the exit code that the test set. No model is called.
+ */
+function stand(answer: unknown = { is_error: false, structured_output: { ok: true } }, code = 0) {
+  const dir = temp('gritship-stand-');
+  const bin = path.join(dir, 'claude');
+  const seen = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
+  fs.writeFileSync(
+    path.join(dir, 'answer'),
+    typeof answer === 'string' ? answer : JSON.stringify(answer),
+  );
+  fs.writeFileSync(
+    bin,
+    [
+      '#!/bin/sh',
+      `dir='${dir}'`,
+      'printf "%s\\n" "$@" > "$dir/args"',
+      'cat > "$dir/input"',
+      'pwd -P > "$dir/folder"',
+      'echo "${ANTHROPIC_API_KEY-none}" > "$dir/key"',
+      'cat "$dir/answer"',
+      `exit ${code}`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  return {
+    bin,
+    args: () => seen('args').split('\n').slice(0, -1),
+    input: () => seen('input'),
+    folder: () => seen('folder').trim(),
+    key: () => seen('key').trim(),
+  };
+}
+
+const schema: Job['schema'] = {
+  type: 'object',
+  properties: { ok: { type: 'boolean' } },
+  required: ['ok'],
+};
+const job: Job & { model: string } = { prompt: 'Is it done?', schema, model: 'claude-opus-5-6' };
+
+describe('claude', () => {
+  afterEach(() => {
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env['ANTHROPIC_API_KEY'];
+  });
+
+  it('starts Claude Code in restricted mode, with the tools of the job and no others', async () => {
+    const program = stand();
+
+    await claude({ ...job, tools: ['Read', 'Glob'] }, program.bin);
+
+    expect(program.args()).toEqual([
+      '-p',
+      '--restricted',
+      '--tools',
+      'Read,Glob',
+      '--strict-mcp-config',
+      '--no-session-persistence',
+      '--permission-prompts',
+      'none',
+      '--model',
+      'claude-opus-5-6',
+      '--output-format',
+      'json',
+      '--json-schema',
+      JSON.stringify(schema),
+    ]);
+  });
+
+  it('gives a job that names no tools none at all', async () => {
+    const program = stand();
+
+    await claude(job, program.bin);
+
+    expect(program.args().slice(2, 4)).toEqual(['--tools', '']);
+  });
+
+  it('writes the prompt to the program, and keeps it out of the process list', async () => {
+    const program = stand();
+
+    await claude(job, program.bin);
+
+    expect(program.input()).toBe('Is it done?');
+    expect(program.args().join(' ')).not.toContain('Is it done?');
+  });
+
+  it('lets only a job that may change files accept its own edits', async () => {
+    const reader = stand();
+    const editor = stand();
+
+    await claude({ ...job, tools: ['Read'] }, reader.bin);
+    await claude({ ...job, tools: ['Read', 'Edit'], edit: true }, editor.bin);
+
+    expect(reader.args()).not.toContain('--permission-mode');
+    expect(editor.args().join(' ')).toContain('--permission-mode acceptEdits');
+  });
+
+  it('answers for the web tools, because nobody is there to do it', async () => {
+    const reader = stand();
+    const web = stand();
+
+    await claude({ ...job, tools: ['Read'] }, reader.bin);
+    await claude({ ...job, tools: ['Read', 'WebSearch', 'WebFetch'] }, web.bin);
+
+    expect(reader.args()).not.toContain('--allowedTools');
+    expect(web.args().join(' ')).toContain('--allowedTools Read,WebSearch,WebFetch');
+  });
+
+  it('works in the folder of the job, and leaves that folder there', async () => {
+    const program = stand();
+    const cwd = temp('gritship-work-');
+
+    await claude({ ...job, cwd }, program.bin);
+
+    expect(program.folder()).toBe(cwd);
+    expect(fs.existsSync(cwd)).toBe(true);
+  });
+
+  it('gives a job without a folder an empty one, and removes it afterwards', async () => {
+    const program = stand();
+
+    await claude(job, program.bin);
+
+    const prefix = path.join(fs.realpathSync(os.tmpdir()), 'gritship-job-');
+    expect(program.folder().startsWith(prefix)).toBe(true);
+    expect(fs.existsSync(program.folder())).toBe(false);
+  });
+
+  it('removes that folder after a failure too', async () => {
+    const program = stand('no answer', 1);
+
+    await expect(claude(job, program.bin)).rejects.toThrow(Later);
+
+    expect(fs.existsSync(program.folder())).toBe(false);
+  });
+
+  it('keeps an API key in the environment away from Claude Code', async () => {
+    const program = stand();
+    process.env['ANTHROPIC_API_KEY'] = 'a-key';
+
+    await claude(job, program.bin);
+
+    expect(program.key()).toBe('none');
+  });
+
+  it('returns the answer in the shape that was asked for', async () => {
+    const program = stand({ is_error: false, result: 'Done.', structured_output: { ok: false } });
+
+    expect(await claude(job, program.bin)).toEqual({ ok: false });
+  });
+
+  it('reports the failure that Claude Code names', async () => {
+    const limit = stand({ is_error: true, result: 'Claude AI usage limit reached' });
+    const shapeless = stand({ is_error: false, subtype: 'error_max_turns' });
+    const wrong = stand({ is_error: true, result: 'x', structured_output: { ok: true } }, 1);
+
+    await expect(claude(job, limit.bin)).rejects.toThrow(/Claude failed: Claude AI usage limit/);
+    await expect(claude(job, shapeless.bin)).rejects.toThrow(/Claude failed: error_max_turns/);
+    await expect(claude(job, wrong.bin)).rejects.toThrow(/Claude failed: x/);
+    await expect(claude(job, limit.bin)).rejects.toThrow(Later);
+  });
+
+  it('reports output that is no answer', async () => {
+    const text = stand("error: unknown option '--restricted'", 1);
+
+    await expect(claude(job, text.bin)).rejects.toThrow(
+      /Claude gave no answer \(exit 1\): error: unknown option/,
+    );
+    await expect(claude(job, stand('null').bin)).rejects.toThrow(/Claude gave no answer/);
+    await expect(claude(job, stand('[1]').bin)).rejects.toThrow(/Claude gave no answer/);
+    await expect(claude(job, text.bin)).rejects.toThrow(Later);
+  });
+
+  it('reports a Claude Code that is not installed', async () => {
+    await expect(claude(job, '/no/such/claude')).rejects.toThrow(/gave no answer \(exit 127\)/);
+  });
+
+  it('stops a job that runs longer than its minutes', async () => {
+    const dir = temp('gritship-slow-');
+    const slow = path.join(dir, 'claude');
+    fs.writeFileSync(slow, '#!/bin/sh\nsleep 30\n', { mode: 0o755 });
+
+    await expect(claude({ ...job, minutes: 0.005 }, slow)).rejects.toThrow(/exit 124/);
+  });
+});
