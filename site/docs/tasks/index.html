@@ -234,7 +234,7 @@
       <p>Helm itself changes only the board. It does not change your product: Forge does that. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
 
       <h3>On and off</h3>
-      <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip is open, the first time one minute after the app starts. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
+      <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
       <p>The jobs of Helm run on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
 
       <h3 id="give">Helm gives Forge tasks</h3>
@@ -293,7 +293,7 @@
         </div>
         <div>
           <dt>“The next run of Beacon is due on 1 January 2027 at 10:02.”</dt>
-          <dd>The switch for Beacon is on. Helm starts the run at its first look after that time, while GritShip is open. The screen says the same of Signal. When a run is due now, it says that Helm starts it at its next look.</dd>
+          <dd>The switch for Beacon is on. Helm starts the run at its first look after that time, while GritShip runs. The screen says the same of Signal. When a run is due now, it says that Helm starts it at its next look.</dd>
         </div>
         <div>
           <dt>“Helm starts no run of Signal now, because 5 drafts or more wait for you.”</dt>
@@ -392,7 +392,7 @@
         <li><strong>No code of the repo at the install.</strong> A project of yarn 2 or later whose <code>.yarnrc.yml</code> names a plugin gets no checks, because yarn would run the plugin then. A project of bun whose <code>bunfig.toml</code> names a security scanner gets none either, because bun would start the scanner then. With pnpm 11, a project whose <code>.pnpmfile.cjs</code> has hooks cannot be installed: pnpm says that the “pnpmfileChecksum” does not match. pnpm 12 installs such a project, and passes over the hooks.</li>
         <li><strong>No network.</strong> A build that fetches a font from the web fails, and so does a test that starts a server and calls it over a port.</li>
         <li><strong>Only what git holds.</strong> A file that is not in the repo is not in the copy: an <code>.env</code> file of your own, for example. A file that Git LFS keeps is there as its pointer.</li>
-        <li><strong>The tools of the Mac.</strong> Each project needs node and npm, and the tool of its lockfile. GritShip looks for them where the app finds programs, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own. It does not find a pnpm 12 or a bun either that npm installed with install scripts switched off: npm then leaves a short text in the place of the program. When npm put pnpm 12 or bun into a folder of your home folder where node is not, a script finds <code>pnpm</code> and <code>bun</code> there, but not <code>pnpx</code> or <code>bunx</code>. It downloads no tool, and it does not use Corepack. It takes the version that it finds, also when the repo names another one or brings its own yarn along.</li>
+        <li><strong>The tools of the Mac.</strong> Each project needs node and npm, and the tool of its lockfile. GritShip looks for them on the <code>PATH</code> of your Terminal, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own. It does not find a pnpm 12 or a bun either that npm installed with install scripts switched off: npm then leaves a short text in the place of the program. When npm put pnpm 12 or bun into a folder of your home folder where node is not, a script finds <code>pnpm</code> and <code>bun</code> there, but not <code>pnpx</code> or <code>bunx</code>. It downloads no tool, and it does not use Corepack. It takes the version that it finds, also when the repo names another one or brings its own yarn along.</li>
         <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
       </ul>
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
@@ -457,7 +457,7 @@
         <li><strong>The undo.</strong> When the page gives no answer 4 times in a row, GritShip undoes the release: the main branch gets one more commit, which puts the files back as they were. git makes that commit with your name, and its message says which commit it reverts. Nothing is forced. When the main branch got other commits since, GritShip leaves it as it is, and the task says how to undo the release by hand.</li>
         <li><strong>The change stays.</strong> After an undo the change is still in its folder and on its branch. The main branch holds both commits then, so GitHub has no pull request to offer for that branch. “Have Forge start again” makes a new change.</li>
         <li><strong>What the look does not show.</strong> A page that answers is up. That does not show that the change is right, or that the other pages work. It does not show that your host has deployed the release either: a deploy that takes longer than 10 minutes is not seen, and a build that fails at your host leaves the old page up. Read what was released.</li>
-        <li><strong>Keep the app open.</strong> The look ends when you quit GritShip. The task then says that the look did not end, and names the commit to revert by hand.</li>
+        <li><strong>Do not quit GritShip.</strong> The look ends when you quit it. You can close the window. The task then says that the look did not end, and names the commit to revert by hand.</li>
         <li><strong>One task at a time.</strong> During the 10 minutes Forge starts no other task of the project.</li>
       </ul>
 
@@ -517,7 +517,7 @@
         </div>
         <div>
           <dt>“GritShip pushed the change to the main branch main on 25 December 2026 at 10:10. It now looks at https://www.example.com/ every 30 seconds, for 10 minutes.”</dt>
-          <dd><a href="#release">The release</a> is made, and the look at your live page goes on. Keep the app open until it ends. Forge starts no other task of the project meanwhile.</dd>
+          <dd><a href="#release">The release</a> is made, and the look at your live page goes on. Do not quit GritShip until it ends. Forge starts no other task of the project meanwhile.</dd>
         </div>
         <div>
           <dt>“The live page https://www.example.com/ still answered 10 minutes later.”</dt>
@@ -831,7 +831,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip runs: after you quit it, and while the Mac sleeps, nothing happens. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

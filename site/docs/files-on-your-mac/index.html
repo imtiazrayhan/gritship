@@ -78,6 +78,7 @@
         <a href="#projects">The projects</a>
         <a href="#cache">The cache folder</a>
         <a href="#temporary">Temporary folders</a>
+        <a href="#login">The file for the start at login</a>
         <a href="#never">What GritShip never keeps</a>
         <a href="#remove">Remove a project, or everything</a>
       </nav>
@@ -309,6 +310,30 @@
       <h2 id="temporary">Temporary folders</h2>
       <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar or of Beacon on a website. Every run of Signal does too. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
 
+      <h2 id="login">The file for the start at login</h2>
+      <p>One file is outside these folders, and GritShip writes it only when you ask for it. It does so when you give “Start GritShip when I log in” a tick, in the menu of its <a href="/docs/download#work">icon in the menu bar</a>. The file is <code>~/Library/LaunchAgents/com.gritship.app.plist</code>. For an app in the folder Applications, this is all that is in it:</p>
+<pre tabindex="0"><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;
+&lt;plist version="1.0"&gt;
+&lt;dict&gt;
+  &lt;key&gt;Label&lt;/key&gt;
+  &lt;string&gt;com.gritship.app&lt;/string&gt;
+  &lt;key&gt;ProgramArguments&lt;/key&gt;
+  &lt;array&gt;
+    &lt;string&gt;/Applications/GritShip.app/Contents/MacOS/GritShip&lt;/string&gt;
+    &lt;string&gt;--hidden&lt;/string&gt;
+  &lt;/array&gt;
+  &lt;key&gt;RunAtLoad&lt;/key&gt;
+  &lt;true/&gt;
+  &lt;key&gt;ProcessType&lt;/key&gt;
+  &lt;string&gt;Interactive&lt;/string&gt;
+  &lt;key&gt;AssociatedBundleIdentifiers&lt;/key&gt;
+  &lt;string&gt;com.gritship.app&lt;/string&gt;
+&lt;/dict&gt;
+&lt;/plist&gt;</code></pre>
+      <p>macOS reads the file when you log in, and starts GritShip once, with no window. It does not start GritShip again after you quit it. When you move the app, open it once: GritShip then writes its new place into the file.</p>
+      <p>To remove the file, take the tick away, or delete it by hand. The file itself is the switch, and GritShip keeps no other note of it. macOS lists GritShip for this in System Settings, under “General” and “Login Items &amp; Extensions”. When it is switched off there, macOS does not start it, and the tick in the menu does not show that.</p>
+
       <h2 id="never">What GritShip never keeps</h2>
       <ul>
         <li><strong>Your AI sign-in.</strong> It stays with Claude Code or agy. GritShip does not read it.</li>
@@ -339,7 +364,8 @@
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
-            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
+            <tr><td>Have macOS no longer start GritShip when you log in</td><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td></tr>
+            <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code>, and the file for the start at login</td></tr>
           </tbody>
         </table>
       </div>

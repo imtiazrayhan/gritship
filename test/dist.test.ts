@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { APP_ID } from '../src/main/login';
+import { agentFile, agentFor, APP_ID } from '../src/main/login';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => fs.readFileSync(root + file, 'utf8');
@@ -94,6 +94,16 @@ describe('the page "Download the app"', () => {
     expect(page).toContain('npm run dist');
     expect(page).toContain(`~/Library/Preferences/${valuesOf('appId')[0]}.plist`);
     expect(page).toContain(`~/Library/Application Support/${productName}`);
+  });
+
+  it('names the file for the start at login, and the page about files shows all of it', () => {
+    const files = read('site/docs/files-on-your-mac/index.html');
+    const file = agentFile('~');
+    const text = agentFor(`/Applications/${productName}.app/Contents/MacOS/${productName}`);
+
+    expect(page).toContain(file);
+    expect(files).toContain(file);
+    expect(files.replaceAll('&lt;', '<').replaceAll('&gt;', '>')).toContain(text.trim());
   });
 });
 

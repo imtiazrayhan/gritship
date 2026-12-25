@@ -79,6 +79,7 @@
         <a href="#get">Get the app</a>
         <a href="#open">Open it the first time</a>
         <a href="#why">Why macOS asks</a>
+        <a href="#work">Keep it at work</a>
         <a href="#make">Make the app yourself</a>
         <a href="#update">Update it</a>
         <a href="#remove">Remove it</a>
@@ -90,7 +91,7 @@
         <li><strong>macOS 13 or newer.</strong></li>
         <li><strong>git.</strong> A Mac offers to install it the first time that you use the command in Terminal.</li>
         <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing after the first screen works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
-        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. An app that you open from the Finder does not see what your Terminal adds to its PATH. So the downloaded app does not find a Node.js that a version manager, such as nvm, keeps in your home folder.</li>
+        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. It also finds the ones that your Terminal finds, such as those of nvm or fnm: at its start, the app asks your shell once for its <code>PATH</code>. Your shell has 5 seconds for the answer. Without one, the app goes on with the usual places. When you install another version of Node.js, quit GritShip and open it again.</li>
       </ul>
 
       <h2 id="get">Get the app</h2>
@@ -121,6 +122,16 @@
         <li><strong>You can make the app yourself.</strong> Then you need no file from anyone.</li>
       </ul>
 
+      <h2 id="work">Keep it at work</h2>
+      <p>GritShip has an icon in the menu bar for as long as it runs: a small ship. When you close the window, GritShip stays at work. Its icon goes from the Dock, and the one in the menu bar stays. A click on that one opens a menu:</p>
+      <ul>
+        <li><strong>Open GritShip.</strong> The window opens again. It also does when you open GritShip in the Finder: only one GritShip runs at a time.</li>
+        <li><strong>Helm is on for 2 projects.</strong> For so many projects, <a href="/docs/tasks#helm">Helm</a> looks every 10 minutes, with or without a window.</li>
+        <li><strong>Start GritShip when I log in.</strong> With a tick, macOS starts GritShip when you log in. No window opens then: only the icon in the menu bar shows. GritShip writes <a href="/docs/files-on-your-mac#login">one file</a> for this, and removes it when you take the tick away. The item is missing while GritShip runs from the disk of the download: drag it to the folder Applications first.</li>
+        <li><strong>Quit GritShip.</strong> Work that goes on is stopped. After that nothing runs until GritShip starts again.</li>
+      </ul>
+      <p>While the Mac sleeps, nothing runs either. GritShip does not keep it awake. The work goes on after the Mac wakes. A job has a time limit, and the sleep counts for it. So a job that the sleep interrupted can be stopped after it, as one that took too long.</p>
+
       <h2 id="make">Make the app yourself</h2>
       <p>You need Node.js 22.12 or newer. Get the code and install the packages, as <a href="/docs/run-from-source#open">Run it from source</a> says. Then type:</p>
 <pre tabindex="0"><code>npm run dist</code></pre>
@@ -130,14 +141,14 @@
       <h2 id="update">Update it</h2>
       <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have. The <a href="https://github.com/imtiazrayhan/gritship/blob/main/CHANGELOG.md">changelog</a> says what is new.</p>
       <ol class="steps">
-        <li><p>Quit GritShip with Command-Q. To close its window is not enough. Work that goes on is stopped.</p></li>
+        <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped.</p></li>
         <li><p>Download the new file from <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page</a>, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
         <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again.</p></li>
       </ol>
-      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>. The app from the source code uses the same folders, so keep only one of the two open.</p>
+      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>. The app from the source code uses the same folders, so only one of the two runs at a time. When you start the second one, the first one opens its window, and the second one ends.</p>
 
       <h2 id="remove">Remove it</h2>
-      <p>Quit GritShip, and drag it from the folder Applications to the Trash. What the app wrote stays on your Mac. To remove that too, delete these:</p>
+      <p>When “Start GritShip when I log in” has a tick in the menu of the icon in the menu bar, take it away first. Then quit GritShip, and drag it from the folder Applications to the Trash. What the app wrote stays on your Mac. To remove that too, delete these:</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What the app leaves on your Mac">
         <table>
           <thead>
@@ -146,6 +157,7 @@
           <tbody>
             <tr><td><code>~/.gritship</code></td><td>Your projects, with their tasks and the changes of Forge.</td></tr>
             <tr><td><code>~/.cache/gritship</code></td><td>The result of the limits test of agy, and downloaded packages.</td></tr>
+            <tr><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td><td>What has macOS start GritShip when you log in. It is there only while that has a tick.</td></tr>
             <tr><td><code>~/Library/Application Support/GritShip</code></td><td>What Electron, the frame that the app runs in, keeps for its window.</td></tr>
             <tr><td><code>~/Library/Preferences/com.gritship.app.plist</code></td><td>A few settings that macOS keeps for the app.</td></tr>
           </tbody>
