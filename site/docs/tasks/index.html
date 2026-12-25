@@ -70,13 +70,14 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
         <a href="#looks-for">What Radar looks for</a>
         <a href="#task">What a task holds</a>
         <a href="#act">What you can do with a task</a>
+        <a href="#helm">Helm</a>
         <a href="#limits">How many tasks</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
@@ -201,15 +202,59 @@
         </div>
         <div>
           <dt>“Open again”</dt>
-          <dd>Closed tasks stand below the open ones, in a row that opens: “2 closed tasks”. Each says how and when you closed it. This button puts a closed task back on the list.</dd>
+          <dd>Closed tasks stand below the open ones, in a row that opens: “2 closed tasks”. Each says how and when it was closed. This button puts a closed task back on the list.</dd>
         </div>
         <div>
           <dt>“Add the comment”</dt>
-          <dd>Your words are kept under the task with their date. A comment has 1,200 letters at most, and a task takes 50 comments. No agent reads a comment yet: Helm and Forge, which will, are not built.</dd>
+          <dd>Your words are kept under the task with their date. A comment has 1,200 letters at most, and a task takes 50 comments of yours. <a href="#helm">Helm</a> reads a comment in its next round, and answers under the task.</dd>
         </div>
         <div>
           <dt>“Add a task of your own”</dt>
           <dd>A row below the open tasks. It takes what is to be done, more about it if you like, and a priority. The task gets the label “Yours”. It can be added to a full list too.</dd>
+        </div>
+      </dl>
+
+      <h2 id="helm">Helm</h2>
+      <p>Helm is the agent that leads the others. In its first version it does two things: it deals with what you wrote on the board, and it decides when Radar runs. Its section stands above the tasks. It has a switch, the button “Have Helm look now”, and what Helm did lately.</p>
+      <h3>What a round does</h3>
+      <ol class="steps">
+        <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the label “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round.</p></li>
+        <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
+        <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
+        <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
+        <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
+      </ol>
+      <p>Helm changes only the board. It does not change your product, and no agent carries out a task yet. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
+
+      <h3>On and off</h3>
+      <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip is open, the first time one minute after the app starts. A look asks no AI when no task waits and no run is due. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
+      <p>The jobs of Helm run on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Finding work”</a>. The switch and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
+
+      <h3>What Helm can say</h3>
+      <dl class="says">
+        <div>
+          <dt>“One task waits for Helm.”</dt>
+          <dd>You wrote under a task or added one, and Helm has not looked yet. When more than 5 wait, the screen says that Helm deals with 5 of them in a round.</dd>
+        </div>
+        <div>
+          <dt>“Helm is at work.”</dt>
+          <dd>A round goes on. It can take a few minutes, and you can leave the screen.</dd>
+        </div>
+        <div>
+          <dt>“Helm answered under 2 tasks, with Claude Code.”</dt>
+          <dd>The last round, with its time. The screen names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. Earlier rounds are in a row that opens.</dd>
+        </div>
+        <div>
+          <dt>“No AI could do the work of Helm now.”</dt>
+          <dd>Each model was out of quota, was unavailable, failed, or left a task without an answer. The screen quotes what the tools said. The tasks wait on.</dd>
+        </div>
+        <div>
+          <dt>“Helm could not deal with what you wrote.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason. The tasks wait on.</dd>
+        </div>
+        <div>
+          <dt>“Helm looked. No task waits for it, and it started no run of Radar.”</dt>
+          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked.</dd>
         </div>
       </dl>
 
@@ -229,7 +274,7 @@
         </div>
         <div>
           <dt>“Radar is at work.”</dt>
-          <dd>A run goes on. It can take a few minutes, and you can leave the screen.</dd>
+          <dd>A run goes on, which you or Helm started. It can take a few minutes, and you can leave the screen.</dd>
         </div>
         <div>
           <dt>“Claude Code did the last run, on 24 December 2026 at 18:20, and added 3 tasks.”</dt>
@@ -284,7 +329,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Radar runs only when you press its button: no agent runs on a schedule yet. No agent reads a comment yet, and no task is carried out. The words of a task cannot be changed in the app. Forge, Beacon and Signal are not built, and neither is Helm, the agent that is to steer the other four.</p>
+        <p>No task is carried out yet: Forge, the agent that changes code, is not built, and neither are Beacon and Signal. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

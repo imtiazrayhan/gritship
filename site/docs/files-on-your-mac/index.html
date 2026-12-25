@@ -87,12 +87,14 @@
     project.json    <span class="say">the link of the project, and when it was added</span>
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
     board.json      <span class="say">the tasks, after a run of Radar</span>
+    helm.json       <span class="say">the switch of Helm, and what it did lately</span>
     repo/           <span class="say">the clone of the repo</span>
   yoursite.com/
     project.json
     profile.json
-    board.json</code></pre>
-      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a>, or after you add a task of your own.</p>
+    board.json
+    helm.json</code></pre>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a>, or after you add a task of your own. A <code>helm.json</code> is there once you turn the switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something.</p>
 
       <h3>project.json</h3>
 <pre tabindex="0"><code>{
@@ -160,7 +162,20 @@
   }
 }</code></pre>
       <p><code>priority</code> is <code>p1</code>, <code>p2</code> or <code>p3</code>: broken or unsafe, an improvement, nice to have. <code>auto</code> is true for a task that <a href="/docs/tasks#task">Forge could do alone</a>. <code>key</code> is the short name that keeps a task from being added twice. <code>last</code> says how the last run ended. After a run that failed, it holds the reason in place of a summary.</p>
-      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A task that you closed also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An open task without comments has neither field.</p>
+      <p><code>by</code> is the tool that wrote the task, or <code>you</code> for <a href="/docs/tasks#act">a task of your own</a>. A closed task also has <code>"closed": { "at": "2026-12-25T09:00:00.000Z", "as": "done" }</code>, where <code>as</code> is <code>done</code> or <code>unwanted</code>. Your comments are in <code>"notes"</code>, a list of entries like <code>{ "at": "2026-12-25T09:00:00.000Z", "text": "Do this one first." }</code>. An answer of <a href="/docs/tasks#helm">Helm</a> is in the same list. It also has <code>"by": "helm"</code>, and <code>"asks": true</code> when it is a question to you. An open task without comments has neither field.</p>
+
+      <h3 id="helm">helm.json</h3>
+<pre tabindex="0"><code>{
+  "on": true,
+  "rounds": [
+    {
+      "at": "2026-12-25T09:10:00.000Z",
+      "heard": { "ok": true, "by": "claude", "settled": 2, "added": 0 },
+      "radar": null
+    }
+  ]
+}</code></pre>
+      <p><code>on</code> is the switch of Helm for this project. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. Each of the two is <code>null</code> when the round had no such part.</p>
 
       <h3 id="by-hand">If you change a file by hand</h3>
       <p>GritShip reads these files each time it needs them, and it trusts them no more than text from outside.</p>
@@ -168,6 +183,7 @@
         <li>An address in <code>project.json</code> counts only in the form that the app writes. A folder without a <code>project.json</code> that names a repo or a website is left out of your projects.</li>
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
         <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
+        <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds. GritShip writes a new one when you turn the switch, or when Helm does something.</li>
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
       </ul>
       <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo.</p>
@@ -203,6 +219,7 @@
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
+            <tr><td>Switch Helm off for a project, and forget its rounds</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
           </tbody>
