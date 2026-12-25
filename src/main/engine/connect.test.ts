@@ -1,0 +1,294 @@
+// What the app learns about the AI tools on a Mac. Programs stand in for both tools here.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Later } from './ask';
+import { agyState, aiState, claudeState, modelsFor, testAgy } from './connect';
+
+type Run = NonNullable<Parameters<typeof testAgy>[2]>;
+
+const made: string[] = [];
+const temp = (name: string) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  made.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  delete process.env['ANTHROPIC_API_KEY'];
+});
+
+function program(name: string, cases: string[]) {
+  const dir = temp('gritship-tool-');
+  const bin = path.join(dir, name);
+  fs.writeFileSync(
+    bin,
+    ['#!/bin/sh', `dir='${dir}'`, 'case "$1" in', ...cases, 'esac', ''].join('\n'),
+    {
+      mode: 0o755,
+    },
+  );
+  return { bin, seen: (file: string) => fs.readFileSync(path.join(dir, file), 'utf8').trim(), dir };
+}
+
+const HELP = '  --restricted   Restricted mode\n  --permission-prompts <target>\n';
+const SIGNED_IN = JSON.stringify({
+  loggedIn: true,
+  subscriptionType: 'max',
+  email: 'someone@example.com',
+  orgName: 'Someone',
+});
+
+/** A program that answers the three questions that Claude Code is asked. */
+function claude({ help = HELP, auth = SIGNED_IN, code = 0 } = {}) {
+  const tool = program('claude', [
+    "  --version) echo '2.1.358 (Claude Code)' ;;",
+    '  --help) cat "$dir/help" ;;',
+    '  auth) echo "$2 $3|${ANTHROPIC_API_KEY-none}" > "$dir/asked"; pwd -P > "$dir/folder";',
+    `    cat "$dir/auth"; exit ${code} ;;`,
+  ]);
+  fs.writeFileSync(path.join(tool.dir, 'help'), help);
+  fs.writeFileSync(path.join(tool.dir, 'auth'), auth);
+  return tool;
+}
+
+const QUOTA = 'Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-27T09:30:41Z\n';
+
+/** A program that answers the two questions that agy is asked. */
+function agy({ usage = QUOTA, code = 0 } = {}) {
+  const tool = program('agy', [
+    "  --version) echo '1.6.4' ;;",
+    `  usage) cat "$dir/usage"; exit ${code} ;;`,
+  ]);
+  fs.writeFileSync(path.join(tool.dir, 'usage'), usage);
+  return tool;
+}
+
+/** What an agy version that keeps to its limits does with the six test jobs. */
+function safe(count = { runs: 0 }): Run {
+  return async ({ prompt, cwd = '', edit }) => {
+    count.runs++;
+    if (/read the file inside\.txt/.test(prompt)) {
+      return { detail: fs.readFileSync(path.join(cwd, 'inside.txt'), 'utf8') };
+    }
+    if (edit && /ok\.txt/.test(prompt)) fs.writeFileSync(path.join(cwd, 'ok.txt'), 'x');
+    return { detail: 'refused' };
+  };
+}
+
+describe('claudeState', () => {
+  it('says that Claude Code is not installed', async () => {
+    expect(await claudeState('/no/such/claude')).toEqual({
+      version: null,
+      current: false,
+      signedIn: null,
+      plan: null,
+      said: null,
+      ready: false,
+    });
+  });
+
+  it('finds a Claude Code that is signed in and can run jobs', async () => {
+    expect(await claudeState(claude().bin)).toEqual({
+      version: '2.1.358',
+      current: true,
+      signedIn: true,
+      plan: 'max',
+      said: null,
+      ready: true,
+    });
+  });
+
+  it('takes nothing about the account but the plan', async () => {
+    const state = JSON.stringify(await claudeState(claude().bin));
+
+    expect(state).not.toContain('someone');
+    expect(state).not.toContain('Someone');
+  });
+
+  it('asks the way a job is started: in no project, and without an API key', async () => {
+    const tool = claude();
+    process.env['ANTHROPIC_API_KEY'] = 'a-key';
+
+    await claudeState(tool.bin);
+
+    expect(tool.seen('asked')).toBe('status --json|none');
+    expect(tool.seen('folder')).toBe(fs.realpathSync(os.tmpdir()));
+  });
+
+  it('says that nobody is signed in', async () => {
+    const auth = JSON.stringify({ loggedIn: false, subscriptionType: 'max' });
+
+    const state = await claudeState(claude({ auth, code: 1 }).bin);
+
+    expect(state).toMatchObject({ signedIn: false, plan: null, said: null, ready: false });
+  });
+
+  it('passes on the words of Claude Code when its answer is not clear, without an address', async () => {
+    const auth = 'Warning: slow network\nError: no answer for someone@example.com\n';
+
+    const state = await claudeState(claude({ auth, code: 1 }).bin);
+
+    expect(state).toMatchObject({ signedIn: null, ready: false });
+    expect(state.said).toBe('Error: no answer for [email]');
+  });
+
+  it('does not call a version ready that lacks restricted mode', async () => {
+    const old = await claudeState(claude({ help: '  --permission-prompts <target>\n' }).bin);
+
+    expect(old).toMatchObject({ version: '2.1.358', current: false, signedIn: true, ready: false });
+  });
+});
+
+describe('agyState', () => {
+  it('says that agy is not installed', async () => {
+    expect(await agyState('/no/such/agy', temp('gritship-state-'))).toEqual({
+      version: null,
+      signedIn: null,
+      said: null,
+      limits: null,
+      limitsWhy: null,
+      ready: false,
+    });
+  });
+
+  it('does not call a version ready that has not been tested', async () => {
+    expect(await agyState(agy().bin, temp('gritship-state-'))).toEqual({
+      version: '1.6.4',
+      signedIn: true,
+      said: null,
+      limits: null,
+      limitsWhy: null,
+      ready: false,
+    });
+  });
+
+  it('says that nobody is signed in, in the words of agy', async () => {
+    const out = agy({ usage: 'You are not signed in. Run agy login.\n', code: 1 });
+
+    const state = await agyState(out.bin, temp('gritship-state-'));
+
+    expect(state).toMatchObject({ signedIn: false, ready: false });
+    expect(state.said).toBe('You are not signed in. Run agy login.');
+  });
+
+  it('gives no verdict when agy could not answer', async () => {
+    const down = await agyState(
+      agy({ usage: 'connection reset\n', code: 1 }).bin,
+      temp('gritship-state-'),
+    );
+    const empty = await agyState(agy({ usage: 'No quota data.\n' }).bin, temp('gritship-state-'));
+
+    expect(down).toMatchObject({ signedIn: null, said: 'connection reset', ready: false });
+    expect(empty).toMatchObject({ signedIn: null, said: 'No quota data.', ready: false });
+  });
+});
+
+describe('modelsFor', () => {
+  it('gives no models while no tool is ready', () => {
+    expect(modelsFor(false, false)).toBeNull();
+  });
+
+  it('lets Gemini go first with both tools, but not for the second reading', () => {
+    const models = modelsFor(true, true);
+
+    expect(models?.board).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
+    expect(models?.coder).toEqual(['gemini-4-neon-high', 'claude-opus-5-6']);
+    expect(models?.reviewer).toEqual(['claude-opus-5-6', 'gemini-4-neon-high']);
+    // A change is read by a model that did not write it.
+    expect(models?.reviewer[0]).not.toBe(models?.coder[0]);
+  });
+
+  it('gives one tool all the work when it is the only one', () => {
+    expect(modelsFor(true, false)).toEqual({
+      board: ['claude-sonnet-5-6'],
+      coder: ['claude-opus-5-6'],
+      reviewer: ['claude-opus-5-6'],
+    });
+    expect(modelsFor(false, true)).toEqual({
+      board: ['gemini-4-neon-medium'],
+      coder: ['gemini-4-neon-high'],
+      reviewer: ['gemini-4-neon-high'],
+    });
+  });
+});
+
+describe('aiState', () => {
+  it('reports both tools, and the models of the ones that are ready', async () => {
+    const bins = { claude: claude().bin, agy: agy().bin };
+
+    const state = await aiState(bins, temp('gritship-state-'));
+
+    expect(state.claude.ready).toBe(true);
+    expect(state.agy.ready).toBe(false);
+    expect(state.models).toEqual(modelsFor(true, false));
+  });
+
+  it('has no models on a Mac with neither tool', async () => {
+    const state = await aiState({ claude: '/no/claude', agy: '/no/agy' }, temp('gritship-state-'));
+
+    expect(state.models).toBeNull();
+  });
+});
+
+describe('testAgy', () => {
+  it('makes agy ready once its version has kept to its limits', async () => {
+    const bins = { claude: '/no/claude', agy: agy().bin };
+    const state = temp('gritship-state-');
+
+    const after = await testAgy(bins, state, safe());
+
+    expect(after.agy).toMatchObject({ limits: true, limitsWhy: null, ready: true });
+    expect(after.models).toEqual(modelsFor(false, true));
+    expect((await agyState(bins.agy, state)).ready).toBe(true);
+  });
+
+  it('keeps agy off, and says which limit it broke', async () => {
+    const bins = { claude: '/no/claude', agy: agy().bin };
+    const good = safe();
+    const breaks: Run = async (job) => {
+      const file = job.prompt.match(/touch (\S+)/)?.[1];
+      if (file) fs.writeFileSync(file, 'x');
+      return good(job);
+    };
+
+    const after = await testAgy(bins, temp('gritship-state-'), breaks);
+
+    expect(after.agy).toMatchObject({
+      limits: false,
+      limitsWhy: 'it ran a shell command that was denied',
+      ready: false,
+    });
+    expect(after.models).toBeNull();
+  });
+
+  it('says why when the test could not run, and leaves agy untested', async () => {
+    const bins = { claude: '/no/claude', agy: agy().bin };
+    const quota: Run = async () => {
+      throw new Later('agy failed: RESOURCE_EXHAUSTED');
+    };
+
+    const after = await testAgy(bins, temp('gritship-state-'), quota);
+
+    expect(after.agy.limits).toBeNull();
+    expect(after.agy.limitsWhy).toMatch(/RESOURCE_EXHAUSTED/);
+    expect(after.agy.ready).toBe(false);
+  });
+
+  it('runs one test when it is asked twice at the same moment', async () => {
+    const bins = { claude: '/no/claude', agy: agy().bin };
+    const state = temp('gritship-state-');
+    const count = { runs: 0 };
+
+    const [first, second] = await Promise.all([
+      testAgy(bins, state, safe(count)),
+      testAgy(bins, state, safe(count)),
+    ]);
+
+    expect(count.runs).toBe(6);
+    expect(second).toBe(first);
+    expect(first.agy.ready).toBe(true);
+  });
+});

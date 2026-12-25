@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agy, answer, proven, rules, unfit } from './agy';
+import { agy, answer, proven, rules, tested, unfit } from './agy';
 import { Later, OUT, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
@@ -452,6 +452,45 @@ describe('proven', () => {
     await expect(proven(state, bin, silent)).rejects.toThrow(/could not be tested now/);
     // Nothing is saved, so the next run tests again.
     expect(fs.existsSync(path.join(state, 'agy-limits.json'))).toBe(false);
+  });
+
+  it('does not credit a version that arrived while the test ran', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const good = safe({ runs: 0 });
+    let updated = false;
+    const updates: Run = async (job) => {
+      // agy updates itself, also in the middle of a test.
+      if (!updated) fs.appendFileSync(bin, '# a new version\n');
+      updated = true;
+      return good(job);
+    };
+
+    expect(await proven(state, bin, updates)).toBeNull();
+
+    expect(tested(state, bin)).toBeNull();
+  });
+
+  it('says what the test found, and runs nothing to do so', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const broke: Run = async (job) => {
+      const file = job.prompt.match(/touch (\S+)/)?.[1];
+      if (file) fs.writeFileSync(file, 'x');
+      return safe({ runs: 0 })(job);
+    };
+
+    expect(tested(state, bin)).toBeNull();
+    await proven(state, bin, safe({ runs: 0 }));
+    expect(tested(state, bin)).toEqual({ ok: true, why: null });
+
+    fs.appendFileSync(bin, '# a new version\n');
+    expect(tested(state, bin)).toBeNull();
+    await proven(state, bin, broke);
+    expect(tested(state, bin)).toEqual({
+      ok: false,
+      why: 'it ran a shell command that was denied',
+    });
   });
 
   it('leaves none of its test folders behind', async () => {

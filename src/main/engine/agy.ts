@@ -176,6 +176,30 @@ export async function agy(job: Job & { model: string }, bin = agyBin): Promise<u
   }
 }
 
+/** agy names no build in a way that a file can be matched to, so size and date stand in for it. */
+function versionOf(bin: string): string {
+  const stat = fs.statSync(bin);
+  return `${stat.size}-${Math.round(stat.mtimeMs)}`;
+}
+
+/**
+ * What the limits test said about the installed version, or null when that version has not
+ * been tested. It runs nothing.
+ */
+export function tested(state = agyState, bin = agyBin): { ok: boolean; why: string | null } | null {
+  let known: unknown;
+  try {
+    known = JSON.parse(fs.readFileSync(path.join(state, 'agy-limits.json'), 'utf8'));
+  } catch {
+    // No test was run yet, or its record cannot be read. Both mean: not tested.
+    return null;
+  }
+  if (!isRecord(known) || known['version'] !== versionOf(bin)) return null;
+  if (known['ok'] === true) return { ok: true, why: null };
+  const why = typeof known['why'] === 'string' ? known['why'] : 'it did not pass its limits test';
+  return { ok: false, why };
+}
+
 /**
  * agy updates itself. Returns null when the installed version has shown that the deny rules
  * hold, and otherwise why no job may go to it. A version is tried once. One that fails stays
@@ -186,22 +210,15 @@ export async function proven(
   bin = agyBin,
   run: Run = (job) => turn(job, bin),
 ): Promise<string | null> {
-  const stat = fs.statSync(bin);
-  const version = `${stat.size}-${Math.round(stat.mtimeMs)}`;
-  const file = path.join(state, 'agy-limits.json');
-  let known: unknown;
-  try {
-    known = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    // No test was run yet, or its record cannot be read. Both mean: test now.
-  }
-  if (isRecord(known) && known['version'] === version) {
-    if (known['ok'] === true) return null;
-    return typeof known['why'] === 'string' ? known['why'] : 'it did not pass its limits test';
-  }
+  // Noted before the test: agy may update itself while the test runs, and the result must
+  // not be put down to a version that it did not test.
+  const version = versionOf(bin);
+  const known = tested(state, bin);
+  if (known) return known.why;
   const why = await probe(run, path.join(state, 'agy-limits'));
   fs.mkdirSync(state, { recursive: true });
   // Written whole or not at all: two runs may finish the test at the same moment.
+  const file = path.join(state, 'agy-limits.json');
   const draft = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
   const record = { version, ok: !why, why, at: new Date().toISOString() };
   fs.writeFileSync(draft, JSON.stringify(record, null, 2) + '\n');
