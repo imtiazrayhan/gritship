@@ -69,6 +69,13 @@ export function offer(atWork: boolean): string {
   return atWork ? 'Signal is at work…' : 'Run Signal now';
 }
 
+/** Why no run of Signal can begin with the AI tools as they are, or null when one can. */
+export function barred(ai: AiState): string | null {
+  if (!ai.models) return trouble('ai', null);
+  // Signal searches the web for a project with a repo too, and agy cannot do that by itself.
+  return ai.claude.ready ? null : NO_WEB;
+}
+
 /** Why Signal cannot run now, or null when it can. What does not pass by itself is named first. */
 export function halt({
   signal,
@@ -77,9 +84,8 @@ export function halt({
   beacon,
   reading,
 }: Pick<Now, 'signal' | 'ai' | 'radar' | 'beacon' | 'reading'>): string | null {
-  if (!ai.models) return trouble('ai', null);
-  // Signal searches the web for a project with a repo too, and agy cannot do that by itself.
-  if (!ai.claude.ready) return NO_WEB;
+  const tool = barred(ai);
+  if (tool) return tool;
   if (!signal.readable) return BROKEN;
   // Before the limit of the day: the user can make room in the list, and cannot make a new day.
   const waiting = signal.drafts.filter((draft) => !draft.closed).length;

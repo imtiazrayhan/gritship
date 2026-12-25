@@ -19,11 +19,12 @@ function named(id: number, tasks: readonly Titled[]): string {
 
 /** The agents that Helm has run by the clock, each behind a switch of its own. */
 export type Timer = 'beacon' | 'signal';
-const NAMES = { beacon: 'Beacon', signal: 'Signal' } as const;
+export const NAMES = { beacon: 'Beacon', signal: 'Signal' } as const;
+export const TIMERS = ['beacon', 'signal'] as const;
 
 /** The names of the ones that are switched on. */
 export const timed = (helm: Pick<Helm, Timer>): string[] =>
-  (['beacon', 'signal'] as const).filter((one) => helm[one].on).map((one) => NAMES[one]);
+  TIMERS.filter((one) => helm[one].on).map((one) => NAMES[one]);
 
 /** Radar, which Helm always has run, and the others: "Radar, Beacon or Signal". */
 const runners = (others: readonly string[]) =>

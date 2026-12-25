@@ -27,9 +27,9 @@ import {
   verdict,
 } from './planning';
 import { Reach } from './Reach';
-import { trouble } from './reading';
-import { refusal as unmarked, unopened } from './signaling';
-import { hint, idle, wait } from './steering';
+import { blocked, trouble } from './reading';
+import { barred, refusal as unmarked, unopened } from './signaling';
+import { hint, idle, timed, wait, type Timer } from './steering';
 import { Work } from './Work';
 
 const failed = (error: unknown) =>
@@ -45,7 +45,7 @@ const PARTS = [
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 
-/** The time between two looks of the screen at the board, Helm and Forge, which change by themselves. */
+/** The time between two looks of the screen at what changes by itself: the board, and what the agents do. */
 const LOOK = 10_000;
 
 /** Forge at rest. */
@@ -289,11 +289,11 @@ export function Tasks({
   const [changing, setChanging] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [helm, setHelm] = useState<Helm | null>(null);
-  const [steering, setSteering] = useState<'turn' | 'give' | 'look' | null>(null);
+  const [steering, setSteering] = useState<'turn' | 'give' | Timer | 'look' | null>(null);
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
   // The task that Forge works on, and whether its code is changed or its checks run.
   const [forging, setForging] = useState<Forge>(IDLE);
-  // What is known of Beacon. Only this screen has Beacon run, so the looks do not ask for it.
+  // What is known of Beacon. Helm starts runs of it too, so the looks ask for it.
   const [beacon, setBeacon] = useState<Beacon | null>(null);
   // True while the screen waits for a run of Beacon.
   const [seeking, setSeeking] = useState(false);
@@ -343,13 +343,14 @@ export function Tasks({
         // The next look asks again.
       }
     };
-    // The limit of the day passes by itself at midnight, and the user can correct the file of
-    // Signal by hand. So the screen asks for Signal again too, apart from the rest.
-    const glance = async () => {
+    // Helm starts runs of Beacon and Signal too. For Signal, the limit of the day also passes by
+    // itself at midnight, and the user can correct its file by hand. So the screen asks for both
+    // again, each apart from the rest, so that a fault in one does not hide the others.
+    const glance = async <T,>(known: (name: string) => Promise<T>, set: (next: T) => void) => {
       const at = stamp.current;
       try {
-        const next = await signals.known(project.name);
-        if (shown && at === stamp.current) setSignal(next);
+        const next = await known(project.name);
+        if (shown && at === stamp.current) set(next);
       } catch {
         // The next look asks again.
       }
@@ -424,7 +425,8 @@ export function Tasks({
     );
     const timer = setInterval(() => {
       void look();
-      void glance();
+      void glance(beacons.known, setBeacon);
+      void glance(signals.known, setSignal);
     }, LOOK);
     return () => {
       shown = false;
@@ -497,6 +499,8 @@ export function Tasks({
       if (!marked.ok) return unmarked(marked.why, marked.detail);
       stamp.current++;
       setSignal(marked.signal);
+      // Helm counts the drafts that wait, and there is one less.
+      void window.gritship.helm.known(project.name).then(setHelm, () => {});
       return null;
     });
 
@@ -575,13 +579,13 @@ export function Tasks({
     }
   };
 
-  // Turns the switch of Helm, or the one with which Helm gives Forge tasks.
-  const turn = async (which: 'turn' | 'give', on: boolean) => {
+  // Turns the switch of Helm, or one of those with which Helm has other agents work.
+  const turn = async (which: 'turn' | 'give' | Timer, on: boolean) => {
     setSteering(which);
     setSaid(null);
     try {
       const helms = window.gritship.helm;
-      const next = await (which === 'turn' ? helms.turn : helms.forge)(project.name, on);
+      const next = await helms[which === 'give' ? 'forge' : which](project.name, on);
       stamp.current++;
       setHelm(next);
     } catch (error) {
@@ -603,7 +607,7 @@ export function Tasks({
       setBoard(after);
       // A round in which Helm did something is in its list. Of any other, the user is told here.
       if (next.rounds[0]?.at === before) {
-        setSaid({ text: idle(next.waits.length, next.forge.on), problem: false });
+        setSaid({ text: idle(next.waits.length, next.forge.on, timed(next)), problem: false });
       }
     } catch (error) {
       setSaid({ text: failed(error), problem: true });
@@ -669,6 +673,10 @@ export function Tasks({
           helm={helm}
           release={project.repo ? release : null}
           smith={forging}
+          works={{
+            beacon: { atWork: beaconAtWork, stop: blocked(project, ai) },
+            signal: { atWork: signalAtWork, stop: barred(ai) },
+          }}
           tasks={board?.tasks ?? []}
           // Its work needs no tool that reads the web or the repo: any AI that is ready can do it.
           stop={ai.models ? null : trouble('ai', null)}
@@ -677,6 +685,7 @@ export function Tasks({
           said={said}
           turn={(on) => void turn('turn', on)}
           give={(on) => void turn('give', on)}
+          run={(which, on) => void turn(which, on)}
           look={() => void look()}
         />
       )}

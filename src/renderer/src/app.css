@@ -793,13 +793,19 @@ dd {
   font-size: 0.9rem;
 }
 
-/* What Helm does with Forge. It is a part of Helm, so a line sets it apart and no card. */
+/* What Helm does behind a switch of its own. It is a part of Helm, so a line sets it apart and no card. */
 .helm .give {
   display: grid;
   gap: 10px;
   padding: 16px 0;
   border: solid var(--hair);
   border-width: 1px 0;
+}
+
+/* The line under the one before it sets this one apart already. */
+.helm .give + .give {
+  padding-top: 4px;
+  border-top: 0;
 }
 
 .helm .give h3 {

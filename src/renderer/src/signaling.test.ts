@@ -3,6 +3,7 @@ import type { AiState } from '../../shared/ai';
 import type { Draft, Signal, Sought, Unmarked, Unsought } from '../../shared/signal';
 import {
   ABOUT,
+  barred,
   CAUTION,
   ending,
   FINAL,
@@ -127,6 +128,16 @@ describe('offer', () => {
   it('says what the button of Signal does, and that Signal is at work', () => {
     expect(offer(false)).toBe('Run Signal now');
     expect(offer(true)).toBe('Signal is at work…');
+  });
+});
+
+describe('barred', () => {
+  it('says why no run of Signal can begin with the AI tools as they are', () => {
+    expect(barred(ai(true, true))).toBeNull();
+    expect(barred(ai(true, false))).toBeNull();
+    // agy cannot search the web by itself.
+    expect(barred(ai(false, true))).toContain('Only Claude Code can search the web');
+    expect(barred(ai(false, false))).toContain('No AI tool is ready.');
   });
 });
 
