@@ -39,11 +39,14 @@ export function mark(task: Pick<Task, 'agent'>): string | null {
   return task.agent === 'growth' ? 'Beacon' : null;
 }
 
+/** The agents that the user has run by a button of their own. */
+type Runner = 'Radar' | 'Beacon' | 'Signal';
+
 /**
- * Why one of the two agents that file tasks waits for the other. The screen starts one run at
- * a time: two at once would draw on the AI plan of the user in the same minutes.
+ * Why one of these agents waits for another. The screen starts one run at a time: two at once
+ * would draw on the AI plan of the user in the same minutes.
  */
-export function turns(waits: 'Radar' | 'Beacon', works: 'Radar' | 'Beacon'): string {
+export function turns(waits: Runner, works: Runner): string {
   return `${waits} waits while ${works} is at work: one run at a time spares your AI plan.`;
 }
 

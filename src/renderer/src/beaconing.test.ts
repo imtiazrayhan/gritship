@@ -111,6 +111,15 @@ describe('turns', () => {
     expect(turns('Radar', 'Beacon')).toBe(
       'Radar waits while Beacon is at work: one run at a time spares your AI plan.',
     );
+    expect(turns('Radar', 'Signal')).toBe(
+      'Radar waits while Signal is at work: one run at a time spares your AI plan.',
+    );
+    expect(turns('Beacon', 'Signal')).toBe(
+      'Beacon waits while Signal is at work: one run at a time spares your AI plan.',
+    );
+    expect(turns('Signal', 'Radar')).toBe(
+      'Signal waits while Radar is at work: one run at a time spares your AI plan.',
+    );
   });
 });
 
