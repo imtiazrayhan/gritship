@@ -258,7 +258,7 @@
       <ul>
         <li><strong>Beacon about once a week.</strong> Helm has <a href="#beacon">Beacon</a> run when its last run is 7 days old, or when it never ran. It does not start Beacon for a full list.</li>
         <li><strong>Signal about once a day.</strong> Helm has <a href="/docs/signal">Signal</a> run when its last run is 24 hours old, or when it never ran. It does so only while fewer than 5 drafts wait for you.</li>
-        <li><strong>A search of the whole web starts by itself.</strong> With the switch for Signal on, a job that <a href="/docs/what-a-job-can-touch#web">can reach the whole web</a> starts with no step of yours. No email is sent: you still read each draft, and you send it from your own mail program.</li>
+        <li><strong>A search of the whole web starts by itself.</strong> With the switch for Signal on, a job that <a href="/docs/what-a-job-can-touch#web">can reach the whole web</a> starts with no step of yours. No email is sent: you still read each draft, and you send each one yourself.</li>
         <li><strong>A run that failed counts too.</strong> When no AI could do the run, for example, Helm has Beacon run again after 7 days, and Signal after 24 hours. You can have them run sooner with their buttons.</li>
         <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not in the list of rounds.</li>
         <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon or Signal runs because you pressed a button, or while the project is read. It looks again in its next round.</li>

@@ -139,7 +139,7 @@ describe('routine', () => {
     expect(routine('signal', false, pace)).toEqual([
       'With this switch on, and while Helm is on, Helm has Signal run when its last run is 24 hours old, and when it never ran. It does so only while fewer than 5 drafts wait for you. A run that failed counts as a run too.',
       'Signal then works as it does after a press on its button. Claude Code searches the whole web and reads pages of any site, and Signal adds a draft for each person who is worth one email. With this switch on, such a search begins without you.',
-      'No email is sent by this. You still read each draft, and you send it from your own mail program.',
+      'No email is sent by this. You still read each draft, and you send each one yourself.',
       'Each run works on your Claude plan and can take a few minutes.',
     ]);
     const other = routine('signal', false, { ...pace, signal: 48, drafts: 3 })[0];

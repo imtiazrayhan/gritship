@@ -88,7 +88,7 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
       ` It does so only while fewer than ${pace.drafts} drafts wait for you.`,
     ),
     'Signal then works as it does after a press on its button. Claude Code searches the whole web and reads pages of any site, and Signal adds a draft for each person who is worth one email. With this switch on, such a search begins without you.',
-    'No email is sent by this. You still read each draft, and you send it from your own mail program.',
+    'No email is sent by this. You still read each draft, and you send each one yourself.',
     'Each run works on your Claude plan and can take a few minutes.',
   ];
 }
