@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import type { Agent, Agents, Limits, Often, Words } from '../../shared/agents';
+import type { Agent, Agents, Limits, Often, Source, Words } from '../../shared/agents';
 import type { Helm } from '../../shared/helm';
+import type { Services } from '../../shared/services';
 import {
   ABOUT,
   BROKEN,
@@ -18,10 +19,14 @@ import {
   type Now,
 } from './owning';
 import { blocked } from './reading';
-import { lookedUp, READS } from './serving';
+import { lookedUp, NAMES, READS } from './serving';
 import { coming } from './steering';
 
 const CHOICES: readonly Often[] = ['never', 'day', 'week'];
+
+/** The services that are switched on for the project, so that they can be chosen for an agent. */
+const there = (services: Services | null) =>
+  (Object.keys(NAMES) as Source[]).filter((what) => services?.[what]);
 
 /** What the user can do with these agents. The app is told the number of one, and never its name. */
 interface Acts {
@@ -32,7 +37,7 @@ interface Acts {
   change: (id: number, words: Words) => Promise<boolean>;
   remove: (id: number) => void;
   pace: (id: number, often: Often) => void;
-  reads: (id: number, on: boolean) => void;
+  reads: (id: number, what: Source, on: boolean) => void;
 }
 
 /**
@@ -123,7 +128,7 @@ function Item({
   atWork,
   free,
   next,
-  github,
+  services,
   locked,
   refused,
   run,
@@ -139,8 +144,7 @@ function Item({
   free: boolean;
   /** When Helm starts the next run, or why it starts none. Null until the app said that. */
   next: string | null;
-  /** True when GitHub is switched on for the project. */
-  github: boolean;
+  services: Services | null;
   /** True while a change to these agents is on its way. */
   locked: boolean;
   /** Why something was not done with this agent, when it was not. */
@@ -188,20 +192,20 @@ function Item({
           ))}
         </select>
       </div>
-      {github && (
-        <div className="choice">
+      {there(services).map((what) => (
+        <div className="choice" key={what}>
           <button
             type="button"
             role="switch"
             className="switch"
-            aria-checked={agent.github}
-            aria-label={`${agent.name} reads GitHub`}
+            aria-checked={agent[what]}
+            aria-label={`${agent.name} reads ${NAMES[what]}`}
             disabled={locked}
-            onClick={() => reads(id, !agent.github)}
+            onClick={() => reads(id, what, !agent[what])}
           />
-          <span aria-hidden="true">Reads GitHub</span>
+          <span aria-hidden="true">Reads {NAMES[what]}</span>
         </div>
-      )}
+      ))}
       {/* These change when Helm has the agent run, also when nobody touches the screen. */}
       <div className="told" aria-live="polite">
         {next && <p className="note">{next}</p>}
@@ -271,7 +275,7 @@ export function Yours({
   now,
   helm,
   gives,
-  github,
+  services,
   works,
   locked,
   refused,
@@ -286,8 +290,8 @@ export function Yours({
   helm: Helm | null;
   /** True when Helm gives Forge tasks. */
   gives: boolean;
-  /** True when GitHub is switched on for the project. */
-  github: boolean;
+  /** The services of the project. Null until the app said how they stand. */
+  services: Services | null;
   /** The number of the agent that is at work, or null. */
   works: number | null;
   /** True while a change to these agents is on its way. */
@@ -316,13 +320,14 @@ export function Yours({
       <h2>Your agents</h2>
       {known?.readable &&
         now &&
-        (agents.length ? [ABOUT, rule(gives), ...(github ? [READS] : [])] : intro(now.project)).map(
-          (text) => (
-            <p className="about" key={text}>
-              {text}
-            </p>
-          ),
-        )}
+        (agents.length
+          ? [ABOUT, rule(gives), ...there(services).map((what) => READS[what])]
+          : intro(now.project)
+        ).map((text) => (
+          <p className="about" key={text}>
+            {text}
+          </p>
+        ))}
       {known && !known.readable && <p className="note problem">{BROKEN}</p>}
       {known && agents.length > 0 && (
         <div className="tasks">
@@ -334,7 +339,7 @@ export function Yours({
               atWork={works === agent.id}
               free={now !== null && halted === null}
               next={next(agent)}
-              github={github}
+              services={services}
               locked={locked}
               refused={refused?.at === agent.id ? refused.text : null}
               {...acts}

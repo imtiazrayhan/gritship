@@ -99,7 +99,7 @@ describe('intro', () => {
   it('says what such an agent can do and what it cannot, before the first one is added', () => {
     expect(intro(code)).toEqual([
       'An agent of your own has a name and an assignment, and you write both. In a run, an AI reads what Beacon reads: the newest state of the repo. It does what the assignment asks for, and adds what it finds to the list of tasks, under the name of the agent.',
-      'That is all that it can do, whatever the assignment says. It changes nothing and it sends nothing. It looks nothing up outside the product. Where GitHub is switched on, you can have GritShip give it what gh reads there about the repo. It cannot reach your mail or your visitor numbers.',
+      'That is all that it can do, whatever the assignment says. It changes nothing and it sends nothing. It looks nothing up outside the product. Where GitHub is switched on, you can have GritShip give it what gh reads there about the repo. Where Gmail is switched on, you can have GritShip give it the newest mails that name the product. It cannot open your mail itself, and it does not get your visitor numbers.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
   });
@@ -112,6 +112,7 @@ describe('intro', () => {
     );
     // Only a project with a repo has something on GitHub.
     expect(does).not.toContain('GitHub');
+    expect(does).toContain('Where Gmail is switched on');
     expect(plan).toBe('Each run works on your Claude plan and can take a few minutes.');
   });
 });

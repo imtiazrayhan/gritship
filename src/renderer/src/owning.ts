@@ -24,7 +24,7 @@ export function intro(project: Project): string[] {
       project.repo
         ? ' Where GitHub is switched on, you can have GritShip give it what gh reads there about the repo.'
         : ''
-    } It cannot reach your mail or your visitor numbers.`,
+    } Where Gmail is switched on, you can have GritShip give it the newest mails that name the product. It cannot open your mail itself, and it does not get your visitor numbers.`,
     `Each run works on your ${plan} plan and can take a few minutes.`,
   ];
 }

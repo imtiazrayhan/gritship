@@ -1,20 +1,42 @@
 // What the screen of one project says about its services, and about what GritShip looked up for
 // an agent before a run. gh, the command-line tool of GitHub, reads GitHub. GritShip reads Gmail
 // itself. Words only, so they can be tested without a window.
+import type { Source } from '../../shared/agents';
 import type { Listed, Ran, Subject, Unanswered, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
 import { advised } from './planning';
 
-/** What the switch of GitHub does, in paragraphs. It is said before the user turns it on, and after. */
-export const ABOUT: readonly string[] = [
-  'With this switch on, GritShip runs gh, the command-line tool of GitHub, before a run of Radar. gh works with the sign-in that it has on this Mac. It reads two things about the repo and changes nothing: the runs of GitHub Actions that failed on the main branch in the last 14 days, and the open Dependabot alerts.',
-  'An agent of your own gets them too when you choose for it that it reads GitHub. It also gets the 20 newest open issues, each with the start of its text. Anybody can write an issue. So each task from a run that got issues waits for you: Helm never gives it to Forge.',
-  'What gh reads goes to the vendor of the AI tool, with the request of the agent. No AI runs gh itself, and none can turn this switch.',
-];
+/** The services, in the order of the screen, with the names that a reader knows. */
+export const NAMES: Record<Source, string> = { github: 'GitHub', gmail: 'Gmail' };
 
-/** Said above the agents of the user while GitHub is on: what the choice for each of them means. */
-export const READS =
-  'GitHub is switched on for this project, so you can choose for each agent whether it reads GitHub. Before its run, GritShip then has gh read the failed runs, the open Dependabot alerts and the newest open issues of the repo. Anybody can write an issue, so each task from a run that got issues waits for you. Forge begins on it only when you press its button.';
+/** What the switch of each service does, in paragraphs. It is said before the user turns it on, and after. */
+export const ABOUT: Record<Source, readonly string[]> = {
+  github: [
+    'With this switch on, GritShip runs gh, the command-line tool of GitHub, before a run of Radar. gh works with the sign-in that it has on this Mac. It reads two things about the repo and changes nothing: the runs of GitHub Actions that failed on the main branch in the last 14 days, and the open Dependabot alerts.',
+    'An agent of your own gets them too when you choose for it that it reads GitHub. It also gets the 20 newest open issues, each with the start of its text. Anybody can write an issue. So each task from a run that got issues waits for you: Helm never gives it to Forge.',
+    'What gh reads goes to the vendor of the AI tool, with the request of the agent. No AI runs gh itself, and none can turn this switch.',
+  ],
+  gmail: [
+    'With this switch on, GritShip can read mail for an agent of your own, when you choose for that agent that it reads Gmail. Before the run it signs in to the Gmail that you connected, and looks in the inbox for mails of the last 14 days that name the product. The agent gets the 10 newest of them: of each who it is from, the subject, the date and the start of the text.',
+    'A mail names the product when the name of this project, or the host of its site, is in the subject or in the text. For a project with a repo, the name is the one of the repo. The addresses that a mail came from and went to do not count. A part that is quoted from an older mail does. When the name is a common word, the agent also gets mails that are about something else.',
+    'GritShip only reads there. It marks no mail as read, moves and deletes nothing, and fetches no attachment. It writes no mail to a file. But Antigravity (agy) keeps a record of each job on this Mac, with all that the agent got.',
+    'The mails go to the vendor of the AI tool, with the request of the agent. Anybody can write a mail. So each task from a run that got mails waits for you: Helm never gives it to Forge. Radar, Beacon and Signal get no mail. No AI signs in to Gmail itself, and none can turn this switch.',
+  ],
+};
+
+/** Said at the switch of Gmail while Gmail is not connected. `on` is how the switch stands. */
+export const unconnected = (on: boolean): string =>
+  on
+    ? 'Gmail is not connected any more, so your agents get no mail. Go back to the AI tools and connect it in the part "Mail", or turn this switch off.'
+    : 'Gmail is not connected, so you cannot turn this switch on yet. Go back to the AI tools and connect it in the part "Mail". That part also says where the app password comes from.';
+
+/** Said above the agents of the user while a service is on: what the choice for each of them means. */
+export const READS: Record<Source, string> = {
+  github:
+    'GitHub is switched on for this project, so you can choose for each agent whether it reads GitHub. Before its run, GritShip then has gh read the failed runs, the open Dependabot alerts and the newest open issues of the repo. Anybody can write an issue, so each task from a run that got issues waits for you. Forge begins on it only when you press its button.',
+  gmail:
+    'Gmail is switched on for this project, so you can choose for each agent whether it reads Gmail. Before its run, GritShip then looks in the inbox for the newest mails that name the product, and gives them to the agent. They go to the vendor of the AI tool with its request. Anybody can write a mail, so each task from a run that got mails waits for you: Helm never gives it to Forge.',
+};
 
 /** What a list of GitHub holds, as a sentence names it, and what is said when there is nothing in it. */
 interface Words {

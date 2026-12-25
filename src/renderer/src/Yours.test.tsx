@@ -7,6 +7,7 @@ import type { Agent, Agents } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
+import type { Services } from '../../shared/services';
 import { ABOUT, BROKEN, BY_HAND, full, halt, intro, pledge, rule } from './owning';
 import { READS } from './serving';
 import { Yours } from './Yours';
@@ -97,7 +98,7 @@ const drawn = (
   {
     now = rest as typeof rest | null,
     lead = helm() as Helm | null,
-    github = false,
+    services = { github: false, gmail: false } as Services | null,
     works = null as number | null,
     locked = false,
     refused = null as { at: number | null; text: string } | null,
@@ -110,7 +111,7 @@ const drawn = (
       now={now}
       helm={lead}
       gives={false}
-      github={github}
+      services={services}
       works={works}
       locked={locked}
       refused={refused}
@@ -177,18 +178,44 @@ describe('Yours', () => {
 
   it('offers for each agent that it reads GitHub, only where GitHub is switched on', () => {
     const agents = known([agent(1), agent(2, { github: true })]);
-    const html = drawn(agents, { github: true });
+    const services = { github: true, gmail: false };
+    const html = drawn(agents, { services });
 
-    expect(html).toContain(READS);
+    expect(html).toContain(READS.github);
     expect(html).toMatch(/aria-checked="false" aria-label="Agent 1 reads GitHub"/);
     expect(html).toMatch(/aria-checked="true" aria-label="Agent 2 reads GitHub"/);
     expect(
-      drawn(agents, { github: true, locked: true }).match(/role="switch"[^>]*disabled/g),
+      drawn(agents, { services, locked: true }).match(/role="switch"[^>]*disabled/g),
     ).toHaveLength(2);
 
     const off = drawn(agents);
-    expect(off).not.toContain(READS);
+    expect(off).not.toContain(READS.github);
     expect(off).not.toContain('role="switch"');
+    // The same while the app did not say yet how the services stand.
+    expect(drawn(agents, { services: null })).toBe(off);
+  });
+
+  it('offers for each agent that it reads Gmail beside that, each choice by its own switch', () => {
+    const agents = known([agent(1, { gmail: true }), agent(2, { github: true })]);
+    const choices = (html: string) =>
+      [...html.matchAll(/aria-checked="(\w+)" aria-label="([^"]*)"/g)].map(
+        ([, on, label]) => `${label}: ${on}`,
+      );
+
+    const mail = drawn(agents, { services: { github: false, gmail: true } });
+    expect(mail).toContain(READS.gmail);
+    expect(mail).not.toContain(READS.github);
+    expect(choices(mail)).toEqual(['Agent 1 reads Gmail: true', 'Agent 2 reads Gmail: false']);
+
+    const both = drawn(agents, { services: { github: true, gmail: true } });
+    expect(both).toContain(READS.gmail);
+    expect(both).toContain(READS.github);
+    expect(choices(both)).toEqual([
+      'Agent 1 reads GitHub: false',
+      'Agent 1 reads Gmail: true',
+      'Agent 2 reads GitHub: true',
+      'Agent 2 reads Gmail: false',
+    ]);
   });
 
   it('says what GritShip looked up for the last run of an agent, and not while the next one runs', () => {
@@ -196,13 +223,16 @@ describe('Yours', () => {
       ...{ ok: true as const, at, by: 'claude' as const, added: 0, summary: '' },
       issues: { ok: true as const, got: 12, more: 0 },
       alerts: { ok: false as const, why: 'access' as const, tool: 'gh' },
+      mails: { ok: true as const, got: 3, more: 0 },
     };
     const agents = known([agent(1, { github: true, last })]);
+    const services = { github: true, gmail: true };
 
-    const html = drawn(agents, { github: true });
+    const html = drawn(agents, { services });
     expect(html).toContain('<p class="note">This agent got 12 open issues from GitHub.</p>');
     expect(html).toContain('This agent got no list of open Dependabot alerts.');
-    expect(drawn(agents, { github: true, works: 1 })).not.toContain('12 open issues');
+    expect(html).toContain('<p class="note">This agent got 3 mails from Gmail.</p>');
+    expect(drawn(agents, { services, works: 1 })).not.toMatch(/12 open issues|3 mails/);
   });
 
   it('shows which agent is at work, and has the others wait', () => {

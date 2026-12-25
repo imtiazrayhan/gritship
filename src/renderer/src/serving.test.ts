@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Listed, Ran, Subject, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
-import { ABOUT, lookedUp, READS } from './serving';
+import { ABOUT, lookedUp, READS, unconnected } from './serving';
 
 const ran = (more: Partial<Record<Subject, Listed>> = {}): Ran => ({
   ok: true,
@@ -16,7 +16,7 @@ const no = (why: Unlisted, tool: string | null = 'gh'): Listed => ({ ok: false, 
 
 describe('what the screen says of the switch of GitHub', () => {
   it('names what is run, what is read, where it goes, and that a task of an issue waits', () => {
-    const said = ABOUT.join(' ');
+    const said = ABOUT.github.join(' ');
 
     for (const part of [
       'GritShip runs gh, the command-line tool of GitHub, before a run of Radar.',
@@ -30,7 +30,38 @@ describe('what the screen says of the switch of GitHub', () => {
     ]) {
       expect(said).toContain(part);
     }
-    expect(READS).toContain('Forge begins on it only when you press its button.');
+    expect(READS.github).toContain('Forge begins on it only when you press its button.');
+  });
+});
+
+describe('what the screen says of the switch of Gmail', () => {
+  it('names what is read, what names the product, where it goes, who gets none, and that a task waits', () => {
+    const said = ABOUT.gmail.join(' ');
+
+    for (const part of [
+      'when you choose for that agent that it reads Gmail',
+      'looks in the inbox for mails of the last 14 days that name the product',
+      'the 10 newest of them: of each who it is from, the subject, the date and the start of the text',
+      'when the name of this project, or the host of its site, is in the subject or in the text',
+      'The addresses that a mail came from and went to do not count.',
+      'marks no mail as read, moves and deletes nothing, and fetches no attachment',
+      'Antigravity (agy) keeps a record of each job on this Mac',
+      'go to the vendor of the AI tool',
+      'Anybody can write a mail. So each task from a run that got mails waits for you: Helm never gives it to Forge.',
+      'Radar, Beacon and Signal get no mail.',
+    ]) {
+      expect(said).toContain(part);
+    }
+    expect(READS.gmail).toContain('They go to the vendor of the AI tool with its request.');
+    expect(READS.gmail).toContain('waits for you: Helm never gives it to Forge.');
+  });
+
+  it('says where Gmail is connected while it is not, whether the switch is on or off', () => {
+    for (const on of [true, false]) {
+      expect(unconnected(on)).toContain(
+        'Go back to the AI tools and connect it in the part "Mail"',
+      );
+    }
   });
 });
 

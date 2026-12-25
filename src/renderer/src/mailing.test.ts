@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Unconnected } from '../../shared/mail';
-import { facts, KINDS, snag } from './mailing';
+import { ABOUT, facts, KINDS, snag } from './mailing';
 
 const whys = [
   'address',
@@ -26,6 +26,16 @@ describe('KINDS', () => {
     );
     expect(KINDS.resend.how).toBe(
       'You need an API key of Resend. Resend makes one at resend.com/api-keys. A key that may only send is enough. The sender address must be on a domain that you verified at resend.com/domains.',
+    );
+  });
+
+  it('says that GritShip can also read mail through Gmail, and where the user chooses that', () => {
+    expect(KINDS.gmail.about).toContain(
+      'GritShip can also read mail through it, for agents of your own.',
+    );
+    expect(KINDS.resend.about).not.toContain('read');
+    expect(ABOUT).toContain(
+      'It does that only where you switch Gmail on for a project and choose it for the agent.',
     );
   });
 

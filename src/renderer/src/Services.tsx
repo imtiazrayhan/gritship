@@ -1,38 +1,48 @@
+import type { Source } from '../../shared/agents';
 import type { Services as Known } from '../../shared/services';
-import { ABOUT } from './serving';
+import { ABOUT, NAMES, unconnected } from './serving';
 
-/** The services of a project, each with its switch. The first one is GitHub. */
-export function Services({
-  services,
+/** One service with its switch. `stop` says what is missing for it, and then it can only go off. */
+function Service({
+  name,
+  label,
+  about,
+  on,
+  stop = null,
   doing,
   said,
   turn,
 }: {
-  services: Known;
-  /** True while a turn of the switch is on its way. */
+  name: string;
+  /** What the switch does, for a reader who does not see the screen. */
+  label: string;
+  about: readonly string[];
+  on: boolean;
+  stop?: string | null;
   doing: boolean;
   /** Why the last turn did not work, when it did not. */
   said: string | null;
   turn: (on: boolean) => void;
 }) {
   return (
-    <section className="plan service" aria-label="GitHub">
+    <section className="plan service" aria-label={name}>
       <header>
-        <h2>GitHub</h2>
+        <h2>{name}</h2>
         <button
           type="button"
           role="switch"
           className="switch"
-          aria-checked={services.github}
-          aria-label="GritShip reads this repo on GitHub for your agents"
-          disabled={doing}
-          onClick={() => turn(!services.github)}
+          aria-checked={on}
+          aria-label={label}
+          disabled={doing || (stop !== null && !on)}
+          onClick={() => turn(!on)}
         />
         <span className="about" aria-hidden="true">
-          {services.github ? 'On' : 'Off'}
+          {on ? 'On' : 'Off'}
         </span>
       </header>
-      {ABOUT.map((text) => (
+      {stop && <p className={on ? 'note problem' : 'note'}>{stop}</p>}
+      {about.map((text) => (
         <p className="about" key={text}>
           {text}
         </p>
@@ -41,5 +51,46 @@ export function Services({
         {said && <p className="note problem">{said}</p>}
       </div>
     </section>
+  );
+}
+
+/** The services of a project, each with its switch. GitHub is there only for a project with a repo. */
+export function Services({
+  services,
+  repo,
+  connected,
+  doing,
+  said,
+  turn,
+}: {
+  services: Known;
+  repo: boolean;
+  /** True when the user connected Gmail. */
+  connected: boolean;
+  /** True while a turn of a switch is on its way. */
+  doing: boolean;
+  /** Why the last turn did not work, and of which switch, when it did not. */
+  said: { at: Source; text: string } | null;
+  turn: (what: Source, on: boolean) => void;
+}) {
+  const of = (what: Source) => ({
+    name: NAMES[what],
+    about: ABOUT[what],
+    on: services[what],
+    doing,
+    said: said?.at === what ? said.text : null,
+    turn: (on: boolean) => turn(what, on),
+  });
+  return (
+    <>
+      {repo && (
+        <Service label="GritShip reads this repo on GitHub for your agents" {...of('github')} />
+      )}
+      <Service
+        label="GritShip reads the mails that name this product for agents of your own"
+        stop={connected ? null : unconnected(services.gmail)}
+        {...of('gmail')}
+      />
+    </>
   );
 }

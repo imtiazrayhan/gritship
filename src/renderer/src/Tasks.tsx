@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agents, Kept } from '../../shared/agents';
+import type { Agents, Kept, Source } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
@@ -318,7 +318,7 @@ export function Tasks({
   // The services of the project. Only this screen turns them, so the looks do not ask for them.
   const [services, setServices] = useState<Known | null>(null);
   const [serving, setServing] = useState(false);
-  const [unserved, setUnserved] = useState<string | null>(null);
+  const [unserved, setUnserved] = useState<{ at: Source; text: string } | null>(null);
   // What is known of Signal: its drafts, how its last run ended, and its limits.
   const [signal, setSignal] = useState<Signal | null>(null);
   // True while the screen waits for a run of Signal.
@@ -702,14 +702,14 @@ export function Tasks({
     }
   };
 
-  // Switches GitHub on or off for the project.
-  const serve = async (on: boolean) => {
+  // Switches a service on or off for the project.
+  const serve = async (what: Source, on: boolean) => {
     setServing(true);
     setUnserved(null);
     try {
-      setServices(await window.gritship.services.github(project.name, on));
+      setServices(await window.gritship.services[what](project.name, on));
     } catch (error) {
-      setUnserved(failed(error));
+      setUnserved({ at: what, text: failed(error) });
     } finally {
       setServing(false);
     }
@@ -840,12 +840,14 @@ export function Tasks({
           choose={(script) => void choose(script)}
         />
       )}
-      {project.repo && services && (
+      {services && (
         <Services
           services={services}
+          repo={project.repo !== null}
+          connected={connections.some(({ service }) => service === 'gmail')}
           doing={serving}
           said={unserved}
-          turn={(on) => void serve(on)}
+          turn={(what, on) => void serve(what, on)}
         />
       )}
       <section className="plan" aria-label="Tasks">
@@ -970,7 +972,7 @@ export function Tasks({
         }
         helm={helm}
         gives={project.repo !== null && helm?.forge.on === true}
-        github={services?.github === true}
+        services={services}
         works={own?.id ?? null}
         locked={tending}
         refused={untended}
@@ -984,8 +986,8 @@ export function Tasks({
         pace={(id, often) =>
           void tend(id, () => window.gritship.agents.pace(project.name, id, often))
         }
-        reads={(id, on) =>
-          void tend(id, () => window.gritship.agents.reads(project.name, id, 'github', on))
+        reads={(id, what, on) =>
+          void tend(id, () => window.gritship.agents.reads(project.name, id, what, on))
         }
       />
     </>
