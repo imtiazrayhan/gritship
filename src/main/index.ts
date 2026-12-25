@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
+import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
@@ -65,6 +66,8 @@ void app.whenReady().then(() => {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
+  answer('beacon:known', (name) => beaconOf(name));
+  answer('beacon:run', (name) => runBeacon(name));
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => turn(name, on));
   answer('helm:round', (name) => round(name));

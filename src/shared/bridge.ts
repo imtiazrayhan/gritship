@@ -1,4 +1,5 @@
 import type { AiState } from './ai';
+import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
@@ -36,6 +37,12 @@ export interface Bridge {
     comment(name: string, id: number, words: string): Promise<Changed>;
     /** Adds a task of the user's own. */
     add(name: string, own: Own): Promise<Changed>;
+  };
+  beacon: {
+    /** How the last run of Beacon ended for a project, and whether one goes on. No AI is asked. */
+    known(name: string): Promise<Beacon>;
+    /** Has Beacon run once, on the user's plan, and returns how the run ended. Its tasks are on the board. This can take minutes. */
+    run(name: string): Promise<Beacon>;
   };
   helm: {
     /** Whether Helm is on for a project, what its last rounds did, and whether one goes on. No AI is asked. */

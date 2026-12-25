@@ -23,6 +23,10 @@ const bridge: Bridge = {
     comment: (name, id, words) => ipcRenderer.invoke('board:comment', name, id, words),
     add: (name, own) => ipcRenderer.invoke('board:add', name, own),
   },
+  beacon: {
+    known: (name) => ipcRenderer.invoke('beacon:known', name),
+    run: (name) => ipcRenderer.invoke('beacon:run', name),
+  },
   helm: {
     known: (name) => ipcRenderer.invoke('helm:known', name),
     turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),
