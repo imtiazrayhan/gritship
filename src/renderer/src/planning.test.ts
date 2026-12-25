@@ -221,6 +221,33 @@ describe('fresh', () => {
     expect(fresh({ added: at }, { ok: false, at, why: 'later', detail: null })).toBe(false);
     expect(fresh({ added: at }, null)).toBe(false);
   });
+
+  it('measures a task of Beacon by the last run of Beacon, and any other by that of Radar', () => {
+    const radar: Ran = {
+      ok: true,
+      at: '2026-12-24T21:05:00.000Z',
+      by: 'claude',
+      added: 1,
+      summary: '',
+    };
+    const beacon: Ran = { ...radar, at: '2026-12-25T10:02:00.000Z' };
+
+    expect(fresh({ added: beacon.at, agent: 'growth' }, radar, beacon)).toBe(true);
+    expect(fresh({ added: radar.at }, radar, beacon)).toBe(true);
+    // A run of the other agent makes no task new.
+    expect(fresh({ added: radar.at, agent: 'growth' }, radar, beacon)).toBe(false);
+    expect(fresh({ added: beacon.at }, radar, beacon)).toBe(false);
+    expect(
+      fresh({ added: beacon.at, agent: 'growth' }, radar, {
+        ok: false,
+        at: beacon.at,
+        why: 'later',
+        detail: null,
+      }),
+    ).toBe(false);
+    expect(fresh({ added: radar.at, agent: 'growth' }, radar, null)).toBe(false);
+    expect(fresh({ added: radar.at, agent: 'growth' }, radar)).toBe(false);
+  });
 });
 
 describe('ordered', () => {
@@ -274,7 +301,7 @@ describe('ending', () => {
 
     expect(ending({ at, as: 'done' }, 'UTC')).toBe('Closed as done on 24 December 2026 at 21:05.');
     expect(ending({ at, as: 'unwanted' }, 'UTC')).toBe(
-      'Closed as not wanted on 24 December 2026 at 21:05. Radar does not file it again.',
+      'Closed as not wanted on 24 December 2026 at 21:05. Radar and Beacon do not file it again.',
     );
     expect(ending({ at, as: 'done' }, 'Asia/Dhaka')).toContain('25 December 2026 at 03:05');
   });

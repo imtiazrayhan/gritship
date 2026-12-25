@@ -20,6 +20,10 @@ export function promise(project: Project, again: boolean): string {
   return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
 }
 
+/** Said under the suggested agents: which of them work now, and where on the screen. */
+export const BUILT =
+  'Of these four, Radar works, and Forge changes code when you ask it to, on a task below. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal is not built yet.';
+
 /** Why a project was not read, or the user's words not saved. */
 export function trouble(why: Unread, detail: string | null): string {
   switch (why) {

@@ -102,9 +102,17 @@ export function doer(task: Pick<Task, 'auto' | 'by'>): string {
   return task.auto ? 'Forge could do this alone.' : 'This one needs you.';
 }
 
-/** True for a task that the last run added. */
-export function fresh(task: Pick<Task, 'added'>, last: Ran | null): boolean {
-  return last?.ok === true && task.added === last.at;
+/**
+ * True for a task that the last run added. `last` is the last run of Radar and `beacon` that
+ * of Beacon: a task is measured by the run of the agent that filed it.
+ */
+export function fresh(
+  task: Pick<Task, 'added' | 'agent'>,
+  last: Ran | null,
+  beacon: Ran | null = null,
+): boolean {
+  const ran = task.agent === 'growth' ? beacon : last;
+  return ran?.ok === true && task.added === ran.at;
 }
 
 /** The tasks in the order shown: the most important first, and the newest first among equals. */
@@ -131,7 +139,7 @@ export function ending(closed: Closed, zone?: string): string {
   const when = moment(closed.at, zone);
   return closed.as === 'done'
     ? `Closed as done on ${when}.`
-    : `Closed as not wanted on ${when}. Radar does not file it again.`;
+    : `Closed as not wanted on ${when}. Radar and Beacon do not file it again.`;
 }
 
 /** Who wrote a comment, and when. */

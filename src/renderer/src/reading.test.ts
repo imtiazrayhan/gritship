@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Profile, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { blocked, byline, promise, trouble } from './reading';
+import { blocked, BUILT, byline, promise, trouble } from './reading';
 
 const ai = (claudeReady: boolean, agyReady: boolean): AiState => ({
   claude: {
@@ -90,6 +90,14 @@ describe('promise', () => {
 
     expect(promise(code, true)).toBe(promise(code, false) + warning);
     expect(promise(site, true)).toBe(promise(site, false) + warning);
+  });
+});
+
+describe('BUILT', () => {
+  it('says under the suggested agents which of them work now, and where', () => {
+    expect(BUILT).toBe(
+      'Of these four, Radar works, and Forge changes code when you ask it to, on a task below. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal is not built yet.',
+    );
   });
 });
 
