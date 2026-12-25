@@ -213,7 +213,11 @@ const HOW: Record<Other, How> = {
     program: 'bun',
     // A clone of a file is a file of its own, so a check cannot change what bun keeps.
     install: () => ['install', '--frozen-lockfile', '--ignore-scripts', '--backend=clonefile'],
-    atInstall: ({ cache }) => ({ BUN_INSTALL_CACHE_DIR: cache }),
+    atInstall: ({ cache }) => ({
+      BUN_INSTALL_CACHE_DIR: cache,
+      // With this on, the packages stay among the downloads, where a check cannot read.
+      BUN_INSTALL_GLOBAL_STORE: '0',
+    }),
     env: () => ({}),
   },
 };

@@ -1639,7 +1639,11 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(four.runRows).toEqual(['YARN_GLOBAL_FOLDER=home/.yarn/berry', 'YARN_IGNORE_PATH=1']);
     // yarn 2 ends at a setting that it does not know.
     expect(two.installRows).toEqual(four.installRows.slice(1));
-    expect(bun.installRows).toEqual(['BUN_INSTALL_CACHE_DIR=caches/bun']);
+    // A repo can have bun leave the packages in the folder of its downloads. A check cannot read it.
+    expect(bun.installRows).toEqual([
+      'BUN_INSTALL_CACHE_DIR=caches/bun',
+      'BUN_INSTALL_GLOBAL_STORE=0',
+    ]);
     expect(bun.runRows).toEqual([]);
 
     for (const { install, run, dir } of [pnpm, one, four, two, bun]) {
