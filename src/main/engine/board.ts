@@ -11,6 +11,7 @@ import type {
   Changed,
   Checks,
   Filed,
+  Fixes,
   Forged,
   Mark,
   Marks,
@@ -20,6 +21,7 @@ import type {
   Step,
   Task,
   Unchanged,
+  Unfixed,
   Unchecked,
   Unforged,
   Unrun,
@@ -307,6 +309,17 @@ export function checksOf(value: unknown): Checks | null {
 }
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
+const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
+
+function fixesOf(value: unknown): Fixes | null {
+  if (!isRecord(value)) return null;
+  const made = count(value['made']) ?? 0;
+  const stop = UNFIXED.find((one) => one === value['stop']) ?? null;
+  // No correction and nothing that stood in its way says nothing.
+  if (!made && !stop) return null;
+  return { made, stop, detail: line(value['detail'], 300) || null };
+}
+
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -323,6 +336,7 @@ export function forgedOf(value: unknown): Forged | null {
     if (!files.length) return null;
     // Checks that do not show are only left out. The change is worth more than their record.
     const checks = checksOf(value['checks']);
+    const fixes = fixesOf(value['fixes']);
     return {
       ok: true,
       at,
@@ -332,6 +346,7 @@ export function forgedOf(value: unknown): Forged | null {
       files: files.slice(0, FILES),
       more: count(value['more']) ?? 0,
       ...(checks ? { checks } : {}),
+      ...(fixes ? { fixes } : {}),
     };
   }
   if (value['ok'] !== false) return null;

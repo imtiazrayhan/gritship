@@ -100,6 +100,28 @@ export type Checks =
   | { ran: true; at: string; steps: Step[]; left: string[]; marks?: Marks | 'unread' }
   | { ran: false; at: string; why: Unchecked; detail: string | null; marks?: Marks | 'unread' };
 
+/** Why Forge made no further correction after a check failed. */
+export type Unfixed =
+  /** The AI said that it cannot correct the change. Its reason is under the task. */
+  | 'blocked'
+  /** The AI answered and changed no file. */
+  | 'same'
+  /** No model could do the job now. `detail` holds what the tools said. */
+  | 'later'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed'
+  /** A mark of a background service changed while the checks ran, so the owner looks first. */
+  | 'marks';
+
+/** What Forge did about a check that failed on its change. */
+export interface Fixes {
+  /** How many times the AI corrected the change. */
+  made: number;
+  /** Why it made no further correction. null: the checks passed then, or the limit was reached. */
+  stop: Unfixed | null;
+  detail: string | null;
+}
+
 /** What Forge last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -115,6 +137,8 @@ export type Forged =
       more: number;
       /** How the checks of the project ended on this change. Not there before they ran. */
       checks?: Checks;
+      /** Not there when no check failed, and when Forge was not asked to work since. */
+      fixes?: Fixes;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 

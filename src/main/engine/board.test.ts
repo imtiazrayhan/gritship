@@ -1246,6 +1246,42 @@ describe('forged', () => {
     expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('{ "tasks": [');
   });
 
+  it('keeps what Forge did about a check that failed', () => {
+    const root = projects();
+    const read = (fixes: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), fixes } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+
+    expect(read({ made: 2, stop: null, detail: null })).toEqual(
+      change({ fixes: { made: 2, stop: null, detail: null } }),
+    );
+    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks']) {
+      expect(read({ made: 0, stop, detail: 'claude: out of quota' })).toEqual(
+        change({ fixes: { made: 0, stop, detail: 'claude: out of quota' } }),
+      );
+    }
+    // Changed by hand: an unknown reason is none, what is no count is none, a reason is one line.
+    expect(read({ made: 1, stop: 'tired', detail: `a\nb${'x'.repeat(400)}` })).toEqual(
+      change({ fixes: { made: 1, stop: null, detail: `a b${'x'.repeat(297)}` } }),
+    );
+    expect(read({ made: -1, stop: 'later' })).toEqual(
+      change({ fixes: { made: 0, stop: 'later', detail: null } }),
+    );
+    // What says nothing is left out, and the change stays.
+    for (const bad of [
+      'two',
+      5,
+      [],
+      {},
+      { made: 0, stop: null },
+      { made: 1.5 },
+      { stop: 'tired' },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+  });
+
   it('reads a record that was changed by hand like the answer of a model', () => {
     const root = projects();
     const read = (record: unknown) => {
