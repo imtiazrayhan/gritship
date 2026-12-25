@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about Helm, the agent that leads
 // the others. Types only: the page gets no code from here.
-import type { Ran } from './board';
+import type { Ran, Unforged } from './board';
+import type { Unstarted } from './forge';
 
 /** Why Helm could not deal with what the owner wrote. */
 export type Unheard =
@@ -22,6 +23,29 @@ export type Heard =
     }
   | { ok: false; why: Unheard; detail: string | null };
 
+/** How the work of Forge on a task ended, in one word. The rest of it stands on the task. */
+export type End =
+  | Unforged
+  /** The code is changed, and the change waits for a look of the owner. It is not on GitHub. */
+  | 'waits'
+  /** The branch of the change is on GitHub, for a pull request. */
+  | 'pushed'
+  /** Its branch is on GitHub. The release is switched on, and the change was not released. */
+  | 'unreleased'
+  /** The change is on the main branch. */
+  | 'released'
+  /** It was released, and then the live page stopped answering. */
+  | 'broke';
+
+/** What Helm did with Forge in one round: the number of the task that it gave, and how that ended. */
+export type Given =
+  | { ok: true; task: number; end: End }
+  /**
+   * Forge did not begin. `detail` is what it said about that. That Forge is busy is no news, so
+   * such a try is not kept.
+   */
+  | { ok: false; task: number; why: Exclude<Unstarted, 'busy'>; detail: string | null };
+
 /** One round of Helm in which it did something. */
 export interface Round {
   /** When the round ended, as an ISO date. */
@@ -30,6 +54,8 @@ export interface Round {
   heard: Heard | null;
   /** How the run of Radar ended that Helm started. Null when it started none. */
   radar: Ran | null;
+  /** The task that Helm gave Forge. Null when it gave none. */
+  forge: Given | null;
 }
 
 /** The numbers that Helm works by, so that the screen can say them. */
@@ -41,10 +67,25 @@ export interface Pace {
   /** Radar also runs when its last run is this many hours old and fewer than `few` tasks are open. */
   quiet: number;
   few: number;
-  /** Minutes that Helm waits after a job that failed, before it asks an AI again by itself. */
+  /**
+   * Minutes that Helm waits after a job that failed, before it asks an AI again by itself, and
+   * after Forge did not begin, before it gives Forge a task again.
+   */
   retry: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
   once: number;
+  /** The tasks that Helm may give Forge for one project on one day of the calendar. */
+  day: number;
+}
+
+/** Whether Helm gives Forge tasks for one project by itself, and what comes next. */
+export interface Giving {
+  /** The switch of the owner for this. It does something only while Helm itself is on. */
+  on: boolean;
+  /** The number of the task that Helm would give Forge now, or null when none fits. */
+  next: number | null;
+  /** How many tasks Helm gave Forge today. */
+  today: number;
 }
 
 /** What is known of Helm for one project. */
@@ -57,5 +98,6 @@ export interface Helm {
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */
   rounds: Round[];
+  forge: Giving;
   pace: Pace;
 }

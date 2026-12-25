@@ -498,7 +498,8 @@ function save(folder: string, record: Saved): void {
 }
 
 /** The first moment of a day of the calendar, by the clock of this Mac. */
-const dayOf = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+export const dayOf = (at: Date) =>
+  new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 
 /**
  * How many drafts a run may add now. A draft counts for the day on which it was proposed,

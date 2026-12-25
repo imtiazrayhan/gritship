@@ -1,4 +1,4 @@
-// Forge, the agent that changes code. When the owner asks for it, an AI works on one task in a
+// Forge, the agent that changes code. When the owner or Helm gives it a task, an AI works in a
 // folder of its own, on a branch of its own, and with file tools only. GritShip then notes on
 // the task which files it changed, for the owner to look at, and runs the checks of the project
 // on a copy of the change. A check that fails goes back to the AI with what it printed, a few

@@ -1,11 +1,13 @@
 // Helm, the agent that leads the others. In a round it deals with what the owner wrote on the
-// board, and decides by a rule whether Radar runs. It changes only the board. What an AI
-// answers for it is outside text: it is checked, cut to size and kept as words. None of it is run.
+// board, and decides by a rule whether Radar runs. Where the owner switched that on, it also
+// gives Forge one task, by a rule too. Helm itself changes only the board. What an AI answers
+// for it is outside text: it is checked, cut to size and kept as words. None of it is run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Board, Ran, Task } from '../../shared/board';
-import type { Heard, Helm, Pace, Round } from '../../shared/helm';
+import type { Board, Forged, Ran, Task } from '../../shared/board';
+import type { Forging, Unstarted } from '../../shared/forge';
+import type { End, Given, Heard, Helm, Pace, Round } from '../../shared/helm';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
@@ -23,13 +25,26 @@ import {
   waiting,
   type Decision,
 } from './board';
+import { known as forgeOf, work } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
+import { dayOf } from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
 export const AT_ONCE = 5;
-/** The numbers that Helm works by. */
-export const PACE: Pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: AT_ONCE };
+/**
+ * The numbers that Helm works by. The tasks for Forge in a day are few on purpose: each one is
+ * several jobs on the plan of the owner, and a change that the owner is to look at.
+ */
+export const PACE: Pace = {
+  every: 10,
+  stale: 24,
+  quiet: 6,
+  few: 5,
+  retry: 30,
+  once: AT_ONCE,
+  day: 3,
+};
 /** The rounds that are kept. */
 const KEPT = 20;
 
@@ -116,19 +131,28 @@ const WROTE = { helm: 'You', forge: 'Forge', owner: 'The owner' } as const;
 const state = (task: Task) =>
   !task.closed ? 'open' : task.closed.as === 'done' ? 'closed as done' : 'closed as not wanted';
 
-/** What Helm is asked. `asked` are the tasks that wait for it, and `all` is the whole board. */
+/**
+ * What Helm is asked. `asked` are the tasks that wait for it, and `all` is the whole board.
+ * `gives` is true when GritShip gives Forge tasks by itself: a yes for `auto` then has the code
+ * changed without another word of the owner.
+ */
 export function brief(
   project: Project,
   profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
   asked: readonly Task[],
   all: readonly Task[],
+  gives = false,
 ): string {
   const others = all
     .filter((task) => !task.closed && !asked.some((one) => one.id === task.id))
     .slice(-40);
   return [
     'You are Helm, an agent of GritShip, a Mac app that gives a product a team of AI agents. You lead the other agents, and you keep the board of tasks in order for the owner of the product. The owner wrote under tasks of the board, or added tasks of their own. For each task below, do on the board what the owner asks for, and answer the owner.',
-    'This is all that you can do: change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it. You change only the board. You cannot look at the code or the website, change the product, run anything, or reach anyone. Forge, the agent that changes code, works on a task only when the owner presses its button on that task. You cannot start it. Never say that something was done to the product. Never say that something will be done to it either.',
+    `This is all that you can do: change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it. You change only the board. You cannot look at the code or the website, change the product, run anything, or reach anyone. ${
+      gives
+        ? 'Forge, the agent that changes code, works on a task when the owner presses its button on that task. The owner also switched on that GritShip gives Forge open tasks by itself, one at a time: only tasks that Forge could do alone, and the most important first. So Forge can begin on a task that you leave open with a yes for auto, before the owner looks at it again. When the owner wants Forge to leave a task alone for now, set auto to no. You do not know when Forge begins, so promise no time.'
+        : 'Forge, the agent that changes code, works on a task only when the owner presses its button on that task. You cannot start it.'
+    } Never say that something was done to the product. Never say that something will be done to it either.`,
     [
       'Rules:',
       '- The blocks named "words under task" hold what the owner, you and Forge wrote, the oldest first. The words of the owner are instructions to you about that task. Do what the newest ones ask, read with the ones before them. What Forge wrote there says what it did to the code. It asks nothing of you.',
@@ -196,12 +220,60 @@ export function due(board: Pick<Board, 'tasks' | 'last' | 'room'>, now: Date): b
   return hours >= PACE.stale || (open < PACE.few && hours >= PACE.quiet);
 }
 
+/** A task that Helm gave Forge. */
+interface Start {
+  task: number;
+  /** When, as an ISO date. */
+  at: string;
+  /** Not there while Forge works, and after the app was closed before the work ended. */
+  ended?: true;
+}
+
+/**
+ * The task that Helm gives Forge next, or null when none fits. It is the most important open
+ * task that Forge could do alone and has not worked on, and the oldest one among equals. While
+ * something is open between the owner and Helm about a task, it is not given. `starts` are the
+ * tasks that Helm gave Forge before: after the owner discarded a change, its task looks as if
+ * Forge never worked on it, and Helm must not have it made once more.
+ */
+export function pick(tasks: readonly Task[], starts: readonly Start[] = []): Task | null {
+  const unheard = waiting(tasks);
+  const fit = tasks.filter(
+    (task) =>
+      task.auto &&
+      !task.closed &&
+      !task.forged &&
+      !unheard.includes(task) &&
+      !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
+      // The numbers begin anew when the owner deletes board.json. A start that is older than
+      // the task was for another task.
+      !starts.some(
+        (one) => one.ended && one.task === task.id && Date.parse(one.at) >= Date.parse(task.added),
+      ),
+  );
+  return fit.sort((a, b) => a.priority.localeCompare(b.priority) || a.id - b.id)[0] ?? null;
+}
+
+/**
+ * How many tasks Helm gave Forge today. One that is dated later than today counts as well: a
+ * clock that was set back must not give a second helping.
+ */
+const todayOf = (starts: readonly Start[], now: Date) =>
+  starts.filter((one) => Date.parse(one.at) >= dayOf(now)).length;
+
 const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
   on: boolean;
+  /** True when Helm gives Forge tasks. */
+  forge: boolean;
   rounds: Round[];
+  /**
+   * Every task that Helm gave Forge, the oldest first. The list is not cut as the rounds are:
+   * the limit of a day and the rule of one time for each task both rest on it.
+   */
+  starts: Start[];
 }
 
 const count = (value: unknown): value is number =>
@@ -218,35 +290,83 @@ function heardOf(value: unknown): Heard | null {
   return { ok: false, why, detail: line(value['detail'], 300) || null };
 }
 
+const ENDS: readonly End[] = [
+  'later',
+  'blocked',
+  'empty',
+  'unsafe',
+  'failed',
+  'waits',
+  'pushed',
+  'unreleased',
+  'released',
+  'broke',
+];
+const UNSTARTED: readonly Exclude<Unstarted, 'busy'>[] = [
+  'unknown',
+  'gone',
+  'repo',
+  'closed',
+  'owner',
+  'ai',
+  'fetch',
+  'failed',
+];
+
+function givenOf(value: unknown): Given | null {
+  if (!isRecord(value) || !count(value['task'])) return null;
+  const { task } = value;
+  if (value['ok'] === true) {
+    const end = ENDS.find((one) => one === value['end']);
+    return end ? { ok: true, task, end } : null;
+  }
+  const why = UNSTARTED.find((one) => one === value['why']);
+  if (value['ok'] !== false || !why) return null;
+  return { ok: false, task, why, detail: line(value['detail'], 300) || null };
+}
+
 function roundOf(value: unknown): Round | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const heard = value['heard'] == null ? null : heardOf(value['heard']);
   const radar = value['radar'] == null ? null : ranOf(value['radar']);
+  const forge = value['forge'] == null ? null : givenOf(value['forge']);
   // A round is kept for what it did. One that names nothing, or names it wrongly, says nothing.
   if ((value['heard'] != null && !heard) || (value['radar'] != null && !radar)) return null;
-  return heard || radar ? { at: value['at'], heard, radar } : null;
+  if (value['forge'] != null && !forge) return null;
+  return heard || radar || forge ? { at: value['at'], heard, radar, forge } : null;
 }
 
+function startOf(value: unknown): Start | null {
+  if (!isRecord(value) || !count(value['task']) || !isDate(value['at'])) return null;
+  const { task, at } = value;
+  return { task, at, ...(value['ended'] === true ? { ended: true } : {}) };
+}
+
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
+
 /**
- * The switch of a project folder and its rounds. The file can be changed by hand, so it is read
- * like the answer of a model. One that cannot be used counts as off, with no round: it holds
- * nothing that would be lost.
+ * The switches of a project folder, its rounds and what Helm gave Forge. The file can be changed
+ * by hand, so it is read like the answer of a model. One that cannot be used counts as off, with
+ * no round: then Helm does nothing by itself until the owner turns the switch again.
  */
 function load(folder: string): Saved {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
   } catch {
-    return { on: false, rounds: [] };
+    saved = null;
   }
-  if (!isRecord(saved)) return { on: false, rounds: [] };
-  const rounds: unknown[] = Array.isArray(saved['rounds']) ? (saved['rounds'] as unknown[]) : [];
+  if (!isRecord(saved)) return { on: false, forge: false, rounds: [], starts: [] };
   return {
     on: saved['on'] === true,
-    rounds: rounds
+    forge: saved['forge'] === true,
+    rounds: listOf(saved['rounds'])
       .map(roundOf)
       .filter((round) => round !== null)
       .slice(0, KEPT),
+    starts: listOf(saved['starts'])
+      .map(startOf)
+      .filter((start) => start !== null),
   };
 }
 
@@ -271,10 +391,16 @@ export interface Io {
   ask: (job: Job) => Promise<Answer>;
   /** Has Radar run once for a project, and returns the board after it. */
   radar: (name: string) => Promise<Board>;
+  /** Has Forge work on one task of a project, and returns how that went. */
+  forge: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** True while Helm waits after a round in which something failed. */
+const recent = (last: Round, now: Date) =>
+  now.getTime() - Date.parse(last.at) < PACE.retry * 60_000;
 
 /** Deals with the tasks that wait for Helm. Null when none waits, or when nothing can be done now. */
 async function hear(
@@ -287,18 +413,18 @@ async function hear(
   const board = boardOf(project.name, io.root);
   const asked = waiting(board.tasks).slice(0, AT_ONCE);
   if (!asked.length) return null;
+  const saved = load(folder);
   // A job that failed would fail again in ten minutes, and each try works on the owner's plan.
   // So by itself Helm waits. The owner can have it look at once. A round after that job can have
   // done something else, so the last round is not always the one that tells.
-  const last = load(folder).rounds.find((one) => one.heard);
-  const since = last ? io.now().getTime() - Date.parse(last.at) : Infinity;
-  if (!force && last?.heard?.ok === false && since < PACE.retry * 60_000) return null;
+  const last = saved.rounds.find((one) => one.heard);
+  if (!force && last?.heard?.ok === false && recent(last, io.now())) return null;
   const models = await io.models();
   if (!models?.length) return null;
   try {
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
-      prompt: brief(project, profile, asked, board.tasks),
+      prompt: brief(project, profile, asked, board.tasks, saved.on && saved.forge),
       schema: SHAPE,
       check: (value) => unanswered(value, asked),
       model: models,
@@ -331,6 +457,63 @@ async function hear(
   }
 }
 
+/** How the work of Forge on a task ended, in one word. */
+function endOf(did: Forged | undefined): End {
+  // Forge writes how its work ended on the task. Without that nobody can tell how it did.
+  if (!did) return 'failed';
+  if (!did.ok) return did.why;
+  if (!did.pushed?.ok) return 'waits';
+  if (!did.released) return 'pushed';
+  if (!did.released.ok) return 'unreleased';
+  return did.released.test === 'broke' ? 'broke' : 'released';
+}
+
+/**
+ * Gives Forge the task that is next, and waits for the end of its work: two jobs of Helm at the
+ * same time would both draw on the plan of the owner. Null when Helm gave none.
+ */
+async function give(
+  project: Project,
+  folder: string,
+  io: Io,
+  force: boolean,
+): Promise<Given | null> {
+  // Read now and not when the round began: the owner may have turned a switch, or had Forge
+  // work, or had the project read again, while Helm dealt with the rest.
+  const { on, forge, rounds, starts } = load(folder);
+  if (!on || !forge || !project.repo) return null;
+  if (forgeOf(project.name, io.root).task !== null) return null;
+  if (readingOf(project.name, io.root).reading) return null;
+  const last = rounds.find((one) => one.forge);
+  if (!force && last?.forge?.ok === false && recent(last, io.now())) return null;
+  if (todayOf(starts, io.now()) >= PACE.day) return null;
+  const task = pick(boardOf(project.name, io.root).tasks, starts);
+  if (!task) return null;
+
+  // Written down before the work begins, and taken back when it did not begin. The app can be
+  // closed while Forge works. What was spent on the plan of the owner must count then too.
+  const start: Start = { task: task.id, at: io.now().toISOString() };
+  const note = (to: Start | null) => {
+    const saved = load(folder);
+    const others = saved.starts.filter((one) => one.task !== start.task || one.at !== start.at);
+    save(folder, { ...saved, starts: to ? [...others, to] : others });
+  };
+  note(start);
+  const did = await io.forge(project.name, task.id).catch((error: unknown): Forging => ({
+    ok: false,
+    why: 'failed',
+    detail: short(reason(error)),
+  }));
+  note(did.ok ? { ...start, ended: true } : null);
+  if (did.ok) {
+    const now = did.board.tasks.find((one) => one.id === task.id);
+    return { ok: true, task: task.id, end: endOf(now?.forged) };
+  }
+  // The owner was quicker. Helm looks again in its next round.
+  if (did.why === 'busy') return null;
+  return { ok: false, task: task.id, why: did.why, detail: did.detail };
+}
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
@@ -344,24 +527,47 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     // What stood in the way before a run began is not kept on the board, and not here either.
     if (ran && boardOf(project.name, io.root).last?.at === ran.at) radar = ran;
   }
-  if (!heard && !radar) return;
-  // Read again: the owner may have turned the switch while the round went on.
+  // Last, so that Forge gets the board as Helm and Radar left it.
+  const forge = await give(project, folder, io, force);
+  if (!heard && !radar && !forge) return;
+  // Read again: the owner may have turned a switch while the round went on.
   const saved = load(folder);
-  const round: Round = { at: io.now().toISOString(), heard, radar };
+  const round: Round = { at: io.now().toISOString(), heard, radar, forge };
   save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
 }
 
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
 
-const helmOf = (folder: string, name: string, root: string): Helm => ({
-  ...load(folder),
-  busy: going.has(folder),
-  waits: waiting(boardOf(name, root).tasks).map((task) => task.id),
+function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
+  const { on, forge, rounds, starts } = load(folder);
+  const { tasks } = boardOf(project.name, root);
+  // Forge works on this one already, and until its change is there the task looks untouched.
+  const at = forgeOf(project.name, root).task;
+  const next = project.repo
+    ? pick(
+        tasks.filter((task) => task.id !== at),
+        starts,
+      )
+    : null;
+  return {
+    on,
+    busy: going.has(folder),
+    waits: waiting(tasks).map((task) => task.id),
+    rounds,
+    forge: { on: forge, next: next?.id ?? null, today: todayOf(starts, now) },
+    pace: PACE,
+  };
+}
+
+const nothing = (): Helm => ({
+  on: false,
+  busy: false,
+  waits: [],
+  rounds: [],
+  forge: { on: false, next: null, today: 0 },
   pace: PACE,
 });
-
-const nothing = (): Helm => ({ on: false, busy: false, waits: [], rounds: [], pace: PACE });
 
 /**
  * Has Helm do one round for a project, and returns what is known of Helm after it. A round
@@ -375,35 +581,44 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
     models: readers,
     ask: live('helm'),
     radar: (project) => run(project, { root }),
+    forge: (project, id) => work(project, id, { root }),
     now: () => new Date(),
     ...io,
   };
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
-  let work = going.get(folder);
-  if (!work) {
-    work = once(project, folder, at, force).finally(() => going.delete(folder));
-    going.set(folder, work);
+  let now = going.get(folder);
+  if (!now) {
+    now = once(project, folder, at, force).finally(() => going.delete(folder));
+    going.set(folder, now);
   }
-  await work;
-  return helmOf(folder, project.name, root);
+  await now;
+  return helmOf(folder, project, root, at.now());
 }
 
 /** What is known of Helm for a project now. It asks no AI. */
-export function known(name: unknown, root = projectsRoot): Helm {
+export function known(name: unknown, root = projectsRoot, now = new Date()): Helm {
   const project = find(name, root);
-  return project ? helmOf(path.join(root, project.name), project.name, root) : nothing();
+  return project ? helmOf(path.join(root, project.name), project, root, now) : nothing();
 }
 
-/** Switches Helm on or off for a project. Only a plain yes switches it on. */
-export function turn(name: unknown, on: unknown, root = projectsRoot): Helm {
+/** Turns one of the two switches of a project. Only a plain yes switches it on. */
+function set(name: unknown, what: 'on' | 'forge', to: unknown, root: string): Helm {
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
-  save(folder, { ...load(folder), on: on === true });
-  return helmOf(folder, project.name, root);
+  save(folder, { ...load(folder), [what]: to === true });
+  return helmOf(folder, project, root, new Date());
 }
+
+/** Switches Helm on or off for a project. */
+export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'on', on, root);
+
+/** Switches on or off that Helm gives Forge tasks of a project. */
+export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'forge', on, root);
 
 let ticking = false;
 

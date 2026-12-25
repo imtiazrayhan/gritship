@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pace, Round } from '../../shared/helm';
 import { duty, hint, idle, queue, rhythm, told, wait } from './steering';
 
-const pace: Pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: 5 };
+const pace: Pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: 5, day: 3 };
 const at = '2026-12-25T12:00:00.000Z';
 
 describe('duty', () => {
@@ -44,7 +44,13 @@ describe('queue', () => {
 });
 
 describe('told', () => {
-  const round = (more: Partial<Round>): Round => ({ at, heard: null, radar: null, ...more });
+  const round = (more: Partial<Round>): Round => ({
+    at,
+    heard: null,
+    radar: null,
+    forge: null,
+    ...more,
+  });
 
   it('says what Helm answered, and which tool did the work', () => {
     expect(told(round({ heard: { ok: true, by: 'claude', settled: 1, added: 0 } }))).toBe(

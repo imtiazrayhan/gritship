@@ -2,10 +2,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Board, Ran, Task } from '../../shared/board';
+import type { Board, Forged, Ran, Task } from '../../shared/board';
+import type { Forging, Unstarted } from '../../shared/forge';
 import { Later, type Job } from './ask';
-import { known as boardOf, run } from './board';
-import { AT_ONCE, brief, due, known, PACE, round, tick, turn, watch } from './helm';
+import { forged, known as boardOf, run } from './board';
+import { work } from './forge';
+import {
+  AT_ONCE,
+  brief,
+  due,
+  known,
+  PACE,
+  pick,
+  round,
+  tick,
+  turn,
+  turnForge,
+  watch,
+} from './helm';
 import { read } from './profile';
 
 const made: string[] = [];
@@ -120,6 +134,46 @@ function radar(root: string, ran: Ran = twoAdded, kept = true) {
   return { names, start };
 }
 
+/** What Forge left of a task: a change on which no check ran yet. */
+const change = (more: Partial<Extract<Forged, { ok: true }>> = {}): Forged => ({
+  ok: true,
+  at: ago(0),
+  by: 'claude',
+  branch: 'gritship/task-1',
+  folder: '~/x',
+  files: [{ path: 'a.ts', added: 1, removed: 0 }],
+  more: 0,
+  ...more,
+});
+const commit = 'a'.repeat(40);
+const sent = { ok: true, at: ago(0), commit, base: 'main' } as const;
+const off = (why: Unstarted, detail: string | null = null): Forging => ({
+  ok: false,
+  why,
+  detail,
+});
+
+/**
+ * Stands in for Forge. It keeps the numbers of the tasks that it got. Work that begins is
+ * written on the task, as the real Forge does, and `did` can also say why it does not begin.
+ */
+function smith(root: string, did: Forged | Extract<Forging, { ok: false }> = change()) {
+  const got: number[] = [];
+  const start = (name: string, id: number): Promise<Forging> => {
+    got.push(id);
+    if (!('at' in did)) return Promise.resolve(did);
+    const noted = forged(name, id, did, '', root);
+    if (!noted.ok) throw new Error('The board of the test cannot be written.');
+    return Promise.resolve({ ok: true, board: noted.board });
+  };
+  return { got, start };
+}
+
+/** What is known of Helm and Forge while the switch for it was never turned. */
+const rest = { on: false, next: null, today: 0 };
+/** What helm.json holds. */
+const saved = (root: string) => JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8')) as object;
+
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
 const now = () => noon;
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
@@ -178,6 +232,69 @@ describe('due', () => {
   it('never has Radar run for a board that has no room', () => {
     expect(due(board(40, null, 0, 0), noon)).toBe(false);
     expect(due(board(40, ranAt(99), 0, 0), noon)).toBe(false);
+  });
+});
+
+describe('pick', () => {
+  const ready = (id: number, more: Partial<Task> = {}) => old(id, { auto: true, ...more });
+  const helms = (text: string, asks?: true) => ({
+    at: ago(1),
+    text,
+    by: 'helm' as const,
+    ...(asks ? { asks } : {}),
+  });
+
+  it('takes the most important task, and the oldest one among equals', () => {
+    const tasks = [
+      ready(1, { priority: 'p3' }),
+      ready(2),
+      ready(5, { priority: 'p1' }),
+      ready(4, { priority: 'p1' }),
+    ];
+
+    expect(pick(tasks)?.id).toBe(4);
+    expect(pick(tasks.slice(0, 2))?.id).toBe(2);
+    expect(pick(tasks.slice(0, 1))?.id).toBe(1);
+    expect(pick([])).toBeNull();
+  });
+
+  it('takes only an open task that Forge could do alone and never worked on', () => {
+    const why = ['later', 'blocked', 'empty', 'unsafe', 'failed'] as const;
+
+    expect(pick([old(1)])).toBeNull();
+    expect(pick([ready(1, { closed: { at: ago(1), as: 'done' } })])).toBeNull();
+    expect(pick([ready(1, { forged: change() })])).toBeNull();
+    for (const one of why) {
+      const left: Forged = { ok: false, at: ago(1), why: one, detail: null };
+      expect(pick([ready(1, { forged: left })]), one).toBeNull();
+    }
+    expect(pick([ready(1)])?.id).toBe(1);
+  });
+
+  it('leaves a task alone while something is open between the owner and Helm', () => {
+    // The owner wrote, and Helm has not answered.
+    expect(pick([ready(1, { notes: [mine('Wait.')] })])).toBeNull();
+    // A task of the owner's own that Helm has not looked at.
+    expect(pick([ready(1, { by: 'you' })])).toBeNull();
+    // Helm asked, and the owner has not answered. What Forge wrote after it is no answer.
+    const forges = { at: ago(0), text: 'I read the code.', by: 'forge' as const };
+    expect(pick([ready(1, { notes: [mine('Hm.'), helms('Which?', true)] })])).toBeNull();
+    expect(pick([ready(1, { notes: [helms('Which?', true), forges] })])).toBeNull();
+    // All was said.
+    expect(pick([ready(1, { notes: [mine('Hm.'), helms('Done.')] })])?.id).toBe(1);
+    const answered = [helms('Which?', true), mine('That one.'), helms('Done.')];
+    expect(pick([ready(1, { notes: answered })])?.id).toBe(1);
+  });
+
+  it('takes no task twice, also when nothing on it shows that Forge worked on it', () => {
+    const at = ago(3);
+
+    expect(pick([ready(1), ready(2)], [{ task: 1, at, ended: true }])?.id).toBe(2);
+    // The app was closed while Forge worked, and Forge left nothing.
+    expect(pick([ready(1), ready(2)], [{ task: 1, at }])?.id).toBe(1);
+    // The board was begun anew, and its first task has the number of an older one.
+    const anew = ready(1, { added: ago(2) });
+    expect(pick([anew], [{ task: 1, at, ended: true }])?.id).toBe(1);
   });
 });
 
@@ -243,6 +360,21 @@ describe('brief', () => {
     expect(prompt).toContain('Never say that something will be done to it either.');
   });
 
+  it('tells Helm that Forge begins by itself where the owner switched that on', () => {
+    const asked = [old(4, { by: 'you' })];
+
+    const prompt = brief(code, profile(), asked, asked, true);
+
+    expect(prompt).not.toContain('only when the owner presses its button');
+    expect(prompt).toContain(
+      'So Forge can begin on a task that you leave open with a yes for auto, before the owner looks at it again.',
+    );
+    expect(prompt).toContain(
+      'When the owner wants Forge to leave a task alone for now, set auto to no.',
+    );
+    expect(prompt).toContain('Never say that something will be done to it either.');
+  });
+
   it('says what does not show, and that a website has no repo', () => {
     const prompt = brief(site, words, [old(1, { by: 'claude', notes: [mine('Hm.')] })], []);
 
@@ -298,8 +430,11 @@ describe('round', () => {
           at: noon.toISOString(),
           heard: { ok: true, by: 'claude', settled: 2, added: 0 },
           radar: null,
+          forge: null,
         },
       ],
+      // Helm said that Forge could do task 2 alone.
+      forge: { ...rest, next: 2 },
       pace: PACE,
     });
     expect(known('thing', root)).toEqual(helm);
@@ -421,7 +556,7 @@ describe('round', () => {
     });
 
     expect(scout.names).toEqual(['thing']);
-    expect(helm.rounds).toEqual([{ at: noon.toISOString(), heard: null, radar: ran }]);
+    expect(helm.rounds).toEqual([{ at: noon.toISOString(), heard: null, radar: ran, forge: null }]);
     expect(ai.jobs).toHaveLength(0);
   });
 
@@ -438,7 +573,9 @@ describe('round', () => {
       now,
     });
 
-    expect(helm.rounds).toEqual([{ at: noon.toISOString(), heard: null, radar: failed }]);
+    expect(helm.rounds).toEqual([
+      { at: noon.toISOString(), heard: null, radar: failed, forge: null },
+    ]);
   });
 
   it('keeps no round for a run of Radar that could not begin', async () => {
@@ -674,6 +811,7 @@ describe('round', () => {
           detail: 'claude-sonnet-5-6: Claude failed: usage limit reached for [email]',
         },
         radar: null,
+        forge: null,
       },
     ]);
     // The task waits on.
@@ -936,14 +1074,382 @@ describe('round', () => {
 
   it('knows nothing of a project that is not there', async () => {
     const root = projects();
-    const none = { on: false, busy: false, waits: [], rounds: [], pace: PACE };
+    const none = { on: false, busy: false, waits: [], rounds: [], forge: rest, pace: PACE };
 
     for (const name of ['nothing', 'thing/repo', 7, null]) {
       expect(await round(name, { root, models: both, now })).toEqual(none);
       expect(known(name, root)).toEqual(none);
       expect(turn(name, true, root)).toEqual(none);
+      expect(turnForge(name, true, root)).toEqual(none);
     }
     expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
+  });
+});
+
+describe('round with Forge', () => {
+  type Start = (name: string, id: number) => Promise<Forging>;
+  const ready = (id: number, more: Partial<Task> = {}) => old(id, { auto: true, ...more });
+  const later = (minutes: number) => () => new Date(noon.getTime() + minutes * 60_000);
+  /** A round with both switches on, unless the test wrote another helm.json. */
+  const set = (root: string, more: object = {}) =>
+    fs.writeFileSync(
+      file(root, 'helm'),
+      JSON.stringify({ on: true, forge: true, rounds: [], starts: [], ...more }),
+    );
+  const start = (hours: number, task = 90 + hours) => ({ task, at: ago(hours), ended: true });
+  const ioOf = (root: string, forge: { start: Start }, more: object = {}) => ({
+    root,
+    models: both,
+    ask: tools({ tasks: [entry(1)] }).ask,
+    radar: radar(root).start,
+    forge: forge.start,
+    now,
+    ...more,
+  });
+
+  it('gives Forge the task that is next, and keeps which one and how it ended', async () => {
+    const root = projects();
+    putBoard(root, [ready(1), ready(2, { priority: 'p1' }), old(3, { priority: 'p1' })]);
+    set(root);
+    const forge = smith(root);
+
+    const helm = await round('thing', ioOf(root, forge), false);
+
+    // One task in a round, and no more.
+    expect(forge.got).toEqual([2]);
+    expect(helm.rounds).toEqual([
+      {
+        at: noon.toISOString(),
+        heard: null,
+        radar: null,
+        forge: { ok: true, task: 2, end: 'waits' },
+      },
+    ]);
+    expect(helm.forge).toEqual({ on: true, next: 1, today: 1 });
+    expect(saved(root)).toMatchObject({
+      starts: [{ task: 2, at: noon.toISOString(), ended: true }],
+    });
+    // What is kept says the same when the app reads it again.
+    expect(known('thing', root, noon)).toEqual(helm);
+  });
+
+  it('says in one word how the work of Forge ended', async () => {
+    const url = 'https://thing.example/';
+    const out = { ok: true, at: ago(0), commit, base: 'main', url } as const;
+    const ends: [Forged, string][] = [
+      [change(), 'waits'],
+      [change({ pushed: { ok: false, at: ago(0), why: 'access', detail: null, commit } }), 'waits'],
+      [change({ pushed: sent }), 'pushed'],
+      [
+        change({
+          pushed: sent,
+          released: { ok: false, at: ago(0), why: 'moved', detail: null, url },
+        }),
+        'unreleased',
+      ],
+      [change({ pushed: sent, released: { ...out, test: 'held' } }), 'released'],
+      [change({ pushed: sent, released: { ...out, test: 'broke' } }), 'broke'],
+      ...(['later', 'blocked', 'empty', 'unsafe', 'failed'] as const).map(
+        (why): [Forged, string] => [{ ok: false, at: ago(0), why, detail: null }, why],
+      ),
+    ];
+
+    for (const [did, end] of ends) {
+      const root = projects();
+      putBoard(root, [ready(1)]);
+      set(root);
+      const helm = await round('thing', ioOf(root, smith(root, did)), false);
+      expect(helm.rounds[0]?.forge, end).toEqual({ ok: true, task: 1, end });
+      expect(known('thing', root).rounds[0]?.forge, end).toEqual({ ok: true, task: 1, end });
+      // Also work that left no change counts, and its task is not given again.
+      expect(helm.forge, end).toEqual({ on: true, next: null, today: 1 });
+    }
+  });
+
+  it('gives Forge nothing while one of the two switches is off', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    const forge = smith(root);
+
+    for (const more of [{ on: false }, { forge: false }, { forge: 'yes' }, { forge: undefined }]) {
+      set(root, more);
+      // Also not when the owner has Helm look.
+      await round('thing', ioOf(root, forge));
+      await round('thing', ioOf(root, forge), false);
+    }
+    expect(forge.got).toEqual([]);
+
+    set(root);
+    await round('thing', ioOf(root, forge));
+    expect(forge.got).toEqual([1]);
+  });
+
+  it('gives Forge its task last, from the board as Helm and Radar left it', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { notes: [mine('First things first.')] }), ready(2)], null);
+    set(root);
+    const forge = smith(root);
+    const scout = radar(root);
+    const ai = tools({ tasks: [entry(1, { priority: 'p1' })] });
+
+    const helm = await round('thing', ioOf(root, forge, { ask: ai.ask, radar: scout.start }));
+
+    // Helm answered under task 1 and moved it up, so it is the next one now.
+    expect(forge.got).toEqual([1]);
+    expect(scout.names).toEqual(['thing']);
+    expect(helm.rounds).toHaveLength(1);
+    expect(helm.rounds[0]).toMatchObject({
+      heard: { ok: true, settled: 1 },
+      radar: { ok: true, added: 2 },
+      forge: { ok: true, task: 1 },
+    });
+    // Helm was told that its yes for auto can start Forge.
+    expect(ai.jobs[0]?.prompt).toContain('GritShip gives Forge open tasks by itself');
+  });
+
+  it('gives Forge at most 3 tasks on one day, whatever became of the rounds', async () => {
+    const root = projects();
+    putBoard(root, [ready(1), ready(2)]);
+    const forge = smith(root);
+    const midnight = new Date(2026, 11, 25).getTime();
+    const at = (ms: number) => new Date(midnight + ms).toISOString();
+    const starts = [
+      { task: 91, at: at(0), ended: true },
+      { task: 92, at: at(1000), ended: true },
+      // A clock that was set back gives no second helping. The app was closed during this one.
+      { task: 93, at: at(40 * 3_600_000) },
+    ];
+    // No round is left that tells of them.
+    set(root, { starts });
+
+    const full = await round('thing', ioOf(root, forge), false);
+    expect(PACE.day).toBe(3);
+    expect(forge.got).toEqual([]);
+    expect(full.rounds).toEqual([]);
+    expect(full.forge).toEqual({ on: true, next: 1, today: 3 });
+
+    // The owner cannot get past it with the button either.
+    await round('thing', ioOf(root, forge));
+    expect(forge.got).toEqual([]);
+
+    // One of them was given a moment before midnight.
+    set(root, { starts: [{ ...starts[0], at: at(-1) }, ...starts.slice(1)] });
+    expect(known('thing', root, noon).forge.today).toBe(2);
+    await round('thing', ioOf(root, forge), false);
+    expect(forge.got).toEqual([1]);
+    expect(known('thing', root, noon).forge.today).toBe(3);
+  });
+
+  it('does not give a task again whose change the owner discarded', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const forge = smith(root);
+
+    await round('thing', ioOf(root, forge), false);
+    forged('thing', 1, null, '', root);
+    const helm = await round('thing', ioOf(root, forge, { now: later(10) }), false);
+
+    expect(forge.got).toEqual([1]);
+    expect(helm.forge.next).toBeNull();
+  });
+
+  it('counts a start from the moment when the work begins, for the case that the app is closed', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const wait = held<Forging>();
+    const got: number[] = [];
+    const forge = {
+      start: (_name: string, id: number) => {
+        got.push(id);
+        return wait.promise;
+      },
+    };
+
+    const going = round('thing', ioOf(root, forge), false);
+    await vi.waitFor(() => expect(got).toEqual([1]));
+
+    // This is what the app finds when it opens again after it was closed now.
+    expect(saved(root)).toMatchObject({ starts: [{ task: 1, at: noon.toISOString() }] });
+    expect(known('thing', root, noon).forge.today).toBe(1);
+
+    wait.end(off('fetch'));
+    await going;
+  });
+
+  it('keeps why Forge did not begin, counts no start, and waits before it tries again', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const bad = smith(root, { ok: false, why: 'fetch', detail: 'fatal: no route' });
+
+    const helm = await round('thing', ioOf(root, bad), false);
+
+    expect(helm.rounds).toEqual([
+      {
+        at: noon.toISOString(),
+        heard: null,
+        radar: null,
+        forge: { ok: false, task: 1, why: 'fetch', detail: 'fatal: no route' },
+      },
+    ]);
+    expect(helm.forge).toEqual({ on: true, next: 1, today: 0 });
+    expect(saved(root)).toMatchObject({ starts: [] });
+
+    // By itself Helm waits, also after a round that did something else.
+    putBoard(root, [ready(1)], null);
+    await round('thing', ioOf(root, bad, { now: later(10) }), false);
+    await round('thing', ioOf(root, bad, { now: later(PACE.retry - 1) }), false);
+    expect(bad.got).toEqual([1]);
+    // The owner has it look: it tries at once.
+    await round('thing', ioOf(root, bad, { now: later(PACE.retry - 1) }));
+    expect(bad.got).toEqual([1, 1]);
+
+    const good = smith(root);
+    await round('thing', ioOf(root, good, { now: later(2 * PACE.retry - 2) }), false);
+    expect(good.got).toEqual([]);
+    const after = await round('thing', ioOf(root, good, { now: later(2 * PACE.retry - 1) }), false);
+    expect(good.got).toEqual([1]);
+    expect(after.forge.today).toBe(1);
+  });
+
+  it('takes a fault of Forge for a try that did not begin', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const forge = { start: () => Promise.reject(new Error('boom')) };
+
+    const helm = await round('thing', ioOf(root, forge), false);
+
+    expect(helm.rounds[0]?.forge).toEqual({ ok: false, task: 1, why: 'failed', detail: 'boom' });
+    expect(helm.forge.today).toBe(0);
+  });
+
+  it('keeps nothing when the owner had Forge work in the same moment', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const busy = smith(root, { ok: false, why: 'busy', detail: '7' });
+
+    const helm = await round('thing', ioOf(root, busy), false);
+
+    expect(busy.got).toEqual([1]);
+    expect(helm.rounds).toEqual([]);
+    expect(helm.forge.today).toBe(0);
+    // It does not wait for half an hour after that.
+    const forge = smith(root);
+    await round('thing', ioOf(root, forge, { now: later(10) }), false);
+    expect(forge.got).toEqual([1]);
+  });
+
+  it('starts nothing while Forge works for the project, and names another task as the next', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { priority: 'p1' }), ready(2)]);
+    set(root);
+    const wait = held<null>();
+    // The owner pressed the button of Forge on task 1. The real Forge knows then that it works.
+    const pressed = work('thing', 1, { root, models: () => wait.promise });
+    const forge = smith(root);
+
+    const helm = await round('thing', ioOf(root, forge), false);
+
+    expect(forge.got).toEqual([]);
+    expect(helm.rounds).toEqual([]);
+    expect(helm.forge).toEqual({ on: true, next: 2, today: 0 });
+    wait.end(null);
+    expect(await pressed).toMatchObject({ ok: false, why: 'ai' });
+    expect(known('thing', root, noon).forge.next).toBe(1);
+  });
+
+  it('starts nothing when a reading of the project began while Helm was at work', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { notes: [mine('Hm.')] })]);
+    set(root);
+    const forge = smith(root);
+    const wait = held<{ value: unknown; by: 'claude' }>();
+    let reading: Promise<unknown> = Promise.resolve();
+    const ai = tools({ tasks: [entry(1)] });
+
+    const helm = await round(
+      'thing',
+      ioOf(root, forge, {
+        ask: (job: Job) => {
+          reading = read('thing', {
+            root,
+            models: both,
+            ask: () => wait.promise,
+            refresh: () => Promise.resolve(null),
+          });
+          return ai.ask(job);
+        },
+      }),
+    );
+
+    expect(helm.rounds[0]).toMatchObject({ heard: { ok: true }, forge: null });
+    expect(forge.got).toEqual([]);
+    wait.end({ value: null, by: 'claude' });
+    await reading;
+  });
+
+  it('starts nothing for a project without a repo', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)], ranAt(1), 'example.com');
+    fs.writeFileSync(
+      file(root, 'helm', 'example.com'),
+      JSON.stringify({ on: true, forge: true, rounds: [] }),
+    );
+    const forge = smith(root);
+
+    const helm = await round('example.com', ioOf(root, forge), false);
+
+    expect(forge.got).toEqual([]);
+    expect(helm.forge).toEqual({ on: true, next: null, today: 0 });
+  });
+
+  it('takes the switches as they are when it is the turn of Forge', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { notes: [mine('Hm.')] })]);
+    set(root);
+    const forge = smith(root);
+    const ai = tools({ tasks: [entry(1)] });
+
+    const helm = await round(
+      'thing',
+      ioOf(root, forge, {
+        ask: (job: Job) => {
+          turnForge('thing', false, root);
+          return ai.ask(job);
+        },
+      }),
+      false,
+    );
+
+    expect(forge.got).toEqual([]);
+    expect(helm.forge.on).toBe(false);
+  });
+
+  it('keeps a switch that the owner turned while Forge worked', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root, { starts: [start(30)] });
+    const forge = smith(root);
+
+    const helm = await round(
+      'thing',
+      ioOf(root, {
+        start: (name: string, id: number) => {
+          turnForge('thing', false, root);
+          return forge.start(name, id);
+        },
+      }),
+      false,
+    );
+
+    expect(helm).toMatchObject({ on: true, forge: { on: false, today: 1 } });
+    expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'waits' });
+    // The start of the day before is still on the list.
+    expect(saved(root)).toMatchObject({ starts: [{ task: 120 }, { task: 1, ended: true }] });
   });
 });
 
@@ -962,6 +1468,7 @@ describe('known', () => {
       busy: false,
       waits: [1, 2],
       rounds: [],
+      forge: rest,
       pace: PACE,
     });
     fs.writeFileSync(file(root, 'board'), 'not json');
@@ -1007,11 +1514,49 @@ describe('known', () => {
       at: ago(1),
       heard: { ok: true, by: 'agy', settled: 2, added: 1 },
       radar: null,
+      forge: null,
     });
-    expect(helm.rounds[1]).toEqual({ at: ago(2), heard: null, radar: ranAt(2) });
+    expect(helm.rounds[1]).toEqual({ at: ago(2), heard: null, radar: ranAt(2), forge: null });
     const heard = helm.rounds[2]?.heard;
     expect(heard?.ok === false && heard.detail?.startsWith('a b xxx')).toBe(true);
     expect(heard?.ok === false && heard.detail).toHaveLength(300);
+  });
+
+  it('reads what Helm gave Forge in the same way', () => {
+    const root = projects();
+    const round = (forge: unknown) => ({ at: ago(1), heard: null, radar: null, forge });
+    const good = [
+      round({ ok: true, task: 4, end: 'pushed', extra: 1 }),
+      round({ ok: false, task: 5, why: 'fetch', detail: `a\nb ${'x'.repeat(900)}` }),
+    ];
+    const bad = [
+      round('task 4'),
+      round({ ok: true, task: 4, end: 'well' }),
+      round({ ok: true, task: 'four', end: 'pushed' }),
+      round({ ok: true, end: 'pushed' }),
+      round({ ok: false, task: 5, why: 'busy', detail: null }),
+      round({ task: 5, why: 'fetch', detail: null }),
+      { ...round({ ok: true, task: -1, end: 'pushed' }), radar: ranAt(1) },
+    ];
+    const starts = [
+      { task: 1, at: ago(1), ended: true, extra: 1 },
+      { task: 2, at: ago(2), ended: 'yes' },
+      { task: 'three', at: ago(1), ended: true },
+      { task: 4, at: 'today', ended: true },
+      'a start',
+    ];
+    fs.writeFileSync(
+      file(root, 'helm'),
+      JSON.stringify({ on: true, forge: true, rounds: [...bad, ...good], starts }),
+    );
+
+    const helm = known('thing', root, noon);
+
+    expect(helm.rounds).toHaveLength(2);
+    expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 4, end: 'pushed' });
+    const kept = helm.rounds[1]?.forge;
+    expect(kept?.ok === false && kept.detail).toHaveLength(300);
+    expect(helm.forge).toEqual({ on: true, next: null, today: 2 });
   });
 
   it('counts a file that cannot be used as off, with no round', () => {
@@ -1024,6 +1569,7 @@ describe('known', () => {
         busy: false,
         waits: [],
         rounds: [],
+        forge: rest,
         pace: PACE,
       });
     }
@@ -1040,7 +1586,12 @@ describe('turn', () => {
     expect(known('thing', root).on).toBe(true);
     expect(known('example.com', root).on).toBe(false);
     expect(turn('thing', false, root)).toMatchObject({ on: false, rounds });
-    expect(JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8'))).toEqual({ on: false, rounds });
+    expect(saved(root)).toEqual({
+      on: false,
+      forge: false,
+      rounds: [{ ...rounds[0], forge: null }],
+      starts: [],
+    });
   });
 
   it('is switched on by a plain yes only', () => {
@@ -1059,10 +1610,36 @@ describe('turn', () => {
     fs.writeFileSync(file(root, 'helm'), 'not json');
 
     expect(turn('thing', true, root)).toMatchObject({ on: true, rounds: [] });
-    expect(JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8'))).toEqual({
+    expect(saved(root)).toEqual({ on: true, forge: false, rounds: [], starts: [] });
+  });
+});
+
+describe('turnForge', () => {
+  it('switches on and off that Helm gives Forge tasks, for one project', () => {
+    const root = projects();
+    const rounds = [{ at: ago(2), heard: null, radar: ranAt(2) }];
+    // A file from before this switch was there.
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, rounds }));
+    expect(known('thing', root).forge.on).toBe(false);
+
+    expect(turnForge('thing', true, root)).toMatchObject({
       on: true,
-      rounds: [],
+      rounds,
+      forge: { on: true },
     });
+    expect(known('thing', root).forge.on).toBe(true);
+    expect(known('example.com', root).forge.on).toBe(false);
+    // The switch of Helm leaves it as it is, and the other way round.
+    expect(turn('thing', false, root)).toMatchObject({ on: false, forge: { on: true } });
+    expect(turnForge('thing', false, root)).toMatchObject({ on: false, forge: { on: false } });
+  });
+
+  it('is switched on by a plain yes only', () => {
+    const root = projects();
+
+    for (const on of ['true', 1, {}, null, undefined]) {
+      expect(turnForge('thing', on, root).forge.on, String(on)).toBe(false);
+    }
   });
 });
 
