@@ -1,19 +1,100 @@
 // What the screen of one project says about Helm, the agent that leads the others. Words only,
 // so they can be tested without a window.
 import type { Task } from '../../shared/board';
-import type { Pace, Round } from '../../shared/helm';
+import type { Forge } from '../../shared/forge';
+import type { End, Helm, Pace, Round } from '../../shared/helm';
+import type { Line } from './beaconing';
+import { refusal } from './forging';
 import { count, reason } from './planning';
+
+/** What the screen needs of a task to name it. */
+type Titled = Pick<Task, 'id' | 'title'>;
+
+/** A task by its title. One that is not on the board any more has its number only. */
+function named(id: number, tasks: readonly Titled[]): string {
+  const task = tasks.find((one) => one.id === id);
+  return task ? `the task "${task.title}"` : `task ${id}`;
+}
 
 /** What Helm does, said under its name. */
 export function duty(pace: Pace): string {
   return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is ${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open. Helm changes only the board, and nothing of your product.`;
 }
 
-/** Whether Helm works by itself, and what that costs. */
-export function rhythm(on: boolean, pace: Pace): string {
-  return on
-    ? `Helm is on. While GritShip is open, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar is due.`
-    : 'Helm is off. It looks at this project only when you have it look.';
+/** Whether Helm works by itself, and what that costs. `gives` is true when it gives Forge tasks. */
+export function rhythm(on: boolean, pace: Pace, gives = false): string {
+  if (!on) return 'Helm is off. It looks at this project only when you have it look.';
+  const when = gives
+    ? 'a task waits for it, a run of Radar is due, or it gives Forge a task'
+    : 'a task waits for it or a run of Radar is due';
+  return `Helm is on. While GritShip is open, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when ${when}.`;
+}
+
+/** Said while a round goes on. */
+export function busy(gives: boolean): string {
+  const long = gives ? ', and much longer when it gives Forge a task' : '';
+  return `Helm is at work. This can take a few minutes${long}. You can leave this screen, and it goes on.`;
+}
+
+/**
+ * What the switch does with which Helm gives Forge tasks, in paragraphs. It is said before the
+ * user turns the switch on: after that, code is changed and pushed without a press of a button.
+ */
+export function errand(on: boolean, pace: Pace): string[] {
+  const who = on
+    ? 'While Helm is on, it gives Forge'
+    : 'With this switch on, and while Helm is on, Helm gives Forge';
+  return [
+    `${who} one task in each round: the most important open task that Forge could do alone and has not worked on yet. It gives at most ${count(pace.day)} a day, and each task once. After that, only you can have Forge work on it again.`,
+    'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. Any other change waits for you on its task.',
+    'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
+  ];
+}
+
+/**
+ * How far a change can go that Helm has Forge make. `live` is the live page of the project when
+ * the release is switched on for it, or null.
+ */
+export function caution(live: string | null): Line {
+  return live
+    ? {
+        text: `Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.`,
+        problem: true,
+      }
+    : {
+        text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you make a pull request on GitHub and merge it.',
+        problem: false,
+      };
+}
+
+/** What goes on while Forge works. */
+const STEPS: Record<NonNullable<Forge['step']>, string> = {
+  code: 'an AI changes the code',
+  checks: 'the checks of the project run on the change',
+  fix: 'an AI corrects the change',
+  read: 'a second AI model reads the change',
+  push: 'GritShip pushes the branch of the change to GitHub',
+  release: 'GritShip releases the change and looks at the live page',
+};
+
+/** What comes next while Helm gives Forge tasks. `smith` is what Forge does now. */
+export function ahead(
+  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  smith: Forge,
+  tasks: readonly Titled[],
+): string {
+  if (smith.task !== null) {
+    const step = smith.step ? `: ${STEPS[smith.step]}` : '';
+    return `Forge works on ${named(smith.task, tasks)} now${step}. Helm gives it no other task before that is done.`;
+  }
+  if (!on) return 'Helm is off, so it gives Forge no task now.';
+  if (forge.today >= pace.day) {
+    return `Helm gave Forge ${count(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
+  }
+  if (forge.next === null) {
+    return 'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.';
+  }
+  return `Next, Helm gives Forge ${named(forge.next, tasks)}. It gave Forge ${count(forge.today)} so far today, and it gives ${pace.day} at most.`;
 }
 
 /** How many tasks wait for Helm. */
@@ -26,8 +107,24 @@ export function queue(waits: number, pace: Pace): string {
 
 const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 
-/** What Helm did in one round. */
-export function told({ heard, radar }: Round): string {
+/** How the work of Forge ended that Helm started. What it changed, and why it failed, is on the task. */
+const ENDS: Record<End, string> = {
+  waits: 'Forge changed the code. The change is not on GitHub, and waits for you on the task.',
+  pushed: 'Forge changed the code, and the branch of the change is on GitHub.',
+  unreleased:
+    'Forge changed the code, and the branch of the change is on GitHub. It was not released. The task says why.',
+  released: 'Forge changed the code, and the change was released to the main branch.',
+  broke:
+    'Forge changed the code, and the change was released. Then the live page stopped answering. The task says what followed.',
+  blocked: 'Forge left the code as it is. Its reason is on the task.',
+  empty: 'Forge changed no file of the repo.',
+  unsafe: 'GritShip removed the change, because it was not safe. The task says why.',
+  later: 'No AI could do the work then. The task says why.',
+  failed: 'Forge could not finish its work. The task says why.',
+};
+
+/** What Helm did in one round. `tasks` are the ones on the board, which it is told of by number. */
+export function told({ heard, radar, forge }: Round, tasks: readonly Titled[] = []): string {
   const said: string[] = [];
   if (heard?.ok) {
     const split = heard.added ? ` and added ${count(heard.added)} by a split` : '';
@@ -48,14 +145,33 @@ export function told({ heard, radar }: Round): string {
         : `The run added no task. ${reason(radar.why, radar.detail)}`,
     );
   }
+  if (forge) {
+    // Helm is named again: after a run of Radar, "it" would be Radar.
+    const task = named(forge.task, tasks);
+    said.push(
+      forge.ok
+        ? `Helm gave Forge ${task}. ${ENDS[forge.end]}`
+        : `Helm wanted to give Forge ${task}, and Forge did not begin. ${refusal(forge.why, forge.detail)}`,
+    );
+  }
   return said.join(' ');
 }
 
-/** Said after a look that the user asked for, and in which Helm did nothing. */
-export function idle(waits: number): string {
-  return waits === 0
-    ? 'Helm looked. No task waits for it, and it started no run of Radar.'
-    : 'Helm looked and answered nothing this time. The tasks wait on.';
+/** True for a round in which something failed or left nothing. */
+export function wrong({ heard, radar, forge }: Round): boolean {
+  if (heard?.ok === false || radar?.ok === false || forge?.ok === false) return true;
+  return forge !== null && !['waits', 'pushed', 'released'].includes(forge.end);
+}
+
+/**
+ * Said after a look that the user asked for, and in which Helm did nothing. `gives` is true when
+ * Helm gives Forge tasks.
+ */
+export function idle(waits: number, gives = false): string {
+  if (waits > 0) return 'Helm looked and answered nothing this time. The tasks wait on.';
+  return gives
+    ? 'Helm looked. No task waits for it, it started no run of Radar, and it gave Forge no task.'
+    : 'Helm looked. No task waits for it, and it started no run of Radar.';
 }
 
 /** Said where a comment is written: who reads it, and when. */
@@ -63,7 +179,7 @@ export function hint(on: boolean): string {
   const reads = on
     ? 'Helm reads your comment in its next round, does on the board what it asks for, and answers here.'
     : 'Helm is off for this project. It reads your comment when you switch it on or have it look.';
-  return `${reads} Forge reads it when you have it work on the task.`;
+  return `${reads} Forge reads it when it works on the task.`;
 }
 
 /**

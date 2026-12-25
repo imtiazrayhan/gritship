@@ -22,7 +22,7 @@ export function promise(project: Project, again: boolean): string {
 
 /** Said under the suggested agents: which of them work now, and where on the screen. */
 export const BUILT =
-  'Of these four, Radar works, and Forge changes code when you ask it to, on a task below. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal finds people and drafts an email for each when you ask it to, in a part of its own after the tasks.';
+  'Of these four, Radar works, and Forge changes code for a task below, when you ask it to or when you let Helm give it tasks. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal finds people and drafts an email for each when you ask it to, in a part of its own after the tasks.';
 
 /** Why a project was not read, or the user's words not saved. */
 export function trouble(why: Unread, detail: string | null): string {

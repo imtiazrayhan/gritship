@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { Pace, Round } from '../../shared/helm';
-import { duty, hint, idle, queue, rhythm, told, wait } from './steering';
+import type { Task } from '../../shared/board';
+import type { Forge } from '../../shared/forge';
+import type { End, Giving, Pace, Round } from '../../shared/helm';
+import {
+  ahead,
+  busy,
+  caution,
+  duty,
+  errand,
+  hint,
+  idle,
+  queue,
+  rhythm,
+  told,
+  wait,
+  wrong,
+} from './steering';
 
 const pace: Pace = { every: 10, stale: 24, quiet: 6, few: 5, retry: 30, once: 5, day: 3 };
 const at = '2026-12-25T12:00:00.000Z';
@@ -27,6 +42,113 @@ describe('rhythm', () => {
   it('says that Helm does nothing by itself when it is off', () => {
     expect(rhythm(false, pace)).toBe(
       'Helm is off. It looks at this project only when you have it look.',
+    );
+    expect(rhythm(false, pace, true)).toBe(rhythm(false, pace));
+  });
+
+  it('says that the work of Forge is on the AI plan too, when Helm gives it tasks', () => {
+    expect(rhythm(true, pace, true)).toBe(
+      'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
+    );
+  });
+});
+
+describe('busy', () => {
+  it('says that Helm is at work, and that a round with Forge takes longer', () => {
+    expect(busy(false)).toBe(
+      'Helm is at work. This can take a few minutes. You can leave this screen, and it goes on.',
+    );
+    expect(busy(true)).toBe(
+      'Helm is at work. This can take a few minutes, and much longer when it gives Forge a task. You can leave this screen, and it goes on.',
+    );
+  });
+});
+
+describe('errand', () => {
+  it('says all that follows from the switch, before the user turns it on', () => {
+    expect(errand(false, pace)).toEqual([
+      'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It gives at most 3 tasks a day, and each task once. After that, only you can have Forge work on it again.',
+      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. Any other change waits for you on its task.',
+      'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
+    ]);
+    expect(errand(false, { ...pace, day: 5 })[0]).toContain('at most 5 tasks a day');
+  });
+
+  it('says the same while the switch is on', () => {
+    const [what, ...rest] = errand(false, pace);
+
+    expect(errand(true, pace)).toEqual([
+      what?.replace(
+        'With this switch on, and while Helm is on, Helm gives',
+        'While Helm is on, it gives',
+      ),
+      ...rest,
+    ]);
+  });
+});
+
+describe('caution', () => {
+  it('says plainly that a change goes live without the user when the release is on', () => {
+    expect(caution('https://thing.example/')).toEqual({
+      text: 'Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
+      problem: true,
+    });
+  });
+
+  it('says that nothing reaches the main branch when the release is off', () => {
+    expect(caution(null)).toEqual({
+      text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you make a pull request on GitHub and merge it.',
+      problem: false,
+    });
+  });
+});
+
+describe('ahead', () => {
+  const tasks = [
+    { id: 4, title: 'Fix the login' },
+    { id: 7, title: 'Add a title' },
+  ];
+  const rest: Forge = { task: null, step: null };
+  const helm = (forge: Partial<Giving> = {}, on = true) => ({
+    on,
+    forge: { on: true, next: 4, today: 0, ...forge },
+    pace,
+  });
+
+  it('names the task that is next, and how many were given today', () => {
+    expect(ahead(helm(), rest, tasks)).toBe(
+      'Next, Helm gives Forge the task "Fix the login". It gave Forge no task so far today, and it gives 3 at most.',
+    );
+    expect(ahead(helm({ next: 7, today: 1 }), rest, tasks)).toBe(
+      'Next, Helm gives Forge the task "Add a title". It gave Forge one task so far today, and it gives 3 at most.',
+    );
+    // The board that the screen has can be some seconds older.
+    expect(ahead(helm({ next: 9 }), rest, tasks)).toContain('gives Forge task 9.');
+  });
+
+  it('says why nothing is next', () => {
+    expect(ahead(helm({ next: null }), rest, tasks)).toBe(
+      'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.',
+    );
+    expect(ahead(helm({ today: 3 }), rest, tasks)).toBe(
+      'Helm gave Forge 3 tasks today, and that is the most for one day. It can give the next one tomorrow.',
+    );
+    expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('gave Forge 4 tasks');
+    expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
+  });
+
+  it('says what Forge works on now, and which step goes on', () => {
+    const at = (step: NonNullable<Forge['step']>) => ahead(helm(), { task: 7, step }, tasks);
+    const steps = ['code', 'checks', 'fix', 'read', 'push', 'release'] as const;
+
+    expect(at('code')).toBe(
+      'Forge works on the task "Add a title" now: an AI changes the code. Helm gives it no other task before that is done.',
+    );
+    expect(at('checks')).toContain('the checks of the project run on the change.');
+    expect(new Set(steps.map(at)).size).toBe(steps.length);
+    // Also at the last task of the day, and after the user switched Helm off meanwhile.
+    expect(ahead(helm({ today: 3 }, false), { task: 7, step: 'read' }, tasks)).toContain(
+      'Forge works on the task "Add a title" now: a second AI model reads the change.',
     );
   });
 });
@@ -88,6 +210,67 @@ describe('told', () => {
     );
   });
 
+  const tasks: Pick<Task, 'id' | 'title'>[] = [{ id: 4, title: 'Fix the login' }];
+  const ends: End[] = [
+    'later',
+    'blocked',
+    'empty',
+    'unsafe',
+    'failed',
+    'waits',
+    'pushed',
+    'unreleased',
+    'released',
+    'broke',
+  ];
+
+  it('says which task Helm gave Forge, and how that ended', () => {
+    const gave = (end: End) => told(round({ forge: { ok: true, task: 4, end } }), tasks);
+
+    expect(gave('pushed')).toBe(
+      'Helm gave Forge the task "Fix the login". Forge changed the code, and the branch of the change is on GitHub.',
+    );
+    expect(gave('waits')).toBe(
+      'Helm gave Forge the task "Fix the login". Forge changed the code. The change is not on GitHub, and waits for you on the task.',
+    );
+    expect(gave('released')).toContain('the change was released to the main branch.');
+    expect(gave('blocked')).toContain('Forge left the code as it is. Its reason is on the task.');
+    expect(new Set(ends.map(gave)).size).toBe(ends.length);
+    // A task that was taken out of board.json by hand has no title any more.
+    expect(told(round({ forge: { ok: true, task: 9, end: 'pushed' } }), tasks)).toMatch(
+      /^Helm gave Forge task 9\. /,
+    );
+  });
+
+  it('says why Forge did not begin', () => {
+    expect(
+      told(
+        round({ forge: { ok: false, task: 4, why: 'fetch', detail: 'fatal: no route' } }),
+        tasks,
+      ),
+    ).toBe(
+      'Helm wanted to give Forge the task "Fix the login", and Forge did not begin. The newest state of the repo could not be fetched: "fatal: no route". Check your internet connection and this Mac\'s sign-in to GitHub, then try again.',
+    );
+    expect(told(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }), tasks)).toBe(
+      'Helm wanted to give Forge the task "Fix the login", and Forge did not begin. No AI tool is ready. Go back to the AI tools and connect one.',
+    );
+  });
+
+  it('says all of it when a round did all, and leaves no doubt who gave the task', () => {
+    expect(
+      told(
+        round({
+          heard: { ok: true, by: 'claude', settled: 1, added: 0 },
+          radar: { ok: true, at, by: 'agy', added: 1, summary: '' },
+          forge: { ok: true, task: 4, end: 'empty' },
+        }),
+        tasks,
+      ),
+    ).toBe(
+      'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
+    );
+  });
+
   it('says both when a round did both', () => {
     expect(
       told(
@@ -102,20 +285,51 @@ describe('told', () => {
   });
 });
 
+describe('wrong', () => {
+  const round = (more: Partial<Round>): Round => ({
+    at,
+    heard: null,
+    radar: null,
+    forge: null,
+    ...more,
+  });
+  const ended = (end: End) => wrong(round({ forge: { ok: true, task: 4, end } }));
+
+  it('is true for a round in which something failed', () => {
+    expect(wrong(round({ heard: { ok: false, why: 'later', detail: null } }))).toBe(true);
+    expect(wrong(round({ radar: { ok: false, at, why: 'fetch', detail: null } }))).toBe(true);
+    expect(wrong(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }))).toBe(true);
+    const bad = ['later', 'blocked', 'empty', 'unsafe', 'failed', 'unreleased', 'broke'] as const;
+    for (const end of bad) expect(ended(end), end).toBe(true);
+  });
+
+  it('is false for a round in which all went well', () => {
+    expect(wrong(round({ heard: { ok: true, by: 'agy', settled: 1, added: 0 } }))).toBe(false);
+    for (const end of ['waits', 'pushed', 'released'] as const) expect(ended(end), end).toBe(false);
+  });
+});
+
 describe('idle', () => {
   it('says that a look did nothing, and whether tasks wait on', () => {
     expect(idle(0)).toBe('Helm looked. No task waits for it, and it started no run of Radar.');
     expect(idle(2)).toBe('Helm looked and answered nothing this time. The tasks wait on.');
+  });
+
+  it('says that Forge got no task, where Helm gives it tasks', () => {
+    expect(idle(0, true)).toBe(
+      'Helm looked. No task waits for it, it started no run of Radar, and it gave Forge no task.',
+    );
+    expect(idle(2, true)).toBe(idle(2));
   });
 });
 
 describe('hint', () => {
   it('says who reads a comment, and when', () => {
     expect(hint(true)).toBe(
-      'Helm reads your comment in its next round, does on the board what it asks for, and answers here. Forge reads it when you have it work on the task.',
+      'Helm reads your comment in its next round, does on the board what it asks for, and answers here. Forge reads it when it works on the task.',
     );
     expect(hint(false)).toBe(
-      'Helm is off for this project. It reads your comment when you switch it on or have it look. Forge reads it when you have it work on the task.',
+      'Helm is off for this project. It reads your comment when you switch it on or have it look. Forge reads it when it works on the task.',
     );
   });
 });
