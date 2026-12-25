@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../shared/project';
-import type { Draft, Marked, Sought } from '../../shared/signal';
+import type { Unposted } from '../../shared/mail';
+import type { Draft, Marked, Sent, Sought } from '../../shared/signal';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
 import { claude } from './claude';
@@ -18,10 +19,12 @@ import {
   PER_DAY,
   proposed,
   run,
+  send,
   source,
   SUBJECT,
   TOLD,
   WAITING,
+  type Post,
 } from './signal';
 
 const made: string[] = [];
@@ -132,7 +135,7 @@ const now = () => noon;
 const quiet = () => {};
 
 /** What is known of Signal after an action of the owner that must have worked. */
-const after = (marked: Marked) => {
+const after = (marked: Marked | Sent) => {
   if (!marked.ok) throw new Error(`not marked: ${marked.why}`);
   return marked.signal;
 };
@@ -1189,6 +1192,197 @@ describe('mark', () => {
       'project.json',
       'signal.json',
     ]);
+  });
+});
+
+describe('send', () => {
+  /** Stands in for the way to a server. It keeps what it got, and says what the test says. */
+  const way = (...answers: (Unposted | null)[]) => {
+    const got: Parameters<Post>[] = [];
+    const post: Post = (...given) => {
+      got.push(given);
+      return Promise.resolve(answers.shift() ?? null);
+    };
+    return { got, post };
+  };
+  /** A way on which each email waits until the test lets it arrive. */
+  const slow = () => {
+    const ends: ((why: Unposted | null) => void)[] = [];
+    const post: Post = () => new Promise((end) => ends.push(end));
+    return { ends, post };
+  };
+  const waiting = (count = 2) => {
+    const root = projects();
+    put(root, { drafts: olds(count), last: null });
+    return root;
+  };
+
+  it('gives one draft to the server, and writes down that it was sent, through what and when', async () => {
+    const root = waiting(3);
+    const { got, post } = way();
+
+    const did = await send('thing', 2, 'gmail', post, root, now);
+
+    const { email, subject, body } = old(2);
+    expect(got).toEqual([['gmail', { to: email, subject, body }, expect.any(String)]]);
+    const closed = { at: noon.toISOString(), as: 'sent', through: 'gmail' } as const;
+    expect(after(did).drafts).toEqual([old(1), old(2, { closed }), old(3)]);
+    expect(known('thing', root, noon)).toEqual(after(did));
+    expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
+  });
+
+  it('leaves the draft waiting when it did not go out, or when nobody can tell', async () => {
+    const root = waiting();
+    const before = fs.readFileSync(file(root), 'utf8');
+    for (const why of ['none', 'locked', 'draft', 'signin', 'offline', 'unsure'] as const) {
+      const { post } = way(why);
+      expect(await send('thing', 1, 'resend', post, root, now)).toEqual({
+        ok: false,
+        why,
+        detail: null,
+      });
+    }
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+    // Each try was free to be made again.
+    expect(
+      after(await send('thing', 1, 'resend', way().post, root, now)).drafts[0]?.closed?.as,
+    ).toBe('sent');
+  });
+
+  it('refuses a second send of a draft while the first goes on, and lets another draft go', async () => {
+    const root = waiting();
+    const { ends, post } = slow();
+
+    const first = send('thing', 1, 'gmail', post, root, now);
+    const busy = { ok: false, why: 'busy', detail: null };
+    expect(await send('thing', 1, 'gmail', post, root, now)).toEqual(busy);
+    // Not through the other connection either.
+    expect(await send('thing', 1, 'resend', post, root, now)).toEqual(busy);
+    const other = send('thing', 2, 'gmail', post, root, now);
+    expect(ends).toHaveLength(2);
+
+    ends[0]?.(null);
+    ends[1]?.(null);
+    expect((await first).ok).toBe(true);
+    expect((await other).ok).toBe(true);
+    // Sent is sent.
+    expect(await send('thing', 1, 'gmail', post, root, now)).toEqual({
+      ok: false,
+      why: 'closed',
+      detail: 'sent',
+    });
+    expect(ends).toHaveLength(2);
+    expect(known('thing', root, noon).drafts.map((draft) => draft.closed?.as)).toEqual([
+      'sent',
+      'sent',
+    ]);
+  });
+
+  it('changes nothing about a draft that is on its way, and opens it in no mail program', async () => {
+    const root = waiting();
+    const { ends, post } = slow();
+    const going = send('thing', 1, 'gmail', post, root, now);
+
+    // A draft that was dismissed and went out all the same would make the record untrue.
+    for (const as of ['sent', 'dismissed']) {
+      expect(mark('thing', 1, as, root, noon)).toEqual({ ok: false, why: 'busy', detail: null });
+    }
+    expect(letter('thing', 1, root)).toBeNull();
+    expect(letter('thing', 2, root)).not.toBeNull();
+
+    ends[0]?.('refused');
+    await going;
+    expect(letter('thing', 1, root)).not.toBeNull();
+    expect(mark('thing', 1, 'dismissed', root, noon).ok).toBe(true);
+  });
+
+  it('keeps what else was written on the record while the email was on its way', async () => {
+    const root = waiting();
+    const { ends, post } = slow();
+    const going = send('thing', 1, 'gmail', post, root, now);
+    mark('thing', 2, 'dismissed', root, noon);
+    ends[0]?.(null);
+
+    expect(after(await going).drafts.map((draft) => draft.closed?.as)).toEqual([
+      'sent',
+      'dismissed',
+    ]);
+  });
+
+  it('says so when an email went out and the record cannot be written, and sends it no more', async () => {
+    const root = waiting();
+    const whole = fs.readFileSync(file(root), 'utf8');
+    const { ends, post } = slow();
+    const going = send('thing', 1, 'gmail', post, root, now);
+    put(root, 'not json');
+    ends[0]?.(null);
+
+    const unwritten = { ok: false, why: 'unwritten', detail: null };
+    expect(await going).toEqual(unwritten);
+    expect(fs.readFileSync(file(root), 'utf8')).toBe('not json');
+
+    // The owner corrects the file. The draft waits in it, and it went out all the same.
+    put(root, whole);
+    expect(await send('thing', 1, 'gmail', post, root, now)).toEqual(unwritten);
+    expect(ends).toHaveLength(1);
+    expect(after(mark('thing', 1, 'sent', root, noon)).drafts[0]?.closed?.as).toBe('sent');
+  });
+
+  it('cannot tell when the way to the server fails without a reason', async () => {
+    const root = waiting();
+    const post: Post = () => Promise.reject(new Error('a secret could stand here'));
+
+    expect(await send('thing', 1, 'gmail', post, root, now)).toEqual({
+      ok: false,
+      why: 'unsure',
+      detail: null,
+    });
+  });
+
+  it('gives one draft the same name each time, and each draft a name of its own', async () => {
+    const root = waiting();
+    put(root, { drafts: olds(1), last: null }, 'example.com');
+    const { got, post } = way('unsure', 'unsure', 'unsure', 'unsure');
+    await send('thing', 1, 'resend', post, root, now);
+    await send('thing', 1, 'resend', post, root, now);
+    await send('thing', 2, 'resend', post, root, now);
+    await send('example.com', 1, 'resend', post, root, now);
+
+    const names = got.map(([, , once]) => once);
+    expect(names[1]).toBe(names[0]);
+    expect(new Set(names).size).toBe(3);
+    // Resend takes 256 letters at most. The name goes to it, so it says nothing of the person.
+    for (const name of names) expect(name).toMatch(/^[\da-f]{64}$/);
+  });
+
+  it('gives no server anything for a draft that is not there, or that does not wait', async () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { closed: sent }), old(2, { closed: dismissed })], last: null });
+    const { got, post } = way();
+    const cases: [unknown, unknown, unknown, string][] = [
+      ['thing', 1, 'gmail', 'closed'],
+      ['thing', 2, 'gmail', 'closed'],
+      ['thing', 9, 'gmail', 'gone'],
+      ['thing', '1', 'gmail', 'gone'],
+      ['example.com', 1, 'gmail', 'gone'],
+      ['../thing', 1, 'gmail', 'unknown'],
+      ['thing', 1, 'smtp.example.com', 'none'],
+      ['thing', 1, undefined, 'none'],
+    ];
+    for (const [name, id, service, why] of cases) {
+      expect(await send(name, id, service, post, root, now), why).toMatchObject({ ok: false, why });
+    }
+    put(root, 'not json');
+    expect(await send('thing', 1, 'gmail', post, root, now)).toMatchObject({ why: 'unreadable' });
+    expect(got).toEqual([]);
+  });
+
+  it('trusts no record in which a draft went through something that is no connection', () => {
+    const root = projects();
+    const closed = { ...sent, through: 'pigeon' };
+    put(root, { drafts: [{ ...old(1), closed }], last: null });
+
+    expect(known('thing', root, noon).readable).toBe(false);
   });
 });
 

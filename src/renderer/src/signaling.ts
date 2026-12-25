@@ -163,13 +163,15 @@ export function refusal(why: Unmarked, detail: string | null): string {
             : 'sent or dismissed';
       return `This draft was ${how} before, and it stays so.`;
     }
+    case 'busy':
+      return 'GritShip sends this draft now. Wait until that ended.';
   }
 }
 
 /** Why the app opened no mail program for a draft, or no page. */
 export function unopened(what: 'mail' | 'page'): string {
   return what === 'mail'
-    ? 'There is no draft to open. It does not wait for you any more, or the file signal.json cannot be read.'
+    ? 'There is no draft to open. It does not wait for you any more, GritShip sends it now, or the file signal.json cannot be read.'
     : 'There is no page to open. The draft is not in the file signal.json any more, or the file cannot be read.';
 }
 

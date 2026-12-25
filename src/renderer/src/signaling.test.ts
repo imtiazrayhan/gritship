@@ -302,6 +302,7 @@ describe('refusal', () => {
       ],
       gone: [null, 'This draft is not in the file signal.json any more.'],
       closed: ['sent', 'This draft was marked as sent before, and it stays so.'],
+      busy: [null, 'GritShip sends this draft now. Wait until that ended.'],
       failed: ['boom', 'That did not work: "boom". Try again.'],
     };
 
@@ -320,7 +321,7 @@ describe('refusal', () => {
 describe('unopened', () => {
   it('says why no mail and no page opened', () => {
     expect(unopened('mail')).toBe(
-      'There is no draft to open. It does not wait for you any more, or the file signal.json cannot be read.',
+      'There is no draft to open. It does not wait for you any more, GritShip sends it now, or the file signal.json cannot be read.',
     );
     expect(unopened('page')).toBe(
       'There is no page to open. The draft is not in the file signal.json any more, or the file cannot be read.',

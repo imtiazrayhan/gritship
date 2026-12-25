@@ -1,6 +1,8 @@
 // What the app's main process and its page tell each other about Signal, the agent that finds
 // people who are worth one email: its drafts, the run that adds them, and what the owner does
-// with them. GritShip sends no email. Types only: the page gets no code from here.
+// with them. A run sends nothing. GritShip sends one draft at a time, when the owner asks for it
+// and has connected Gmail or Resend. Types only: the page gets no code from here.
+import type { Service, Unposted } from './mail';
 
 /**
  * Why a person is worth an email. link: their site could link to the product. partner: their
@@ -12,8 +14,13 @@ export type Kind = 'link' | 'partner';
 export interface Closed {
   /** When, as an ISO date. */
   at: string;
-  /** sent: the owner sent it from their own mail program, and said so. dismissed: the owner does not want it sent. */
+  /**
+   * sent: GritShip sent it through a connection, or the owner sent it from their own mail program
+   * and said so. dismissed: the owner does not want it sent.
+   */
   as: 'sent' | 'dismissed';
+  /** The connection through which GritShip sent it. Not there for any other end. */
+  through?: Service;
 }
 
 /**
@@ -120,9 +127,21 @@ export type Unmarked =
   | 'gone'
   /** The draft was sent or dismissed already, and stays as it is. `detail` says which: sent or dismissed. */
   | 'closed'
+  /** GritShip sends the draft at this moment. */
+  | 'busy'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
 /** What an action of the owner did: Signal after it, or why it was not done. */
 export type Marked =
   { ok: true; signal: Signal } | { ok: false; why: Unmarked; detail: string | null };
+
+/** Why a draft was not sent, or what is not known of it. */
+export type Unsent =
+  | Unmarked
+  | Unposted
+  /** It went out, and that could not be written down. It is not sent again while the app is open. */
+  | 'unwritten';
+
+/** What came of the sending of a draft: Signal after it, or why the draft still waits. */
+export type Sent = { ok: true; signal: Signal } | { ok: false; why: Unsent; detail: string | null };

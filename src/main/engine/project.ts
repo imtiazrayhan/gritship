@@ -330,7 +330,7 @@ let adding = false;
 
 /**
  * Makes a project from a link to a GitHub repo or to a website. A repo is cloned with the git
- * sign-in that the Mac already has. The app asks for no sign-in and keeps none.
+ * sign-in that the Mac already has. The app asks for no sign-in to GitHub and keeps none.
  */
 export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   const to = target(link);
