@@ -13,10 +13,12 @@ import {
   brief,
   choose,
   known,
+  letter,
   mark,
   PER_DAY,
   proposed,
   run,
+  source,
   SUBJECT,
   TOLD,
   WAITING,
@@ -1187,6 +1189,168 @@ describe('mark', () => {
       'project.json',
       'signal.json',
     ]);
+  });
+});
+
+describe('letter', () => {
+  /** What a mail program reads in a link. It takes a plus sign for a plus sign, and not for a space. */
+  const opened = (link: string | null) => {
+    if (link === null) throw new Error('no link');
+    const url = new URL(link);
+    const fields = url.search
+      .slice(1)
+      .split('&')
+      .map((field) => {
+        const at = field.indexOf('=');
+        return [field.slice(0, at), decodeURIComponent(field.slice(at + 1))];
+      });
+    return {
+      protocol: url.protocol,
+      to: decodeURIComponent(url.pathname),
+      fields,
+      hash: url.hash,
+    };
+  };
+
+  it('opens a draft in a mail program: its address, its subject and its body, and nothing else', () => {
+    const root = projects();
+    put(root, { drafts: olds(2), last: null });
+
+    expect(opened(letter('thing', 2, root))).toEqual({
+      protocol: 'mailto:',
+      to: 'someone@old2.example.net',
+      fields: [
+        ['subject', 'A tool for your list'],
+        // A mail program ends a line with two characters.
+        [
+          'body',
+          'Hello Sam,\r\n\r\nI make a tool that counts visits.\r\n\r\nThank you for reading.',
+        ],
+      ],
+      hash: '',
+    });
+  });
+
+  it('keeps every letter of a draft, and lets none of them add a field', () => {
+    const root = projects();
+    const subject = 'Q&A: is 5 + 5% = 5? #1';
+    const body =
+      'Caf\u00e9 & co?cc=other@example.net&bcc=other@example.net#top\n100% = a + b, \u{1f44b} %0Abcc:x';
+    const email = 'some.one+news@old1.example.net';
+    put(root, { drafts: [old(1, { subject, body, email })], last: null });
+
+    expect(opened(letter('thing', 1, root))).toEqual({
+      protocol: 'mailto:',
+      to: email,
+      fields: [
+        ['subject', subject],
+        ['body', body.replace('\n', '\r\n')],
+      ],
+      hash: '',
+    });
+  });
+
+  // Some mail programs read a plus sign in a link as a space, also in the address. Written as
+  // a code, it is a plus sign to all of them.
+  it('writes no plus sign as it is, so that none can be read as a space', () => {
+    const root = projects();
+    const email = 'team+partners@old1.example.net';
+    put(root, { drafts: [old(1, { subject: 'A + B', body: '1 + 1', email })], last: null });
+
+    const link = letter('thing', 1, root);
+
+    expect(link).not.toContain('+');
+    expect(opened(link)).toMatchObject({
+      to: email,
+      fields: [
+        ['subject', 'A + B'],
+        ['body', '1 + 1'],
+      ],
+    });
+  });
+
+  it('makes a link of a draft that holds half a letter', () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { subject: 'A \ud83d tool' })], last: null });
+
+    expect(opened(letter('thing', 1, root)).fields[0]).toEqual(['subject', 'A \ufffd tool']);
+  });
+
+  it('opens no draft that was sent or dismissed', () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { closed: sent }), old(2, { closed: dismissed })], last: null });
+
+    // A person gets such a mail once.
+    expect(letter('thing', 1, root)).toBeNull();
+    expect(letter('thing', 2, root)).toBeNull();
+  });
+
+  it('opens a draft no more once the owner said that it was sent', () => {
+    const root = projects();
+    put(root, { drafts: olds(1), last: null });
+
+    expect(letter('thing', 1, root)).not.toBeNull();
+    mark('thing', 1, 'sent', root, noon);
+    expect(letter('thing', 1, root)).toBeNull();
+  });
+
+  it('opens nothing for a draft or a project that is not there', () => {
+    const root = projects();
+    put(root, { drafts: olds(2), last: null });
+
+    for (const id of [9, 0, -1, '1', null, undefined, [1], { id: 1 }]) {
+      expect(letter('thing', id, root), String(id)).toBeNull();
+    }
+    expect(letter('example.com', 1, root)).toBeNull();
+    for (const name of ['none', '../thing', 'thing/', '', null, 5]) {
+      expect(letter(name, 1, root), String(name)).toBeNull();
+    }
+  });
+
+  it('opens nothing from a record that it cannot read', () => {
+    const root = projects();
+
+    for (const record of ['not json', { drafts: [old(1), { ...old(2), email: 'nobody' }] }]) {
+      put(root, record);
+      expect(letter('thing', 1, root)).toBeNull();
+    }
+  });
+});
+
+describe('source', () => {
+  it('names the page on which the address was read, also of a draft that was sent or dismissed', () => {
+    const root = projects();
+    const page = 'https://www.old2.example.net/Team?id=7#sam';
+    put(root, {
+      drafts: [old(1), old(2, { page, closed: sent }), old(3, { closed: dismissed })],
+      last: null,
+    });
+
+    expect(source('thing', 1, root)).toBe('https://old1.example.net/about');
+    expect(source('thing', 2, root)).toBe(page);
+    expect(source('thing', 3, root)).toBe('https://old3.example.net/about');
+  });
+
+  it('names no page for a draft or a project that is not there', () => {
+    const root = projects();
+    put(root, { drafts: olds(2), last: null });
+
+    for (const id of [9, 0, -1, '1', null, undefined, [1], { id: 1 }]) {
+      expect(source('thing', id, root), String(id)).toBeNull();
+    }
+    expect(source('example.com', 1, root)).toBeNull();
+    for (const name of ['none', '../thing', 'thing/', '', null, 5]) {
+      expect(source(name, 1, root), String(name)).toBeNull();
+    }
+  });
+
+  it('names no page from a record that it cannot read, or that holds an address of no web page', () => {
+    const root = projects();
+
+    for (const record of ['not json', { drafts: [old(1, { page: 'file:///etc/hosts' })] }]) {
+      put(root, record);
+      expect(source('thing', 1, root)).toBeNull();
+    }
   });
 });
 

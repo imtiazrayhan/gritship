@@ -742,3 +742,41 @@ export function mark(
     return not('failed', short(reason(error)));
   }
 }
+
+/** The draft of a project that has this number, or null. */
+function draftAt(name: unknown, id: unknown, root: string): Draft | null {
+  const project = find(name, root);
+  const record = project && load(path.join(root, project.name));
+  return record?.drafts.find((draft) => draft.id === id) ?? null;
+}
+
+/**
+ * Words as one field of a `mailto:` link. Every letter that could end the field or add another
+ * is written as a code. A space is too: a mail program shows a plus sign as a plus sign. Half a
+ * letter has no code, so the sign for an unknown letter stands in for it.
+ */
+const field = (words: string) => encodeURIComponent(words.replace(/\p{Cs}/gu, '\ufffd'));
+
+/**
+ * The `mailto:` link that opens a waiting draft in the mail program of the owner, or null. A
+ * draft that was sent has no link, so that it cannot go to the same person twice, and one that
+ * was dismissed is not wanted. Of the address only a plus sign is written as a code, because
+ * some mail programs read one as a space: `addressOf` let nothing else pass that means
+ * something in a link.
+ */
+export function letter(name: unknown, id: unknown, root = projectsRoot): string | null {
+  const draft = draftAt(name, id, root);
+  if (!draft || draft.closed) return null;
+  // The lines of a mail end with two characters.
+  const body = draft.body.replaceAll('\n', '\r\n');
+  const to = draft.email.replaceAll('+', '%2B');
+  return `mailto:${to}?subject=${field(draft.subject)}&body=${field(body)}`;
+}
+
+/**
+ * The page on which the AI says that it read the address of a draft, or null. Also for a draft
+ * that was sent or dismissed: the owner may want to see who that was.
+ */
+export function source(name: unknown, id: unknown, root = projectsRoot): string | null {
+  return draftAt(name, id, root)?.page ?? null;
+}
