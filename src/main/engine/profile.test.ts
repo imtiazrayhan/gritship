@@ -66,6 +66,16 @@ describe('AGENTS', () => {
       'outreach: Signal',
     ]);
   });
+
+  // The screen shows these words on the card of the agent, and the reading AI decides by them.
+  it('says of Beacon what its first version does, and no more', () => {
+    const beacon = AGENTS.find(({ id }) => id === 'growth');
+
+    expect(beacon?.does).toBe('Finds search improvements for pages that already exist.');
+    expect(beacon?.when).toBe(
+      'It fits when the product has public pages that people could find through a search engine.',
+    );
+  });
 });
 
 describe('read', () => {
