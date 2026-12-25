@@ -3,12 +3,13 @@ GritShip is a Mac desktop app for founders and small teams who run a web product
 It does not do these things:
 - It does not run a server of its own. The agents run on the user's Mac.
 - It does not ask for, read, or store an AI plan sign-in. It starts the AI vendor's own installed tool.
+- It holds no secret, except the two that a user gives to connect mail: an app password of Gmail and an API key of Resend.
 - It does not take payment or check license keys.
 - It does not run on Windows or Linux.
 
 Stack: TypeScript 6 on Node.js, Electron 45 for the Mac app, electron-vite 6 to run and build it, React 19 and Vite 8 for the screens. Tests: Vitest 5. Lint: ESLint 10 and Prettier 3. Package manager: npm.
 
-Layout: `src/main` is the app's main process, `src/preload` is the bridge to the page, and `src/renderer` holds the screens. `src/main/engine` is the agents' engine. `src/shared` holds the types that the main process and the page share. The app keeps a user's projects in `~/.gritship/projects`, one folder each. `site/` is the website: the landing page, and the docs in `site/docs`, one folder for each page. All of it is static and written by hand, and `test/site.test.ts` checks its links. Vercel deploys it from a push to `main` that changes `site/` or `vercel.json`, as `vercel.json` sets. `.github/workflows/ci.yml` runs lint, the tests and the build on each push.
+Layout: `src/main` is the app's main process, `src/preload` is the bridge to the page, and `src/renderer` holds the screens. `src/main/engine` is the agents' engine. `src/shared` holds the types that the main process and the page share. The app keeps a user's projects in `~/.gritship/projects`, one folder each, and the mail connections in `~/.gritship/mail.json`, encrypted with a key in the keychain of the Mac. `build/` holds the icons, and `electron-builder.yml` says how the app is packed. `site/` is the website: the landing page, and the docs in `site/docs`, one folder for each page. All of it is static and written by hand, and `test/site.test.ts` checks its links. Vercel deploys it from a push to `main` that changes `site/` or `vercel.json`, as `vercel.json` sets. `.github/workflows/ci.yml` runs lint, the tests and the build on each pull request and on each push to `main`. `.github/workflows/release.yml` makes a release with the app when a version tag is pushed.
 
 # Commands
 - Install: `npm install`
@@ -17,6 +18,7 @@ Layout: `src/main` is the app's main process, `src/preload` is the bridge to the
 - Lint: `npm run lint`
 - Type check: `npm run typecheck`
 - Build: `npm run build`
+- Make the app: `npm run dist`
 
 # Work method
 - Read the related code before you change it.
