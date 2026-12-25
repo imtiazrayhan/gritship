@@ -478,6 +478,29 @@ describe('refresh', () => {
     expect(readme(clone)).toBe('# A product\n');
   });
 
+  it('gives a second request for the same clone the refresh that is going on', async () => {
+    const { from, clone } = await cloned();
+    const other = await cloned();
+    commit(from, 'NEW.md', 'new\n');
+
+    // Two agents that begin in the same moment. Each alone would set the files of the clone,
+    // and git lets only one program at a time do that.
+    const one = refresh(clone);
+    const two = refresh(clone);
+    const third = refresh(other.clone);
+
+    expect(two).toBe(one);
+    // Another clone has a refresh of its own.
+    expect(third).not.toBe(one);
+    expect(await Promise.all([one, two, third])).toEqual([null, null, null]);
+    expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
+
+    // A request after it is a new refresh, which sees what the repo got since.
+    commit(from, 'NEWER.md', 'newer\n');
+    expect(await refresh(clone)).toBeNull();
+    expect(fs.readFileSync(path.join(clone, 'NEWER.md'), 'utf8')).toBe('newer\n');
+  });
+
   it('follows a repo whose history was written anew, or whose main branch got another name', async () => {
     const { from, clone } = await cloned();
     const git = (...args: string[]) => execFileSync('git', args, { cwd: from, stdio: 'pipe' });

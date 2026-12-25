@@ -224,13 +224,30 @@ export async function newest(clone: string): Promise<Newest> {
  * The clone belongs to the agents, so nothing of worth is lost when it is set to a new state.
  * Its own settings are trusted: git wrote them when the app cloned it.
  */
-export async function refresh(clone: string): Promise<string | null> {
+async function renew(clone: string): Promise<string | null> {
   const got = await newest(clone);
   if (!got.ok) return got.why;
   const set = await inClone(clone, ['reset', '--quiet', '--hard', got.commit], 120_000);
   return set.code === 0
     ? null
     : (fault(set.err) ?? 'git could not set the clone to the new state.');
+}
+
+/** The clones that are being brought to the state of their repos now. */
+const renewing = new Map<string, Promise<string | null>>();
+
+/**
+ * Brings a clone to the state that its repo has on GitHub now, as `renew` does. Several agents
+ * read the same clone, and git lets only one program at a time set its files. So a second
+ * request for a clone gets the one that is going on.
+ */
+export function refresh(clone: string): Promise<string | null> {
+  let going = renewing.get(clone);
+  if (!going) {
+    going = renew(clone).finally(() => renewing.delete(clone));
+    renewing.set(clone, going);
+  }
+  return going;
 }
 
 /** Puts what a project needs into its folder. Returns the reason when it could not. */
