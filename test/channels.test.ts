@@ -76,6 +76,13 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  it('lets the page turn the two switches of Helm: the one of Helm, and the one for Forge', () => {
+    for (const channel of ['helm:known', 'helm:turn', 'helm:forge', 'helm:round']) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
   it('lets the page ask what is known of Beacon, and have it run', () => {
     expect(asked).toContain('beacon:known');
     expect(asked).toContain('beacon:run');
