@@ -1399,6 +1399,13 @@ describe('proposed', () => {
     }
     expect(refused(mail('It is at https://example.com/?ref=signal.'), site)).toBe(other);
     expect(refused(mail('It is at ftp://example.com/thing.zip now.'), site)).toBe(other);
+    // An address that one program reads as the product's and another as a stranger's.
+    expect(refused(mail('It is at https://example.com\\@site9.example.net now.'), site)).toBe(
+      other,
+    );
+    expect(refused(mail('It is at https://example.com:443/shop now.'), site)).toBe(other);
+    expect(refused(mail('It is at https://example.com/shop/../../x now.'), site)).toBe(other);
+    expect(refused(mail('It is at HTTPS://WWW.Example.com/Shop now.'), site)).toBeNull();
     expect(refused(mail('It is at https://github.com/owner/thing.'), site)).toBe(other);
     expect(refused(mail('It is at https://example.com.site9.example.net.'), site)).toBe(other);
   });
@@ -1561,6 +1568,8 @@ describe('brief', () => {
     expect(prompt).toContain('that you fetched in this job, and on which you read the address');
     expect(prompt).toContain('Give the address of that page.');
     expect(prompt).toContain('The address has to end in the name of that site');
+    // The AI is told the rule that its answer is held to, so that it brings nobody in vain.
+    expect(prompt).toContain('An address at any other name does not count');
     expect(prompt).toContain('When a site shows no address, leave that person out.');
     expect(prompt).toContain('One person for each site');
     expect(prompt).toContain('Leave out every site in the block named "on record".');

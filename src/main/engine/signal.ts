@@ -144,19 +144,23 @@ const BLANK = /\[[^\]\n]*\]|\{\{|\}\}|<\/?[a-z][^>\n]*>|_{3,}/i;
 
 /** True when a web address in a mail is the product's own: a page of its website, or its repo. */
 function own(link: string, project: Project): boolean {
+  // The end of a sentence is no part of the address.
+  const ended = link.replace(/[.,;:!?)\]]+$/, '');
+  const address = (/^www\./i.test(ended) ? `https://${ended}` : ended).toLowerCase();
   let url: URL;
   try {
-    // The end of a sentence is no part of the address.
-    const address = link.replace(/[.,;:!?)\]]+$/, '');
-    url = new URL(/^www\./i.test(address) ? `https://${address}` : address);
+    url = new URL(address);
   } catch {
     return false;
   }
+  // Only an address in its plain form counts. One with a backslash, a port or a step back in
+  // it can be the product's to this program and a stranger's to a mail program.
+  if (url.href !== address && url.href !== `${address}/`) return false;
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
   // What follows a question mark or a hash can name the reader, and so tell who clicked.
   if (url.username || url.password || url.port || url.search || url.hash) return false;
   if (project.site && siteOf(url.hostname) === ownSite(project)) return true;
-  const here = `${url.origin}${url.pathname}/`.toLowerCase();
+  const here = `${url.origin}${url.pathname}/`;
   return project.repo !== null && here.startsWith(`${project.repo}/`.toLowerCase());
 }
 
@@ -312,7 +316,7 @@ export function brief(
       'Rules for a person:',
       '- One person for each site: the one who decides about the page or the product that you name.',
       "- Take an email address only from a public page of the person's own site that you fetched in this job, and on which you read the address. Give the address of that page. The owner opens it to look.",
-      '- The address has to end in the name of that site: a page of the site example.org gives an address at example.org.',
+      '- The address has to end in the name of that site: a page of example.org, or of www.example.org, gives an address that ends in @example.org. An address at any other name does not count, and neither does one at a part of the site, such as blog.example.org.',
       '- Never guess an address. Never build one from a name or from a pattern. Never take one from a search result alone, from a list of addresses, or from a page of another site. When a site shows no address, leave that person out.',
       '- Take no address that no person reads, or that is kept for another matter, such as noreply, abuse, security, privacy, legal, billing or jobs.',
       '- Leave out every site in the block named "on record". Signal proposed those before.',
