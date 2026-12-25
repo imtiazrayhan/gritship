@@ -371,12 +371,13 @@ describe('ahead', () => {
 
   it('says what Forge works on now, and which step goes on', () => {
     const at = (step: NonNullable<Forge['step']>) => ahead(helm(), { task: 7, step }, tasks);
-    const steps = ['code', 'checks', 'fix', 'read', 'push', 'release', 'open'] as const;
+    const steps = ['code', 'checks', 'fix', 'read', 'push', 'release', 'trial', 'open'] as const;
 
     expect(at('code')).toBe(
       'Forge works on the task "Add a title" now: an AI changes the code. Helm gives it no other task before that is done.',
     );
     expect(at('checks')).toContain('the checks of the project run on the change.');
+    expect(at('trial')).toContain('your script tests the live site after the release.');
     expect(at('open')).toContain('GritShip makes the pull request on GitHub.');
     expect(new Set(steps.map(at)).size).toBe(steps.length);
     // Also at the last task of the day, and after the user switched Helm off meanwhile.
@@ -481,6 +482,7 @@ describe('told', () => {
     'unreleased',
     'released',
     'broke',
+    'failing',
   ];
 
   it('says how the runs of the agents of the user ended that Helm started, each by its name', () => {
@@ -511,6 +513,9 @@ describe('told', () => {
       'Helm gave Forge the task "Fix the login". Forge changed the code. The change is not on GitHub, and waits for you on the task.',
     );
     expect(gave('released')).toContain('the change was released to the main branch.');
+    expect(gave('failing')).toBe(
+      'Helm gave Forge the task "Fix the login". Forge changed the code, and the change was released. Then your script failed against the live site. The task says what followed.',
+    );
     expect(gave('blocked')).toContain('Forge left the code as it is. Its reason is on the task.');
     expect(gave('later')).toBe(
       'Helm gave Forge the task "Fix the login". No AI could do the work then, and the task says why. Helm gives Forge this task again.',
@@ -593,6 +598,7 @@ describe('wrong', () => {
     expect(wrong(round({ agents: [good, failed].map((ran) => ({ name: 'A', ran })) }))).toBe(true);
     expect(wrong(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }))).toBe(true);
     const bad = ['later', 'blocked', 'empty', 'unsafe', 'failed', 'unreleased', 'broke'] as const;
+    expect(ended('failing')).toBe(true);
     for (const end of bad) expect(ended(end), end).toBe(true);
   });
 

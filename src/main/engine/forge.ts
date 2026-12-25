@@ -6,7 +6,8 @@
 // once. A change that passed all of this is committed, its branch is pushed to GitHub, and gh
 // makes the pull request. Nothing reaches the main branch of the repo, unless the owner switched
 // the release on for the project: then the main branch gets such a change too, the live page is
-// watched for a while, and a release after which the page stops answering is undone.
+// watched for a while, and a script of the owner can test the live site after that. A release
+// after which the page stops answering, or that script fails, is undone.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,6 +35,7 @@ import {
   checked,
   commitName,
   data,
+  failing,
   FILES,
   forged,
   FOUND,
@@ -46,13 +48,13 @@ import {
   reviewed,
   text,
 } from './board';
-import { check } from './check';
+import { check, type Live } from './check';
 import { aiState } from './connect';
 import { exec } from './exec';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
-import { fine, holds, online, stateOf } from './release';
+import { fine, holds, hosts, online, PACE, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -205,27 +207,35 @@ async function changed(admin: string, work: string): Promise<{ files: Filed[]; m
 /**
  * Writes what Forge left of a task into a folder: the files as git holds them, not as they
  * stand in the work folder now. git runs no program for it that the settings of the user name,
- * such as a filter that fetches a large file.
+ * such as a filter that fetches a large file. With `commit`, the files are those of that commit.
  */
-async function copy(admin: string, work: string, to: string): Promise<void> {
-  const did = await exec(
-    'git',
-    [
-      '--literal-pathspecs',
-      `--git-dir=${admin}`,
-      `--work-tree=${work}`,
-      'checkout-index',
-      '--all',
-      `--prefix=${to}`,
-    ],
-    {
-      cwd: os.tmpdir(),
-      env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-      soft: true,
-      timeout: 300_000,
-    },
-  );
-  if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
+async function copy(admin: string, work: string, to: string, commit?: string): Promise<void> {
+  // What git holds of the folder can change after a commit: the owner can add a file to it by
+  // hand. So the files of a commit get a list of their own, and the one of the folder stays.
+  const index = path.join(admin, 'gritship-index');
+  const run = async (args: string[]) => {
+    const did = await exec(
+      'git',
+      ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
+      {
+        cwd: os.tmpdir(),
+        env: {
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_NOSYSTEM: '1',
+          ...(commit ? { GIT_INDEX_FILE: index } : {}),
+        },
+        soft: true,
+        timeout: 300_000,
+      },
+    );
+    if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
+  };
+  try {
+    if (commit) await run(['read-tree', commit]);
+    await run(['checkout-index', '--all', `--prefix=${to}`]);
+  } finally {
+    if (commit) fs.rmSync(index, { force: true });
+  }
 }
 
 /**
@@ -448,6 +458,10 @@ export interface Io {
   pause: (ms: number) => Promise<void>;
   /** True when this Mac reaches the internet now. */
   online: () => Promise<boolean>;
+  /** The hosts that a visitor of the live page gets to. The script of the owner reaches no other. */
+  hosts: (url: string) => Promise<string[]>;
+  /** Runs the script of the owner against the live site. `fill` writes the released commit. */
+  trial: (fill: (to: string) => Promise<void>, live: Live) => Promise<Checks>;
   /** Has gh make a pull request in a repo. */
   open: (repo: string, form: Form) => Promise<Opened>;
 }
@@ -821,7 +835,7 @@ async function once(
     if (to.on && to.url) {
       now.step = 'release';
       const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
-      const out = await release(folder, task, sent, to.url, io, note);
+      const out = await release(folder, task, sent, to.url, io, now, note);
       kept = note(out);
       // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
       if (out.ok) return kept;
@@ -1004,13 +1018,14 @@ const replied = (said: string) =>
 
 /**
  * Releases a change that is on GitHub: the main branch there gets its commit, and the live
- * page is watched for a while. A release after which the page stops answering is undone.
+ * page is watched for a while. When the page held, the script of the owner tests the live site,
+ * where the owner named one. A release after which one of the two fails is undone.
  *
  * The push is a plain one, so git writes the main branch only when the commit continues what
  * the branch holds. A branch that moved since Forge began is left as it is.
  *
- * `note` writes on the task that the main branch has the change, before the watch begins: the
- * app may be closed before the watch ends.
+ * `note` writes on the task that the main branch has the change, before the watch begins, and
+ * that the script runs: the app may be closed before either ends.
  */
 async function release(
   folder: string,
@@ -1018,6 +1033,7 @@ async function release(
   sent: Extract<Pushed, { ok: true }>,
   url: string,
   io: Io,
+  now: Going,
   note: (state: Released) => unknown,
 ): Promise<Released> {
   const clone = cloneOf(folder);
@@ -1032,6 +1048,8 @@ async function release(
     if (!sent.base) return not('failed', 'GitHub did not name the main branch of the repo.');
     // A page that gives no answer now cannot show later that the release broke it.
     if (!(await io.look(url))) return not('down');
+    // Seen before the release, so that the change has no say in what its own test may reach.
+    const reach = stateOf(folder).script ? await io.hosts(url) : null;
     const main = `refs/heads/${sent.base}`;
     const did = await inClone(
       clone,
@@ -1048,20 +1066,68 @@ async function release(
       test: null,
     } as const;
     note(out);
-    if (await holds(url, io.look, io.pause, io.online)) return { ...out, test: 'held' };
-    return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main) };
+    if (!(await holds(url, io.look, io.pause, io.online))) {
+      const why = 'the live page gave no answer after it';
+      return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main, why) };
+    }
+    const held = { ...out, test: 'held' } as const;
+    // Read again: the owner can name another script during the watch, or take it away.
+    const { script } = stateOf(folder);
+    if (!reach || !script) return held;
+    now.step = 'trial';
+    note({ ...held, trial: { script, end: null } });
+    const end = await probe(folder, task, sent.commit, { script, url, hosts: reach }, io);
+    const tried = { ...held, trial: { script, end } };
+    if (!failing(end)) return tried;
+    const why = `the script ${script} failed against the live site after it`;
+    return { ...tried, undo: await undo(clone, task, sent.commit, main, why) };
   } catch (error) {
     return not('failed', reason(error));
   }
 }
 
 /**
- * Takes a release back. The main branch gets one more commit, which holds the files as they
- * were before the release. Nothing is forced: when the branch got more commits since, it is
- * left as it is. The commit is made without the work folder of the task, so the change stays
- * there, and on its branch.
+ * Runs the script of the owner against the live site, on a copy of the released commit. A script
+ * that failed while this Mac had no network says nothing of the site: it runs once more when the
+ * network is back, and that result counts.
  */
-async function undo(clone: string, task: Task, commit: string, main: string): Promise<Undone> {
+async function probe(
+  folder: string,
+  task: Task,
+  commit: string,
+  live: Live,
+  io: Io,
+): Promise<Checks> {
+  const admin = adminOf(cloneOf(folder), task.id);
+  const run = () =>
+    io
+      .trial((to) => copy(admin, workOf(folder, task.id), to, commit), live)
+      .catch((error: unknown): Checks => ({
+        ran: false,
+        at: new Date().toISOString(),
+        why: 'failed',
+        detail: short(reason(error)),
+      }));
+  const end = await run();
+  if (!failing(end) || (await io.online())) return end;
+  do await io.pause(PACE);
+  while (!(await io.online()));
+  return run();
+}
+
+/**
+ * Takes a release back, and says in the commit why. The main branch gets one more commit, which
+ * holds the files as they were before the release. Nothing is forced: when the branch got more
+ * commits since, it is left as it is. The commit is made without the work folder of the task, so
+ * the change stays there, and on its branch.
+ */
+async function undo(
+  clone: string,
+  task: Task,
+  commit: string,
+  main: string,
+  why: string,
+): Promise<Undone> {
   const at = () => new Date().toISOString();
   const fail = (why: Exclude<Unreleased, 'down'>, detail: string | null): Undone => ({
     ok: false,
@@ -1087,7 +1153,7 @@ async function undo(clone: string, task: Task, commit: string, main: string): Pr
         '-m',
         `This reverts commit ${commit}.`,
         '-m',
-        'GritShip undid this release, because the live page gave no answer after it.',
+        `GritShip undid this release, because ${why}.`,
       ]),
     );
     if (!back) throw new Error('git did not name the commit.');
@@ -1111,6 +1177,8 @@ const ready = (io: Partial<Io>): Io => ({
   look: fine,
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
   online,
+  hosts,
+  trial: (fill, live) => check(fill, {}, live),
   open,
   ...io,
 });

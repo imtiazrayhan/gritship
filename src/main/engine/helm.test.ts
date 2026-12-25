@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Agents } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Forged, Ran, Task } from '../../shared/board';
+import type { Board, Forged, Ran, Task, Trial } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type { Draft, Signal, Sought } from '../../shared/signal';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
@@ -1199,6 +1199,12 @@ describe('round with Forge', () => {
   it('says in one word how the work of Forge ended', async () => {
     const url = 'https://thing.example/';
     const out = { ok: true, at: ago(0), commit, base: 'main', url } as const;
+    const script = 'test:live';
+    const trial = (ok: boolean): Trial => ({
+      script,
+      end: { ran: true, at: ago(0), steps: [{ name: script, ok, secs: 4, out: null }], left: [] },
+    });
+    const unrun: Trial = { script, end: { ran: false, at: ago(0), why: 'none', detail: null } };
     const ends: [Forged, string][] = [
       [change(), 'waits'],
       [change({ pushed: { ok: false, at: ago(0), why: 'access', detail: null, commit } }), 'waits'],
@@ -1212,6 +1218,16 @@ describe('round with Forge', () => {
       ],
       [change({ pushed: sent, released: { ...out, test: 'held' } }), 'released'],
       [change({ pushed: sent, released: { ...out, test: 'broke' } }), 'broke'],
+      [
+        change({ pushed: sent, released: { ...out, test: 'held', trial: trial(true) } }),
+        'released',
+      ],
+      [
+        change({ pushed: sent, released: { ...out, test: 'held', trial: trial(false) } }),
+        'failing',
+      ],
+      // A script that did not run says nothing of the release.
+      [change({ pushed: sent, released: { ...out, test: 'held', trial: unrun } }), 'released'],
       ...(['later', 'blocked', 'empty', 'unsafe', 'failed'] as const).map(
         (why): [Forged, string] => [{ ok: false, at: ago(0), why, detail: null }, why],
       ),

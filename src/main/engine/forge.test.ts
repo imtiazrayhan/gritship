@@ -2526,6 +2526,272 @@ describe('the push', () => {
       expect(tip(at)).toBe(commit);
     });
 
+    describe('and a script of the owner', () => {
+      const script = 'test:live';
+      const at10 = '2026-12-25T10:20:00.000Z';
+      const good: Checks = {
+        ran: true,
+        at: at10,
+        steps: [{ name: script, ok: true, secs: 4, out: null }],
+        left: [],
+      };
+      const bad: Checks = {
+        ran: true,
+        at: at10,
+        steps: [{ name: script, ok: false, secs: 4, out: 'expected 200, got 500' }],
+        left: [],
+      };
+      const file = (at: At) => path.join(at.root, 'thing', 'release.json');
+      /** Names the script of the project, or takes it away. */
+      const name = (at: At, script?: string) =>
+        fs.writeFileSync(file(at), JSON.stringify({ on: true, url, script }));
+      /** Stands in for the run of the script: it ends as the list says, run by run. */
+      const ending = (...ends: (Checks | Error)[]) => {
+        const got: { live: unknown; files: Record<string, string> }[] = [];
+        const trial: Io['trial'] = async (fill, live) => {
+          const to = temp('gritship-copy-');
+          await fill(to + path.sep);
+          const files = Object.fromEntries(
+            fs.readdirSync(to).map((one) => [one, fs.readFileSync(path.join(to, one), 'utf8')]),
+          );
+          got.push({ live, files });
+          const end = ends[Math.min(got.length, ends.length) - 1] ?? good;
+          if (end instanceof Error) throw end;
+          return end;
+        };
+        return { got, trial };
+      };
+      const to = ['thing.example:443', 'www.thing.example:443'];
+      const hosts = () => Promise.resolve(to);
+      /** Has Forge release a change, with a page that answers and a script that ends as it is told. */
+      const tried = (at: At, own: Pick<Io, 'trial'>, more: Partial<Io> = {}) =>
+        work('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts({ edit: fixLink }, { value: fine }).ask,
+          check: inTurn(passed).check,
+          look: live(true).look,
+          pause: waits().pause,
+          online: () => Promise.resolve(true),
+          hosts,
+          trial: own.trial,
+          ...more,
+        });
+      const set = () => {
+        const at = projects();
+        signed();
+        on(at);
+        name(at, script);
+        return at;
+      };
+
+      it('runs it against the live site after the page held, on a copy of the released commit', async () => {
+        const at = set();
+        const page = live(true);
+        const looks: number[] = [];
+        const seen: unknown[] = [];
+        const own = ending(good);
+        const trial: Io['trial'] = (fill, live) => {
+          looks.push(page.asked.length);
+          seen.push(known('thing', at.root), at.task(1)?.forged);
+          return own.trial(fill, live);
+        };
+
+        const did = await tried(at, { trial }, { look: page.look });
+
+        const commit = there(at);
+        expect(own.got.map((one) => one.live)).toEqual([{ script, url, hosts: to }]);
+        expect(own.got[0]?.files).toEqual({
+          '.gitignore': 'dist/\n',
+          'README.md': '# A product\n\nSee /docs.\n',
+          'old.txt': 'old\n',
+        });
+        // Once, and after the whole watch of the page.
+        expect(looks).toEqual([1 + LOOKS]);
+        // While it runs, the screen can say so, and so can the task if the app is closed.
+        expect(seen).toMatchObject([
+          { task: 1, step: 'trial' },
+          { released: { ok: true, commit, test: 'held', trial: { script, end: null } } },
+        ]);
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({
+          released: { ok: true, commit, test: 'held', trial: { script, end: good } },
+        });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(tip(at)).toBe(commit);
+        expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+      });
+
+      it('undoes the release when it failed, and keeps what it printed', async () => {
+        const at = set();
+        const began = start(at);
+
+        await tried(at, ending(bad));
+
+        const commit = there(at);
+        const back = tip(at);
+        expect(at.task(1)?.forged).toMatchObject({
+          released: {
+            ok: true,
+            commit,
+            test: 'held',
+            trial: { script, end: bad },
+            undo: { ok: true, at: date, commit: back },
+          },
+        });
+        expect(gitIn(at.from, 'show', '-s', '--format=%s|%P', back)).toBe(
+          `Revert "Fix the link number 1"|${commit}`,
+        );
+        // The commit says why, and does not blame a page that answered.
+        const why = gitIn(at.from, 'show', '-s', '--format=%b', back);
+        expect(why).toContain(
+          'GritShip undid this release, because the script test:live failed against the live site after it.',
+        );
+        expect(why).not.toContain('gave no answer');
+        expect(gitIn(at.from, 'rev-parse', `${back}^{tree}`)).toBe(
+          gitIn(at.from, 'rev-parse', `${began}^{tree}`),
+        );
+        expect(local(at)).toBe(commit);
+      });
+
+      it('leaves the release when it did not run, and says why', async () => {
+        for (const why of ['none', 'manager', 'tools', 'install', 'failed'] as const) {
+          const at = set();
+          const end: Checks = { ran: false, at: at10, why, detail: 'the reason' };
+          let asked = 0;
+          const online = () => Promise.resolve(++asked < 0);
+
+          await tried(at, ending(end), { online });
+
+          const forged = at.task(1)?.forged;
+          expect(forged, why).toMatchObject({ released: { test: 'held', trial: { script, end } } });
+          expect(forged).not.toHaveProperty('released.undo');
+          expect(tip(at)).toBe(there(at));
+          // It said nothing of the site, so nobody has to know whether this Mac is online.
+          expect(asked).toBe(0);
+        }
+      });
+
+      it('leaves the release when the copy of the commit could not be made', async () => {
+        const at = set();
+        // The work folder is removed by hand during the watch.
+        const time = waits(() => fs.rmSync(at.folder(1), { recursive: true, force: true }));
+
+        await tried(at, ending(good), { pause: time.pause });
+
+        expect(at.task(1)?.forged).toMatchObject({
+          released: {
+            ok: true,
+            test: 'held',
+            trial: {
+              script,
+              end: { ran: false, at: date, why: 'failed', detail: expect.any(String) as unknown },
+            },
+          },
+        });
+        expect(tip(at)).toBe(there(at));
+      });
+
+      it('runs it once more when it failed while this Mac had no network, and takes that result', async () => {
+        for (const [second, undone] of [
+          [good, false],
+          [bad, true],
+        ] as const) {
+          const at = set();
+          const time = waits();
+          const net = [false, false, false, true];
+          const own = ending({ ...bad, at: '2026-12-25T10:19:00.000Z' }, second);
+
+          await tried(at, own, {
+            pause: time.pause,
+            online: () => Promise.resolve(net.shift() ?? true),
+          });
+
+          expect(own.got).toHaveLength(2);
+          expect(own.got[1]).toEqual(own.got[0]);
+          // It waited until the network was back.
+          expect(time.waited).toHaveLength(LOOKS + 3);
+          expect(net).toEqual([]);
+          const forged = at.task(1)?.forged;
+          expect(forged).toMatchObject({ released: { trial: { script, end: second } } });
+          expect(Object.hasOwn((forged as { released: object }).released, 'undo')).toBe(undone);
+          expect(tip(at) === there(at)).toBe(!undone);
+        }
+      });
+
+      it('does not run it when the page broke, and undoes the release as before', async () => {
+        const at = set();
+        const own = ending(good);
+
+        await tried(at, own, { look: live(true, false).look });
+
+        expect(own.got).toEqual([]);
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({ released: { test: 'broke', undo: { ok: true } } });
+        expect(forged).not.toHaveProperty('released.trial');
+      });
+
+      it('learns where the site sends a visitor before the release, and asks nobody without a script', async () => {
+        const at = set();
+        const began = start(at);
+        const tips: [string, string][] = [];
+        const where = (address: string) => {
+          tips.push([address, tip(at)]);
+          return Promise.resolve(to);
+        };
+        await tried(at, ending(good), { hosts: where });
+        // The change has no say in what its own test may reach.
+        expect(tips).toEqual([[url, began]]);
+
+        const none = projects();
+        signed();
+        on(none);
+        const own = ending(good);
+        tips.length = 0;
+        await tried(none, own, { hosts: where });
+        expect(tips).toEqual([]);
+        expect(own.got).toEqual([]);
+        const forged = none.task(1)?.forged;
+        expect(forged).toMatchObject({ released: { test: 'held' } });
+        expect(forged).not.toHaveProperty('released.trial');
+      });
+
+      it('does what the owner said last: another name, or none', async () => {
+        const at = set();
+        const other = ending(good);
+        await tried(at, other, { pause: waits(() => name(at, 'smoke')).pause });
+        expect(other.got).toMatchObject([{ live: { script: 'smoke' } }]);
+        expect(at.task(1)?.forged).toMatchObject({ released: { trial: { script: 'smoke' } } });
+
+        const gone = set();
+        const own = ending(bad);
+        await tried(gone, own, { pause: waits(() => name(gone)).pause });
+        expect(own.got).toEqual([]);
+        expect(gone.task(1)?.forged).not.toHaveProperty('released.trial');
+        expect(tip(gone)).toBe(there(gone));
+      });
+
+      it('gets no file that was changed or added to git by hand after the release', async () => {
+        const at = set();
+        const own = ending(good);
+        const time = waits(() => {
+          fs.writeFileSync(path.join(at.folder(1), 'README.md'), 'by hand\n');
+          fs.writeFileSync(path.join(at.folder(1), 'mine.txt'), 'by hand\n');
+          gitIn(at.folder(1), 'add', '-A');
+        });
+
+        await tried(at, own, { pause: time.pause });
+
+        expect(Object.keys(own.got[0]?.files ?? {})).not.toContain('mine.txt');
+        expect(own.got[0]?.files['README.md']).toContain('See /docs.');
+        // What the owner did in the folder is still there, staged as it was.
+        expect(gitIn(at.folder(1), 'diff', '--cached', '--name-only').split('\n')).toEqual([
+          'README.md',
+          'mine.txt',
+        ]);
+      });
+    });
+
     it('has gh make a pull request only for a change that was not released', async () => {
       // Released, and released and then undone: the main branch holds the commit after both, so
       // GitHub has nothing to pull.

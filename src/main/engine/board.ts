@@ -25,6 +25,7 @@ import type {
   Review,
   Step,
   Task,
+  Trial,
   Unchanged,
   Unfixed,
   Unchecked,
@@ -328,7 +329,7 @@ export function checksOf(value: unknown): Checks | null {
   if (value['ran'] === true) {
     const steps: Step[] = [];
     for (const one of Array.isArray(value['steps']) ? (value['steps'] as unknown[]) : []) {
-      const name = isRecord(one) ? line(one['name'], 40) : '';
+      const name = isRecord(one) ? line(one['name'], 64) : '';
       if (!isRecord(one) || !name || typeof one['ok'] !== 'boolean') return null;
       steps.push({
         name,
@@ -445,6 +446,16 @@ function undoneOf(value: unknown): Undone | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
+/** How the test of the owner against the live site ended, as it was saved. Null when it does not show. */
+function trialOf(value: unknown): Trial | null {
+  const script = isRecord(value) ? line(value['script'], 64) : '';
+  return isRecord(value) && script ? { script, end: checksOf(value['end']) } : null;
+}
+
+/** True when a script ran and failed. One that did not run is no failure. */
+export const failing = (checks: Checks | null | undefined): boolean =>
+  checks?.ran === true && checks.steps.some((step) => !step.ok);
+
 /** How a release ended, as it was saved. Null when it does not show. */
 function releasedOf(value: unknown): Released | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
@@ -456,9 +467,20 @@ function releasedOf(value: unknown): Released | null {
     const base = branchName(value['base']);
     if (!commit || !base) return null;
     const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
-    // Only a release whose test broke is undone.
-    const undo = test === 'broke' ? undoneOf(value['undo']) : null;
-    return { ok: true, at, commit, base, url, test, ...(undo ? { undo } : {}) };
+    // The script of the owner runs only after a page that held.
+    const trial = test === 'held' ? trialOf(value['trial']) : null;
+    // Only a release after which one of the two tests failed is undone.
+    const undo = test === 'broke' || failing(trial?.end) ? undoneOf(value['undo']) : null;
+    return {
+      ok: true,
+      at,
+      commit,
+      base,
+      url,
+      test,
+      ...(trial ? { trial } : {}),
+      ...(undo ? { undo } : {}),
+    };
   }
   const why = UNRELEASED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -1117,9 +1139,9 @@ export function pushed(
 }
 
 /**
- * Writes on a task how the release of the change stands that Forge made at `at`. It is
- * written twice for a release that was made: when the main branch got the change, and when the
- * test of the live page ended.
+ * Writes on a task how the release of the change stands that Forge made at `at`. For a release
+ * that was made it is written when the main branch got the change, when a script of the owner
+ * begins, and when the last test of the live site ended.
  */
 export function released(
   name: unknown,

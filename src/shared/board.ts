@@ -200,6 +200,18 @@ export type Undone =
   | { ok: true; at: string; commit: string }
   | { ok: false; at: string; why: Exclude<Unreleased, 'down'>; detail: string | null };
 
+/** The test of the owner against the live site, which runs after a release whose page held. */
+export interface Trial {
+  /** The script of package.json that the owner named. */
+  script: string;
+  /**
+   * How it ended, in the form of the checks: it ran as their only step, or it did not run.
+   * `none` then says that the released commit has no script of that name. null: it runs now, or
+   * the app was closed before its end.
+   */
+  end: Checks | null;
+}
+
 /**
  * How the release of a change ended. `at` is when, as an ISO date. `url` is the live page
  * that the owner named for the test.
@@ -218,7 +230,9 @@ export type Released =
        * its end.
        */
       test: 'held' | 'broke' | null;
-      /** Only there after a test that broke. */
+      /** Only there after a page that held, and when the owner named a script. */
+      trial?: Trial;
+      /** Only there after a page that broke, or a script of the owner that failed. */
       undo?: Undone;
     }
   | { ok: false; at: string; why: Unreleased; detail: string | null; url: string };

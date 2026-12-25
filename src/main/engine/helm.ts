@@ -21,6 +21,7 @@ import { radar } from './audit';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   data,
+  failing,
   isDate,
   known as boardOf,
   lines,
@@ -368,6 +369,7 @@ const ENDS: readonly End[] = [
   'unreleased',
   'released',
   'broke',
+  'failing',
 ];
 const UNSTARTED: readonly Exclude<Unstarted, 'busy'>[] = [
   'unknown',
@@ -576,6 +578,7 @@ function endOf(did: Forged | undefined): End {
   if (!did.pushed?.ok) return 'waits';
   if (!did.released) return 'pushed';
   if (!did.released.ok) return 'unreleased';
+  if (failing(did.released.trial?.end)) return 'failing';
   return did.released.test === 'broke' ? 'broke' : 'released';
 }
 

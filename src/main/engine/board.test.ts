@@ -1611,6 +1611,63 @@ describe('forged', () => {
     expect(read(out, null)).toEqual(change());
   });
 
+  it('keeps how the test of the owner against the live site ended', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const commit = 'a'.repeat(40);
+    const pushed = { ok: true, at, commit, base: 'main' };
+    const out = { ok: true, at, commit, base: 'main', url: 'https://thing.example/', test: 'held' };
+    const undo = { ok: true, at, commit: 'b'.repeat(40) };
+    const read = (released: object) => {
+      putBoard(root, {
+        tasks: [{ ...old(1), forged: { ...change(), pushed, released } }],
+        last: null,
+      });
+      const did = known('thing', root).tasks[0]?.forged;
+      return did?.ok ? did.released : undefined;
+    };
+    // As long as a name can be.
+    const script = `test:${'x'.repeat(59)}`;
+    const step = (ok: boolean, out: string | null) => ({ name: script, ok, secs: 4, out });
+    const good = { ran: true, at, steps: [step(true, null)], left: [] };
+    const bad = { ran: true, at, steps: [step(false, 'expected 200\n  got 500')], left: [] };
+    const not = { ran: false, at, why: 'none', detail: null };
+
+    // It runs, or the app was closed before its end.
+    for (const end of [null, good, not]) {
+      expect(read({ ...out, trial: { script, end } })).toEqual({ ...out, trial: { script, end } });
+      // A script that did not fail has no undo.
+      expect(read({ ...out, trial: { script, end }, undo })).toEqual({
+        ...out,
+        trial: { script, end },
+      });
+    }
+    const failed = { ...out, trial: { script, end: bad }, undo };
+    expect(read(failed)).toEqual(failed);
+    expect(read({ ...out, trial: { script, end: bad } })).toEqual({
+      ...out,
+      trial: { script, end: bad },
+    });
+    // What says nothing of an end is no end, and what names no script is left out.
+    expect(read({ ...out, trial: { script, end: { ran: 'yes' } } })).toEqual({
+      ...out,
+      trial: { script, end: null },
+    });
+    for (const trial of ['test', [], {}, { script: '', end: good }, { script: 7, end: good }]) {
+      expect(read({ ...out, trial })).toEqual(out);
+    }
+    // The script runs only after a page that held.
+    expect(read({ ...out, test: null, trial: { script, end: bad }, undo })).toEqual({
+      ...out,
+      test: null,
+    });
+    expect(read({ ...out, test: 'broke', trial: { script, end: good }, undo })).toEqual({
+      ...out,
+      test: 'broke',
+      undo,
+    });
+  });
+
   it('writes a release only on the change that was released', () => {
     const root = projects();
     const sent: Pushed = {

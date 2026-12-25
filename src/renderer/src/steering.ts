@@ -179,6 +179,7 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   read: 'a second AI model reads the change',
   push: 'GritShip pushes the branch of the change to GitHub',
   release: 'GritShip releases the change and looks at the live page',
+  trial: 'your script tests the live site after the release',
   open: 'GritShip makes the pull request on GitHub',
 };
 
@@ -234,6 +235,8 @@ const ENDS: Record<End, string> = {
   released: 'Forge changed the code, and the change was released to the main branch.',
   broke:
     'Forge changed the code, and the change was released. Then the live page stopped answering. The task says what followed.',
+  failing:
+    'Forge changed the code, and the change was released. Then your script failed against the live site. The task says what followed.',
   blocked: 'Forge left the code as it is. Its reason is on the task.',
   empty: 'Forge changed no file of the repo.',
   unsafe: 'GritShip removed the change, because it was not safe. The task says why.',

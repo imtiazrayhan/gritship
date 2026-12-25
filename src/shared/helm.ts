@@ -36,7 +36,9 @@ export type End =
   /** The change is on the main branch. */
   | 'released'
   /** It was released, and then the live page stopped answering. */
-  | 'broke';
+  | 'broke'
+  /** It was released, and then the script of the owner failed against the live site. */
+  | 'failing';
 
 /** What Helm did with Forge in one round: the number of the task that it gave, and how that ended. */
 export type Given =
