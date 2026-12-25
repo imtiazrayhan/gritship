@@ -88,6 +88,7 @@
         <a href="#advisories">The look-up of known faults</a>
         <a href="#github">What gh reads for an agent</a>
         <a href="#gmail">What GritShip reads in Gmail for an agent</a>
+        <a href="#speed">The window that loads your live page</a>
         <a href="#outside">What the AI reads is no order</a>
         <a href="#mail">Your mail connections</a>
         <a href="#window">The window of the app</a>
@@ -95,7 +96,7 @@
 
       <div class="note">
         <p class="label">What runs today</p>
-        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Where you switched Gmail on, it <a href="#gmail">reads mails there</a> for an agent of your own. None of these is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
+        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Where you switched Gmail on, it <a href="#gmail">reads mails there</a> for an agent of your own. Where you switched page speed on, it <a href="#speed">loads your live page</a> before a run of Radar and measures it. None of these is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
       </div>
 
       <h2 id="every">Every job</h2>
@@ -263,6 +264,19 @@
         <li><strong>The agent gets no new tool.</strong> It cannot open a mail, answer one or ask for more. An agent of a website project can fetch pages of your site. If a mail fooled it, it could put words of a mail into an address of your site, and of no other.</li>
       </ul>
 
+      <h2 id="speed">The window that loads your live page</h2>
+      <p>Where you switched <a href="/docs/services#speed">page speed</a> on for a project, GritShip loads the live page before a run of Radar, to measure it. No AI takes part in it. A web page is code of other people, so it is shut in.</p>
+      <ul>
+        <li><strong>Nothing that you would see or hear.</strong> The window never shows. A page in it can open no other window and no dialog, also not the one to print, and it is mute.</li>
+        <li><strong>No cookie and no sign-in.</strong> The window does not know what your browser knows. When the site asks for a password or a certificate, it gets none. What the page stores is kept in memory, and is gone when the measuring is done.</li>
+        <li><strong>No permission.</strong> The page gets no camera, no microphone, no place and no other permission. It can make no call.</li>
+        <li><strong>No download.</strong> A file that the page wants to save is refused.</li>
+        <li><strong>No way into the app.</strong> The page runs in a sandbox. It has no access to files or to programs, and it cannot ask the app anything.</li>
+        <li><strong>One site.</strong> The window stays at the host that you named, with and without <code>www</code>. A step to another host ends the measuring. The page can load pictures, scripts and frames from any host, as it does for a visitor.</li>
+        <li><strong>A time limit.</strong> 30 seconds at most. Then the window is taken away, and Radar runs without the numbers.</li>
+        <li><strong>Only numbers come back.</strong> GritShip checks that each one can be true. No word of the page goes to the AI from here.</li>
+      </ul>
+
       <h2 id="outside">What the AI reads is no order</h2>
       <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>
       <ul>
@@ -285,7 +299,7 @@
       <ul>
         <li>The page runs in a sandbox. It has no access to files or to programs.</li>
         <li>It reaches the rest of the app through a fixed list of questions, such as “which projects are there” and “read this project”. It cannot name a file, a program or a channel of its own.</li>
-        <li>The app answers only its own page. It opens no other window and loads no other address.</li>
+        <li>The app answers only its own page. This window opens no other window and loads no other address. The live page of a project is loaded in <a href="#speed">a window of its own</a>, which never shows.</li>
         <li>Three buttons open an address outside the app. “Open the pull request page”, or “Open pull request 12” when there is one, opens a page of GitHub in your browser. “Open the page” opens, in your browser too, the page on which the AI of Signal says that it read an address. “Open in your mail program” opens a draft of Signal in the program that your Mac uses for mail. The app itself makes each of these addresses: the first from the address of the repo on GitHub and the words of the task or the number of its pull request, and the other two from <code>signal.json</code>. The page of the app gives no part of them.</li>
         <li>A secret goes one way. When you connect mail, the page gives the app password or the API key to the app once and empties the field. No answer of the app to the page holds it.</li>
         <li>What the page sends is checked where it is read. A name of a project is only compared with the folders that are on the disk, so it never becomes part of a path. The address of a live page must be one of a page on the web: a name without a dot, a number of a machine and an address with a sign-in in it are refused before anything is asked for. The name of a script must be a plain one that does not begin with a dash, because npm would read a dash as an option.</li>

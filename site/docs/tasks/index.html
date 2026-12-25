@@ -96,14 +96,14 @@
       <h3>A project with a repo</h3>
       <ol class="steps">
         <li><p>GritShip fetches the newest state of the repo from GitHub, whatever branch is the main one there, and sets the clone to that state.</p></li>
-        <li><p>GritShip asks the package registry which packages of the lockfile have a known security fault. The AI gets <a href="#advisories">that list</a>. Where you switched <a href="/docs/services">GitHub</a> on, it also gets the failed runs of GitHub Actions on the main branch and the open Dependabot alerts.</p></li>
+        <li><p>GritShip asks the package registry which packages of the lockfile have a known security fault. The AI gets <a href="#advisories">that list</a>. Where you switched <a href="/docs/services">GitHub</a> on, it also gets the failed runs of GitHub Actions on the main branch and the open Dependabot alerts. Where you switched <a href="/docs/services#speed">page speed</a> on, GritShip loads the live page once and measures it, and the AI gets the numbers.</p></li>
         <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. So a run changes no file and runs no command of the repo.</p></li>
         <li><p>GritShip checks the answer of the AI and adds its tasks to the list.</p></li>
       </ol>
       <p>The AI is told to read what it needs to judge the product: the README and the docs, the pages or routes, the code that does the main work, and its tests.</p>
 
       <h3>A project with a website</h3>
-      <p>Claude Code fetches the page that you gave. It is told to fetch at most eight more pages of the same site, the ones that a visitor needs most. It can fetch from the name of that site only, with and without <code>www</code>. Every other address is refused.</p>
+      <p>Claude Code fetches the page that you gave. It is told to fetch at most eight more pages of the same site, the ones that a visitor needs most. It can fetch from the name of that site only, with and without <code>www</code>. Every other address is refused. Where you switched <a href="/docs/services#speed">page speed</a> on, GritShip first loads the page that you gave once and measures it, and the AI gets the numbers.</p>
       <p>agy cannot fetch a page when it runs by itself. A website gets a run only when Claude Code is ready.</p>
 
       <h3>For both</h3>
@@ -139,6 +139,7 @@
         <li>A part that carries risk and that no test covers.</li>
         <li>A package with a <a href="#advisories">known security fault</a> that matters for the product.</li>
         <li>Where you switched <a href="/docs/services">GitHub</a> on: a workflow that fails on the main branch and that a change of the repo repairs, and a package with an open Dependabot alert that matters for the product.</li>
+        <li>Where you switched <a href="/docs/services#measured">page speed</a> on: something in the product that makes the live page slow or heavy to load, or has it move while it loads.</li>
         <li>A public page that fails at its job: it has no clear title or description, a link in it leads nowhere, or its first sentences do not say what the product is.</li>
         <li>A small change that clearly helps the people the product is for.</li>
       </ul>
@@ -149,6 +150,7 @@
         <li>A page that does not say what the product is, who it is for, or what to do next.</li>
         <li>Something that one page says and another page contradicts.</li>
         <li>What a search engine needs and a page lacks: a title, a description, one main heading.</li>
+        <li>Where you switched <a href="/docs/services#measured">page speed</a> on: something on the page that makes it slow or heavy to load, or has it move while it loads.</li>
       </ul>
 
       <h3>What it is told to leave out</h3>
@@ -472,7 +474,7 @@
       <h3 id="release">The release</h3>
       <p>The screen of a project that has a repo has the part “Release”, with a switch that is off. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
       <ul>
-        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first.</li>
+        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first. The page that you name here is also the one that GritShip <a href="/docs/services#speed">measures for Radar</a>, where you switched that on.</li>
         <li><strong>Only what GritShip pushed by itself.</strong> Every check passed, a second model read the change and left nothing open, and the change touches nothing in <code>.github</code>. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
         <li><strong>A look before.</strong> GritShip asks for the live page before the release. When the page gives no answer then, nothing is released: a look afterwards would prove nothing.</li>
         <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change gets <a href="#pull">a pull request</a> in place of a release.</li>
@@ -771,7 +773,7 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Press “Run Beacon now”, below the tasks and beside the button of Radar, or <a href="#runs">let Helm start the runs</a>. Like Radar, Beacon reads and does nothing else.</p>
 
       <h3>What a run of Beacon does</h3>
-      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages nor anything from <a href="/docs/services">GitHub</a>.</p>
+      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
       <ul>
         <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it.</li>
         <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
@@ -870,6 +872,10 @@ if (!page.ok || !text.includes('Add to cart')) {
         <div>
           <dt>“Radar got 2 open Dependabot alerts from GitHub.”</dt>
           <dd>You switched GitHub on. There is one line for the failed runs and one for the alerts. The page on services says <a href="/docs/services#messages">what each line means</a>, also when Radar got no list.</dd>
+        </div>
+        <div>
+          <dt>“GritShip loaded the live page once and measured it for Radar.”</dt>
+          <dd>You switched page speed on. The numbers follow. When Radar got none, the line says why: see <a href="/docs/services#messages">the page on services</a>.</dd>
         </div>
         <div>
           <dt>“The run of 24 December 2026 at 18:20 added no task.”</dt>
