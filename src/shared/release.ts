@@ -7,7 +7,10 @@
 export interface Release {
   /** Off until the owner switches it on. */
   on: boolean;
-  /** The live page that is looked at before and after a release. Null when none was named yet. */
+  /**
+   * The live page that is looked at before and after a release. Page speed measures the same one, and
+   * its switch can name it too. Null when none was named yet.
+   */
   url: string | null;
   /**
    * The test of the owner: a script of the package.json of the repo, which runs against the live

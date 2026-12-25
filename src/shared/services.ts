@@ -2,6 +2,7 @@
 // service is a place outside the product where GritShip reads before a run. The speed of the live
 // page has its switch here too, though GritShip measures that itself. Types only: the page gets no
 // code from here.
+import type { Release, Unturned } from './release';
 
 /** What the owner switched on for a project. Each is off until then. */
 export interface Services {
@@ -15,3 +16,11 @@ export interface Services {
   /** Before a run of Radar, GritShip loads the live page once and measures how fast it loads. */
   speed: boolean;
 }
+
+/**
+ * What a turn of the switch of page speed did. For a project with a repo it can name the live page
+ * too, and that is the one of the release. So the release is here as it is after the turn.
+ */
+export type Timed = { services: Services; release: Release } & (
+  { ok: true } | { ok: false; why: Extract<Unturned, 'unknown' | 'link'> }
+);

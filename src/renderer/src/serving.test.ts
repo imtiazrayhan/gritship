@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Listed, Measured, Ran, Records, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
-import { ABOUT, lookedUp, measures, READS, SPEED, unconnected, unnamed } from './serving';
+import { ABOUT, lookedUp, LOST, measures, READS, sameAddress, SPEED, unconnected } from './serving';
 
 const ran = (more: Records = {}): Ran => ({
   ok: true,
@@ -83,21 +83,28 @@ describe('what the screen says of the switch of page speed', () => {
     }
   });
 
-  it('names the page that is measured, and where its address comes from', () => {
-    const page = 'https://www.thing.example/app';
-
-    expect(measures(page, true)).toBe(
-      'The live page is https://www.thing.example/app. You named it in the part "Release".',
-    );
-    expect(measures(page, false)).toBe(
-      'The live page is https://www.thing.example/app, the site of this project.',
+  it('names the page that is measured for a website', () => {
+    expect(measures('https://www.thing.example/')).toBe(
+      'The live page is https://www.thing.example/, the site of this project.',
     );
   });
 
-  it('says how to name one when there is none, and what a switch that is on does then', () => {
-    expect(unnamed(false)).toContain('you cannot turn this switch on yet');
-    expect(unnamed(true)).toContain('so Radar gets no numbers');
-    for (const on of [true, false]) expect(unnamed(on)).toContain('in the part "Release"');
+  it('says of the address of a repo that the release has the same one, and where to change it', () => {
+    const same = 'The part "Release" uses the same address.';
+
+    expect(sameAddress(false, false)).toBe(same);
+    expect(sameAddress(true, false)).toBe(`${same} To change it, turn this switch off first.`);
+    for (const on of [true, false]) {
+      expect(sameAddress(on, true)).toBe(
+        `${same} The release is on, so you change the address there.`,
+      );
+    }
+  });
+
+  it('says what to do when the address is gone, with no word on the release', () => {
+    expect(LOST).toContain('so Radar gets no numbers');
+    expect(LOST).toContain('Turn this switch off, type the address and turn it on again.');
+    expect(LOST).not.toContain('Release');
   });
 });
 
@@ -224,7 +231,7 @@ describe('lookedUp', () => {
       timed(why === 'status' ? { ok: false, why, status: 500 } : { ok: false, why });
 
     expect(said('status')).toBe(start + 'The page answered with an error: the status 500.');
-    expect(said('none')).toContain('Name it again in the part "Release".');
+    expect(said('none')).toContain('Name it again in the part "Page speed".');
     expect(said('offline')).toBe(start + 'GritShip got no connection to the site, or lost it.');
     expect(said('certificate')).toContain('did not prove that it is the right one');
     expect(said('late')).toBe(start + 'The page was not loaded and measured within 30 seconds.');

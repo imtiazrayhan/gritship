@@ -8,7 +8,7 @@ import type { Connected, Connection, Form, Service } from './mail';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
-import type { Services } from './services';
+import type { Services, Timed } from './services';
 import type { Marked, Sent, Signal } from './signal';
 
 /** Everything that the page can ask the app for. */
@@ -115,10 +115,12 @@ export interface Bridge {
      */
     gmail(name: string, on: boolean): Promise<Services>;
     /**
-     * Switches the measuring of the live page on or off for a project. It goes on only while
-     * GritShip knows that page. Nothing is loaded before the next run of Radar.
+     * Switches the measuring of the live page on or off for a project. For a project with a repo it
+     * goes on only with `url`, the address of that page, which is saved as the one of the release
+     * too. While the release is on, its address stays and `url` does not count. Nothing is loaded
+     * before the next run of Radar.
      */
-    speed(name: string, on: boolean): Promise<Services>;
+    speed(name: string, on: boolean, url: string): Promise<Timed>;
   };
   release: {
     /** Whether Forge releases by itself for a project, and the live page that it tests then. */

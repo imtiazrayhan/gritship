@@ -75,6 +75,22 @@ function save(folder: string, release: Release): void {
 }
 
 /**
+ * Names the live page of a repo for what looks at it besides a release. The switch and the script
+ * stay as they are. While the release is on, the address stays too: a release is tested on that
+ * page, and only `turn` looks whether a page answers. False when the address has not the right
+ * form. Nothing is saved then.
+ */
+export function namePage(folder: string, url: unknown): boolean {
+  // Read by `stateOf`, so a file that says "on" without a page does not go on by getting one.
+  const now = stateOf(folder);
+  if (now.on) return true;
+  const to = target(url);
+  if (to.kind !== 'site') return false;
+  save(folder, { ...now, url: to.url });
+  return true;
+}
+
+/**
  * True when a page answers as it does for a visitor: with the page, also after the site sent
  * the visitor on. An error page is no answer, and neither is a page that asks for a sign-in.
  * Nothing of the page is read or kept.

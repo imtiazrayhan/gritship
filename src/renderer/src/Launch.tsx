@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Release } from '../../shared/release';
 import { mandate, proof } from './forging';
+import { SAME_AS_SPEED } from './serving';
 
 /** The field for the script of the owner that tests the live site after a release. */
 function Proof({
@@ -137,6 +138,7 @@ export function Launch({
             disabled={doing || release.on}
           />
         </div>
+        <p className="note">{SAME_AS_SPEED}</p>
       </form>
       <div className="told" aria-live="polite">
         {doing && <p className="note">GritShip looks at the page…</p>}

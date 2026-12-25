@@ -235,8 +235,9 @@ function start(): void {
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
   answer('services:gmail', (name, on) => turnGmail(name, on));
-  // The page gives no address: the engine reads the one that the owner named from the disk.
-  answer('services:speed', (name, on) => turnSpeed(name, on));
+  // The address from the page is checked where it is read, as for the release. The measuring itself
+  // gets no address from the page: the engine reads the saved one from the disk.
+  answer('services:speed', (name, on, url) => turnSpeed(name, on, url));
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));

@@ -193,6 +193,17 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  it('gives the address of the live page to the engine as the page sent it, with the switch', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toContain(
+      "answer('services:speed', (name, on, url) => turnSpeed(name, on, url));",
+    );
+    expect(read('preload/index.ts')).toContain(
+      "speed: (name, on, url) => ipcRenderer.invoke('services:speed', name, on, url),",
+    );
+  });
+
   // The run of Radar in the engine can measure nothing by itself: a window takes Electron. The test
   // above holds that Helm starts Radar with it too, by hand and by its timer.
   it('has Radar run with what measures the live page, whoever starts it: the page, or Helm', () => {

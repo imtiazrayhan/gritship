@@ -7,12 +7,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Services } from '../../shared/services';
+import type { Services, Timed } from '../../shared/services';
 import { isRecord } from './ask';
 import { known as connections } from './mail';
 import { find } from './profile';
 import { projectsRoot } from './project';
-import { livePage } from './release';
+import { known as releaseOf, namePage } from './release';
 
 const OFF: Services = { github: false, gmail: false, speed: false };
 
@@ -78,16 +78,19 @@ export function turnGmail(name: unknown, on: unknown, root = projectsRoot): Serv
 
 /**
  * Switches the measuring of the live page on or off for a project. Only a plain yes switches it on,
- * and only while GritShip knows that page: what the owner says yes to is the loading of an address
- * that they gave. When the address is gone later, the switch stays as it is, like the one of Gmail
- * without its connection.
+ * and only with an address: what the owner says yes to is the loading of a page that they named.
+ * For a website that is its site. For a repo it is `url`, which is saved as the live page of the
+ * project, unless the release is on and holds one already. When the address is gone later, the
+ * switch stays as it is, like the one of Gmail without its connection.
  */
-export function turnSpeed(name: unknown, on: unknown, root = projectsRoot): Services {
+export function turnSpeed(name: unknown, on: unknown, url: unknown, root = projectsRoot): Timed {
   const project = find(name, root);
-  if (project) {
-    const folder = path.join(root, project.name);
-    const there = livePage(project, folder) !== null;
-    save(folder, { ...stateOf(folder), speed: on === true && there });
+  const now = () => ({ services: known(name, root), release: releaseOf(name, root) });
+  if (!project) return { ok: false, why: 'unknown', ...now() };
+  const folder = path.join(root, project.name);
+  if (on === true && project.repo && !namePage(folder, url)) {
+    return { ok: false, why: 'link', ...now() };
   }
-  return known(name, root);
+  save(folder, { ...stateOf(folder), speed: on === true });
+  return { ok: true, ...now() };
 }

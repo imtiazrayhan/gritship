@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Agents, Kept } from '../../shared/agents';
+import type { Agents, Kept, Source } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
@@ -703,13 +703,30 @@ export function Tasks({
   };
 
   // Switches a service on or off for the project.
-  const serve = async (what: keyof Known, on: boolean) => {
+  const serve = async (what: Source, on: boolean) => {
     setServing(true);
     setUnserved(null);
     try {
       setServices(await window.gritship.services[what](project.name, on));
     } catch (error) {
       setUnserved({ at: what, text: failed(error) });
+    } finally {
+      setServing(false);
+    }
+  };
+
+  // Switches the measuring of the live page on or off. It can save the address of that page, which
+  // the part "Release" shows too.
+  const time = async (on: boolean, url: string) => {
+    setServing(true);
+    setUnserved(null);
+    try {
+      const did = await window.gritship.services.speed(project.name, on, url);
+      setServices(did.services);
+      setRelease(did.release);
+      if (!did.ok) setUnserved({ at: 'speed', text: unturned(did.why) });
+    } catch (error) {
+      setUnserved({ at: 'speed', text: failed(error) });
     } finally {
       setServing(false);
     }
@@ -847,10 +864,12 @@ export function Tasks({
           services={services}
           repo={project.repo !== null}
           page={live}
+          released={project.repo !== null && release?.on === true}
           connected={connections.some(({ service }) => service === 'gmail')}
           doing={serving}
           said={unserved}
           turn={(what, on) => void serve(what, on)}
+          time={(on, url) => void time(on, url)}
         />
       )}
       <section className="plan" aria-label="Tasks">

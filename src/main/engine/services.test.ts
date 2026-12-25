@@ -165,55 +165,163 @@ describe('the switch of Gmail', () => {
 });
 
 describe('the switch of page speed', () => {
-  /** Has the owner name the live page of the project with a repo. */
-  const release = (root: string, saved: object) =>
-    fs.writeFileSync(path.join(root, 'thing', 'release.json'), JSON.stringify(saved));
   const url = 'https://www.thing.example/';
+  const releaseFile = (root: string, name = 'thing') => path.join(root, name, 'release.json');
+  /** Puts a file of the release in the folder of the project with a repo. */
+  const release = (root: string, saved: object) =>
+    fs.writeFileSync(releaseFile(root), JSON.stringify(saved));
+  const saved = (root: string) => JSON.parse(fs.readFileSync(releaseFile(root), 'utf8')) as unknown;
 
   it('is off until the owner turns it on, and leaves the two others as they are', () => {
     const root = projects();
 
     expect(known('example.com', root).speed).toBe(false);
-    expect(turnSpeed('example.com', true, root)).toEqual({
-      github: false,
-      gmail: false,
-      speed: true,
+    expect(turnSpeed('example.com', true, '', root)).toEqual({
+      ok: true,
+      services: { github: false, gmail: false, speed: true },
+      release: { on: false, url: null },
     });
     expect(known('example.com', root).speed).toBe(true);
     expect(turnGmail('example.com', false, root).speed).toBe(true);
 
-    release(root, { on: false, url });
     turnGithub('thing', true, root);
-    expect(turnSpeed('thing', true, root)).toEqual({ github: true, gmail: false, speed: true });
+    expect(turnSpeed('thing', true, url, root).services).toEqual({
+      github: true,
+      gmail: false,
+      speed: true,
+    });
     expect(turnGithub('thing', false, root).speed).toBe(true);
-    expect(turnSpeed('thing', false, root)).toEqual({ github: false, gmail: false, speed: false });
+    expect(turnSpeed('thing', false, url, root).services).toEqual({
+      github: false,
+      gmail: false,
+      speed: false,
+    });
   });
 
-  it('goes on for a repo only while its live page is known, and goes off also without one', () => {
+  it('saves the address as the live page of a repo, and never turns the release', () => {
     const root = projects();
 
-    expect(turnSpeed('thing', true, root).speed).toBe(false);
-    for (const wrong of [{ on: true, url: null }, { on: true, url: 'file:///etc/passwd' }, {}]) {
-      release(root, wrong);
-      expect(turnSpeed('thing', true, root).speed, JSON.stringify(wrong)).toBe(false);
-    }
-    // The release itself can be off: its address is what counts.
-    release(root, { on: false, url });
-    expect(turnSpeed('thing', true, root).speed).toBe(true);
+    // As the owner types it. No page is asked for: this returns at once.
+    expect(turnSpeed('thing', true, ' www.thing.example ', root)).toEqual({
+      ok: true,
+      services: { github: false, gmail: false, speed: true },
+      release: { on: false, url },
+    });
+    expect(saved(root)).toEqual({ on: false, url });
 
-    fs.rmSync(path.join(root, 'thing', 'release.json'));
+    // Another page, while a script is named. The script stays.
+    release(root, { on: false, url, script: 'test:live' });
+    const other = 'https://thing.example/shop';
+    expect(turnSpeed('thing', true, other, root).release).toEqual({
+      on: false,
+      url: other,
+      script: 'test:live',
+    });
+    expect(saved(root)).toEqual({ on: false, url: other, script: 'test:live' });
+
+    // This file says "on", and that counts for nothing without a page. It must not begin to count.
+    for (const lost of [null, 'file:///etc/passwd']) {
+      release(root, { on: true, url: lost });
+      expect(turnSpeed('thing', true, url, root).release).toEqual({ on: false, url });
+      expect(saved(root)).toEqual({ on: false, url });
+    }
+  });
+
+  it('keeps the address when it goes off, whatever the field holds', () => {
+    const root = projects();
+    turnSpeed('thing', true, url, root);
+
+    for (const typed of ['https://other.example/', '', 'no address', undefined]) {
+      expect(turnSpeed('thing', false, typed, root)).toMatchObject({
+        ok: true,
+        services: { speed: false },
+        release: { on: false, url },
+      });
+    }
+    expect(saved(root)).toEqual({ on: false, url });
+  });
+
+  it('saves nothing and stays off with an address of a bad form', () => {
+    const root = projects();
+    const bad = [
+      ...['', '  ', 'thing', 'http://localhost:3000/', 'http://192.168.1.1/', 'https://[::1]/'],
+      ...['https://ada:secret@thing.example/', 'file:///etc/passwd', 'javascript:alert(1)'],
+      ...['https://github.com/owner/thing', null, undefined, 7, {}, [url]],
+    ];
+
+    for (const typed of bad) {
+      expect(turnSpeed('thing', true, typed, root), String(typed)).toEqual({
+        ok: false,
+        why: 'link',
+        services: { github: false, gmail: false, speed: false },
+        release: { on: false, url: null },
+      });
+    }
+    // Not one file was written, and no draft of one.
+    expect(fs.readdirSync(path.join(root, 'thing'))).toEqual(['project.json']);
+
+    // An address that was saved before stays, and does not take the place of the bad one.
+    release(root, { on: false, url });
+    expect(turnSpeed('thing', true, 'thing', root)).toMatchObject({ ok: false, release: { url } });
+    expect(known('thing', root).speed).toBe(false);
+    expect(saved(root)).toEqual({ on: false, url });
+  });
+
+  it('does not change the address while the release is on', () => {
+    const root = projects();
+    const on = { on: true, url, script: 'test:live' };
+    release(root, on);
+
+    for (const typed of ['https://other.example/', url, 'no address', '', undefined]) {
+      expect(turnSpeed('thing', true, typed, root), String(typed)).toEqual({
+        ok: true,
+        services: { github: false, gmail: false, speed: true },
+        release: on,
+      });
+      expect(turnSpeed('thing', false, typed, root).release).toEqual(on);
+      expect(saved(root)).toEqual(on);
+    }
+  });
+
+  it('measures the site of a website, and saves no other address for it', () => {
+    const root = projects();
+
+    for (const typed of [url, 'no address', undefined]) {
+      expect(turnSpeed('example.com', true, typed, root)).toEqual({
+        ok: true,
+        services: { github: false, gmail: false, speed: true },
+        release: { on: false, url: null },
+      });
+    }
+    expect(fs.existsSync(releaseFile(root, 'example.com'))).toBe(false);
+  });
+
+  it('stays as it is when the address is gone, and goes off without one', () => {
+    const root = projects();
+    turnSpeed('thing', true, url, root);
+
+    fs.rmSync(releaseFile(root));
     expect(known('thing', root).speed).toBe(true);
-    expect(turnSpeed('thing', false, root).speed).toBe(false);
+    expect(turnSpeed('thing', false, '', root).services.speed).toBe(false);
   });
 
   it('goes on only with a plain yes, and only for a project that is there', () => {
     const root = projects();
 
     for (const on of [1, 'true', {}, [], null, undefined]) {
-      expect(turnSpeed('example.com', on, root).speed).toBe(false);
+      expect(turnSpeed('example.com', on, url, root).services.speed).toBe(false);
+      expect(turnSpeed('thing', on, url, root)).toMatchObject({
+        services: { speed: false },
+        release: { url: null },
+      });
     }
     for (const name of ['nothing', '../thing', '', null, 7]) {
-      expect(turnSpeed(name, true, root).speed).toBe(false);
+      expect(turnSpeed(name, true, url, root)).toEqual({
+        ok: false,
+        why: 'unknown',
+        services: { github: false, gmail: false, speed: false },
+        release: { on: false, url: null },
+      });
     }
     expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
   });

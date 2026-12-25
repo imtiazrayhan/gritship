@@ -38,20 +38,27 @@ export const SPEED: readonly string[] = [
   'The numbers go to the vendor of the AI tool, with the request of Radar. Beacon, Signal and the agents of your own do not get them. No AI can turn this switch.',
 ];
 
-/** Which page is measured, and where its address comes from. */
-export const measures = (page: string, repo: boolean): string =>
-  repo
-    ? `The live page is ${page}. You named it in the part "Release".`
-    : `The live page is ${page}, the site of this project.`;
+/** Which page is measured for a project that is a website. */
+export const measures = (site: string): string =>
+  `The live page is ${site}, the site of this project.`;
 
 /**
- * Said at the switch of page speed while GritShip knows no live page. That is so only for a project
- * with a repo. `on` is how the switch stands.
+ * Said under the address of the live page at the switch of page speed. A project with a repo has one
+ * such address, and the release uses it too. `on` is how the switch of page speed stands, and
+ * `released` how the one of the release does.
  */
-export const unnamed = (on: boolean): string =>
-  on
-    ? 'GritShip knows no live page of this project any more, so Radar gets no numbers. Name the page again in the part "Release", or turn this switch off.'
-    : 'GritShip knows no live page of this project, so you cannot turn this switch on yet. Name the page in the part "Release" and turn the switch there on. The address stays when you turn that switch off again.';
+export function sameAddress(on: boolean, released: boolean): string {
+  const one = 'The part "Release" uses the same address.';
+  if (released) return `${one} The release is on, so you change the address there.`;
+  return on ? `${one} To change it, turn this switch off first.` : one;
+}
+
+/** The same, said in the part "Release". */
+export const SAME_AS_SPEED = 'The part "Page speed" uses the same address.';
+
+/** Said while page speed is on for a project with a repo and GritShip knows no live page of it. */
+export const LOST =
+  'GritShip knows no live page of this project any more, so Radar gets no numbers. Turn this switch off, type the address and turn it on again.';
 
 /** Said above the agents of the user while a service is on: what the choice for each of them means. */
 export const READS: Record<Source, string> = {
@@ -163,7 +170,7 @@ function size(bytes: number): string {
 
 /** Why GritShip has no numbers of the live page. A page that answered with an error is named by its status. */
 const UNTIMED: Record<Unmeasured | 'none', string> = {
-  none: 'GritShip knows no live page of this project any more. Name it again in the part "Release".',
+  none: 'GritShip knows no live page of this project any more. Name it again in the part "Page speed".',
   offline: 'GritShip got no connection to the site, or lost it.',
   certificate:
     'The site did not prove that it is the right one, so GritShip loaded nothing from it. Its certificate is not in order, or something in your network stands in between.',

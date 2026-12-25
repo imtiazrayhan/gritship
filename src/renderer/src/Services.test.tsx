@@ -4,13 +4,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Services as Known } from '../../shared/services';
 import { Services } from './Services';
-import { ABOUT, measures, SPEED, unconnected, unnamed } from './serving';
+import { ABOUT, LOST, measures, sameAddress, SPEED, unconnected } from './serving';
 
 const drawn = (
   on: Partial<Known> = {},
   {
     repo = true,
     page = 'https://www.thing.example/app' as string | null,
+    released = false,
     connected = true,
     doing = false,
     said = null as { at: keyof Known; text: string } | null,
@@ -21,10 +22,12 @@ const drawn = (
       services={{ github: false, gmail: false, speed: false, ...on }}
       repo={repo}
       page={page}
+      released={released}
       connected={connected}
       doing={doing}
       said={said}
       turn={() => {}}
+      time={() => {}}
     />,
   ).replaceAll('&quot;', '"');
 /** The three parts of the screen, or null for one that is not there. */
@@ -59,11 +62,16 @@ describe('Services', () => {
 
   it('cannot be turned twice at once, and says at the switch itself why a turn did not work', () => {
     expect(drawn()).not.toContain('disabled');
-    expect(drawn({}, { doing: true }).match(/disabled/g)).toHaveLength(3);
+    // The three switches, and the field for the address of the live page.
+    expect(drawn({}, { doing: true }).match(/disabled/g)).toHaveLength(4);
 
     const broke = parts(drawn({}, { said: { at: 'gmail', text: 'It broke.' } }));
     expect(broke.gmail).toContain('<p class="note problem">It broke.</p>');
     expect(broke.github).not.toContain('It broke.');
+    // Next to the field that it can be about, and not below the paragraphs.
+    const { speed } = parts(drawn({}, { said: { at: 'speed', text: 'It broke.' } }));
+    expect(speed?.indexOf('id="page"')).toBeLessThan(speed?.indexOf('It broke.') ?? 0);
+    expect(speed?.indexOf('It broke.')).toBeLessThan(speed?.indexOf(SPEED[0] ?? '') ?? 0);
   });
 
   it('has GitHub only for a project with a repo, and the two others for every one', () => {
@@ -90,26 +98,74 @@ describe('Services', () => {
     }
   });
 
-  it('names the page that is measured, for a repo and for a website', () => {
-    const page = 'https://www.thing.example/app';
+  /** The switch and the field of page speed. */
+  const speedOf = (...given: Parameters<typeof drawn>) => {
+    const { speed } = parts(drawn(...given));
+    const one = (tag: RegExp) => tag.exec(speed ?? '')?.[0] ?? null;
+    return {
+      speed,
+      button: one(/<button[^>]*role="switch"[^>]*>/),
+      field: one(/<input[^>]*>/),
+      note: one(/<p class="note">[^<]*<\/p>/),
+    };
+  };
+  const page = 'https://www.thing.example/app';
 
-    for (const repo of [true, false]) {
-      const { speed } = parts(drawn({}, { repo, page }));
-      expect(speed).toContain(measures(page, repo));
-      expect(speed).not.toContain('disabled');
+  it('names the site that is measured for a website, with no field for another address', () => {
+    const { speed, button, field, note } = speedOf({}, { repo: false, page });
+
+    expect(speed).toContain(measures(page));
+    expect(button).not.toContain('disabled');
+    expect(field).toBeNull();
+    expect(note).toBeNull();
+  });
+
+  it('has a field for the address of the live page of a repo, and goes on only with one', () => {
+    const none = speedOf({}, { page: null });
+    expect(none.speed).toContain('<label for="page">The live page of the product</label>');
+    expect(none.field).toContain('value=""');
+    expect(none.field).not.toContain('disabled');
+    expect(none.button).toContain('disabled');
+    // The two others need no live page.
+    const { github, gmail } = parts(drawn({}, { page: null }));
+    expect(`${github}${gmail}`).not.toContain('disabled');
+
+    // One that was named before, here or for the release, is in the field.
+    const named = speedOf({}, { page });
+    expect(named.field).toContain(`value="${page}"`);
+    expect(named.field).not.toContain('disabled');
+    expect(named.button).not.toContain('disabled');
+    expect(named.note).toBe(`<p class="note">${sameAddress(false, false)}</p>`);
+  });
+
+  it('closes the field while page speed is on, and says how to change the address', () => {
+    const { button, field, note } = speedOf({ speed: true }, { page });
+
+    expect(field).toContain(`value="${page}"`);
+    expect(field).toContain('disabled');
+    expect(button).not.toContain('disabled');
+    expect(note).toBe(`<p class="note">${sameAddress(true, false)}</p>`);
+  });
+
+  it('shows the address and closes the field while the release is on, and the switch still turns', () => {
+    for (const speed of [false, true]) {
+      const { button, field, note } = speedOf({ speed }, { page, released: true });
+
+      expect(field).toContain(`value="${page}"`);
+      expect(field).toContain('disabled');
+      expect(button).not.toContain('disabled');
+      expect(note).toBe(`<p class="note">${sameAddress(speed, true)}</p>`);
     }
   });
 
-  it('lets page speed go on only while the live page is known, says how to name it, and always lets it go off', () => {
-    const off = parts(drawn({}, { page: null }));
-    expect(off.speed).toMatch(/role="switch"[^>]*disabled/);
-    expect(off.speed).toContain(`<p class="note">${unnamed(false)}</p>`);
-    expect(off.speed).not.toContain('The live page is');
-    // The two others need no live page.
-    expect(`${off.github}${off.gmail}`).not.toContain('disabled');
+  it('says so when the address is gone while page speed is on, and lets it go off', () => {
+    const { speed, button } = speedOf({ speed: true }, { page: null });
 
-    const on = parts(drawn({ speed: true }, { page: null }));
-    expect(on.speed).not.toContain('disabled');
-    expect(on.speed).toContain(`<p class="note problem">${unnamed(true)}</p>`);
+    expect(speed).toContain(`<p class="note problem">${LOST}</p>`);
+    expect(button).not.toContain('disabled');
+    for (const more of [{ page }, { page, repo: false }]) {
+      expect(speedOf({ speed: true }, more).speed).not.toContain(LOST);
+    }
+    expect(speedOf({}, { page: null }).speed).not.toContain(LOST);
   });
 });

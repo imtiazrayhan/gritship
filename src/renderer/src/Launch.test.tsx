@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Release } from '../../shared/release';
 import { mandate, proof, unturned } from './forging';
 import { Launch } from './Launch';
+import { SAME_AS_SPEED } from './serving';
 
 const url = 'https://thing.example/';
 
@@ -35,6 +36,17 @@ describe('Launch', () => {
     expect(field(html)).toContain('value=""');
     expect(field(html)).not.toContain('disabled');
     expect(buttons(html)).toEqual(['Save']);
+  });
+
+  it('shows the live page that was named in either part while the switch is off, and says that it is one address', () => {
+    for (const on of [false, true]) {
+      const html = drawn({ on, url });
+
+      expect(html).toContain(`aria-checked="${on}"`);
+      expect(/<input id="live"[^>]*>/.exec(html)?.[0]).toContain(`value="${url}"`);
+      expect(html).toContain(`<p class="note">${SAME_AS_SPEED}</p>`);
+    }
+    expect(SAME_AS_SPEED).toBe('The part "Page speed" uses the same address.');
   });
 
   it('lets the owner change the script and take it away, also while the switch is on', () => {
