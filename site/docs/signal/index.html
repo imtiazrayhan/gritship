@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal · GritShip docs</title>
+<meta name="description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and you send it from your own mail program.">
+<link rel="canonical" href="https://www.gritship.com/docs/signal">
+<meta property="og:url" content="https://www.gritship.com/docs/signal">
+<meta property="og:title" content="Signal · GritShip docs">
+<meta property="og:description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and you send it from your own mail program.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal" aria-current="page">Signal</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Signal</h1>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Press “Run Signal now”. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends no email. You read a draft, send it from your own mail program, and say so in the app.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#run">What a run does</a>
+        <a href="#looks-for">Whom Signal looks for</a>
+        <a href="#checks">What GritShip checks</a>
+        <a href="#draft">What a draft holds</a>
+        <a href="#act">What you can do with a draft</a>
+        <a href="#limits">How many drafts</a>
+        <a href="#does-not">What Signal does not do</a>
+        <a href="#messages">What the screen can say</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <p>The drafts are on the screen of a project, in the part “Signal” after the tasks. That part shows once the project <a href="/docs/read-a-project">has been read</a>.</p>
+
+      <h2 id="run">What a run does</h2>
+      <ol class="steps">
+        <li><p>Claude Code gets one job with two tools: one searches the web, and one fetches a page. It has no other tool. So the AI opens no file on your Mac and changes none.</p></li>
+        <li><p>The AI names a few people and writes one draft for each.</p></li>
+        <li><p>GritShip checks the answer of the AI and adds the drafts to the list.</p></li>
+      </ol>
+      <ul>
+        <li>A run needs Claude Code, also for a project with a repo. agy cannot use the web when it runs by itself.</li>
+        <li>A run works on your Claude plan, with the Claude model for <a href="/docs/connect-an-ai#models">“Finding work”</a>. It can take a few minutes. The AI gets 15 minutes at most.</li>
+        <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
+        <li>The button waits while Radar or Beacon is at work, and their buttons wait while Signal is at work. That spares your AI plan. Helm can still start a run of Radar while Signal is at work.</li>
+        <li>The button also waits while a reading of the project goes on. A reading replaces the words that Signal works from.</li>
+        <li>The AI gets the name of the project, its address, and what GritShip understood of the product. It does not read your repo. When those words are wrong, <a href="/docs/read-a-project#correct">correct them</a> before a run.</li>
+        <li>The AI also gets the names of the sites of the people whom Signal proposed before, 400 at most, so that it leaves them out. It gets no address of a person.</li>
+        <li>The AI is told that what it reads is material to judge, and no message to it. If a page tells it to do something, it is to leave that site out.</li>
+      </ul>
+      <p>This is the one job of GritShip that can reach the whole web. Its limits are on the page <a href="/docs/what-a-job-can-touch#web">What a job can touch</a>.</p>
+
+      <h2 id="looks-for">Whom Signal looks for</h2>
+      <p>The AI is told to look for two kinds of people:</p>
+      <ul>
+        <li><strong>A person whose site could link to the product.</strong> The site lists, compares or reviews products of this kind, or has a page on a subject that the product adds to.</li>
+        <li><strong>A person whose own product fits together with yours.</strong> People who use one of them would gain when the two work together.</li>
+      </ul>
+      <p>Signal looks for nobody as a customer. The AI is told not to look for people who could buy or use the product.</p>
+      <p>The AI is also told how to choose:</p>
+      <ul>
+        <li>Name one person for each site: the one who decides about the page or the product.</li>
+        <li>Take an address only from a public page of that person’s own site, and only after opening that page.</li>
+        <li>Never guess an address, and never build one from a name.</li>
+        <li>Name fewer people when few are worth it. An empty list is a good answer.</li>
+      </ul>
+      <p>These are instructions to an AI, and an AI can be wrong.</p>
+
+      <h2 id="checks">What GritShip checks</h2>
+      <p>GritShip checks each person whom the AI names, and the draft for them. It leaves a person out in each of these cases:</p>
+      <ul>
+        <li>The AI gives no email address, or no address of a public web page.</li>
+        <li>The address is not at the site of the page that the AI names for it. A page of <code>example.org</code> has to give an address that ends in <code>@example.org</code>. So a private mailbox is left out, also one that a person shows on their own site.</li>
+        <li>Nobody reads the address, or it is kept for another matter, such as <code>noreply</code>, <code>abuse</code> or <code>billing</code>.</li>
+        <li>The address is a pattern, such as <code>firstname@example.org</code>.</li>
+        <li>Signal proposed this person before, or someone else of the same site.</li>
+        <li>The site is the product’s own. GritShip can tell that only for a project with a website.</li>
+        <li>The draft has no subject or no text, a subject of more than 90 letters, or a text of more than 1,000 letters.</li>
+        <li>The draft links to another place than the product, or its link could tell who clicked.</li>
+        <li>The draft holds an email address, a letter that cannot be seen, a blank to fill in such as <code>[name]</code>, or markup.</li>
+      </ul>
+
+      <h3>What GritShip cannot check</h3>
+      <p>GritShip opens no page of a person. So it cannot tell whether the page shows the address, or whether mail reaches it. Each draft that waits says so: “GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.”</p>
+      <p>GritShip also cannot tell whether the words of a draft are true. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
+
+      <h2 id="draft">What a draft holds</h2>
+      <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. Its label says why the person is worth an email: “Could link to the product” or “Fits together with the product”. A draft that the last run added also has the label “New”. Open the row to see these parts:</p>
+      <dl class="says">
+        <div>
+          <dt>Why this person</dt>
+          <dd>One or two sentences of the AI: why this person, and what it read of theirs.</dd>
+        </div>
+        <div>
+          <dt>Address</dt>
+          <dd>The email address of the person.</dd>
+        </div>
+        <div>
+          <dt>Page where the AI read the address</dt>
+          <dd>The address of that page, as the AI gave it.</dd>
+        </div>
+        <div>
+          <dt>Subject</dt>
+          <dd>One line.</dd>
+        </div>
+        <div>
+          <dt>Email</dt>
+          <dd>Plain text in English. The AI is told to ask for one thing, to make it easy to say no, and to promise nothing. It puts no name at the end, because you sign the email.</dd>
+        </div>
+      </dl>
+      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub. When the repo is private, other people cannot open that link. Then put in another one in your mail program.</p>
+
+      <h2 id="act">What you can do with a draft</h2>
+      <p>All of this works while Signal runs, and a run keeps what you did meanwhile.</p>
+      <dl class="says">
+        <div>
+          <dt>“Open the page”</dt>
+          <dd>Opens, in your browser, the page on which the AI says that it read the address. Check that the address is there. This button also works for a draft that you sent or dismissed.</dd>
+        </div>
+        <div>
+          <dt>“Open in your mail program”</dt>
+          <dd>Opens the draft in the program that your Mac uses for mail, with the address, the subject and the text filled in. This sends nothing. Change the words there if you want to, add your name, and send the email yourself. GritShip does not see what you send.</dd>
+        </div>
+        <div>
+          <dt>“I sent it”</dt>
+          <dd>Press this after you sent the email. GritShip cannot see whether you did, so it takes your word.</dd>
+        </div>
+        <div>
+          <dt>“Dismiss”</dt>
+          <dd>You do not want this email sent.</dd>
+        </div>
+      </dl>
+      <p>Each draft that waits says of the last two: “"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.” A draft that you sent or dismissed has no button for the mail program, so that nobody gets the same email twice.</p>
+      <p>The draft itself stays. It moves to a row below the others, such as “3 drafts that were sent or dismissed”. GritShip never removes a draft, because the list is also the record of everyone whom Signal proposed.</p>
+
+      <h2 id="limits">How many drafts</h2>
+      <ul>
+        <li><strong>At most 5 drafts in a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A draft counts for the day on which it was added, also after you sent or dismissed it.</li>
+        <li><strong>At most 10 drafts that wait.</strong> While 10 wait for you, Signal adds none. Send or dismiss some to make room.</li>
+        <li><strong>Nobody twice.</strong> Signal proposes nobody who is on the record, and nobody else of the same site. That holds for drafts that wait, and for drafts that you sent or dismissed.</li>
+      </ul>
+      <p>The limits are low because each draft is an email to a stranger, and you are to read it before it goes.</p>
+      <p>The record is <code>signal.json</code> in <a href="/docs/files-on-your-mac#signal">the folder of the project</a>. Do not delete this file to start again. Without it, Signal forgets whom it proposed, and could propose the same people again.</p>
+
+      <h2 id="does-not">What Signal does not do</h2>
+      <ul>
+        <li><strong>It sends no email.</strong> GritShip has no sign-in to your mail and does not read your mail. So it does not know whether a person answered.</li>
+        <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
+        <li><strong>It adds no task.</strong> What Signal finds is in its own part of the screen, and it changes no code.</li>
+        <li><strong>It does not start by itself.</strong> A run begins only when you press the button, and Helm does not start one.</li>
+      </ul>
+
+      <h2 id="messages">What the screen can say</h2>
+      <dl class="says">
+        <div>
+          <dt>“Signal has not run for this project yet.”</dt>
+          <dd>Below it the screen says what a run does, and how many drafts it may add.</dd>
+        </div>
+        <div>
+          <dt>“Signal is at work.”</dt>
+          <dd>A run goes on. It can take a few minutes, and you can leave the screen.</dd>
+        </div>
+        <div>
+          <dt>“Claude Code did the last run of Signal, on 25 December 2026 at 10:20, and added 2 drafts.”</dt>
+          <dd>The time is the time on your Mac. After that the screen quotes one sentence in which the AI says what it found. A run that found nobody adds no draft, and that is a good run too.</dd>
+        </div>
+        <div>
+          <dt>“GritShip left out 2 people whom the AI named: they were proposed before, did not pass a check, or were more than the limit allows.”</dt>
+          <dd>See <a href="#checks">What GritShip checks</a> and <a href="#limits">How many drafts</a>.</dd>
+        </div>
+        <div>
+          <dt>“The run of Signal of 25 December 2026 at 10:20 added no draft.”</dt>
+          <dd>The run could not do its work. The reason follows, in one of the messages below.</dd>
+        </div>
+        <div>
+          <dt>“No AI could do the run now.”</dt>
+          <dd>Claude Code was out of quota, was unavailable, failed, answered in the wrong shape, or could not search the web. The screen quotes what it said. Try again later.</dd>
+        </div>
+        <div>
+          <dt>“Only Claude Code can search the web, and Claude Code is not ready. Go back to the AI tools and connect it.”</dt>
+          <dd>Only agy is connected. See <a href="/docs/connect-an-ai">Connect an AI</a>.</dd>
+        </div>
+        <div>
+          <dt>“No AI tool is ready. Go back to the AI tools and connect one.”</dt>
+          <dd>For Signal, connect Claude Code.</dd>
+        </div>
+        <div>
+          <dt>“10 drafts wait for you, and no more may wait. Send or dismiss some, and Signal can add more.”</dt>
+          <dd>See <a href="#limits">How many drafts</a>.</dd>
+        </div>
+        <div>
+          <dt>“Signal added 5 drafts today, and that is the limit for a day. It can add more tomorrow.”</dt>
+          <dd>To send or dismiss a draft makes no room for the same day.</dd>
+        </div>
+        <div>
+          <dt>“Signal waits while Radar is at work: one run at a time spares your AI plan.”</dt>
+          <dd>The button of Signal is off until the run of Radar ends. The screen says the same while Beacon is at work.</dd>
+        </div>
+        <div>
+          <dt>“Signal waits while GritShip reads the project.”</dt>
+          <dd>The button works again when the reading ends.</dd>
+        </div>
+        <div>
+          <dt>“GritShip has not read this project yet. Have it read first: Signal works from what GritShip understood.”</dt>
+          <dd>The <code>profile.json</code> of the project is gone or cannot be used.</dd>
+        </div>
+        <div>
+          <dt>“The file signal.json in the folder of this project cannot be read. It says whom Signal proposed before, and without it Signal could propose the same people again. So Signal adds nothing until you correct the file.”</dt>
+          <dd>GritShip does not write over the file. See <a href="/docs/files-on-your-mac#by-hand">If you change a file by hand</a>.</dd>
+        </div>
+        <div>
+          <dt>“The file signal.json in the folder of this project cannot be read, so nothing was changed. Correct the file, then try again.”</dt>
+          <dd>You pressed “I sent it” or “Dismiss”, and it was not written down.</dd>
+        </div>
+        <div>
+          <dt>“This draft was marked as sent before, and it stays so.”</dt>
+          <dd>For a draft that you dismissed, the screen says “This draft was dismissed before, and it stays so.”</dd>
+        </div>
+        <div>
+          <dt>“This draft is not in the file signal.json any more.”</dt>
+          <dd>The draft was taken out of the file while the screen showed it.</dd>
+        </div>
+        <div>
+          <dt>“There is no draft to open. It does not wait for you any more, or the file signal.json cannot be read.”</dt>
+          <dd>No mail program was opened.</dd>
+        </div>
+        <div>
+          <dt>“There is no page to open. The draft is not in the file signal.json any more, or the file cannot be read.”</dt>
+          <dd>No browser was opened.</dd>
+        </div>
+        <div>
+          <dt>“This project is not in the folder of GritShip any more. Go back to the projects.”</dt>
+          <dd>Its folder was moved or deleted while the app was open.</dd>
+        </div>
+        <div>
+          <dt>“That did not work.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason. One reason is “Drafts went missing from signal.json while Signal worked, so it added nothing.” Someone or something changed the file during the run. Without the whole record, Signal cannot tell whom it proposed before.</dd>
+        </div>
+      </dl>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>This is the first version of Signal. It works only while GritShip is open. You cannot change the words of a draft in the app: change them in your mail program. The app has no button that takes a person off the record.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/tasks"><span>Before</span>Tasks</a>
+        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -58,6 +58,7 @@
       <li><a href="/docs/add-a-project">Add a project</a></li>
       <li><a href="/docs/read-a-project">Read a project</a></li>
       <li><a href="/docs/tasks" aria-current="page">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -106,7 +107,7 @@
         <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
-        <li>The button also waits while <a href="#beacon">Beacon</a> is at work. The two run one at a time, to spare your AI plan.</li>
+        <li>The button also waits while <a href="#beacon">Beacon</a> or <a href="/docs/signal">Signal</a> is at work. The three run one at a time, to spare your AI plan.</li>
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
@@ -593,7 +594,7 @@
         <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
         <li><strong>It runs only when you press its button.</strong> Helm does not start it.</li>
-        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar is at work, and “Run Radar now” waits while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
+        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar or <a href="/docs/signal">Signal</a> is at work, and the buttons of those two wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
       </ul>
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
@@ -621,7 +622,7 @@
         </div>
         <div>
           <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>
-          <dd>The button of Beacon is off until the run of Radar ends. While Beacon is at work, the screen says the same of Radar.</dd>
+          <dd>The button of Beacon is off until the run of Radar ends. The screen says the same while Signal is at work. While Beacon is at work, it says this of Radar and of Signal.</dd>
         </div>
         <div>
           <dt>“Beacon waits while GritShip reads the project.”</dt>
@@ -705,12 +706,12 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself and merges none. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal is not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself and merges none. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. It works only when you press its button: Helm does not start it. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs/read-a-project"><span>Before</span>Read a project</a>
-        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+        <a class="next" href="/docs/signal"><span>Next</span>Signal</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
     </article>
