@@ -49,6 +49,8 @@ export type Unread =
   | 'ai'
   /** The project is a website, which only Claude Code can read, and Claude Code is not ready. */
   | 'web'
+  /** The newest state of the repo could not be fetched. `detail` holds what git said. */
+  | 'fetch'
   /** No model did the job now. `detail` holds what the tools said. */
   | 'later'
   /** The user's description is empty. */

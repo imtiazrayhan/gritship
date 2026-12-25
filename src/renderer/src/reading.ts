@@ -15,7 +15,7 @@ export function blocked(project: Project, ai: AiState): string | null {
 /** What a reading does, said before the user starts one. `again` is true when there is a profile already. */
 export function promise(project: Project, again: boolean): string {
   const what = project.repo
-    ? 'An AI reads the files of the clone. It changes no file and runs no command of the repo. The reading works on your AI plan and can take a few minutes.'
+    ? 'GritShip fetches the newest state of the repo, and an AI reads its files. It changes no file and runs no command of the repo. The reading works on your AI plan and can take a few minutes.'
     : 'Claude Code reads pages of this website, and of no other site. The reading works on your Claude plan and can take a few minutes.';
   return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
 }
@@ -29,6 +29,8 @@ export function trouble(why: Unread, detail: string | null): string {
       return 'No AI tool is ready. Go back to the AI tools and connect one.';
     case 'web':
       return 'Only Claude Code can read a website, and Claude Code is not ready.';
+    case 'fetch':
+      return `The newest state of the repo could not be fetched${detail ? `: "${detail}"` : ''}. Check your internet connection and this Mac's sign-in to GitHub, then try again.`;
     case 'later':
       return `No AI could read the project now${detail ? `: "${detail}"` : ''}. Try again later.`;
     case 'empty':

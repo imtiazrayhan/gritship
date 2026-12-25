@@ -73,9 +73,9 @@ describe('blocked', () => {
 });
 
 describe('promise', () => {
-  it('says that a clone is only read', () => {
+  it('says that the newest state of a repo is fetched and only read', () => {
     expect(promise(code, false)).toBe(
-      'An AI reads the files of the clone. It changes no file and runs no command of the repo. The reading works on your AI plan and can take a few minutes.',
+      'GritShip fetches the newest state of the repo, and an AI reads its files. It changes no file and runs no command of the repo. The reading works on your AI plan and can take a few minutes.',
     );
   });
 
@@ -95,7 +95,7 @@ describe('promise', () => {
 
 describe('trouble', () => {
   it('has words for every reason', () => {
-    const reasons: Unread[] = ['unknown', 'ai', 'web', 'later', 'empty', 'failed'];
+    const reasons: Unread[] = ['unknown', 'ai', 'web', 'fetch', 'later', 'empty', 'failed'];
 
     for (const why of reasons) expect(trouble(why, null).length).toBeGreaterThan(20);
     expect(new Set(reasons.map((why) => trouble(why, null))).size).toBe(reasons.length);
@@ -108,6 +108,15 @@ describe('trouble', () => {
     expect(trouble('later', null)).toBe('No AI could read the project now. Try again later.');
     expect(trouble('failed', 'boom')).toBe('That did not work: "boom". Try again.');
     expect(trouble('failed', null)).toBe('That did not work. Try again.');
+  });
+
+  it('says what to check when the repo could not be fetched', () => {
+    expect(trouble('fetch', 'fatal: no route')).toBe(
+      'The newest state of the repo could not be fetched: "fatal: no route". Check your internet connection and this Mac\'s sign-in to GitHub, then try again.',
+    );
+    expect(trouble('fetch', null)).toBe(
+      "The newest state of the repo could not be fetched. Check your internet connection and this Mac's sign-in to GitHub, then try again.",
+    );
   });
 
   it('tells the user what to do about an empty description', () => {

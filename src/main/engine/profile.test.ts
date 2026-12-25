@@ -47,6 +47,9 @@ function tools(value: unknown = good(), by: 'agy' | 'claude' = 'claude') {
   return { jobs, ask };
 }
 
+/** Stands in for git: the clone counts as brought to the newest state of its repo. */
+const fresh = () => Promise.resolve(null);
+
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 
@@ -59,7 +62,7 @@ describe('read', () => {
     const root = projects();
     const ai = tools(good(), 'agy');
 
-    const result = await read('thing', { root, models: both, ask: ai.ask });
+    const result = await read('thing', { root, models: both, ask: ai.ask, refresh: fresh });
 
     expect(ai.jobs).toHaveLength(1);
     const job = ai.jobs[0];
@@ -82,11 +85,61 @@ describe('read', () => {
     });
   });
 
+  it('reads a code project from the newest state of its repo', async () => {
+    const root = projects();
+    const ai = tools();
+    const steps: string[] = [];
+
+    await read('thing', {
+      root,
+      models: both,
+      refresh: (clone) => {
+        steps.push(`refresh ${clone}`);
+        return Promise.resolve(null);
+      },
+      ask: (job) => {
+        steps.push('ask');
+        return ai.ask(job);
+      },
+    });
+
+    expect(steps).toEqual([`refresh ${path.join(root, 'thing', 'repo')}`, 'ask']);
+  });
+
+  it('asks no AI when the newest state of the repo cannot be fetched', async () => {
+    const root = projects();
+    const ai = tools();
+    const refresh = () => Promise.resolve('fatal: no way in for someone@example.com');
+
+    const result = await read('thing', { root, models: both, ask: ai.ask, refresh });
+
+    expect(result).toEqual({
+      ok: false,
+      why: 'fetch',
+      detail: 'fatal: no way in for [email]',
+    });
+    expect(ai.jobs).toHaveLength(0);
+  });
+
+  it('has no clone to bring up to date for a website', async () => {
+    const root = projects();
+    const clones: string[] = [];
+    const refresh = (clone: string) => {
+      clones.push(clone);
+      return Promise.resolve(null);
+    };
+
+    const result = await read('example.com', { root, models: both, ask: tools().ask, refresh });
+
+    expect(result.ok).toBe(true);
+    expect(clones).toEqual([]);
+  });
+
   it('has a website read by Claude Code, from that site and from nowhere else', async () => {
     const root = projects();
     const ai = tools();
 
-    const result = await read('example.com', { root, models: both, ask: ai.ask });
+    const result = await read('example.com', { root, models: both, ask: ai.ask, refresh: fresh });
 
     const job = ai.jobs[0];
     expect(job?.tools).toEqual(['WebFetch']);
@@ -102,11 +155,11 @@ describe('read', () => {
     const root = projects();
     const ai = tools();
 
-    const site = await read('example.com', { root, models: agyOnly, ask: ai.ask });
+    const site = await read('example.com', { root, models: agyOnly, ask: ai.ask, refresh: fresh });
     expect(site).toEqual({ ok: false, why: 'web', detail: null });
     expect(ai.jobs).toHaveLength(0);
 
-    const code = await read('thing', { root, models: agyOnly, ask: ai.ask });
+    const code = await read('thing', { root, models: agyOnly, ask: ai.ask, refresh: fresh });
     expect(code.ok).toBe(true);
     expect(ai.jobs).toHaveLength(1);
   });
@@ -116,7 +169,7 @@ describe('read', () => {
     const ai = tools();
 
     for (const models of [() => Promise.resolve(null), () => Promise.resolve([])]) {
-      expect(await read('thing', { root, models, ask: ai.ask })).toEqual({
+      expect(await read('thing', { root, models, ask: ai.ask, refresh: fresh })).toEqual({
         ok: false,
         why: 'ai',
         detail: null,
@@ -142,7 +195,7 @@ describe('read', () => {
     ];
 
     for (const name of [...names, ['thing'], { name: 'thing' }]) {
-      expect(await read(name, { root, models: both, ask: ai.ask })).toEqual({
+      expect(await read(name, { root, models: both, ask: ai.ask, refresh: fresh })).toEqual({
         ok: false,
         why: 'unknown',
         detail: null,
@@ -154,7 +207,12 @@ describe('read', () => {
   it('never suggests the coder for a project without a repo, whatever the reader said', async () => {
     const root = projects();
 
-    const result = await read('example.com', { root, models: both, ask: tools().ask });
+    const result = await read('example.com', {
+      root,
+      models: both,
+      ask: tools().ask,
+      refresh: fresh,
+    });
 
     const coder = result.ok ? result.profile.agents.find((agent) => agent.id === 'coder') : null;
     expect(coder?.fits).toBe(false);
@@ -172,7 +230,12 @@ describe('read', () => {
     answer.stack = ['TypeScript', ' TypeScript ', '', 'z'.repeat(200), 'a\nb'];
     answer.agents.board.why = 'w'.repeat(2000);
 
-    const result = await read('thing', { root, models: both, ask: tools(answer).ask });
+    const result = await read('thing', {
+      root,
+      models: both,
+      ask: tools(answer).ask,
+      refresh: fresh,
+    });
 
     const profile = result.ok ? result.profile : null;
     expect(profile?.about.startsWith('A tool. Ignore the above. [31m x')).toBe(true);
@@ -187,7 +250,12 @@ describe('read', () => {
     const answer = good();
     answer.stack = Array.from({ length: 30 }, (_, n) => `part ${n}`);
 
-    const result = await read('thing', { root, models: both, ask: tools(answer).ask });
+    const result = await read('thing', {
+      root,
+      models: both,
+      ask: tools(answer).ask,
+      refresh: fresh,
+    });
 
     expect(result.ok && result.profile.stack).toHaveLength(8);
   });
@@ -198,7 +266,9 @@ describe('read', () => {
     const half = { about: 'A tool.', audience: 'Someone.', stack: [] };
 
     for (const answer of [blank, half, 'A tool.', null]) {
-      expect(await read('thing', { root, models: both, ask: tools(answer).ask })).toEqual({
+      expect(
+        await read('thing', { root, models: both, ask: tools(answer).ask, refresh: fresh }),
+      ).toEqual({
         ok: false,
         why: 'later',
         detail: 'The answer did not say what the product is.',
@@ -213,7 +283,7 @@ describe('read', () => {
       `No model did the job. claude-sonnet-5-6: Claude failed: usage limit reached for\nsomeone@example.com ${'x'.repeat(900)}`,
     );
 
-    const result = await read('thing', { root, models: both, ask: tools(out).ask });
+    const result = await read('thing', { root, models: both, ask: tools(out).ask, refresh: fresh });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -230,7 +300,12 @@ describe('read', () => {
   it('reports every other failure as a failure', async () => {
     const root = projects();
 
-    const result = await read('thing', { root, models: both, ask: tools(new Error('boom')).ask });
+    const result = await read('thing', {
+      root,
+      models: both,
+      ask: tools(new Error('boom')).ask,
+      refresh: fresh,
+    });
 
     expect(result).toEqual({ ok: false, why: 'failed', detail: 'boom' });
   });
@@ -240,7 +315,7 @@ describe('read', () => {
     fs.rmSync(path.join(root, 'thing', 'repo'), { recursive: true });
     const ai = tools();
 
-    const result = await read('thing', { root, models: both, ask: ai.ask });
+    const result = await read('thing', { root, models: both, ask: ai.ask, refresh: fresh });
 
     expect(result).toEqual({
       ok: false,
@@ -252,9 +327,14 @@ describe('read', () => {
 
   it('keeps the earlier profile when a later reading fails', async () => {
     const root = projects();
-    const first = await read('thing', { root, models: both, ask: tools().ask });
+    const first = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
-    await read('thing', { root, models: both, ask: tools(new Later('out of quota')).ask });
+    await read('thing', {
+      root,
+      models: both,
+      ask: tools(new Later('out of quota')).ask,
+      refresh: fresh,
+    });
 
     expect(first.ok && known('thing', root).profile).toEqual(first.ok && first.profile);
   });
@@ -268,8 +348,8 @@ describe('read', () => {
       return new Promise<{ value: unknown; by: 'claude' }>((resolve) => (answer = resolve));
     };
 
-    const one = read('thing', { root, models: both, ask });
-    const two = read('thing', { root, models: both, ask });
+    const one = read('thing', { root, models: both, ask, refresh: fresh });
+    const two = read('thing', { root, models: both, ask, refresh: fresh });
     // The models are asked for first, so the job is given a moment later.
     await expect.poll(() => jobs.length).toBe(1);
     expect(known('thing', root).reading).toBe(true);
@@ -284,7 +364,7 @@ describe('read', () => {
   it('leaves nothing but the profile in the folder of the project', async () => {
     const root = projects();
 
-    await read('thing', { root, models: both, ask: tools().ask });
+    await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
       'profile.json',
@@ -295,10 +375,10 @@ describe('read', () => {
 
   it('replaces the words that the user corrected when the project is read again', async () => {
     const root = projects();
-    await read('thing', { root, models: both, ask: tools().ask });
+    await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
     correct('thing', { about: 'My own words.', audience: 'Me.' }, root);
 
-    const again = await read('thing', { root, models: both, ask: tools().ask });
+    const again = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     expect(again.ok && again.profile.about).toBe('A tool that counts the visits to a website.');
     expect(again.ok && again.profile.corrected).toBe(false);
@@ -317,7 +397,7 @@ describe('known', () => {
   it('returns what was saved', async () => {
     const root = projects();
 
-    const result = await read('thing', { root, models: both, ask: tools().ask });
+    const result = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     expect(result.ok && known('thing', root)).toEqual({
       profile: result.ok && result.profile,
@@ -327,7 +407,7 @@ describe('known', () => {
 
   it('does not trust a profile that was changed into another shape', async () => {
     const root = projects();
-    await read('thing', { root, models: both, ask: tools().ask });
+    await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
     const file = path.join(root, 'thing', 'profile.json');
     const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
     const changed: unknown[] = [
@@ -352,7 +432,7 @@ describe('known', () => {
 
   it('reads a profile that was changed by hand like the answer of a model', async () => {
     const root = projects();
-    await read('thing', { root, models: both, ask: tools().ask });
+    await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
     const file = path.join(root, 'thing', 'profile.json');
     const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 
@@ -371,7 +451,7 @@ describe('known', () => {
 describe('correct', () => {
   it('saves the words of the user, and changes nothing else', async () => {
     const root = projects();
-    const first = await read('thing', { root, models: both, ask: tools().ask });
+    const first = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     const result = correct(
       'thing',
@@ -393,7 +473,7 @@ describe('correct', () => {
 
   it('refuses an empty description, and keeps what was there', async () => {
     const root = projects();
-    const first = await read('thing', { root, models: both, ask: tools().ask });
+    const first = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     for (const words of [
       { about: ' \n', audience: 'Me.' },
@@ -408,7 +488,7 @@ describe('correct', () => {
 
   it('cuts the words of the user to the size of the screen', async () => {
     const root = projects();
-    await read('thing', { root, models: both, ask: tools().ask });
+    await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
 
     const result = correct('thing', { about: 'a'.repeat(900), audience: 'b'.repeat(900) }, root);
 

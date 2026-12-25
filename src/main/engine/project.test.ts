@@ -12,6 +12,7 @@ import {
   githubRemotes,
   list,
   projectsRoot,
+  refresh,
   shown,
   target,
 } from './project';
@@ -40,6 +41,14 @@ function origin(): string {
   git('add', '-A');
   git('commit', '--quiet', '-m', 'first');
   return dir;
+}
+
+/** Puts one more commit on a stand-in for the repo on GitHub. */
+function commit(dir: string, file: string, text: string): void {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  fs.writeFileSync(path.join(dir, file), text);
+  git('add', '-A');
+  git('commit', '--quiet', '-m', `change ${file}`);
 }
 
 /** A projects folder that does not exist yet, as on a Mac that never had a project. */
@@ -435,6 +444,80 @@ describe('add', () => {
 
     expect(added).toEqual({ ok: false, why: 'failed', detail: 'the network card fell out' });
     expect(await add('example.com', { root, reach: async () => true })).toMatchObject({ ok: true });
+  });
+});
+
+describe('refresh', () => {
+  /** A code project as `add` makes it: the stand-in for its repo on GitHub, and the clone. */
+  async function cloned() {
+    const root = freshRoot();
+    const from = origin();
+    await add('github.com/owner/thing', { root, remotes: () => [from] });
+    return { from, clone: path.join(root, 'thing/repo') };
+  }
+  const readme = (dir: string) => fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+
+  it('brings a clone to the state that its repo has now', async () => {
+    const { from, clone } = await cloned();
+    commit(from, 'NEW.md', 'new\n');
+    commit(from, 'README.md', '# A product, changed\n');
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
+    expect(readme(clone)).toBe('# A product, changed\n');
+  });
+
+  it('sets a file back that was changed in the clone', async () => {
+    const { clone } = await cloned();
+    fs.writeFileSync(path.join(clone, 'README.md'), 'changed here\n');
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(readme(clone)).toBe('# A product\n');
+  });
+
+  it('follows a repo whose history was written anew, or whose main branch got another name', async () => {
+    const { from, clone } = await cloned();
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: from, stdio: 'pipe' });
+
+    fs.writeFileSync(path.join(from, 'README.md'), '# Another start\n');
+    git('add', '-A');
+    git('commit', '--quiet', '--amend', '-m', 'first, again');
+    expect(await refresh(clone)).toBeNull();
+    expect(readme(clone)).toBe('# Another start\n');
+
+    git('branch', '-m', 'trunk');
+    commit(from, 'README.md', '# On the trunk\n');
+    expect(await refresh(clone)).toBeNull();
+    expect(readme(clone)).toBe('# On the trunk\n');
+  });
+
+  it('says in the words of git why it could not, and leaves the clone as it was', async () => {
+    const { from, clone } = await cloned();
+    // One fetch that worked: what it left in the clone must not pass for a new one.
+    expect(await refresh(clone)).toBeNull();
+    fs.rmSync(from, { recursive: true, force: true });
+
+    const said = await refresh(clone);
+
+    // The line of git that names the fault, not the advice that git prints after it.
+    expect(said).toMatch(/^fatal: .*repository/);
+    expect(said?.length).toBeLessThanOrEqual(200);
+    expect(readme(clone)).toBe('# A product\n');
+  });
+
+  it('touches no repo above the folder when the folder is no clone', async () => {
+    // The work of a user: a clone with a change that is not committed, and a plain folder in it.
+    const theirs = path.join(temp('gritship-theirs-'), 'work');
+    execFileSync('git', ['clone', '--quiet', origin(), theirs], { stdio: 'pipe' });
+    fs.writeFileSync(path.join(theirs, 'README.md'), 'not committed yet\n');
+    const inner = path.join(theirs, 'repo');
+    fs.mkdirSync(inner);
+
+    expect(await refresh(inner)).toMatch(/not a git repository/i);
+
+    expect(readme(theirs)).toBe('not committed yet\n');
   });
 });
 

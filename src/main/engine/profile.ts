@@ -11,7 +11,7 @@ import { ask, engineFor, fits, isRecord, Later, type Answer, type Job, type Sche
 import { claude } from './claude';
 import { aiState } from './connect';
 import { keep } from './keep';
-import { list, projectsRoot } from './project';
+import { list, projectsRoot, refresh } from './project';
 
 interface Agent {
   id: AgentId;
@@ -189,10 +189,12 @@ export function brief(project: Project, hosts: readonly string[] = []): string {
 export interface Io {
   /** The folder that holds the projects. */
   root: string;
-  /** The models that read, in the order tried. Null when no AI tool is ready. */
+  /** The models that do the work, in the order tried. Null when no AI tool is ready. */
   models: () => Promise<readonly string[] | null>;
   /** Gives the job to the first model that can do it. */
   ask: (job: Job) => Promise<Answer>;
+  /** Brings a clone to the state of its repo. Returns what git said when it could not. */
+  refresh: (clone: string) => Promise<string | null>;
 }
 
 /** The models that find work also do the first reading: it asks for judgement, not for code. */
@@ -221,7 +223,7 @@ const short = (said: string) =>
 const find = (name: unknown, root: string) =>
   list(root).find((project) => project.name === name) ?? null;
 
-async function once(project: Project, folder: string, { models, ask }: Io): Promise<Read> {
+async function once(project: Project, folder: string, { models, ask, refresh }: Io): Promise<Read> {
   try {
     const all = await models();
     if (!all?.length) return no('ai');
@@ -232,6 +234,11 @@ async function once(project: Project, folder: string, { models, ask }: Io): Prom
     const clone = path.join(folder, 'repo');
     if (project.repo && !fs.existsSync(clone)) {
       return no('failed', 'The clone of the repo is not in the folder.');
+    }
+    if (project.repo) {
+      // The clone is as old as the day the project was added. The repo has moved on since.
+      const refused = await refresh(clone);
+      if (refused) return no('fetch', short(refused));
     }
     const hosts = !project.repo && project.site ? hostsOf(project.site) : [];
     const answer = await ask({
@@ -273,7 +280,7 @@ const reading = new Map<string, Promise<Read>>();
  * on. An earlier profile stays as it is until a new one is whole.
  */
 export function read(name: unknown, io: Partial<Io> = {}): Promise<Read> {
-  const at: Io = { root: projectsRoot, models: readers, ask: live, ...io };
+  const at: Io = { root: projectsRoot, models: readers, ask: live, refresh, ...io };
   const project = find(name, at.root);
   if (!project) return Promise.resolve(no('unknown'));
   const folder = path.join(at.root, project.name);

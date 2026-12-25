@@ -23,4 +23,5 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- "Read again" read the clone as it was on the day the project was added. A reading now fetches the newest state of the repo first. When that cannot be fetched, no AI is asked, and the screen says why.
 - agy could read nothing in a job's folder under `/private/tmp` when the folder was named by that path. The app closed `/tmp` to it, and on a Mac that is the same place. A closed place that is another name for one that holds the job's folder now stays open. Projects in `~/.gritship/projects` were not affected.

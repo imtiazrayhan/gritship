@@ -178,6 +178,41 @@ const git = (args: string[], timeout: number) =>
     timeout,
   });
 
+/**
+ * What git said went wrong. Git names the fault in a line that begins with `fatal`, and may
+ * print advice after it, so that line counts before the last one.
+ */
+const fault = (said: string) =>
+  said
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => /^(fatal|error):/.test(line))
+    ?.slice(0, 200) ?? lastLine(said);
+
+/**
+ * Brings a clone to the state that its repo has on GitHub now, whatever branch is the main one
+ * there. Returns null when that worked, and otherwise what git said.
+ *
+ * The clone belongs to the agents, so nothing of worth is lost when it is set to a new state.
+ * Its own settings are trusted: git wrote them when the app cloned it.
+ */
+export async function refresh(clone: string): Promise<string | null> {
+  // Git is told where the repo is. Left to look for it, git would take the first repo above
+  // the folder when the clone is gone, and that could be the user's own work.
+  const inClone = (args: string[], timeout: number) =>
+    git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
+  const fetched = await inClone(['fetch', '--quiet', 'origin', 'HEAD'], 300_000);
+  if (fetched.code !== 0) {
+    return fetched.code === 124
+      ? 'GitHub gave no answer in time.'
+      : (fault(fetched.err) ?? 'git could not fetch the repo.');
+  }
+  const set = await inClone(['reset', '--quiet', '--hard', 'FETCH_HEAD'], 120_000);
+  return set.code === 0
+    ? null
+    : (fault(set.err) ?? 'git could not set the clone to the new state.');
+}
+
 /** Puts what a project needs into its folder. Returns the reason when it could not. */
 type Fill = (draft: string) => Promise<Added | null>;
 
