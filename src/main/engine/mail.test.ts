@@ -1334,6 +1334,38 @@ describe('read', () => {
     expect(said).toEqual([]);
   });
 
+  // Helm starts a run also when nobody is there. A question of macOS that nobody answers would
+  // hold up that run, and with it every project that Helm looks after.
+  it('waits two minutes for the keychain, and then goes on without the mail', async () => {
+    const { imap, said } = await inbox([{ date: ago(1), subject: 'GritShip' }]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let answer: (pass: string) => void = () => {};
+    const unseal = () => new Promise<string>((open) => (answer = open));
+    let fetched: Fetched | null = null;
+    const going = read(terms, { ...io, unseal, imap }).then((done) => (fetched = done));
+
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(fetched).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await going).toEqual({ ok: false, why: 'locked' });
+
+    // An answer that comes later opens no inbox any more.
+    answer(PASS);
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.useRealTimers();
+    await new Promise((next) => setTimeout(next, 50));
+    expect(said).toEqual([]);
+
+    // One that comes in time does, and it leaves no clock behind.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const other = read(terms, { ...io, unseal, imap });
+    await vi.advanceTimersByTimeAsync(119_000);
+    answer(PASS);
+    await new Promise((next) => setImmediate(next));
+    vi.useRealTimers();
+    expect(mailsOf(await other)).toMatchObject([{ subject: 'GritShip' }]);
+  });
+
   it('writes no word about a reading, and has the app password in no answer', async () => {
     const mails = [{ date: ago(1), subject: 'GritShip' }];
     const { imap } = await inbox(mails);

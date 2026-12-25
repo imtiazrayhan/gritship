@@ -414,6 +414,11 @@ const BYTES = 16 * 1024;
 const LOOKED = 500;
 /** How long a look into the inbox may take in all. */
 const TIME = 30_000;
+/**
+ * How long the Mac may take to open the app password. It can ask the owner first, and Helm starts
+ * a run also when nobody is there to answer.
+ */
+const ASK = 120_000;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** What stands in place of the text of a mail that has only a page of HTML, or nothing. */
@@ -557,10 +562,18 @@ export async function read(terms: readonly string[], io: Vault & Partial<Io>): P
   const sought = terms.filter((term) => TERM.test(term));
   if (!sought.length) return no('terms');
   let pass: string;
+  let asked: NodeJS.Timeout | undefined;
   try {
-    pass = await at.unseal(Buffer.from(kept.secret, 'base64'));
+    pass = await Promise.race([
+      at.unseal(Buffer.from(kept.secret, 'base64')),
+      new Promise<never>((_, reject) => {
+        asked = setTimeout(reject, ASK);
+      }),
+    ]);
   } catch {
     return no('locked');
+  } finally {
+    clearTimeout(asked);
   }
   const { host, port, ca } = at.imap;
   const client = new ImapFlow({
