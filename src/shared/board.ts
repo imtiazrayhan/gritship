@@ -374,19 +374,26 @@ export type Unrun =
 /**
  * What GritShip looks up before a run and gives to the agent. Each has this name in the request
  * of the agent and in the record of the run. `advisories`: the known faults in the packages of
- * the lockfile.
+ * the lockfile. The others come from GitHub. `runs`: the failed runs of GitHub Actions on the
+ * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues.
  */
-export type Subject = 'advisories';
+export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues';
 
 /** Why an agent got no list of something that GritShip looks up. */
 export type Unlisted =
   /** The repo has no lockfile that GritShip knows. */
   | 'lockfile'
-  /** The tool that the lockfile names was not found on this Mac. Without a name, node or npm is missing. */
+  /** The tool to ask was not found on this Mac. Without a name, node or npm is missing. */
   | 'tools'
   /** The tool ended before it asked the package registry, as it does when it cannot read the lockfile. */
   | 'broken'
-  /** The package registry could not be reached. */
+  /** The tool has no sign-in to the service. */
+  | 'signin'
+  /** The sign-in of the tool may not read this, or the service says that it is not there. */
+  | 'access'
+  /** The repo has this switched off. */
+  | 'off'
+  /** The package registry, or the service, could not be reached. */
   | 'offline'
   /** No answer came in time. */
   | 'late'

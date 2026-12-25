@@ -59,6 +59,10 @@ export interface Advisory {
 /** The faults that a tool named, or why there is no list. `more` counts the ones that are not in it. */
 export type Audit = Found<Advisory>;
 
+/** The rule for a task that updates a package, wherever its fault was named. */
+export const UPDATE =
+  '- auto is false for an update of a package. It changes the lockfile, and a coder cannot write that file by hand.';
+
 /** How the request of an agent speaks of the advisories. */
 export const ADVISORIES: Kind<Advisory> = {
   name: 'advisories',
@@ -68,7 +72,7 @@ export const ADVISORIES: Kind<Advisory> = {
     '- File a task for an advisory only where its fault matters for this product. Look at how the product uses the package before you decide.',
     '- One update of a package is one task, also when it closes several advisories. Name the package in the title. In the evidence, name the package and the address of each advisory that the update closes.',
     '- File nothing for an advisory that an open task on the board already covers.',
-    '- auto is false for an update of a package. It changes the lockfile, and a coder cannot write that file by hand.',
+    UPDATE,
   ],
   updates: true,
   strangers: false,
@@ -99,7 +103,8 @@ type Reader = (out: string, code: number) => Row[] | null;
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
 
-function json(text: string): unknown {
+/** What a tool printed as JSON, or null when it is none. */
+export function json(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

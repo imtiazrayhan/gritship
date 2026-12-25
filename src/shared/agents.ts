@@ -23,6 +23,11 @@ export interface Agent extends Words {
   /** Helm does this only while it is switched on. */
   often: Often;
   /**
+   * True when it gets what GritShip reads on GitHub, the open issues with it. GritShip reads
+   * nothing there while the owner has GitHub switched off for the project.
+   */
+  github: boolean;
+  /**
    * How its last run ended, or why it did not start. Null when it never ran. A run ends in the
    * ways that a run of Radar ends, and for the same reasons.
    */

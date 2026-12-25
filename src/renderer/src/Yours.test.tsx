@@ -47,6 +47,7 @@ const agent = (id: number, more: Partial<Agent> = {}): Agent => ({
   assignment: 'Compare the prices.\n\n- the docs\n- the code',
   added: at,
   often: 'never',
+  github: false,
   last: null,
   running: false,
   ...more,

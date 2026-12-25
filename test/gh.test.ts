@@ -1,6 +1,7 @@
 // gh, the command-line tool of GitHub, holds the sign-in of the user, and it can do on GitHub
-// whatever the user can. GritShip has it do one thing: make a pull request. These tests read the
-// code of the app's main process and hold it to that. No program is started.
+// whatever the user can. GritShip has it write one thing, a pull request, and read three things
+// about a repo. These tests read the code of the app's main process and hold it to that. No
+// program is started.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,12 +22,13 @@ const code = new Map(
     ]),
 );
 const pull = code.get('engine/pull.ts') ?? '';
+const github = code.get('engine/github.ts') ?? '';
 /** The files whose code holds something. */
 const holding = (what: RegExp) =>
   [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
 
 describe('gh', () => {
-  it('is looked for and started in one place', () => {
+  it('is looked for in one place, and started in two', () => {
     expect(code.size).toBeGreaterThan(10);
     // The name of the program as a word of its own, in any kind of quotes or at the end of a path.
     expect(holding(/['"`/]gh['"`]/)).toEqual(['engine/pull.ts']);
@@ -34,9 +36,13 @@ describe('gh', () => {
     // Programs are started through `exec` alone, and this file starts one.
     expect(holding(/node:child_process/)).toEqual(['engine/exec.ts']);
     expect(pull.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
+    // The other one takes what it needs to start gh from there, and nobody else does.
+    expect(holding(/\bfind\b[^;]*from '\.\/pull'/)).toEqual(['engine/github.ts']);
+    expect(holding(/\bSTART\b/).sort()).toEqual(['engine/github.ts', 'engine/pull.ts']);
+    expect(github.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
   });
 
-  it('is asked for one thing, a new pull request', () => {
+  it('writes one thing, a new pull request', () => {
     expect(pull).toMatch(/await exec\(\s*bin,\s*\[\s*'pr',\s*'create',\s*'--repo',/);
     // Each word that gh gets is in that one list. These are the ones with a dash.
     expect(pull.match(/'--?[\w-]*'/g)).toEqual([
@@ -47,6 +53,39 @@ describe('gh', () => {
       "'--body-file'",
       "'-'",
     ]);
+  });
+
+  it('reads three things, by a list of fixed words', () => {
+    // The whole list. The two names in it are the only words that do not stand here.
+    const list = /const ASKS = \{([^]*?)\n\};/.exec(github)?.[1]?.replace(/\s+/g, ' ').trim();
+    expect(list).toBe(
+      [
+        "runs: (repo: string, branch: string) => [ ...['run', 'list', '--repo', repo, '--branch', branch, '--status', 'failure'],",
+        "...['--limit', '100', '--json'], 'createdAt,databaseId,displayTitle,event,headBranch,workflowName', ],",
+        "alerts: (repo: string) => [ ...['api', '--method', 'GET'],",
+        '`repos/${repo}/dependabot/alerts?state=open&per_page=100`, ],',
+        "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
+        "...['--json', 'author,body,createdAt,labels,number,title'], ],",
+      ].join(' '),
+    );
+    // gh gets words of that list and no others, and it is started as it is for a pull request.
+    expect(github).toMatch(/await exec\(bin, args, \{ \.\.\.START, last: LONG \}\)/);
+    expect(github.match(/(?<!function )\bread\([^,]*/g)).toEqual([
+      'read(ASKS.runs(repo',
+      'read(ASKS.alerts(repo)',
+      'read(ASKS.issues(repo)',
+    ]);
+    expect(github.match(/\bASKS\b/g)).toHaveLength(4);
+  });
+
+  it('never reads the alerts of secret scanning, which hold the secrets', () => {
+    expect(holding(/secret.?scanning/i)).toEqual([]);
+  });
+
+  it('asks nobody a question, and has a limit of time', () => {
+    expect(pull).toMatch(
+      /START: ExecOptions = \{[^]*?GH_PROMPT_DISABLED: '1'[^]*?timeout: 60_000,\n\};/,
+    );
   });
 
   it('is never asked for its sign-in, and gets none', () => {

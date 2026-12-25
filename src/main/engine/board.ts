@@ -263,6 +263,9 @@ const UNLISTED: readonly Unlisted[] = [
   'lockfile',
   'tools',
   'broken',
+  'signin',
+  'access',
+  'off',
   'offline',
   'late',
   'refused',
@@ -271,7 +274,12 @@ const UNLISTED: readonly Unlisted[] = [
 ];
 
 /** Everything that GritShip looks up. The compiler asks here for a name that is new. */
-const SUBJECTS: Record<Subject, true> = { advisories: true };
+const SUBJECTS: Record<Subject, true> = {
+  advisories: true,
+  runs: true,
+  alerts: true,
+  issues: true,
+};
 
 /** What a look-up gave, as it was saved. Null when it does not show. */
 function listedOf(value: unknown): Listed | null {
@@ -674,8 +682,8 @@ export interface Kind<T> {
   name: Subject;
   /** What the list holds, in which order. */
   holds: string;
-  /** What Radar looks for in it. */
-  seek: string;
+  /** What Radar looks for in it. Null for a kind that Radar does not get. */
+  seek: string | null;
   /** What the agent does with it. A rule that two kinds share stands in the request once. */
   rules: readonly string[];
   /** True when the agent may propose the update of a package because of it. */
@@ -789,7 +797,7 @@ export function brief(
 ): string {
   const code = project.repo !== null;
   const given = found.filter(({ text }) => text);
-  const seeks = given.map((one) => `- ${one.seek} ${says(one)}`);
+  const seeks = given.map((one) => `- ${one.seek ? `${one.seek} ` : ''}${says(one)}`);
   return [
     'You are Radar, an agent of GritShip, a Mac app that gives a product a team of AI agents. You look at the product as it is now, decide what is worth doing next, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
     code

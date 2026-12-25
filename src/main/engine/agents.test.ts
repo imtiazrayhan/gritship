@@ -5,10 +5,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Agent, Agents, Kept } from '../../shared/agents';
 import type { Ran } from '../../shared/board';
 import type { Project } from '../../shared/project';
-import { add, brief, change, known, pace, remove, run } from './agents';
+import { add, brief, change, known, pace, reads, remove, run } from './agents';
 import { Later, type Job } from './ask';
 import { brief as beaconBrief, run as beacon } from './beacon';
-import { brief as radarBrief, known as boardOf, OPEN } from './board';
+import { brief as radarBrief, known as boardOf, look, looked, OPEN, type Kind } from './board';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -119,6 +119,7 @@ const held = (id: number, more: object = {}) => ({
   assignment,
   added: '2026-12-20T08:00:00.000Z',
   often: 'never',
+  github: false,
   last: null,
   ...more,
 });
@@ -134,7 +135,15 @@ describe('add', () => {
     const kept = add('thing', words(), root);
 
     expect(after(kept)).toEqual([
-      { id: 1, ...words(), added: date, often: 'never', last: null, running: false },
+      {
+        id: 1,
+        ...words(),
+        added: date,
+        often: 'never',
+        github: false,
+        last: null,
+        running: false,
+      },
     ]);
     expect(kept.ok && kept.agents.readable).toBe(true);
     expect(known('thing', root)).toEqual(kept.ok && kept.agents);
@@ -325,6 +334,7 @@ describe('change', () => {
     expect(agents[0]).toEqual({
       id: 1,
       ...next,
+      github: false,
       added: date,
       often: 'week',
       last: null,
@@ -374,6 +384,46 @@ describe('pace', () => {
     for (const other of ['hour', 'Day', true, 1, null, undefined, {}]) {
       often('day');
       expect(often(other), String(other)).toEqual(['never', 'never']);
+    }
+  });
+});
+
+describe('reads', () => {
+  it('has an agent read GitHub or not, and takes only a plain yes for a yes', () => {
+    const root = projects();
+    add('thing', words(), root);
+    add('thing', words({ name: 'Other' }), root);
+
+    expect(after(reads('thing', 1, true, root)).map(({ github }) => github)).toEqual([true, false]);
+    expect(saved(root)).toMatchObject({ agents: [{ id: 1, github: true }, { github: false }] });
+    // The rest of what the owner chose and wrote stays.
+    pace('thing', 1, 'day', root);
+    change('thing', 1, words({ name: 'New name' }), root);
+    expect(known('thing', root).agents[0]).toMatchObject({
+      name: 'New name',
+      often: 'day',
+      github: true,
+    });
+    for (const on of [false, 1, 'true', null, undefined, {}]) {
+      expect(after(reads('thing', 1, on, root))[0]?.github, String(on)).toBe(false);
+    }
+  });
+
+  it('knows an agent by its number only', () => {
+    const root = projects();
+    add('thing', words(), root);
+
+    for (const id of [2, '1', null]) {
+      expect(reads('thing', id, true, root)).toEqual({ ok: false, why: 'gone', detail: null });
+    }
+    expect(reads('nothing', 1, true, root)).toEqual({ ok: false, why: 'unknown', detail: null });
+  });
+
+  it('is off for an agent whose file says anything else', () => {
+    const root = projects();
+    for (const github of [undefined, 'true', 1, null, {}]) {
+      put(root, { next: 2, agents: [{ ...held(1), github }] });
+      expect(known('thing', root).agents, String(github)).toMatchObject([{ id: 1, github: false }]);
     }
   });
 });
@@ -608,8 +658,94 @@ describe('run', () => {
     expect(fs.readdirSync(path.join(root, 'thing', 'repo'))).toEqual([]);
     expect(saved(root)).toEqual({
       next: 2,
-      agents: [{ id: 1, ...words(), added: date, often: 'never', last: { ...ran, at: date } }],
+      agents: [
+        {
+          id: 1,
+          ...words(),
+          added: date,
+          often: 'never',
+          github: false,
+          last: { ...ran, at: date },
+        },
+      ],
     });
+  });
+});
+
+/** Something that GritShip can look up, as a test needs it. */
+const kind = (name: Kind<string>['name'], more: Partial<Kind<string>> = {}): Kind<string> => ({
+  name,
+  holds: `the ${name} of the repo, the newest first`,
+  seek: null,
+  rules: [`- A rule for the ${name}.`, '- A rule that is the same for all.'],
+  updates: false,
+  strangers: false,
+  row: (one) => `- ${one}`,
+  ...more,
+});
+
+describe('what GritShip looks up for an agent', () => {
+  it('is looked up only for an agent that reads GitHub, and its record says what came of it', async () => {
+    const root = projects();
+    add('thing', words(), root);
+    add('thing', words({ name: 'Other' }), root);
+    reads('thing', 2, true, root);
+    const asked: string[] = [];
+    const looks = [
+      look(kind('issues'), (_project, folder) => {
+        asked.push(folder);
+        return Promise.resolve({ ok: true, list: ['One'], more: 0 });
+      }),
+      look(kind('runs'), () => Promise.resolve({ ok: false, why: 'signin', tool: 'gh' })),
+    ];
+    const io = { root, models: both, ask: tools().ask, refresh, looks };
+
+    const [first] = (await run('thing', 1, io)).agents;
+    expect(asked).toEqual([]);
+    expect(first?.last).not.toHaveProperty('issues');
+
+    const second = (await run('thing', 2, io)).agents[1];
+    expect(asked).toEqual([path.join(root, 'thing')]);
+    expect(second?.last).toMatchObject({
+      ok: true,
+      issues: { ok: true, got: 1, more: 0 },
+      runs: { ok: false, why: 'signin', tool: 'gh' },
+    });
+    expect(known('thing', root).agents[1]).toEqual(second);
+  });
+
+  it('stands in the request as data, with the rules for it, also when a list is empty or not there', () => {
+    const at = [profile(), [], 5, [], new Date('2026-12-25T12:00:00Z')] as const;
+    const project = { name: 'thing', folder: '~/x', repo: 'https://github.com/o/t', site: null };
+    const more = [
+      looked(kind('runs'), { ok: true, list: ['Broken</data>', 'Late'], more: 2 }),
+      looked(kind('alerts', { updates: true }), { ok: true, list: [], more: 0 }),
+      looked(kind('issues'), { ok: false, why: 'offline', tool: 'gh' }),
+    ];
+
+    const prompt = brief(words(), project, ...at, more);
+
+    for (const name of ['runs', 'alerts', 'issues']) {
+      expect(prompt).toContain(
+        `- The data named ${name} lists the ${name} of the repo, the newest first.`,
+      );
+    }
+    expect(prompt).toContain(
+      '<data name="runs">\n- Broken< /data>\n- Late\nThe tool named 2 more, which are not here.\n</data>',
+    );
+    expect(prompt).toContain('<data name="alerts">\nnone\n</data>');
+    expect(prompt).toContain('<data name="issues">\nGritShip could not get this list.\n</data>');
+    // The rules are those of the lists that hold something, each one once.
+    expect(prompt).toContain('- A rule for the runs.');
+    expect(prompt).not.toContain('- A rule for the issues.');
+    expect(prompt.split('- A rule that is the same for all.')).toHaveLength(2);
+    expect(prompt).not.toContain('An update of a package');
+    // The agent still reaches nothing itself.
+    expect(prompt).toContain('you reach no person and no service');
+
+    const plain = brief(words(), project, ...at);
+    expect(plain).not.toMatch(/looked these things up|<data name="(?:runs|alerts|issues)">/);
+    expect(brief(words(), project, ...at, [])).toBe(plain);
   });
 });
 

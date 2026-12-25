@@ -12,6 +12,7 @@ import type {
   Ran,
   Task,
   Unchanged,
+  Unlisted,
   Unrun,
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
@@ -104,7 +105,7 @@ export function advised(list: Listed): string {
     return `Radar got ${many(list.got)} about the packages of the lockfile.${rest}`;
   }
   const tool = list.tool ?? 'The tool of the project';
-  const why = {
+  const why: Record<Unlisted, string> = {
     lockfile: 'The repo has no lockfile of npm, pnpm, yarn or bun.',
     tools: list.tool
       ? `The project installs its packages with ${tool}, and GritShip found no ${tool} on this Mac.`
@@ -115,8 +116,12 @@ export function advised(list: Listed): string {
     refused: `${tool} asked the package registry and got no list back.`,
     unreadable: `GritShip could not read a list in what ${tool} printed.`,
     failed: 'GritShip could not run the look-up.',
-  }[list.why];
-  return `Radar got no list of security advisories. ${why}`;
+    // The registry asks for no sign-in, so these are only in a file that was changed by hand.
+    signin: 'GritShip could not run the look-up.',
+    access: 'GritShip could not run the look-up.',
+    off: 'GritShip could not run the look-up.',
+  };
+  return `Radar got no list of security advisories. ${why[list.why]}`;
 }
 
 /** A priority in words. */

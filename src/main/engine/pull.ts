@@ -1,12 +1,13 @@
 // The pull request for a change that GritShip pushed by itself. gh, the command-line tool of
 // GitHub, makes it with the sign-in that it holds on this Mac, and GritShip never reads that
-// sign-in. This is all that GritShip has gh do: it merges nothing, closes nothing and writes no
-// comment. No AI is asked, and no AI can start gh.
+// sign-in. This is all that GritShip has gh write: it merges nothing, closes nothing and writes
+// no comment. What gh reads for the agents is in github.ts. No AI is asked, and no AI can start
+// gh.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Opened, Unopened } from '../../shared/board';
-import { exec, PLACES } from './exec';
+import { exec, PLACES, type ExecOptions } from './exec';
 import { short } from './profile';
 import { SSH } from './project';
 
@@ -14,13 +15,35 @@ import { SSH } from './project';
 export const TITLE = 200;
 export const BODY = 6000;
 
+/** The name of the program. */
+export const GH = 'gh';
+
+/** How gh is started, whatever it is asked. */
+export const START: ExecOptions = {
+  // Outside any repo, so that no settings of one change what gh is asked about.
+  cwd: os.tmpdir(),
+  env: {
+    ...SSH,
+    // gh may be signed in to another host, and would take the name for a repo there.
+    GH_HOST: 'github.com',
+    GH_PROMPT_DISABLED: '1',
+    GH_NO_UPDATE_NOTIFIER: '1',
+    GH_TELEMETRY: 'false',
+    NO_COLOR: '1',
+  },
+  // gh works with the sign-in that it holds, and GritShip hands it no other.
+  unset: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
+  soft: true,
+  timeout: 60_000,
+};
+
 /** Finds gh: on the PATH of the app first, then in the usual places. */
 export function find(
   dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
 ): string | null {
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, 'gh');
+    const file = path.join(dir, GH);
     try {
       fs.accessSync(file, fs.constants.X_OK);
       if (fs.statSync(file).isFile()) return file;
@@ -112,24 +135,7 @@ export async function open(repo: string, form: Form, bin = find()): Promise<Open
         '--body-file',
         '-',
       ],
-      {
-        // Outside any repo, so that no settings of one change where the pull request goes.
-        cwd: os.tmpdir(),
-        env: {
-          ...SSH,
-          // gh may be signed in to another host, and would take the name for a repo there.
-          GH_HOST: 'github.com',
-          GH_PROMPT_DISABLED: '1',
-          GH_NO_UPDATE_NOTIFIER: '1',
-          GH_TELEMETRY: 'false',
-          NO_COLOR: '1',
-        },
-        // gh works with the sign-in that it holds, and GritShip hands it no other.
-        unset: ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
-        input: inert(cut(form.body, BODY)),
-        soft: true,
-        timeout: 60_000,
-      },
+      { ...START, input: inert(cut(form.body, BODY)) },
     );
     if (did.code === 0) {
       const number = numberIn(did.out, name);
