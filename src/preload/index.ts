@@ -27,6 +27,14 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('beacon:known', name),
     run: (name) => ipcRenderer.invoke('beacon:run', name),
   },
+  agents: {
+    known: (name) => ipcRenderer.invoke('agents:known', name),
+    add: (name, words) => ipcRenderer.invoke('agents:add', name, words),
+    change: (name, id, words) => ipcRenderer.invoke('agents:change', name, id, words),
+    remove: (name, id) => ipcRenderer.invoke('agents:remove', name, id),
+    pace: (name, id, often) => ipcRenderer.invoke('agents:pace', name, id, often),
+    run: (name, id) => ipcRenderer.invoke('agents:run', name, id),
+  },
   helm: {
     known: (name) => ipcRenderer.invoke('helm:known', name),
     turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),

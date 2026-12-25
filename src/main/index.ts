@@ -1,5 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
 import { join } from 'node:path';
+import {
+  add as addAgent,
+  change as changeAgent,
+  known as agentsOf,
+  pace as paceAgent,
+  remove as removeAgent,
+  run as runAgent,
+} from './engine/agents';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { tidy } from './engine/check';
@@ -181,6 +189,14 @@ function start(): void {
   answer('board:add', (name, own) => addTask(name, own));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => runBeacon(name));
+  answer('agents:known', (name) => agentsOf(name));
+  // The name and the assignment of an agent are checked where they are read. Its number is only
+  // compared with the numbers on the record, and only the words for how often are taken.
+  answer('agents:add', (name, words) => addAgent(name, words));
+  answer('agents:change', (name, id, words) => changeAgent(name, id, words));
+  answer('agents:remove', (name, id) => removeAgent(name, id));
+  answer('agents:pace', (name, id, often) => paceAgent(name, id, often));
+  answer('agents:run', (name, id) => runAgent(name, id));
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => {
     const helm = turn(name, on);
@@ -222,7 +238,7 @@ function start(): void {
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
-  // and gives Forge tasks.
+  // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
   watch();
 
   try {

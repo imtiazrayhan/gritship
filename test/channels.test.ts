@@ -97,6 +97,20 @@ describe('the channels between the page and the app', () => {
     expect(answered).toContain('beacon:run');
   });
 
+  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does', () => {
+    for (const channel of [
+      'agents:known',
+      'agents:add',
+      'agents:change',
+      'agents:remove',
+      'agents:pace',
+      'agents:run',
+    ]) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
   it('lets the page ask what is known of Signal, have it run, mark a draft, and open its mail and its page', () => {
     for (const channel of [
       'signal:known',

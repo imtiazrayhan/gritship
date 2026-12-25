@@ -1,3 +1,4 @@
+import type { Agents, Kept, Often, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
@@ -47,8 +48,22 @@ export interface Bridge {
     /** Has Beacon run once, on the user's plan, and returns how the run ended. Its tasks are on the board. This can take minutes. */
     run(name: string): Promise<Beacon>;
   };
+  agents: {
+    /** The agents of the user's own for a project, how the last run of each ended, and which run now. No AI is asked. */
+    known(name: string): Promise<Agents>;
+    /** Adds an agent with a name and an assignment. Helm does not start it before the user chooses that. */
+    add(name: string, words: Words): Promise<Kept>;
+    /** Gives an agent another name and another assignment. Its tasks keep the name that it had. */
+    change(name: string, id: number, words: Words): Promise<Kept>;
+    /** Removes an agent. Its tasks stay. */
+    remove(name: string, id: number): Promise<Kept>;
+    /** Chooses how often Helm has an agent run by itself, while Helm is on. */
+    pace(name: string, id: number, often: Often): Promise<Kept>;
+    /** Has one agent run once, on the user's plan, and returns what is known of all of them after it. Its tasks are on the board. This can take minutes. */
+    run(name: string, id: number): Promise<Agents>;
+  };
   helm: {
-    /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Beacon and Signal are due, and the task that it would give Forge next. No AI is asked. */
+    /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;
