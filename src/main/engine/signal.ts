@@ -3,6 +3,9 @@
 // and holds no sign-in to any mail: the owner sends a draft from their own mail program, and
 // says so here. What the AI answers is outside text, and so is every page that it read: each
 // part is checked, cut to size and kept as words. None of it is run.
+//
+// Nothing here changes the words of a draft. The owner corrects them in the mail program, where
+// the draft opens. What goes out from there is the mail that counts, and GritShip never sees it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,7 +67,7 @@ const siteOf = (host: string) => host.replace(/^www\./, '');
 /** The name of a site as it is kept, or null. */
 function hostOf(value: unknown): string | null {
   const host = typeof value === 'string' ? siteOf(value.trim().toLowerCase()) : '';
-  return HOST.test(host) ? host : null;
+  return host.length <= 253 && HOST.test(host) ? host : null;
 }
 
 /**
@@ -98,9 +101,9 @@ function pageOf(value: unknown): { page: string; site: string } | null {
     return null;
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-  if (url.username || url.password || url.port || !HOST.test(url.hostname)) return null;
   // A cut address is another address, so a long one is refused whole.
   if (url.href.length > PAGE) return null;
+  if (url.username || url.password || url.port || !HOST.test(url.hostname)) return null;
   return { page: url.href, site: siteOf(url.hostname) };
 }
 
@@ -320,7 +323,8 @@ export function brief(
       'Rules for the email:',
       '- Plain text in English. No HTML, no Markdown, no list, no picture, no attachment.',
       '- subject: what the mail is about, said plainly, in at most 70 letters.',
-      '- body: at most 110 words. A greeting, by name only when the page gives the name. Who writes: the person who makes the product, with one sentence on what the product is. Why this person: name the page or the work of theirs that you read. One ask, and only one. One sentence that makes it easy to say no. No name at the end: the owner signs the mail.',
+      '- body: at most 110 words. A greeting, by name only when the page gives the name. Who writes: someone who works on the product, with one sentence on what the product is. Why this person: name the page or the work of theirs that you read. One ask, and only one. One sentence that makes it easy to say no. No name at the end: the owner signs the mail.',
+      '- Call the product by the name of the project, unless the block says what the product is called.',
       '- Say of the product only what the block named "product" says. Promise nothing: no payment, no link in return, no result, no number.',
       '- Say nothing of the writer that you do not know: not that they have read the site for years, and not that they use the other product.',
       '- The only web address in the mail is the address of the product, exactly as the block gives it. No other link, no shortened link, no link that tracks a click, nothing after a question mark, and no email address.',
@@ -338,6 +342,7 @@ export function brief(
     data(
       'product',
       [
+        `The name of the project: ${project.name}`,
         `What it is: ${profile.about}`,
         `Who it is for: ${profile.audience || 'This does not show.'}`,
         `Its address: ${project.site ?? project.repo ?? 'This does not show.'}`,

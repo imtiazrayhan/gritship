@@ -836,6 +836,16 @@ describe('run', () => {
     });
     expect(ai.jobs).toHaveLength(0);
 
+    // When the day is used up as well, the full list is named: that is what the owner can change.
+    const today = olds(WAITING).map((draft, n) =>
+      n < PER_DAY ? { ...draft, added: ago(1) } : draft,
+    );
+    put(root, { drafts: today, last: null });
+    expect((await run('thing', io)).last).toMatchObject({ ok: false, why: 'full' });
+    mark('thing', 1, 'dismissed', root, noon);
+    expect((await run('thing', io)).last).toMatchObject({ ok: false, why: 'day' });
+    expect(ai.jobs).toHaveLength(0);
+
     // One draft less waits: there is room for one person, whatever the AI brings.
     put(root, { drafts: [old(1, { closed: dismissed }), ...olds(WAITING).slice(1)], last: null });
     const one = await run('thing', io);
@@ -1507,7 +1517,7 @@ describe('brief', () => {
     const prompt = brief(code, words, ['old1.example.net', 'old2.example.net'], 3, day);
 
     expect(prompt).toContain(
-      '<data name="product">\nWhat it is: A tool that counts visits.\nWho it is for: People with a small website.\nIts address: https://github.com/o/thing\n</data>',
+      '<data name="product">\nThe name of the project: thing\nWhat it is: A tool that counts visits.\nWho it is for: People with a small website.\nIts address: https://github.com/o/thing\n</data>',
     );
     expect(prompt).toContain(
       '<data name="on record">\nold1.example.net\nold2.example.net\n</data>',
@@ -1561,7 +1571,10 @@ describe('brief', () => {
 
     expect(prompt).toContain('Plain text in English.');
     expect(prompt).toContain('body: at most 110 words.');
-    expect(prompt).toContain('Who writes: the person who makes the product');
+    // GritShip knows no name of the owner, so the mail names the product and the owner signs it.
+    expect(prompt).toContain('Who writes: someone who works on the product');
+    expect(prompt).toContain('Call the product by the name of the project');
+    expect(prompt).toContain('No name at the end: the owner signs the mail.');
     expect(prompt).toContain('Why this person:');
     expect(prompt).toContain('One ask, and only one.');
     expect(prompt).toContain('Say of the product only what the block named "product" says.');
