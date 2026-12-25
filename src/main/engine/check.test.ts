@@ -8,6 +8,7 @@ import { PRINTED } from './board';
 import {
   check,
   gate,
+  installer,
   KNOWN,
   marksOf,
   plan,
@@ -16,6 +17,8 @@ import {
   switched,
   tidy,
   tools,
+  type Installer,
+  type Manager,
   type Shut,
   type Tools,
 } from './check';
@@ -94,6 +97,108 @@ describe('tools', () => {
   });
 });
 
+describe('installer', () => {
+  const node = '/opt/homebrew/Cellar/node/26.0.0/bin/node';
+  /** A folder of programs. Each one is a link to a file, as npm and Homebrew lay them out. */
+  function bin(name: string, file: string, files: Record<string, string>): string {
+    const dir = temp('gritship-bin-');
+    void repoOf(files)(dir);
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    if (file !== `bin/${name}`) fs.symlinkSync(path.join(dir, file), path.join(dir, 'bin', name));
+    return path.join(dir, 'bin');
+  }
+  const pack = (version: string) => json({ version });
+  const yarn = (version: string) =>
+    bin('yarn', 'lib/yarn/bin/yarn.js', {
+      'lib/yarn/bin/yarn.js': '#!/usr/bin/env node\n',
+      'lib/yarn/package.json': pack(version),
+    });
+
+  it('finds a tool that is a script, which node runs', () => {
+    const full = bin('pnpm', 'lib/pnpm/bin/pnpm.mjs', {
+      'lib/pnpm/bin/pnpm.mjs': '#!/usr/bin/env node\n',
+      'lib/pnpm/package.json': pack('11.3.0'),
+    });
+    const root = path.join(path.dirname(full), 'lib', 'pnpm');
+
+    expect(installer('pnpm', node, ['', temp('gritship-bin-'), full])).toEqual({
+      name: 'pnpm',
+      bin: full,
+      cmd: [node, path.join(root, 'bin', 'pnpm.mjs')],
+      root,
+      major: 11,
+    });
+  });
+
+  it('finds a tool that is a program of its own', () => {
+    const program = '\xcf\xfa\xed\xfe';
+    for (const [name, file] of [
+      ['bun', 'bin/bun'],
+      ['bun', 'lib/bun/bin/bun.exe'],
+      ['pnpm', 'Cellar/pnpm/12.30.1/bin/pnpm'],
+    ] as const) {
+      const full = bin(name, file, { [file]: program });
+      const own = path.join(path.dirname(full), file);
+
+      // Nothing beside the program is a part of it.
+      expect(installer(name, node, [full])).toEqual({
+        name,
+        bin: full,
+        cmd: [own],
+        root: own,
+        major: null,
+      });
+    }
+  });
+
+  it('tells yarn 1 from the versions after it, and takes only the one that is asked for', () => {
+    const [one, two, four] = [yarn('1.22.22'), yarn('2.4.3'), yarn('4.19.0')];
+
+    expect(installer('yarn 1', node, [four, two, one])).toMatchObject({ bin: one, major: 1 });
+    expect(installer('yarn 2 or later', node, [one, four])).toMatchObject({ bin: four, major: 4 });
+    expect(installer('yarn 2 or later', node, [one])).toBeNull();
+    expect(installer('yarn 1', node, [two, four])).toBeNull();
+    // A yarn that does not say its version could be either.
+    expect(installer('yarn 1', node, [yarn('')])).toBeNull();
+  });
+
+  it('finds the yarn of Homebrew behind the shell script that starts it', () => {
+    const full = bin('yarn', 'Cellar/yarn/bin/yarn', {
+      'Cellar/yarn/bin/yarn': '#!/bin/bash\nexec "yarn.js" "$@"\n',
+      'Cellar/yarn/libexec/bin/yarn.js': '#!/usr/bin/env node\n',
+      'Cellar/yarn/libexec/package.json': pack('1.22.22'),
+    });
+    const root = path.join(path.dirname(full), 'Cellar', 'yarn', 'libexec');
+
+    expect(installer('yarn 1', node, [full])).toEqual({
+      name: 'yarn 1',
+      bin: full,
+      cmd: [node, path.join(root, 'bin', 'yarn.js')],
+      root,
+      major: 1,
+    });
+  });
+
+  it('does not take what a version manager or Corepack puts in the place of a tool', () => {
+    // Corepack downloads the tool that it stands for.
+    const corepack = bin('pnpm', 'lib/node_modules/corepack/dist/pnpm.js', {
+      'lib/node_modules/corepack/dist/pnpm.js': '#!/usr/bin/env node\n',
+      'lib/node_modules/corepack/package.json': pack('0.34.0'),
+    });
+    const shell = bin('pnpm', 'bin/pnpm', { 'bin/pnpm': '#!/bin/sh\nexec asdf exec pnpm\n' });
+    const other = bin('pnpm', 'bin/volta-shim', { 'bin/volta-shim': '\xcf\xfa\xed\xfe' });
+
+    expect(installer('pnpm', node, [corepack, shell, other])).toBeNull();
+  });
+
+  it('takes no folder that the PATH names from where the app happens to run', () => {
+    const full = bin('bun', 'bin/bun', { 'bin/bun': 'x' });
+
+    expect(installer('bun', node, [path.relative(process.cwd(), full)])).toBeNull();
+    expect(installer('bun', node, [full])).not.toBeNull();
+  });
+});
+
 describe('plan', () => {
   const at = (files: Record<string, string>) => {
     const dir = temp('gritship-plan-');
@@ -106,12 +211,14 @@ describe('plan', () => {
 
     expect(at({ 'package.json': pack(scripts), 'package-lock.json': lock })).toEqual({
       ok: true,
+      by: 'npm',
       scripts: ['lint', 'test', 'build'],
     });
     expect(KNOWN).toEqual(['lint', 'typecheck', 'test', 'build']);
     expect(at({ 'package.json': pack({ typecheck: 'tsc' }), 'npm-shrinkwrap.json': lock })).toEqual(
       {
         ok: true,
+        by: 'npm',
         scripts: ['typecheck'],
       },
     );
@@ -141,27 +248,80 @@ describe('plan', () => {
     expect(plan(dir)).toEqual({ ok: false, why: 'none', detail: null });
   });
 
-  it('installs only with npm, and only what a lockfile names', () => {
+  // As each yarn begins its lockfile.
+  const yarn1 =
+    '# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.\n# yarn lockfile v1\n\n\nis-odd@^3.0.1:\n';
+  const yarn4 =
+    '# This file is generated by running "yarn install" inside your project.\n# Manual changes might be lost - proceed with caution!\n\n__metadata:\n  version: 8\n  cacheKey: 10c0\n';
+
+  it('installs with the tool of the lockfile, and only what a lockfile names', () => {
     const scripts = pack({ test: 'vitest run' });
 
     expect(at({ 'package.json': scripts })).toEqual({ ok: false, why: 'manager', detail: null });
-    for (const [file, name] of [
-      ['pnpm-lock.yaml', 'pnpm'],
-      ['yarn.lock', 'yarn'],
-      ['bun.lock', 'bun'],
-      ['bun.lockb', 'bun'],
+    for (const [file, text, by] of [
+      ['pnpm-lock.yaml', "lockfileVersion: '9.0'\n", 'pnpm'],
+      ['yarn.lock', yarn1, 'yarn 1'],
+      ['yarn.lock', yarn4, 'yarn 2 or later'],
+      ['bun.lock', '{ "lockfileVersion": 1 }', 'bun'],
+      ['bun.lockb', '#!/usr/bin/env bun\nbun-lockfile-format-v0\n', 'bun'],
     ] as const) {
-      expect(at({ 'package.json': scripts, [file]: 'x' })).toEqual({
-        ok: false,
-        why: 'manager',
-        detail: name,
+      expect(at({ 'package.json': scripts, [file]: text })).toEqual({
+        ok: true,
+        by,
+        scripts: ['test'],
       });
     }
     // The lockfile of npm wins when a repo holds two.
     expect(at({ 'package.json': scripts, 'yarn.lock': 'x', 'package-lock.json': lock })).toEqual({
       ok: true,
+      by: 'npm',
       scripts: ['test'],
     });
+  });
+
+  it('takes a long lockfile of another tool, and no lockfile that is a link', () => {
+    const scripts = pack({ test: 'vitest run' });
+    const long = `${yarn4}${'# x\n'.repeat(300_000)}`;
+    expect(at({ 'package.json': scripts, 'yarn.lock': long })).toMatchObject({
+      by: 'yarn 2 or later',
+    });
+
+    const dir = temp('gritship-plan-');
+    void repoOf({ 'package.json': scripts })(dir);
+    const real = path.join(temp('gritship-else-'), 'yarn.lock');
+    fs.writeFileSync(real, yarn1);
+    fs.symlinkSync(real, path.join(dir, 'yarn.lock'));
+    expect(plan(dir)).toEqual({ ok: false, why: 'manager', detail: null });
+  });
+
+  it('stops where yarn would run a plugin of the repo during the install', () => {
+    const files = { 'package.json': pack({ test: 'x' }), 'yarn.lock': yarn4 };
+    const no = { ok: false, why: 'failed', detail: expect.stringMatching(/plugin/) as string };
+
+    for (const rc of [
+      'plugins:\n  - .yarn/plugins/mine.cjs\n',
+      'nodeLinker: node-modules\n"plugins": [./mine.cjs]\n',
+      '{ plugins: [./mine.cjs] }',
+      // YAML can write a letter as its number.
+      '"\\x70lugins": [./mine.cjs]\n',
+      // It ends a comment also at a sign that is no new line to most programs.
+      '# one\rplugins: [./mine.cjs]\n',
+    ]) {
+      expect(at({ ...files, '.yarnrc.yml': rc })).toEqual(no);
+    }
+    for (const rc of ['nodeLinker: node-modules\n', '# plugins:\n#   - x\nnodeLinker: pnp\n']) {
+      expect(at({ ...files, '.yarnrc.yml': rc })).toMatchObject({ ok: true });
+    }
+    // Only yarn 2 and later read this file.
+    expect(
+      at({ ...files, 'yarn.lock': yarn1, '.yarnrc.yml': 'plugins: [./mine.cjs]\n' }),
+    ).toMatchObject({ ok: true, by: 'yarn 1' });
+
+    // What a link leads to is not read, so nobody knows what it names.
+    const dir = temp('gritship-plan-');
+    void repoOf({ ...files, 'other.yml': 'plugins: [./mine.cjs]\n' })(dir);
+    fs.symlinkSync('other.yml', path.join(dir, '.yarnrc.yml'));
+    expect(plan(dir)).toEqual(no);
   });
 });
 
@@ -316,6 +476,74 @@ describe('rules', () => {
     expect(text).toContain('(literal "/Users/someone/.cache/gritship")');
   });
 
+  it('lets the install of another tool start that tool alone, and nothing after it', () => {
+    const script: Installer = {
+      name: 'pnpm',
+      bin: '/opt/homebrew/bin',
+      cmd: [found.node, '/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.mjs'],
+      root: '/opt/homebrew/lib/node_modules/pnpm',
+      major: 11,
+    };
+    const own = '/Users/someone/.bun/bin/bun';
+    const program: Installer = {
+      name: 'bun',
+      bin: '/Users/someone/.bun/bin',
+      cmd: [own],
+      root: own,
+      major: null,
+    };
+    const install = { ...base, phase: 'install', port: 50123 } as const;
+    const npm = rules(install).split('\n');
+
+    // The same rules as for npm, less the one that lets a step start a second program.
+    expect(rules({ ...install, installer: script }).split('\n')).toEqual(
+      npm.filter((row) => row !== '(allow process-fork)'),
+    );
+    expect(npm).toContain('(allow process-fork)');
+
+    // A program of its own starts in the place of node. It alone is opened, not what is beside it.
+    const text = rules({ ...install, installer: program });
+    expect(text).toContain(`(allow process-exec (literal "${own}"))\n`);
+    expect(text).not.toContain('process-fork');
+    expect(text).toContain(
+      `(allow file-read* (subpath "${base.box}") (subpath "${own}") (subpath "${base.cache}"))`,
+    );
+    expect(text).toContain(`(allow file-write* (subpath "${base.box}") (subpath "${base.cache}"))`);
+  });
+
+  it('gives a check the same rules with every tool, but for what the tool is made of', () => {
+    const own = '/Users/someone/.bun/bin/bun';
+    const bun: Installer = {
+      name: 'bun',
+      bin: '/Users/someone/.bun/bin',
+      cmd: [own],
+      root: own,
+      major: null,
+    };
+    const npm = rules({ ...base, phase: 'check' });
+    const open: Installer = { ...bun, bin: '/opt/homebrew/bin', root: '/opt/homebrew/bin/bun' };
+
+    expect(rules({ ...base, phase: 'check', installer: open })).toBe(npm);
+    const text = rules({ ...base, phase: 'check', installer: bun });
+    expect(text).toContain(`(allow file-read* (subpath "${base.box}") (subpath "${own}"))`);
+    expect(text).toContain(`(allow file-write* (subpath "${base.box}"))\n`);
+    expect(text).not.toContain(base.cache);
+  });
+
+  it('refuses a tool whose folder would open the home folder', () => {
+    const loose: Installer = {
+      name: 'yarn 1',
+      bin: '/Users/someone/bin',
+      cmd: [found.node, '/Users/someone/bin/yarn.js'],
+      root: '/Users/someone',
+      major: 1,
+    };
+
+    expect(() => rules({ ...base, phase: 'check', installer: loose })).toThrow(
+      /^yarn 1 is in a folder .* home folder/,
+    );
+  });
+
   it('writes no rules for an install without a gate', () => {
     expect(() => rules({ ...base, phase: 'install' })).toThrow(/gate/);
     expect(() => rules({ ...base, phase: 'install', port: 1.5 })).toThrow(/gate/);
@@ -364,22 +592,39 @@ describe('check', () => {
   function runner(how: Record<string, Partial<ExecResult>> = {}) {
     const steps: Shut[] = [];
     const gates = { opened: 0, closed: 0 };
+    const reach: string[][] = [];
     const io = {
       tools: () => found,
-      gate: () => {
+      installer: (name: Exclude<Manager, 'npm'>, node: string): Installer | null => ({
+        name,
+        bin: '/own',
+        cmd: name === 'bun' ? ['/own/bun'] : [node, '/own/cli.js'],
+        root: '/own',
+        major: name === 'yarn 2 or later' ? 4 : 1,
+      }),
+      gate: (...hosts: string[]) => {
         gates.opened++;
+        reach.push(hosts);
         return Promise.resolve({ port: 50123, close: () => void gates.closed++ });
       },
       temp: temp('gritship-temp-'),
-      cache: path.join(temp('gritship-cache-'), 'npm'),
+      caches: temp('gritship-cache-'),
       shut: (step: Shut): Promise<ExecResult> => {
         steps.push(step);
         return Promise.resolve({ ...fine, ...how[step.cmd.at(-1) ?? ''] });
       },
       launchd: (): Promise<string | null> => Promise.resolve(listOf({})),
     };
-    return { steps, io, gates };
+    return { steps, io, gates, reach };
   }
+  type Find = (name: Exclude<Manager, 'npm'>, node: string) => Installer | null;
+  /** The same tool with something of it changed. */
+  const installerOf =
+    (find: Find, other: Partial<Installer>): Find =>
+    (name, node) => {
+      const found = find(name, node);
+      return found && { ...found, ...other };
+    };
   /** Stands in for launchd: its marks before the checks, its marks after, and what runs now. */
   function launchdOf(before: string | null, after: string | null, running = '') {
     const asked: string[] = [];
@@ -403,7 +648,7 @@ describe('check', () => {
   });
 
   it('installs the packages and runs each check on a copy, which it then removes', async () => {
-    const { steps, io, gates } = runner();
+    const { steps, io, gates, reach } = runner();
 
     const did = await check(full, io);
 
@@ -427,12 +672,113 @@ describe('check', () => {
       ['check', ['/bin/node', '/lib/npm-cli.js', 'run', 'build'], 15, undefined],
     ]);
     expect(gates).toEqual({ opened: 1, closed: 1 });
+    // No other host than the one that the gate opens to by itself.
+    expect(reach).toEqual([[]]);
+    expect(steps.every((step) => step.installer === undefined)).toBe(true);
     const base = steps[0]?.base ?? '';
     expect(path.dirname(base)).toBe(io.temp);
     expect(path.basename(base)).toMatch(/^gritship-check-/);
     expect(steps.every((step) => step.base === base && step.tools === found)).toBe(true);
-    expect(steps[0]?.cache).toBe(fs.realpathSync(io.cache));
+    expect(steps[0]?.cache).toBe(path.join(fs.realpathSync(io.caches), 'npm'));
     expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('installs with the tool of the lockfile, and runs each check with it', async () => {
+    const scripts = pack({ lint: 'eslint .', test: 'vitest run' });
+    const yarn4 = '# yarn\n\n__metadata:\n  version: 8\n';
+    const node = ['/bin/node', '/own/cli.js'];
+    for (const [file, text, start, install, own] of [
+      [
+        'pnpm-lock.yaml',
+        'x',
+        node,
+        (cache: string) => [
+          'install',
+          '--frozen-lockfile',
+          '--ignore-scripts',
+          '--ignore-pnpmfile',
+          `--store-dir=${cache}`,
+          '--package-import-method=copy',
+        ],
+        'pnpm',
+      ],
+      [
+        'yarn.lock',
+        '# yarn lockfile v1\n',
+        node,
+        () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+        'yarn',
+      ],
+      ['yarn.lock', yarn4, node, () => ['install', '--immutable', '--mode=skip-build'], null],
+      [
+        'bun.lock',
+        'x',
+        ['/own/bun'],
+        () => ['install', '--frozen-lockfile', '--ignore-scripts', '--backend=clonefile'],
+        'bun',
+      ],
+    ] as const) {
+      const { steps, io, gates, reach } = runner();
+
+      const did = await check(repoOf({ 'package.json': scripts, [file]: text }), io);
+
+      expect(did).toMatchObject({ ran: true, steps: [{ name: 'lint' }, { name: 'test' }] });
+      const cache = steps[0]?.cache ?? '';
+      expect(steps.map((step) => [step.phase, step.cmd, step.minutes, step.port])).toEqual([
+        ['install', [...start, ...install(cache)], 10, 50123],
+        ['check', [...start, 'run', 'lint'], 15, undefined],
+        ['check', [...start, 'run', 'test'], 15, undefined],
+      ]);
+      expect(gates).toEqual({ opened: 1, closed: 1 });
+      // yarn 1 writes the address of its own name for the registry of npm into the lockfile.
+      const one = text.includes('lockfile v1');
+      expect(reach).toEqual([one ? ['registry.npmjs.org:443', 'registry.yarnpkg.com:443'] : []]);
+      // Each tool keeps its downloads apart. yarn 2 and later keep theirs in the box, because a
+      // check reads the packages out of that folder.
+      const box = path.join(steps[0]?.base ?? '', 'box');
+      expect(cache).toBe(
+        own ? path.join(fs.realpathSync(io.caches), own) : path.join(box, 'home', '.yarn', 'berry'),
+      );
+      expect(fs.readdirSync(io.caches)).toEqual(own ? [own] : []);
+      expect(fs.readdirSync(io.temp)).toEqual([]);
+    }
+  });
+
+  it('switches the scripts off by the older name of the option for yarn 2', async () => {
+    const { steps, io } = runner();
+    const two = { ...io, installer: installerOf(io.installer, { major: 2 }) };
+
+    await check(
+      repoOf({ 'package.json': pack({ test: 'x' }), 'yarn.lock': '__metadata:\n  version: 4\n' }),
+      two,
+    );
+
+    expect(steps[0]?.cmd.slice(2)).toEqual(['install', '--immutable', '--skip-builds']);
+  });
+
+  it('names the tool of the lockfile when it is not on this Mac, and installs nothing', async () => {
+    for (const [file, text, name] of [
+      ['pnpm-lock.yaml', 'x', 'pnpm'],
+      ['yarn.lock', '# yarn lockfile v1\n', 'yarn 1'],
+      ['yarn.lock', '__metadata:\n  version: 8\n', 'yarn 2 or later'],
+      ['bun.lock', 'x', 'bun'],
+    ] as const) {
+      const { steps, io, gates } = runner();
+      const asked: string[] = [];
+      const none = (of: string) => (asked.push(of), null);
+
+      const did = await check(repoOf({ 'package.json': pack({ test: 'x' }), [file]: text }), {
+        ...io,
+        installer: none,
+      });
+
+      expect(did).toEqual({ ran: false, at: date, why: 'tools', detail: name });
+      expect(asked).toEqual([name]);
+      expect(steps).toEqual([]);
+      expect(gates.opened).toBe(0);
+      expect(fs.readdirSync(io.temp)).toEqual([]);
+      expect(fs.readdirSync(io.caches)).toEqual([]);
+    }
   });
 
   it('holds the gate to the registry open for the install, and for no check', async () => {
@@ -692,13 +1038,24 @@ describe('check', () => {
       why: 'none',
       detail: null,
     });
+    expect(await check(repoOf({ 'package.json': pack({ test: 'x' }) }), io)).toEqual({
+      ran: false,
+      at: date,
+      why: 'manager',
+      detail: null,
+    });
+    const plugged = { 'yarn.lock': '__metadata:\n', '.yarnrc.yml': 'plugins: [./mine.cjs]\n' };
     expect(
-      await check(repoOf({ 'package.json': pack({ test: 'x' }), 'pnpm-lock.yaml': 'x' }), io),
-    ).toEqual({ ran: false, at: date, why: 'manager', detail: 'pnpm' });
+      await check(repoOf({ 'package.json': pack({ test: 'x' }), ...plugged }), io),
+    ).toMatchObject({
+      ran: false,
+      why: 'failed',
+      detail: expect.stringMatching(/plugin/) as string,
+    });
     expect(steps).toEqual([]);
     expect(fs.readdirSync(io.temp)).toEqual([]);
     // No folder for downloads is made for a repo that installs nothing, and no gate is opened.
-    expect(fs.existsSync(io.cache)).toBe(false);
+    expect(fs.readdirSync(io.caches)).toEqual([]);
     expect(gates.opened).toBe(0);
   });
 
@@ -815,6 +1172,28 @@ describe.skipIf(!online)('gate', () => {
     } finally {
       door.close();
       far.close();
+      other.close();
+    }
+  });
+
+  it('opens to each host that it is given, and to no other', async () => {
+    const far = await serving('far');
+    const also = await serving('also');
+    const other = await serving('other');
+    const door = await gate(`127.0.0.1:${far.port}`, `127.0.0.1:${also.port}`);
+    const ask = (port: number) => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`;
+
+    try {
+      const open = 'HTTP/1.1 200 Connection Established\r\n\r\n';
+      expect(await through(door.port, ask(far.port), 'hello')).toBe(`${open}far:hello`);
+      expect(await through(door.port, ask(also.port), 'hello')).toBe(`${open}also:hello`);
+      expect(await through(door.port, ask(other.port), 'hello')).toBe(
+        'HTTP/1.1 403 Forbidden\r\n\r\n',
+      );
+    } finally {
+      door.close();
+      far.close();
+      also.close();
       other.close();
     }
   });
@@ -1110,7 +1489,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       {
         tools: () => own,
         temp: temp('gritship-temp-'),
-        cache: path.join(temp('gritship-cache-'), 'npm'),
+        caches: temp('gritship-cache-'),
       },
     );
 
@@ -1127,7 +1506,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     const install = `require('fs').writeFileSync('installed.txt', 'x')`;
     const lint = `if (require('fs').existsSync('installed.txt')) process.exit(9); require('fs').writeFileSync('linted.txt', 'x')`;
     const test = `try { require('fs').writeFileSync(${JSON.stringify(path.join(outside, 'x'))}, 'x') } catch (error) { console.log('no way out:', error.code); process.exit(3) }`;
-    const io = { temp: temp('gritship-temp-'), cache: path.join(temp('gritship-cache-'), 'npm') };
+    const io = { temp: temp('gritship-temp-'), caches: temp('gritship-cache-') };
 
     const did = await check(
       repoOf({
@@ -1154,4 +1533,149 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(fs.readdirSync(outside)).toEqual([]);
     expect(fs.readdirSync(io.temp)).toEqual([]);
   }, 120_000);
+
+  // Stands in for a tool: it writes down what it was given, and tries to start a program. The
+  // check then prints both. No yarn and no bun has to be on this Mac for that.
+  const STANDIN = `
+    const fs = require('fs'), cp = require('child_process'), path = require('path');
+    const [step] = process.argv.slice(2);
+    const keep = /^(YARN|BUN|pnpm|HTTPS_PROXY|HOME$|PATH$|npm_config_(manage|https))/;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => keep.test(name)));
+    let start = 'ok';
+    try { cp.execFileSync(process.execPath, ['-e', '1']); } catch (error) { start = error.code; }
+    if (step === 'install') fs.writeFileSync('seen.json', JSON.stringify({ env, start }));
+    else {
+      const install = JSON.parse(fs.readFileSync('seen.json', 'utf8'));
+      console.log(JSON.stringify({ install, run: { env, start } }));
+      process.exit(1);
+    }
+  `;
+  type Seen = { env: Record<string, string>; start: string };
+  /** What a tool is given for the install and for a check, by a real \`check\`. */
+  async function given(
+    name: Exclude<Manager, 'npm'>,
+    major: number,
+    files: Record<string, string>,
+  ) {
+    const dir = temp('gritship-tool-');
+    const script = path.join(dir, 'tool.cjs');
+    fs.writeFileSync(script, STANDIN);
+    const own = { name, bin: dir, cmd: [found.node, script], root: dir, major } as const;
+    const io = { temp: temp('gritship-temp-'), caches: fs.realpathSync(temp('gritship-cache-')) };
+    let home = '';
+    const fill = (to: string) => (
+      (home = path.join(to, '..', 'home')),
+      repoOf({ 'package.json': pack({ test: 'x' }), ...files })(to)
+    );
+
+    const did = await check(fill, { ...io, installer: () => own });
+
+    const seen = JSON.parse((did.ran && did.steps[0]?.out) || 'null') as {
+      install: Seen;
+      run: Seen;
+    };
+    // The folder of the copy is printed as a dot.
+    const rows = (env: Record<string, string>) =>
+      Object.entries(env)
+        .filter(([key]) => !/^(HOME|PATH|.*https_proxy)$/i.test(key))
+        .map(([key, value]) => `${key}=${value.replace(io.caches, 'caches').replace(home, 'home')}`)
+        .sort();
+    return { ...seen, dir, installRows: rows(seen.install.env), runRows: rows(seen.run.env) };
+  }
+
+  it('gives each tool its own settings, and a folder for its downloads at the install alone', async () => {
+    const old = { 'yarn.lock': '# yarn lockfile v1\n' };
+    const late = { 'yarn.lock': '__metadata:\n  version: 8\n' };
+    const pnpm = await given('pnpm', 11, { 'pnpm-lock.yaml': 'x' });
+    const one = await given('yarn 1', 1, old);
+    const four = await given('yarn 2 or later', 4, late);
+    const two = await given('yarn 2 or later', 2, late);
+    const bun = await given('bun', 1, { 'bun.lock': 'x' });
+
+    // pnpm gets no other version of itself, and installs nothing before a script.
+    const still = [
+      'npm_config_manage_package_manager_versions=false',
+      'pnpm_config_enable_global_virtual_store=false',
+      'pnpm_config_pm_on_fail=ignore',
+      'pnpm_config_verify_deps_before_run=false',
+    ];
+    expect([pnpm.installRows, pnpm.runRows]).toEqual([still, still]);
+    expect(one.installRows).toEqual(['YARN_CACHE_FOLDER=caches/yarn', 'YARN_IGNORE_PATH=1']);
+    expect(one.runRows).toEqual(['YARN_IGNORE_PATH=1']);
+    expect(four.installRows).toEqual([
+      'YARN_ENABLE_CONSTRAINTS_CHECKS=false',
+      'YARN_ENABLE_SCRIPTS=false',
+      'YARN_GLOBAL_FOLDER=home/.yarn/berry',
+      'YARN_IGNORE_PATH=1',
+      'YARN_NPM_REGISTRY_SERVER=https://registry.npmjs.org',
+    ]);
+    expect(four.runRows).toEqual(['YARN_GLOBAL_FOLDER=home/.yarn/berry', 'YARN_IGNORE_PATH=1']);
+    // yarn 2 ends at a setting that it does not know.
+    expect(two.installRows).toEqual(four.installRows.slice(1));
+    expect(bun.installRows).toEqual(['BUN_INSTALL_CACHE_DIR=caches/bun']);
+    expect(bun.runRows).toEqual([]);
+
+    for (const { install, run, dir } of [pnpm, one, four, two, bun]) {
+      // Only the install knows the way to the gate, and it can start no second program.
+      expect(install.env['HTTPS_PROXY']).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(run.env['HTTPS_PROXY']).toBeUndefined();
+      expect([install.start, run.start]).toEqual(['EPERM', 'ok']);
+      // A script of the repo finds the tool by its name.
+      expect(run.env['PATH']?.split(':').slice(0, 2)).toEqual([found.bin, dir]);
+    }
+    expect(four.install.env['YARN_HTTPS_PROXY']).toBe(four.install.env['HTTPS_PROXY']);
+    expect(four.run.env['YARN_HTTPS_PROXY']).toBeUndefined();
+  }, 120_000);
+
+  const own = real && installer('pnpm', real.node);
+
+  it.skipIf(!own)(
+    'runs the checks of a small project with the real pnpm, shut in',
+    async () => {
+      const outside = temp('gritship-outside-');
+      const mark = (name: string) => `require('fs').writeFileSync('${name}', 'x')`;
+      const lint = `for (const name of ['installed.txt', 'hooked.txt']) if (require('fs').existsSync(name)) process.exit(9)`;
+      const test = `try { require('fs').writeFileSync(${JSON.stringify(path.join(outside, 'x'))}, 'x') } catch (error) { console.log('no way out:', error.code); process.exit(3) }`;
+      const io = { temp: temp('gritship-temp-'), caches: temp('gritship-cache-') };
+
+      const did = await check(
+        repoOf({
+          'package.json': json({
+            name: 'thing',
+            version: '1.0.0',
+            // Another version than the one that is here. pnpm would download it, and there is no need.
+            packageManager: 'pnpm@8.0.0',
+            scripts: {
+              postinstall: `node -e "${mark('installed.txt')}"`,
+              // A script that calls the tool by its name.
+              lint: 'pnpm run look',
+              look: `node -e "${lint}"`,
+              test: `node -e "${test.replaceAll('"', '\\"')}"`,
+              build: 'node -e 1',
+            },
+          }),
+          'pnpm-lock.yaml':
+            "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n",
+          // pnpm runs this file of the repo at each command. A check may do that. The install, which
+          // alone knows the way to the gate, may not.
+          '.pnpmfile.cjs': `if (process.env.HTTPS_PROXY) ${mark('hooked.txt')}; module.exports = {};`,
+        }),
+        io,
+      );
+
+      expect(did).toMatchObject({
+        ran: true,
+        steps: [
+          { name: 'lint', ok: true, out: null },
+          { name: 'test', ok: false },
+        ],
+        left: ['build'],
+      });
+      expect(did.ran && did.steps[1]?.out).toContain('no way out: EPERM');
+      expect(fs.readdirSync(outside)).toEqual([]);
+      expect(fs.readdirSync(io.temp)).toEqual([]);
+      expect(fs.readdirSync(io.caches)).toEqual(['pnpm']);
+    },
+    120_000,
+  );
 });

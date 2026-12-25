@@ -62,11 +62,18 @@ export interface Step {
 export type Unchecked =
   /** The project has no package.json, or it names none of the scripts that GritShip runs. */
   | 'none'
-  /** GritShip cannot install the packages. `detail` names the tool that the project uses, or is null without a lockfile. */
+  /**
+   * The repo has no lockfile that GritShip knows, so GritShip cannot tell how to install the
+   * packages. `detail` is null. A board that was written before GritShip could use pnpm, yarn
+   * and bun can name one of them there.
+   */
   | 'manager'
-  /** node or npm was not found on this Mac. */
+  /**
+   * A tool was not found on this Mac. `detail` names the tool that the lockfile asks for, or is
+   * null when node or npm is missing.
+   */
   | 'tools'
-  /** The packages could not be installed. `detail` holds the end of what npm printed. */
+  /** The packages could not be installed. `detail` holds the end of what the tool printed. */
   | 'install'
   /** Anything else. `detail` holds the reason. */
   | 'failed';

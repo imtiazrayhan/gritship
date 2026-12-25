@@ -29,10 +29,11 @@ export interface Tools {
   npm: string;
 }
 
-/** Finds node and npm: on the PATH of the app first, then in the usual places. */
-export function tools(
-  dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
-): Tools | null {
+/** Where a tool is looked for: on the PATH of the app first, then in the usual places. */
+const places = () => [...(process.env['PATH'] ?? '').split(':'), ...PLACES];
+
+/** Finds node and npm. */
+export function tools(dirs: readonly string[] = places()): Tools | null {
   for (const bin of dirs) {
     if (!path.isAbsolute(bin)) continue;
     try {
@@ -48,24 +49,193 @@ export function tools(
   return null;
 }
 
+/**
+ * What can install the packages of a repo. yarn 1 and the versions after it share a name, and
+ * neither can use the lockfile of the other. The screen shows these names.
+ */
+export type Manager = 'npm' | 'pnpm' | 'yarn 1' | 'yarn 2 or later' | 'bun';
+type Other = Exclude<Manager, 'npm'>;
+
+/** A tool other than npm, as it is on this Mac. */
+export interface Installer {
+  name: Other;
+  /** The folder in which it was found. A script of a repo finds it there by its name. */
+  bin: string;
+  /** What starts it: node and a script, or a program of its own. */
+  cmd: readonly [string, ...string[]];
+  /** What it is made of, behind every link: the folder of its package, or the program. */
+  root: string;
+  /** The first number of its version. null for a program of its own, which names none in a file. */
+  major: number | null;
+}
+
+/** The start of a file. A lockfile can be long, and what tells them apart stands at the top. */
+function head(file: string): string {
+  const open = fs.openSync(file, 'r');
+  try {
+    const bytes = Buffer.alloc(4096);
+    return bytes.toString('utf8', 0, fs.readSync(open, bytes));
+  } finally {
+    fs.closeSync(open);
+  }
+}
+
+function majorOf(root: string): number | null {
+  try {
+    const own: unknown = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const version = isRecord(own) ? own['version'] : null;
+    return typeof version === 'string' ? Number.parseInt(version, 10) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Finds a tool other than npm. It is taken as it is, and nothing is downloaded. */
+export function installer(
+  name: Other,
+  node: string,
+  dirs: readonly string[] = places(),
+): Installer | null {
+  const { program } = HOW[name];
+  for (const bin of dirs) {
+    if (!path.isAbsolute(bin)) continue;
+    try {
+      let file = fs.realpathSync(path.join(bin, program));
+      // Homebrew starts yarn 1 with a shell script, and keeps the script for node beside it.
+      const brewed = path.join(path.dirname(path.dirname(file)), 'libexec', 'bin', 'yarn.js');
+      if (program === 'yarn' && fs.existsSync(brewed)) file = fs.realpathSync(brewed);
+      if (/\.[cm]?js$/.test(file)) {
+        const root = path.dirname(path.dirname(file));
+        const major = majorOf(root);
+        // Corepack puts itself in the place of a tool, and downloads that tool when it starts.
+        if (path.basename(root) === 'corepack') continue;
+        if (program === 'yarn' && (!major || (name === 'yarn 1') !== (major === 1))) continue;
+        return { name, bin, cmd: [node, file], root, major };
+      }
+      // What a version manager puts in the place of a tool has another name, or is a shell script.
+      if (path.basename(file, '.exe') !== program || head(file).startsWith('#!')) continue;
+      // Such a yarn does not say which yarn it is.
+      if (program === 'yarn') continue;
+      return { name, bin, cmd: [file], root: file, major: null };
+    } catch {
+      // Not in this folder.
+    }
+  }
+  return null;
+}
+
+/** What the command line and the settings of a tool are made from. */
+interface At {
+  /** Where it keeps what it downloads. */
+  cache: string;
+  major: number | null;
+  /** The address of the gate, which the install takes for its proxy. */
+  proxy: string;
+}
+
+interface How {
+  /** What the tool is called on the PATH. Its downloads are kept in a folder of the same name. */
+  program: string;
+  /**
+   * How it installs exactly what the lockfile names, and runs no script and no other code of the
+   * repo or of a package.
+   */
+  install: (at: Pick<At, 'cache' | 'major'>) => string[];
+  /** Settings for the install alone, which the repo cannot change. */
+  atInstall: (at: At) => Record<string, string>;
+  /** Settings for each step. A script that calls the tool once more gets them too. */
+  env: (at: Pick<At, 'cache'>) => Record<string, string>;
+  /** What the install has to reach beside the registry of npm. */
+  host?: string;
+  /** True for a tool that reads the packages out of its folder of downloads when a script runs. */
+  boxed?: boolean;
+}
+
+const HOW: Record<Other, How> = {
+  pnpm: {
+    program: 'pnpm',
+    install: ({ cache }) => [
+      'install',
+      '--frozen-lockfile',
+      '--ignore-scripts',
+      // The file .pnpmfile.cjs is code of the repo.
+      '--ignore-pnpmfile',
+      `--store-dir=${cache}`,
+      // pnpm can put a package into the box as a second name of the file in its store. A check
+      // that writes to it would change the package for every other project.
+      '--package-import-method=copy',
+    ],
+    atInstall: () => ({}),
+    env: () => ({
+      // A repo can name the version of pnpm that it wants, and pnpm would download it. The second
+      // line says the same to pnpm 10 and older.
+      pnpm_config_pm_on_fail: 'ignore',
+      npm_config_manage_package_manager_versions: 'false',
+      // pnpm would look before each script whether it has to install, and a check has no network.
+      pnpm_config_verify_deps_before_run: 'false',
+      // With this on, the packages stay in the store, where a check cannot read.
+      pnpm_config_enable_global_virtual_store: 'false',
+    }),
+  },
+  'yarn 1': {
+    program: 'yarn',
+    install: () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+    atInstall: ({ cache }) => ({ YARN_CACHE_FOLDER: cache }),
+    // The setting yarnPath names a yarn in the repo, which would run in the place of this one.
+    env: () => ({ YARN_IGNORE_PATH: '1' }),
+    // Its own name for the registry of npm. yarn 1 writes it into each address of the lockfile.
+    host: 'registry.yarnpkg.com:443',
+  },
+  'yarn 2 or later': {
+    program: 'yarn',
+    // Without the last option, yarn runs the install scripts of the repo itself, whatever the
+    // setting for scripts says. The option had another name in yarn 2.
+    install: ({ major }) => [
+      'install',
+      '--immutable',
+      major === 2 ? '--skip-builds' : '--mode=skip-build',
+    ],
+    atInstall: ({ major, proxy }) => ({
+      YARN_ENABLE_SCRIPTS: 'false',
+      YARN_NPM_REGISTRY_SERVER: 'https://registry.npmjs.org',
+      // It reads no other name for a proxy.
+      YARN_HTTPS_PROXY: proxy,
+      // These are rules in a file of the repo, which yarn 4 can run after an install. An older
+      // yarn ends at a setting that it does not know.
+      ...((major ?? 0) >= 4 && { YARN_ENABLE_CONSTRAINTS_CHECKS: 'false' }),
+    }),
+    env: ({ cache }) => ({ YARN_IGNORE_PATH: '1', YARN_GLOBAL_FOLDER: cache }),
+    boxed: true,
+  },
+  bun: {
+    program: 'bun',
+    // A clone of a file is a file of its own, so a check cannot change what bun keeps.
+    install: () => ['install', '--frozen-lockfile', '--ignore-scripts', '--backend=clonefile'],
+    atInstall: ({ cache }) => ({ BUN_INSTALL_CACHE_DIR: cache }),
+    env: () => ({}),
+  },
+};
+
 /** Which checks a repo has, or why GritShip runs none. */
 export type Plan =
-  { ok: true; scripts: string[] } | { ok: false; why: 'none' | 'manager'; detail: string | null };
+  | { ok: true; by: Manager; scripts: string[] }
+  | { ok: false; why: 'none' | 'manager' | 'failed'; detail: string | null };
 
-const LOCKS: readonly (readonly [string, string])[] = [
-  ['pnpm-lock.yaml', 'pnpm'],
-  ['yarn.lock', 'yarn'],
-  ['bun.lock', 'bun'],
-  ['bun.lockb', 'bun'],
+const LOCKS: readonly (readonly [string, (text: string) => Other])[] = [
+  ['pnpm-lock.yaml', () => 'pnpm'],
+  ['yarn.lock', (text) => (/^__metadata:/m.test(text) ? 'yarn 2 or later' : 'yarn 1')],
+  ['bun.lock', () => 'bun'],
+  ['bun.lockb', () => 'bun'],
 ];
 
-/** Reads from a copy of a repo which of its scripts are checks, and whether npm can install its packages. */
+/** Reads from a copy of a repo which of its scripts are checks, and what installs its packages. */
 export function plan(repo: string): Plan {
   // A link is not followed: it could lead to a file of the user, and GritShip is not shut in.
-  const plain = (name: string) => {
-    const file = fs.lstatSync(path.join(repo, name), { throwIfNoEntry: false });
-    return file?.isFile() === true && file.size <= 1_000_000;
+  const file = (name: string) => {
+    const found = fs.lstatSync(path.join(repo, name), { throwIfNoEntry: false });
+    return found?.isFile() === true ? found : null;
   };
+  const plain = (name: string) => (file(name)?.size ?? Infinity) <= 1_000_000;
   let scripts: unknown = null;
   try {
     const all: unknown = plain('package.json')
@@ -83,8 +253,33 @@ export function plan(repo: string): Plan {
   if (!found.length) return { ok: false, why: 'none', detail: null };
   // Only what a lockfile names is installed: the same packages each time, and no newer ones.
   if (plain('package-lock.json') || plain('npm-shrinkwrap.json'))
-    return { ok: true, scripts: found };
-  return { ok: false, why: 'manager', detail: LOCKS.find(([file]) => plain(file))?.[1] ?? null };
+    return { ok: true, by: 'npm', scripts: found };
+  const lock = LOCKS.find(([name]) => file(name));
+  if (!lock) return { ok: false, why: 'manager', detail: null };
+  const by = lock[1](head(path.join(repo, lock[0])));
+  if (by === 'yarn 2 or later' && plugged(repo, plain)) {
+    return {
+      ok: false,
+      why: 'failed',
+      detail:
+        'The file .yarnrc.yml of the repo seems to name a plugin. yarn runs a plugin while it installs the packages, and GritShip runs no code of a repo then',
+    };
+  }
+  return { ok: true, by, scripts: found };
+}
+
+/**
+ * True when yarn 2 or later could load a plugin of the repo, which no setting of yarn prevents.
+ * GritShip cannot read YAML. So the word is enough, and so is a backslash: YAML can write a
+ * letter as its number behind one.
+ */
+function plugged(repo: string, plain: (name: string) => boolean): boolean {
+  const rc = path.join(repo, '.yarnrc.yml');
+  if (!fs.lstatSync(rc, { throwIfNoEntry: false })) return false;
+  if (!plain('.yarnrc.yml')) return true;
+  // YAML ends a comment at each of these.
+  const rows = fs.readFileSync(rc, 'utf8').split(/[\n\r\u0085\u2028\u2029]/);
+  return rows.some((row) => !/^\s*#/.test(row) && /plugins|\\/.test(row));
 }
 
 /**
@@ -104,7 +299,7 @@ const CLOSED = [
   '/usr/local/var',
 ];
 
-/** The only computer that the install reaches: the registry of npm. */
+/** The computer that the install reaches: the registry of npm. */
 const REGISTRY = 'registry.npmjs.org:443';
 
 export interface Gate {
@@ -117,9 +312,10 @@ export interface Gate {
  * Opens a gate to the registry of npm on a port of this Mac. The install is shut in so that it
  * reaches this port and nothing else, and the gate passes https on, unread, to the registry and
  * to no other host. So nothing that a repo holds, such as an address in its lockfile, can have
- * the install talk to another computer.
+ * the install talk to another computer. Hosts that are given take the place of the registry.
  */
-export function gate(host = REGISTRY): Promise<Gate> {
+export function gate(...hosts: string[]): Promise<Gate> {
+  const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
   const hold = (socket: net.Socket) => {
     open.add(socket);
@@ -130,7 +326,8 @@ export function gate(host = REGISTRY): Promise<Gate> {
   const server = http.createServer((_ask, answer) => answer.writeHead(403).end());
   server.on('connect', (ask, near: net.Socket, head: Buffer) => {
     hold(near);
-    if (ask.url !== host) {
+    const host = known.find((one) => one === ask.url);
+    if (!host) {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
@@ -176,6 +373,8 @@ export interface Rules {
   /** The folder of downloaded packages. Only the install reads and writes it. */
   cache: string;
   tools: Tools;
+  /** The tool that installs the packages and runs the scripts. Not there when that is npm. */
+  installer?: Installer;
   /** The port of the gate to the registry of npm. Only the install has one. */
   port?: number;
   /** The home folder of the user. */
@@ -187,16 +386,19 @@ export interface Rules {
  * denied that no line allows. So a step cannot ask the keychain, cannot have launchd or another
  * app start a program, and cannot read what another program shows or copies.
  */
-export function rules({ phase, box, cache, tools, port, home }: Rules): string {
-  // What node and npm are made of, where that lies in a closed place: a version manager keeps
-  // them in the home folder.
+export function rules({ phase, box, cache, tools, installer, port, home }: Rules): string {
+  // What node, npm and the tool of the repo are made of, where that lies in a closed place: a
+  // version manager keeps them in the home folder.
   const open = [
     path.dirname(path.dirname(tools.node)),
     path.dirname(path.dirname(tools.npm)),
+    ...(installer ? [installer.root] : []),
   ].filter((root) => CLOSED.some((closed) => inside(closed, root)));
-  if (open.some((root) => inside(root, home))) {
+  const wide = open.find((root) => inside(root, home));
+  if (wide) {
+    const name = installer?.root === wide ? installer.name : 'node';
     throw new Error(
-      'node is in a folder that GritShip cannot open to a check without the home folder.',
+      `${name} is in a folder that GritShip cannot open to a check without the home folder.`,
     );
   }
   const readable = [box, ...open, ...(phase === 'install' ? [cache] : [])];
@@ -215,11 +417,14 @@ export function rules({ phase, box, cache, tools, port, home }: Rules): string {
   const lines = [
     '(version 1)',
     '(deny default)',
-    '(allow process-fork)',
-    // The install starts node and nothing else. A check starts what its script names, and
-    // each program that it starts is shut in by these same rules.
+    // The install of another tool than npm starts no second program. A repo could name one: bun
+    // runs the scanner that the settings of a repo name, also with install scripts off.
+    ...(phase === 'install' && installer ? [] : ['(allow process-fork)']),
+    // The install starts node, or the tool that is a program of its own, and nothing else. A
+    // check starts what its script names, and each program that it starts is shut in by these
+    // same rules.
     phase === 'install'
-      ? `(allow process-exec ${each('literal', [tools.node])})`
+      ? `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`
       : '(allow process-exec)',
     '(allow signal (target same-sandbox))',
     '(allow sysctl-read)',
@@ -256,6 +461,8 @@ export interface Shut {
   /** The program and its arguments. */
   cmd: readonly string[];
   tools: Tools;
+  /** The tool that installs the packages and runs the scripts. Not there when that is npm. */
+  installer?: Installer;
   cache: string;
   /** How long the step may run. */
   minutes: number;
@@ -264,14 +471,24 @@ export interface Shut {
 }
 
 /** Runs one program shut in, in the copy of the repo. Returns how it ended and the end of what it printed. */
-export function shut({ phase, base, cmd, tools, cache, minutes, port }: Shut): Promise<ExecResult> {
+export function shut({
+  phase,
+  base,
+  cmd,
+  tools,
+  installer,
+  cache,
+  minutes,
+  port,
+}: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
   // The rules are beside the box and not in it, where the step could write.
   const file = path.join(base, `${phase}.sb`);
-  fs.writeFileSync(file, rules({ phase, box, cache, tools, port, home: os.homedir() }));
+  fs.writeFileSync(file, rules({ phase, box, cache, tools, installer, port, home: os.homedir() }));
+  const own = installer ? [installer.bin] : [];
   const env: Record<string, string> = {
-    PATH: [tools.bin, '/usr/bin', '/bin', '/usr/sbin', '/sbin', ...PLACES].join(':'),
+    PATH: [tools.bin, ...own, '/usr/bin', '/bin', '/usr/sbin', '/sbin', ...PLACES].join(':'),
     // An empty home folder: no settings of the user and none of their sign-ins.
     HOME: home,
     TMPDIR: path.join(box, 'tmp'),
@@ -294,6 +511,18 @@ export function shut({ phase, base, cmd, tools, cache, minutes, port }: Shut): P
     env['npm_config_git'] = '/usr/bin/false';
     env['npm_config_proxy'] = env['npm_config_https_proxy'] = `http://127.0.0.1:${String(port)}`;
     env['npm_config_noproxy'] = '';
+  }
+  if (installer) {
+    const how = HOW[installer.name];
+    Object.assign(env, how.env({ cache }));
+    if (phase === 'install') {
+      const proxy = `http://127.0.0.1:${String(port)}`;
+      Object.assign(
+        env,
+        { HTTPS_PROXY: proxy },
+        how.atInstall({ cache, major: installer.major, proxy }),
+      );
+    }
   }
   // `env -i` gives the step these values and nothing of the app's own environment, which can
   // hold keys.
@@ -356,14 +585,15 @@ async function launchd(args: readonly string[]): Promise<string | null> {
 
 export interface Io {
   tools: () => Tools | null;
-  gate: () => Promise<Gate>;
+  installer: (name: Other, node: string) => Installer | null;
+  gate: (...hosts: string[]) => Promise<Gate>;
   shut: (step: Shut) => Promise<ExecResult>;
   /** Runs launchctl with these arguments and returns what it printed, or null. */
   launchd: (args: readonly string[]) => Promise<string | null>;
   /** Where the copy is made. */
   temp: string;
-  /** Where downloaded packages are kept from one install to the next. */
-  cache: string;
+  /** Where downloaded packages are kept from one install to the next, in a folder for each tool. */
+  caches: string;
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -408,11 +638,12 @@ export async function check(
 ): Promise<Checks> {
   const at: Io = {
     tools,
+    installer,
     gate,
     shut,
     launchd,
     temp: os.tmpdir(),
-    cache: path.join(os.homedir(), '.cache', 'gritship', 'npm'),
+    caches: path.join(os.homedir(), '.cache', 'gritship'),
     ...io,
   };
   const now = () => new Date().toISOString();
@@ -436,14 +667,24 @@ export async function check(
     await fill(repo + path.sep);
     const todo = plan(repo);
     if (!todo.ok) return no(todo.why, todo.detail);
-    fs.mkdirSync(at.cache, { recursive: true });
-    const cache = fs.realpathSync(at.cache);
+    const own = todo.by === 'npm' ? undefined : at.installer(todo.by, found.node);
+    if (own === null) return no('tools', todo.by);
+    const how = own && HOW[own.name];
+    const kept = how?.boxed
+      ? path.join(base, 'box', 'home', '.yarn', 'berry')
+      : path.join(at.caches, how?.program ?? 'npm');
+    fs.mkdirSync(kept, { recursive: true });
+    const cache = fs.realpathSync(kept);
+    const start = own?.cmd ?? [found.node, found.npm];
+    const install = how?.install({ cache, major: own?.major ?? null }) ?? ['ci'];
+    const hosts = how?.host ? [REGISTRY, how.host] : [];
     const step = (phase: Shut['phase'], args: string[], minutes: number, port?: number) =>
       at.shut({
         phase,
         base: base ?? '',
-        cmd: [found.node, found.npm, ...args],
+        cmd: [...start, ...args],
         tools: found,
+        installer: own,
         cache,
         minutes,
         port,
@@ -451,8 +692,8 @@ export async function check(
 
     const run = async (): Promise<Checks> => {
       // The gate is open for the install and for no check.
-      const door = await at.gate();
-      const installed = await step('install', ['ci'], 10, door.port).finally(door.close);
+      const door = await at.gate(...hosts);
+      const installed = await step('install', install, 10, door.port).finally(door.close);
       if (installed.code !== 0) return no('install', said(installed, repo, 10));
       const steps: Step[] = [];
       for (const [n, name] of todo.scripts.entries()) {
