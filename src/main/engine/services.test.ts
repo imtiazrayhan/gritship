@@ -97,7 +97,7 @@ describe('the switch of Gmail', () => {
     made.push(base);
     const root = path.join(base, 'projects');
     fs.renameSync(projects(), root);
-    const kept = { address: 'ada@gmail.com', name: '', added: '2026-12-24T10:00:00.000Z' };
+    const kept = { address: 'you@gmail.com', name: '', added: '2026-12-24T10:00:00.000Z' };
     const mail = path.join(base, 'mail.json');
     const connect = (service: 'gmail' | 'resend') =>
       fs.writeFileSync(mail, JSON.stringify({ [service]: { ...kept, secret: 'c2VhbGVk' } }));
