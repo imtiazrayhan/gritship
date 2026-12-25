@@ -17,6 +17,8 @@ export interface Now {
   atWork: boolean;
   /** True while Radar runs. */
   radar: boolean;
+  /** True while Signal runs. */
+  signal: boolean;
   /** True while GritShip reads the project. */
   reading: boolean;
   /** What went wrong when the screen asked the app for a run, if anything did. */
@@ -56,8 +58,9 @@ export function halt({
   ai,
   board,
   radar,
+  signal,
   reading,
-}: Pick<Now, 'project' | 'ai' | 'board' | 'radar' | 'reading'>): string | null {
+}: Pick<Now, 'project' | 'ai' | 'board' | 'radar' | 'signal' | 'reading'>): string | null {
   // Beacon reads the project as Radar does, so the same things stand in its way.
   const unread = blocked(project, ai);
   if (unread) return unread;
@@ -66,6 +69,7 @@ export function halt({
     return `The board is full: it holds ${open} open tasks. Close some, and Beacon can add more.`;
   }
   if (radar) return turns('Beacon', 'Radar');
+  if (signal) return turns('Beacon', 'Signal');
   // A reading replaces what the agents work from, so Beacon waits for it like Radar and Forge.
   return reading ? 'Beacon waits while GritShip reads the project.' : null;
 }

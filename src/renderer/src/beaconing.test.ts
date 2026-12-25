@@ -80,6 +80,7 @@ const now = (more: Partial<Now> = {}): Now => ({
   last: null,
   atWork: false,
   radar: false,
+  signal: false,
   reading: false,
   fault: null,
   ...more,
@@ -89,6 +90,7 @@ const AT_WORK =
   'Beacon is at work. This can take a few minutes. You can leave this screen, and the run goes on.';
 const NEVER = 'Beacon has not run for this project yet.';
 const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares your AI plan.';
+const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';
 
 describe('offer', () => {
   it('says what the button of Beacon does, and that Beacon is at work', () => {
@@ -114,9 +116,7 @@ describe('turns', () => {
     expect(turns('Radar', 'Signal')).toBe(
       'Radar waits while Signal is at work: one run at a time spares your AI plan.',
     );
-    expect(turns('Beacon', 'Signal')).toBe(
-      'Beacon waits while Signal is at work: one run at a time spares your AI plan.',
-    );
+    expect(turns('Beacon', 'Signal')).toBe(FOR_SIGNAL);
     expect(turns('Signal', 'Radar')).toBe(
       'Signal waits while Radar is at work: one run at a time spares your AI plan.',
     );
@@ -154,8 +154,10 @@ describe('halt', () => {
     );
   });
 
-  it('has Beacon wait while Radar is at work', () => {
+  it('has Beacon wait while Radar or Signal is at work', () => {
     expect(halt(now({ radar: true }))).toBe(FOR_RADAR);
+    expect(halt(now({ signal: true }))).toBe(FOR_SIGNAL);
+    expect(halt(now({ radar: true, signal: true }))).toBe(FOR_RADAR);
   });
 
   it('has Beacon wait while GritShip reads the project', () => {
@@ -163,11 +165,12 @@ describe('halt', () => {
   });
 
   it('names first what does not pass by itself', () => {
-    const busy = { radar: true, reading: true };
+    const busy = { radar: true, signal: true, reading: true };
 
     expect(halt(now({ ...busy, ai: ai(false, false) }))).toMatch(/^No AI tool is ready/);
     expect(halt(now({ ...busy, board: board([], 0) }))).toMatch(/^The board is full/);
     expect(halt(now(busy))).toBe(FOR_RADAR);
+    expect(halt(now({ signal: true, reading: true }))).toBe(FOR_SIGNAL);
   });
 });
 

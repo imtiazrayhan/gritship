@@ -727,12 +727,14 @@ dd {
 }
 
 .helm > .about,
-.launch > .about {
+.launch > .about,
+.reach > .about {
   max-width: 68ch;
 }
 
 .helm .note,
-.launch .note {
+.launch .note,
+.reach .note {
   margin-top: 0;
 }
 
@@ -798,4 +800,17 @@ dd {
 
 .rounds li.no p {
   color: var(--no);
+}
+
+/* A draft of Signal is a card like a task. Its mail shows each line break that goes out. */
+.reach .mail {
+  white-space: pre-line;
+}
+
+.reach dd .button {
+  margin-top: 8px;
+}
+
+.reach .task > .row {
+  padding: 16px 22px 0 38px;
 }

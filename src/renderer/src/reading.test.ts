@@ -96,7 +96,7 @@ describe('promise', () => {
 describe('BUILT', () => {
   it('says under the suggested agents which of them work now, and where', () => {
     expect(BUILT).toBe(
-      'Of these four, Radar works, and Forge changes code when you ask it to, on a task below. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal is not built yet.',
+      'Of these four, Radar works, and Forge changes code when you ask it to, on a task below. Helm, which leads them, is below too. Beacon finds search improvements when you ask it to, under the tasks. Signal finds people and drafts an email for each when you ask it to, in a part of its own after the tasks.',
     );
   });
 });

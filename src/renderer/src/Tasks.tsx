@@ -6,6 +6,7 @@ import type { Forge } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
+import type { Signal } from '../../shared/signal';
 import { halt, mark, offer, told, turns } from './beaconing';
 import { refusal as unstarted, unturned } from './forging';
 import { Launch } from './Launch';
@@ -25,7 +26,9 @@ import {
   tally,
   verdict,
 } from './planning';
+import { Reach } from './Reach';
 import { trouble } from './reading';
+import { refusal as unmarked, unopened } from './signaling';
 import { hint, idle, wait } from './steering';
 import { Work } from './Work';
 
@@ -262,7 +265,10 @@ function Own({ project, locked, change }: { project: Project; locked: boolean; c
   );
 }
 
-/** Helm and the tasks of a project: what the user does with them, and the buttons that have Radar and Beacon run. */
+/**
+ * Helm, the tasks of a project and the drafts of Signal: what the user does with them, and the
+ * buttons that have Radar, Beacon and Signal run.
+ */
 export function Tasks({
   project,
   ai,
@@ -294,6 +300,14 @@ export function Tasks({
   const [release, setRelease] = useState<Release | null>(null);
   const [turning, setTurning] = useState(false);
   const [unreleased, setUnreleased] = useState<string | null>(null);
+  // What is known of Signal: its drafts, how its last run ended, and its limits.
+  const [signal, setSignal] = useState<Signal | null>(null);
+  // True while the screen waits for a run of Signal.
+  const [reaching, setReaching] = useState(false);
+  const [unreached, setUnreached] = useState<string | null>(null);
+  // The draft that something is done with, and why it was not done.
+  const [acting, setActing] = useState<number | null>(null);
+  const [undone, setUndone] = useState<string | null>(null);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -301,7 +315,13 @@ export function Tasks({
   useEffect(() => {
     // The screen may be left before an answer is there.
     let shown = true;
-    const { board: boards, helm: helms, forge: forges, beacon: beacons } = window.gritship;
+    const {
+      board: boards,
+      helm: helms,
+      forge: forges,
+      beacon: beacons,
+      signal: signals,
+    } = window.gritship;
     const all = () =>
       Promise.all([
         boards.known(project.name),
@@ -317,6 +337,17 @@ export function Tasks({
         setBoard(nextBoard);
         setHelm(nextHelm);
         setForging(nextForge);
+      } catch {
+        // The next look asks again.
+      }
+    };
+    // The limit of the day passes by itself at midnight, and the user can correct the file of
+    // Signal by hand. So the screen asks for Signal again too, apart from the rest.
+    const glance = async () => {
+      const at = stamp.current;
+      try {
+        const next = await signals.known(project.name);
+        if (shown && at === stamp.current) setSignal(next);
       } catch {
         // The next look asks again.
       }
@@ -366,12 +397,33 @@ export function Tasks({
         if (shown) setSeeking(false);
       }
     })();
+    // Signal too. It has a record of its own, so the board is not read again after its run.
+    void (async () => {
+      try {
+        const found = await signals.known(project.name);
+        if (!shown) return;
+        setSignal(found);
+        if (!found.running) return;
+        setReaching(true);
+        const next = await signals.run(project.name);
+        if (!shown) return;
+        stamp.current++;
+        setSignal(next);
+      } catch (error) {
+        if (shown) setUnreached(failed(error));
+      } finally {
+        if (shown) setReaching(false);
+      }
+    })();
     void window.gritship.release.known(project.name).then(
       (known) => shown && setRelease(known),
       // Without it the screen shows no switch, and Forge releases nothing that was not set.
       () => {},
     );
-    const timer = setInterval(() => void look(), LOOK);
+    const timer = setInterval(() => {
+      void look();
+      void glance();
+    }, LOOK);
     return () => {
       shown = false;
       clearInterval(timer);
@@ -408,6 +460,49 @@ export function Tasks({
       setSeeking(false);
     }
   };
+
+  const reach = async () => {
+    setReaching(true);
+    setUnreached(null);
+    try {
+      const next = await window.gritship.signal.run(project.name);
+      stamp.current++;
+      setSignal(next);
+    } catch (error) {
+      setUnreached(failed(error));
+    } finally {
+      setReaching(false);
+    }
+  };
+
+  // Does one thing with a draft of Signal. `ask` gives the reason why it was not done, or null.
+  const act = async (id: number, ask: () => Promise<string | null>) => {
+    setActing(id);
+    setUndone(null);
+    try {
+      setUndone(await ask());
+    } catch (error) {
+      setUndone(failed(error));
+    } finally {
+      // Something can be on its way for another draft by now, and that one stays off.
+      setActing((now) => (now === id ? null : now));
+    }
+  };
+
+  const close = (id: number, as: 'sent' | 'dismissed') =>
+    act(id, async () => {
+      const marked = await window.gritship.signal.mark(project.name, id, as);
+      if (!marked.ok) return unmarked(marked.why, marked.detail);
+      stamp.current++;
+      setSignal(marked.signal);
+      return null;
+    });
+
+  // Opens a draft in the mail program of the user, or the page of its address in the browser.
+  const show = (id: number, what: 'mail' | 'page') =>
+    act(id, async () =>
+      (await window.gritship.signal[what](project.name, id)) ? null : unopened(what),
+    );
 
   const change: Change = async (ask) => {
     setChanging(true);
@@ -517,7 +612,8 @@ export function Tasks({
   // Helm starts runs of Radar too, so a run can go on that this screen did not start.
   const atWork = busy === 'run' || board?.running === true;
   const beaconAtWork = seeking || beacon?.running === true;
-  // Radar and Beacon run one at a time here, to spare the AI plan of the user.
+  const signalAtWork = reaching || signal?.running === true;
+  // Radar, Beacon and Signal run one at a time here, to spare the AI plan of the user.
   const now =
     board && beacon
       ? {
@@ -527,6 +623,7 @@ export function Tasks({
           last: beacon.last,
           atWork: beaconAtWork,
           radar: atWork,
+          signal: signalAtWork,
           reading: paused,
           fault,
         }
@@ -615,7 +712,12 @@ export function Tasks({
           {problem && <p className="note problem">{problem}</p>}
           {board && busy === null && !atWork && (
             <p className="note">
-              {stop ?? (beaconAtWork ? turns('Radar', 'Beacon') : pledge(project, board.room))}
+              {stop ??
+                (beaconAtWork
+                  ? turns('Radar', 'Beacon')
+                  : signalAtWork
+                    ? turns('Radar', 'Signal')
+                    : pledge(project, board.room))}
             </p>
           )}
           {/* What is said of Beacon stands under what is said of Radar. */}
@@ -632,7 +734,15 @@ export function Tasks({
           <button
             type="button"
             className="button primary"
-            disabled={busy !== null || atWork || beaconAtWork || paused || !board || stop !== null}
+            disabled={
+              busy !== null ||
+              atWork ||
+              beaconAtWork ||
+              signalAtWork ||
+              paused ||
+              !board ||
+              stop !== null
+            }
             onClick={() => void run()}
           >
             {atWork ? 'Radar is at work…' : 'Run Radar now'}
@@ -647,6 +757,26 @@ export function Tasks({
           </button>
         </div>
       </section>
+      <Reach
+        now={
+          signal && {
+            signal,
+            ai,
+            atWork: signalAtWork,
+            radar: atWork,
+            beacon: beaconAtWork,
+            reading: paused,
+            fault: unreached,
+          }
+        }
+        fault={unreached}
+        acting={acting}
+        refused={undone}
+        run={() => void reach()}
+        mail={(id) => void show(id, 'mail')}
+        page={(id) => void show(id, 'page')}
+        mark={(id, as) => void close(id, as)}
+      />
     </>
   );
 }
