@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => fs.readFileSync(root + file, 'utf8');
 
 const settings = read('electron-builder.yml');
-const { scripts, version } = JSON.parse(read('package.json')) as {
+const { productName, scripts, version } = JSON.parse(read('package.json')) as {
+  productName?: string;
   scripts: Record<string, string>;
   version: string;
 };
@@ -20,10 +21,15 @@ const valuesOf = (name: string) =>
   [...settings.matchAll(new RegExp(`^[ -]*${name}: *(.+)$`, 'gm'))].map((found) => found[1]);
 
 describe('the app for download', () => {
-  it('is GritShip, under one id that stays', () => {
+  it('has one id that stays', () => {
     // macOS keeps the settings of an app under its id. With another id it is another app.
     expect(valuesOf('appId')).toEqual(['com.gritship.app']);
-    expect(valuesOf('productName')).toEqual(['GritShip']);
+  });
+
+  it('is named GritShip, also in its menu', () => {
+    // Electron reads this field too. Without it the menu says "About gritship".
+    expect(productName).toBe('GritShip');
+    expect(valuesOf('productName')).toEqual([]);
   });
 
   it('is one .dmg, for a Mac with Apple silicon', () => {

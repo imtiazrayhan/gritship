@@ -1,7 +1,7 @@
 # How `npm run dist` makes the app for download: https://www.electron.build/v26/docs/configuration
-# The icon of the app is build/icon.icns. build/icon.svg says how it is made.
+# The icon of the app is build/icon.icns. build/icon.svg says how it is made. The name and the
+# version of the app are those of package.json.
 appId: com.gritship.app
-productName: GritShip
 copyright: Copyright © 2026 GritShip
 
 # The app looks for no update by itself. So nothing is written into it that names a place for one.
