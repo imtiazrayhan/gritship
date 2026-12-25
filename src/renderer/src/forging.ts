@@ -3,6 +3,7 @@
 import type { Checks, Filed, Forged, Task } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
+import type { Release, Unturned } from '../../shared/release';
 import { moment } from './planning';
 import { trouble } from './reading';
 
@@ -17,10 +18,15 @@ export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): str
   return task.forged?.ok ? 'Have Forge start again' : 'Have Forge do this';
 }
 
-/** What Forge does, said before the user starts it. `again` is true when the task has a change. */
-export function pledge(again: boolean): string {
-  const what =
-    'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. Nothing reaches the main branch: for that you make a pull request on GitHub and merge it. The work is on your AI plan and can take a few minutes.';
+/**
+ * What Forge does, said before the user starts it. `again` is true when the task has a change.
+ * `live` is the live page of the project when the release is switched on for it.
+ */
+export function pledge(again: boolean, live: string | null = null): string {
+  const main = live
+    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.`
+    : 'Nothing reaches the main branch: for that you make a pull request on GitHub and merge it.';
+  const what = `Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -304,6 +310,14 @@ export function shipped(
     };
   }
   const when = moment(push.at, zone);
+  if (push.ok && did.released?.ok) {
+    // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
+    return {
+      said: `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}.`,
+      problem: false,
+      sent: false,
+    };
+  }
   if (push.ok) {
     return {
       said: `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}. Nothing reached the main branch. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.`,
@@ -326,6 +340,107 @@ export function shipped(
     }
   })();
   return { said, problem: true, sent: false };
+}
+
+/**
+ * What the screen says of the release of a change, or null when none was tried. `watching` is
+ * true while GritShip looks at the live page after the release.
+ */
+export function launched(
+  did: Forged | undefined,
+  watching: boolean,
+  zone?: string,
+): { said: string; problem: boolean } | null {
+  const out = did?.ok ? did.released : undefined;
+  if (!did?.ok || !out) return null;
+  const when = moment(out.at, zone);
+  if (!out.ok) {
+    const why = (() => {
+      switch (out.why) {
+        case 'down':
+          return `GritShip did not release the change on ${when}: the live page ${out.url} gave no answer before the release, so a look at it afterwards would prove nothing.`;
+        case 'moved':
+          return `GritShip did not release the change on ${when}: the main branch on GitHub got other commits after Forge began, and GritShip forces nothing.`;
+        case 'guarded':
+          return `GitHub did not take the change on the main branch on ${when}${quoted(out.detail)}. A rule of the repo protects that branch.`;
+        case 'access':
+          return `GitHub did not let git on this Mac write to the main branch on ${when}${quoted(out.detail)}.`;
+        case 'offline':
+          return `GitHub could not be reached for the release on ${when}${quoted(out.detail)}.`;
+        case 'failed':
+          return `The release failed on ${when}${quoted(out.detail)}.`;
+      }
+    })();
+    return { said: `${why} The change stays on its branch, for a pull request.`, problem: true };
+  }
+  const pushed = `GritShip pushed the change to the main branch ${out.base} on ${when}.`;
+  const hand = `To undo the release by hand, revert the commit ${out.commit.slice(0, 10)} on the main branch.`;
+  if (out.test === 'held') {
+    return {
+      said: `${pushed} The live page ${out.url} still answered 10 minutes later. That shows that the page is up. It does not show that the change is right.`,
+      problem: false,
+    };
+  }
+  if (out.test === null) {
+    return watching
+      ? {
+          said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Keep the app open until then.`,
+          problem: false,
+        }
+      : {
+          said: `${pushed} The look at the live page did not end: the app was closed before. Look at ${out.url} yourself. ${hand}`,
+          problem: true,
+        };
+  }
+  const broke = `${pushed} Then the live page ${out.url} stopped answering.`;
+  const undo = out.undo;
+  if (!undo) return { said: `${broke} The release was not undone. ${hand}`, problem: true };
+  if (undo.ok) {
+    return {
+      said: `${broke} GritShip undid the release on ${moment(undo.at, zone)}: the main branch got one more commit, which puts the files back as they were. Nothing was forced. Your host may need some minutes until the page shows that. The change is still on the branch ${did.branch}.`,
+      problem: true,
+    };
+  }
+  const why = (() => {
+    switch (undo.why) {
+      case 'moved':
+        return 'the main branch got other commits since, and GritShip forces nothing.';
+      case 'guarded':
+        return `GitHub did not take the commit that undoes it${quoted(undo.detail)}.`;
+      case 'access':
+        return `GitHub did not let git on this Mac write to the main branch${quoted(undo.detail)}.`;
+      case 'offline':
+        return `GitHub could not be reached${quoted(undo.detail)}. If this Mac lost its connection, the page may be fine.`;
+      case 'failed':
+        return undo.detail ? `git said "${undo.detail}".` : 'git did not say why.';
+    }
+  })();
+  return { said: `${broke} GritShip could not undo the release: ${why} ${hand}`, problem: true };
+}
+
+/** What the release switch of a project does, said next to it. */
+export function mandate(release: Release): string {
+  const what =
+    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github.';
+  const test = (page: string) =>
+    `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
+  return release.on && release.url
+    ? `Forge releases by itself for this project: ${what} ${test(release.url)} Switch it off to name another page.`
+    : `With this switch on, Forge releases by itself: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;
+}
+
+/** Why the release switch was not turned. */
+export function unturned(why: Unturned): string {
+  switch (why) {
+    case 'unknown':
+      return trouble(why, null);
+    case 'repo':
+      return 'This project has no repo, so Forge has nothing to release.';
+    case 'link':
+      return 'This is not the address of a page on the web. Type one such as www.your-product.com.';
+    case 'down':
+      return 'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.';
+  }
 }
 
 /** What the button says that pushes a change. Null when there is nothing left to push. */

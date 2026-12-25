@@ -5,6 +5,7 @@ import type { Project } from '../../shared/project';
 import {
   able,
   amiss,
+  launched,
   mended,
   named,
   offer,
@@ -67,7 +68,7 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
 /**
  * What Forge did for a task, how the checks of the project ended on it and where the change is,
  * with the buttons that have Forge work, that run the checks again, that push the change to
- * GitHub and that take it away.
+ * GitHub and that take it away. A release is said here too.
  */
 export function Work({
   task,
@@ -75,6 +76,7 @@ export function Work({
   at,
   step,
   stop,
+  live,
   locked,
   start,
   check,
@@ -90,6 +92,8 @@ export function Work({
   step: Forge['step'];
   /** Why Forge cannot begin now, or null when it can. */
   stop: string | null;
+  /** The live page of the project when the release is switched on for it, or null. */
+  live: string | null;
   /** True while a change of the user is on its way. */
   locked: boolean;
   start: () => void;
@@ -112,10 +116,13 @@ export function Work({
   const fixing = here && step === 'fix';
   const reading = here && step === 'read';
   const pushing = here && step === 'push';
-  const seen = !here || checking || fixing || reading || pushing;
+  // The change is on GitHub then, and the main branch gets it or has it.
+  const releasing = here && step === 'release';
+  const seen = !here || checking || fixing || reading || pushing || releasing;
   const fixed = mended(did);
   const read = second(did);
   const sent = shipped(did);
+  const out = launched(did, releasing);
   const offered = ship(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
@@ -199,21 +206,28 @@ export function Work({
           )}
         </div>
       )}
-      {sent && (!here || pushing) && (
+      {sent && (!here || pushing || releasing) && (
         <div className="checks" aria-live="polite">
           <h4>GitHub</h4>
           {pushing ? (
             <p className="note">
-              GritShip commits the change and pushes its branch to GitHub now. Nothing reaches the
-              main branch.
+              GritShip commits the change and pushes its branch to GitHub now.
+              {live ? '' : ' Nothing reaches the main branch.'}
+            </p>
+          ) : releasing && !out ? (
+            // The few seconds before the main branch has the change.
+            <p className="note">
+              The branch of the task is on GitHub. GritShip now looks at the live page, and then
+              pushes the change to the main branch.
             </p>
           ) : (
             <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
           )}
+          {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
         </div>
       )}
       <div aria-live="polite">
-        {here && !checking && !fixing && !reading && !pushing && (
+        {here && !checking && !fixing && !reading && !pushing && !releasing && (
           <p className="note">
             Forge is at work on this task. This can take a few minutes. You can leave this screen,
             and the work goes on.
@@ -225,7 +239,7 @@ export function Work({
             and the work goes on.
           </p>
         )}
-        {can && !here && <p className="about">{stop ?? pledge(did?.ok === true)}</p>}
+        {can && !here && <p className="about">{stop ?? pledge(did?.ok === true, live)}</p>}
       </div>
       <div className="row">
         {can && (

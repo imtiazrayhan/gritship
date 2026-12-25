@@ -5,8 +5,10 @@ import type { Board, Changed, Priority, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
+import type { Release } from '../../shared/release';
 import { halt, mark, offer, told, turns } from './beaconing';
-import { refusal as unstarted } from './forging';
+import { refusal as unstarted, unturned } from './forging';
+import { Launch } from './Launch';
 import { Lead } from './Lead';
 import {
   doer,
@@ -57,6 +59,8 @@ interface Smith {
   step: Forge['step'];
   /** Why Forge cannot begin now, or null when it can. */
   stop: string | null;
+  /** The live page of the project when the release is switched on for it, or null. */
+  live: string | null;
   start: (id: number) => void;
   /** Runs the checks of the project again on the change of a task. */
   check: (id: number) => void;
@@ -149,6 +153,7 @@ function Item({
         at={forge.at}
         step={forge.step}
         stop={forge.stop}
+        live={forge.live}
         locked={locked}
         start={() => forge.start(task.id)}
         check={() => forge.check(task.id)}
@@ -285,6 +290,10 @@ export function Tasks({
   // True while the screen waits for a run of Beacon.
   const [seeking, setSeeking] = useState(false);
   const [fault, setFault] = useState<string | null>(null);
+  // The release switch. Only this screen turns it, so the looks do not ask for it.
+  const [release, setRelease] = useState<Release | null>(null);
+  const [turning, setTurning] = useState(false);
+  const [unreleased, setUnreleased] = useState<string | null>(null);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -357,6 +366,11 @@ export function Tasks({
         if (shown) setSeeking(false);
       }
     })();
+    void window.gritship.release.known(project.name).then(
+      (known) => shown && setRelease(known),
+      // Without it the screen shows no switch, and Forge releases nothing that was not set.
+      () => {},
+    );
     const timer = setInterval(() => void look(), LOOK);
     return () => {
       shown = false;
@@ -449,6 +463,21 @@ export function Tasks({
     }
   };
 
+  // Switches the release on or off. To switch it on, the app looks at the live page first.
+  const launch = async (on: boolean, url: string) => {
+    setTurning(true);
+    setUnreleased(null);
+    try {
+      const did = await window.gritship.release.turn(project.name, on, url);
+      setRelease(did.release);
+      if (!did.ok) setUnreleased(unturned(did.why));
+    } catch (error) {
+      setUnreleased(failed(error));
+    } finally {
+      setTurning(false);
+    }
+  };
+
   const turn = async (on: boolean) => {
     setSteering('turn');
     setSaid(null);
@@ -523,6 +552,7 @@ export function Tasks({
           : paused
             ? 'Forge waits while GritShip reads the project.'
             : null,
+        live: release?.on ? release.url : null,
         start: (id) => void forge(id, 'code'),
         check: (id) => void forge(id, 'checks'),
         push: (id) => void forge(id, 'push'),
@@ -543,6 +573,16 @@ export function Tasks({
           said={said}
           turn={(on) => void turn(on)}
           look={() => void look()}
+        />
+      )}
+      {project.repo && release && (
+        <Launch
+          // A new saved address is a new start for what the field shows.
+          key={release.url ?? ''}
+          release={release}
+          doing={turning}
+          said={unreleased}
+          turn={(on, url) => void launch(on, url)}
         />
       )}
       <section className="plan" aria-label="Tasks">

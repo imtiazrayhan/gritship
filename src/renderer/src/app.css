@@ -718,18 +718,21 @@ dd {
   width: fit-content;
 }
 
-/* Helm: its name with its switch, and what it did lately. */
-.helm header {
+/* Helm: its name with its switch, and what it did lately. The release has a switch like it. */
+.helm header,
+.launch header {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.helm > .about {
+.helm > .about,
+.launch > .about {
   max-width: 68ch;
 }
 
-.helm .note {
+.helm .note,
+.launch .note {
   margin-top: 0;
 }
 

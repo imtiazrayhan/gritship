@@ -3,6 +3,8 @@ import type { Checks, Forged } from '../../shared/board';
 import {
   able,
   amiss,
+  launched,
+  mandate,
   named,
   offer,
   outcome,
@@ -20,6 +22,7 @@ import {
   shown,
   switched,
   tally,
+  unturned,
   verdict,
 } from './forging';
 
@@ -71,6 +74,25 @@ describe('pledge', () => {
       'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. Nothing reaches the main branch: for that you make a pull request on GitHub and merge it. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
+  });
+
+  it('says that a change can reach the main branch, when the release is switched on', () => {
+    const off = pledge(false);
+    const on = pledge(false, 'https://thing.example/');
+
+    expect(off).toContain(
+      'Nothing reaches the main branch: for that you make a pull request on GitHub and merge it.',
+    );
+    expect(pledge(false, null)).toBe(off);
+    expect(on).not.toContain('Nothing reaches the main branch');
+    expect(on).toContain(
+      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
+    );
+    // The rest is the same, word for word.
+    expect(on.replace(/The release is switched on.*?stops answering\./, '')).toBe(
+      off.replace(/Nothing reaches the main branch.*?merge it\./, ''),
+    );
+    expect(pledge(true, 'https://thing.example/')).toMatch(/replaced\.$/);
   });
 });
 
@@ -217,6 +239,158 @@ describe('the push', () => {
     expect(ship(sent)).toBeNull();
     expect(ship(left('empty'))).toBeNull();
     expect(ship(undefined)).toBeNull();
+  });
+});
+
+describe('the release', () => {
+  const when = '2026-12-25T09:45:00.000Z';
+  const then = '2026-12-25T09:46:00.000Z';
+  const commit = 'abcdef0123456789'.padEnd(40, '0');
+  const pushed = { ok: true, at: when, commit, base: 'main' };
+  const url = 'https://thing.example/';
+  const out = (more: object = {}) =>
+    change({
+      pushed,
+      released: { ok: true, at: then, commit, base: 'main', url, test: 'held', ...more },
+    });
+  const not = (why: string, detail: string | null = null) =>
+    change({ pushed, released: { ok: false, at: then, why, detail, url } });
+  const said = (did: Forged, watching = false) => launched(did, watching, 'UTC');
+
+  it('says nothing of a release where none was tried', () => {
+    expect(launched(undefined, false)).toBeNull();
+    expect(launched(left('empty'), false)).toBeNull();
+    expect(launched(change(), false)).toBeNull();
+    expect(launched(change({ pushed }), true)).toBeNull();
+  });
+
+  it('says that the main branch has the change, and how the look at the live page ended', () => {
+    expect(said(out())).toEqual({
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The live page https://thing.example/ still answered 10 minutes later. That shows that the page is up. It does not show that the change is right.',
+      problem: false,
+    });
+  });
+
+  it('says that it watches the live page, while it does', () => {
+    expect(said(out({ test: null }), true)).toEqual({
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. It now looks at https://thing.example/ every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Keep the app open until then.',
+      problem: false,
+    });
+  });
+
+  it('says when the app was closed before the look at the live page ended', () => {
+    expect(said(out({ test: null }))).toEqual({
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before. Look at https://thing.example/ yourself. To undo the release by hand, revert the commit abcdef0123 on the main branch.',
+      problem: true,
+    });
+  });
+
+  it('says that a release was undone, and that the change is still there', () => {
+    const undo = { ok: true, at: '2026-12-25T09:49:00.000Z', commit: 'b'.repeat(40) };
+
+    expect(said(out({ test: 'broke', undo }))).toEqual({
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. Then the live page https://thing.example/ stopped answering. GritShip undid the release on 25 December 2026 at 09:49: the main branch got one more commit, which puts the files back as they were. Nothing was forced. Your host may need some minutes until the page shows that. The change is still on the branch gritship/task-4.',
+      problem: true,
+    });
+  });
+
+  it('says why a release was not undone, and how to undo it by hand', () => {
+    const undone = (why: string, detail: string | null = null) =>
+      said(out({ test: 'broke', undo: { ok: false, at: then, why, detail } }))?.said;
+    const start =
+      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. Then the live page https://thing.example/ stopped answering. GritShip could not undo the release: ';
+    const hand = ' To undo the release by hand, revert the commit abcdef0123 on the main branch.';
+
+    expect(undone('moved')).toBe(
+      `${start}the main branch got other commits since, and GritShip forces nothing.${hand}`,
+    );
+    expect(undone('guarded', 'GH006: Protected branch update failed')).toBe(
+      `${start}GitHub did not take the commit that undoes it: "GH006: Protected branch update failed".${hand}`,
+    );
+    expect(undone('access', 'remote: Permission denied')).toBe(
+      `${start}GitHub did not let git on this Mac write to the main branch: "remote: Permission denied".${hand}`,
+    );
+    expect(undone('offline', 'Could not resolve host')).toBe(
+      `${start}GitHub could not be reached: "Could not resolve host". If this Mac lost its connection, the page may be fine.${hand}`,
+    );
+    expect(undone('failed', 'git commit-tree failed')).toBe(
+      `${start}git said "git commit-tree failed".${hand}`,
+    );
+    expect(undone('failed')).toBe(`${start}git did not say why.${hand}`);
+    // A test that broke, with no word of an undo: the app was closed in between.
+    expect(said(out({ test: 'broke' }))).toEqual({
+      said: `GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. Then the live page https://thing.example/ stopped answering. The release was not undone.${hand}`,
+      problem: true,
+    });
+  });
+
+  it('says why a change was not released, and that it stays on its branch', () => {
+    const stays = ' The change stays on its branch, for a pull request.';
+    const told = (why: string, detail: string | null = null) => said(not(why, detail))?.said;
+
+    expect(told('down')).toBe(
+      `GritShip did not release the change on 25 December 2026 at 09:46: the live page https://thing.example/ gave no answer before the release, so a look at it afterwards would prove nothing.${stays}`,
+    );
+    expect(told('moved')).toBe(
+      `GritShip did not release the change on 25 December 2026 at 09:46: the main branch on GitHub got other commits after Forge began, and GritShip forces nothing.${stays}`,
+    );
+    expect(told('guarded', 'GH006: Protected branch update failed')).toBe(
+      `GitHub did not take the change on the main branch on 25 December 2026 at 09:46: "GH006: Protected branch update failed". A rule of the repo protects that branch.${stays}`,
+    );
+    expect(told('access', 'remote: Permission denied')).toBe(
+      `GitHub did not let git on this Mac write to the main branch on 25 December 2026 at 09:46: "remote: Permission denied".${stays}`,
+    );
+    expect(told('offline')).toBe(
+      `GitHub could not be reached for the release on 25 December 2026 at 09:46.${stays}`,
+    );
+    expect(told('failed', 'pack-objects died')).toBe(
+      `The release failed on 25 December 2026 at 09:46: "pack-objects died".${stays}`,
+    );
+    for (const why of ['down', 'moved', 'guarded', 'access', 'offline', 'failed']) {
+      expect(said(not(why))).toMatchObject({ problem: true });
+    }
+  });
+
+  it('offers no pull request for a change that the main branch has', () => {
+    const sent =
+      'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45.';
+
+    // GitHub has nothing to pull then, also after an undo.
+    for (const did of [out(), out({ test: null }), out({ test: 'broke' })]) {
+      expect(shipped(did, 'UTC')).toEqual({ said: sent, problem: false, sent: false });
+    }
+    // A change that was not released is still one for a pull request.
+    expect(shipped(not('down'), 'UTC')).toMatchObject({
+      said: expect.stringContaining('Nothing reached the main branch.') as unknown,
+      sent: true,
+    });
+  });
+
+  it('says what the switch does, off and on', () => {
+    const what =
+      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github.';
+
+    expect(mandate({ on: false, url: null })).toBe(
+      `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,
+    );
+    expect(mandate({ on: true, url })).toBe(
+      `Forge releases by itself for this project: ${what} GritShip looks at https://thing.example/ before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. Switch it off to name another page.`,
+    );
+    // Off with an address that was named before.
+    expect(mandate({ on: false, url })).toBe(mandate({ on: false, url: null }));
+  });
+
+  it('says why the switch was not turned', () => {
+    expect(unturned('link')).toBe(
+      'This is not the address of a page on the web. Type one such as www.your-product.com.',
+    );
+    expect(unturned('down')).toBe(
+      'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.',
+    );
+    expect(unturned('repo')).toBe('This project has no repo, so Forge has nothing to release.');
+    expect(unturned('unknown')).toBe(
+      'This project is not in the folder of GritShip any more. Go back to the projects.',
+    );
   });
 });
 
