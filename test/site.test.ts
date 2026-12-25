@@ -70,6 +70,9 @@ const fonts = fs.existsSync(path.join(site, 'fonts'))
       .map((name) => `/fonts/${name}`)
   : [];
 
+/** The gradients that the drawings of a page are painted with, by id: `fill="url(#metal)"`. */
+const paintsOf = (html: string) => all(html, /\s(?:fill|stroke)="url\(#([^)"]+)\)"/g);
+
 /** The list of pages on the left of a docs page. */
 const listOf = (page: string) => one(read(page), /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/) ?? '';
 
@@ -145,6 +148,18 @@ describe('the website', () => {
     if (fonts.length > 0) {
       expect(read('fonts/OFL.txt')).toContain('SIL OPEN FONT LICENSE Version 1.1');
     }
+  });
+
+  // A drawing that names a gradient which its page does not hold is not drawn at all, and the
+  // browser reports nothing. The icons of a page share one gradient at the top of that page.
+  it('holds in each page the gradients that its drawings are painted with', () => {
+    const missing = pages.flatMap((page) => {
+      const html = read(page);
+      return [...new Set(paintsOf(html))]
+        .filter((id) => !html.includes(` id="${id}"`))
+        .map((id) => `${page}: ${id}`);
+    });
+    expect(missing).toEqual([]);
   });
 });
 

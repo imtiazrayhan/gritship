@@ -29,14 +29,9 @@
   --coder: #6941d8;
   --growth: #0a7a72;
   --outreach: #b84a0c;
-  /* The small icons: a white sign on a square of color. The same in both modes. */
-  --i-graphite: #3a3e45;
-  --i-blue: #0a5fd0;
-  --i-violet: #5f38d6;
-  --i-teal: #07776f;
-  --i-orange: #c44a08;
-  --i-green: #167f41;
-  --i-rose: #c22a5c;
+  /* The two ends of the metal of the small icons, as on the landing page. */
+  --metal-top: #7b8089;
+  --metal-foot: #16181c;
   --bar: rgba(245, 246, 248, 0.86);
   --sans: "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -52,6 +47,8 @@
     --line: #2d3036;
     --fill: rgba(255, 255, 255, 0.1);
     --sheen: linear-gradient(180deg, #ffffff 30%, #9da2ab 100%);
+    --metal-top: #ffffff;
+    --metal-foot: #8f949d;
     --button: linear-gradient(180deg, #ffffff 0%, #dfe2e7 50%, #b9bdc5 100%);
     --on-button: #111215;
     --press: inset 0 1px 0 #ffffff;
@@ -234,16 +231,15 @@ td code { white-space: nowrap; }
 .tiles { margin-top: 22px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; }
 .doc .tiles a { display: block; padding: 22px 24px 24px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; }
 .doc .tiles a:hover strong { color: var(--accent); }
-/* The icon of a cell: a white sign on a small square of color. */
-.ico { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 18px; color: #ffffff; }
-.ico svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.i-graphite { background: var(--i-graphite); }
-.i-blue { background: var(--i-blue); }
-.i-violet { background: var(--i-violet); }
-.i-teal { background: var(--i-teal); }
-.i-orange { background: var(--i-orange); }
-.i-green { background: var(--i-green); }
-.i-rose { background: var(--i-rose); }
+/* The icon of a cell: a few large shapes of metal, with one part in the accent (the class k).
+   Each drawing names the gradient at the top of its page as its fill, so one sheen runs from the
+   top of an icon to its foot. */
+.defs { position: absolute; width: 0; height: 0; }
+#metal stop:first-child { stop-color: var(--metal-top); }
+#metal stop:last-child { stop-color: var(--metal-foot); }
+.ico { display: block; width: 38px; height: 38px; margin-bottom: 18px; }
+.ico svg { display: block; width: 100%; height: 100%; }
+.ico .k { fill: var(--accent); }
 .tiles strong { display: block; font-size: 1.08rem; line-height: 1.25; font-weight: 600; letter-spacing: -0.025em; transition: color 0.2s; }
 .tiles span { display: block; margin-top: 6px; color: var(--muted); font-size: 0.94rem; line-height: 1.45; }
 
