@@ -1,0 +1,44 @@
+# How `npm run dist` makes the app for download: https://www.electron.build/v26/docs/configuration
+# The icon of the app is build/icon.icns. build/icon.svg says how it is made.
+appId: com.gritship.app
+productName: GritShip
+copyright: Copyright © 2026 GritShip
+
+# The app looks for no update by itself. So nothing is written into it that names a place for one.
+publish: null
+
+files:
+  - out/main
+  - out/preload
+  - out/renderer
+  # The build has put React into the page, so its packages stay out. Its license asks that its
+  # text goes with it.
+  - '!node_modules'
+  - LICENSE
+  - from: node_modules
+    to: licenses
+    filter:
+      - react/LICENSE
+      - react-dom/LICENSE
+      - scheduler/LICENSE
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    # Only what was started on a Mac is shipped. An Intel Mac runs GritShip from its source code.
+    - target: dmg
+      arch: arm64
+  # A dash signs the app with no identity: the project has no Apple Developer ID. A Mac with Apple
+  # silicon starts no app without a signature.
+  identity: '-'
+  # Apple asks for the hardened runtime only in an app that it notarizes. This one starts without.
+  hardenedRuntime: false
+  notarize: false
+
+# Switches in Electron itself, set before the app is signed. Without them, any program on the Mac
+# could start GritShip as a plain Node.js, or connect the inspector of Node.js to it.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
