@@ -1,17 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
-import { facts, next, problem, type Problem } from './adding';
+import { next, problem, type Problem } from './adding';
 import { Command } from './Command';
-
-/** An address or a folder may break after a slash, and so not in the middle of a name. */
-const breakable = (text: string) =>
-  text.split('/').flatMap((part, at) => (at === 0 ? [part] : ['/', <wbr key={at} />, part]));
+import { Facts } from './Facts';
 
 const told = (error: unknown) =>
   problem('failed', error instanceof Error ? error.message : String(error));
 
-export function AddProject({ ai, onBack }: { ai: AiState; onBack: () => void }) {
+export function AddProject({
+  ai,
+  onOpen,
+  onBack,
+}: {
+  ai: AiState;
+  onOpen: (project: Project) => void;
+  onBack: () => void;
+}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
@@ -91,14 +96,10 @@ export function AddProject({ ai, onBack }: { ai: AiState; onBack: () => void }) 
             {projects.map((project) => (
               <section className="card" key={project.name} aria-label={project.name}>
                 <h3>{project.name}</h3>
-                <dl className="rows">
-                  {facts(project).map((fact) => (
-                    <div key={fact.label}>
-                      <dt>{fact.label}</dt>
-                      <dd>{breakable(fact.value)}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <Facts project={project} />
+                <button type="button" className="button" onClick={() => onOpen(project)}>
+                  Open
+                </button>
               </section>
             ))}
           </div>

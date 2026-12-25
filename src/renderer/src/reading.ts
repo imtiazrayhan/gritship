@@ -1,0 +1,52 @@
+// What the screen of one project says. Words only, so they can be tested without a window.
+import type { AiState } from '../../shared/ai';
+import type { Profile, Unread } from '../../shared/profile';
+import type { Project } from '../../shared/project';
+
+/** Why this project cannot be read now, or null when it can. */
+export function blocked(project: Project, ai: AiState): string | null {
+  if (!ai.models) return 'No AI tool is ready. Go back to the AI tools and connect one.';
+  if (!project.repo && !ai.claude.ready) {
+    return 'Only Claude Code can read a website, and Claude Code is not ready. agy cannot read the web when it runs by itself.';
+  }
+  return null;
+}
+
+/** What a reading does, said before the user starts one. `again` is true when there is a profile already. */
+export function promise(project: Project, again: boolean): string {
+  const what = project.repo
+    ? 'An AI reads the files of the clone. It changes no file and runs no command of the repo. The reading works on your AI plan and can take a few minutes.'
+    : 'Claude Code reads pages of this website, and of no other site. The reading works on your Claude plan and can take a few minutes.';
+  return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
+}
+
+/** Why a project was not read, or the user's words not saved. */
+export function trouble(why: Unread, detail: string | null): string {
+  switch (why) {
+    case 'unknown':
+      return 'This project is not in the folder of GritShip any more. Go back to the projects.';
+    case 'ai':
+      return 'No AI tool is ready. Go back to the AI tools and connect one.';
+    case 'web':
+      return 'Only Claude Code can read a website, and Claude Code is not ready.';
+    case 'later':
+      return `No AI could read the project now${detail ? `: "${detail}"` : ''}. Try again later.`;
+    case 'empty':
+      return 'Say what the product is. The description cannot be empty.';
+    case 'failed':
+      return `That did not work${detail ? `: "${detail}"` : ''}. Try again.`;
+  }
+}
+
+/** Which tool read the project, and when. `zone` is the time zone of the date: the Mac's own without it. */
+export function byline(profile: Profile, zone?: string): string {
+  const day = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: zone,
+  }).format(new Date(profile.read));
+  const tool = profile.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
+  const changed = profile.corrected ? ' You changed the description afterwards.' : '';
+  return `${tool} read this project on ${day}.${changed}`;
+}

@@ -63,7 +63,8 @@ dd {
   max-width: 620px;
 }
 
-.add label {
+.add label,
+.words label {
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -73,9 +74,27 @@ dd {
   gap: 8px;
 }
 
+.words {
+  display: grid;
+  gap: 8px;
+  max-width: 620px;
+}
+
+.words label {
+  margin-top: 8px;
+}
+
+.words textarea {
+  resize: vertical;
+}
+
 .field input {
   flex: 1;
   min-width: 0;
+}
+
+.field input,
+.words textarea {
   padding: 7px 10px;
   background: var(--card);
   color: var(--ink);
@@ -88,7 +107,8 @@ dd {
   color: var(--muted);
 }
 
-.field input:focus-visible {
+.field input:focus-visible,
+.words textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -103,6 +123,11 @@ dd {
   margin: 8px 0 28px;
   max-width: 60ch;
   color: var(--muted);
+}
+
+.summary {
+  margin: 12px 0 28px;
+  max-width: 620px;
 }
 
 .cards {
@@ -131,7 +156,8 @@ dd {
 
 .card h2,
 .card h3,
-.plan h2 {
+.plan h2,
+.words h2 {
   font-size: 1.05rem;
 }
 
@@ -153,6 +179,11 @@ dd {
 .rows dd.no::before,
 .note.problem {
   color: var(--no);
+}
+
+/* Not a fault: an agent that does not fit is only left out. */
+.pill.off {
+  color: var(--muted);
 }
 
 .about,

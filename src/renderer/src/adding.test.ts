@@ -116,9 +116,9 @@ describe('next', () => {
     expect(next([], ai(true))).toEqual([]);
   });
 
-  it('says what comes after a project', () => {
+  it('says what a project is opened for', () => {
     expect(next([code], ai(true))).toEqual([
-      'Next, GritShip reads each project and suggests agents for it. That step is not built yet.',
+      'Open a project to have GritShip read it and suggest agents for it.',
     ]);
   });
 

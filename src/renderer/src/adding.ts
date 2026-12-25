@@ -62,9 +62,7 @@ export function facts(project: Project): { label: string; value: string }[] {
 /** What comes after the projects, and what stands in its way. */
 export function next(projects: Project[], ai: AiState): string[] {
   if (projects.length === 0) return [];
-  const notes = [
-    'Next, GritShip reads each project and suggests agents for it. That step is not built yet.',
-  ];
+  const notes = ['Open a project to have GritShip read it and suggest agents for it.'];
   if (!ai.claude.ready && projects.some((project) => !project.repo)) {
     notes.push(
       'agy cannot read the web when it runs by itself. GritShip can read a website only when Claude Code is connected.',
