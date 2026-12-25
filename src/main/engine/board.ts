@@ -52,6 +52,8 @@ const TOLD = 30;
 export const FILES = 60;
 /** The things that a second model can name as wrong in one change. */
 export const FOUND = 5;
+/** The letters that the name of an agent of the owner has at most. */
+export const NAMED = 40;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 export const text: Schema = { type: 'string' };
@@ -99,7 +101,8 @@ const SAVED: Schema = {
     id: { type: 'integer' },
     added: text,
     by: { type: 'string', enum: ['agy', 'claude', 'you'] },
-    agent: { type: 'string', enum: ['growth'] },
+    // Read by `markOf`.
+    agent: {},
     closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
     notes: {
       type: 'array',
@@ -491,6 +494,15 @@ export function forgedOf(value: unknown): Forged | null {
   return { ok: false, at, why: why as Unforged, detail: line(detail, 300) || null };
 }
 
+/** The mark of the agent that filed a task, as it was saved. Null when it names no agent. */
+function markOf(value: unknown): NonNullable<Task['agent']> | null {
+  if (value === 'growth') return value;
+  if (!isRecord(value)) return null;
+  const id = count(value['id']);
+  const name = line(value['name'], NAMED);
+  return id && name ? { id, name } : null;
+}
+
 /**
  * The saved board of a project folder: an empty one when Radar never ran, and null
  * when the file is there and cannot be trusted. Nothing may write over such a file: it can
@@ -523,8 +535,12 @@ function load(folder: string): Saved | null {
     if (!isDate(added)) return null;
     if (by !== 'agy' && by !== 'claude' && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
-    // An agent files through a tool. On a task of the owner the mark means nothing.
-    if (one['agent'] === 'growth' && by !== 'you') task.agent = 'growth';
+    if (one['agent'] !== undefined) {
+      const mark = markOf(one['agent']);
+      if (!mark) return null;
+      // An agent files through a tool. On a task of the owner the mark means nothing.
+      if (by !== 'you') task.agent = mark;
+    }
     // The check above saw the shape of these two. What it cannot see is checked here.
     if (one['closed'] !== undefined) {
       const { at, as } = one['closed'] as NonNullable<Task['closed']>;

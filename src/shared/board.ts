@@ -278,6 +278,14 @@ export type Forged =
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 
+/** An agent of the owner's own, as it stands on a task that it filed. */
+export interface Author {
+  /** Its number in the project. */
+  id: number;
+  /** The name that it had when it filed the task. It stays when the owner changes or removes the agent. */
+  name: string;
+}
+
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
   /** Counted up within the project, from 1. */
@@ -300,8 +308,11 @@ export interface Task {
   added: string;
   /** The tool that wrote it, or `you` for a task that the owner added. */
   by: 'agy' | 'claude' | 'you';
-  /** The agent that filed it, by its id: `growth` is Beacon. Not there on a task of Radar, of Helm or of the owner. */
-  agent?: 'growth';
+  /**
+   * The agent that filed it: `growth` is the id of Beacon, and an agent of the owner's own has a
+   * number and a name. Not there on a task of Radar, of Helm or of the owner.
+   */
+  agent?: 'growth' | Author;
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
   /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */

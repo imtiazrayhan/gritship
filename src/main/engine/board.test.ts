@@ -2403,6 +2403,68 @@ describe('the mark of the agent that filed a task', () => {
   });
 });
 
+describe('the mark of an agent of the owner', () => {
+  const agent = { id: 2, name: 'Price watch' };
+
+  it('is read with the number of the agent and the name that it had then', () => {
+    const root = projects();
+    const tasks = [old(1, { agent }), old(2, { agent: 'growth' }), old(3)];
+    putBoard(root, { tasks, last: null });
+
+    expect(known('thing', root).tasks).toEqual(tasks);
+  });
+
+  it('stays through what the owner and Helm do with the task', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { agent })], last: null });
+
+    close('thing', 1, 'unwanted', root);
+    reopen('thing', 1, root);
+    comment('thing', 1, 'Do this one first.', root);
+    const asked = known('thing', root).tasks;
+    settle('thing', [decision(1, { reply: 'It is first now.' })], asked, 'claude', root);
+
+    expect(known('thing', root).tasks[0]?.agent).toEqual(agent);
+  });
+
+  it('means nothing on a task that the owner added', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { by: 'you', agent })], last: null });
+
+    expect(known('thing', root).tasks).toEqual([old(1, { by: 'you' })]);
+  });
+
+  it('is read like the answer of a model: as one short line, and without other fields', () => {
+    const root = projects();
+    const long = { id: 2, name: ` Price\nwatch ${'x'.repeat(90)}`, role: 'admin' };
+    putBoard(root, { tasks: [{ ...old(1), agent: long }], last: null });
+
+    expect(known('thing', root).tasks[0]?.agent).toEqual({
+      id: 2,
+      name: `Price watch ${'x'.repeat(28)}`,
+    });
+  });
+
+  it('makes a board one that cannot be trusted when it names no agent', () => {
+    const root = projects();
+
+    for (const bad of [
+      {},
+      { id: 2 },
+      { name: 'Price watch' },
+      { ...agent, id: 0 },
+      { ...agent, id: '2' },
+      { ...agent, id: 1.5 },
+      { ...agent, name: ' \n' },
+      { ...agent, name: 5 },
+    ]) {
+      putBoard(root, { tasks: [{ ...old(1), agent: bad }], last: null });
+      expect(known('thing', root).tasks, JSON.stringify(bad)).toEqual([]);
+      expect(close('thing', 1, 'done', root)).toMatchObject({ ok: false, why: 'unreadable' });
+    }
+  });
+});
+
 describe('brief', () => {
   const code = {
     name: 'thing',
