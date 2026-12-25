@@ -106,10 +106,10 @@ describe('idle', () => {
 describe('hint', () => {
   it('says who reads a comment, and when', () => {
     expect(hint(true)).toBe(
-      'Helm reads your comment in its next round, does on the board what it asks for, and answers here. No agent carries out a task yet.',
+      'Helm reads your comment in its next round, does on the board what it asks for, and answers here. Forge reads it when you have it work on the task.',
     );
     expect(hint(false)).toBe(
-      'Helm is off for this project. It reads your comment when you switch it on or have it look. No agent carries out a task yet.',
+      'Helm is off for this project. It reads your comment when you switch it on or have it look. Forge reads it when you have it work on the task.',
     );
   });
 });
@@ -125,6 +125,9 @@ describe('wait', () => {
 
   it('says that a task waits for the user when the last word under it is a question of Helm', () => {
     expect(wait({ id: 3, notes: [mine, { ...helms, asks: true }] }, [1])).toBe('you');
+    // What Forge wrote after it is no answer of the user.
+    const forges = { at, text: 'I changed the link.', by: 'forge' as const };
+    expect(wait({ id: 3, notes: [{ ...helms, asks: true }, forges] }, [])).toBe('you');
   });
 
   it('says nothing of any other task', () => {

@@ -145,8 +145,8 @@ export function ProjectScreen({
               ))}
             </div>
             <p className="note">
-              Of these four, only Radar works for now. Helm, which leads them, is below. Forge,
-              Beacon and Signal are not built yet.
+              Of these four, Radar works, and Forge changes code when you ask it to, on a task
+              below. Helm, which leads them, is below too. Beacon and Signal are not built yet.
             </p>
           </section>
 

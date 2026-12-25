@@ -63,7 +63,7 @@ export function hint(on: boolean): string {
   const reads = on
     ? 'Helm reads your comment in its next round, does on the board what it asks for, and answers here.'
     : 'Helm is off for this project. It reads your comment when you switch it on or have it look.';
-  return `${reads} No agent carries out a task yet.`;
+  return `${reads} Forge reads it when you have it work on the task.`;
 }
 
 /**
@@ -76,5 +76,5 @@ export function wait(
 ): 'helm' | 'you' | null {
   if (waits.includes(task.id)) return 'helm';
   // Only words of Helm have the mark: the app drops it from any other when it reads the board.
-  return task.notes?.at(-1)?.asks ? 'you' : null;
+  return task.notes?.findLast((note) => note.by !== 'forge')?.asks ? 'you' : null;
 }

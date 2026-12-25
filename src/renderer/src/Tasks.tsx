@@ -3,6 +3,7 @@ import type { AiState } from '../../shared/ai';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
+import { refusal as unstarted } from './forging';
 import { Lead } from './Lead';
 import {
   doer,
@@ -21,6 +22,7 @@ import {
 } from './planning';
 import { trouble } from './reading';
 import { hint, idle, wait } from './steering';
+import { Work } from './Work';
 
 const failed = (error: unknown) =>
   trouble('failed', error instanceof Error ? error.message : String(error));
@@ -41,7 +43,16 @@ const LOOK = 10_000;
 /** Makes a change to the board. True when it was made. */
 type Change = (ask: () => Promise<Changed>) => Promise<boolean>;
 
-/** One task: its parts, what the user and Helm wrote under it, and what the user can do with it. */
+/** What Forge does now, and how the user has it work. */
+interface Smith {
+  /** The number of the task that Forge works on, or null. */
+  at: number | null;
+  /** Why Forge cannot begin now, or null when it can. */
+  stop: string | null;
+  start: (id: number) => void;
+}
+
+/** One task: its parts, what was written under it, what Forge did for it, and what the user can do with it. */
 function Item({
   task,
   project,
@@ -50,6 +61,7 @@ function Item({
   heard,
   locked,
   change,
+  forge,
 }: {
   task: Task;
   project: Project;
@@ -62,6 +74,7 @@ function Item({
   /** True while a change is on its way. */
   locked: boolean;
   change: Change;
+  forge: Smith;
 }) {
   const [words, setWords] = useState('');
   const boards = window.gritship.board;
@@ -106,7 +119,7 @@ function Item({
       {task.notes && (
         <ol className="notes" aria-label="Comments">
           {task.notes.map((note, n) => (
-            <li key={n} className={note.by === 'helm' ? 'helm' : ''}>
+            <li key={n} className={note.by ?? ''}>
               <span className="by">{signed(note)}</span>
               {paragraphs(note.text).map((text, m) => (
                 <p key={m}>{text}</p>
@@ -115,6 +128,15 @@ function Item({
           ))}
         </ol>
       )}
+      <Work
+        task={task}
+        project={project}
+        at={forge.at}
+        stop={forge.stop}
+        locked={locked}
+        start={() => forge.start(task.id)}
+        discard={() => void change(() => window.gritship.forge.discard(project.name, task.id))}
+      />
       <form className="say" onSubmit={(event) => void say(event)}>
         <label htmlFor={`say-${task.id}`}>Your comment</label>
         <textarea
@@ -237,6 +259,8 @@ export function Tasks({
   const [helm, setHelm] = useState<Helm | null>(null);
   const [steering, setSteering] = useState<'turn' | 'look' | null>(null);
   const [said, setSaid] = useState<{ text: string; problem: boolean } | null>(null);
+  // The number of the task that Forge works on.
+  const [forging, setForging] = useState<number | null>(null);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -244,26 +268,34 @@ export function Tasks({
   useEffect(() => {
     // The screen may be left before an answer is there.
     let shown = true;
-    const { board: boards, helm: helms } = window.gritship;
-    const both = () => Promise.all([boards.known(project.name), helms.known(project.name)]);
-    // Helm and Radar change the board while the screen is open, so the screen asks again.
+    const { board: boards, helm: helms, forge: forges } = window.gritship;
+    const all = () =>
+      Promise.all([
+        boards.known(project.name),
+        helms.known(project.name),
+        forges.known(project.name),
+      ]);
+    // The agents change the board while the screen is open, so the screen asks again.
     const look = async () => {
       const at = stamp.current;
       try {
-        const [nextBoard, nextHelm] = await both();
+        const [nextBoard, nextHelm, nextForge] = await all();
         if (!shown || at !== stamp.current) return;
         setBoard(nextBoard);
         setHelm(nextHelm);
+        setForging(nextForge.task);
       } catch {
         // The next look asks again.
       }
     };
     void (async () => {
       try {
-        const [known, lead] = await both();
+        const [known, lead, smith] = await all();
         if (!shown) return;
         setBoard(known);
         setHelm(lead);
+        // Work of Forge that began before this screen opened goes on, and the looks follow it.
+        setForging(smith.task);
         if (known.running) {
           // A run that was started before this screen opened goes on. To ask again is to wait
           // for the same run.
@@ -320,6 +352,27 @@ export function Tasks({
     }
   };
 
+  const forge = async (id: number) => {
+    // What the screen asked before this moment is older than what it knows now.
+    stamp.current++;
+    setForging(id);
+    setRefused(null);
+    try {
+      const did = await window.gritship.forge.work(project.name, id);
+      stamp.current++;
+      if (did.ok) setBoard(did.board);
+      else setRefused(unstarted(did.why, did.detail));
+    } catch (error) {
+      setRefused(failed(error));
+    } finally {
+      // Forge can be at work on another task: then that was why it did not begin on this one.
+      void window.gritship.forge.known(project.name).then(
+        (now) => setForging(now.task),
+        () => setForging(null),
+      );
+    }
+  };
+
   const turn = async (on: boolean) => {
     setSteering('turn');
     setSaid(null);
@@ -370,6 +423,16 @@ export function Tasks({
       heard={hint(helm?.on === true)}
       locked={changing}
       change={change}
+      forge={{
+        at: forging,
+        // A reading replaces what the agents work from, so Forge waits for it like Radar.
+        stop: !ai.models
+          ? trouble('ai', null)
+          : paused
+            ? 'Forge waits while GritShip reads the project.'
+            : null,
+        start: (id) => void forge(id),
+      }}
     />
   );
 

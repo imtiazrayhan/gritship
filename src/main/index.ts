@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
 import { aiState, testAgy } from './engine/connect';
+import { discard, known as forgeOf, patch, work } from './engine/forge';
 import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
@@ -65,6 +66,11 @@ void app.whenReady().then(() => {
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => turn(name, on));
   answer('helm:round', (name) => round(name));
+  answer('forge:known', (name) => forgeOf(name));
+  answer('forge:work', (name, id) => work(name, id));
+  answer('forge:discard', (name, id) => discard(name, id));
+  // The path of a file is only compared with the paths that the task names.
+  answer('forge:patch', (name, id, file) => patch(name, id, file));
 
   // Helm works by itself for the projects where it is switched on, while the app is open.
   watch();

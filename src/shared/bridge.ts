@@ -1,5 +1,6 @@
 import type { AiState } from './ai';
 import type { Board, Changed, Closed, Own } from './board';
+import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
@@ -43,5 +44,15 @@ export interface Bridge {
     turn(name: string, on: boolean): Promise<Helm>;
     /** Has Helm do one round now, on the user's plan. This can take minutes. */
     round(name: string): Promise<Helm>;
+  };
+  forge: {
+    /** The task of a project that Forge works on now, if any. No AI is asked. */
+    known(name: string): Promise<Forge>;
+    /** Has Forge change the code for one task, on the user's plan. This can take minutes. */
+    work(name: string, id: number): Promise<Forging>;
+    /** Takes the change of a task away: its folder, its branch and its line on the task. */
+    discard(name: string, id: number): Promise<Changed>;
+    /** What Forge changed in one file of a task, as text. */
+    patch(name: string, id: number, file: string): Promise<Patch>;
   };
 }

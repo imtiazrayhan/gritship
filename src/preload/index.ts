@@ -28,6 +28,12 @@ const bridge: Bridge = {
     turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),
     round: (name) => ipcRenderer.invoke('helm:round', name),
   },
+  forge: {
+    known: (name) => ipcRenderer.invoke('forge:known', name),
+    work: (name, id) => ipcRenderer.invoke('forge:work', name, id),
+    discard: (name, id) => ipcRenderer.invoke('forge:discard', name, id),
+    patch: (name, id, file) => ipcRenderer.invoke('forge:patch', name, id, file),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

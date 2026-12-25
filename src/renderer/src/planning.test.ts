@@ -205,8 +205,9 @@ describe('doer', () => {
   it('says who a task waits for', () => {
     expect(doer({ auto: true, by: 'agy' })).toBe('Forge could do this alone.');
     expect(doer({ auto: false, by: 'claude' })).toBe('This one needs you.');
-    // Nobody has judged a task of the owner yet.
+    // Nobody has judged a task of the owner until Helm looked.
     expect(doer({ auto: false, by: 'you' })).toBe('You added this task.');
+    expect(doer({ auto: true, by: 'you' })).toBe('You added this task. Forge could do it alone.');
   });
 });
 
@@ -292,6 +293,7 @@ describe('signed', () => {
 
     expect(signed({ at }, 'UTC')).toBe('You, on 24 December 2026 at 21:05');
     expect(signed({ at, by: 'helm' }, 'UTC')).toBe('Helm, on 24 December 2026 at 21:05');
+    expect(signed({ at, by: 'forge' }, 'UTC')).toBe('Forge, on 24 December 2026 at 21:05');
   });
 });
 

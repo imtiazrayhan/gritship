@@ -95,8 +95,10 @@ export function rank(priority: Priority): string {
 
 /** Who a task waits for. */
 export function doer(task: Pick<Task, 'auto' | 'by'>): string {
-  // Nobody has judged a task of the user yet, so it says only where it came from.
-  if (task.by === 'you') return 'You added this task.';
+  // Nobody has judged a task of the user until Helm looked, so it says where it came from.
+  if (task.by === 'you') {
+    return task.auto ? 'You added this task. Forge could do it alone.' : 'You added this task.';
+  }
   return task.auto ? 'Forge could do this alone.' : 'This one needs you.';
 }
 
@@ -134,7 +136,8 @@ export function ending(closed: Closed, zone?: string): string {
 
 /** Who wrote a comment, and when. */
 export function signed(note: Pick<Note, 'at' | 'by'>, zone?: string): string {
-  return `${note.by === 'helm' ? 'Helm' : 'You'}, on ${moment(note.at, zone)}`;
+  const who = { helm: 'Helm', forge: 'Forge', you: 'You' }[note.by ?? 'you'];
+  return `${who}, on ${moment(note.at, zone)}`;
 }
 
 /** The number of closed tasks, as the row says that holds them. */
