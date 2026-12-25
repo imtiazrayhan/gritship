@@ -364,6 +364,36 @@ describe('plan', () => {
     fs.symlinkSync('other.yml', path.join(dir, '.yarnrc.yml'));
     expect(plan(dir)).toEqual(no);
   });
+
+  it('stops where bun would start a scanner of the repo during the install', () => {
+    const files = { 'package.json': pack({ test: 'x' }), 'bun.lock': '{}' };
+    for (const fig of [
+      '[install.security]\nscanner = "./scan.ts"\n',
+      '[install]\nsecurity = { scanner = "a-scanner" }\n',
+      'install.security."scanner"="a-scanner"\n',
+    ]) {
+      expect(at({ ...files, 'bunfig.toml': fig })).toEqual({
+        ok: false,
+        why: 'failed',
+        detail: expect.stringMatching(/scanner/) as string,
+      });
+    }
+    for (const fig of [
+      '[install]\nlinker = "isolated"\n',
+      '# [install.security]\n# scanner = "a-scanner"\n',
+      '[test]\npreload = ["./scanner.ts"]\n',
+    ]) {
+      expect(at({ ...files, 'bunfig.toml': fig })).toMatchObject({ ok: true, by: 'bun' });
+    }
+    // Only bun reads this file.
+    expect(
+      at({
+        'package.json': files['package.json'],
+        'package-lock.json': lock,
+        'bunfig.toml': 'install.security.scanner = "a-scanner"\n',
+      }),
+    ).toMatchObject({ ok: true, by: 'npm' });
+  });
 });
 
 describe('marksOf', () => {

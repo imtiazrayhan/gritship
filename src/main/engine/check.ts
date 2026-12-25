@@ -274,8 +274,28 @@ export function plan(repo: string): Plan {
         'The file .yarnrc.yml of the repo seems to name a plugin. yarn runs a plugin while it installs the packages, and GritShip runs no code of a repo then',
     };
   }
+  if (
+    by === 'bun' &&
+    plain('bunfig.toml') &&
+    rows(path.join(repo, 'bunfig.toml')).some((row) => /\bscanner["']?\s*=/.test(row))
+  ) {
+    // The sandbox stops the scanner by itself, but bun then says only "EPERM".
+    return {
+      ok: false,
+      why: 'failed',
+      detail:
+        'The file bunfig.toml of the repo names a security scanner. bun starts it while it installs the packages, and GritShip lets the install start no other program',
+    };
+  }
   return { ok: true, by, scripts: found };
 }
+
+/** The rows of a settings file that are no comment. YAML ends a comment at each of these signs. */
+const rows = (file: string) =>
+  fs
+    .readFileSync(file, 'utf8')
+    .split(/[\n\r\u0085\u2028\u2029]/)
+    .filter((row) => !/^\s*#/.test(row));
 
 /**
  * True when yarn 2 or later could load a plugin of the repo, which no setting of yarn prevents.
@@ -286,9 +306,7 @@ function plugged(repo: string, plain: (name: string) => boolean): boolean {
   const rc = path.join(repo, '.yarnrc.yml');
   if (!fs.lstatSync(rc, { throwIfNoEntry: false })) return false;
   if (!plain('.yarnrc.yml')) return true;
-  // YAML ends a comment at each of these.
-  const rows = fs.readFileSync(rc, 'utf8').split(/[\n\r\u0085\u2028\u2029]/);
-  return rows.some((row) => !/^\s*#/.test(row) && /plugins|\\/.test(row));
+  return rows(rc).some((row) => /plugins|\\/.test(row));
 }
 
 /**
