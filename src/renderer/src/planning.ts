@@ -6,6 +6,7 @@ import type { AiState } from '../../shared/ai';
 import type {
   Board,
   Closed,
+  Listed,
   Note,
   Priority,
   Ran,
@@ -36,7 +37,7 @@ export function held(project: Project, ai: AiState, board: Board): string | null
 export function pledge(project: Project, room: number): string {
   const most = `at most ${count(room)}`;
   return project.repo
-    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.`
+    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list. A run works on your AI plan and can take a few minutes.`
     : `Radar has Claude Code read pages of this website, and of no other site, and adds ${most} to the list. A run works on your Claude plan and can take a few minutes.`;
 }
 
@@ -90,6 +91,32 @@ export function outcome(last: Ran, zone?: string): string {
   // The summary is the AI's own sentence, so it is shown as a quote.
   const words = last.summary ? ` It said: "${last.summary}"` : '';
   return `${tool} did the last run, on ${when}, and added ${count(last.added)}.${words}`;
+}
+
+/** What Radar got to know of security faults in the packages of a repo, or why it got no list. */
+export function advised(list: Listed): string {
+  if (list.ok) {
+    if (list.got + list.more === 0) {
+      return 'The package registry knows no security fault in the packages of the lockfile.';
+    }
+    const many = (n: number) => (n === 1 ? 'one security advisory' : `${n} security advisories`);
+    const rest = list.more ? ` The tool named ${list.more} more, which Radar did not get.` : '';
+    return `Radar got ${many(list.got)} about the packages of the lockfile.${rest}`;
+  }
+  const tool = list.tool ?? 'The tool of the project';
+  const why = {
+    lockfile: 'The repo has no lockfile of npm, pnpm, yarn or bun.',
+    tools: list.tool
+      ? `The project installs its packages with ${tool}, and GritShip found no ${tool} on this Mac.`
+      : 'GritShip found no node and npm on this Mac.',
+    broken: `${tool} stopped before it asked the package registry. The lockfile or a setting of the repo can be the reason.`,
+    offline: `${tool} could not reach the package registry.`,
+    late: `${tool} did not finish within a minute.`,
+    refused: `${tool} asked the package registry and got no list back.`,
+    unreadable: `GritShip could not read a list in what ${tool} printed.`,
+    failed: 'GritShip could not run the look-up.',
+  }[list.why];
+  return `Radar got no list of security advisories. ${why}`;
 }
 
 /** A priority in words. */

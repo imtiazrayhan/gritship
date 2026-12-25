@@ -16,6 +16,7 @@ import { Lead } from './Lead';
 import { KINDS } from './mailing';
 import { called, refusal as unkept } from './owning';
 import {
+  advised,
   doer,
   ending,
   fresh,
@@ -815,6 +816,9 @@ export function Tasks({
           )}
           {board?.last && !atWork && (
             <p className={board.last.ok ? 'note' : 'note problem'}>{outcome(board.last)}</p>
+          )}
+          {board?.last?.ok && board.last.advisories && !atWork && (
+            <p className="note">{advised(board.last.advisories)}</p>
           )}
           {atWork && (
             <p className="note">

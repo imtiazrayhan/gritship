@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Board, Ran, Task, Unchanged, Unrun } from '../../shared/board';
+import type { Board, Ran, Task, Unchanged, Unlisted, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import {
+  advised,
   doer,
   ending,
   fresh,
@@ -110,7 +111,7 @@ describe('held', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'Radar fetches the newest state of the repo, has an AI read it, and adds at most 5 tasks to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.',
+      'Radar fetches the newest state of the repo, has an AI read it, and adds at most 5 tasks to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list. A run works on your AI plan and can take a few minutes.',
     );
     expect(pledge(code, 1)).toContain('adds at most one task to the list');
   });
@@ -118,6 +119,48 @@ describe('pledge', () => {
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
       'Radar has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',
+    );
+  });
+});
+
+describe('advised', () => {
+  it('says how many advisories Radar got', () => {
+    const got = (got: number, more = 0) => advised({ ok: true, got, more });
+
+    expect(got(0)).toBe(
+      'The package registry knows no security fault in the packages of the lockfile.',
+    );
+    expect(got(1)).toBe('Radar got one security advisory about the packages of the lockfile.');
+    expect(got(11)).toBe('Radar got 11 security advisories about the packages of the lockfile.');
+    expect(got(20, 7)).toBe(
+      'Radar got 20 security advisories about the packages of the lockfile. The tool named 7 more, which Radar did not get.',
+    );
+  });
+
+  it('says for every reason why there was no list', () => {
+    const said = (why: Unlisted, tool: string | null = 'pnpm') => advised({ ok: false, why, tool });
+    const start = 'Radar got no list of security advisories. ';
+
+    expect(said('lockfile', null)).toBe(
+      start + 'The repo has no lockfile of npm, pnpm, yarn or bun.',
+    );
+    expect(said('tools', null)).toBe(start + 'GritShip found no node and npm on this Mac.');
+    expect(said('tools')).toBe(
+      start +
+        'The project installs its packages with pnpm, and GritShip found no pnpm on this Mac.',
+    );
+    expect(said('broken')).toBe(
+      start +
+        'pnpm stopped before it asked the package registry. The lockfile or a setting of the repo can be the reason.',
+    );
+    expect(said('offline')).toBe(start + 'pnpm could not reach the package registry.');
+    expect(said('late')).toBe(start + 'pnpm did not finish within a minute.');
+    expect(said('refused')).toBe(start + 'pnpm asked the package registry and got no list back.');
+    expect(said('unreadable')).toBe(start + 'GritShip could not read a list in what pnpm printed.');
+    expect(said('failed')).toBe(start + 'GritShip could not run the look-up.');
+    // A board that was changed by hand can lack the name of the tool.
+    expect(said('late', null)).toBe(
+      start + 'The tool of the project did not finish within a minute.',
     );
   });
 });
