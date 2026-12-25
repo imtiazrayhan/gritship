@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { End, Giving, Pace, Round } from '../../shared/helm';
+import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
+import type { Sought } from '../../shared/signal';
 import {
   ahead,
   busy,
@@ -12,7 +13,10 @@ import {
   idle,
   queue,
   rhythm,
+  routine,
+  timed,
   told,
+  upcoming,
   wait,
   wrong,
 } from './steering';
@@ -60,6 +64,166 @@ describe('rhythm', () => {
   it('says that the work of Forge is on the AI plan too, when Helm gives it tasks', () => {
     expect(rhythm(true, pace, true)).toBe(
       'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
+    );
+  });
+});
+
+describe('timed', () => {
+  it('names the agents that Helm has run by the clock, by their switches', () => {
+    const next: Due = { ok: true, at: null };
+    const helm = (beacon: boolean, signal: boolean) => ({
+      beacon: { on: beacon, next },
+      signal: { on: signal, next },
+    });
+
+    expect(timed(helm(false, false))).toEqual([]);
+    expect(timed(helm(true, false))).toEqual(['Beacon']);
+    expect(timed(helm(false, true))).toEqual(['Signal']);
+    expect(timed(helm(true, true))).toEqual(['Beacon', 'Signal']);
+  });
+});
+
+describe('rhythm, busy and idle with Beacon and Signal', () => {
+  it('say that their runs are on the AI plan too', () => {
+    expect(rhythm(true, pace, false, ['Beacon'])).toBe(
+      'Helm is on. While GritShip is open, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar or Beacon is due.',
+    );
+    expect(rhythm(true, pace, true, ['Beacon', 'Signal'])).toContain(
+      'only when a task waits for it, a run of Radar, Beacon or Signal is due, or it gives Forge a task.',
+    );
+    expect(rhythm(false, pace, true, ['Beacon'])).toBe(rhythm(false, pace));
+  });
+
+  it('say that a round with more than one run takes longer', () => {
+    expect(busy(false, ['Beacon'])).toBe(
+      'Helm is at work. This can take a few minutes for each agent that it has run. You can leave this screen, and it goes on.',
+    );
+    expect(busy(true, ['Beacon', 'Signal'])).toBe(
+      'Helm is at work. This can take a few minutes for each agent that it has run, and much longer when it gives Forge a task. You can leave this screen, and it goes on.',
+    );
+  });
+
+  it('say of a look that did nothing that it started no run of them either', () => {
+    expect(idle(0, false, ['Signal'])).toBe(
+      'Helm looked. No task waits for it, and it started no run of Radar or Signal.',
+    );
+    expect(idle(0, true, ['Beacon', 'Signal'])).toBe(
+      'Helm looked. No task waits for it, it started no run of Radar, Beacon or Signal, and it gave Forge no task.',
+    );
+    expect(idle(2, true, ['Beacon'])).toBe(idle(2));
+  });
+});
+
+describe('routine', () => {
+  it('says all that follows from the switch for Beacon, before the user turns it on', () => {
+    expect(routine('beacon', false, pace)).toEqual([
+      'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. A run that failed counts as a run too.',
+      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
+      'Each run works on your AI plan and can take a few minutes.',
+    ]);
+    expect(routine('beacon', false, { ...pace, beacon: 14 })[0]).toContain('is 14 days old');
+  });
+
+  it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
+    const words = routine('beacon', true, pace, true);
+
+    expect(words).toHaveLength(4);
+    expect(words[2]).toBe(
+      'Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.',
+    );
+    // Signal files no task.
+    expect(routine('signal', true, pace, true)).toEqual(routine('signal', true, pace));
+  });
+
+  it('says that Signal searches the whole web by itself, and that no email is sent', () => {
+    expect(routine('signal', false, pace)).toEqual([
+      'With this switch on, and while Helm is on, Helm has Signal run when its last run is 24 hours old, and when it never ran. It does so only while fewer than 5 drafts wait for you. A run that failed counts as a run too.',
+      'Signal then works as it does after a press on its button. Claude Code searches the whole web and reads pages of any site, and Signal adds a draft for each person who is worth one email. With this switch on, such a search begins without you.',
+      'No email is sent by this. You still read each draft, and you send it from your own mail program.',
+      'Each run works on your Claude plan and can take a few minutes.',
+    ]);
+    const other = routine('signal', false, { ...pace, signal: 48, drafts: 3 })[0];
+    expect(other).toContain('is 48 hours old');
+    expect(other).toContain('fewer than 3 drafts');
+  });
+
+  it('says the same while the switch is on', () => {
+    for (const which of ['beacon', 'signal'] as const) {
+      const [rule, ...rest] = routine(which, false, pace);
+      expect(routine(which, true, pace)).toEqual([
+        rule?.replace(
+          'With this switch on, and while Helm is on, Helm has',
+          'While Helm is on, it has',
+        ),
+        ...rest,
+      ]);
+    }
+  });
+});
+
+describe('upcoming', () => {
+  const now = new Date(at);
+  const rest = { atWork: false, stop: null };
+  const helm = (next: Due, more: { on?: boolean; busy?: boolean } = {}) => ({
+    on: true,
+    busy: false,
+    beacon: { on: true, next },
+    signal: { on: true, next },
+    pace,
+    ...more,
+  });
+  const due = (moment: string | null): Due => ({ ok: true, at: moment });
+
+  it('says when the next run is due', () => {
+    const later = helm(due('2026-12-26T09:30:00.000Z'));
+
+    expect(upcoming('beacon', later, rest, now, 'UTC')).toBe(
+      'The next run of Beacon is due on 26 December 2026 at 09:30. Helm starts it at its first look after that.',
+    );
+    expect(upcoming('signal', later, rest, now, 'UTC')).toContain('The next run of Signal is due');
+  });
+
+  it('says that a run is due now, and when Helm starts it', () => {
+    const past = due('2026-12-25T11:59:00.000Z');
+
+    expect(upcoming('beacon', helm(past), rest, now)).toBe(
+      'A run of Beacon is due now. Helm starts it at its next look.',
+    );
+    expect(upcoming('signal', helm(due(null)), rest, now)).toBe(
+      'Signal has not run for this project yet. Helm starts its first run at its next look.',
+    );
+    // While a round goes on, nobody can say whether the turn of the agent is still to come.
+    expect(upcoming('signal', helm(past, { busy: true }), rest, now)).toBe(
+      'A run of Signal is due now. Helm starts it in this round or in the next one.',
+    );
+  });
+
+  it('says why no run is due', () => {
+    const no = (why: Extract<Due, { ok: false }>['why']) => helm({ ok: false, why });
+
+    expect(upcoming('signal', no('drafts'), rest, now)).toBe(
+      'Helm starts no run of Signal now, because 5 drafts or more wait for you. Send or dismiss some first.',
+    );
+    expect(upcoming('beacon', no('full'), rest, now)).toBe(
+      'Helm starts no run of Beacon now, because the board is full. Close some tasks first.',
+    );
+    expect(upcoming('signal', no('unreadable'), rest, now)).toBe(
+      'Helm starts no run of Signal now, because the file signal.json of this project cannot be read. Correct the file first.',
+    );
+  });
+
+  it('says first what goes on, that Helm is off, or what is in the way of any run', () => {
+    const past = due('2026-12-25T11:59:00.000Z');
+    const stop = 'No AI tool is ready.';
+
+    expect(upcoming('beacon', helm(past), { atWork: true, stop }, now)).toBe(
+      'Beacon is at work now.',
+    );
+    expect(upcoming('beacon', helm(past, { on: false }), { atWork: false, stop }, now)).toBe(
+      'Helm is off, so it starts no run of Beacon now.',
+    );
+    expect(upcoming('signal', helm(past), { atWork: false, stop }, now)).toBe(
+      'Helm can start no run of Signal now. No AI tool is ready.',
     );
   });
 });
@@ -245,6 +409,29 @@ describe('told', () => {
     );
   });
 
+  it('says how a run of Beacon ended that Helm started', () => {
+    const ran = { ok: true as const, at, by: 'claude' as const, added: 2, summary: 'Two.' };
+
+    expect(told(round({ beacon: ran }))).toBe('Helm had Beacon run. Beacon added 2 tasks.');
+    expect(
+      told(round({ beacon: { ok: false, at, why: 'later', detail: 'x: out of quota' } })),
+    ).toBe(
+      'Helm had Beacon run. The run added no task. No AI could do the run now: "x: out of quota". Try again later.',
+    );
+  });
+
+  it('says how a run of Signal ended that Helm started', () => {
+    const ran: Sought = { ok: true, at, by: 'claude', added: 1, left: 2, summary: 'One.' };
+
+    expect(told(round({ signal: ran }))).toBe('Helm had Signal run. Signal added one draft.');
+    expect(told(round({ signal: { ...ran, added: 0 } }))).toBe(
+      'Helm had Signal run. Signal added no draft.',
+    );
+    expect(told(round({ signal: { ok: false, at, why: 'later', detail: null } }))).toBe(
+      'Helm had Signal run. The run added no draft. No AI could do the run now. Try again later.',
+    );
+  });
+
   const tasks: Pick<Task, 'id' | 'title'>[] = [{ id: 4, title: 'Fix the login' }];
   const ends: End[] = [
     'later',
@@ -303,12 +490,14 @@ describe('told', () => {
         round({
           heard: { ok: true, by: 'claude', settled: 1, added: 0 },
           radar: { ok: true, at, by: 'agy', added: 1, summary: '' },
+          beacon: { ok: true, at, by: 'agy', added: 0, summary: '' },
+          signal: { ok: true, at, by: 'claude', added: 3, left: 0, summary: '' },
           forge: { ok: true, task: 4, end: 'empty' },
         }),
         tasks,
       ),
     ).toBe(
-      'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
+      'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm had Beacon run. Beacon added no task. Helm had Signal run. Signal added 3 drafts. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
     );
   });
 
@@ -341,6 +530,8 @@ describe('wrong', () => {
   it('is true for a round in which something failed', () => {
     expect(wrong(round({ heard: { ok: false, why: 'later', detail: null } }))).toBe(true);
     expect(wrong(round({ radar: { ok: false, at, why: 'fetch', detail: null } }))).toBe(true);
+    expect(wrong(round({ beacon: { ok: false, at, why: 'later', detail: null } }))).toBe(true);
+    expect(wrong(round({ signal: { ok: false, at, why: 'later', detail: null } }))).toBe(true);
     expect(wrong(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }))).toBe(true);
     const bad = ['later', 'blocked', 'empty', 'unsafe', 'failed', 'unreleased', 'broke'] as const;
     for (const end of bad) expect(ended(end), end).toBe(true);
@@ -348,6 +539,8 @@ describe('wrong', () => {
 
   it('is false for a round in which all went well', () => {
     expect(wrong(round({ heard: { ok: true, by: 'agy', settled: 1, added: 0 } }))).toBe(false);
+    const beacon = { ok: true as const, at, by: 'agy' as const, added: 0, summary: '' };
+    expect(wrong(round({ beacon, signal: { ...beacon, left: 0 } }))).toBe(false);
     for (const end of ['waits', 'pushed', 'released'] as const) expect(ended(end), end).toBe(false);
   });
 });

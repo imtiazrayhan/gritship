@@ -53,7 +53,7 @@ const BROKEN =
   'The file signal.json in the folder of this project cannot be read. It says whom Signal proposed before, and without it Signal could propose the same people again. So Signal adds nothing until you correct the file.';
 
 /** A number of drafts in words. */
-const count = (drafts: number) =>
+export const count = (drafts: number) =>
   drafts === 0 ? 'no draft' : drafts === 1 ? 'one draft' : `${drafts} drafts`;
 
 /** Said when the limit of the day is reached. */

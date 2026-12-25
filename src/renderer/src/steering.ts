@@ -2,10 +2,11 @@
 // so they can be tested without a window.
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { End, Helm, Pace, Round } from '../../shared/helm';
-import type { Line } from './beaconing';
+import type { End, Helm, Pace, Round, Undue } from '../../shared/helm';
+import { reason as beacons, type Line } from './beaconing';
 import { refusal, WITH_GH } from './forging';
-import { clock, count, reason } from './planning';
+import { clock, count, moment, reason } from './planning';
+import { count as drafts, reason as signals } from './signaling';
 
 /** What the screen needs of a task to name it. */
 type Titled = Pick<Task, 'id' | 'title'>;
@@ -16,24 +17,114 @@ function named(id: number, tasks: readonly Titled[]): string {
   return task ? `the task "${task.title}"` : `task ${id}`;
 }
 
+/** The agents that Helm has run by the clock, each behind a switch of its own. */
+export type Timer = 'beacon' | 'signal';
+const NAMES = { beacon: 'Beacon', signal: 'Signal' } as const;
+
+/** The names of the ones that are switched on. */
+export const timed = (helm: Pick<Helm, Timer>): string[] =>
+  (['beacon', 'signal'] as const).filter((one) => helm[one].on).map((one) => NAMES[one]);
+
+/** Radar, which Helm always has run, and the others: "Radar, Beacon or Signal". */
+const runners = (others: readonly string[]) =>
+  ['Radar', ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
 /** What Helm does, said under its name. */
 export function duty(pace: Pace): string {
   return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is ${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open. Helm changes only the board, and nothing of your product.`;
 }
 
-/** Whether Helm works by itself, and what that costs. `gives` is true when it gives Forge tasks. */
-export function rhythm(on: boolean, pace: Pace, gives = false): string {
+/**
+ * Whether Helm works by itself, and what that costs. `gives` is true when it gives Forge tasks,
+ * and `others` are the agents beside Radar that it has run.
+ */
+export function rhythm(
+  on: boolean,
+  pace: Pace,
+  gives = false,
+  others: readonly string[] = [],
+): string {
   if (!on) return 'Helm is off. It looks at this project only when you have it look.';
+  const due = `a run of ${runners(others)} is due`;
   const when = gives
-    ? 'a task waits for it, a run of Radar is due, or it gives Forge a task'
-    : 'a task waits for it or a run of Radar is due';
+    ? `a task waits for it, ${due}, or it gives Forge a task`
+    : `a task waits for it or ${due}`;
   return `Helm is on. While GritShip is open, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when ${when}.`;
 }
 
-/** Said while a round goes on. */
-export function busy(gives: boolean): string {
+/** Said while a round goes on. `others` are the agents beside Radar that Helm has run. */
+export function busy(gives: boolean, others: readonly string[] = []): string {
+  const each = others.length ? ' for each agent that it has run' : '';
   const long = gives ? ', and much longer when it gives Forge a task' : '';
-  return `Helm is at work. This can take a few minutes${long}. You can leave this screen, and it goes on.`;
+  return `Helm is at work. This can take a few minutes${each}${long}. You can leave this screen, and it goes on.`;
+}
+
+/**
+ * What the switch does with which Helm has Beacon or Signal run, in paragraphs. It is said before
+ * the user turns the switch on: after that, a run begins without a press of a button. `gives` is
+ * true when Helm gives Forge tasks.
+ */
+export function routine(which: Timer, on: boolean, pace: Pace, gives = false): string[] {
+  const has = on
+    ? 'While Helm is on, it has'
+    : 'With this switch on, and while Helm is on, Helm has';
+  const rule = (name: string, age: string, only = '') =>
+    `${has} ${name} run when its last run is ${age} old, and when it never ran.${only} A run that failed counts as a run too.`;
+  if (which === 'beacon') {
+    return [
+      rule('Beacon', `${pace.beacon} days`),
+      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
+      ...(gives
+        ? ['Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.']
+        : []),
+      'Each run works on your AI plan and can take a few minutes.',
+    ];
+  }
+  return [
+    rule(
+      'Signal',
+      `${pace.signal} hours`,
+      ` It does so only while fewer than ${pace.drafts} drafts wait for you.`,
+    ),
+    'Signal then works as it does after a press on its button. Claude Code searches the whole web and reads pages of any site, and Signal adds a draft for each person who is worth one email. With this switch on, such a search begins without you.',
+    'No email is sent by this. You still read each draft, and you send it from your own mail program.',
+    'Each run works on your Claude plan and can take a few minutes.',
+  ];
+}
+
+/** Why no run of an agent is due, and what the user can do about it. */
+const undue = (why: Undue, pace: Pace): string =>
+  ({
+    full: 'the board is full. Close some tasks first.',
+    drafts: `${pace.drafts} drafts or more wait for you. Send or dismiss some first.`,
+    unreadable: 'the file signal.json of this project cannot be read. Correct the file first.',
+  })[why];
+
+/**
+ * When Helm has Beacon or Signal run next, or why it does not. `atWork` is true while that agent
+ * runs, also when the user started it. `stop` says why no run of it could begin now, when the
+ * screen knows a reason that Helm does not. `zone` is the time zone: the Mac's own without it.
+ */
+export function upcoming(
+  which: Timer,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | Timer>,
+  { atWork, stop }: { atWork: boolean; stop: string | null },
+  now = new Date(),
+  zone?: string,
+): string {
+  const name = NAMES[which];
+  const { next } = helm[which];
+  if (atWork) return `${name} is at work now.`;
+  if (!helm.on) return `Helm is off, so it starts no run of ${name} now.`;
+  if (stop) return `Helm can start no run of ${name} now. ${stop}`;
+  if (!next.ok) return `Helm starts no run of ${name} now, because ${undue(next.why, helm.pace)}`;
+  const soon = helm.busy ? 'in this round or in the next one' : 'at its next look';
+  if (!next.at) {
+    return `${name} has not run for this project yet. Helm starts its first run ${soon}.`;
+  }
+  return Date.parse(next.at) <= now.getTime()
+    ? `A run of ${name} is due now. Helm starts it ${soon}.`
+    : `The next run of ${name} is due on ${moment(next.at, zone)}. Helm starts it at its first look after that.`;
 }
 
 /**
@@ -138,7 +229,10 @@ const ENDS: Record<End, string> = {
 };
 
 /** What Helm did in one round. `tasks` are the ones on the board, which it is told of by number. */
-export function told({ heard, radar, forge }: Round, tasks: readonly Titled[] = []): string {
+export function told(
+  { heard, radar, beacon, signal, forge }: Round,
+  tasks: readonly Titled[] = [],
+): string {
   const said: string[] = [];
   if (heard?.ok) {
     const split = heard.added ? ` and added ${count(heard.added)} by a split` : '';
@@ -159,8 +253,22 @@ export function told({ heard, radar, forge }: Round, tasks: readonly Titled[] = 
         : `The run added no task. ${reason(radar.why, radar.detail)}`,
     );
   }
+  // From here on Helm is named again: after a run of another agent, "it" would be that agent.
+  if (beacon) {
+    said.push(
+      beacon.ok
+        ? `Helm had Beacon run. Beacon added ${count(beacon.added)}.`
+        : `Helm had Beacon run. The run added no task. ${beacons(beacon.why, beacon.detail)}`,
+    );
+  }
+  if (signal) {
+    said.push(
+      signal.ok
+        ? `Helm had Signal run. Signal added ${drafts(signal.added)}.`
+        : `Helm had Signal run. The run added no draft. ${signals(signal.why, signal.detail)}`,
+    );
+  }
   if (forge) {
-    // Helm is named again: after a run of Radar, "it" would be Radar.
     const task = named(forge.task, tasks);
     said.push(
       forge.ok
@@ -172,20 +280,22 @@ export function told({ heard, radar, forge }: Round, tasks: readonly Titled[] = 
 }
 
 /** True for a round in which something failed or left nothing. */
-export function wrong({ heard, radar, forge }: Round): boolean {
-  if (heard?.ok === false || radar?.ok === false || forge?.ok === false) return true;
-  return forge !== null && !['waits', 'pushed', 'released'].includes(forge.end);
+export function wrong({ heard, radar, beacon, signal, forge }: Round): boolean {
+  if ([heard, radar, beacon, signal].some((one) => one?.ok === false)) return true;
+  if (!forge) return false;
+  return !forge.ok || !['waits', 'pushed', 'released'].includes(forge.end);
 }
 
 /**
  * Said after a look that the user asked for, and in which Helm did nothing. `gives` is true when
- * Helm gives Forge tasks.
+ * Helm gives Forge tasks, and `others` are the agents beside Radar that it has run.
  */
-export function idle(waits: number, gives = false): string {
+export function idle(waits: number, gives = false, others: readonly string[] = []): string {
   if (waits > 0) return 'Helm looked and answered nothing this time. The tasks wait on.';
+  const run = `it started no run of ${runners(others)}`;
   return gives
-    ? 'Helm looked. No task waits for it, it started no run of Radar, and it gave Forge no task.'
-    : 'Helm looked. No task waits for it, and it started no run of Radar.';
+    ? `Helm looked. No task waits for it, ${run}, and it gave Forge no task.`
+    : `Helm looked. No task waits for it, and ${run}.`;
 }
 
 /** Said where a comment is written: who reads it, and when. */
