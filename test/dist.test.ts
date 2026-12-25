@@ -71,6 +71,45 @@ describe('the app for download', () => {
     );
   });
 
+  // MIT and ISC ask that their text goes with the code. A new version of a package can need another
+  // package, which nobody chose by name.
+  it('holds the license of every package in its code that asks for that', () => {
+    const { packages } = JSON.parse(read('package-lock.json')) as {
+      packages: Record<string, { license?: string; dependencies?: Record<string, string> }>;
+    };
+    const inside = new Set<string>();
+    const add = (name: string, by: string) => {
+      // As Node.js finds a package: first in the folder of the one that needs it, then further up.
+      let from = by;
+      while (from && !packages[`${from}/node_modules/${name}`]) {
+        from = from.replace(/\/?node_modules\/(?:@[^/]+\/)?[^/]+$/, '');
+      }
+      const at = `${from ? `${from}/` : ''}node_modules/${name}`;
+      if (inside.has(at)) return;
+      inside.add(at);
+      for (const next of Object.keys(packages[at]?.dependencies ?? {})) add(next, at);
+    };
+    for (const name of Object.keys(dependencies)) add(name, '');
+    const files = new Map(
+      [...settings.matchAll(/^ +- '?(\S+)\/(LICENSE[.\w]*)'?$/gm)].map(([, name, file]) => [
+        name,
+        file,
+      ]),
+    );
+    const asking = [...inside].filter((at) => packages[at]?.license !== 'MIT-0');
+    const nameOf = (at: string) =>
+      at.slice(at.lastIndexOf('node_modules/') + 'node_modules/'.length);
+
+    expect(inside.size).toBeGreaterThan(20);
+    expect([...files.keys()].sort()).toEqual([...new Set(asking.map(nameOf))].sort());
+    // Two versions of one package can be in the app. electron-builder copies nothing out of a
+    // node_modules folder that is inside a package, so one text has to be right for both.
+    for (const at of asking) {
+      const file = files.get(nameOf(at));
+      expect(read(`${at}/${file}`), at).toBe(read(`node_modules/${nameOf(at)}/${file}`));
+    }
+  });
+
   it('has an icon', () => {
     // electron-builder takes the icon of Electron when this file is not there, and says so only
     // in its output.

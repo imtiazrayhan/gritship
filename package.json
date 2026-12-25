@@ -26,6 +26,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "imapflow": "^2.15.2",
     "nodemailer": "^11.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

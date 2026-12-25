@@ -13,9 +13,9 @@ files:
   - out/renderer
   - build/menuTemplate.png
   - build/menuTemplate@2x.png
-  # The build has put React into the page, and nodemailer into the main process, so the packages
-  # stay out. The license of React asks that its text goes with it. The one of nodemailer, MIT-0,
-  # asks for nothing.
+  # The build has put React into the page, and nodemailer and imapflow into the main process, so the
+  # packages stay out. The licenses of React, of imapflow and of all that these two need ask that
+  # their text goes with them. The one of nodemailer, MIT-0, asks for nothing.
   - '!node_modules'
   - LICENSE
   - from: node_modules
@@ -24,6 +24,30 @@ files:
       - react/LICENSE
       - react-dom/LICENSE
       - scheduler/LICENSE
+      - imapflow/LICENSE.txt
+      - '@pinojs/redact/LICENSE'
+      - '@zone-eu/mailsplit/LICENSE.MIT'
+      - atomic-sleep/LICENSE
+      - encoding-japanese/LICENSE
+      - iconv-lite/LICENSE
+      - ip-address/LICENSE
+      - libbase64/LICENSE
+      - libmime/LICENSE
+      - libqp/LICENSE
+      - on-exit-leak-free/LICENSE
+      - pino/LICENSE
+      - pino-abstract-transport/LICENSE
+      - pino-std-serializers/LICENSE
+      - process-warning/LICENSE
+      - quick-format-unescaped/LICENSE
+      - real-require/LICENSE.md
+      - safe-stable-stringify/LICENSE
+      - safer-buffer/LICENSE
+      - smart-buffer/LICENSE
+      - socks/LICENSE
+      - sonic-boom/LICENSE
+      - split2/LICENSE
+      - thread-stream/LICENSE
 
 mac:
   category: public.app-category.developer-tools
