@@ -5,6 +5,7 @@ import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
+import type { Release, Turned } from './release';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
@@ -70,5 +71,14 @@ export interface Bridge {
      * for the pushed branch of a task. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+  };
+  release: {
+    /** Whether Forge releases by itself for a project, and the live page that it tests then. */
+    known(name: string): Promise<Release>;
+    /**
+     * Switches the release on or off for a project. To switch it on, GritShip looks at the
+     * live page once: `url` must be the address of a page that answers.
+     */
+    turn(name: string, on: boolean, url: string): Promise<Turned>;
   };
 }

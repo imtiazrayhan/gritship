@@ -4,7 +4,9 @@
 // on a copy of the change. A check that fails goes back to the AI with what it printed, a few
 // times at most. A second model then reads the change, and what it finds goes back to the AI
 // once. A change that passed all of this is committed, and its branch is pushed to GitHub for
-// a pull request. Nothing reaches the main branch of the repo.
+// a pull request. Nothing reaches the main branch of the repo, unless the owner switched the
+// release on for the project: then the main branch gets such a change too, the live page is
+// watched for a while, and a release after which the page stops answering is undone.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,11 +16,14 @@ import type {
   Filed,
   Forged,
   Pushed,
+  Released,
   Review,
   Step,
   Task,
+  Undone,
   Unfixed,
   Unpushed,
+  Unreleased,
 } from '../../shared/board';
 import type { Forge, Forging, Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
@@ -35,6 +40,7 @@ import {
   lines,
   object,
   pushed,
+  released,
   reviewed,
   text,
 } from './board';
@@ -43,6 +49,7 @@ import { aiState } from './connect';
 import { exec } from './exec';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
+import { fine, holds, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -432,6 +439,10 @@ export interface Io {
   newest: (clone: string) => Promise<Newest>;
   /** Runs the checks of the project on a copy of a change. `fill` writes the copy. */
   check: (fill: (to: string) => Promise<void>) => Promise<Checks>;
+  /** Looks at the live page of the project once. True when it answers. */
+  look: (url: string) => Promise<boolean>;
+  /** Waits between two looks at the live page. */
+  pause: (ms: number) => Promise<void>;
 }
 
 /** The strong models write code, and a change is read by a model that did not write it. */
@@ -794,7 +805,15 @@ async function once(
       return after;
     }
     now.step = 'push';
-    return told(pushed(project.name, id, change.at, await send(folder, task), io.root));
+    const sent = await send(folder, task);
+    const kept = told(pushed(project.name, id, change.at, sent, io.root));
+    // Only here, after a push that Forge made by itself, is a change released. What the owner
+    // pushes with the button goes to its branch and no further.
+    const to = stateOf(folder);
+    if (!kept.ok || !sent.ok || !to.on || !to.url) return kept;
+    now.step = 'release';
+    const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
+    return note(await release(folder, task, sent, to.url, io, note));
   }
 
   /** The second reading of a change that no check failed on, and what follows from it. */
@@ -954,6 +973,115 @@ async function send(folder: string, task: Task): Promise<Pushed> {
   }
 }
 
+/** Why GitHub did not take a push to the main branch, from git's own words. */
+export function releaseRefusal(said: string, timedOut = false): Exclude<Unreleased, 'down'> {
+  // A rule of the repo, such as one that asks for a pull request for every change.
+  if (/\[remote rejected\]/i.test(said)) return 'guarded';
+  const why = pushRefusal(said, timedOut);
+  return why === 'identity' ? 'failed' : why;
+}
+
+/** What GitHub itself said of a push that it did not take, before what git says about that. */
+const replied = (said: string) =>
+  /^remote: (?:error: )?(\S.*)$/m.exec(said)?.[1]?.trim() ?? fault(said);
+
+/**
+ * Releases a change that is on GitHub: the main branch there gets its commit, and the live
+ * page is watched for a while. A release after which the page stops answering is undone.
+ *
+ * The push is a plain one, so git writes the main branch only when the commit continues what
+ * the branch holds. A branch that moved since Forge began is left as it is.
+ *
+ * `note` writes on the task that the main branch has the change, before the watch begins: the
+ * app may be closed before the watch ends.
+ */
+async function release(
+  folder: string,
+  task: Task,
+  sent: Extract<Pushed, { ok: true }>,
+  url: string,
+  io: Io,
+  note: (state: Released) => unknown,
+): Promise<Released> {
+  const clone = cloneOf(folder);
+  const not = (why: Unreleased, detail: string | null = null): Released => ({
+    ok: false,
+    at: new Date().toISOString(),
+    why,
+    detail: detail && short(detail),
+    url,
+  });
+  try {
+    if (!sent.base) return not('failed', 'GitHub did not name the main branch of the repo.');
+    // A page that gives no answer now cannot show later that the release broke it.
+    if (!(await io.look(url))) return not('down');
+    const main = `refs/heads/${sent.base}`;
+    const did = await inClone(
+      clone,
+      ['push', '--quiet', 'origin', `${sent.commit}:${main}`],
+      300_000,
+    );
+    if (did.code !== 0) return not(releaseRefusal(did.err, did.code === 124), replied(did.err));
+    const out = {
+      ok: true,
+      at: new Date().toISOString(),
+      commit: sent.commit,
+      base: sent.base,
+      url,
+      test: null,
+    } as const;
+    note(out);
+    if (await holds(url, io.look, io.pause)) return { ...out, test: 'held' };
+    return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main) };
+  } catch (error) {
+    return not('failed', reason(error));
+  }
+}
+
+/**
+ * Takes a release back. The main branch gets one more commit, which holds the files as they
+ * were before the release. Nothing is forced: when the branch got more commits since, it is
+ * left as it is. The commit is made without the work folder of the task, so the change stays
+ * there, and on its branch.
+ */
+async function undo(clone: string, task: Task, commit: string, main: string): Promise<Undone> {
+  const at = () => new Date().toISOString();
+  const fail = (why: Exclude<Unreleased, 'down'>, detail: string | null): Undone => ({
+    ok: false,
+    at: at(),
+    why,
+    detail: detail && short(detail),
+  });
+  const said = async (args: string[]) => {
+    const did = await inClone(clone, args);
+    if (did.code !== 0) throw new Error(fault(did.err) ?? `git ${args[0]} failed in the clone.`);
+    return did.out.trim();
+  };
+  try {
+    const before = await said(['rev-parse', '--verify', `${commit}^^{tree}`]);
+    const back = commitName(
+      await said([
+        'commit-tree',
+        before,
+        '-p',
+        commit,
+        '-m',
+        `Revert "${task.title}"`,
+        '-m',
+        `This reverts commit ${commit}.`,
+        '-m',
+        'GritShip undid this release, because the live page gave no answer after it.',
+      ]),
+    );
+    if (!back) throw new Error('git did not name the commit.');
+    const did = await inClone(clone, ['push', '--quiet', 'origin', `${back}:${main}`], 300_000);
+    if (did.code !== 0) return fail(releaseRefusal(did.err, did.code === 124), replied(did.err));
+    return { ok: true, at: at(), commit: back };
+  } catch (error) {
+    return fail('failed', reason(error));
+  }
+}
+
 /** The work that goes on, by project folder. */
 const going = new Map<string, Going & { done: Promise<Forging> }>();
 
@@ -963,6 +1091,8 @@ const ready = (io: Partial<Io>): Io => ({
   ask: asking,
   newest,
   check,
+  look: fine,
+  pause: (ms) => new Promise((done) => setTimeout(done, ms)),
   ...io,
 });
 
@@ -1059,10 +1189,12 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
 export function page(name: unknown, id: unknown, root = projectsRoot): string | null {
   const project = find(name, root);
   const task = project && boardOf(project.name, root).tasks.find((one) => one.id === id);
-  const sent = task?.forged?.ok ? task.forged.pushed : undefined;
+  const change = task?.forged?.ok ? task.forged : undefined;
+  const sent = change?.pushed;
   // The address is opened in the browser of the user, so only one of GitHub is made.
   const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.exec(project?.repo ?? '')?.[0];
-  if (!task || !sent?.ok || !repo) return null;
+  // After a release the main branch holds the commit, and GitHub has nothing to pull.
+  if (!task || !sent?.ok || !repo || change?.released?.ok) return null;
   const words = [task.why, task.todo, task.done && `Done when: ${task.done}`]
     .filter(Boolean)
     .join('\n\n');

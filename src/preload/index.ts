@@ -41,6 +41,10 @@ const bridge: Bridge = {
     push: (name, id) => ipcRenderer.invoke('forge:push', name, id),
     page: (name, id) => ipcRenderer.invoke('forge:page', name, id),
   },
+  release: {
+    known: (name) => ipcRenderer.invoke('release:known', name),
+    turn: (name, on, url) => ipcRenderer.invoke('release:turn', name, on, url),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

@@ -49,6 +49,13 @@ describe('the channels between the page and the app', () => {
     );
   });
 
+  it('lets the page ask for the release switch of a project, and turn it', () => {
+    for (const channel of ['release:known', 'release:turn']) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
   it('lets the page ask what is known of Beacon, and have it run', () => {
     expect(asked).toContain('beacon:known');
     expect(asked).toContain('beacon:run');

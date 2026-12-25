@@ -9,6 +9,7 @@ import { discard, known as forgeOf, page, patch, publish, recheck, work } from '
 import { known as helmOf, round, turn, watch } from './engine/helm';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
+import { known as releaseOf, turn as turnRelease } from './engine/release';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -86,6 +87,9 @@ void app.whenReady().then(() => {
     await shell.openExternal(address);
     return true;
   });
+  answer('release:known', (name) => releaseOf(name));
+  // The address from the page is checked where it is read: only a page on the web is asked for.
+  answer('release:turn', (name, on, url) => turnRelease(name, on, url));
 
   // Helm works by itself for the projects where it is switched on, while the app is open.
   watch();

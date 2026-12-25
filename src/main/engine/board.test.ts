@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Changed, Checks, Forged, Pushed, Ran, Review, Task } from '../../shared/board';
+import type {
+  Changed,
+  Checks,
+  Forged,
+  Pushed,
+  Ran,
+  Released,
+  Review,
+  Task,
+} from '../../shared/board';
 import { Later, type Job } from './ask';
 import {
   add,
@@ -21,6 +30,7 @@ import {
   printed,
   PRINTED,
   pushed,
+  released,
   reopen,
   reviewed,
   run,
@@ -1397,6 +1407,118 @@ describe('forged', () => {
       [9, change().at],
     ] as const) {
       expect(pushed('thing', id, at, sent, root)).toMatchObject({ ok: false, why: 'gone' });
+    }
+    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('keeps how the release of a change ended', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const commit = 'a'.repeat(40);
+    const pushed = { ok: true, at, commit, base: 'main' };
+    const read = (released: unknown, sent: unknown = pushed) => {
+      putBoard(root, {
+        tasks: [{ ...old(1), forged: { ...change(), pushed: sent, released } }],
+        last: null,
+      });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const url = 'https://thing.example/app';
+    const out = { ok: true, at, commit, base: 'main', url, test: 'held' };
+    const kept = (as: object) => change({ pushed, released: as } as Partial<Forged>);
+
+    expect(read(out)).toEqual(kept(out));
+    // A test that goes on, or that the app did not see the end of.
+    expect(read({ ...out, test: null })).toEqual(kept({ ...out, test: null }));
+    for (const test of [undefined, 'fine', true]) {
+      expect(read({ ...out, test })).toEqual(kept({ ...out, test: null }));
+    }
+    const back = { ok: true, at, commit: 'b'.repeat(40) };
+    expect(read({ ...out, test: 'broke', undo: back })).toEqual(
+      kept({ ...out, test: 'broke', undo: back }),
+    );
+    for (const why of ['moved', 'guarded', 'access', 'offline', 'failed']) {
+      const undo = { ok: false, at, why, detail: 'fatal: no' };
+      expect(read({ ...out, test: 'broke', undo })).toEqual(kept({ ...out, test: 'broke', undo }));
+    }
+    // An undo that says nothing is left out. So is one of a release whose test did not break.
+    for (const undo of [
+      'undone',
+      { ...back, commit: 'main' },
+      { ...back, at: 'now' },
+      { ok: false, at, why: 'down', detail: null },
+      { ok: false, at, why: 'tired', detail: null },
+    ]) {
+      expect(read({ ...out, test: 'broke', undo })).toEqual(kept({ ...out, test: 'broke' }));
+    }
+    expect(read({ ...out, undo: back })).toEqual(kept(out));
+
+    for (const why of ['down', 'moved', 'guarded', 'access', 'offline', 'failed']) {
+      const not = { ok: false, at, why, detail: 'fatal: no', url };
+      expect(read(not)).toEqual(kept(not));
+    }
+    // What says nothing is left out, and the change stays with its push.
+    for (const bad of [
+      'released',
+      [],
+      {},
+      { ...out, at: 'now' },
+      { ...out, commit: 'main' },
+      { ...out, base: null },
+      { ...out, base: '../x' },
+      { ...out, url: null },
+      { ...out, url: 'thing.example' },
+      { ...out, url: 'javascript:alert(1)' },
+      { ...out, url: 'https://thing.example/a b' },
+      { ...out, url: `https://thing.example/${'a'.repeat(2000)}` },
+      { ...out, ok: 'yes' },
+      { ok: false, at, why: 'tired', detail: null, url },
+      { ok: false, at, why: 'identity', detail: null, url },
+      { ok: 'no', at, why: 'moved', detail: null, url },
+    ]) {
+      expect(read(bad)).toEqual(change({ pushed } as Partial<Forged>));
+    }
+    // Nothing is released that was not pushed.
+    const unsent = { ok: false, at, why: 'offline', detail: null, commit };
+    expect(read(out, unsent)).toEqual(change({ pushed: unsent } as Partial<Forged>));
+    // A default takes the place of undefined, so "no push" is written as null here.
+    expect(read(out, null)).toEqual(change());
+  });
+
+  it('writes a release only on the change that was released', () => {
+    const root = projects();
+    const sent: Pushed = {
+      ok: true,
+      at: '2026-12-25T09:45:00.000Z',
+      commit: 'b'.repeat(40),
+      base: 'main',
+    };
+    putBoard(root, {
+      tasks: [{ ...old(1), forged: change({ pushed: sent }) }, old(2)],
+      last: null,
+    });
+    const out: Released = {
+      ok: true,
+      at: '2026-12-25T09:46:00.000Z',
+      commit: sent.commit,
+      base: 'main',
+      url: 'https://thing.example/',
+      test: null,
+    };
+
+    expect(released('thing', 1, change().at, out, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: out }));
+    // The end of the test takes the place of its beginning.
+    const held: Released = { ...out, test: 'held' };
+    expect(released('thing', 1, change().at, held, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: held }));
+    // A change that was replaced meanwhile, a task without one, and a task that is gone.
+    for (const [id, at] of [
+      [1, '2026-12-25T11:00:00.000Z'],
+      [2, change().at],
+      [9, change().at],
+    ] as const) {
+      expect(released('thing', id, at, out, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });

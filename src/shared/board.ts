@@ -150,6 +150,52 @@ export type Pushed =
   /** `commit` is null when no commit was made. */
   | { ok: false; at: string; why: Unpushed; detail: string | null; commit: string | null };
 
+/** Why a change was not released, or why a release was not undone. */
+export type Unreleased =
+  /** The live page did not answer before the release. A test of it would prove nothing then. */
+  | 'down'
+  /** The main branch on GitHub does not stand where GritShip last saw it. Nothing is forced. */
+  | 'moved'
+  /** A rule of the repo on GitHub refused the push to the main branch. */
+  | 'guarded'
+  /** GitHub did not let this Mac in. */
+  | 'access'
+  /** GitHub could not be reached. */
+  | 'offline'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * How the undo of a release ended. `at` is when, as an ISO date. `commit` names the commit
+ * that puts the files back as they were before the release.
+ */
+export type Undone =
+  | { ok: true; at: string; commit: string }
+  | { ok: false; at: string; why: Exclude<Unreleased, 'down'>; detail: string | null };
+
+/**
+ * How the release of a change ended. `at` is when, as an ISO date. `url` is the live page
+ * that the owner named for the test.
+ */
+export type Released =
+  | {
+      ok: true;
+      at: string;
+      /** The commit that the main branch got, and the name of that branch. */
+      commit: string;
+      base: string;
+      url: string;
+      /**
+       * How the test of the live page ended. `held`: the page still answered at the end.
+       * `broke`: it stopped answering. null: the test goes on, or the app was closed before
+       * its end.
+       */
+      test: 'held' | 'broke' | null;
+      /** Only there after a test that broke. */
+      undo?: Undone;
+    }
+  | { ok: false; at: string; why: Unreleased; detail: string | null; url: string };
+
 /** What a second model said of a change after it read it. `at` is when, as an ISO date. */
 export type Review =
   | {
@@ -195,6 +241,8 @@ export type Forged =
       review?: Review;
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
+      /** Not there unless a release of the change was tried. */
+      released?: Released;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 

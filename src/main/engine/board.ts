@@ -19,14 +19,17 @@ import type {
   Priority,
   Pushed,
   Ran,
+  Released,
   Review,
   Step,
   Task,
   Unchanged,
   Unfixed,
   Unchecked,
+  Undone,
   Unforged,
   Unpushed,
+  Unreleased,
   Unrun,
 } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
@@ -374,6 +377,55 @@ function pushedOf(value: unknown): Pushed | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null, commit };
 }
 
+const UNRELEASED: readonly Unreleased[] = [
+  'down',
+  'moved',
+  'guarded',
+  'access',
+  'offline',
+  'failed',
+];
+
+/** The address of a live page as it was saved, or null. It is shown as text, and never asked for from here. */
+const pageName = (value: unknown): string | null =>
+  typeof value === 'string' && value.length <= 2000 && /^https?:\/\/\S+$/.test(value)
+    ? value
+    : null;
+
+/** How the undo of a release ended, as it was saved. Null when it does not show. */
+function undoneOf(value: unknown): Undone | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at } = value;
+  if (value['ok'] === true) {
+    const commit = commitName(value['commit']);
+    return commit ? { ok: true, at, commit } : null;
+  }
+  const why = UNRELEASED.find((one) => one === value['why']);
+  // An undo needs no page that answers, so it never ends for the lack of one.
+  if (value['ok'] !== false || !why || why === 'down') return null;
+  return { ok: false, at, why, detail: line(value['detail'], 300) || null };
+}
+
+/** How a release ended, as it was saved. Null when it does not show. */
+function releasedOf(value: unknown): Released | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at } = value;
+  const url = pageName(value['url']);
+  if (!url) return null;
+  if (value['ok'] === true) {
+    const commit = commitName(value['commit']);
+    const base = branchName(value['base']);
+    if (!commit || !base) return null;
+    const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
+    // Only a release whose test broke is undone.
+    const undo = test === 'broke' ? undoneOf(value['undo']) : null;
+    return { ok: true, at, commit, base, url, test, ...(undo ? { undo } : {}) };
+  }
+  const why = UNRELEASED.find((one) => one === value['why']);
+  if (value['ok'] !== false || !why) return null;
+  return { ok: false, at, why, detail: line(value['detail'], 300) || null, url };
+}
+
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -393,6 +445,8 @@ export function forgedOf(value: unknown): Forged | null {
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
     const pushed = pushedOf(value['pushed']);
+    // Only a change that is on GitHub can be released.
+    const released = pushed?.ok ? releasedOf(value['released']) : null;
     return {
       ok: true,
       at,
@@ -405,6 +459,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
       ...(pushed ? { pushed } : {}),
+      ...(released ? { released } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -894,6 +949,27 @@ export function pushed(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, pushed: result } }
+        : not('gone'),
+    ),
+  );
+}
+
+/**
+ * Writes on a task how the release of the change stands that Forge made at `at`. It is
+ * written twice for a release that was made: when the main branch got the change, and when the
+ * test of the live page ended.
+ */
+export function released(
+  name: unknown,
+  id: unknown,
+  at: string,
+  result: Released,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, released: result } }
         : not('gone'),
     ),
   );

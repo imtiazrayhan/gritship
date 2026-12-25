@@ -1,0 +1,131 @@
+// The release switch of a project, and the test of its live page. With the switch on, Forge
+// puts a change that it pushed by itself on the main branch too, and GritShip then looks at
+// the live page for a while. The switch is off until the owner turns it on, and to turn it on
+// the owner names the page. No AI is asked here, and no AI can turn the switch: its file is
+// outside the folder of every job.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Release, Turned, Unturned } from '../../shared/release';
+import { isRecord } from './ask';
+import { find } from './profile';
+import { projectsRoot, target } from './project';
+
+/** The time between two looks at the live page after a release. */
+export const PACE = 30_000;
+/** How many looks the test of a release has, when the page answers at its end. */
+export const LOOKS = 20;
+/**
+ * After this many looks in a row without an answer, the page counts as broken. Fewer are no
+ * proof: a host can drop a look while it puts a release in place.
+ */
+export const STRIKES = 4;
+
+const OFF: Release = { on: false, url: null };
+
+const fileOf = (folder: string) => path.join(folder, 'release.json');
+
+/** The switch of a project folder. Off when its file is not there or cannot be trusted. */
+export function stateOf(folder: string): Release {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
+  } catch {
+    return OFF;
+  }
+  if (!isRecord(saved)) return OFF;
+  // The address is asked for by this Mac, so one from the file is checked like one that was typed.
+  const to = target(saved['url']);
+  const url = to.kind === 'site' ? to.url : null;
+  // On without a page: a release could not be tested, so nothing is released.
+  return { on: saved['on'] === true && url !== null, url };
+}
+
+function save(folder: string, release: Release): void {
+  // Written whole or not at all: Forge may read it in the same moment.
+  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(draft, JSON.stringify(release, null, 2) + '\n');
+    fs.renameSync(draft, fileOf(folder));
+  } finally {
+    // Gone already when the file got its name.
+    fs.rmSync(draft, { force: true });
+  }
+}
+
+/**
+ * True when a page answers as it does for a visitor: with the page, also after the site sent
+ * the visitor on. An error page is no answer, and neither is a page that asks for a sign-in.
+ * Nothing of the page is read or kept.
+ */
+export async function fine(url: string, timeout = 15_000): Promise<boolean> {
+  try {
+    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Watches a page after a release. True when it still answers at the end, and false as soon as
+ * it gave no answer several times in a row. While the last look got no answer, the watch goes
+ * on: it ends with a page that answers, or with one that counts as broken.
+ */
+export async function holds(
+  url: string,
+  look: (url: string) => Promise<boolean>,
+  pause: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  let missed = 0;
+  for (let looks = 1; ; looks++) {
+    await pause(PACE);
+    missed = (await look(url)) ? 0 : missed + 1;
+    if (missed >= STRIKES) return false;
+    if (looks >= LOOKS && missed === 0) return true;
+  }
+}
+
+export interface Io {
+  /** The folder that holds the projects. */
+  root: string;
+  /** Looks at a page once. True when it answers. */
+  look: (url: string) => Promise<boolean>;
+}
+
+/** The release switch of a project. Off for a project that is not there. */
+export function known(name: unknown, root = projectsRoot): Release {
+  const project = find(name, root);
+  return project ? stateOf(path.join(root, project.name)) : OFF;
+}
+
+/**
+ * Switches the release on or off for a project. It goes on only with the address of a page
+ * that answers now: that page is what a release is tested on. Switched off, it keeps the
+ * address for the next time.
+ */
+export async function turn(
+  name: unknown,
+  on: unknown,
+  url: unknown,
+  io: Partial<Io> = {},
+): Promise<Turned> {
+  const { root = projectsRoot, look = fine } = io;
+  const project = find(name, root);
+  if (!project) return { ok: false, why: 'unknown', release: OFF };
+  const folder = path.join(root, project.name);
+  const now = stateOf(folder);
+  const not = (why: Unturned): Turned => ({ ok: false, why, release: now });
+  if (!project.repo) return not('repo');
+  const next = async (): Promise<Release | Unturned> => {
+    if (on !== true) return { ...now, on: false };
+    const to = target(url);
+    if (to.kind !== 'site') return 'link';
+    return (await look(to.url)) ? { on: true, url: to.url } : 'down';
+  };
+  const release = await next();
+  if (typeof release === 'string') return not(release);
+  save(folder, release);
+  return { ok: true, release };
+}

@@ -21,11 +21,13 @@ import {
   pushRefusal,
   READ,
   recheck,
+  releaseRefusal,
   SHOWN,
   unsound,
   work,
   type Io,
 } from './forge';
+import { LOOKS, PACE, STRIKES } from './release';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -2008,6 +2010,421 @@ describe('the push', () => {
     await work('thing', 2, { root: at.root, models, ask: ai.ask, check: inTurn(passed).check });
     expect(other).toEqual({ ok: false, why: 'busy', detail: '2' });
     expect(there(at)).toBeNull();
+  });
+
+  describe('with the release switched on', () => {
+    const url = 'https://thing.example/';
+    /** Switches the release on for the project, and has the stand-in for GitHub take a push to its main branch. */
+    const on = (at: At) => {
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'release.json'),
+        JSON.stringify({ on: true, url }),
+      );
+      // The stand-in is a folder with its main branch checked out, and git refuses a push to
+      // such a branch unless the folder says otherwise.
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
+    };
+    /** Stands in for the live page: it answers as the list says, look by look, and then as its last entry says. */
+    const live = (...answers: boolean[]) => {
+      const asked: string[] = [];
+      const look = (address: string) => {
+        asked.push(address);
+        return Promise.resolve(answers[Math.min(asked.length, answers.length) - 1] ?? true);
+      };
+      return { asked, look };
+    };
+    /** Stands in for the time between two looks. `during` runs in the first one. */
+    const waits = (during: () => void = () => {}) => {
+      const waited: number[] = [];
+      const pause = (ms: number) => {
+        if (!waited.length) during();
+        waited.push(ms);
+        return Promise.resolve();
+      };
+      return { waited, pause };
+    };
+    /** The commit that the stand-in for GitHub has on its main branch. */
+    const tip = (at: At) => gitIn(at.from, 'rev-parse', `refs/heads/${main(at)}`);
+    const theirs = (at: At) => {
+      fs.writeFileSync(path.join(at.from, 'theirs.txt'), 'theirs\n');
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'of someone else');
+    };
+    /** Has Forge change the code, with checks that pass and a reader that finds nothing. */
+    const releasing = (
+      at: At,
+      page: ReturnType<typeof live>,
+      time = waits(),
+      edit: (dir: string) => void = fixLink,
+    ) =>
+      work('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit }, { value: fine }).ask,
+        check: inTurn(passed).check,
+        look: page.look,
+        pause: time.pause,
+      });
+
+    it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const began = start(at);
+      const page = live(true);
+      const time = waits();
+      const steps = new Set<unknown>();
+      const watch = setInterval(() => steps.add(known('thing', at.root).step), 1);
+
+      const did = await releasing(at, page, time);
+      clearInterval(watch);
+
+      const commit = there(at);
+      const forged = at.task(1)?.forged;
+      expect(forged).toMatchObject({
+        pushed: { ok: true, commit, base: main(at) },
+        released: { ok: true, at: date, commit, base: main(at), url, test: 'held' },
+      });
+      expect(forged).not.toHaveProperty('released.undo');
+      // The main branch got the commit of the change, and that commit continues what was there.
+      expect(tip(at)).toBe(commit);
+      expect(gitIn(at.from, 'show', '-s', '--format=%P', commit ?? '')).toBe(began);
+      // One look before the release, and then the watch.
+      expect(page.asked).toEqual(Array.from({ length: 1 + LOOKS }, () => url));
+      expect(time.waited).toEqual(Array.from({ length: LOOKS }, () => PACE));
+      expect(steps).toContain('release');
+      expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+      expect(known('thing', at.root)).toEqual({ task: null, step: null });
+    });
+
+    it('says on the task that the main branch has the change before the watch begins', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      let seen: unknown;
+      const time = waits(() => {
+        seen = { forged: at.task(1)?.forged, now: known('thing', at.root), main: tip(at) };
+      });
+
+      await releasing(at, live(true), time);
+
+      // If the app is closed during the watch, the task still says what reached the main branch.
+      const commit = there(at);
+      expect(seen).toMatchObject({
+        forged: { released: { ok: true, commit, base: main(at), url, test: null } },
+        now: { task: 1, step: 'release' },
+        main: commit,
+      });
+    });
+
+    it('releases nothing while the switch is off', async () => {
+      for (const saved of [null, { on: false, url }, { on: true }, { on: 'true', url }]) {
+        const at = projects();
+        signed();
+        on(at);
+        const file = path.join(at.root, 'thing', 'release.json');
+        if (saved) fs.writeFileSync(file, JSON.stringify(saved));
+        else fs.rmSync(file);
+        const began = start(at);
+        const page = live(true);
+
+        await releasing(at, page);
+
+        const forged = at.task(1)?.forged;
+        expect(forged, JSON.stringify(saved)).toMatchObject({ pushed: { ok: true } });
+        expect(forged).not.toHaveProperty('released');
+        expect(tip(at)).toBe(began);
+        expect(page.asked).toEqual([]);
+      }
+    });
+
+    it('releases nothing that it did not push by itself', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const began = start(at);
+      const page = live(true);
+      // Nobody read this change, so the owner pushes it with the button.
+      await work('thing', 1, {
+        root: at.root,
+        models,
+        ask: acts({ edit: fixLink }).ask,
+        check: inTurn(passed).check,
+        look: page.look,
+        pause: waits().pause,
+      });
+      expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+
+      await publish('thing', 1, at.root);
+
+      const forged = at.task(1)?.forged;
+      expect(forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+      expect(forged).not.toHaveProperty('released');
+      expect(tip(at)).toBe(began);
+      expect(page.asked).toEqual([]);
+    });
+
+    it('releases nothing when the push of the branch did not work', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      // A branch of this name is on GitHub, and GritShip did not push it.
+      gitIn(at.from, 'branch', 'gritship/task-1');
+      const began = start(at);
+      const page = live(true);
+
+      await releasing(at, page);
+
+      const forged = at.task(1)?.forged;
+      expect(forged).toMatchObject({ pushed: { ok: false, why: 'moved' } });
+      // The file is read as it is: the reader would drop a release that follows no push.
+      expect(at.board()).not.toContain('"released"');
+      expect(tip(at)).toBe(began);
+      expect(page.asked).toEqual([]);
+    });
+
+    it('releases nothing while the live page does not answer', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const began = start(at);
+      const page = live(false);
+      const time = waits();
+
+      await releasing(at, page, time);
+
+      // A page that does not answer before a release cannot show that the release broke it.
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, commit: there(at) },
+        released: { ok: false, at: date, why: 'down', detail: null, url },
+      });
+      expect(tip(at)).toBe(began);
+      expect(page.asked).toEqual([url]);
+      expect(time.waited).toEqual([]);
+    });
+
+    it('releases nothing when GitHub does not name the main branch', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const branch = main(at);
+      const began = start(at);
+      // The stand-in has no branch checked out, so it names none as its main one.
+      gitIn(at.from, 'checkout', '--quiet', '--detach');
+      const page = live(true);
+
+      await releasing(at, page);
+
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, base: null },
+        released: {
+          ok: false,
+          why: 'failed',
+          detail: 'GitHub did not name the main branch of the repo.',
+          url,
+        },
+      });
+      expect(gitIn(at.from, 'rev-parse', `refs/heads/${branch}`)).toBe(began);
+      // No branch was made there for the release either.
+      expect(
+        gitIn(at.from, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')
+          .split('\n')
+          .sort(),
+      ).toEqual(['gritship/task-1', branch].sort());
+      expect(page.asked).toEqual([]);
+    });
+
+    it('forces nothing when the main branch moved since Forge began', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const time = waits();
+
+      // Someone pushes to the main branch while the AI works.
+      await releasing(at, live(true), time, (dir) => {
+        fixLink(dir);
+        theirs(at);
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, commit: there(at) },
+        released: { ok: false, at: date, why: 'moved', url },
+      });
+      expect(gitIn(at.from, 'show', '-s', '--format=%s', tip(at))).toBe('of someone else');
+      expect(time.waited).toEqual([]);
+    });
+
+    it('says when the repo refuses a push to its main branch', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      // As git makes it, the stand-in refuses a push to the branch that is checked out there.
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'refuse');
+      const began = start(at);
+      const time = waits();
+
+      await releasing(at, live(true), time);
+
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, commit: there(at) },
+        released: {
+          ok: false,
+          why: 'guarded',
+          // The words of the repo itself, and not those of git about them.
+          detail: expect.stringMatching(/^refusing to update checked out branch/) as unknown,
+          url,
+        },
+      });
+      expect(tip(at)).toBe(began);
+      expect(time.waited).toEqual([]);
+    });
+
+    it('undoes a release when the live page stops answering', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const began = start(at);
+      // It answers before the release and at two looks after it, and then no more.
+      const page = live(true, true, true, false);
+      const time = waits();
+
+      await releasing(at, page, time);
+
+      const commit = there(at);
+      const back = tip(at);
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, commit },
+        released: {
+          ok: true,
+          commit,
+          base: main(at),
+          url,
+          test: 'broke',
+          undo: { ok: true, at: date, commit: back },
+        },
+      });
+      // The undo is a commit of the user's own on top of the release. Nothing was forced.
+      expect(back).not.toBe(commit);
+      expect(gitIn(at.from, 'show', '-s', '--format=%an <%ae>|%s|%P', back)).toBe(
+        `Ada Owner <ada@example.com>|Revert "Fix the link number 1"|${commit}`,
+      );
+      expect(gitIn(at.from, 'show', '-s', '--format=%b', back)).toContain(
+        `This reverts commit ${commit}.`,
+      );
+      // The main branch holds the files as they were before the release.
+      expect(gitIn(at.from, 'rev-parse', `${back}^{tree}`)).toBe(
+        gitIn(at.from, 'rev-parse', `${began}^{tree}`),
+      );
+      expect(gitIn(at.from, 'show', `${back}:README.md`)).toContain('See /doc.');
+      // The change itself stays: on its branch on GitHub, and in its folder.
+      expect(gitIn(at.from, 'show', `${there(at)}:README.md`)).toContain('See /docs.');
+      expect(local(at)).toBe(commit);
+      expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toContain('/docs');
+      // Not watched to the end.
+      expect(page.asked).toHaveLength(1 + 2 + STRIKES);
+      expect(time.waited).toHaveLength(2 + STRIKES);
+    });
+
+    it('does not undo a release over what came to the main branch after it', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      // Someone pushes to the main branch during the watch.
+      const time = waits(() => {
+        gitIn(at.from, 'reset', '--quiet', '--hard');
+        theirs(at);
+      });
+
+      await releasing(at, live(true, false), time);
+
+      expect(at.task(1)?.forged).toMatchObject({
+        released: {
+          ok: true,
+          commit: there(at),
+          test: 'broke',
+          undo: { ok: false, at: date, why: 'moved' },
+        },
+      });
+      expect(gitIn(at.from, 'show', '-s', '--format=%s', tip(at))).toBe('of someone else');
+    });
+
+    it('says why a release could not be undone', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const time = waits(() => {
+        gitIn(at.clone, 'remote', 'set-url', 'origin', path.join(at.root, 'nowhere'));
+      });
+
+      await releasing(at, live(true, false), time);
+
+      const commit = local(at);
+      expect(at.task(1)?.forged).toMatchObject({
+        released: {
+          ok: true,
+          commit,
+          test: 'broke',
+          undo: {
+            ok: false,
+            why: 'access',
+            detail: expect.stringContaining('does not appear to be a git repository') as unknown,
+          },
+        },
+      });
+      expect(tip(at)).toBe(commit);
+    });
+
+    it('names no pull request page for a change that is on the main branch', async () => {
+      const at = projects();
+      signed();
+      on(at);
+
+      await releasing(at, live(true));
+
+      // The main branch holds the commit, so GitHub would show nothing to pull.
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true }, released: { ok: true } });
+      expect(page('thing', 1, at.root)).toBeNull();
+    });
+
+    it('names the pull request page for a change that was not released', async () => {
+      const at = projects();
+      signed();
+      on(at);
+
+      await releasing(at, live(false));
+
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: false, why: 'down' } });
+      expect(page('thing', 1, at.root)).toContain('/compare/');
+    });
+  });
+});
+
+describe('releaseRefusal', () => {
+  it('reads from the words of git why the main branch did not take a push', () => {
+    for (const [said, why] of [
+      [
+        'remote: error: GH006: Protected branch update failed for refs/heads/main.\nremote: error: Changes must be made through a pull request.\nTo github.com:owner/thing.git\n ! [remote rejected] abc -> main (protected branch hook declined)\nerror: failed to push some refs',
+        'guarded',
+      ],
+      [
+        'remote: error: GH013: Repository rule violations found for refs/heads/main.\n ! [remote rejected] abc -> main (push declined due to repository rule violations)',
+        'guarded',
+      ],
+      [' ! [rejected]        abc -> main (fetch first)\nerror: failed to push some refs', 'moved'],
+      [' ! [rejected]        abc -> main (non-fast-forward)', 'moved'],
+      [
+        "remote: Permission to owner/thing.git denied to someone.\nfatal: unable to access 'https://github.com/owner/thing.git/': The requested URL returned error: 403",
+        'access',
+      ],
+      [
+        "fatal: unable to access 'https://github.com/owner/thing.git/': Could not resolve host: github.com",
+        'offline',
+      ],
+      ['error: pack-objects died of signal 9', 'failed'],
+    ] as const) {
+      expect(releaseRefusal(said), said).toBe(why);
+    }
+    expect(releaseRefusal('', true)).toBe('offline');
   });
 });
 
