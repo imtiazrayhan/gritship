@@ -5,7 +5,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PRINTED } from './board';
-import { check, gate, KNOWN, plan, rules, shut, tidy, tools, type Shut, type Tools } from './check';
+import {
+  check,
+  gate,
+  KNOWN,
+  marksOf,
+  plan,
+  rules,
+  shut,
+  switched,
+  tidy,
+  tools,
+  type Shut,
+  type Tools,
+} from './check';
 import type { ExecResult } from './exec';
 
 const made: string[] = [];
@@ -152,6 +165,98 @@ describe('plan', () => {
   });
 });
 
+describe('marksOf', () => {
+  it('reads the marks that launchd prints for the services of a user', () => {
+    const printed = [
+      'disabled services = {',
+      '\t\t"com.me.bot" => disabled',
+      '\t\t"com.apple.Siri.agent" => enabled',
+      '\t\t"com.old.mac" => true',
+      '\t\t"com.old.other" => false',
+      '\t\t"a name with spaces" => disabled',
+      '\t\t"com.me.odd" => perhaps',
+      '\tlogin item associations = {',
+      '}',
+    ].join('\n');
+
+    expect([...(marksOf(printed) ?? [])]).toEqual([
+      ['com.me.bot', true],
+      ['com.apple.Siri.agent', false],
+      ['com.old.mac', true],
+      ['com.old.other', false],
+      ['a name with spaces', true],
+    ]);
+    // A user who has no mark has an empty list, which is a list all the same.
+    expect(marksOf('\n\tdisabled services = {\n\t}\n')?.size).toBe(0);
+    // What launchd adds to a row some day does not hide the mark.
+    expect(marksOf('disabled services = {\n\t"a" => disabled (by you)\n}')?.get('a')).toBe(true);
+  });
+
+  it('does not take a list in a form that it does not know for an empty one', () => {
+    // launchd promises no form for what it prints. No mark read must not look like no mark.
+    expect(marksOf('')).toBeNull();
+    expect(marksOf('Could not find domain for user')).toBeNull();
+    expect(marksOf('\t"com.me.bot" => disabled\n')).toBeNull();
+    expect(marksOf('other services = {\n\t"com.me.bot" => disabled\n}')).toBeNull();
+    expect(
+      marksOf('disabled services = {\n\tcom.me.bot = disabled\n\tcom.me.new = enabled\n}'),
+    ).toBeNull();
+  });
+
+  it('counts a service as switched off when a name was made to print it as switched on too', () => {
+    // A check can give a mark any name, also one that prints as a row of another service.
+    const rows = ['\t\t"com.me.bot" => disabled', '\t\t"x', '\t\t"com.me.bot" => enabled'];
+    const list = (inside: string[]) => ['disabled services = {', ...inside, '}'].join('\n');
+
+    expect(marksOf(list(rows))?.get('com.me.bot')).toBe(true);
+    expect(marksOf(list(rows.toReversed()))?.get('com.me.bot')).toBe(true);
+    // A name can hold the arrow itself. The mark is what stands last in the row.
+    expect([...(marksOf(list(['\t"a" => enabled" => disabled'])) ?? [])]).toEqual([
+      ['a" => enabled', true],
+    ]);
+    // A row that closes the list early hides nothing that comes after it.
+    expect(marksOf(list(['\t}', ...rows]))?.get('com.me.bot')).toBe(true);
+  });
+
+  const mine = spawnSync(
+    '/bin/launchctl',
+    ['print-disabled', `user/${String(os.userInfo().uid)}`],
+    {
+      encoding: 'utf8',
+    },
+  );
+
+  it.skipIf(mine.status !== 0)('reads every mark that launchd of this Mac prints', () => {
+    // Read only: nothing is asked of launchd but its list, and the list is not shown.
+    const rows = mine.stdout.split('\n').filter((row) => row.includes('" => '));
+
+    expect(marksOf(mine.stdout)?.size).toBe(rows.length);
+  });
+});
+
+describe('switched', () => {
+  const marks = (all: Record<string, boolean>) => new Map(Object.entries(all));
+
+  it('lists the services whose mark is another one than before', () => {
+    const before = marks({ a: false, b: true, c: true, d: false });
+    const now = marks({ a: true, b: false, c: true, d: false, e: true, f: false });
+
+    expect(switched(before, now)).toEqual([
+      { name: 'a', off: true, was: false },
+      { name: 'b', off: false, was: true },
+      { name: 'e', off: true, was: null },
+      { name: 'f', off: false, was: null },
+    ]);
+    expect(switched(before, before)).toEqual([]);
+  });
+
+  it('cuts a very long name, and shows that it is cut', () => {
+    const [mark] = switched(marks({}), marks({ ['x'.repeat(300)]: true }));
+
+    expect(mark?.name).toBe(`${'x'.repeat(199)}…`);
+  });
+});
+
 describe('rules', () => {
   const found: Tools = {
     bin: '/opt/homebrew/bin',
@@ -271,9 +376,27 @@ describe('check', () => {
         steps.push(step);
         return Promise.resolve({ ...fine, ...how[step.cmd.at(-1) ?? ''] });
       },
+      launchd: (): Promise<string | null> => Promise.resolve(listOf({})),
     };
     return { steps, io, gates };
   }
+  /** Stands in for launchd: its marks before the checks, its marks after, and what runs now. */
+  function launchdOf(before: string | null, after: string | null, running = '') {
+    const asked: string[] = [];
+    const answers = [before, after];
+    const launchd = (args: readonly string[]): Promise<string | null> => {
+      asked.push(args.join(' '));
+      return Promise.resolve(args[0] === 'list' ? running : (answers.shift() ?? null));
+    };
+    return { asked, launchd };
+  }
+  const listOf = (marks: Record<string, string>) =>
+    [
+      'disabled services = {',
+      ...Object.entries(marks).map(([name, state]) => `\t\t"${name}" => ${state}`),
+      '}',
+      '',
+    ].join('\n');
   const full = repoOf({
     'package.json': pack({ lint: 'eslint .', typecheck: 'tsc', test: 'vitest run', build: 'vite' }),
     'package-lock.json': lock,
@@ -428,6 +551,117 @@ describe('check', () => {
     expect(steps).toHaveLength(1);
     expect(gates).toEqual({ opened: 1, closed: 1 });
     expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('names the background services that were switched off or on while the checks ran', async () => {
+    const { io, steps } = runner({ test: { code: 1, out: 'failed' } });
+    const { asked, launchd } = launchdOf(
+      listOf({ 'com.me.bot': 'enabled', 'com.me.old': 'disabled', 'com.me.same': 'disabled' }),
+      listOf({
+        'com.me.bot': 'disabled',
+        'com.me.old': 'enabled',
+        'com.me.same': 'disabled',
+        'com.me.new': 'enabled',
+        'com.me.mail': 'disabled',
+      }),
+    );
+
+    const did = await check(full, { ...io, launchd });
+
+    // A service that was switched off comes first. The checks themselves are told as ever.
+    expect(did).toMatchObject({ ran: true, left: ['build'] });
+    expect(did.marks).toEqual({
+      changed: [
+        { name: 'com.me.bot', off: true, was: false },
+        { name: 'com.me.mail', off: true, was: null },
+        { name: 'com.me.old', off: false, was: true },
+        { name: 'com.me.new', off: false, was: null },
+      ],
+      more: 0,
+    });
+    // The marks are read before the first step and after the last one, and nothing is changed.
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatch(/^print-disabled user\/\d+$/);
+    expect(asked[1]).toBe(asked[0]);
+    expect(steps).toHaveLength(4);
+  });
+
+  it('names 20 of many changed marks, and first the services that run now', async () => {
+    const { io } = runner({ ci: { code: 1, err: 'no' } });
+    const many = Object.fromEntries(
+      Array.from({ length: 30 }, (_, n) => [`junk.${n}`, 'disabled']),
+    );
+    const { asked, launchd } = launchdOf(
+      listOf({}),
+      listOf({ ...many, 'com.me.bot': 'disabled', 'com.me.on': 'enabled' }),
+      'PID\tStatus\tLabel\n501\t0\tcom.me.bot\n-\t0\tcom.apple.other\n',
+    );
+
+    const did = await check(full, { ...io, launchd });
+
+    expect(did).toMatchObject({ ran: false, why: 'install' });
+    const marks = did.marks === 'unread' ? undefined : did.marks;
+    expect(marks?.changed).toHaveLength(20);
+    expect(marks?.changed[0]).toEqual({ name: 'com.me.bot', off: true, was: null });
+    expect(marks?.changed.every((mark) => mark.off)).toBe(true);
+    expect(marks?.more).toBe(12);
+    expect(asked.at(-1)).toBe('list');
+  });
+
+  it('names a changed mark also when a step broke off', async () => {
+    const { io } = runner();
+    let steps = 0;
+    const shut = (step: Shut) =>
+      ++steps === 2 ? Promise.reject(new Error('no sandbox')) : io.shut(step);
+    const { launchd } = launchdOf(listOf({}), listOf({ 'com.me.bot': 'disabled' }));
+
+    const did = await check(full, { ...io, shut, launchd });
+
+    expect(did).toMatchObject({ ran: false, why: 'failed' });
+    expect(did.marks).toEqual({ changed: [{ name: 'com.me.bot', off: true, was: null }], more: 0 });
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('says nothing of marks when none changed', async () => {
+    const { io } = runner();
+    const same = listOf({ 'com.me.bot': 'disabled' });
+    const { asked, launchd } = launchdOf(same, same);
+
+    const did = await check(full, { ...io, launchd });
+
+    expect(did).toMatchObject({ ran: true });
+    expect('marks' in did).toBe(false);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('says that it could not read the marks when launchd gave no answer', async () => {
+    const same = listOf({ 'com.me.bot': 'disabled' });
+    // No word of marks must mean that none changed, and not that nobody looked.
+    for (const [before, after] of [
+      [null, listOf({ 'com.me.bot': 'enabled' })],
+      [same, null],
+      [null, null],
+      // launchd answered, in a form that GritShip does not know.
+      [same, 'Could not find domain for user'],
+    ] as const) {
+      const { io } = runner({ lint: { code: 1 } });
+      const { launchd } = launchdOf(before, after);
+
+      const did = await check(full, { ...io, launchd });
+
+      expect(did).toMatchObject({ ran: true, left: ['typecheck', 'test', 'build'] });
+      expect(did.marks).toBe('unread');
+    }
+  });
+
+  it('asks launchd nothing for a repo that it cannot check', async () => {
+    const { io } = runner();
+    const { asked, launchd } = launchdOf(listOf({}), listOf({ 'com.me.bot': 'disabled' }));
+
+    const did = await check(repoOf({ 'README.md': 'hello' }), { ...io, launchd });
+
+    expect(did).toMatchObject({ ran: false, why: 'none' });
+    expect(asked).toEqual([]);
   });
 
   it('removes the copy of a check that a quit of the app cut off, and no other folder', async () => {

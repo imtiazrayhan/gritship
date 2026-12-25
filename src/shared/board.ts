@@ -71,13 +71,34 @@ export type Unchecked =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
+/** A background service of the Mac whose mark at launchd is another one after the checks than before. */
+export interface Mark {
+  /** The name of the service, as launchd has it. */
+  name: string;
+  /** What the mark says now. true: the service is switched off, and macOS does not load it. */
+  off: boolean;
+  /** What the mark said before the checks. null: the service had no mark. */
+  was: boolean | null;
+}
+
+/**
+ * The marks that changed while the checks ran. A check can ask launchd for that from inside
+ * its box. `changed` names 20 at most, and `more` counts the rest.
+ */
+export interface Marks {
+  changed: Mark[];
+  more: number;
+}
+
 /**
  * How the checks of the project ended on a change of Forge. They stop at the first one that
- * fails: `left` names the ones that did not run after it.
+ * fails: `left` names the ones that did not run after it. `marks` is there only when a mark of
+ * a background service changed meanwhile, and is 'unread' when GritShip could not read the
+ * marks. Without it, no mark changed, or no step ran.
  */
 export type Checks =
-  | { ran: true; at: string; steps: Step[]; left: string[] }
-  | { ran: false; at: string; why: Unchecked; detail: string | null };
+  | { ran: true; at: string; steps: Step[]; left: string[]; marks?: Marks | 'unread' }
+  | { ran: false; at: string; why: Unchecked; detail: string | null; marks?: Marks | 'unread' };
 
 /** What Forge last did for a task. `at` is when, as an ISO date. */
 export type Forged =

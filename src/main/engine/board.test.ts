@@ -1385,6 +1385,59 @@ describe('checked', () => {
     expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
   });
 
+  it('keeps the marks of background services that changed while the checks ran', () => {
+    const root = projects();
+    const read = (checks: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
+      const forged = known('thing', root).tasks[0]?.forged;
+      return forged?.ok ? forged.checks : undefined;
+    };
+    const marks = {
+      changed: [
+        { name: 'com.me.bot', off: true, was: false },
+        { name: 'com.me.new', off: false, was: null },
+      ],
+      more: 3,
+    };
+
+    // They ride on checks that ran and on checks that did not.
+    expect(read({ ...passed, marks })).toEqual({ ...passed, marks });
+    expect(read({ ...none, marks })).toEqual({ ...none, marks });
+    putBoard(root, { tasks: [old(1, { forged: change() })] });
+    expect(
+      after(checked('thing', 1, change().at, { ...passed, marks }, root)).tasks[0]?.forged,
+    ).toEqual(change({ checks: { ...passed, marks } }));
+
+    // Changed by hand: what is no mark is left out, a name is one line, and 20 are kept.
+    const odd = read({
+      ...passed,
+      marks: {
+        changed: [
+          'com.me.bot',
+          { name: '', off: true, was: null },
+          { name: 'com.me.bot', off: 'yes', was: null },
+          // No change: the mark says what it said before.
+          { name: 'com.me.same', off: true, was: true },
+          { name: 'com.me.same', off: false, was: false },
+          { name: 'com.me\n.bot', off: true, was: 'no' },
+          ...Array.from({ length: 30 }, (_, n) => ({ name: `junk.${n}`, off: false, was: true })),
+        ],
+        more: -2,
+      },
+    });
+    const kept = odd?.marks === 'unread' ? undefined : odd?.marks;
+    expect(kept?.changed).toHaveLength(20);
+    expect(kept?.changed[0]).toEqual({ name: 'com.me .bot', off: true, was: null });
+    expect(kept?.more).toBe(0);
+    // Marks that name no service are left out, and the checks stay.
+    for (const bad of ['all', 5, [], { changed: 'none' }, { changed: [], more: 4 }, { more: 4 }]) {
+      expect(read({ ...passed, marks: bad })).toEqual(passed);
+    }
+    // That the marks could not be read is kept too.
+    expect(read({ ...passed, marks: 'unread' })).toEqual({ ...passed, marks: 'unread' });
+    expect(read({ ...none, why: 'install', marks: 'unread' })).toMatchObject({ marks: 'unread' });
+  });
+
   it('reads checks that were changed by hand like the answer of a model', () => {
     const root = projects();
     const read = (checks: unknown) => {

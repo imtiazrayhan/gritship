@@ -8,7 +8,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { Checks, Step, Unchecked } from '../../shared/board';
+import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
 import { exec, type ExecResult } from './exec';
@@ -310,10 +310,59 @@ export function shut({ phase, base, cmd, tools, cache, minutes, port }: Shut): P
   });
 }
 
+/**
+ * Reads what launchd prints as its marks for the services of the user. true: the service is
+ * marked as switched off. null when the list has a form that GritShip does not know: launchd
+ * promises no form for what it prints, and no mark read must not look like no mark.
+ */
+export function marksOf(text: string): Map<string, boolean> | null {
+  const rows = text.split('\n');
+  const head = rows.findIndex((row) => row.trim() === 'disabled services = {');
+  if (head < 0) return null;
+  const marks = new Map<string, boolean>();
+  let unread = 0;
+  // A name can be made to print as a row that closes the list. So every row after the head counts.
+  for (const row of rows.slice(head + 1)) {
+    const [, name, state] = /"(.+)" => (\w+)/.exec(row) ?? [];
+    // An older macOS prints true and false.
+    const off = state === 'disabled' || state === 'true';
+    if (!name || (!off && state !== 'enabled' && state !== 'false')) {
+      if (row.trim() && row.trim() !== '}') unread++;
+      continue;
+    }
+    // A name can be made to print as a row of its own. The mark that does harm counts then.
+    marks.set(name, off || marks.get(name) === true);
+  }
+  return marks.size === 0 && unread > 0 ? null : marks;
+}
+
+/** The services whose mark is another one now than before. */
+export function switched(before: Map<string, boolean>, now: Map<string, boolean>): Mark[] {
+  const all: Mark[] = [];
+  for (const [label, off] of now) {
+    const was = before.get(label) ?? null;
+    // A name that is cut can stand in no command, and the three dots say that it is cut.
+    const name = label.length > 200 ? `${label.slice(0, 199)}…` : label;
+    if (was !== off) all.push({ name, off, was });
+  }
+  return all;
+}
+
+/** How many changed marks are named one by one. */
+const NAMED = 20;
+
+/** Asks launchd, as GritShip itself and outside every box. null when it gave no answer. */
+async function launchd(args: readonly string[]): Promise<string | null> {
+  const did = await exec('/bin/launchctl', args, { soft: true, timeout: 20_000 });
+  return did.code === 0 ? did.out : null;
+}
+
 export interface Io {
   tools: () => Tools | null;
   gate: () => Promise<Gate>;
   shut: (step: Shut) => Promise<ExecResult>;
+  /** Runs launchctl with these arguments and returns what it printed, or null. */
+  launchd: (args: readonly string[]) => Promise<string | null>;
   /** Where the copy is made. */
   temp: string;
   /** Where downloaded packages are kept from one install to the next. */
@@ -364,6 +413,7 @@ export async function check(
     tools,
     gate,
     shut,
+    launchd,
     temp: os.tmpdir(),
     cache: path.join(os.homedir(), '.cache', 'gritship', 'npm'),
     ...io,
@@ -402,20 +452,46 @@ export async function check(
         port,
       });
 
-    // The gate is open for the install and for no check.
-    const door = await at.gate();
-    const installed = await step('install', ['ci'], 10, door.port).finally(door.close);
-    if (installed.code !== 0) return no('install', said(installed, repo, 10));
-    const steps: Step[] = [];
-    for (const [n, name] of todo.scripts.entries()) {
-      const began = Date.now();
-      const did = await step('check', ['run', name], 15);
-      const ok = did.code === 0;
-      const secs = Math.round((Date.now() - began) / 1000);
-      steps.push({ name, ok, secs, out: ok ? null : said(did, repo, 15) });
-      if (!ok) return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
-    }
-    return { ran: true, at: now(), steps, left: [] };
+    const run = async (): Promise<Checks> => {
+      // The gate is open for the install and for no check.
+      const door = await at.gate();
+      const installed = await step('install', ['ci'], 10, door.port).finally(door.close);
+      if (installed.code !== 0) return no('install', said(installed, repo, 10));
+      const steps: Step[] = [];
+      for (const [n, name] of todo.scripts.entries()) {
+        const began = Date.now();
+        const did = await step('check', ['run', name], 15);
+        const ok = did.code === 0;
+        const secs = Math.round((Date.now() - began) / 1000);
+        steps.push({ name, ok, secs, out: ok ? null : said(did, repo, 15) });
+        if (!ok) return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
+      }
+      return { ran: true, at: now(), steps, left: [] };
+    };
+
+    // The sandbox does not keep a step from one thing outside its box: it can ask launchd to
+    // mark a background service of the user as switched off or on. So GritShip reads the
+    // marks before and after, and says which ones changed. It changes none itself.
+    const marks = async () => {
+      const text = await at.launchd(['print-disabled', `user/${String(os.userInfo().uid)}`]);
+      return text === null ? null : marksOf(text);
+    };
+    const before = await marks();
+    const done = await run().catch((error: unknown) => no('failed', short(reason(error))));
+    const after = await marks();
+    // No word of marks must mean that none changed, and not that nobody could look.
+    if (!before || !after) return { ...done, marks: 'unread' };
+    const all = switched(before, after);
+    if (!all.length) return done;
+    // Of many, a service that runs now and was switched off is named before the others.
+    const listed = all.length > NAMED ? ((await at.launchd(['list'])) ?? '') : '';
+    const loaded = new Set(listed.split('\n').map((row) => row.split('\t')[2] ?? ''));
+    const rank = (mark: Mark) => (mark.off ? 0 : 2) + (loaded.has(mark.name) ? 0 : 1);
+    all.sort((one, other) => rank(one) - rank(other));
+    return {
+      ...done,
+      marks: { changed: all.slice(0, NAMED), more: Math.max(0, all.length - NAMED) },
+    };
   } catch (error) {
     return no('failed', short(reason(error)));
   } finally {

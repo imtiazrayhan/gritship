@@ -12,6 +12,8 @@ import type {
   Checks,
   Filed,
   Forged,
+  Mark,
+  Marks,
   Note,
   Priority,
   Ran,
@@ -247,10 +249,30 @@ const count = (value: unknown) =>
 const UNCHECKED: readonly Unchecked[] = ['none', 'manager', 'tools', 'install', 'failed'];
 
 /** How the checks ended on a change, as it was saved. Null when it does not show. */
+function marksOf(value: unknown): Marks | null {
+  if (!isRecord(value) || !Array.isArray(value['changed'])) return null;
+  const changed: Mark[] = [];
+  for (const one of value['changed'] as unknown[]) {
+    const name = isRecord(one) ? line(one['name'], 200) : '';
+    if (!isRecord(one) || !name || typeof one['off'] !== 'boolean') continue;
+    // A mark that says what it said before is no change.
+    if (one['was'] === one['off']) continue;
+    changed.push({
+      name,
+      off: one['off'],
+      was: typeof one['was'] === 'boolean' ? one['was'] : null,
+    });
+  }
+  if (!changed.length) return null;
+  return { changed: changed.slice(0, 20), more: count(value['more']) ?? 0 };
+}
+
 export function checksOf(value: unknown): Checks | null {
   if (!isRecord(value)) return null;
   const { at, why } = value;
   if (!isDate(at)) return null;
+  const marks = value['marks'] === 'unread' ? ('unread' as const) : marksOf(value['marks']);
+  const marked = marks ? { marks } : {};
   const names = (list: unknown) =>
     (Array.isArray(list) ? (list as unknown[]) : []).map((name) => line(name, 40)).filter(Boolean);
   if (value['ran'] === true) {
@@ -266,7 +288,13 @@ export function checksOf(value: unknown): Checks | null {
       });
     }
     if (!steps.length) return null;
-    return { ran: true, at, steps: steps.slice(0, 8), left: names(value['left']).slice(0, 8) };
+    return {
+      ran: true,
+      at,
+      steps: steps.slice(0, 8),
+      left: names(value['left']).slice(0, 8),
+      ...marked,
+    };
   }
   if (value['ran'] !== false || !UNCHECKED.includes(why as Unchecked)) return null;
   return {
@@ -274,6 +302,7 @@ export function checksOf(value: unknown): Checks | null {
     at,
     why: why as Unchecked,
     detail: printed(value['detail'], PRINTED) || null,
+    ...marked,
   };
 }
 
