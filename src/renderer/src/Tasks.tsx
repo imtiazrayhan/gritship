@@ -16,7 +16,7 @@ const PARTS = [
   ['done', 'Done when'],
 ] as const;
 
-/** The tasks of a project, and the button that has its Board agent run. */
+/** The tasks of a project, and the button that has Radar run. */
 export function Tasks({
   project,
   ai,
@@ -28,7 +28,7 @@ export function Tasks({
   paused: boolean;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
-  // look: the app is asked what the board holds. run: the Board agent runs.
+  // look: the app is asked what the board holds. run: Radar runs.
   const [busy, setBusy] = useState<'look' | 'run' | null>('look');
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -107,15 +107,15 @@ export function Tasks({
 
       <div className="told" aria-live="polite">
         {board && !board.last && board.tasks.length === 0 && busy === null && (
-          <p className="note">The Board agent has not run for this project yet.</p>
+          <p className="note">Radar has not run for this project yet.</p>
         )}
         {board?.last && busy !== 'run' && (
           <p className={board.last.ok ? 'note' : 'note problem'}>{outcome(board.last)}</p>
         )}
         {busy === 'run' && (
           <p className="note">
-            The Board agent is at work. This can take a few minutes. You can leave this screen, and
-            the run goes on.
+            Radar is at work. This can take a few minutes. You can leave this screen, and the run
+            goes on.
           </p>
         )}
         {problem && <p className="note problem">{problem}</p>}
@@ -129,7 +129,7 @@ export function Tasks({
           disabled={busy !== null || paused || !board || stop !== null}
           onClick={() => void run()}
         >
-          {busy === 'run' ? 'The Board agent is at work…' : 'Run the Board agent now'}
+          {busy === 'run' ? 'Radar is at work…' : 'Run Radar now'}
         </button>
       </div>
     </section>

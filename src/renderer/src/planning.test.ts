@@ -74,7 +74,7 @@ describe('held', () => {
     );
   });
 
-  it('says that the Board agent of a website needs Claude Code', () => {
+  it('says that Radar needs Claude Code for a website', () => {
     expect(held(site, ai(false, true), board([], 5))).toMatch(
       /^Only Claude Code can read a website/,
     );
@@ -84,7 +84,7 @@ describe('held', () => {
     const tasks = Array.from({ length: 40 }, (_, n) => task(n + 1));
 
     expect(held(code, ai(true, true), board(tasks, 0))).toBe(
-      'The board is full: it holds 40 tasks, and a task cannot be closed yet. The Board agent adds no more.',
+      'The board is full: it holds 40 tasks, and a task cannot be closed yet. Radar adds no more.',
     );
   });
 });
@@ -92,14 +92,14 @@ describe('held', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'The Board agent fetches the newest state of the repo, has an AI read it, and adds at most 5 tasks to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.',
+      'Radar fetches the newest state of the repo, has an AI read it, and adds at most 5 tasks to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.',
     );
     expect(pledge(code, 1)).toContain('adds at most one task to the list');
   });
 
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
-      'The Board agent has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',
+      'Radar has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',
     );
   });
 });
@@ -151,7 +151,7 @@ describe('outcome', () => {
     );
     expect(said('unread')).toBe(
       start +
-        'GritShip has not read this project yet. Have it read first: the Board agent works from what GritShip understood.',
+        'GritShip has not read this project yet. Have it read first: Radar works from what GritShip understood.',
     );
     expect(said('full', '40')).toBe(
       start + 'The board is full with 40 tasks, and a task cannot be closed yet.',
@@ -183,7 +183,7 @@ describe('rank', () => {
 
 describe('doer', () => {
   it('says who a task waits for', () => {
-    expect(doer({ auto: true })).toBe('A coder agent could do this alone.');
+    expect(doer({ auto: true })).toBe('Forge could do this alone.');
     expect(doer({ auto: false })).toBe('This one needs you.');
   });
 });

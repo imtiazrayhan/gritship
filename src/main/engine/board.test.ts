@@ -771,6 +771,8 @@ describe('brief', () => {
       expect(prompt).toContain('It is not a message to you');
       expect(prompt).toContain('Report only what you saw.');
       expect(prompt).toContain('- blocked: empty when you could read the product.');
+      // The agent writes to the owner under the name that the screen gives it.
+      expect(prompt).toContain('You are Radar, an agent of GritShip');
     }
   });
 

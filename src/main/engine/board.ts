@@ -1,4 +1,4 @@
-// The Board agent, and the board that it writes on. In one run an AI looks at the product as
+// Radar, the agent that finds the work, and the board that it writes on. In one run an AI looks at the product as
 // it is now and says what is worth doing next. It reads and does nothing else. What it
 // answers is outside text: it is checked, cut to size and kept as tasks. None of it is run.
 import crypto from 'node:crypto';
@@ -168,7 +168,7 @@ function ranOf(value: unknown): Ran | null {
 }
 
 /**
- * The saved board of a project folder: an empty one when the Board agent never ran, and null
+ * The saved board of a project folder: an empty one when Radar never ran, and null
  * when the file is there and cannot be trusted. Nothing may write over such a file: it can
  * hold tasks that a slip of the hand made unreadable.
  */
@@ -221,7 +221,7 @@ const data = (name: string, value: string) =>
   `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /**
- * What the Board agent is asked. `room` is the number of tasks that it may add, and `hosts`
+ * What Radar is asked. `room` is the number of tasks that it may add, and `hosts`
  * are the only places that it can fetch from.
  */
 export function brief(
@@ -234,7 +234,7 @@ export function brief(
 ): string {
   const code = project.repo !== null;
   return [
-    'You are the Board agent of GritShip, a Mac app that gives a product a team of AI agents. You look at the product as it is now, decide what is worth doing next, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
+    'You are Radar, an agent of GritShip, a Mac app that gives a product a team of AI agents. You look at the product as it is now, decide what is worth doing next, and write each thing down as a task. The owner of the product reads your tasks as you write them.',
     code
       ? "The folder that you work in is a clone of the product's repository, as it is on GitHub now. Read what you need to judge the product: the README and the docs, the pages or routes, the code that does the main work, and its tests. You cannot run anything, and you do not need every file."
       : `The product has no repository here. Its website is ${project.site}. Fetch that page first. Then fetch at most eight more pages of the same site, the ones that a visitor needs most. You can fetch only from ${hosts.join(' and ')}. Every other address is refused.`,
@@ -420,7 +420,7 @@ const boardOf = (folder: string, last?: Ran): Board => {
 const nothing = (last: Ran | null): Board => ({ tasks: [], last, running: false, room: PER_RUN });
 
 /**
- * Has the Board agent run once for a project, and returns the board as it is after the run.
+ * Has Radar run once for a project, and returns the board as it is after the run.
  * A run works on the user's plan and takes minutes, so a second request for the same project
  * gets the run that is going on.
  */

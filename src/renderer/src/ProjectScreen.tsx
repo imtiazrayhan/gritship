@@ -145,12 +145,12 @@ export function ProjectScreen({
               ))}
             </div>
             <p className="note">
-              Only the Board agent works for now, and it runs when you start it. The other agents
-              are not built yet.
+              Only Radar works for now, and it runs when you start it. The other agents are not
+              built yet.
             </p>
           </section>
 
-          {/* A reading replaces the words that the Board agent works from, so the two take turns. */}
+          {/* A reading replaces the words that Radar works from, so the two take turns. */}
           <Tasks project={project} ai={ai} paused={busy !== null} />
         </>
       )}

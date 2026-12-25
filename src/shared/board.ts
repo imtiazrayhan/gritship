@@ -1,5 +1,5 @@
 // What the app's main process and its page tell each other about the board of a project: its
-// tasks, and the run of the Board agent that adds them. Types only: the page gets no code from here.
+// tasks, and the run of Radar that adds them. Types only: the page gets no code from here.
 
 /** p1: broken or unsafe now. p2: a clear improvement. p3: nice to have. */
 export type Priority = 'p1' | 'p2' | 'p3';
@@ -12,7 +12,7 @@ export interface Task {
   key: string;
   title: string;
   priority: Priority;
-  /** True when a coder agent could finish it alone in the repo. False: it is a note for the owner. */
+  /** True when Forge, the agent that changes code, could finish it alone in the repo. False: it is a note for the owner. */
   auto: boolean;
   /** Why it matters. */
   why: string;
@@ -28,7 +28,7 @@ export interface Task {
   by: 'agy' | 'claude';
 }
 
-/** Why the Board agent added nothing. */
+/** Why Radar added nothing. */
 export type Unrun =
   /** No project has this name. */
   | 'unknown'
@@ -47,7 +47,7 @@ export type Unrun =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
-/** How a run of the Board agent ended. `at` is when, as an ISO date. */
+/** How a run of Radar ended. `at` is when, as an ISO date. */
 export type Ran =
   | { ok: true; at: string; by: 'agy' | 'claude'; added: number; summary: string }
   | { ok: false; at: string; why: Unrun; detail: string | null };
@@ -56,9 +56,9 @@ export type Ran =
 export interface Board {
   /** In the order added, the oldest first. */
   tasks: Task[];
-  /** How the last run ended, or why it did not start. Null when the Board agent never ran. */
+  /** How the last run ended, or why it did not start. Null when Radar never ran. */
   last: Ran | null;
-  /** True while the Board agent runs. */
+  /** True while Radar runs. */
   running: boolean;
   /** How many tasks the next run may add. 0 when the list is full. */
   room: number;

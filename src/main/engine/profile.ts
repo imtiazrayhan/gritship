@@ -22,29 +22,32 @@ interface Agent {
   when: string;
 }
 
-/** The agents that come with the app, in the order shown. */
+/**
+ * The agents that come with the app, in the order shown. An id is what saved files hold, so it
+ * stays when a name changes.
+ */
 export const AGENTS: readonly Agent[] = [
   {
     id: 'board',
-    name: 'Board',
+    name: 'Radar',
     does: 'Looks at the product and at what happened since its last run, decides what is worth doing next, and files that as tasks for the other agents.',
     when: 'It fits a product that is still being worked on.',
   },
   {
     id: 'coder',
-    name: 'Coder',
+    name: 'Forge',
     does: 'Takes a task, changes the code in the repo, runs the checks of the project, and releases the change.',
     when: 'It fits when the repository holds the code of the product. Name the checks that you saw, such as tests, a linter or a build, or say that you saw none.',
   },
   {
     id: 'growth',
-    name: 'Growth',
+    name: 'Beacon',
     does: 'Finds what people search for, and improves or proposes pages so that the product is found.',
     when: 'It fits when the product has public pages that people could find through a search engine.',
   },
   {
     id: 'outreach',
-    name: 'Outreach',
+    name: 'Signal',
     does: 'Finds sites and people who could link to the product or work with it, and writes to them by email.',
     when: 'It fits when the product is public and would gain from links, partners or customers.',
   },
@@ -165,6 +168,8 @@ export function brief(project: Project, hosts: readonly string[] = []): string {
   const source = project.repo
     ? "The folder that you work in is a clone of the product's repository. Start with what says most: the README, the files that name the packages and the scripts, the pages or routes, and the docs. You do not need every file. Stop reading when you can answer."
     : `The product has no repository here. Its website is ${project.site}. Fetch that page first. Then fetch at most five more pages of the same site that say what the product is, such as pricing, features, about or docs. You can fetch only from ${hosts.join(' and ')}. Every other address is refused.`;
+  const names = AGENTS.map(({ id, name }) => `${name} (${id})`);
+  const called = `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   return [
     'You are the first reader of a product for GritShip, a Mac app that gives a product a team of AI agents. From your answer GritShip tells the owner what it understood and which agents fit. The owner reads your words as you write them, and corrects them where they are wrong.',
     source,
@@ -178,6 +183,7 @@ export function brief(project: Project, hosts: readonly string[] = []): string {
       '- agents: for each agent below, whether it fits this product as it is now, and one sentence that says why and names something that you saw.',
     ].join('\n'),
     ['The agents:', ...AGENTS.map(({ id, does, when }) => `- ${id}: ${does} ${when}`)].join('\n'),
+    `The owner knows the agents as ${called}. When you name one in a sentence, use that name.`,
     project.repo
       ? ''
       : 'Without a repository there is no code that the coder could change, so the coder does not fit.',

@@ -1,4 +1,4 @@
-// What the screen of one project says about its tasks and about a run of the Board agent.
+// What the screen of one project says about its tasks and about a run of Radar, the agent that finds the work.
 // Words only, so they can be tested without a window.
 import type { AiState } from '../../shared/ai';
 import type { Board, Priority, Ran, Task, Unrun } from '../../shared/board';
@@ -8,13 +8,13 @@ import { blocked, trouble } from './reading';
 const count = (tasks: number) =>
   tasks === 0 ? 'no task' : tasks === 1 ? 'one task' : `${tasks} tasks`;
 
-/** Why the Board agent cannot run now, or null when it can. */
+/** Why Radar cannot run now, or null when it can. */
 export function held(project: Project, ai: AiState, board: Board): string | null {
   // The agent reads the project as the first reading did, so the same things stand in its way.
   const unread = blocked(project, ai);
   if (unread) return unread;
   if (board.room === 0) {
-    return `The board is full: it holds ${count(board.tasks.length)}, and a task cannot be closed yet. The Board agent adds no more.`;
+    return `The board is full: it holds ${count(board.tasks.length)}, and a task cannot be closed yet. Radar adds no more.`;
   }
   return null;
 }
@@ -23,8 +23,8 @@ export function held(project: Project, ai: AiState, board: Board): string | null
 export function pledge(project: Project, room: number): string {
   const most = `at most ${count(room)}`;
   return project.repo
-    ? `The Board agent fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.`
-    : `The Board agent has Claude Code read pages of this website, and of no other site, and adds ${most} to the list. A run works on your Claude plan and can take a few minutes.`;
+    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. A run works on your AI plan and can take a few minutes.`
+    : `Radar has Claude Code read pages of this website, and of no other site, and adds ${most} to the list. A run works on your Claude plan and can take a few minutes.`;
 }
 
 /** Why a run added nothing. */
@@ -38,7 +38,7 @@ function reason(why: Unrun, detail: string | null): string {
       // The first reading fails in the same ways, and says so in the same words.
       return trouble(why, detail);
     case 'unread':
-      return 'GritShip has not read this project yet. Have it read first: the Board agent works from what GritShip understood.';
+      return 'GritShip has not read this project yet. Have it read first: Radar works from what GritShip understood.';
     case 'full':
       return `The board is full${detail ? ` with ${detail} tasks` : ''}, and a task cannot be closed yet.`;
     case 'later':
@@ -64,7 +64,7 @@ function moment(at: string, zone?: string): string {
   return `${day} at ${time}`;
 }
 
-/** How the last run of the Board agent ended. */
+/** How the last run of Radar ended. */
 export function outcome(last: Ran, zone?: string): string {
   const when = moment(last.at, zone);
   if (!last.ok) return `The run of ${when} added no task. ${reason(last.why, last.detail)}`;
@@ -81,7 +81,7 @@ export function rank(priority: Priority): string {
 
 /** Who a task waits for. */
 export function doer(task: Pick<Task, 'auto'>): string {
-  return task.auto ? 'A coder agent could do this alone.' : 'This one needs you.';
+  return task.auto ? 'Forge could do this alone.' : 'This one needs you.';
 }
 
 /** True for a task that the last run added. */

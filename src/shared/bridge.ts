@@ -22,9 +22,9 @@ export interface Bridge {
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
   };
   board: {
-    /** The tasks of a project, how the last run of its Board agent ended, and whether one goes on. No AI is asked. */
+    /** The tasks of a project, how the last run of Radar ended, and whether one goes on. No AI is asked. */
     known(name: string): Promise<Board>;
-    /** Has the Board agent run once, on the user's plan, and returns the board after it. This can take minutes. */
+    /** Has Radar run once, on the user's plan, and returns the board after it. This can take minutes. */
     run(name: string): Promise<Board>;
   };
 }
