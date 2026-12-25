@@ -1,7 +1,8 @@
 // The release switch of a project, and the test of its live page. With the switch on, Forge
 // puts a change that it pushed by itself on the main branch too, and GritShip then looks at
 // the live page for a while. The switch is off until the owner turns it on, and to turn it on
-// the owner names the page. No AI is asked here, and no AI can turn the switch: its file is
+// the owner names the page. The owner can also name a script of the repo that then tests the
+// live site. No AI is asked here, and no AI can turn the switch or name the script: its file is
 // outside the folder of every job.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,6 +26,16 @@ const OFF: Release = { on: false, url: null };
 
 const fileOf = (folder: string) => path.join(folder, 'release.json');
 
+/**
+ * The name of a script of package.json, or null. The name becomes part of an order to npm, so
+ * only a plain one is taken. One that begins with a dash would be read as an option there:
+ * `npm run --if-present` runs no script and ends well, which would look like a test that passed.
+ */
+function scriptName(value: unknown): string | null {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return /^[\w:.][\w:.-]{0,63}$/.test(name) ? name : null;
+}
+
 /** The switch of a project folder. Off when its file is not there or cannot be trusted. */
 export function stateOf(folder: string): Release {
   let saved: unknown;
@@ -37,8 +48,9 @@ export function stateOf(folder: string): Release {
   // The address is asked for by this Mac, so one from the file is checked like one that was typed.
   const to = target(saved['url']);
   const url = to.kind === 'site' ? to.url : null;
+  const script = scriptName(saved['script']);
   // On without a page: a release could not be tested, so nothing is released.
-  return { on: saved['on'] === true && url !== null, url };
+  return { on: saved['on'] === true && url !== null, url, ...(script ? { script } : {}) };
 }
 
 function save(folder: string, release: Release): void {
@@ -84,6 +96,40 @@ export async function online(url = 'https://github.com/', timeout = 10_000): Pro
   } catch {
     return false;
   }
+}
+
+/** Where a page sends a visitor on to, or null when it sends the visitor nowhere. */
+export async function onward(url: string, timeout = 15_000): Promise<string | null> {
+  try {
+    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout) });
+    await response.body?.cancel();
+    return response.status >= 300 && response.status < 400
+      ? response.headers.get('location')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The hosts that a visitor of a page gets to, each with its port of https: the one of the
+ * address, and each one that the site sends the visitor on to. The test of the owner reaches
+ * these and no other. So a host of a network at home is left out, whatever the site says.
+ */
+export async function hosts(url: string, ask = onward): Promise<string[]> {
+  const found = new Set<string>();
+  const asked = new Set<string>();
+  for (let next: string | null = url; next && !asked.has(next) && asked.size < 10;) {
+    // The address of a page on the web, and of nothing else.
+    if (target(next).kind !== 'site') break;
+    const at = new URL(next);
+    found.add(`${at.hostname}:${(at.protocol === 'https:' && at.port) || '443'}`);
+    asked.add(next);
+    const to = await ask(next);
+    // A site can name the next page without its host.
+    next = to && URL.canParse(to, next) ? new URL(to, next).href : null;
+  }
+  return [...found];
 }
 
 /**
@@ -147,10 +193,30 @@ export async function turn(
     if (on !== true) return { ...now, on: false };
     const to = target(url);
     if (to.kind !== 'site') return 'link';
-    return (await look(to.url)) ? { on: true, url: to.url } : 'down';
+    // Read again after the look, which takes a while: the owner may have named a script since.
+    return (await look(to.url)) ? { ...stateOf(folder), on: true, url: to.url } : 'down';
   };
   const release = await next();
   if (typeof release === 'string') return not(release);
+  save(folder, release);
+  return { ok: true, release };
+}
+
+/**
+ * Names the script of the repo that tests the live site after a release, or takes it away when
+ * the name is empty. The switch itself stays as it is. Whether the repo has such a script shows
+ * at the release: the script is the one of the commit that was released.
+ */
+export function choose(name: unknown, script: unknown, root = projectsRoot): Turned {
+  const project = find(name, root);
+  if (!project) return { ok: false, why: 'unknown', release: OFF };
+  const folder = path.join(root, project.name);
+  const now = stateOf(folder);
+  if (!project.repo) return { ok: false, why: 'repo', release: now };
+  const none = typeof script === 'string' && script.trim() === '';
+  const named = scriptName(script);
+  if (!none && !named) return { ok: false, why: 'script', release: now };
+  const release: Release = { on: now.on, url: now.url, ...(named ? { script: named } : {}) };
   save(folder, release);
   return { ok: true, release };
 }

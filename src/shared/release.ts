@@ -9,9 +9,14 @@ export interface Release {
   on: boolean;
   /** The live page that is looked at before and after a release. Null when none was named yet. */
   url: string | null;
+  /**
+   * The test of the owner: a script of the package.json of the repo, which runs against the live
+   * site after a release. Not there when the owner named none.
+   */
+  script?: string;
 }
 
-/** Why the switch was not turned. */
+/** Why the switch was not turned, or the script not taken. */
 export type Unturned =
   /** No project has this name. */
   | 'unknown'
@@ -20,8 +25,13 @@ export type Unturned =
   /** What was typed is not the address of a page on the web. */
   | 'link'
   /** The page did not answer. A release could not be tested on it. */
-  | 'down';
+  | 'down'
+  /** What was typed cannot be the name of the script that tests a release. */
+  | 'script';
 
-/** What a turn of the switch did. `release` is the switch as it is after it. */
+/**
+ * What a turn of the switch did, or a change of the script. `release` is the switch as it is
+ * after it.
+ */
 export type Turned =
   { ok: true; release: Release } | { ok: false; why: Unturned; release: Release };

@@ -6,7 +6,19 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fine, holds, known, LOOKS, online, PACE, STRIKES, turn } from './release';
+import {
+  choose,
+  fine,
+  holds,
+  hosts,
+  known,
+  LOOKS,
+  online,
+  onward,
+  PACE,
+  STRIKES,
+  turn,
+} from './release';
 
 const made: string[] = [];
 const servers: http.Server[] = [];
@@ -209,6 +221,213 @@ describe('the release switch', () => {
 
       expect(known('thing', at.root).on, text).toBe(false);
     }
+  });
+});
+
+describe('the test of the owner', () => {
+  const url = 'https://thing.example/';
+  const on = (at: ReturnType<typeof projects>) =>
+    turn('thing', true, url, { root: at.root, look: page().look });
+
+  it('is named and taken away while the switch is on, and nothing else changes', async () => {
+    const at = projects();
+    await on(at);
+
+    const named = { on: true, url, script: 'test:live' };
+    expect(choose('thing', ' test:live ', at.root)).toEqual({ ok: true, release: named });
+    expect(at.saved()).toEqual(named);
+    expect(known('thing', at.root)).toEqual(named);
+
+    const none = { on: true, url };
+    for (const nothing of ['', '  ']) {
+      choose('thing', 'test:live', at.root);
+      expect(choose('thing', nothing, at.root)).toEqual({ ok: true, release: none });
+      expect(at.saved()).toEqual(none);
+      expect(known('thing', at.root)).not.toHaveProperty('script');
+    }
+  });
+
+  it('can be named while the switch is off, and stays when the switch is turned', async () => {
+    const at = projects();
+
+    expect(choose('thing', 'test:live', at.root)).toEqual({
+      ok: true,
+      release: { on: false, url: null, script: 'test:live' },
+    });
+    expect(await on(at)).toEqual({ ok: true, release: { on: true, url, script: 'test:live' } });
+    await turn('thing', false, url, { root: at.root });
+    expect(known('thing', at.root)).toEqual({ on: false, url, script: 'test:live' });
+  });
+
+  it('is not lost when it is named while the app looks at the page', async () => {
+    const at = projects();
+    const look = () => {
+      choose('thing', 'test:live', at.root);
+      return Promise.resolve(true);
+    };
+
+    const did = await turn('thing', true, url, { root: at.root, look });
+
+    expect(did).toEqual({ ok: true, release: { on: true, url, script: 'test:live' } });
+    expect(known('thing', at.root)).toEqual(did.release);
+  });
+
+  it('takes a name of one line, of at most 64 letters, digits and the signs : _ . -', () => {
+    const at = projects();
+    for (const good of ['test', 'test:live', 'Live_2.smoke-test', 'e2e', 'x'.repeat(64)]) {
+      expect(choose('thing', good, at.root), good).toMatchObject({
+        ok: true,
+        release: { script: good },
+      });
+    }
+    choose('thing', 'test:live', at.root);
+    for (const bad of [
+      'x'.repeat(65),
+      'test live',
+      'test\nlive',
+      'test;ls',
+      '$(ls)',
+      '../test',
+      'tést',
+      '"test"',
+      // A tool would read this as an option of its own. "npm run --if-present" runs nothing and
+      // ends well, so it would look like a test that passed.
+      '--if-present',
+      '-h',
+      42,
+      null,
+      undefined,
+      ['test'],
+    ]) {
+      expect(choose('thing', bad, at.root), String(bad)).toEqual({
+        ok: false,
+        why: 'script',
+        release: { on: false, url: null, script: 'test:live' },
+      });
+    }
+    expect(known('thing', at.root)).toMatchObject({ script: 'test:live' });
+  });
+
+  it('is not there in a file that names none, or that names what is no script', () => {
+    const at = projects();
+    // A file from before there was such a test.
+    fs.writeFileSync(at.file, JSON.stringify({ on: true, url }));
+    expect(known('thing', at.root)).toEqual({ on: true, url });
+    expect(known('thing', at.root)).not.toHaveProperty('script');
+
+    for (const script of ['', 'a b', '-h', 'x'.repeat(65), 7, null, ['test']]) {
+      fs.writeFileSync(at.file, JSON.stringify({ on: true, url, script }));
+      // The release itself goes on: the page is still looked at.
+      expect(known('thing', at.root), String(script)).toEqual({ on: true, url });
+      expect(known('thing', at.root)).not.toHaveProperty('script');
+    }
+  });
+
+  it('is of a project that is there and has a repo', () => {
+    const at = projects();
+    const off = { on: false, url: null };
+
+    expect(choose('example.com', 'test', at.root)).toEqual({
+      ok: false,
+      why: 'repo',
+      release: off,
+    });
+    expect(choose('nothing', 'test', at.root)).toEqual({
+      ok: false,
+      why: 'unknown',
+      release: off,
+    });
+    expect(choose('../thing', 'test', at.root)).toEqual({
+      ok: false,
+      why: 'unknown',
+      release: off,
+    });
+    expect(fs.existsSync(at.file)).toBe(false);
+  });
+});
+
+describe('hosts', () => {
+  /** Stands in for the web: each address sends the visitor on, or answers with a page. */
+  function web(ways: Record<string, string>) {
+    const asked: string[] = [];
+    const ask = (url: string) => {
+      asked.push(url);
+      return Promise.resolve(ways[url] ?? null);
+    };
+    return { asked, ask };
+  }
+
+  it('is the host of the address, with the port of https', async () => {
+    expect(await hosts('https://thing.example/app', web({}).ask)).toEqual(['thing.example:443']);
+    // The gate passes on https alone, so an address without it is reached over https too.
+    expect(await hosts('http://thing.example/', web({}).ask)).toEqual(['thing.example:443']);
+    expect(await hosts('https://thing.example:8443/', web({}).ask)).toEqual(['thing.example:8443']);
+    expect(await hosts('http://thing.example:8080/', web({}).ask)).toEqual(['thing.example:443']);
+  });
+
+  it('is each host too to which the site sends a visitor on', async () => {
+    const site = web({
+      'https://thing.example/': 'https://www.thing.example/',
+      'https://www.thing.example/': '/en?from=home',
+      'https://www.thing.example/en?from=home': 'https://app.thing.example/start',
+    });
+
+    expect(await hosts('https://thing.example/', site.ask)).toEqual([
+      'thing.example:443',
+      'www.thing.example:443',
+      'app.thing.example:443',
+    ]);
+    // Each address is asked for as the site gave it.
+    expect(site.asked.at(-2)).toBe('https://www.thing.example/en?from=home');
+  });
+
+  it('is no machine of a network at home, and no page of GitHub, whatever the site says', async () => {
+    for (const to of [
+      'https://192.168.1.1/',
+      'https://localhost/',
+      'http://[::1]:3000/',
+      'https://router/',
+      'https://owner:secret@other.example/',
+      'https://github.com/owner/thing',
+      'file:///etc/hosts',
+      'javascript:alert(1)',
+      'https://',
+    ]) {
+      const site = web({ 'https://thing.example/': to });
+
+      expect(await hosts('https://thing.example/', site.ask), to).toEqual(['thing.example:443']);
+      expect(site.asked, to).toEqual(['https://thing.example/']);
+    }
+  });
+
+  it('ends for a site that sends a visitor around for ever', async () => {
+    const site = web({
+      'https://a.example/': 'https://b.example/',
+      'https://b.example/': 'https://a.example/',
+    });
+
+    expect(await hosts('https://a.example/', site.ask)).toEqual(['a.example:443', 'b.example:443']);
+    expect(site.asked.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('onward', () => {
+  it('reads where a page sends a visitor, and nothing from a page that answers or does not', async () => {
+    const server = http.createServer((request, response) => {
+      if (request.url === '/moved') response.writeHead(308, { location: '/new' }).end();
+      else if (request.url === '/lost') response.writeHead(302).end();
+      // A page that is there can name another address too. That sends nobody on.
+      else response.writeHead(200, { location: '/new' }).end('here');
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+
+    expect(await onward(`http://127.0.0.1:${port}/moved`)).toBe('/new');
+    expect(await onward(`http://127.0.0.1:${port}/lost`)).toBeNull();
+    expect(await onward(`http://127.0.0.1:${port}/`)).toBeNull();
+    // Nothing listens on this port.
+    expect(await onward('http://127.0.0.1:9/')).toBeNull();
   });
 });
 

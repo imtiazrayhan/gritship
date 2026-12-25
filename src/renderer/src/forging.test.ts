@@ -452,6 +452,9 @@ describe('the release', () => {
       'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.',
     );
     expect(unturned('repo')).toBe('This project has no repo, so Forge has nothing to release.');
+    expect(unturned('script')).toBe(
+      'This is not the name of a script. Type one as it stands in the package.json of the repo, such as test:live. It has at most 64 letters, digits and the signs : _ . - and does not begin with a dash.',
+    );
     expect(unturned('unknown')).toBe(
       'This project is not in the folder of GritShip any more. Go back to the projects.',
     );
