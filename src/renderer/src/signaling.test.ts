@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Draft, Signal, Sought, Unmarked, Unsought } from '../../shared/signal';
+import type { Draft, Signal, Sought, Unmarked, Unsent, Unsought } from '../../shared/signal';
 import {
   ABOUT,
+  ABOUT_CONNECTED,
   barred,
   CAUTION,
   ending,
@@ -18,7 +19,9 @@ import {
   split,
   tally,
   told,
+  sender,
   unopened,
+  unsent,
   verdict,
   whom,
   type Now,
@@ -207,10 +210,10 @@ describe('halt', () => {
 describe('pledge', () => {
   it('says what a run does, what it adds at most, and that it sends nothing', () => {
     expect(pledge(5, limits)).toBe(
-      'Signal has Claude Code search the web and read pages, and adds at most 5 drafts to the list. GritShip sends nothing, and nobody is proposed twice. Signal adds at most 5 drafts in a day, and none while 10 wait for you. A run works on your Claude plan and can take a few minutes.',
+      'Signal has Claude Code search the web and read pages, and adds at most 5 drafts to the list. A run sends nothing, and nobody is proposed twice. Signal adds at most 5 drafts in a day, and none while 10 wait for you. A run works on your Claude plan and can take a few minutes.',
     );
     expect(pledge(1, { day: 4, waiting: 8 })).toBe(
-      'Signal has Claude Code search the web and read pages, and adds at most one draft to the list. GritShip sends nothing, and nobody is proposed twice. Signal adds at most 4 drafts in a day, and none while 8 wait for you. A run works on your Claude plan and can take a few minutes.',
+      'Signal has Claude Code search the web and read pages, and adds at most one draft to the list. A run sends nothing, and nobody is proposed twice. Signal adds at most 4 drafts in a day, and none while 8 wait for you. A run works on your Claude plan and can take a few minutes.',
     );
   });
 });
@@ -329,6 +332,84 @@ describe('unopened', () => {
   });
 });
 
+describe('ABOUT_CONNECTED', () => {
+  it('says that nothing goes out without the presses of the user', () => {
+    expect(ABOUT_CONNECTED).toBe(
+      'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends a draft through your mail connection only after you press two buttons for it. You can also send it from your own mail program, and then you say so here.',
+    );
+  });
+});
+
+describe('sender', () => {
+  it('names the connection, and the address with the name that the reader sees', () => {
+    const connection = { service: 'gmail', address: 'owner@example.com', added: at } as const;
+
+    expect(sender({ ...connection, name: 'Sam Example' })).toBe(
+      'Sam Example <owner@example.com>, through Gmail',
+    );
+    expect(sender({ ...connection, name: '', service: 'resend' })).toBe(
+      'owner@example.com, through Resend',
+    );
+  });
+});
+
+describe('unsent', () => {
+  const whys = [
+    ...(['none', 'locked', 'draft', 'signin', 'sender', 'limit', 'refused'] as const),
+    ...(['offline', 'certificate', 'failed'] as const),
+  ];
+  // The reasons that a mark has too, and the two after which the email may be out.
+  type Others = Exclude<Unmarked, 'failed'> | 'unsure' | 'unwritten';
+  const missing: Exclude<Unsent, (typeof whys)[number] | Others>[] = [];
+
+  it('says of every other reason that the email was not sent, for both kinds', () => {
+    expect(missing).toEqual([]);
+    for (const service of ['gmail', 'resend'] as const) {
+      const said = whys.map((why) => unsent(service, why, null));
+      expect(new Set(said).size).toBe(whys.length);
+      for (const words of said) expect(words).toMatch(/^The email was not sent\. /);
+    }
+  });
+
+  it('says why there is no connection to the server', () => {
+    expect(unsent('gmail', 'offline', null)).toBe(
+      'The email was not sent. GritShip got no connection to Gmail. Check your internet connection, then try again.',
+    );
+  });
+
+  it('says what usually ended an app password, and what may be wrong with a key', () => {
+    expect(unsent('gmail', 'signin', null)).toBe(
+      'The email was not sent. Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go back to the AI tools, and connect Gmail again.',
+    );
+    expect(unsent('resend', 'signin', null)).toBe(
+      'The email was not sent. Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again on the screen of the AI tools.',
+    );
+  });
+
+  it('tells the user where to look before a new try, when nobody can tell whether it went out', () => {
+    expect(unsent('gmail', 'unsure', null)).toBe(
+      'GritShip cannot tell whether this email went out. No clear answer came from Gmail. Look in the Sent folder of Gmail before you try again. If the email is there, press "I sent it".',
+    );
+    expect(unsent('resend', 'unsure', null)).toBe(
+      'GritShip cannot tell whether this email went out. No clear answer came from Resend. Look at your emails at resend.com/emails before you try again. If the email is there, press "I sent it". For 24 hours after the first try, Resend does not send this draft a second time.',
+    );
+  });
+
+  it('warns of a second email when the first one is not on the record', () => {
+    expect(unsent('gmail', 'unwritten', null)).toBe(
+      'The email went out, but GritShip could not write that into the file signal.json. Do not send it again. Press "I sent it" when the file can be written.',
+    );
+  });
+
+  it('says the same as for a mark where the reason is the same', () => {
+    expect(unsent('gmail', 'closed', 'sent')).toBe(refusal('closed', 'sent'));
+    expect(unsent('gmail', 'busy', null)).toBe(refusal('busy', null));
+    expect(unsent('gmail', 'gone', null)).toBe(refusal('gone', null));
+    expect(unsent('gmail', 'unknown', null)).toBe(refusal('unknown', null));
+    expect(unsent('gmail', 'unreadable', null)).toBe(refusal('unreadable', null));
+  });
+});
+
 describe('whom', () => {
   it('names the person, or the site when the page gave no name', () => {
     expect(whom(draft(1))).toBe('Sam Example');
@@ -359,6 +440,9 @@ describe('ending', () => {
       'Dismissed on 24 December 2026 at 21:05. Signal never proposes this person again.',
     );
     expect(ending(sent, 'Asia/Dhaka')).toContain('25 December 2026 at 03:05');
+    // What GritShip sent itself is told apart from what the user says that they sent.
+    expect(ending({ ...sent, through: 'gmail' }, 'UTC')).toMatch(/^Sent with Gmail on 2/);
+    expect(ending({ ...sent, through: 'resend' }, 'UTC')).toMatch(/^Sent with Resend on 2/);
   });
 });
 

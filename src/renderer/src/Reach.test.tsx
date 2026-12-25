@@ -3,9 +3,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
+import type { Connection } from '../../shared/mail';
 import type { Draft, Signal } from '../../shared/signal';
-import { Reach } from './Reach';
-import { CAUTION, FINAL } from './signaling';
+import type { Line } from './beaconing';
+import { Confirm, Reach } from './Reach';
+import { ABOUT, ABOUT_CONNECTED, CAUTION, FINAL, LAST } from './signaling';
 
 const ai: AiState = {
   claude: {
@@ -53,10 +55,27 @@ const signal = (drafts: Draft[], more: Partial<Signal> = {}): Signal => ({
   ...more,
 });
 
+const gmail: Connection = {
+  service: 'gmail',
+  address: 'owner@example.com',
+  name: 'Sam Example',
+  added: at,
+};
+const resend: Connection = { ...gmail, service: 'resend', address: 'owner@example.org', name: '' };
+
 /** The screen as HTML. */
 const drawn = (
   known: Signal | null,
-  { acting = null, refused = null, fault = null, atWork = false } = {} as {
+  {
+    acting = null,
+    refused = null,
+    fault = null,
+    atWork = false,
+    connections = [],
+    posted = {},
+  } = {} as {
+    connections?: Connection[];
+    posted?: Record<number, Line>;
     acting?: number | null;
     refused?: string | null;
     fault?: string | null;
@@ -71,10 +90,13 @@ const drawn = (
       fault={fault}
       acting={acting}
       refused={refused}
+      connections={connections}
+      posted={posted}
       run={() => {}}
       mail={() => {}}
       page={() => {}}
       mark={() => {}}
+      send={() => {}}
     />,
   );
 /** The words on each button, with a mark on the ones that are off. */
@@ -161,5 +183,63 @@ describe('Reach', () => {
     expect(drawn(signal([draft(1)]), { refused: 'This draft is gone.' })).toContain(
       'This draft is gone.',
     );
+  });
+
+  it('is as it was without a mail connection', () => {
+    const html = drawn(signal([draft(1)]));
+
+    expect(html).toContain(ABOUT);
+    expect(html).not.toContain('Gmail');
+    expect(html).not.toContain('Resend');
+  });
+
+  it('gives a draft that waits one more button for each connection, and no draft that ended', () => {
+    const drafts = [draft(1), draft(2, { closed })];
+    const own = ['Open the page', 'Open in your mail program'];
+    const rest = ['I sent it', 'Dismiss', 'Open the page', 'Run Signal now'];
+
+    expect(buttons(drawn(signal(drafts), { connections: [gmail] }))).toEqual([
+      ...own,
+      'Send with Gmail',
+      ...rest,
+    ]);
+    const html = drawn(signal(drafts), { connections: [gmail, resend] });
+    expect(buttons(html)).toEqual([...own, 'Send with Gmail', 'Send with Resend', ...rest]);
+    expect(html).toContain(ABOUT_CONNECTED);
+    expect(html).not.toContain(ABOUT);
+    // One press is not enough: what sends is not there yet.
+    expect(html).not.toContain('Send now');
+  });
+
+  it('turns the button off too while something is done with the draft', () => {
+    const html = drawn(signal([draft(1)]), { acting: 1, connections: [gmail] });
+
+    expect(buttons(html)).toContain('(off) Send with Gmail');
+  });
+
+  it('says under the draft itself what came of its sending', () => {
+    const posted = { 1: { text: 'It may be out.', problem: true } };
+    const html = drawn(signal([draft(1), draft(2)]), { connections: [gmail], posted });
+
+    expect(html.match(/It may be out\./g)).toHaveLength(1);
+    // The newest stands first, so the words follow the card of the older draft.
+    expect(html.indexOf('It may be out.')).toBeGreaterThan(html.indexOf('Person 1'));
+    expect(html.indexOf('Person 1')).toBeGreaterThan(html.indexOf('Person 2'));
+  });
+});
+
+describe('Confirm', () => {
+  it('shows who sends, to whom and the subject, says that it is final, and has the button that sends', () => {
+    const html = renderToStaticMarkup(
+      <Confirm draft={draft(1)} connection={gmail} send={() => {}} cancel={() => {}} />,
+    );
+
+    expect(html).toContain('<dd>Sam Example &lt;owner@example.com&gt;, through Gmail</dd>');
+    expect(html).toContain('<dd>someone@site1.example.org</dd>');
+    expect(html).toContain('<dd>A tool for your list</dd>');
+    expect(html).toContain(LAST);
+    expect(LAST).toContain('A sent email cannot be taken back.');
+    expect(LAST).toContain('not even your name at the end');
+    expect(buttons(html)).toEqual(['Send now', 'Do not send']);
   });
 });

@@ -833,8 +833,23 @@ dd {
   margin-top: 8px;
 }
 
-.reach .task > .row {
+.reach .task > .row,
+.reach .task > .said > .note {
   padding: 16px 22px 0 38px;
+}
+
+/* What the user reads before the press that sends. It is set apart from the draft above it. */
+.reach .ask {
+  display: grid;
+  gap: 12px;
+  margin: 16px 22px 0 38px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.reach .ask dl {
+  padding: 0;
 }
 
 /* A mail connection is a card with a form in it, so its row that opens begins at the edge. */

@@ -2,6 +2,7 @@
 // one email, and about what the user does with a draft. Words only, so they can be tested
 // without a window.
 import type { AiState } from '../../shared/ai';
+import type { Connection, Service } from '../../shared/mail';
 import type {
   Closed,
   Draft,
@@ -10,9 +11,11 @@ import type {
   Signal,
   Sought,
   Unmarked,
+  Unsent,
   Unsought,
 } from '../../shared/signal';
 import { turns, type Line } from './beaconing';
+import { KINDS } from './mailing';
 import { moment, reason as radars } from './planning';
 import { trouble } from './reading';
 
@@ -36,6 +39,10 @@ export interface Now {
 export const ABOUT =
   'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends no email. You send a draft from your own mail program, and then you say so here.';
 
+/** The same, for a user who connected Gmail or Resend. */
+export const ABOUT_CONNECTED =
+  'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends a draft through your mail connection only after you press two buttons for it. You can also send it from your own mail program, and then you say so here.';
+
 /** Said on every draft that waits. Only the user can look: GritShip opens no page of a draft. */
 export const CAUTION =
   'GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.';
@@ -43,6 +50,10 @@ export const CAUTION =
 /** Said with the two buttons that close a draft. */
 export const FINAL =
   '"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.';
+
+/** Said between the two presses that send a draft. An AI leaves the end of an email to the user. */
+export const LAST =
+  'The email goes out as it stands above. GritShip adds nothing to it, not even your name at the end. To change it, open it in your mail program. A sent email cannot be taken back.';
 
 const NO_WEB =
   'Only Claude Code can search the web, and Claude Code is not ready. Go back to the AI tools and connect it.';
@@ -99,7 +110,7 @@ export function halt({
 
 /** What a run does, said before the user starts one. `room` is the number of drafts that it may add. */
 export function pledge(room: number, limits: Limits): string {
-  return `Signal has Claude Code search the web and read pages, and adds at most ${count(room)} to the list. GritShip sends nothing, and nobody is proposed twice. Signal adds at most ${limits.day} drafts in a day, and none while ${limits.waiting} wait for you. A run works on your Claude plan and can take a few minutes.`;
+  return `Signal has Claude Code search the web and read pages, and adds at most ${count(room)} to the list. A run sends nothing, and nobody is proposed twice. Signal adds at most ${limits.day} drafts in a day, and none while ${limits.waiting} wait for you. A run works on your Claude plan and can take a few minutes.`;
 }
 
 /** Why a run of Signal added nothing. */
@@ -168,6 +179,69 @@ export function refusal(why: Unmarked, detail: string | null): string {
   }
 }
 
+/** Who an email comes from, as its reader sees it, and through what. */
+export function sender({ service, address, name }: Connection): string {
+  return `${name ? `${name} <${address}>` : address}, through ${KINDS[service].name}`;
+}
+
+/** Why GritShip did not send a draft, or why nobody can tell. */
+export function unsent(service: Service, why: Unsent, detail: string | null): string {
+  const not = (text: string) => `The email was not sent. ${text}`;
+  const { name } = KINDS[service];
+  const gmail = service === 'gmail';
+  const secret = gmail ? 'app password' : 'API key';
+  switch (why) {
+    case 'unknown':
+    case 'unreadable':
+    case 'gone':
+    case 'closed':
+    case 'busy':
+      return refusal(why, detail);
+    case 'failed':
+      return not(refusal(why, detail));
+    case 'none':
+      return not(`${name} is not connected any more. Go back to the AI tools and connect it.`);
+    case 'locked':
+      return not(
+        `GritShip could not read the ${secret}. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go back to the AI tools and connect ${name} again.`,
+      );
+    case 'draft':
+      return not(
+        'Its address, its subject or its text cannot go into an email as it is. Open it in your mail program and correct it there.',
+      );
+    case 'signin':
+      return not(
+        gmail
+          ? 'Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go back to the AI tools, and connect Gmail again.'
+          : 'Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again on the screen of the AI tools.',
+      );
+    case 'sender':
+      return not(
+        `${name} does not let you send from your address. Look at resend.com/domains whether the domain of the address is verified.`,
+      );
+    case 'limit':
+      return not(
+        `${name} takes no email from you now. Your account may have reached a limit. Try again later.`,
+      );
+    case 'refused':
+      return not(
+        `${name} refused it. Look at the address and at the words, or send it from your own mail program.`,
+      );
+    case 'offline':
+      return not(
+        `GritShip got no connection to ${name}. Check your internet connection, then try again.`,
+      );
+    case 'certificate':
+      return not(
+        `The connection did not prove that it leads to ${name}, so GritShip did not use it. Something in your network can stand in between. Try another network.`,
+      );
+    case 'unsure':
+      return `GritShip cannot tell whether this email went out. No clear answer came from ${name}. Look ${gmail ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you try again. If the email is there, press "I sent it".${gmail ? '' : ' For 24 hours after the first try, Resend does not send this draft a second time.'}`;
+    case 'unwritten':
+      return 'The email went out, but GritShip could not write that into the file signal.json. Do not send it again. Press "I sent it" when the file can be written.';
+  }
+}
+
 /** Why the app opened no mail program for a draft, or no page. */
 export function unopened(what: 'mail' | 'page'): string {
   return what === 'mail'
@@ -190,9 +264,10 @@ export function verdict(as: Closed['as']): string {
   return as === 'sent' ? 'Sent' : 'Dismissed';
 }
 
-/** What the user did with a draft, and when. */
+/** How a draft ended, and when. A draft that GritShip sent names the connection. */
 export function ending(closed: Closed, zone?: string): string {
-  return `${verdict(closed.as)} on ${moment(closed.at, zone)}. Signal never proposes this person again.`;
+  const through = closed.through ? ` with ${KINDS[closed.through].name}` : '';
+  return `${verdict(closed.as)}${through} on ${moment(closed.at, zone)}. Signal never proposes this person again.`;
 }
 
 /** The drafts that wait, the newest first, and the others apart, the last closed first. */

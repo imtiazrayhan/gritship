@@ -1,15 +1,21 @@
+import { useState } from 'react';
+import type { Connection, Service } from '../../shared/mail';
 import type { Closed, Draft } from '../../shared/signal';
 import type { Line } from './beaconing';
+import { KINDS } from './mailing';
 import { paragraphs } from './planning';
 import {
   ABOUT,
+  ABOUT_CONNECTED,
   CAUTION,
   ending,
   FINAL,
   fresh,
   halt,
   label,
+  LAST,
   offer,
+  sender,
   split,
   tally,
   told,
@@ -26,6 +32,52 @@ interface Acts {
   page: (id: number) => void;
   /** Writes down that the user sent a draft, or dismissed it. */
   mark: (id: number, as: Closed['as']) => void;
+  /** Sends a draft through a connection of the user. */
+  send: (id: number, service: Service) => void;
+}
+
+/**
+ * What stands between the two presses that send a draft: who sends, to whom, the subject, and
+ * that it is for good. The button in it is the only one that sends.
+ */
+export function Confirm({
+  draft,
+  connection,
+  send,
+  cancel,
+}: {
+  draft: Draft;
+  connection: Connection;
+  send: () => void;
+  cancel: () => void;
+}) {
+  return (
+    <div className="ask" role="group" aria-label={`Send with ${KINDS[connection.service].name}`}>
+      <dl>
+        <div>
+          <dt>From</dt>
+          <dd>{sender(connection)}</dd>
+        </div>
+        <div>
+          <dt>To</dt>
+          <dd>{draft.email}</dd>
+        </div>
+        <div>
+          <dt>Subject</dt>
+          <dd>{draft.subject}</dd>
+        </div>
+      </dl>
+      <p className="note">{LAST}</p>
+      <div className="row">
+        <button type="button" className="button primary" onClick={send}>
+          Send now
+        </button>
+        <button type="button" className="button" onClick={cancel}>
+          Do not send
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -36,16 +88,26 @@ function Item({
   draft,
   isNew,
   locked,
+  connections,
+  posted,
   mail,
   page,
   mark,
+  send,
 }: Acts & {
   draft: Draft;
+  connections: Connection[];
+  /** What is said of the sending of this draft, if anything is. */
+  posted: Line | undefined;
   /** True for a draft of the last run. */
   isNew: boolean;
   /** True while something is done with this draft. */
   locked: boolean;
 }) {
+  // The connection of the first press. The second press is in the part that this opens.
+  const [asked, setAsked] = useState<Service | null>(null);
+  const connection = connections.find(({ service }) => service === asked);
+
   return (
     <details className="task">
       <summary>
@@ -107,6 +169,17 @@ function Item({
           >
             Open in your mail program
           </button>
+          {connections.map(({ service }) => (
+            <button
+              key={service}
+              type="button"
+              className="button"
+              disabled={locked}
+              onClick={() => setAsked(service)}
+            >
+              Send with {KINDS[service].name}
+            </button>
+          ))}
           <button
             type="button"
             className="button"
@@ -125,6 +198,24 @@ function Item({
           </button>
         </div>
       )}
+      {/* Below the first button, and not in its place: the second click of a double click must
+          not land on the button that sends. */}
+      {!draft.closed && connection && !locked && (
+        <Confirm
+          draft={draft}
+          connection={connection}
+          send={() => {
+            setAsked(null);
+            send(draft.id, connection.service);
+          }}
+          cancel={() => setAsked(null)}
+        />
+      )}
+      <div className="said" aria-live="polite">
+        {!draft.closed && posted && (
+          <p className={posted.problem ? 'note problem' : 'note'}>{posted.text}</p>
+        )}
+      </div>
       <p className="about">{draft.closed ? ending(draft.closed) : FINAL}</p>
     </details>
   );
@@ -136,6 +227,8 @@ export function Reach({
   fault,
   acting,
   refused,
+  connections,
+  posted,
   run,
   ...acts
 }: Acts & {
@@ -147,6 +240,10 @@ export function Reach({
   acting: number | null;
   /** Why something was not done with a draft, when it was not. */
   refused: string | null;
+  /** The mail connections of the user. Without one, no draft can be sent from here. */
+  connections: Connection[];
+  /** What is said of the sending of a draft, by its number. */
+  posted: Partial<Record<number, Line>>;
   run: () => void;
 }) {
   const { waiting, closed } = split(now?.signal.drafts ?? []);
@@ -158,6 +255,8 @@ export function Reach({
       // A draft that the user sent or dismissed is dealt with, so it is not shown as new.
       isNew={!draft.closed && fresh(draft, now?.signal.last ?? null)}
       locked={acting === draft.id}
+      connections={connections}
+      posted={posted[draft.id]}
       {...acts}
     />
   );
@@ -167,7 +266,7 @@ export function Reach({
     // another, so that a screen reader does not name two parts alike.
     <section className="plan reach" aria-label="The drafts of Signal">
       <h2>Signal</h2>
-      <p className="about">{ABOUT}</p>
+      <p className="about">{connections.length ? ABOUT_CONNECTED : ABOUT}</p>
       {/* Said above the list: the draft that it is about can stand far from the end. */}
       <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
       {waiting.length > 0 && <div className="tasks">{waiting.map(item)}</div>}

@@ -4,13 +4,15 @@ import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
+import type { Connection, Service } from '../../shared/mail';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Signal } from '../../shared/signal';
-import { halt, mark, offer, told, turns } from './beaconing';
+import { halt, mark, offer, told, turns, type Line } from './beaconing';
 import { refusal as unstarted, unturned } from './forging';
 import { Launch } from './Launch';
 import { Lead } from './Lead';
+import { KINDS } from './mailing';
 import {
   doer,
   ending,
@@ -28,7 +30,7 @@ import {
 } from './planning';
 import { Reach } from './Reach';
 import { blocked, trouble } from './reading';
-import { barred, refusal as unmarked, unopened } from './signaling';
+import { barred, refusal as unmarked, unopened, unsent } from './signaling';
 import { hint, idle, timed, wait, type Timer } from './steering';
 import { Work } from './Work';
 
@@ -310,6 +312,12 @@ export function Tasks({
   // The draft that something is done with, and why it was not done.
   const [acting, setActing] = useState<number | null>(null);
   const [undone, setUndone] = useState<string | null>(null);
+  // The mail connections of the user. They are made on the screen of the AI tools, so one look
+  // is enough.
+  const [connections, setConnections] = useState<Connection[]>([]);
+  // What is said of the sending of a draft, by its number. Each draft has its own, so that the
+  // words about one that may be out are not lost when another one goes out.
+  const [posted, setPosted] = useState<Partial<Record<number, Line>>>({});
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -423,6 +431,11 @@ export function Tasks({
       // Without it the screen shows no switch, and Forge releases nothing that was not set.
       () => {},
     );
+    void window.gritship.mail.known().then(
+      (found) => shown && setConnections(found),
+      // Without them the screen is as it is for a user who connected none.
+      () => {},
+    );
     const timer = setInterval(() => {
       void look();
       void glance(beacons.known, setBeacon);
@@ -509,6 +522,24 @@ export function Tasks({
     act(id, async () =>
       (await window.gritship.signal[what](project.name, id)) ? null : unopened(what),
     );
+
+  // Sends one draft. The app marks it as sent when the server took it.
+  const send = async (id: number, service: Service) => {
+    const say = (line?: Line) => setPosted((all) => ({ ...all, [id]: line }));
+    say({ text: `GritShip gives the email to ${KINDS[service].name}…`, problem: false });
+    await act(id, async () => {
+      // Without an answer of the app nobody knows what came of it.
+      const sent = await window.gritship.signal
+        .send(project.name, id, service)
+        .catch(() => ({ ok: false, why: 'unsure', detail: null }) as const);
+      if (sent.ok) {
+        stamp.current++;
+        setSignal(sent.signal);
+        say();
+      } else say({ text: unsent(service, sent.why, sent.detail), problem: true });
+      return null;
+    });
+  };
 
   const change: Change = async (ask) => {
     setChanging(true);
@@ -789,10 +820,13 @@ export function Tasks({
         fault={unreached}
         acting={acting}
         refused={undone}
+        connections={connections}
+        posted={posted}
         run={() => void reach()}
         mail={(id) => void show(id, 'mail')}
         page={(id) => void show(id, 'page')}
         mark={(id, as) => void close(id, as)}
+        send={(id, service) => void send(id, service)}
       />
     </>
   );
