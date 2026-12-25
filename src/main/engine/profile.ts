@@ -58,8 +58,8 @@ export const AGENTS: readonly Agent[] = [
   {
     id: 'outreach',
     name: 'Signal',
-    does: 'Finds sites and people who could link to the product or work with it, and writes to them by email.',
-    when: 'It fits when the product is public and would gain from links, partners or customers.',
+    does: 'Finds people whose site could link to the product, or whose own product fits together with it, and drafts one email for each. The owner sends it.',
+    when: 'It fits when the product is public and would gain from links or partners.',
   },
 ];
 

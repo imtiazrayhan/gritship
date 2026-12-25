@@ -76,6 +76,17 @@ describe('AGENTS', () => {
       'It fits when the product has public pages that people could find through a search engine.',
     );
   });
+
+  it('says of Signal that it drafts and that the owner sends, and names no customer', () => {
+    const signal = AGENTS.find(({ id }) => id === 'outreach');
+
+    expect(signal?.does).toBe(
+      'Finds people whose site could link to the product, or whose own product fits together with it, and drafts one email for each. The owner sends it.',
+    );
+    expect(signal?.when).toBe(
+      'It fits when the product is public and would gain from links or partners.',
+    );
+  });
 });
 
 describe('read', () => {
