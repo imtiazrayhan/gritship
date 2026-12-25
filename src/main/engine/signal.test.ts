@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../shared/project';
-import type { Draft, Sought } from '../../shared/signal';
+import type { Draft, Marked, Sought } from '../../shared/signal';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
 import { claude } from './claude';
@@ -13,6 +13,7 @@ import {
   brief,
   choose,
   known,
+  mark,
   PER_DAY,
   proposed,
   run,
@@ -127,6 +128,12 @@ const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const now = () => noon;
 const quiet = () => {};
+
+/** What is known of Signal after an action of the owner that must have worked. */
+const after = (marked: Marked) => {
+  if (!marked.ok) throw new Error(`not marked: ${marked.why}`);
+  return marked.signal;
+};
 
 afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -877,6 +884,26 @@ describe('run', () => {
     expect(site.last).toMatchObject({ ok: true, added: 1, left: 1 });
   });
 
+  it('loses nothing that the owner marked while the AI worked', async () => {
+    const root = projects();
+    put(root, { drafts: olds(3), last: null });
+    const ask = (job: Job) => {
+      mark('thing', 1, 'sent', root, noon);
+      mark('thing', 3, 'dismissed', root, noon);
+      return tools().ask(job);
+    };
+
+    const signal = await run('thing', { root, models: both, ask, now, log: quiet });
+
+    expect(signal.drafts.map((draft) => [draft.id, draft.closed?.as])).toEqual([
+      [1, 'sent'],
+      [2, undefined],
+      [3, 'dismissed'],
+      [4, undefined],
+      [5, undefined],
+    ]);
+  });
+
   it('takes an empty list for an answer', async () => {
     const root = projects();
     const ai = tools({ people: [], summary: 'Nobody stands out.', blocked: '' });
@@ -998,6 +1025,135 @@ describe('run', () => {
     await run('thing', { ...io, ask: tools().ask });
     await run('thing', { ...io, ask: tools(new Error('boom')).ask });
 
+    expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'profile.json',
+      'project.json',
+      'signal.json',
+    ]);
+  });
+});
+
+describe('mark', () => {
+  it('writes down that the owner sent a draft, or dismissed it, and when', () => {
+    const root = projects();
+    put(root, { drafts: olds(3), last: null });
+
+    const one = after(mark('thing', 1, 'sent', root, noon));
+    expect(one.drafts).toEqual([
+      old(1, { closed: { at: noon.toISOString(), as: 'sent' } }),
+      old(2),
+      old(3),
+    ]);
+
+    const two = after(mark('thing', 3, 'dismissed', root, noon));
+    expect(two.drafts.map((draft) => draft.closed?.as)).toEqual(['sent', undefined, 'dismissed']);
+    expect(known('thing', root, noon)).toEqual(two);
+  });
+
+  it('keeps the person on the record, so that Signal never proposes them again', async () => {
+    const root = projects();
+    const io = { root, models: both, now, log: quiet };
+    await run('thing', { ...io, ask: tools().ask });
+    mark('thing', 1, 'sent', root, noon);
+    mark('thing', 2, 'dismissed', root, noon);
+    const again = tools(found([person(1), person(2), person(3)]));
+
+    const signal = await run('thing', { ...io, ask: again.ask });
+
+    expect(signal.drafts.map((draft) => [draft.id, draft.site, draft.closed?.as])).toEqual([
+      [1, 'site1.example.org', 'sent'],
+      [2, 'site2.example.org', 'dismissed'],
+      [3, 'site3.example.org', undefined],
+    ]);
+    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 2 });
+    expect(again.jobs[0]?.prompt).toContain('\nsite1.example.org\nsite2.example.org\n</data>');
+  });
+
+  it('leaves a draft as it is once it was sent or dismissed', () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { closed: sent }), old(2, { closed: dismissed })], last: null });
+    const before = fs.readFileSync(file(root), 'utf8');
+
+    // A draft that was sent and waits again could go to the same person a second time.
+    expect(mark('thing', 1, 'dismissed', root, noon)).toEqual({
+      ok: false,
+      why: 'closed',
+      detail: 'sent',
+    });
+    expect(mark('thing', 1, 'sent', root, noon)).toEqual({
+      ok: false,
+      why: 'closed',
+      detail: 'sent',
+    });
+    expect(mark('thing', 2, 'sent', root, noon)).toEqual({
+      ok: false,
+      why: 'closed',
+      detail: 'dismissed',
+    });
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+  });
+
+  it('takes only the two things that an owner can do with a draft', () => {
+    const root = projects();
+    put(root, { drafts: olds(1), last: null });
+    const before = fs.readFileSync(file(root), 'utf8');
+
+    for (const as of ['waiting', 'open', 'SENT', '', null, undefined, true, { as: 'sent' }]) {
+      expect(mark('thing', 1, as, root, noon), String(as)).toEqual({
+        ok: false,
+        why: 'failed',
+        detail: 'A draft is marked as sent or as dismissed.',
+      });
+    }
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+  });
+
+  it('changes nothing for a draft or a project that is not there', () => {
+    const root = projects();
+    put(root, { drafts: olds(2), last: null });
+    const gone = { ok: false, why: 'gone', detail: null };
+    const unknown = { ok: false, why: 'unknown', detail: null };
+
+    for (const id of [9, 0, -1, '1', null, undefined, [1], { id: 1 }]) {
+      expect(mark('thing', id, 'sent', root, noon), String(id)).toEqual(gone);
+    }
+    // A project where Signal never ran has no draft.
+    expect(mark('example.com', 1, 'sent', root, noon)).toEqual(gone);
+    for (const name of ['none', '../thing', 'thing/', '', null, 5]) {
+      expect(mark(name, 1, 'sent', root, noon), String(name)).toEqual(unknown);
+    }
+    expect(known('thing', root, noon).drafts).toEqual(olds(2));
+    expect(fs.existsSync(file(root, 'example.com'))).toBe(false);
+  });
+
+  it('writes over no record that it cannot read', () => {
+    const root = projects();
+    put(root, 'not json');
+
+    expect(mark('thing', 1, 'sent', root, noon)).toEqual({
+      ok: false,
+      why: 'unreadable',
+      detail: null,
+    });
+    expect(fs.readFileSync(file(root), 'utf8')).toBe('not json');
+  });
+
+  it('makes room in the list of drafts that wait', () => {
+    const root = projects();
+    put(root, { drafts: olds(WAITING), last: null });
+
+    expect(known('thing', root, noon).room).toBe(0);
+    expect(after(mark('thing', 1, 'dismissed', root, noon)).room).toBe(1);
+    expect(after(mark('thing', 2, 'sent', root, noon)).room).toBe(2);
+  });
+
+  it('keeps the way the last run ended, and the record for the user of this Mac alone', () => {
+    const root = projects();
+    const last: Sought = { ok: false, at: ago(1), why: 'later', detail: 'No quota.' };
+    put(root, { drafts: olds(1), last });
+
+    expect(after(mark('thing', 1, 'sent', root, noon)).last).toEqual(last);
+    expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
       'profile.json',
       'project.json',

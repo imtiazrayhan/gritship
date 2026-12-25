@@ -118,7 +118,7 @@ export type Unmarked =
   | 'unreadable'
   /** No draft has this number. */
   | 'gone'
-  /** The draft was sent or dismissed already, and stays as it is. */
+  /** The draft was sent or dismissed already, and stays as it is. `detail` says which: sent or dismissed. */
   | 'closed'
   /** Anything else. `detail` holds the reason. */
   | 'failed';

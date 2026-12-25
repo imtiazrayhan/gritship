@@ -8,7 +8,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import type { Closed, Draft, Limits, Signal, Sought, Unsought } from '../../shared/signal';
+import type {
+  Closed,
+  Draft,
+  Limits,
+  Marked,
+  Signal,
+  Sought,
+  Unmarked,
+  Unsought,
+} from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { data, isDate, lines, object, text } from './board';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
@@ -685,4 +694,42 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
     running.set(folder, going);
   }
   return signalOf(folder, at.now(), await going);
+}
+
+const not = (why: Unmarked, detail: string | null = null): Marked => ({ ok: false, why, detail });
+
+/**
+ * Writes down what the owner did with a draft that waits: sent it from their own mail program,
+ * or dismissed it. GritShip sends nothing, so that a draft was sent is the word of the owner.
+ * Either way the draft stays on the record, and its person is never proposed again. Neither
+ * can be taken back: a draft that was sent and waits again could go to the same person twice.
+ * The record is read and written in one step, so a run that goes on meanwhile loses nothing of
+ * this.
+ */
+export function mark(
+  name: unknown,
+  id: unknown,
+  as: unknown,
+  root = projectsRoot,
+  now = new Date(),
+): Marked {
+  if (as !== 'sent' && as !== 'dismissed') {
+    return not('failed', 'A draft is marked as sent or as dismissed.');
+  }
+  const project = find(name, root);
+  if (!project) return not('unknown');
+  const folder = path.join(root, project.name);
+  try {
+    const record = load(folder);
+    if (!record) return not('unreadable');
+    const at = record.drafts.findIndex((draft) => draft.id === id);
+    const draft = record.drafts[at];
+    if (!draft) return not('gone');
+    if (draft.closed) return not('closed', draft.closed.as);
+    const closed: Closed = { at: now.toISOString(), as };
+    save(folder, { ...record, drafts: record.drafts.with(at, { ...draft, closed }) });
+    return { ok: true, signal: signalOf(folder, now) };
+  } catch (error) {
+    return not('failed', short(reason(error)));
+  }
 }
