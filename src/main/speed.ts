@@ -174,7 +174,11 @@ async function visit(page: Page, contents: WebContents, own: Session): Promise<S
   });
 }
 
-/** Measures one page in a window of its own. The window is gone when this has an answer. */
+/**
+ * Measures one page in a window of its own. The window is gone when this has an answer. macOS can
+ * still list an empty shell of it, of 2 KB, until the next window opens. That is so for each window
+ * that never showed, and the shells do not add up, however many pages are measured.
+ */
 async function once(url: string): Promise<Speed> {
   const page = pageOf(url);
   if (!page) return FAILED;
