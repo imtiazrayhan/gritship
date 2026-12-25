@@ -1,14 +1,19 @@
-// What `npm run dist` makes, as its settings say it. The app itself is not made here: that takes
-// a minute and a download. These tests fail when a setting on which the docs rely has changed.
+// What `npm run dist` makes, and how a release of it is made, as the settings of both say it. The
+// app itself is not made here: that takes a minute and a download. These tests fail when a
+// setting on which the docs rely has changed.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const read = (file: string) =>
-  fs.readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const read = (file: string) => fs.readFileSync(root + file, 'utf8');
 
 const settings = read('electron-builder.yml');
-const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+const { scripts, version } = JSON.parse(read('package.json')) as {
+  scripts: Record<string, string>;
+  version: string;
+};
 
 /** The values of a setting, wherever it stands in the file. A comment is none. */
 const valuesOf = (name: string) =>
@@ -46,6 +51,46 @@ describe('the app for download', () => {
   it('has an icon', () => {
     // electron-builder takes the icon of Electron when this file is not there, and says so only
     // in its output.
-    expect(fs.existsSync(fileURLToPath(new URL('../build/icon.icns', import.meta.url)))).toBe(true);
+    expect(fs.existsSync(root + 'build/icon.icns')).toBe(true);
+  });
+});
+
+describe('the release on GitHub', () => {
+  const release = read('.github/workflows/release.yml');
+
+  it('starts from a version tag and from nothing else', () => {
+    expect(release).toMatch(/^on:\n {2}push:\n {4}tags: \['v\*'\]\n\n/m);
+  });
+
+  it('goes on only when the tag is the version of package.json', () => {
+    const step = /Compare the tag [^\n]*\n +run: \|\n([\s\S]*?)\n {6}- /.exec(release)?.[1] ?? '';
+    const ends = (tag: string) =>
+      spawnSync('bash', ['-ec', step], {
+        cwd: root,
+        env: { ...process.env, GITHUB_REF_NAME: tag },
+      }).status;
+
+    expect(step).not.toBe('');
+    expect(ends(`v${version}`)).toBe(0);
+    expect(ends(`v${version}1`)).toBe(1);
+    expect(ends(version)).toBe(1);
+  });
+
+  it('runs no package where it can write to the repo', () => {
+    const [before = '', job = ''] = release.split('\n  release:\n');
+    expect(before).not.toContain('write');
+    expect(job).toContain('contents: write');
+    expect(job).not.toMatch(/\bnpm\b/);
+  });
+
+  // A tag of an action can be moved to other code. A commit cannot.
+  it('pins each action to a commit, as every workflow does', () => {
+    for (const file of fs.readdirSync(root + '.github/workflows')) {
+      const used = [...read(`.github/workflows/${file}`).matchAll(/uses: *(\S+)/g)].map(
+        (m) => m[1],
+      );
+      expect(used.length, file).toBeGreaterThan(0);
+      for (const action of used) expect(action, file).toMatch(/@[\da-f]{40}$/);
+    }
   });
 });
