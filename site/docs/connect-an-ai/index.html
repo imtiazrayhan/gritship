@@ -180,14 +180,11 @@
       </div>
       <ul>
         <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web.</li>
-        <li>The second reading goes the other way round. A change is read by a model that did not write it.</li>
+        <li>The second reading goes the other way round. A change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
         <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
         <li>With agy alone, a job that needs the web waits until Claude Code is connected.</li>
       </ul>
-      <div class="note todo">
-        <p class="label">Not built yet</p>
-        <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, and do the jobs of <a href="/docs/tasks#helm">Helm</a>. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>. “Second reading” belongs to a step that is not built yet.</p>
-      </div>
+      <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, and do the jobs of <a href="/docs/tasks#helm">Helm</a>. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>. The models for “Second reading” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
 
       <h2 id="account">What GritShip sees of your account</h2>
       <ul>

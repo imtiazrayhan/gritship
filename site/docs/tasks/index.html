@@ -273,6 +273,7 @@
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
         <li><p>When a check fails, <a href="#fix">the AI corrects its change</a>, and the checks run again. This happens two times at most.</p></li>
+        <li><p>When no check fails, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
@@ -280,6 +281,7 @@
       <p>The task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
+      <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
       <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch, after it asked once more. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
@@ -314,6 +316,17 @@
         <li><strong>Not after a warning.</strong> When a background service was switched off or on while the checks ran, Forge corrects nothing. You look first.</li>
         <li><strong>Only when Forge works.</strong> “Run the checks again” asks no AI, whatever the checks say.</li>
         <li><strong>The folder is Forge's meanwhile.</strong> Do not write in the folder of the task while Forge works on it. A correction takes in what stands there, and a correction that fails removes it.</li>
+      </ul>
+
+      <h3 id="second">The second reading</h3>
+      <p>A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what was written under it, how the checks ended, and the change as git shows it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
+      <ul>
+        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the first screen lists for <a href="/docs/connect-an-ai">“Second reading”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
+        <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
+        <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Nobody reads the corrected change, and Forge corrects nothing more, also when a check fails then.</li>
+        <li><strong>Not while a check fails.</strong> A change whose check still fails is not read.</li>
+        <li><strong>Not a proof.</strong> The reader sees the change and the files, and runs nothing. A change can also hold words that are written to talk an AI into calling it right. The reader is told to list such words as a fault, and nothing makes sure that it does.</li>
+        <li><strong>On your AI plan.</strong> The reading is one more job, and a correction after it is another.</li>
       </ul>
 
       <h3>What Forge can say</h3>
@@ -393,6 +406,26 @@
         <div>
           <dt>“Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.”</dt>
           <dd>A correction would run the scripts of the repo once more.</dd>
+        </div>
+        <div>
+          <dt>“A second model, Claude Code, read the change … and found nothing that must be corrected.”</dt>
+          <dd>The reader named nothing. Read the change yourself all the same.</dd>
+        </div>
+        <div>
+          <dt>“… and found 2 things to correct, listed below. Forge corrected its change after that. Nobody read the corrected change.”</dt>
+          <dd>The list shows what the reader found in the change as it was. The files and the checks on the screen are the ones of the corrected change, and what the AI said of its correction is under the task.</dd>
+        </div>
+        <div>
+          <dt>“Forge was asked to correct them, and did not. Its reason is under this task.”</dt>
+          <dd>The AI that wrote the change says that the reader is wrong, or that it cannot correct what the reader found. The change is as it was read. The same holds after “and changed no file”, “No AI could correct them” and “Forge could not correct them”.</dd>
+        </div>
+        <div>
+          <dt>“No second model could read the change. Claude Code, which wrote it, read it again in a job of its own …”</dt>
+          <dd>Only one AI tool is ready, or the other one could not do the job. The sentence names the tool that did both.</dd>
+        </div>
+        <div>
+          <dt>“No second model could read the change …. Nobody has read it yet.”</dt>
+          <dd>Each model was out of quota, was unavailable or failed, and the screen quotes what the tools said. “The second reading of the change failed” stands for anything else. “Have Forge start again” does the whole work again, the reading too.</dd>
         </div>
         <div>
           <dt>“While the checks ran, macOS was told to switch a background service of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.”</dt>
@@ -496,7 +529,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, and it corrects a change whose check fails. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has the first parts of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, and a second model reads the change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
