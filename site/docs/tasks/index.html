@@ -361,7 +361,7 @@
         <li><p>When a check fails, <a href="#fix">the AI corrects its change</a>, and the checks run again. This happens two times at most.</p></li>
         <li><p>When no check fails, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
         <li><p>When every check passed and the second reading left nothing to correct, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
-        <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering.</p></li>
+        <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering. When you named <a href="#live-test">a script of your own</a>, it tests the live site after that.</p></li>
         <li><p>When GritShip pushed the change by itself and did not release it, <a href="#pull">it makes the pull request</a>.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
@@ -371,7 +371,7 @@
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
-      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, and whether the release was undone.</p>
+      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, how your script ended when you named one, and whether the release was undone.</p>
       <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
@@ -472,9 +472,39 @@
         <li><strong>A look for 10 minutes.</strong> After the push, GritShip asks for the live page every 30 seconds, for 10 minutes. It notes only whether the page answers, and keeps nothing of the page. No AI is asked.</li>
         <li><strong>The undo.</strong> When the page gives no answer 4 times in a row, GritShip undoes the release: the main branch gets one more commit, which puts the files back as they were. A look without an answer counts only when GitHub answers in that moment. So a Mac that has no network, for example just after its sleep, undoes nothing: the look waits until the network is back. git makes that commit with your name, and its message says which commit it reverts. Nothing is forced. When the main branch got other commits since, GritShip leaves it as it is, and the task says how to undo the release by hand.</li>
         <li><strong>The change stays.</strong> After an undo the change is still in its folder and on its branch. The main branch holds both commits then, so GitHub has no pull request to offer for that branch. “Have Forge start again” makes a new change.</li>
-        <li><strong>What the look does not show.</strong> A page that answers is up. That does not show that the change is right, or that the other pages work. It does not show that your host has deployed the release either: a deploy that takes longer than 10 minutes is not seen, and a build that fails at your host leaves the old page up. Read what was released.</li>
+        <li><strong>What the look does not show.</strong> A page that answers is up. That does not show that the change is right, or that the other pages work. It does not show that your host has deployed the release either: a deploy that takes longer than 10 minutes is not seen, and a build that fails at your host leaves the old page up. <a href="#live-test">A script of your own</a> can test more. Read what was released.</li>
         <li><strong>Do not quit GritShip.</strong> The look ends when you quit it. You can close the window. The task then says that the look did not end, and names the commit to revert by hand.</li>
         <li><strong>One task at a time.</strong> During the 10 minutes Forge starts no other task of the project.</li>
+      </ul>
+
+      <h3 id="live-test">Your own test of the live site</h3>
+      <p>The look at the live page shows only that the page is up. A script of your repo can test more, such as a word on a page. Type its name in the part “Release”, under “Your script that tests the live site”, as it stands in the <code>scripts</code> of <code>package.json</code>, and press “Save”. You can do that while the release is on or off. “Use no script” takes the name away. GritShip runs no test of yours before you name one.</p>
+      <p>A short test needs two things. This is the line in <code>package.json</code>:</p>
+<pre tabindex="0"><code>"scripts": {
+  "test:live": "node live-test.mjs"
+}</code></pre>
+      <p>This is the file <code>live-test.mjs</code>. A script that ends with an error counts as failed:</p>
+<pre tabindex="0"><code>const page = await fetch(process.env.LIVE_URL);
+const text = await page.text();
+if (!page.ok || !text.includes('Add to cart')) {
+  console.error('No button "Add to cart". The page answered with', page.status);
+  process.exit(1);
+}</code></pre>
+      <ul>
+        <li><strong>When it runs.</strong> Once after each release, when the live page still answered 10 minutes later. When the page stopped answering, GritShip undoes the release, and your script does not run.</li>
+        <li><strong>Where it runs.</strong> On a copy of the released commit. The packages are installed as for <a href="#checks">the checks</a>, and the script is shut in like a check: it reads and writes the copy, and it cannot read your home folder. It gets no setting, sign-in or key of your Mac. So a test that needs a password cannot work.</li>
+        <li><strong>What it reaches.</strong> The host of the live page, over https. When the site sends a visitor of that page on, for example from <code>example.com</code> to <code>www.example.com</code>, the script reaches that host too. GritShip notes these hosts before the release. The script reaches no other computer. So it cannot test a part of your product that has another host, such as <code>api.example.com</code>. When the address of the live page begins with <code>http:</code>, the script does not run.</li>
+        <li><strong>What it gets.</strong> The address of the live page, in the variable <code>LIVE_URL</code>. GritShip also sets <code>HTTPS_PROXY</code>, <code>https_proxy</code> and <code>NODE_USE_ENV_PROXY</code>, because each connection goes through a gate that GritShip holds. Do not change these three in the script.</li>
+        <li><strong>Which tests work.</strong> <code>curl</code>, and the <code>fetch</code> of Node.js 22.21 or later, also in a test of Vitest or of <code>node --test</code>.</li>
+        <li><strong>Which tests do not work.</strong> A test that starts a browser: the sandbox stopped each browser that was tried with Playwright. The <code>fetch</code> of an older Node.js, such as 20, because it does not use the gate. Every other program that does not use the gate, such as the <code>request</code> of Playwright. Such a script fails each time, and a script that fails undoes the release.</li>
+        <li><strong>A time limit.</strong> The script may take 5 minutes. Then it is stopped, and counts as failed.</li>
+        <li><strong>When it passes.</strong> The release stays, and the task says that your script passed. That shows only what the script tests.</li>
+        <li><strong>When it fails.</strong> GritShip undoes the release in the same way as after a page that stopped answering. The task shows the end of what your script printed.</li>
+        <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
+        <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts.</li>
+        <li><strong>A slow deploy.</strong> When your host needs more than 10 minutes, the script meets the old version of the site. A script that looks for something new then fails, and the release is undone.</li>
+        <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge can also change what the script tests, or take the script away.</li>
+        <li><strong>Do not quit GritShip.</strong> When you quit it while the script runs, the script is stopped and nothing is undone. The task then says that the run did not end. Forge starts no other task of the project while the script runs.</li>
       </ul>
 
       <h3>What Forge can say</h3>
@@ -540,6 +570,26 @@
           <dd>The release stays. This shows that the page is up, and not that the change is right.</dd>
         </div>
         <div>
+          <dt>“GritShip now runs your script test:live against the live site.”</dt>
+          <dd>The page held, and <a href="#live-test">your own test</a> goes on. Do not quit GritShip until it ends.</dd>
+        </div>
+        <div>
+          <dt>“Your script test:live passed against the live site on 25 December 2026 at 10:20.”</dt>
+          <dd>The release stays. This shows only what your script tests.</dd>
+        </div>
+        <div>
+          <dt>“Then your script test:live failed against the live site. GritShip undid the release on 25 December 2026 at 10:21.”</dt>
+          <dd>The main branch got one more commit, which puts the files back as they were. The end of what your script printed is below. The change is still in its folder and on its branch.</dd>
+        </div>
+        <div>
+          <dt>“Your script test:live did not run.”</dt>
+          <dd>The line says why, for example because the released commit has no script of that name. The release stays, and nobody tested more than the one page.</dd>
+        </div>
+        <div>
+          <dt>“The run of your script test:live did not end: the app was closed before.”</dt>
+          <dd>The main branch has the change, and nothing was undone. Look at the live site yourself.</dd>
+        </div>
+        <div>
           <dt>“Then the live page https://www.example.com/ stopped answering. GritShip undid the release on 25 December 2026 at 10:14.”</dt>
           <dd>The main branch got one more commit, which puts the files back as they were. Your host may need some minutes until the page shows that. The change is still in its folder and on its branch.</dd>
         </div>
@@ -566,6 +616,10 @@
         <div>
           <dt>“The page gave no answer, or it answered with an error or asked for a sign-in.”</dt>
           <dd>Said next to the switch of <a href="#release">the release</a>. The switch stays as it was. Name a page that everybody can open.</dd>
+        </div>
+        <div>
+          <dt>“This is not the name of a script.”</dt>
+          <dd>Said under the field for <a href="#live-test">your own test</a>. A name has at most 64 letters, digits and the signs <code>:</code> <code>_</code> <code>.</code> and <code>-</code>, and it does not begin with a dash. Give the script such a name in <code>package.json</code>.</dd>
         </div>
         <div>
           <dt>“This is not the address of a page on the web.”</dt>
@@ -855,7 +909,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip runs: after you quit it, and while the Mac sleeps, nothing happens. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and it tests a release with a look at one page, and with <a href="#live-test">a script of yours</a> when you named one. That script cannot start a browser. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip runs: after you quit it, and while the Mac sleeps, nothing happens. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
