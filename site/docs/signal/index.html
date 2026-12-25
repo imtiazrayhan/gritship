@@ -72,7 +72,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Press “Run Signal now”. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends no email. You read a draft, send it from your own mail program, and say so in the app.</p>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Press “Run Signal now”, or <a href="/docs/tasks#runs">let Helm start the runs</a>. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends no email. You read a draft, send it from your own mail program, and say so in the app.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -203,7 +203,7 @@
         <li><strong>It sends no email.</strong> GritShip has no sign-in to your mail and does not read your mail. So it does not know whether a person answered.</li>
         <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
         <li><strong>It adds no task.</strong> What Signal finds is in its own part of the screen, and it changes no code.</li>
-        <li><strong>It does not start by itself.</strong> A run begins only when you press the button, and Helm does not start one.</li>
+        <li><strong>It does not start by itself, unless you switch that on.</strong> The section of Helm has the switch “Runs of Signal”, which is off at first. With it on, and while Helm is on, <a href="/docs/tasks#runs">Helm has Signal run</a> when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you.</li>
       </ul>
 
       <h2 id="messages">What the screen can say</h2>

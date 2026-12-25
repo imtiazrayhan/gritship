@@ -90,7 +90,7 @@
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
     board.json      <span class="say">the tasks, after a run of Radar or of Beacon</span>
     growth.json     <span class="say">how the last run of Beacon ended</span>
-    helm.json       <span class="say">the two switches of Helm, and what it did</span>
+    helm.json       <span class="say">the switches of Helm, and what it did</span>
     release.json    <span class="say">the switch of the release, and the live page</span>
     signal.json     <span class="say">everyone whom Signal proposed, with the draft for each</span>
     repo/           <span class="say">the clone of the repo</span>
@@ -217,11 +217,15 @@
 <pre tabindex="0"><code>{
   "on": true,
   "forge": true,
+  "beacon": true,
+  "signal": false,
   "rounds": [
     {
       "at": "2026-12-25T09:10:00.000Z",
       "heard": { "ok": true, "by": "claude", "settled": 2, "added": 0 },
       "radar": null,
+      "beacon": { "ok": true, "at": "2026-12-25T09:00:00.000Z", "by": "claude", "added": 2, "summary": "Two pages have no description." },
+      "signal": null,
       "forge": { "ok": true, "task": 1, "end": "pushed" }
     }
   ],
@@ -229,7 +233,7 @@
     { "task": 1, "at": "2026-12-25T09:01:00.000Z", "ended": true }
   ]
 }</code></pre>
-      <p><code>on</code> is the switch of Helm for this project, and <code>forge</code> the one with which <a href="/docs/tasks#give">Helm gives Forge tasks</a>. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. <code>forge</code> in a round names the task that Helm gave Forge. <code>end</code> says how that work ended: <code>pushed</code>, <code>waits</code> for a change that is not on GitHub, <code>released</code>, <code>unreleased</code>, <code>broke</code> for a release after which the live page stopped answering, or why there is no change (<code>blocked</code>, <code>empty</code>, <code>unsafe</code>, <code>later</code> or <code>failed</code>). When Forge did not begin, <code>ok</code> is <code>false</code> and <code>why</code> holds the reason. Each of the three is <code>null</code> when the round had no such part.</p>
+      <p><code>on</code> is the switch of Helm for this project, and <code>forge</code> the one with which <a href="/docs/tasks#give">Helm gives Forge tasks</a>. <code>beacon</code> and <code>signal</code> are the ones with which <a href="/docs/tasks#runs">Helm has Beacon and Signal run</a>. A switch counts as on only when it says <code>true</code>. <code>rounds</code> holds the last 20 rounds in which Helm did something, the newest first. <code>heard</code> says what Helm did with the tasks that waited for it: the tool that did the job, the number of tasks that it answered under, and the number of tasks that a split added. After a job that failed, it holds the reason. <code>radar</code> says how the run of Radar ended that Helm started, in the form of <code>last</code> in <code>board.json</code>. <code>beacon</code> in a round says the same of a run of Beacon. <code>signal</code> in a round does so of a run of Signal, in the form of <code>last</code> in <code>signal.json</code>. <code>forge</code> in a round names the task that Helm gave Forge. <code>end</code> says how that work ended: <code>pushed</code>, <code>waits</code> for a change that is not on GitHub, <code>released</code>, <code>unreleased</code>, <code>broke</code> for a release after which the live page stopped answering, or why there is no change (<code>blocked</code>, <code>empty</code>, <code>unsafe</code>, <code>later</code> or <code>failed</code>). When Forge did not begin, <code>ok</code> is <code>false</code> and <code>why</code> holds the reason. Each of the five is <code>null</code> when the round had no such part.</p>
       <p><code>starts</code> holds every task that Helm gave Forge, the oldest first. The limit of 3 times a day rests on this list, and so does the rule that Helm gives no task again after Forge worked on it. So the list is not cut as the rounds are. <code>ended</code> is not there while Forge works, when the app was closed before the work ended, or when no AI could do the work. Such a start counts for its day. Helm can give the task again when it has no <code>forged</code> in <code>board.json</code>, or one that says <code>later</code>.</p>
 
       <h3 id="release">release.json</h3>
@@ -328,11 +332,11 @@
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
-            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project</td></tr>
+            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project. Where Helm has Beacon run, it then starts a run at its next look.</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Switch the release off for a project, and forget its live page</td><td><code>release.json</code> in the folder of the project</td></tr>
-            <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again.</td></tr>
+            <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
             <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
