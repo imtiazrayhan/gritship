@@ -729,13 +729,15 @@ dd {
 .helm .about,
 .launch > .about,
 .accounts > .about,
-.reach > .about {
+.reach > .about,
+.yours > .about {
   max-width: 68ch;
 }
 
 .helm .note,
 .launch .note,
-.reach .note {
+.reach .note,
+.yours .note {
   margin-top: 0;
 }
 
@@ -858,5 +860,17 @@ dd {
 }
 
 .accounts .note {
+  margin-top: 0;
+}
+
+/* An assignment is shown as the user wrote it, line by line. */
+.yours .asked {
+  max-width: 68ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* The first label of a form or a choice in a card has the space of the card above it. */
+.yours .card .words label:first-child {
   margin-top: 0;
 }

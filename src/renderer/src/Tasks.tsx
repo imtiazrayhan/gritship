@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Agents, Kept } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Priority, Task } from '../../shared/board';
@@ -13,6 +14,7 @@ import { refusal as unstarted, unturned } from './forging';
 import { Launch } from './Launch';
 import { Lead } from './Lead';
 import { KINDS } from './mailing';
+import { called, refusal as unkept } from './owning';
 import {
   doer,
   ending,
@@ -33,6 +35,7 @@ import { blocked, trouble } from './reading';
 import { barred, refusal as unmarked, unopened, unsent } from './signaling';
 import { hint, idle, timed, wait, type Timer } from './steering';
 import { Work } from './Work';
+import { Yours } from './Yours';
 
 const failed = (error: unknown) =>
   trouble('failed', error instanceof Error ? error.message : String(error));
@@ -270,8 +273,8 @@ function Own({ project, locked, change }: { project: Project; locked: boolean; c
 }
 
 /**
- * Helm, the tasks of a project and the drafts of Signal: what the user does with them, and the
- * buttons that have Radar, Beacon and Signal run.
+ * Helm, the tasks of a project, the drafts of Signal and the agents of the user's own: what the
+ * user does with them, and the buttons that have the agents run.
  */
 export function Tasks({
   project,
@@ -318,6 +321,14 @@ export function Tasks({
   // What is said of the sending of a draft, by its number. Each draft has its own, so that the
   // words about one that may be out are not lost when another one goes out.
   const [posted, setPosted] = useState<Partial<Record<number, Line>>>({});
+  // What is known of the agents of the user's own. Helm starts runs of them too.
+  const [agents, setAgents] = useState<Agents | null>(null);
+  // The one for whose run the screen waits.
+  const [awaited, setAwaited] = useState<number | null>(null);
+  const [unran, setUnran] = useState<string | null>(null);
+  const [tending, setTending] = useState(false);
+  // Why something was not done: with the agent of this number, or with a new one when it is null.
+  const [untended, setUntended] = useState<{ at: number | null; text: string } | null>(null);
   // Counts what the screen learned from what the user did. An answer to a question that was
   // asked before that is older, and must not be put over it.
   const stamp = useRef(0);
@@ -331,6 +342,7 @@ export function Tasks({
       forge: forges,
       beacon: beacons,
       signal: signals,
+      agents: owned,
     } = window.gritship;
     const all = () =>
       Promise.all([
@@ -351,9 +363,10 @@ export function Tasks({
         // The next look asks again.
       }
     };
-    // Helm starts runs of Beacon and Signal too. For Signal, the limit of the day also passes by
-    // itself at midnight, and the user can correct its file by hand. So the screen asks for both
-    // again, each apart from the rest, so that a fault in one does not hide the others.
+    // Helm starts runs of Beacon, of Signal and of the agents of the user too. For Signal, the
+    // limit of the day also passes by itself at midnight, and the user can correct a file by hand.
+    // So the screen asks for them again, each apart from the rest, so that a fault in one does not
+    // hide the others.
     const glance = async <T,>(known: (name: string) => Promise<T>, set: (next: T) => void) => {
       const at = stamp.current;
       try {
@@ -426,6 +439,11 @@ export function Tasks({
         if (shown) setReaching(false);
       }
     })();
+    // A run of one of these agents that goes on already is followed by the looks.
+    void owned.known(project.name).then(
+      (known) => shown && setAgents(known),
+      (error: unknown) => shown && setUnran(failed(error)),
+    );
     void window.gritship.release.known(project.name).then(
       (known) => shown && setRelease(known),
       // Without it the screen shows no switch, and Forge releases nothing that was not set.
@@ -440,6 +458,7 @@ export function Tasks({
       void look();
       void glance(beacons.known, setBeacon);
       void glance(signals.known, setSignal);
+      void glance(owned.known, setAgents);
     }, LOOK);
     return () => {
       shown = false;
@@ -489,6 +508,50 @@ export function Tasks({
       setUnreached(failed(error));
     } finally {
       setReaching(false);
+    }
+  };
+
+  // Has one agent of the user's own run.
+  const assign = async (id: number) => {
+    setAwaited(id);
+    setUnran(null);
+    try {
+      const next = await window.gritship.agents.run(project.name, id);
+      // The agent files on the board, so the board is read again.
+      const after = await window.gritship.board.known(project.name);
+      stamp.current++;
+      setAgents(next);
+      setBoard(after);
+      // Its next run is due later now.
+      void window.gritship.helm.known(project.name).then(setHelm, () => {});
+    } catch (error) {
+      setUnran(failed(error));
+    } finally {
+      setAwaited(null);
+    }
+  };
+
+  // Makes a change to the agents of the user's own: to the one of this number, or a new one when
+  // it is null. True when it was made.
+  const tend = async (at: number | null, ask: () => Promise<Kept>) => {
+    setTending(true);
+    setUntended(null);
+    try {
+      const kept = await ask();
+      if (kept.ok) {
+        stamp.current++;
+        setAgents(kept.agents);
+        // Helm says when the next run of each is due, and the change can have moved that.
+        void window.gritship.helm.known(project.name).then(setHelm, () => {});
+      } else if (agents) {
+        setUntended({ at, text: unkept(kept.why, kept.detail, agents.limits) });
+      }
+      return kept.ok;
+    } catch (error) {
+      setUntended({ at, text: failed(error) });
+      return false;
+    } finally {
+      setTending(false);
     }
   };
 
@@ -652,7 +715,8 @@ export function Tasks({
   const atWork = busy === 'run' || board?.running === true;
   const beaconAtWork = seeking || beacon?.running === true;
   const signalAtWork = reaching || signal?.running === true;
-  // Radar, Beacon and Signal run one at a time here, to spare the AI plan of the user.
+  const own = agents?.agents.find((agent) => agent.running || agent.id === awaited) ?? null;
+  // All of these run one at a time here, to spare the AI plan of the user.
   const now =
     board && beacon
       ? {
@@ -663,7 +727,7 @@ export function Tasks({
           atWork: beaconAtWork,
           radar: atWork,
           signal: signalAtWork,
-          own: null,
+          own: own?.name ?? null,
           reading: paused,
           fault,
         }
@@ -675,7 +739,7 @@ export function Tasks({
       task={task}
       project={project}
       // A task that the user closed is dealt with, so it is not shown as new.
-      isNew={!task.closed && fresh(task, board?.last ?? null, beacon?.last ?? null)}
+      isNew={!task.closed && fresh(task, board?.last ?? null, beacon?.last ?? null, agents?.agents)}
       waits={wait(task, helm?.waits ?? [])}
       heard={hint(helm?.on === true)}
       locked={changing}
@@ -766,7 +830,9 @@ export function Tasks({
                   ? turns('Radar', 'Beacon')
                   : signalAtWork
                     ? turns('Radar', 'Signal')
-                    : pledge(project, board.room))}
+                    : own
+                      ? turns('Radar', called(own.name))
+                      : pledge(project, board.room))}
             </p>
           )}
           {/* What is said of Beacon stands under what is said of Radar. */}
@@ -788,6 +854,7 @@ export function Tasks({
               atWork ||
               beaconAtWork ||
               signalAtWork ||
+              own !== null ||
               paused ||
               !board ||
               stop !== null
@@ -814,7 +881,7 @@ export function Tasks({
             atWork: signalAtWork,
             radar: atWork,
             beacon: beaconAtWork,
-            own: null,
+            own: own?.name ?? null,
             reading: paused,
             fault: unreached,
           }
@@ -829,6 +896,34 @@ export function Tasks({
         page={(id) => void show(id, 'page')}
         mark={(id, as) => void close(id, as)}
         send={(id, service) => void send(id, service)}
+      />
+      <Yours
+        known={agents}
+        now={
+          board && {
+            project,
+            ai,
+            board,
+            other: atWork ? 'Radar' : beaconAtWork ? 'Beacon' : signalAtWork ? 'Signal' : null,
+            own: own?.name ?? null,
+            reading: paused,
+          }
+        }
+        helm={helm}
+        gives={project.repo !== null && helm?.forge.on === true}
+        works={own?.id ?? null}
+        locked={tending}
+        refused={untended}
+        fault={unran}
+        run={(id) => void assign(id)}
+        add={(words) => tend(null, () => window.gritship.agents.add(project.name, words))}
+        change={(id, words) =>
+          tend(id, () => window.gritship.agents.change(project.name, id, words))
+        }
+        remove={(id) => void tend(id, () => window.gritship.agents.remove(project.name, id))}
+        pace={(id, often) =>
+          void tend(id, () => window.gritship.agents.pace(project.name, id, often))
+        }
       />
     </>
   );
