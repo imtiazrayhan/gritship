@@ -35,6 +35,11 @@
     --on-button: #ffffff;
     --press: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(22, 24, 28, 0.3);
     --ok: #1c7a43;
+    /* The washes behind a label are faint, so that its words keep their contrast on a gray tile. */
+    --ok-fill: rgba(28, 122, 67, 0.06);
+    --no: #8a5a00;
+    --no-fill: rgba(138, 90, 0, 0.06);
+    --fill: rgba(22, 24, 28, 0.06);
     --accent: #0066cc;
     --accent-fill: rgba(0, 102, 204, 0.14);
     --tint: rgba(0, 102, 204, 0.08);
@@ -70,6 +75,10 @@
       --on-button: #111215;
       --press: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.5);
       --ok: #4cd080;
+      --ok-fill: rgba(76, 208, 128, 0.14);
+      --no: #f2c14e;
+      --no-fill: rgba(242, 193, 78, 0.14);
+      --fill: rgba(255, 255, 255, 0.1);
       --accent: #5cabff;
       --accent-fill: rgba(92, 171, 255, 0.24);
       --tint: rgba(92, 171, 255, 0.1);
@@ -170,7 +179,7 @@
   .facts li { display: flex; align-items: center; gap: 14px; }
   .facts li + li::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 
-  /* Board illustration, in the frame of an app window */
+  /* The screen of a project, drawn in the frame of an app window */
   .window { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--hair), var(--shade); overflow: hidden; }
   .bar { position: relative; display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px; border-bottom: 1px solid var(--hair); }
   .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
@@ -179,21 +188,40 @@
   .bar i:nth-child(2) { background: #febc2e; }
   .bar i:nth-child(3) { background: #28c840; }
   .bar span { position: absolute; left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
-  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 18px; }
-  .col-h { font-size: 0.74rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 4px 4px 12px; }
-  .card { background: var(--well); border-radius: 12px; padding: 13px 15px 14px; }
-  .card + .card { margin-top: 10px; }
+  .shot { display: grid; gap: 10px; padding: 18px; }
+  .card { background: var(--well); border-radius: 12px; padding: 13px 16px; }
+  /* One row of the screen: Helm with its switch, or the title of a task with its labels. */
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .line b { flex: 1 1 15em; min-width: 0; font-size: 0.95rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; }
+  .line p { flex: 1 1 15em; min-width: 0; font-size: 0.86rem; line-height: 1.4; color: var(--muted); }
+  /* A task is a row that opens. Its arrow points down on the open one. */
+  .task .line::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+  .task.open .line::before { transform: translateY(-2px) rotate(45deg); }
   .tag { display: inline-flex; align-items: center; gap: 6px; font-size: 0.7rem; line-height: 1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--steel); }
-  /* The tag of a task carries the color of its agent, and a dot in it. */
+  /* The tag of an agent carries its color, and a dot in it. Helm keeps the chrome. */
   .tag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .t-board { color: var(--board); }
   .t-coder { color: var(--coder); }
-  .t-growth { color: var(--growth); }
-  .t-outreach { color: var(--outreach); }
-  .card p { margin-top: 8px; font-size: 0.95rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; }
-  .card small { display: block; margin-top: 6px; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
-  .card small.ok { color: var(--ok); }
-  .caption { margin-top: 16px; text-align: center; font-size: 0.82rem; color: var(--muted); }
+  /* Helm and Radar stand one above the other, so their words begin at the same place. */
+  .line .tag { min-width: 4.6em; }
+  .line + .line { margin-top: 11px; }
+  /* The switch of Helm, turned on. On is a state, so it has the color of one. */
+  .sw { position: relative; flex: none; width: 30px; height: 18px; border-radius: 999px; background: var(--ok); }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(22, 24, 28, 0.35); }
+  .lbl { flex: none; font-size: 0.7rem; line-height: 1; font-weight: 600; white-space: nowrap; padding: 5px 9px; border-radius: 999px; color: var(--muted); background: var(--fill); }
+  .lbl.new { color: var(--ok); background: var(--ok-fill); }
+  .lbl.bad { color: var(--no); background: var(--no-fill); }
+  /* Inside the open task: what Forge changed, and how the checks of the project ended on it. */
+  .cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px 32px; margin: 13px 0 3px 18px; padding-top: 14px; border-top: 1px solid var(--hair); }
+  .cols small { display: block; margin-top: 9px; font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
+  .mono { margin-top: 8px; font: 0.76rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono li { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; }
+  .mono li + li { border-top: 1px solid var(--hair); }
+  /* A path has no place to break. */
+  .mono span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .mono span:last-child { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .mono span.ok { color: var(--ok); }
+  .caption { margin-top: 16px; text-align: center; font-size: 0.82rem; color: var(--muted); text-wrap: balance; }
 
   /* Sections: a heading in the middle, and tiles below it */
   .sec { padding-top: 128px; }
@@ -210,9 +238,27 @@
   .points dd, .steps p, .agents p { margin-top: 8px; color: var(--muted); font-size: 0.98rem; }
 
   .points { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-  .steps, .agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+  .steps, .agents { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .steps.six { grid-template-columns: repeat(3, 1fr); }
   .steps { counter-reset: step; }
   .steps li { counter-increment: step; }
+  .steps li, .agents li { position: relative; }
+  /* The title of a step leads to its page in the docs, and the whole tile is that link. */
+  .steps h3 a { text-decoration: none; }
+  .steps h3 a::before { content: ""; position: absolute; inset: 0; border-radius: 22px; }
+  .steps h3 a::after {
+    content: ""; display: inline-block; width: 0.38em; height: 0.38em; margin-left: 0.4em;
+    border: solid var(--accent); border-width: 1.5px 1.5px 0 0; transform: translateY(-0.12em) rotate(45deg);
+    transition: transform 0.2s;
+  }
+  .steps li:hover h3 a::after { transform: translate(0.2em, -0.12em) rotate(45deg); }
+  .steps h3 a:focus-visible { outline: none; }
+  .steps h3 a:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 3px; }
+  /* How far a part is. A full dot is built and a ring is not, so the state does not depend on color. */
+  .state { position: absolute; top: 28px; right: 26px; display: flex; align-items: center; gap: 6px; height: 40px; font-size: 0.76rem; font-weight: 600; color: var(--muted); }
+  .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+  .state.done { color: var(--ok); }
+  .state.done::before { background: currentColor; box-shadow: none; }
   /* The number of a step sits on a small disc of chrome. */
   .steps li::before {
     content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 22px;
@@ -227,13 +273,19 @@
   .i-violet { background: var(--i-violet); }
   .i-teal { background: var(--i-teal); }
   .i-orange { background: var(--i-orange); }
+  /* Helm leads the others, so it wears the main color: a dark sign on a square of chrome. */
+  .i-chrome { background: var(--chrome); color: #16181c; box-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(22, 24, 28, 0.14), 0 1px 2px rgba(22, 24, 28, 0.1); }
+  /* Its tile runs across the row above the other four. */
+  .agents .lead { grid-column: 1 / -1; display: grid; grid-template-columns: 40px 1fr; column-gap: 20px; }
+  .agents .lead .ico { margin-bottom: 0; }
+  .agents .lead p { max-width: 62ch; }
   /* The quiet kind: a sign in the accent on a wash of it. */
   .ico.soft { margin-bottom: 18px; background: var(--accent-fill); color: var(--accent); box-shadow: none; }
 
   /* One section is dark in both modes, so its colors are set here and not by the mode. */
   .band {
     --ink: #f4f5f7; --muted: #a0a5ae; --steel: #a0a5ae; --surface: #1a1b1f;
-    --hair: rgba(255, 255, 255, 0.09); --focus: #c4c8cf; --accent: #5cabff;
+    --hair: rgba(255, 255, 255, 0.09); --focus: #c4c8cf; --accent: #5cabff; --ok: #4cd080;
     --sheen: linear-gradient(180deg, #ffffff 25%, #9da2ab 100%);
     margin-top: 128px; padding-bottom: 120px;
     background: var(--band); color: var(--ink); border-block: 1px solid var(--hair);
@@ -260,10 +312,20 @@
     .head { margin-bottom: 36px; }
     .band { margin-top: 88px; padding-bottom: 88px; }
     .band.sec { padding-top: 80px; }
-    .points, .board { grid-template-columns: 1fr; }
+    .points, .cols { grid-template-columns: 1fr; }
+    .cols { margin-left: 0; }
+    /* What Helm and Radar did stands under their names, at the full width. */
+    .line p { flex-basis: 100%; }
     footer { margin-top: 88px; }
   }
+  @media (max-width: 900px) {
+    .steps, .steps.six, .agents { grid-template-columns: repeat(2, 1fr); }
+  }
   @media (max-width: 520px) {
+    .steps, .steps.six, .agents { grid-template-columns: 1fr; }
+    /* The tile of Helm is built like the other four here, so its label has room. */
+    .agents .lead { display: block; }
+    .agents .lead .ico { margin-bottom: 20px; }
     .top nav a:not(.gh) { display: none; }
     .facts { flex-direction: column; align-items: center; }
     .facts li + li::before { display: none; }
@@ -294,7 +356,7 @@
       <span>GritShip</span>
     </a>
     <nav aria-label="Main">
-      <a href="#how">How it starts</a>
+      <a href="#today">What it does</a>
       <a href="#agents">The agents</a>
       <a href="/docs">Docs</a>
       <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
@@ -305,12 +367,12 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="pill"><span class="dot"></span>In development. Nothing to install yet.</p>
+      <p class="pill"><span class="dot"></span>In development. Runs from source today.</p>
       <h1>AI agents that keep shipping your project.</h1>
       <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
       <p class="cta">
         <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
-        <a class="link" href="#how">See how it starts</a>
+        <a class="link" href="#today">See what it does today</a>
       </p>
       <ul class="facts">
         <li>Runs on your own Mac</li>
@@ -321,78 +383,99 @@
   </section>
 
   <div class="wrap">
-    <div class="window" role="img" aria-label="Illustration of the board with three columns. Found: two tasks the agents found. In progress: one fix that Forge is building. Released: two finished tasks.">
+    <div class="window" role="img" aria-label="Illustration of the screen of a project. Helm is switched on. It answered under two tasks and had Radar run, and Radar added three tasks. Four tasks are open. The first one is opened: Forge changed two files for it, and all four checks of the project passed.">
       <div class="bar"><i></i><i></i><i></i><span>GritShip</span></div>
-      <div class="board">
-        <div>
-          <div class="col-h">Found</div>
-          <div class="card"><span class="tag t-board">Radar</span><p>Signup fails on Safari</p><small>From the error log</small></div>
-          <div class="card"><span class="tag t-growth">Beacon</span><p>Pricing page title is cut off in search</p><small>From search data</small></div>
+      <div class="shot">
+        <div class="card">
+          <div class="line"><span class="tag">Helm</span><i class="sw"></i><p>Helm answered under 2 tasks, with Claude Code. It had Radar run.</p></div>
+          <div class="line"><span class="tag t-board">Radar</span><p>Claude Code did the last run, and added 3 tasks.</p></div>
         </div>
-        <div>
-          <div class="col-h">In progress</div>
-          <div class="card"><span class="tag t-coder">Forge</span><p>Fix the Safari signup error</p><small>Checks passed. A second model is reading the change.</small></div>
+        <div class="card task open">
+          <div class="line"><b>Refuse a booking for a time that has passed</b><span class="lbl new">New</span><span class="lbl bad">Broken or unsafe</span></div>
+          <div class="cols">
+            <div>
+              <span class="tag t-coder">Forge</span>
+              <small>Forge changed 2 files, with Claude Code. The change is not committed and not pushed.</small>
+              <ul class="mono">
+                <li><span>app/bookings/route.ts</span><span>+6 −1</span></li>
+                <li><span>app/bookings/route.test.ts</span><span>+14 −0</span></li>
+              </ul>
+            </div>
+            <div>
+              <span class="tag">Checks of the project</span>
+              <small>All 4 checks of the project passed.</small>
+              <ul class="mono">
+                <li><span>lint</span><span class="ok">passed in 4 s</span></li>
+                <li><span>typecheck</span><span class="ok">passed in 9 s</span></li>
+                <li><span>test</span><span class="ok">passed in 41 s</span></li>
+                <li><span>build</span><span class="ok">passed in 38 s</span></li>
+              </ul>
+            </div>
+          </div>
         </div>
-        <div>
-          <div class="col-h">Released</div>
-          <div class="card"><span class="tag t-coder">Forge</span><p>Update a library that has a security advisory</p><small class="ok">Live test passed</small></div>
-          <div class="card"><span class="tag t-outreach">Signal</span><p>One email to a newsletter editor</p><small>4 more allowed today</small></div>
-        </div>
+        <div class="card task"><div class="line"><b>The pricing page has no description for search engines</b><span class="lbl new">New</span><span class="lbl">Improvement</span></div></div>
+        <div class="card task"><div class="line"><b>Say on the home page who the product is for</b><span class="lbl">Waits for Helm</span><span class="lbl">Improvement</span></div></div>
+        <div class="card task"><div class="line"><b>Add a booking page for each city</b><span class="lbl">Yours</span><span class="lbl">Nice to have</span></div></div>
       </div>
     </div>
-    <p class="caption">An illustration of the board. Today the app has its first part: a list of the tasks that Radar finds.</p>
+    <p class="caption">An illustration of the screen of a project, with example tasks. The open task shows a change of Forge and how the checks of the project ended on it.</p>
   </div>
 
   <section class="wrap sec" id="what" aria-labelledby="what-h">
     <div class="head">
       <p class="eyebrow">What it is</p>
-      <h2 id="what-h">A team that does not wait for you.</h2>
+      <h2 id="what-h">A small team, on your own Mac.</h2>
     </div>
     <dl class="points">
       <div>
         <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.5 4.5a6 6 0 100 12 6 6 0 000-12zM15 15l4.5 4.5"/></svg></i>The agents find their own work</dt>
-        <dd>They read real signals: errors, page speed, search data, security advisories and mail.</dd>
+        <dd>Radar reads your repo or your website and writes down what is worth doing next, as tasks. Helm has Radar run again when its last run is old.</dd>
       </div>
       <div>
-        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5L5.5 13.5H11l-1 7 7.5-10H12z"/></svg></i>Nothing waits for you</dt>
-        <dd>A comment from you is an instruction. Without one, an agent does what fits. An agent that cannot go on asks one question on that task, and the rest of the work continues.</dd>
+        <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5.5h14v10h-7.5L7.5 19v-3.5H5z"/></svg></i>You steer with comments</dt>
+        <dd>Write under a task what you want. Helm reads it, does on the board what you asked for, and answers there. When it cannot tell what you mean, it asks on that task.</dd>
       </div>
       <div>
         <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 6h13v9.5h-13zM3 18.5h18"/></svg></i>The agents run on your Mac</dt>
-        <dd>GritShip has no server of its own. Your code and keys go only where you already send them, such as your AI vendor and GitHub.</dd>
+        <dd>GritShip has no server of its own, and there is no account to sign up for. What an agent reads goes to the vendor of your AI tool, as it does when you use that tool yourself.</dd>
       </div>
       <div>
         <dt><i class="ico soft" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/></svg></i>You bring your own AI</dt>
-        <dd>GritShip starts the AI tools you already have installed and signed in to, such as Claude Code. It never asks for that sign-in and never stores it.</dd>
+        <dd>GritShip starts the AI tool that you have installed and signed in to: Claude Code, or Google’s Antigravity tool. It never asks for that sign-in and never stores it, and it uses no API key.</dd>
       </div>
     </dl>
   </section>
 
-  <section class="wrap sec" id="how" aria-labelledby="how-h">
+  <section class="wrap sec" id="today" aria-labelledby="today-h">
     <div class="head">
-      <p class="eyebrow">How it starts</p>
-      <h2 id="how-h">Three steps to a working team.</h2>
+      <p class="eyebrow">What it does today</p>
+      <h2 id="today-h">From a link to a checked change.</h2>
+      <p class="note">Six steps work in the app today. Each one leads to its page in the docs.</p>
     </div>
-    <ol class="steps">
-      <li><h3>Connect an AI</h3><p>Nothing else opens until one works.</p></li>
-      <li><h3>Add your project</h3><p>Give a GitHub repo link or a website link. A private repo needs GitHub connected first.</p></li>
-      <li><h3>Get agents suggested</h3><p>The first AI call reads the project and suggests ready-made agents, each with its own skills.</p></li>
+    <ol class="steps six">
+      <li><h3><a href="/docs/connect-an-ai">Connect an AI</a></h3><p>GritShip finds Claude Code and Google’s Antigravity tool on your Mac, and says whether each is ready for work. One is enough.</p></li>
+      <li><h3><a href="/docs/add-a-project">Add your project</a></h3><p>Paste a link to a GitHub repo or to a website. A private repo works with the git sign-in that your Mac already has.</p></li>
+      <li><h3><a href="/docs/read-a-project">Have it read</a></h3><p>An AI reads the project and says what it is, who it is for, and which agents fit. You can correct its words.</p></li>
+      <li><h3><a href="/docs/tasks">Let Radar find the work</a></h3><p>Radar looks at the product as it is now and adds up to 5 tasks a run. A task says why it matters, what was seen, what to do, and when it is done.</p></li>
+      <li><h3><a href="/docs/tasks#helm">Steer with comments</a></h3><p>Close a task, write under it, or add one of your own. Helm reads your words, changes the board as you asked, and answers under the task.</p></li>
+      <li><h3><a href="/docs/tasks#forge">Get a checked change</a></h3><p>Press “Have Forge do this” on a task, and an AI changes the code on a branch of its own. The project’s lint, type check, tests and build then run on the change, in a sandbox.</p></li>
     </ol>
   </section>
 
   <section class="wrap sec" id="agents" aria-labelledby="agents-h">
     <div class="head">
       <p class="eyebrow">The agents</p>
-      <h2 id="agents-h">Four ready-made agents come first.</h2>
-      <p class="note">They are made for a code project.</p>
+      <h2 id="agents-h">Five agents. Three work today.</h2>
+      <p class="note">Helm leads the other four. The label on each one says how far it is.</p>
     </div>
     <ul class="agents">
-      <li><i class="ico i-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7.5a4.5 4.5 0 1 0 4.5 4.5M12 12l5.5-5.5"/></svg></i><h3>Radar</h3><p>Reads errors, logs, security news and mail, and turns them into tasks.</p></li>
-      <li><i class="ico i-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg></i><h3>Forge</h3><p>Builds a task, checks it, releases it, and tests the live site.</p></li>
-      <li><i class="ico i-teal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16.5l5-5 3.5 3.5L20 7.5M15 7.5h5v5"/></svg></i><h3>Beacon</h3><p>Finds search improvements for pages that already exist.</p></li>
-      <li><i class="ico i-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 7h15v10.5h-15zM4.5 8l7.5 5.5L19.5 8"/></svg></i><h3>Signal</h3><p>Finds people worth one email, within a low daily limit, and writes to no one twice.</p></li>
+      <li class="lead"><i class="ico i-chrome" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.4"/><path d="M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21M5.6 5.6l2.5 2.5M15.9 15.9l2.5 2.5M5.6 18.4l2.5-2.5M15.9 8.1l2.5-2.5"/></svg></i><div><h3>Helm</h3><p>Helm leads the other four. It reads what you write under a task, does on the board what you asked for, and answers there. It also decides when Radar runs. Switched on, it looks at a project every 10 minutes while the app is open.</p></div><span class="state done">First version</span></li>
+      <li><i class="ico i-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7.5a4.5 4.5 0 1 0 4.5 4.5M12 12l5.5-5.5"/></svg></i><h3>Radar</h3><p>Looks at your repo or your website, and files what is worth doing next as tasks. It only reads.</p><span class="state done">Built</span></li>
+      <li><i class="ico i-violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg></i><h3>Forge</h3><p>Changes the code for one task when you press its button, on a branch of its own. The checks of your project then run on the change.</p><span class="state done">First version</span></li>
+      <li><i class="ico i-teal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16.5l5-5 3.5 3.5L20 7.5M15 7.5h5v5"/></svg></i><h3>Beacon</h3><p>Will find what people search for, and improve pages so that the product is found.</p><span class="state">Not built yet</span></li>
+      <li><i class="ico i-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 7h15v10.5h-15zM4.5 8l7.5 5.5L19.5 8"/></svg></i><h3>Signal</h3><p>Will find people worth one email, within a low daily limit, and write to no one twice.</p><span class="state">Not built yet</span></li>
     </ul>
-    <p class="after">Helm, a fifth agent, steers the other four. You can also set up your own agents and connect the services they need.</p>
+    <p class="after">Your own agents, and the services that they connect to, are not built yet.</p>
   </section>
 
   <section class="band sec" id="release" aria-labelledby="release-h">
@@ -400,13 +483,13 @@
       <div class="head">
         <p class="eyebrow">Safe releases</p>
         <h2 id="release-h">How a change reaches your live site.</h2>
-        <p class="note">Releasing without a person watching is the risky part. Each change from Forge passes four steps.</p>
+        <p class="note">Releasing without a person watching is the risky part. Each change from Forge is to pass four steps. The first one is built, and today a change stops after it: Forge commits nothing and pushes nothing.</p>
       </div>
       <ol class="steps">
-        <li><h3>Checks in a sandbox</h3><p>The project's own checks run in a sandbox.</p></li>
-        <li><h3>A second reader</h3><p>A second AI model reads the change.</p></li>
-        <li><h3>A live test</h3><p>The live site is tested after the release.</p></li>
-        <li><h3>An automatic undo</h3><p>A release that fails that test is undone automatically.</p></li>
+        <li><h3><a href="/docs/what-a-job-can-touch#checks">Checks in a sandbox</a></h3><p>The project’s own checks run on a copy of the change, in the sandbox of the Mac. A check has no network and cannot read your home folder.</p><span class="state done">Built</span></li>
+        <li><h3>A second reader</h3><p>A second AI model reads the change. It is a model that did not write it.</p><span class="state">Not built yet</span></li>
+        <li><h3>A live test</h3><p>The live site is tested after the release.</p><span class="state">Not built yet</span></li>
+        <li><h3>An automatic undo</h3><p>A release that fails that test is undone automatically.</p><span class="state">Not built yet</span></li>
       </ol>
     </div>
   </section>
@@ -414,16 +497,21 @@
   <section class="wrap sec" id="status" aria-labelledby="status-h">
     <div class="head">
       <p class="eyebrow">Where it stands</p>
-      <h2 id="status-h">The engine runs. The app is next.</h2>
+      <h2 id="status-h">What is built, and what is not.</h2>
     </div>
     <ul class="status">
       <li class="done">The engine behind GritShip already runs several live sites from one Mac.</li>
       <!-- One element inside the item: a link beside bare text would become a column of its own. -->
-      <li><span>The app around that engine is at its start. It reads a project, Radar finds tasks, and Forge changes the code for a task when you ask it to. <a href="/docs">The docs</a> say what is built.</span></li>
+      <li class="done"><span>The app does the six steps above: it connects an AI, adds and reads a project, and Radar, Helm and Forge work in it. <a href="/docs">The docs</a> go through it screen by screen.</span></li>
+      <li>Not built yet: Beacon and Signal, work while the app is closed, and the rest of a release. Forge opens no pull request, and no AI corrects a change whose checks fail.</li>
+      <li>There is no app to download yet. Today the app runs from its source code.</li>
       <li>The first version is for the Mac only.</li>
       <li class="done">The code is open source under the MIT license.</li>
     </ul>
-    <p class="cta"><a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a></p>
+    <p class="cta">
+      <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
+      <a class="link" href="/docs/run-from-source">Run it from source</a>
+    </p>
   </section>
 </main>
 
