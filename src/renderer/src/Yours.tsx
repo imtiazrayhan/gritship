@@ -18,6 +18,7 @@ import {
   type Now,
 } from './owning';
 import { blocked } from './reading';
+import { lookedUp, READS } from './serving';
 import { coming } from './steering';
 
 const CHOICES: readonly Often[] = ['never', 'day', 'week'];
@@ -31,6 +32,7 @@ interface Acts {
   change: (id: number, words: Words) => Promise<boolean>;
   remove: (id: number) => void;
   pace: (id: number, often: Often) => void;
+  reads: (id: number, on: boolean) => void;
 }
 
 /**
@@ -121,12 +123,14 @@ function Item({
   atWork,
   free,
   next,
+  github,
   locked,
   refused,
   run,
   change,
   remove,
   pace,
+  reads,
 }: Omit<Acts, 'add'> & {
   agent: Agent;
   limits: Limits;
@@ -135,6 +139,8 @@ function Item({
   free: boolean;
   /** When Helm starts the next run, or why it starts none. Null until the app said that. */
   next: string | null;
+  /** True when GitHub is switched on for the project. */
+  github: boolean;
   /** True while a change to these agents is on its way. */
   locked: boolean;
   /** Why something was not done with this agent, when it was not. */
@@ -182,10 +188,30 @@ function Item({
           ))}
         </select>
       </div>
+      {github && (
+        <div className="choice">
+          <button
+            type="button"
+            role="switch"
+            className="switch"
+            aria-checked={agent.github}
+            aria-label={`${agent.name} reads GitHub`}
+            disabled={locked}
+            onClick={() => reads(id, !agent.github)}
+          />
+          <span aria-hidden="true">Reads GitHub</span>
+        </div>
+      )}
       {/* These change when Helm has the agent run, also when nobody touches the screen. */}
       <div className="told" aria-live="polite">
         {next && <p className="note">{next}</p>}
         <p className={said.problem ? 'note problem' : 'note'}>{said.text}</p>
+        {!atWork &&
+          lookedUp(agent.last, 'This agent').map((text) => (
+            <p className="note" key={text}>
+              {text}
+            </p>
+          ))}
         {refused && !editing && <p className="note problem">{refused}</p>}
       </div>
       {!editing && (
@@ -245,6 +271,7 @@ export function Yours({
   now,
   helm,
   gives,
+  github,
   works,
   locked,
   refused,
@@ -259,6 +286,8 @@ export function Yours({
   helm: Helm | null;
   /** True when Helm gives Forge tasks. */
   gives: boolean;
+  /** True when GitHub is switched on for the project. */
+  github: boolean;
   /** The number of the agent that is at work, or null. */
   works: number | null;
   /** True while a change to these agents is on its way. */
@@ -287,11 +316,13 @@ export function Yours({
       <h2>Your agents</h2>
       {known?.readable &&
         now &&
-        (agents.length ? [ABOUT, rule(gives)] : intro(now.project)).map((text) => (
-          <p className="about" key={text}>
-            {text}
-          </p>
-        ))}
+        (agents.length ? [ABOUT, rule(gives), ...(github ? [READS] : [])] : intro(now.project)).map(
+          (text) => (
+            <p className="about" key={text}>
+              {text}
+            </p>
+          ),
+        )}
       {known && !known.readable && <p className="note problem">{BROKEN}</p>}
       {known && agents.length > 0 && (
         <div className="tasks">
@@ -303,6 +334,7 @@ export function Yours({
               atWork={works === agent.id}
               free={now !== null && halted === null}
               next={next(agent)}
+              github={github}
               locked={locked}
               refused={refused?.at === agent.id ? refused.text : null}
               {...acts}

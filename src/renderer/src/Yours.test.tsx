@@ -8,6 +8,7 @@ import type { AiState } from '../../shared/ai';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import { ABOUT, BROKEN, BY_HAND, full, halt, intro, pledge, rule } from './owning';
+import { READS } from './serving';
 import { Yours } from './Yours';
 
 const ai: AiState = {
@@ -95,6 +96,7 @@ const drawn = (
   {
     now = rest as typeof rest | null,
     lead = helm() as Helm | null,
+    github = false,
     works = null as number | null,
     locked = false,
     refused = null as { at: number | null; text: string } | null,
@@ -107,6 +109,7 @@ const drawn = (
       now={now}
       helm={lead}
       gives={false}
+      github={github}
       works={works}
       locked={locked}
       refused={refused}
@@ -116,6 +119,7 @@ const drawn = (
       change={() => Promise.resolve(true)}
       remove={() => {}}
       pace={() => {}}
+      reads={() => {}}
     />,
   ).replaceAll('&quot;', '"');
 /** The words on each button, with a mark on the ones that are off. */
@@ -168,6 +172,36 @@ describe('Yours', () => {
     ]);
     expect(html).not.toContain(intro(project)[0]);
     expect(html).not.toContain('At work');
+  });
+
+  it('offers for each agent that it reads GitHub, only where GitHub is switched on', () => {
+    const agents = known([agent(1), agent(2, { github: true })]);
+    const html = drawn(agents, { github: true });
+
+    expect(html).toContain(READS);
+    expect(html).toMatch(/aria-checked="false" aria-label="Agent 1 reads GitHub"/);
+    expect(html).toMatch(/aria-checked="true" aria-label="Agent 2 reads GitHub"/);
+    expect(
+      drawn(agents, { github: true, locked: true }).match(/role="switch"[^>]*disabled/g),
+    ).toHaveLength(2);
+
+    const off = drawn(agents);
+    expect(off).not.toContain(READS);
+    expect(off).not.toContain('role="switch"');
+  });
+
+  it('says what GritShip looked up for the last run of an agent, and not while the next one runs', () => {
+    const last = {
+      ...{ ok: true as const, at, by: 'claude' as const, added: 0, summary: '' },
+      issues: { ok: true as const, got: 12, more: 0 },
+      alerts: { ok: false as const, why: 'access' as const, tool: 'gh' },
+    };
+    const agents = known([agent(1, { github: true, last })]);
+
+    const html = drawn(agents, { github: true });
+    expect(html).toContain('<p class="note">This agent got 12 open issues from GitHub.</p>');
+    expect(html).toContain('This agent got no list of open Dependabot alerts.');
+    expect(drawn(agents, { github: true, works: 1 })).not.toContain('12 open issues');
   });
 
   it('shows which agent is at work, and has the others wait', () => {

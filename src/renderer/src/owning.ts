@@ -20,7 +20,11 @@ export function intro(project: Project): string[] {
   const plan = project.repo ? 'AI' : 'Claude';
   return [
     `An agent of your own has a name and an assignment, and you write both. In a run, an AI reads what Beacon reads: ${reads}. It does what the assignment asks for, and adds what it finds to the list of tasks, under the name of the agent.`,
-    'That is all that it can do, whatever the assignment says. It changes nothing and it sends nothing. It looks nothing up outside the product. It cannot reach a service yet, such as your mail or your visitor numbers.',
+    `That is all that it can do, whatever the assignment says. It changes nothing and it sends nothing. It looks nothing up outside the product.${
+      project.repo
+        ? ' Where GitHub is switched on, you can have GritShip give it what gh reads there about the repo.'
+        : ''
+    } It cannot reach your mail or your visitor numbers.`,
     `Each run works on your ${plan} plan and can take a few minutes.`,
   ];
 }

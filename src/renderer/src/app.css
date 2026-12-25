@@ -718,9 +718,10 @@ dd {
   width: fit-content;
 }
 
-/* Helm: its name with its switch, and what it did lately. The release has a switch like it. */
+/* Helm: its name with its switch, and what it did lately. The release and GitHub have a switch like it. */
 .helm header,
-.launch header {
+.launch header,
+.service header {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -728,6 +729,7 @@ dd {
 
 .helm .about,
 .launch > .about,
+.service > .about,
 .accounts > .about,
 .reach > .about,
 .yours > .about {
@@ -736,6 +738,7 @@ dd {
 
 .helm .note,
 .launch .note,
+.service .note,
 .reach .note,
 .yours .note {
   margin-top: 0;
@@ -868,6 +871,15 @@ dd {
   max-width: 68ch;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* A choice of yes or no in a card. Its words stand beside the switch. */
+.yours .choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 /* The first label of a form or a choice in a card has the space of the card above it. */

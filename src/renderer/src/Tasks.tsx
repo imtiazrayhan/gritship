@@ -8,6 +8,7 @@ import type { Helm } from '../../shared/helm';
 import type { Connection, Service } from '../../shared/mail';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
+import type { Services as Known } from '../../shared/services';
 import type { Signal } from '../../shared/signal';
 import { halt, mark, offer, told, turns, type Line } from './beaconing';
 import { refusal as unstarted, unturned } from './forging';
@@ -16,7 +17,6 @@ import { Lead } from './Lead';
 import { KINDS } from './mailing';
 import { called, refusal as unkept } from './owning';
 import {
-  advised,
   doer,
   ending,
   fresh,
@@ -33,6 +33,8 @@ import {
 } from './planning';
 import { Reach } from './Reach';
 import { blocked, trouble } from './reading';
+import { Services } from './Services';
+import { lookedUp } from './serving';
 import { barred, refusal as unmarked, unopened, unsent } from './signaling';
 import { hint, idle, timed, wait, type Timer } from './steering';
 import { Work } from './Work';
@@ -313,6 +315,10 @@ export function Tasks({
   const [unreleased, setUnreleased] = useState<string | null>(null);
   // Why the script that tests a release was not taken, when it was not.
   const [unnamed, setUnnamed] = useState<string | null>(null);
+  // The services of the project. Only this screen turns them, so the looks do not ask for them.
+  const [services, setServices] = useState<Known | null>(null);
+  const [serving, setServing] = useState(false);
+  const [unserved, setUnserved] = useState<string | null>(null);
   // What is known of Signal: its drafts, how its last run ended, and its limits.
   const [signal, setSignal] = useState<Signal | null>(null);
   // True while the screen waits for a run of Signal.
@@ -453,6 +459,11 @@ export function Tasks({
     void window.gritship.release.known(project.name).then(
       (known) => shown && setRelease(known),
       // Without it the screen shows no switch, and Forge releases nothing that was not set.
+      () => {},
+    );
+    void window.gritship.services.known(project.name).then(
+      (known) => shown && setServices(known),
+      // Without them the screen shows no switch. A run reads the file by itself.
       () => {},
     );
     void window.gritship.mail.known().then(
@@ -691,6 +702,19 @@ export function Tasks({
     }
   };
 
+  // Switches GitHub on or off for the project.
+  const serve = async (on: boolean) => {
+    setServing(true);
+    setUnserved(null);
+    try {
+      setServices(await window.gritship.services.github(project.name, on));
+    } catch (error) {
+      setUnserved(failed(error));
+    } finally {
+      setServing(false);
+    }
+  };
+
   // Turns the switch of Helm, or one of those with which Helm has other agents work.
   const turn = async (which: 'turn' | 'give' | Timer, on: boolean) => {
     setSteering(which);
@@ -816,6 +840,14 @@ export function Tasks({
           choose={(script) => void choose(script)}
         />
       )}
+      {project.repo && services && (
+        <Services
+          services={services}
+          doing={serving}
+          said={unserved}
+          turn={(on) => void serve(on)}
+        />
+      )}
       <section className="plan" aria-label="Tasks">
         <h2>Tasks</h2>
         {/* Said above the list: the task that it is about can stand far from the end. */}
@@ -837,9 +869,12 @@ export function Tasks({
           {board?.last && !atWork && (
             <p className={board.last.ok ? 'note' : 'note problem'}>{outcome(board.last)}</p>
           )}
-          {board?.last?.ok && board.last.advisories && !atWork && (
-            <p className="note">{advised(board.last.advisories)}</p>
-          )}
+          {!atWork &&
+            lookedUp(board?.last, 'Radar').map((text) => (
+              <p className="note" key={text}>
+                {text}
+              </p>
+            ))}
           {atWork && (
             <p className="note">
               Radar is at work. This can take a few minutes. You can leave this screen, and the run
@@ -856,7 +891,7 @@ export function Tasks({
                     ? turns('Radar', 'Signal')
                     : own
                       ? turns('Radar', called(own.name))
-                      : pledge(project, board.room))}
+                      : pledge(project, board.room, services?.github))}
             </p>
           )}
           {/* What is said of Beacon stands under what is said of Radar. */}
@@ -935,6 +970,7 @@ export function Tasks({
         }
         helm={helm}
         gives={project.repo !== null && helm?.forge.on === true}
+        github={services?.github === true}
         works={own?.id ?? null}
         locked={tending}
         refused={untended}
@@ -948,6 +984,7 @@ export function Tasks({
         pace={(id, often) =>
           void tend(id, () => window.gritship.agents.pace(project.name, id, often))
         }
+        reads={(id, on) => void tend(id, () => window.gritship.agents.reads(project.name, id, on))}
       />
     </>
   );

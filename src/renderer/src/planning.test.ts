@@ -116,6 +116,12 @@ describe('pledge', () => {
     expect(pledge(code, 1)).toContain('adds at most one task to the list');
   });
 
+  it('says what gh reads for the run where GitHub is switched on', () => {
+    expect(pledge(code, 5, true)).toContain(
+      'and Radar gets the list. gh reads the failed runs and the open Dependabot alerts of the repo on GitHub for it too. A run works on your AI plan',
+    );
+  });
+
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
       'Radar has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',

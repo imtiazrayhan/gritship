@@ -69,6 +69,13 @@ describe('the channels between the page and the app', () => {
     );
   });
 
+  it('lets the page ask which services are on for a project, and turn GitHub', () => {
+    for (const channel of ['services:known', 'services:github']) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
   it('lets the page ask for the release switch of a project, turn it, and name its script', () => {
     for (const channel of ['release:known', 'release:turn', 'release:script']) {
       expect(asked).toContain(channel);
@@ -97,13 +104,14 @@ describe('the channels between the page and the app', () => {
     expect(answered).toContain('beacon:run');
   });
 
-  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does', () => {
+  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does and whether it reads GitHub', () => {
     for (const channel of [
       'agents:known',
       'agents:add',
       'agents:change',
       'agents:remove',
       'agents:pace',
+      'agents:reads',
       'agents:run',
     ]) {
       expect(asked).toContain(channel);

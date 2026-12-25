@@ -5,6 +5,7 @@ import {
   change as changeAgent,
   known as agentsOf,
   pace as paceAgent,
+  reads as readsAgent,
   remove as removeAgent,
   run as runAgent,
 } from './engine/agents';
@@ -34,6 +35,7 @@ import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
+import { known as servicesOf, turnGithub } from './engine/services';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {
   correct as correctLogin,
@@ -192,11 +194,13 @@ function start(): void {
   answer('beacon:run', (name) => runBeacon(name));
   answer('agents:known', (name) => agentsOf(name));
   // The name and the assignment of an agent are checked where they are read. Its number is only
-  // compared with the numbers on the record, and only the words for how often are taken.
+  // compared with the numbers on the record, and only the words for how often and a plain yes
+  // are taken.
   answer('agents:add', (name, words) => addAgent(name, words));
   answer('agents:change', (name, id, words) => changeAgent(name, id, words));
   answer('agents:remove', (name, id) => removeAgent(name, id));
   answer('agents:pace', (name, id, often) => paceAgent(name, id, often));
+  answer('agents:reads', (name, id, on) => readsAgent(name, id, on));
   answer('agents:run', (name, id) => runAgent(name, id));
   answer('helm:known', (name) => helmOf(name));
   answer('helm:turn', (name, on) => {
@@ -217,6 +221,8 @@ function start(): void {
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  answer('services:known', (name) => servicesOf(name));
+  answer('services:github', (name, on) => turnGithub(name, on));
   answer('release:known', (name) => releaseOf(name));
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));

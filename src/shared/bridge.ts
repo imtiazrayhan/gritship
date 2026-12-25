@@ -8,6 +8,7 @@ import type { Connected, Connection, Form, Service } from './mail';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
+import type { Services } from './services';
 import type { Marked, Sent, Signal } from './signal';
 
 /** Everything that the page can ask the app for. */
@@ -59,6 +60,8 @@ export interface Bridge {
     remove(name: string, id: number): Promise<Kept>;
     /** Chooses how often Helm has an agent run by itself, while Helm is on. */
     pace(name: string, id: number, often: Often): Promise<Kept>;
+    /** Chooses whether an agent reads GitHub, where GitHub is switched on for the project. */
+    reads(name: string, id: number, on: boolean): Promise<Kept>;
     /** Has one agent run once, on the user's plan, and returns what is known of all of them after it. Its tasks are on the board. This can take minutes. */
     run(name: string, id: number): Promise<Agents>;
   };
@@ -100,6 +103,12 @@ export interface Bridge {
      * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+  };
+  services: {
+    /** The services that the user switched on for a project. */
+    known(name: string): Promise<Services>;
+    /** Switches GitHub on or off for a project. Nothing is read there before the next run of an agent. */
+    github(name: string, on: boolean): Promise<Services>;
   };
   release: {
     /** Whether Forge releases by itself for a project, and the live page that it tests then. */
