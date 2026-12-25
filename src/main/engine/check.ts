@@ -2,7 +2,8 @@
 // that Forge made. These commands come from the repo, and an AI has just written in that repo.
 // So each one runs shut in by the sandbox of the Mac. It reads and writes the copy and nothing
 // that belongs to the user, it has no network, and it can start nothing outside. The copy is
-// thrown away afterwards.
+// thrown away afterwards. After a release, one script that the owner named can run in the same
+// way against the live site. It reaches that site and nothing else.
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -273,8 +274,8 @@ export function managerOf(repo: string): Manager | null {
   return lock ? lock[1](head(path.join(repo, lock[0]))) : null;
 }
 
-/** Reads from a copy of a repo which of its scripts are checks, and what installs its packages. */
-export function plan(repo: string): Plan {
+/** Reads from a copy of a repo which of its scripts are to run, and what installs its packages. */
+export function plan(repo: string, wanted: readonly string[] = KNOWN): Plan {
   let scripts: unknown = null;
   try {
     const all: unknown = plain(repo, 'package.json')
@@ -285,7 +286,7 @@ export function plan(repo: string): Plan {
     // A package.json that cannot be read names no check.
   }
   const named = isRecord(scripts) ? scripts : {};
-  const found = KNOWN.filter((name) => {
+  const found = wanted.filter((name) => {
     const script = named[name];
     return typeof script === 'string' && script.trim() !== '';
   });
@@ -444,9 +445,9 @@ export interface Rules {
   /**
    * install: the packages are downloaded, and no code of the repo runs. check: one script of the
    * repo runs. audit: the tool asks which packages of the lockfile have a known fault, and
-   * nothing is installed.
+   * nothing is installed. live: one script of the repo runs, and reaches the live site.
    */
-  phase: 'install' | 'check' | 'audit';
+  phase: 'install' | 'check' | 'audit' | 'live';
   /**
    * The only folder that the step may write to. It may read it too. An audit writes only to
    * `home` and `tmp` in it.
@@ -457,7 +458,10 @@ export interface Rules {
   tools: Tools;
   /** The tool that installs the packages and runs the scripts. Not there when that is npm. */
   installer?: Installer;
-  /** The port of the gate to the registry of npm. A check has none. */
+  /**
+   * The port of the gate: to the registry of npm for the install and for an audit, and to the
+   * live site for its test. A check has none.
+   */
   port?: number;
   /** The home folder of the user. */
   home: string;
@@ -483,6 +487,9 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
       `${name} is in a folder that GritShip cannot open to a check without the home folder.`,
     );
   }
+  // A check and the test of the live site run a script of the repo. The two other steps ask the
+  // registry of npm, and no code of the repo runs in them.
+  const scripted = phase === 'check' || phase === 'live';
   const readable = [box, ...open, ...(phase === 'install' ? [cache] : [])];
   const writable =
     phase === 'audit'
@@ -491,7 +498,7 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
   // A script of the repo can call the tool by its name. That is a link most of the time, and to
   // follow a link a step has to ask what it is.
   const names =
-    phase === 'check' && installer
+    scripted && installer
       ? HOW[installer.name].names.map((name) => path.join(installer.bin, name))
       : [];
   const asked = [...readable.flatMap(above), ...names.flatMap((file) => [file, ...above(file)])];
@@ -512,9 +519,9 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
     // starts none with any tool.
     ...(phase === 'audit' || (phase === 'install' && installer) ? [] : ['(allow process-fork)']),
     // The install and the audit start node, or the tool that is a program of its own, and
-    // nothing else. A check starts what its script names, and each program that it starts is
-    // shut in by these same rules.
-    phase === 'check'
+    // nothing else. A check and the test of the live site start what their script names, and
+    // each program that it starts is shut in by these same rules.
+    scripted
       ? '(allow process-exec)'
       : `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`,
     '(allow signal (target same-sandbox))',
@@ -539,11 +546,19 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
       `(allow network-outbound ${each('subpath', [box])})`,
     );
   }
-  if (phase !== 'check') {
+  if (phase === 'install' || phase === 'audit') {
     if (typeof port !== 'number' || !Number.isInteger(port)) {
       throw new Error(`The ${phase} has no gate to the registry of npm.`);
     }
     // The gate, and through it the registry of npm. No code of the repo runs in this step.
+    lines.push(`(allow network-outbound (remote tcp "localhost:${port}"))`);
+  }
+  if (phase === 'live') {
+    if (typeof port !== 'number' || !Number.isInteger(port)) {
+      throw new Error('The test of the live site has no gate to it.');
+    }
+    // The gate, and through it the live site. Code of the repo runs in this step, so the gate is
+    // all that keeps it from every other computer.
     lines.push(`(allow network-outbound (remote tcp "localhost:${port}"))`);
   }
   return lines.join('\n') + '\n';
@@ -561,8 +576,13 @@ export interface Shut {
   cache: string;
   /** How long the step may run. */
   minutes: number;
-  /** The port of the gate to the registry of npm, for the install and for an audit. */
+  /**
+   * The port of the gate: to the registry of npm for the install and for an audit, and to the
+   * live site for its test.
+   */
   port?: number;
+  /** The address of the live page, for the test of the live site. */
+  url?: string;
   /** Settings of this step alone. They win over what each step gets. */
   env?: Record<string, string>;
   /**
@@ -582,6 +602,7 @@ export function shut({
   cache,
   minutes,
   port,
+  url,
   env: extra = {},
   last = PRINTED,
 }: Shut): Promise<ExecResult> {
@@ -608,7 +629,9 @@ export function shut({
     npm_config_fund: 'false',
     npm_config_audit: 'false',
   };
-  if (phase !== 'check') {
+  // The two steps that ask the registry of npm, and run no code of the repo.
+  const asks = phase === 'install' || phase === 'audit';
+  if (asks) {
     // No package runs a script of its own at install, and npm starts no git. These win over
     // an .npmrc in the repo.
     env['npm_config_ignore_scripts'] = 'true';
@@ -619,7 +642,7 @@ export function shut({
   if (installer) {
     const how = HOW[installer.name];
     Object.assign(env, how.env({ cache }));
-    if (phase !== 'check') {
+    if (asks) {
       const proxy = `http://127.0.0.1:${String(port)}`;
       Object.assign(
         env,
@@ -627,6 +650,18 @@ export function shut({
         how.atInstall({ cache, major: installer.major, proxy }),
       );
     }
+  }
+  if (phase === 'live') {
+    const proxy = `http://127.0.0.1:${String(port)}`;
+    // Some programs read one name of the proxy, and some the other. node reads neither before the
+    // last line tells it to. The gate passes on https alone, so there is no proxy for http: the
+    // refusal of the gate would look like an answer of the site.
+    Object.assign(env, {
+      LIVE_URL: url ?? '',
+      HTTPS_PROXY: proxy,
+      https_proxy: proxy,
+      NODE_USE_ENV_PROXY: '1',
+    });
   }
   Object.assign(env, extra);
   // `env -i` gives the step these values and nothing of the app's own environment, which can
@@ -713,6 +748,34 @@ function said(did: ExecResult, repo: string, minutes: number): string | null {
   return parts.filter(Boolean).join('\n\n') || null;
 }
 
+/** The test of the owner: a script of the repo that runs against the live site. */
+export interface Live {
+  /** The name of the script in package.json. */
+  script: string;
+  /** The address of the live page. The script gets it, and nothing else that it could not read. */
+  url: string;
+  /** The hosts that the script can reach, each with its port. */
+  hosts: readonly string[];
+}
+
+/** How many minutes the test of the live site may run. A release that does harm stays for as long. */
+const LIVE = 5;
+
+/**
+ * Why the test of the live site did not run, although it was started, or null when it did. A test
+ * that did not run says nothing about the site, so it must not look like one that failed.
+ */
+function unstarted(did: ExecResult): string | null {
+  // The sandbox says so in these words when it does not take the step.
+  if (did.code && did.err.startsWith('sandbox-exec: ')) return did.err;
+  // The shell ends with 127 when a program is not there. pnpm 11 makes a 1 of that. It then prints
+  // no number, and it prints one for every script that ran.
+  const lost = did.out.trimEnd().endsWith('[ELIFECYCLE] Command failed.');
+  if (did.code !== 127 && !lost) return null;
+  const said = /^.*(?:command not found|No such file or directory).*$/m;
+  return said.exec(did.err)?.[0] ?? said.exec(did.out)?.[0] ?? 'It could not be started.';
+}
+
 // The copies that a check or an audit uses now.
 const copies = new Set<string>();
 
@@ -760,6 +823,7 @@ export function tidy(): void {
 export async function check(
   fill: (to: string) => Promise<void>,
   io: Partial<Io> = {},
+  live?: Live,
 ): Promise<Checks> {
   const at: Io = {
     tools,
@@ -785,7 +849,7 @@ export async function check(
     base = box(at.temp, 'gritship-check-');
     const repo = path.join(base, 'box', 'repo');
     await fill(repo + path.sep);
-    const todo = plan(repo);
+    const todo = plan(repo, live && [live.script]);
     if (!todo.ok) return no(todo.why, todo.detail);
     const own = todo.by === 'npm' ? undefined : at.installer(todo.by, found.node);
     if (own === null) return no('tools', todo.by);
@@ -808,6 +872,7 @@ export async function check(
         cache,
         minutes,
         port,
+        url: phase === 'live' ? live?.url : undefined,
       });
 
     const run = async (): Promise<Checks> => {
@@ -815,6 +880,18 @@ export async function check(
       const door = await at.gate(...hosts);
       const installed = await step('install', install, 10, door.port).finally(door.close);
       if (installed.code !== 0) return no('install', said(installed, repo, 10));
+      if (live) {
+        // A gate of its own: the script cannot reach the registry, and no install the live site.
+        const way = await at.gate(...live.hosts);
+        const began = Date.now();
+        const did = await step('live', ['run', live.script], LIVE, way.port).finally(way.close);
+        const why = unstarted(did);
+        if (why) return no('failed', short(why));
+        const ok = did.code === 0;
+        const secs = Math.round((Date.now() - began) / 1000);
+        const one = { name: live.script, ok, secs, out: ok ? null : said(did, repo, LIVE) };
+        return { ran: true, at: now(), steps: [one], left: [] };
+      }
       const steps: Step[] = [];
       for (const [n, name] of todo.scripts.entries()) {
         const began = Date.now();

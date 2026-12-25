@@ -548,6 +548,25 @@ describe('rules', () => {
     expect(text).not.toContain(base.cache);
   });
 
+  it('lets the test of the live site do what a check can do, and reach its gate too', () => {
+    const own: Installer = {
+      name: 'pnpm',
+      bin: '/Users/someone/.npm-global/bin',
+      cmd: [found.node, '/Users/someone/.npm-global/lib/node_modules/pnpm/bin/pnpm.mjs'],
+      root: '/Users/someone/.npm-global/lib/node_modules/pnpm',
+      major: 11,
+    };
+
+    // The rules of a check, letter for letter, and one line more.
+    for (const installer of [undefined, own]) {
+      expect(rules({ ...base, phase: 'live', port: 50123, installer })).toBe(
+        `${rules({ ...base, phase: 'check', installer })}(allow network-outbound (remote tcp "localhost:50123"))\n`,
+      );
+    }
+    expect(() => rules({ ...base, phase: 'live' })).toThrow(/gate/);
+    expect(() => rules({ ...base, phase: 'live', port: 1.5 })).toThrow(/gate/);
+  });
+
   it('lets the install start node alone, reach the gate alone, and keep its downloads', () => {
     const text = rules({ ...base, phase: 'install', port: 50123 });
 
@@ -1223,6 +1242,173 @@ describe('check', () => {
     expect(steps).toEqual([]);
   });
 
+  describe('with the test of the owner against the live site', () => {
+    const live = {
+      script: 'test:live',
+      url: 'https://thing.example/app',
+      hosts: ['thing.example:443', 'www.thing.example:443'],
+    };
+    const files = repoOf({
+      'package.json': pack({ lint: 'eslint .', 'test:live': 'node live.mjs' }),
+      'package-lock.json': lock,
+    });
+
+    it('installs the packages and runs that script alone, once', async () => {
+      const { steps, io, gates, reach } = runner();
+
+      const did = await check(files, io, live);
+
+      expect(did).toEqual({
+        ran: true,
+        at: date,
+        steps: [{ name: 'test:live', ok: true, secs: expect.any(Number) as number, out: null }],
+        left: [],
+      });
+      expect(steps.map((step) => [step.phase, step.cmd, step.minutes, step.port])).toEqual([
+        ['install', ['/bin/node', '/lib/npm-cli.js', 'ci'], 10, 50123],
+        ['live', ['/bin/node', '/lib/npm-cli.js', 'run', 'test:live'], 5, 50123],
+      ]);
+      // The address is for the script, and not for the install.
+      expect(steps.map((step) => step.url)).toEqual([undefined, live.url]);
+      // The install reaches the registry, and the script the live site. No gate opens to both.
+      expect(reach).toEqual([[], live.hosts]);
+      expect(gates).toEqual({ opened: 2, closed: 2 });
+      expect(fs.readdirSync(io.temp)).toEqual([]);
+    });
+
+    it('holds the gate to the live site open for the script, and for nothing else', async () => {
+      const { io, reach, gates } = runner();
+      const open: unknown[] = [];
+      const look = (step: Shut): Promise<ExecResult> => {
+        open.push([step.phase, gates.opened - gates.closed, reach.at(-1)]);
+        return Promise.resolve(fine);
+      };
+
+      await check(files, { ...io, shut: look }, live);
+
+      expect(open).toEqual([
+        ['install', 1, []],
+        ['live', 1, live.hosts],
+      ]);
+      expect(gates).toEqual({ opened: 2, closed: 2 });
+    });
+
+    it('says that the script failed, with the end of what it printed', async () => {
+      const failed = runner({ 'test:live': { code: 1, out: 'expected 200, got 500\n' } });
+      expect(await check(files, failed.io, live)).toEqual({
+        ran: true,
+        at: date,
+        steps: [
+          {
+            name: 'test:live',
+            ok: false,
+            secs: expect.any(Number) as number,
+            out: 'expected 200, got 500',
+          },
+        ],
+        left: [],
+      });
+
+      const late = await check(
+        files,
+        runner({ 'test:live': { code: 124, out: 'so far' } }).io,
+        live,
+      );
+      expect(late).toMatchObject({
+        ran: true,
+        steps: [{ ok: false, out: 'so far\n\nIt ran for 5 minutes and was stopped.' }],
+      });
+    });
+
+    it('says that the script did not run when the commit has none of that name', async () => {
+      const without: Record<string, string>[] = [{ lint: 'eslint .' }, { 'test:live': ' ' }];
+      for (const scripts of without) {
+        const { steps, io } = runner();
+
+        const did = await check(
+          repoOf({ 'package.json': pack(scripts), 'package-lock.json': lock }),
+          io,
+          live,
+        );
+
+        expect(did).toEqual({ ran: false, at: date, why: 'none', detail: null });
+        expect(steps).toEqual([]);
+      }
+      // Each object has these names by itself. None of them is a script.
+      for (const script of ['constructor', '__proto__', 'toString']) {
+        expect(await check(files, runner().io, { ...live, script })).toMatchObject({
+          ran: false,
+          why: 'none',
+        });
+      }
+    });
+
+    it('says that the script did not run when the packages or a tool are missing', async () => {
+      const install = runner({ ci: { code: 1, err: 'npm error code EUSAGE\n' } });
+      expect(await check(files, install.io, live)).toEqual({
+        ran: false,
+        at: date,
+        why: 'install',
+        detail: 'npm error code EUSAGE',
+      });
+      expect(install.steps).toHaveLength(1);
+
+      const none = { ...runner().io, tools: () => null };
+      expect(await check(files, none, live)).toMatchObject({ ran: false, why: 'tools' });
+    });
+
+    it('says that the script did not run when a program that it names is not there', async () => {
+      const lost = 'sh: playwright: command not found';
+      for (const [how, detail] of [
+        [{ code: 127, err: `$ playwright test\n${lost}\n` }, lost],
+        [{ code: 127, out: 'command not found: playwright\n' }, 'command not found: playwright'],
+        [
+          { code: 127, err: 'sh: ./live.sh: No such file or directory\n' },
+          'sh: ./live.sh: No such file or directory',
+        ],
+        // pnpm 11 ends with 1, and names no number only then.
+        [{ code: 1, out: '[ELIFECYCLE] Command failed.\n', err: `${lost}\n` }, lost],
+        [{ code: 127, err: 'Error: spawn /usr/bin/env ENOENT' }, 'It could not be started.'],
+      ] as const) {
+        const did = await check(files, runner({ 'test:live': how }).io, live);
+
+        expect(did, detail).toEqual({ ran: false, at: date, why: 'failed', detail });
+      }
+      // The program was missing, and the script went on and failed by itself.
+      const on = { code: 1, out: '[ELIFECYCLE] Command failed with exit code 1.\n', err: lost };
+      expect(await check(files, runner({ 'test:live': on }).io, live)).toMatchObject({
+        ran: true,
+        steps: [{ ok: false }],
+      });
+    });
+
+    it('says that the script did not run when the sandbox refused it', async () => {
+      const err = 'sandbox-exec: sandbox_apply: Operation not permitted\n';
+      const did = await check(files, runner({ 'test:live': { code: 71, err } }).io, live);
+
+      expect(did).toEqual({
+        ran: false,
+        at: date,
+        why: 'failed',
+        detail: 'sandbox-exec: sandbox_apply: Operation not permitted',
+      });
+      // A script that ends with the same number and says something else did run.
+      expect(
+        await check(files, runner({ 'test:live': { code: 71, err: 'no' } }).io, live),
+      ).toMatchObject({ ran: true, steps: [{ ok: false }] });
+    });
+
+    it('names the background services that were switched off or on meanwhile', async () => {
+      const { io } = runner();
+      const { launchd } = launchdOf(listOf({}), listOf({ 'com.example.sync': 'disabled' }));
+
+      expect(await check(files, { ...io, launchd }, live)).toMatchObject({
+        ran: true,
+        marks: { changed: [{ name: 'com.example.sync', off: true, was: null }], more: 0 },
+      });
+    });
+  });
+
   it('gives the reason when the copy cannot be made, or a step cannot be run', async () => {
     const { io, gates } = runner();
     const broken = () => Promise.reject(new Error('git could not copy the change.'));
@@ -1584,6 +1770,62 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(out['loaded']).not.toBe('ok');
     expect(fs.existsSync(flag)).toBe(false);
     expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
+  }, 60_000);
+
+  it('lets the test of the live site reach its gate, and otherwise no more than a check', async () => {
+    const dir = base(PROBE);
+    const at = await world();
+    process.env['GRITSHIP_TEST_KEY'] = 'a key of the app';
+
+    const did = await shut({
+      phase: 'live',
+      base: dir,
+      cmd: [found.node, 'probe.cjs', ...at.args],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+      port: at.door.port,
+      url: 'https://thing.example/',
+    }).finally(at.close);
+
+    expect(did.err).toBe('');
+    const out = JSON.parse(did.out) as Record<string, string | null>;
+    expect(out).toMatchObject({
+      inRepo: 'ok',
+      inTemp: 'ok',
+      inHome: 'ok',
+      writeOutside: 'EPERM',
+      readOutside: 'EPERM',
+      listOutside: 'EPERM',
+      byOtherName: 'EPERM',
+      home: path.join(dir, 'box', 'home'),
+      key: null,
+      start: 'ok',
+      listen: 'EPERM',
+      before: 'EPERM',
+      gate: 'connected',
+      far: 'EPERM',
+      name: 'unknown',
+    });
+    expect(out['clipboard']).not.toBe('ok');
+    expect(out['keychains']).not.toBe('ok');
+    expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
+  }, 60_000);
+
+  it('gives the test of the live site its address and the way to the gate, and a check neither', async () => {
+    const show = `console.log(JSON.stringify(Object.entries(process.env).filter(([name]) => /url|proxy/i.test(name)).sort()))`;
+    const step = { base: base(show), tools: found, cache: cache(), minutes: 1 };
+    const cmd = [found.node, 'probe.cjs'];
+    const read = async (more: Pick<Shut, 'phase' | 'port' | 'url'>) =>
+      JSON.parse((await shut({ ...step, cmd, ...more })).out) as unknown;
+
+    expect(await read({ phase: 'live', port: 50123, url: 'https://thing.example/' })).toEqual([
+      ['HTTPS_PROXY', 'http://127.0.0.1:50123'],
+      ['LIVE_URL', 'https://thing.example/'],
+      ['NODE_USE_ENV_PROXY', '1'],
+      ['https_proxy', 'http://127.0.0.1:50123'],
+    ]);
+    expect(await read({ phase: 'check' })).toEqual([]);
   }, 60_000);
 
   it('stops what a check left running, and keeps only the end of what it printed', async () => {
