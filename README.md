@@ -48,7 +48,7 @@ Releasing to a live product without a person watching is the risky part. Each ch
 ## Where it stands
 
 - The engine behind GritShip already runs several live sites from one Mac.
-- The app around that engine is at its start: an empty window, with tests and a build.
+- The app around that engine is at its start. Its first screen, "Connect an AI", finds Claude Code and Google's Antigravity tool (agy) on your Mac and says whether each is ready for work. The next step, adding a project, is not built yet.
 - The first version is for the Mac only.
 - The code is under the [MIT license](LICENSE).
 

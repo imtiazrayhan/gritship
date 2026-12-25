@@ -31,3 +31,29 @@ export function staysOnPage(currentUrl: string, targetUrl: string): boolean {
     return false;
   }
 }
+
+/**
+ * True when an address shows the app's own page: the dev server while `npm run dev` runs, and
+ * the file of the page in a build.
+ */
+export function isAppPage(url: string, pageFile: string, devServerUrl?: string): boolean {
+  if (devServerUrl) return staysOnPage(devServerUrl, url);
+  try {
+    const { protocol, host, pathname } = new URL(url);
+    if (protocol !== 'file:' || host) return false;
+    // Compared as plain paths. The browser side does not write the address of a file the way
+    // Node.js does: it leaves '[' and a lone '%' as they are, so two addresses of one file
+    // can differ, and a strict decoder stops at the lone '%'.
+    const plain = pathname.replace(/(?:%[0-9a-f]{2})+/gi, (codes) => {
+      try {
+        return decodeURIComponent(codes);
+      } catch {
+        return codes;
+      }
+    });
+    return plain === pageFile;
+  } catch {
+    // An address that cannot be read is never the app's own page.
+    return false;
+  }
+}

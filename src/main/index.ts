@@ -1,6 +1,11 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
-import { staysOnPage, windowOptions } from './window';
+import { aiState, testAgy } from './engine/connect';
+import { isAppPage, staysOnPage, windowOptions } from './window';
+
+// electron-vite sets this address while `npm run dev` runs.
+const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
+const pageFile = join(__dirname, '../renderer/index.html');
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
@@ -11,16 +16,33 @@ function createWindow(): void {
     if (!staysOnPage(mainWindow.webContents.getURL(), url)) event.preventDefault();
   });
 
-  // electron-vite sets this address while `npm run dev` runs.
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+    void mainWindow.loadFile(pageFile);
   }
 }
 
+/** Answers a request of the app's own page. No frame inside it and no other address is answered. */
+function answer<T>(channel: string, reply: () => Promise<T>): void {
+  ipcMain.handle(channel, (event) => {
+    const frame = event.senderFrame;
+    if (
+      !frame ||
+      frame !== event.sender.mainFrame ||
+      !isAppPage(frame.url, pageFile, devServerUrl)
+    ) {
+      throw new Error('Only the page of the app may ask for this.');
+    }
+    return reply();
+  });
+}
+
 void app.whenReady().then(() => {
+  // The names are the ones that src/preload/index.ts calls.
+  answer('ai:state', () => aiState());
+  answer('ai:test-agy', () => testAgy());
+
   createWindow();
 
   // A Mac app stays open without windows. A click on its Dock icon opens one again.
