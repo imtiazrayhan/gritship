@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Changed, Checks, Forged, Ran, Review, Task } from '../../shared/board';
+import type { Changed, Checks, Forged, Pushed, Ran, Review, Task } from '../../shared/board';
 import { Later, type Job } from './ask';
 import {
   add,
@@ -20,6 +20,7 @@ import {
   PER_RUN,
   printed,
   PRINTED,
+  pushed,
   reopen,
   reviewed,
   run,
@@ -1332,6 +1333,72 @@ describe('forged', () => {
     ]) {
       expect(read(bad)).toEqual(change());
     }
+  });
+
+  it('keeps how the push of a change ended', () => {
+    const root = projects();
+    const read = (pushed: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), pushed } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const at = '2026-12-25T09:45:00.000Z';
+    const commit = 'a'.repeat(40);
+    const sent = { ok: true, at, commit, base: 'main' };
+
+    expect(read(sent)).toEqual(change({ pushed: sent }));
+    // A repo can name its main branch in a way that GritShip does not take: then it is not kept.
+    for (const base of [null, 5, '', 'a b', '../x', 'x..y', '-x', 'x'.repeat(201)]) {
+      expect(read({ ...sent, base })).toEqual(change({ pushed: { ...sent, base: null } }));
+    }
+    expect(read({ ...sent, base: 'release/2.x' })).toEqual(
+      change({ pushed: { ...sent, base: 'release/2.x' } }),
+    );
+    for (const why of ['identity', 'access', 'offline', 'moved', 'failed']) {
+      const failed = { ok: false, at, why, detail: 'fatal: no', commit };
+      expect(read(failed)).toEqual(change({ pushed: failed }));
+      // The commit may not be made yet.
+      expect(read({ ...failed, commit: 'HEAD' })).toEqual(
+        change({ pushed: { ...failed, commit: null } }),
+      );
+    }
+    // What says nothing is left out, and the change stays.
+    for (const bad of [
+      'pushed',
+      [],
+      {},
+      { ...sent, at: 'now' },
+      { ...sent, commit: 'main' },
+      { ...sent, commit: 'a'.repeat(39) },
+      { ...sent, commit: null },
+      { ...sent, ok: 'yes' },
+      { ok: false, at, why: 'tired', detail: null, commit },
+      { ok: 'no', at, why: 'moved', detail: null, commit },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+  });
+
+  it('writes a push only on the change that was pushed', () => {
+    const root = projects();
+    putBoard(root, { tasks: [{ ...old(1), forged: change() }, old(2)], last: null });
+    const sent: Pushed = {
+      ok: true,
+      at: '2026-12-25T09:45:00.000Z',
+      commit: 'b'.repeat(40),
+      base: 'main',
+    };
+
+    expect(pushed('thing', 1, change().at, sent, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent }));
+    // A change that was replaced meanwhile, a task without one, and a task that is gone.
+    for (const [id, at] of [
+      [1, '2026-12-25T11:00:00.000Z'],
+      [2, change().at],
+      [9, change().at],
+    ] as const) {
+      expect(pushed('thing', id, at, sent, root)).toMatchObject({ ok: false, why: 'gone' });
+    }
+    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });
 
   it('writes a reading only on the change that was read', () => {

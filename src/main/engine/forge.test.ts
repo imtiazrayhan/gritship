@@ -15,7 +15,10 @@ import {
   discard,
   FIXES,
   known,
+  page,
   patch,
+  publish,
+  pushRefusal,
   READ,
   recheck,
   SHOWN,
@@ -35,6 +38,13 @@ afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   delete process.env['GIT_CONFIG_GLOBAL'];
 });
+
+/** Gives git the settings of a user. Without an argument: a name and an email for commits. */
+function signed(settings = '[user]\n\tname = Ada Owner\n\temail = ada@example.com\n'): void {
+  const file = path.join(temp('gritship-git-'), 'gitconfig');
+  fs.writeFileSync(file, settings);
+  process.env['GIT_CONFIG_GLOBAL'] = file;
+}
 
 const gitIn = (dir: string, ...args: string[]) =>
   execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -60,6 +70,9 @@ const old = (id: number, more: Partial<Task> = {}): Task => ({
  * website. The board of each holds the tasks of the test.
  */
 function projects(tasks: Task[] = [old(1), old(2)]) {
+  // git gets none of the settings of the user who runs the tests: no name for a commit, no
+  // hook and no signature.
+  signed('');
   const root = temp('gritship-forge-');
   const from = temp('gritship-origin-');
   gitIn(from, 'init', '--quiet');
@@ -1586,6 +1599,526 @@ describe('the second reading', () => {
 
     expect(at.task(1)?.forged).toMatchObject({ checks: failed, review: read() });
     expect(ai.jobs).toHaveLength(2);
+  });
+});
+
+describe('the push', () => {
+  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+  const fine = { right: true, found: [] };
+  const wrong = { right: false, found: ['README.md: the link must be /help, not /docs.'] };
+  const sha = expect.stringMatching(/^[\da-f]{40}$/) as unknown as string;
+  type At = ReturnType<typeof projects>;
+  /** The commit that the stand-in for GitHub has under the branch of a task, or null. */
+  const there = (at: At, id = 1) => {
+    const said = spawnSync(
+      'git',
+      ['rev-parse', '--verify', '--quiet', `refs/heads/gritship/task-${id}`],
+      { cwd: at.from, encoding: 'utf8' },
+    );
+    return said.status === 0 ? said.stdout.trim() : null;
+  };
+  const start = (at: At) => gitIn(at.from, 'rev-parse', 'HEAD');
+  const main = (at: At) => gitIn(at.from, 'branch', '--show-current');
+  const local = (at: At, id = 1) => gitIn(at.clone, 'rev-parse', `gritship/task-${id}`);
+  /** Has Forge change the code, with checks that pass and a reader that finds nothing. */
+  const sound = (at: At, edit: (dir: string) => void = fixLink) =>
+    work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit }, { value: fine }).ask,
+      check: inTurn(passed).check,
+    });
+  /** Has Forge change the code, with checks that pass and nobody to read the change. */
+  const unread = (at: At) =>
+    work('thing', 1, {
+      root: at.root,
+      models,
+      ask: acts({ edit: fixLink }).ask,
+      check: inTurn(passed).check,
+    });
+
+  it('commits what Forge left and pushes the branch of the task, after checks that passed and a reading that found nothing', async () => {
+    const at = projects();
+    signed();
+    const steps = new Set<unknown>();
+    const watch = setInterval(() => steps.add(known('thing', at.root).step), 1);
+
+    const did = await sound(at);
+    clearInterval(watch);
+
+    const commit = there(at);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      checks: passed,
+      review: { read: true, found: [] },
+      pushed: { ok: true, at: date, commit, base: main(at) },
+    });
+    // The commit is the user's own: their name, and the title of the task as its words.
+    expect(gitIn(at.from, 'show', '-s', '--format=%an <%ae>|%cn|%s|%b|%P', commit ?? '')).toBe(
+      `Ada Owner <ada@example.com>|Ada Owner|Fix the link number 1||${start(at)}`,
+    );
+    expect(gitIn(at.from, 'show', `${commit}:README.md`)).toContain('See /docs.');
+    // The branch in the clone stands at the same commit, so the folder can be worked on by hand.
+    expect(local(at)).toBe(commit);
+    expect(steps).toContain('push');
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
+  it('pushes also when the list of background services could not be read', async () => {
+    const at = projects();
+    signed();
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: fixLink }, { value: fine }).ask,
+      check: inTurn({ ...passed, marks: 'unread' }).check,
+    });
+
+    // As for a correction: what GritShip could not read holds nothing up.
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+  });
+
+  it('pushes a change that was corrected after the reading, when the checks pass on it again', async () => {
+    const at = projects();
+    signed();
+    const ai = acts({ edit: fixLink }, { value: wrong }, { edit: (dir) => mend(dir) });
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed, passed).check,
+    });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      review: { then: 'fixed' },
+      pushed: { ok: true, commit: there(at) },
+    });
+    expect(gitIn(at.from, 'show', `${there(at)}:README.md`)).toContain('See /help.');
+  });
+
+  it('does not push by itself a change that the owner should look at first', async () => {
+    const unrun: Checks = { ran: false, at: passed.at, why: 'none', detail: null };
+    const marked: Checks = {
+      ...passed,
+      marks: { changed: [{ name: 'com.example.sync', off: true, was: false }], more: 0 },
+    };
+    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
+    const refuses = { edit: () => {}, value: said({ blocked: 'The reader is wrong.' }) };
+    const workflow = (dir: string) => {
+      fs.mkdirSync(path.join(dir, '.GitHub', 'workflows'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.GitHub', 'workflows', 'ci.yml'), 'on: push\n');
+    };
+    for (const [why, team, list, ways] of [
+      [
+        'a check fails',
+        readers,
+        [{ edit: fixLink }, { edit: add('a') }, { edit: add('b') }],
+        [failed],
+      ],
+      ['no check ran', readers, [{ edit: fixLink }, { value: fine }], [unrun]],
+      [
+        'a background service was switched',
+        readers,
+        [{ edit: fixLink }, { value: fine }],
+        [marked],
+      ],
+      [
+        'what the reader found stands',
+        readers,
+        [{ edit: fixLink }, { value: wrong }, refuses],
+        [passed],
+      ],
+      [
+        'a check fails on the correction',
+        readers,
+        [{ edit: fixLink }, { value: wrong }, { edit: mend }],
+        [passed, failed],
+      ],
+      [
+        'no model could read it',
+        readers,
+        [{ edit: fixLink }, { value: new Later('No model did the job. x') }],
+        [passed],
+      ],
+      ['no second model is there', models, [{ edit: fixLink }], [passed]],
+      // GitHub runs a workflow when its branch arrives, with what the repo trusts it with.
+      ['it changes a workflow of GitHub', readers, [{ edit: workflow }, { value: fine }], [passed]],
+    ] as const) {
+      const at = projects();
+      signed();
+
+      await work('thing', 1, {
+        root: at.root,
+        models: team,
+        ask: acts(...list).ask,
+        check: inTurn(...ways).check,
+      });
+
+      expect(at.task(1)?.forged, why).toMatchObject({ ok: true });
+      expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
+      expect(there(at), why).toBeNull();
+      // No commit was made either.
+      expect(local(at), why).toBe(start(at));
+    }
+  });
+
+  it('does not push by itself a change that moves a file out of .github', async () => {
+    const at = projects();
+    signed();
+    fs.mkdirSync(path.join(at.from, '.github'));
+    fs.writeFileSync(path.join(at.from, '.github', 'owners'), 'ada\n');
+    gitIn(at.from, 'add', '-A');
+    gitIn(at.from, 'commit', '--quiet', '-m', 'owners');
+
+    // git would call this one renamed file, under its new name only.
+    await sound(at, (dir) =>
+      fs.renameSync(path.join(dir, '.github', 'owners'), path.join(dir, 'owners')),
+    );
+
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
+    expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+    expect(there(at)).toBeNull();
+  });
+
+  it('pushes a change when the owner asks for it', async () => {
+    const at = projects();
+    signed();
+    await unread(at);
+    expect(there(at)).toBeNull();
+
+    const going = publish('thing', 1, at.root);
+    expect(known('thing', at.root)).toEqual({ task: 1, step: 'push' });
+    // A second request meanwhile gets the push that goes on.
+    expect(publish('thing', 1, at.root)).toBe(going);
+    const did = await going;
+
+    expect(at.task(1)?.forged).toMatchObject({
+      pushed: { ok: true, at: date, commit: there(at), base: main(at) },
+    });
+    expect(there(at)).toBe(local(at));
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
+  it('commits nothing while git has no name or no email for the commit', async () => {
+    for (const settings of [
+      '',
+      '[user]\n\tname = Ada Owner\n',
+      '[user]\n\temail = ada@example.com\n',
+      '[user]\n\tname =\n\temail = ada@example.com\n',
+    ]) {
+      const at = projects();
+      signed(settings);
+
+      await sound(at);
+
+      // git would make up the missing part from the name of this Mac, and that would go to GitHub.
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: false, at: date, why: 'identity', detail: null, commit: null },
+      });
+      expect(there(at)).toBeNull();
+      expect(local(at)).toBe(start(at));
+    }
+  });
+
+  it('lets a commit hook of the user refuse the commit, and says what the hook said', async () => {
+    const at = projects();
+    const hooks = temp('gritship-hooks-');
+    fs.writeFileSync(
+      path.join(hooks, 'pre-commit'),
+      '#!/bin/sh\necho "no commits on a holiday" >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
+    signed(
+      `[user]\n\tname = Ada Owner\n\temail = ada@example.com\n[core]\n\thooksPath = ${hooks}\n`,
+    );
+
+    await sound(at);
+
+    // The commit is the user's own, so their settings of git count for it.
+    expect(at.task(1)?.forged).toMatchObject({
+      pushed: { ok: false, why: 'failed', detail: 'no commits on a holiday', commit: null },
+    });
+    expect(there(at)).toBeNull();
+    expect(local(at)).toBe(start(at));
+  });
+
+  it('leaves out what was changed in the folder by hand after Forge', async () => {
+    const at = projects();
+    signed();
+    await unread(at);
+    fs.writeFileSync(path.join(at.folder(1), 'README.md'), 'By hand.\n');
+    fs.writeFileSync(path.join(at.folder(1), 'hand.txt'), 'By hand.\n');
+
+    await publish('thing', 1, at.root);
+
+    const commit = there(at) ?? '';
+    expect(gitIn(at.from, 'ls-tree', '-r', '--name-only', commit).split('\n')).toEqual([
+      '.gitignore',
+      'README.md',
+      'old.txt',
+    ]);
+    expect(gitIn(at.from, 'show', `${commit}:README.md`)).toContain('See /docs.');
+    // The folder is left as the owner has it.
+    expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toBe('By hand.\n');
+  });
+
+  it('puts a new change in the place of the one that it pushed before', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    const first = there(at);
+
+    await sound(at, mend);
+
+    const second = there(at) ?? '';
+    expect(second).not.toBe(first);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: second } });
+    // The new commit starts at the repo again, and not at the old change.
+    expect(gitIn(at.from, 'show', '-s', '--format=%P', second)).toBe(start(at));
+    expect(gitIn(at.from, 'show', `${second}:README.md`)).toContain('See /help.');
+  });
+
+  it('does not write over a branch that it did not push', async () => {
+    // The branch was on GitHub before the first push.
+    const before = projects();
+    signed();
+    gitIn(before.from, 'branch', 'gritship/task-1');
+    await sound(before);
+    expect(before.task(1)?.forged).toMatchObject({
+      pushed: { ok: false, why: 'moved', detail: null, commit: local(before) },
+    });
+    expect(there(before)).toBe(start(before));
+
+    // Someone moved the branch after a push.
+    const after = projects();
+    signed();
+    await sound(after);
+    gitIn(after.from, 'commit', '--quiet', '--allow-empty', '-m', 'of someone else');
+    gitIn(after.from, 'branch', '-f', 'gritship/task-1', 'HEAD');
+    const theirs = there(after);
+    await sound(after, mend);
+    expect(after.task(1)?.forged).toMatchObject({
+      pushed: { ok: false, why: 'moved', commit: sha },
+    });
+    expect(there(after)).toBe(theirs);
+  });
+
+  it('pushes again after the branch was deleted on GitHub', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    gitIn(at.from, 'branch', '-D', 'gritship/task-1');
+
+    await sound(at, mend);
+
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+    expect(there(at)).not.toBeNull();
+  });
+
+  it('says why GitHub did not take the push, and makes one commit for a change however often it is pushed', async () => {
+    const at = projects();
+    signed();
+    await unread(at);
+    gitIn(at.clone, 'remote', 'set-url', 'origin', path.join(at.root, 'nowhere'));
+
+    await publish('thing', 1, at.root);
+
+    const commit = local(at);
+    expect(commit).not.toBe(start(at));
+    expect(at.task(1)?.forged).toMatchObject({
+      pushed: {
+        ok: false,
+        at: date,
+        why: 'access',
+        detail: expect.stringContaining('does not appear to be a git repository') as unknown,
+        commit,
+      },
+    });
+
+    gitIn(at.clone, 'remote', 'set-url', 'origin', at.from);
+    await publish('thing', 1, at.root);
+
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit } });
+    expect(there(at)).toBe(commit);
+    expect(gitIn(at.clone, 'rev-list', '--count', 'gritship/task-1')).toBe('2');
+    // A push of what is there already changes nothing.
+    await publish('thing', 1, at.root);
+    expect(there(at)).toBe(commit);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit } });
+  });
+
+  it('shows what Forge changed after the commit as before it, and checks the same files', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    expect(there(at)).not.toBeNull();
+
+    const shown = await patch('thing', 1, 'README.md', at.root);
+    expect(shown).toMatchObject({ ok: true, cut: false });
+    expect(shown.ok && shown.text).toContain('-See /doc.\n+See /docs.');
+
+    const run = inTurn(passed);
+    await recheck('thing', 1, { root: at.root, check: run.check });
+    expect(run.copies).toEqual([['.gitignore', 'README.md', 'old.txt']]);
+    // New checks do not take the push away.
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true } });
+  });
+
+  it('leaves the branch on GitHub when the change is discarded, and can write over it later', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    const first = there(at);
+
+    await discard('thing', 1, at.root);
+
+    expect(there(at)).toBe(first);
+    await sound(at, mend);
+    expect(there(at)).not.toBe(first);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+  });
+
+  it('pushes nothing for a task without a change, and nothing while Forge is at work on another task', async () => {
+    const at = projects();
+    signed();
+
+    expect(await publish('nothing', 1, at.root)).toEqual({
+      ok: false,
+      why: 'unknown',
+      detail: null,
+    });
+    expect(await publish('thing', 9, at.root)).toEqual({ ok: false, why: 'gone', detail: null });
+    expect(await publish('thing', 1, at.root)).toEqual({
+      ok: false,
+      why: 'failed',
+      detail: 'This task has no change in its folder to push.',
+    });
+    expect(await publish('example.com', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
+
+    await unread(at);
+    let other: unknown;
+    const ai = tools(async (dir) => {
+      fixLink(dir);
+      other = await publish('thing', 1, at.root);
+    });
+    await work('thing', 2, { root: at.root, models, ask: ai.ask, check: inTurn(passed).check });
+    expect(other).toEqual({ ok: false, why: 'busy', detail: '2' });
+    expect(there(at)).toBeNull();
+  });
+});
+
+describe('pushRefusal', () => {
+  it('reads from the words of git why a push was not taken', () => {
+    for (const [said, why] of [
+      [
+        ' ! [rejected]        abc -> gritship/task-1 (stale info)\nerror: failed to push some refs',
+        'moved',
+      ],
+      [
+        "remote: Permission to owner/thing.git denied to someone.\nfatal: unable to access 'https://github.com/owner/thing.git/': The requested URL returned error: 403",
+        'access',
+      ],
+      [
+        'ERROR: Permission to owner/thing.git denied to deploy key\nfatal: Could not read from remote repository.',
+        'access',
+      ],
+      [
+        "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+        'access',
+      ],
+      [
+        'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.',
+        'access',
+      ],
+      [
+        "fatal: unable to access 'https://github.com/owner/thing.git/': Could not resolve host: github.com",
+        'offline',
+      ],
+      ['error: pack-objects died of signal 9', 'failed'],
+    ] as const) {
+      expect(pushRefusal(said), said).toBe(why);
+    }
+    expect(pushRefusal('', true)).toBe('offline');
+  });
+});
+
+describe('page', () => {
+  const pushed = (base: string | null) => ({
+    ok: true,
+    at: '2026-12-25T10:10:00.000Z',
+    commit: 'a'.repeat(40),
+    base,
+  });
+  const change = (more: object = {}) => ({
+    ok: true,
+    at: '2026-12-25T10:00:00.000Z',
+    by: 'claude',
+    branch: 'gritship/task-1',
+    folder: '~/x',
+    files: [{ path: 'README.md', added: 1, removed: 1 }],
+    more: 0,
+    ...more,
+  });
+  const put = (root: string, tasks: object[]) =>
+    fs.writeFileSync(path.join(root, 'thing', 'board.json'), JSON.stringify({ tasks, last: null }));
+
+  it('names the page of GitHub on which a pull request for the pushed branch is made', () => {
+    const at = projects();
+    const task = old(1, { title: 'Fix the link & more', why: 'A visitor gets an error page.' });
+    put(at.root, [{ ...task, forged: change({ pushed: pushed('main') }) }]);
+
+    // The form of GitHub is filled with the words of the task, and nothing of an AI tool.
+    expect(page('thing', 1, at.root)).toBe(
+      'https://github.com/owner/thing/compare/main...gritship/task-1?quick_pull=1&title=Fix+the+link+%26+more&body=A+visitor+gets+an+error+page.%0A%0AChange+the+link+to+%2Fdocs.%0A%0ADone+when%3A+The+link+opens+the+docs.',
+    );
+
+    put(at.root, [{ ...task, forged: change({ pushed: pushed(null) }) }]);
+    expect(page('thing', 1, at.root)).toMatch(
+      /^https:\/\/github\.com\/owner\/thing\/compare\/gritship\/task-1\?quick_pull=1&title=/,
+    );
+  });
+
+  it('cuts long words of a task, so that the address stays one that GitHub takes', () => {
+    const at = projects();
+    // A letter outside the plain ones takes six places or more in an address.
+    const task = old(1, { why: 'ü'.repeat(400), todo: '𝒳'.repeat(400), done: 'é'.repeat(400) });
+    put(at.root, [{ ...task, forged: change({ pushed: pushed('main') }) }]);
+
+    const address = page('thing', 1, at.root) ?? '';
+    expect(address.length).toBeGreaterThan(1000);
+    expect(address.length).toBeLessThanOrEqual(6000);
+    expect(address).toMatch(/&body=(%C3%BC)+.*%E2%80%A6$/);
+    // No letter is cut in two.
+    expect(decodeURIComponent(address)).not.toContain('\ufffd');
+
+    put(at.root, [
+      { ...old(1, { title: 'ü'.repeat(120) }), forged: change({ pushed: pushed('main') }) },
+    ]);
+    expect(page('thing', 1, at.root)).toContain(`title=${'%C3%BC'.repeat(120)}&body=A+visitor`);
+  });
+
+  it('names no page for a change that is not pushed', () => {
+    const at = projects();
+    const failed = {
+      ok: false,
+      at: '2026-12-25T10:10:00.000Z',
+      why: 'moved',
+      detail: null,
+      commit: null,
+    };
+    put(at.root, [
+      { ...old(1), forged: change() },
+      { ...old(2), forged: change({ pushed: failed }) },
+      old(3),
+    ]);
+
+    for (const id of [1, 2, 3, 9, '1']) expect(page('thing', id, at.root)).toBeNull();
+    expect(page('nothing', 1, at.root)).toBeNull();
+    expect(page('example.com', 1, at.root)).toBeNull();
   });
 });
 

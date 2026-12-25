@@ -17,6 +17,7 @@ import type {
   Marks,
   Note,
   Priority,
+  Pushed,
   Ran,
   Review,
   Step,
@@ -25,6 +26,7 @@ import type {
   Unfixed,
   Unchecked,
   Unforged,
+  Unpushed,
   Unrun,
 } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
@@ -344,6 +346,34 @@ function reviewOf(value: unknown): Review | null {
   return { read: false, at, why, detail };
 }
 
+const UNPUSHED: readonly Unpushed[] = ['identity', 'access', 'offline', 'moved', 'failed'];
+
+/**
+ * The name of a branch as GitHub gave it, or null. The name becomes part of a web address and
+ * of an order to git, so only a plain one is kept.
+ */
+export function branchName(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^[\w][\w./-]{0,199}$/.test(value)) return null;
+  return value.includes('..') ? null : value;
+}
+
+/** The name of a commit as git writes it, or null. */
+export const commitName = (value: unknown): string | null =>
+  typeof value === 'string' && /^[\da-f]{40,64}$/.test(value) ? value : null;
+
+/** How a push ended, as it was saved. Null when it does not show. */
+function pushedOf(value: unknown): Pushed | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at } = value;
+  const commit = commitName(value['commit']);
+  if (value['ok'] === true) {
+    return commit ? { ok: true, at, commit, base: branchName(value['base']) } : null;
+  }
+  const why = UNPUSHED.find((one) => one === value['why']);
+  if (value['ok'] !== false || !why) return null;
+  return { ok: false, at, why, detail: line(value['detail'], 300) || null, commit };
+}
+
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -362,6 +392,7 @@ export function forgedOf(value: unknown): Forged | null {
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
+    const pushed = pushedOf(value['pushed']);
     return {
       ok: true,
       at,
@@ -373,6 +404,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
+      ...(pushed ? { pushed } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -847,6 +879,23 @@ export function forged(
       if (words) next.notes = [...(task.notes ?? []), { at: now(), text: words, by: 'forge' }];
       return next;
     }),
+  );
+}
+
+/** Writes on a task how the push of the change ended that Forge made at `at`. */
+export function pushed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  result: Pushed,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, pushed: result } }
+        : not('gone'),
+    ),
   );
 }
 

@@ -3,7 +3,8 @@
 // the task which files it changed, for the owner to look at, and runs the checks of the project
 // on a copy of the change. A check that fails goes back to the AI with what it printed, a few
 // times at most. A second model then reads the change, and what it finds goes back to the AI
-// once. Nothing is committed and nothing is pushed.
+// once. A change that passed all of this is committed, and its branch is pushed to GitHub for
+// a pull request. Nothing reaches the main branch of the repo.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,16 +13,20 @@ import type {
   Checks,
   Filed,
   Forged,
+  Pushed,
   Review,
   Step,
   Task,
   Unfixed,
+  Unpushed,
 } from '../../shared/board';
 import type { Forge, Forging, Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
 import {
+  branchName,
   checked,
+  commitName,
   data,
   FILES,
   forged,
@@ -29,6 +34,7 @@ import {
   known as boardOf,
   lines,
   object,
+  pushed,
   reviewed,
   text,
 } from './board';
@@ -36,7 +42,7 @@ import { check } from './check';
 import { aiState } from './connect';
 import { exec } from './exec';
 import { find, line, live, short } from './profile';
-import { fault, git, newest, projectsRoot, shown, type Newest } from './project';
+import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -764,8 +770,32 @@ async function once(
     after = await examine(project, folder, id, next.at, io);
   }
   after = await second();
+  after = await offered();
   if (!after.ok && after.why === 'gone') await clear();
   return after;
+
+  /** The push of a change that needs no look of the owner first. */
+  async function offered(): Promise<Forging> {
+    if (!after.ok) return after;
+    const task = after.board.tasks.find((one) => one.id === id);
+    const change = task?.forged;
+    if (!task || !change?.ok || !sound(change)) return after;
+    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
+    // A change in that folder is looked at first. A moved file counts under both its names.
+    const paths = await inWork(adminOf(clone, id), work, [
+      'diff',
+      '--cached',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      'HEAD',
+    ]);
+    if (paths.code !== 0 || paths.out.split('\0').some((one) => /^\.github\//i.test(one))) {
+      return after;
+    }
+    now.step = 'push';
+    return told(pushed(project.name, id, change.at, await send(folder, task), io.root));
+  }
 
   /** The second reading of a change that no check failed on, and what follows from it. */
   async function second(): Promise<Forging> {
@@ -803,6 +833,124 @@ async function once(
     // The corrected change is checked again, and nobody reads it again.
     now.step = 'checks';
     return examine(project, folder, id, next.at, io);
+  }
+}
+
+/**
+ * True when a change may go to GitHub without a look of the owner first: every check of the
+ * project passed on it, no background service was switched meanwhile, and a second model read
+ * it and left nothing open.
+ */
+function sound(change: Made): boolean {
+  const { checks, review } = change;
+  if (!checks?.ran || checks.steps.some((step) => !step.ok)) return false;
+  if (checks.marks && checks.marks !== 'unread') return false;
+  return review?.read === true && (!review.found.length || review.then === 'fixed');
+}
+
+/** The longest address of a pull request page that GritShip makes. */
+const LINK = 6000;
+
+/** The name that the branch of a task has on GitHub. */
+const headOf = (id: number) => `refs/heads/${branchOf(id)}`;
+/**
+ * Where the clone remembers the commit that GritShip pushed last for a task. It outlives the
+ * folder and the branch of the task, so that a later change of the task can take the place of
+ * the pushed one.
+ */
+const sentOf = (id: number) => `refs/gritship/pushed/task-${id}`;
+
+/** Why GitHub did not take a push, from git's own words. */
+export function pushRefusal(said: string, timedOut = false): Unpushed {
+  if (/stale info|\[rejected\]/i.test(said)) return 'moved';
+  // GitHub says this to a sign-in that may read the repo and may not write to it.
+  if (/permission to \S+ denied|returned error: 403/i.test(said)) return 'access';
+  const why = gitRefusal(said, timedOut);
+  return why === 'access' || why === 'offline' ? why : 'failed';
+}
+
+/**
+ * Commits what Forge left of a task and pushes the branch of the task to GitHub. git does both
+ * with the settings and the sign-in that it has on this Mac, so the commit is the user's own:
+ * under their name, with their hooks and their signature. Only what Forge left is committed.
+ * What was changed in the folder by hand since is not staged, and stays out.
+ *
+ * The branch on GitHub is written only when it is not there, or stands where GritShip left
+ * it. A branch that someone else made or moved holds work that is not GritShip's.
+ */
+async function send(folder: string, task: Task): Promise<Pushed> {
+  const clone = cloneOf(folder);
+  const work = workOf(folder, task.id);
+  const admin = adminOf(clone, task.id);
+  let commit: string | null = null;
+  const fail = (why: Unpushed, detail: string | null = null): Pushed => ({
+    ok: false,
+    at: new Date().toISOString(),
+    why,
+    detail: detail && short(detail),
+    commit,
+  });
+  const said = async (args: string[]) => {
+    const did = await inWork(admin, work, args);
+    if (did.code !== 0) throw new Error(fault(did.err) ?? `git ${args[0]} failed in the folder.`);
+    return did.out.trim();
+  };
+  try {
+    if (!ours(admin, work)) return fail('failed', 'This task has no change in its folder to push.');
+    // git makes up a name and an email that are not set, from the name of this Mac and of its
+    // user. A commit goes to GitHub, so nothing is made up.
+    for (const key of ['user.name', 'user.email']) {
+      const set = await inClone(clone, ['config', '--get', key]);
+      if (set.code !== 0 || !set.out.trim()) return fail('identity');
+    }
+    // A change that was committed at an earlier push is not committed again.
+    if ((await said(['write-tree'])) !== (await said(['rev-parse', 'HEAD^{tree}']))) {
+      await said(['commit', '--quiet', '-m', task.title]);
+    }
+    commit = commitName(await said(['rev-parse', '--verify', 'HEAD^{commit}']));
+    if (!commit) throw new Error('git did not name the commit.');
+
+    const head = headOf(task.id);
+    const there = await inClone(clone, ['ls-remote', '--symref', 'origin', 'HEAD', head], 120_000);
+    if (there.code !== 0) {
+      return fail(pushRefusal(there.err, there.code === 124), fault(there.err));
+    }
+    const rows = there.out.split('\n').map((row) => row.split('\t'));
+    const remote = commitName(rows.find((row) => row[1] === head)?.[0]);
+    const base = branchName(
+      rows
+        .find((row) => row[1] === 'HEAD' && row[0]?.startsWith('ref: refs/heads/'))?.[0]
+        ?.slice(16),
+    );
+    const kept = await inClone(clone, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${sentOf(task.id)}^{commit}`,
+    ]);
+    const sent = kept.code === 0 ? kept.out.trim() : null;
+    if (remote && remote !== sent && remote !== commit) return fail('moved');
+    if (remote !== commit) {
+      const did = await inClone(
+        clone,
+        // The lease holds between the look above and the push: git writes the branch only
+        // while GitHub still has it as it was seen.
+        [
+          'push',
+          '--quiet',
+          `--force-with-lease=${head}:${remote ?? ''}`,
+          'origin',
+          `${commit}:${head}`,
+        ],
+        300_000,
+      );
+      if (did.code !== 0) return fail(pushRefusal(did.err, did.code === 124), fault(did.err));
+    }
+    const noted = await inClone(clone, ['update-ref', sentOf(task.id), commit]);
+    if (noted.code !== 0) throw new Error(fault(noted.err) ?? 'git could not note the push.');
+    return { ok: true, at: new Date().toISOString(), commit, base };
+  } catch (error) {
+    return fail('failed', reason(error));
   }
 }
 
@@ -873,6 +1021,65 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
   return done;
 }
 
+/**
+ * Commits the change that a task has and pushes its branch to GitHub, and returns the board as
+ * it is after that. This is for a change that Forge did not push by itself: the owner looked
+ * at it, and wants it on GitHub. No AI is asked.
+ */
+export function publish(name: unknown, id: unknown, root = projectsRoot): Promise<Forging> {
+  const project = find(name, root);
+  if (!project) return Promise.resolve(no('unknown'));
+  const folder = path.join(root, project.name);
+  const now = going.get(folder);
+  if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
+  const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
+  if (!task) return Promise.resolve(no('gone'));
+  const change = task.forged;
+  if (!change?.ok || !ours(adminOf(cloneOf(folder), task.id), workOf(folder, task.id))) {
+    return Promise.resolve(no('failed', 'This task has no change in its folder to push.'));
+  }
+  const done = send(folder, task)
+    .then((result): Forging => {
+      const noted = pushed(project.name, task.id, change.at, result, root);
+      if (noted.ok) return { ok: true, board: noted.board };
+      return noted.why === 'gone'
+        ? no('gone')
+        : no('failed', noted.detail ?? 'How the push ended could not be written on the board.');
+    })
+    .finally(() => going.delete(folder));
+  going.set(folder, { id: task.id, step: 'push', done });
+  return done;
+}
+
+/**
+ * The page of GitHub on which a pull request is made for the pushed branch of a task, or null
+ * when the change of the task is not pushed. The words of the task fill the form there, and
+ * the user can change them before the pull request is made.
+ */
+export function page(name: unknown, id: unknown, root = projectsRoot): string | null {
+  const project = find(name, root);
+  const task = project && boardOf(project.name, root).tasks.find((one) => one.id === id);
+  const sent = task?.forged?.ok ? task.forged.pushed : undefined;
+  // The address is opened in the browser of the user, so only one of GitHub is made.
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.exec(project?.repo ?? '')?.[0];
+  if (!task || !sent?.ok || !repo) return null;
+  const words = [task.why, task.todo, task.done && `Done when: ${task.done}`]
+    .filter(Boolean)
+    .join('\n\n');
+  const branches = sent.base ? `${sent.base}...${branchOf(task.id)}` : branchOf(task.id);
+  const link = (body: string) =>
+    `${repo}/compare/${branches}?${new URLSearchParams({ quick_pull: '1', title: task.title, body })}`;
+  // GitHub refuses an address that is too long, and a letter can take nine places in one. So
+  // the words are cut by the length of the address, and whole letters stay whole.
+  const letters = [...words];
+  let address = link(words);
+  for (let keep = letters.length; address.length > LINK && keep > 0;) {
+    keep = Math.floor(keep / 2);
+    address = link(keep ? `${letters.slice(0, keep).join('')}…` : '');
+  }
+  return address;
+}
+
 /** What Forge does for a project now. It asks no AI. */
 export function known(name: unknown, root = projectsRoot): Forge {
   const project = find(name, root);
@@ -918,10 +1125,13 @@ export async function patch(
   const work = workOf(folder, task.id);
   const admin = adminOf(cloneOf(folder), task.id);
   if (!ours(admin, work)) return { ok: false, why: 'gone', detail: null };
-  // What Forge changed is what it left when its work ended. A later change by hand is not in it.
+  // What Forge changed is what it left when its work ended. A later change by hand is not in
+  // it. After the commit of a push, the change is what the commit added.
+  const committed = task.forged?.ok ? task.forged.pushed?.commit : null;
   const said = await inWork(admin, work, [
     'diff',
     '--cached',
+    ...(committed ? [`${committed}^`] : []),
     '--no-color',
     ...PLAIN,
     '--',

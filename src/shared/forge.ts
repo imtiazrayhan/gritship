@@ -37,9 +37,9 @@ export interface Forge {
   task: number | null;
   /**
    * What goes on for that task: an AI changes the code, the checks of the project run, an AI
-   * corrects the change, or a second model reads it.
+   * corrects the change, a second model reads it, or its branch is pushed to GitHub.
    */
-  step: 'code' | 'checks' | 'fix' | 'read' | null;
+  step: 'code' | 'checks' | 'fix' | 'read' | 'push' | null;
 }
 
 /** What Forge changed in one file, as text. */

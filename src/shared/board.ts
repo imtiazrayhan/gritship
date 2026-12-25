@@ -122,6 +122,34 @@ export interface Fixes {
   detail: string | null;
 }
 
+/** Why a change was not pushed to GitHub. */
+export type Unpushed =
+  /** git on this Mac has no name or no email to put on a commit. */
+  | 'identity'
+  /** GitHub did not let this Mac in: git has no sign-in there, or the sign-in may not write to the repo. */
+  | 'access'
+  /** GitHub could not be reached. */
+  | 'offline'
+  /** The branch of the task on GitHub holds something that GritShip did not push. It is left as it is. */
+  | 'moved'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * How the push of a change ended. `at` is when, as an ISO date. `commit` names the commit
+ * that holds the change.
+ */
+export type Pushed =
+  | {
+      ok: true;
+      at: string;
+      commit: string;
+      /** The main branch of the repo on GitHub at that moment, or null when GitHub did not name it. */
+      base: string | null;
+    }
+  /** `commit` is null when no commit was made. */
+  | { ok: false; at: string; why: Unpushed; detail: string | null; commit: string | null };
+
 /** What a second model said of a change after it read it. `at` is when, as an ISO date. */
 export type Review =
   | {
@@ -165,6 +193,8 @@ export type Forged =
       fixes?: Fixes;
       /** Not there while a check fails on the change, and when no second model is there. */
       review?: Review;
+      /** Not there before a push of the change was tried. */
+      pushed?: Pushed;
     }
   | { ok: false; at: string; why: Unforged; detail: string | null };
 
