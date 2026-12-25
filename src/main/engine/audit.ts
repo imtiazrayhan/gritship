@@ -6,8 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Listed, Unlisted } from '../../shared/board';
+import type { Board, Listed, Unlisted } from '../../shared/board';
 import { isRecord } from './ask';
+import { run } from './board';
 import {
   box,
   drop,
@@ -27,6 +28,7 @@ import {
 } from './check';
 import { exec, type ExecResult } from './exec';
 import { line } from './profile';
+import { projectsRoot } from './project';
 
 /** The advisories that Radar gets. */
 export const GIVEN = 20;
@@ -405,3 +407,7 @@ export async function audit(clone: string, io: Partial<Io> = {}): Promise<Audit>
     if (base) drop(base);
   }
 }
+
+/** Has Radar run once for a project, with the list. The page asks for it, and so does Helm. */
+export const radar = (name: unknown, root = projectsRoot): Promise<Board> =>
+  run(name, { root, audit });

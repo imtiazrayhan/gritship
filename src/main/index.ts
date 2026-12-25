@@ -8,8 +8,9 @@ import {
   remove as removeAgent,
   run as runAgent,
 } from './engine/agents';
+import { radar } from './engine/audit';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
-import { add as addTask, close, comment, known as boardOf, reopen, run } from './engine/board';
+import { add as addTask, close, comment, known as boardOf, reopen } from './engine/board';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
@@ -180,7 +181,7 @@ function start(): void {
   answer('projects:read', (name) => read(name));
   answer('projects:correct', (name, words) => correct(name, words));
   answer('board:known', (name) => boardOf(name));
-  answer('board:run', (name) => run(name));
+  answer('board:run', (name) => radar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the
   // user are cut to size where they are read.
   answer('board:close', (name, id, as) => close(name, id, as));

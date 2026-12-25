@@ -17,6 +17,7 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import { radar } from './audit';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   data,
@@ -26,7 +27,6 @@ import {
   NAMED,
   object,
   ranOf,
-  run,
   said,
   settle,
   text,
@@ -758,7 +758,7 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
     root,
     models: readers,
     ask: live('helm'),
-    radar: (project) => run(project, { root }),
+    radar: (project) => radar(project, root),
     beacon: (project) => runBeacon(project, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),

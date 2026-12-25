@@ -194,6 +194,8 @@ describe('run', () => {
     expect(job?.sites).toBeUndefined();
     expect(job?.model).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
     expect(job?.prompt).toContain('You are Beacon, an agent of GritShip');
+    // The known faults in packages are a matter of Radar.
+    expect(job?.prompt).not.toMatch(/advisor/i);
     expect(beacon).toEqual({
       last: {
         ok: true,

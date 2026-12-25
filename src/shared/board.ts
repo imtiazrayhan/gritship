@@ -377,7 +377,15 @@ export type Listed =
 
 /** How a run of Radar ended. `at` is when, as an ISO date. */
 export type Ran =
-  | { ok: true; at: string; by: 'agy' | 'claude'; added: number; summary: string }
+  | {
+      ok: true;
+      at: string;
+      by: 'agy' | 'claude';
+      added: number;
+      summary: string;
+      /** Not there after a run for a website, after a run of Beacon, and in an older record. */
+      advisories?: Listed;
+    }
   | { ok: false; at: string; why: Unrun; detail: string | null };
 
 /** The board of a project as it is now. */

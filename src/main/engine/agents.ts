@@ -303,7 +303,9 @@ export function pace(name: unknown, id: unknown, often: unknown, root = projects
 /** An agent of the owner as the run of Radar needs it: its mark, its request, and where its record goes. */
 const filer = ({ id, name, assignment }: Held): Filer => ({
   agent: { id, name },
-  brief: (...asked) => brief({ name, assignment }, ...asked),
+  // The faults in packages that Radar gets with these are not for an agent of the owner.
+  brief: (project, profile, board, room, hosts, today) =>
+    brief({ name, assignment }, project, profile, board, room, hosts, today),
   keep: (folder, last) => {
     // Read again: the owner may have added an agent, or chosen something for this one, meanwhile.
     const saved = load(folder);
