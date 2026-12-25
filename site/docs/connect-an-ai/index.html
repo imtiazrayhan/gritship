@@ -57,6 +57,7 @@
       <li><a href="/docs/connect-an-ai" aria-current="page">Connect an AI</a></li>
       <li><a href="/docs/add-a-project">Add a project</a></li>
       <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -161,7 +162,7 @@
           <dd>For example, your Google plan is out of quota. Nothing is put down, and you can run the test again.</dd>
         </div>
       </dl>
-      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
+      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
       <p>Once a tool is ready, the screen lists which models do which work, in the order that they are tried.</p>
@@ -180,12 +181,12 @@
       <ul>
         <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web.</li>
         <li>The second reading goes the other way round. A change is read by a model that did not write it.</li>
-        <li>A job moves to the next model when a model is out of quota, is unavailable, fails, or answers in the wrong shape.</li>
+        <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
         <li>With agy alone, a job that needs the web waits until Claude Code is connected.</li>
       </ul>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Only the models for “Finding work” have work today: they <a href="/docs/read-a-project">read a project</a>. “Writing changes” and “Second reading” belong to agents that are not built yet.</p>
+        <p>Only the models for “Finding work” have work today: they <a href="/docs/read-a-project">read a project</a>, and they do the runs of <a href="/docs/tasks">Radar</a>. “Writing changes” and “Second reading” belong to agents that are not built yet.</p>
       </div>
 
       <h2 id="account">What GritShip sees of your account</h2>

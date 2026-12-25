@@ -57,6 +57,7 @@
       <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
       <li><a href="/docs/add-a-project">Add a project</a></li>
       <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -85,11 +86,13 @@
   your-repo/
     project.json    <span class="say">the link of the project, and when it was added</span>
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
+    board.json      <span class="say">the tasks, after a run of Radar</span>
     repo/           <span class="say">the clone of the repo</span>
   yoursite.com/
     project.json
-    profile.json</code></pre>
-      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>.</p>
+    profile.json
+    board.json</code></pre>
+      <p>A website project has no <code>repo</code> folder. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a>.</p>
 
       <h3>project.json</h3>
 <pre tabindex="0"><code>{
@@ -131,13 +134,42 @@
 }</code></pre>
       <p><code>by</code> is the tool that read the project: <code>claude</code> or <code>agy</code>. <code>corrected</code> is true after you <a href="/docs/read-a-project#correct">changed the words</a>.</p>
 
-      <h3>If you change a file by hand</h3>
+      <h3 id="board">board.json</h3>
+<pre tabindex="0"><code>{
+  "tasks": [
+    {
+      "id": 1,
+      "key": "booking-accepts-a-past-time",
+      "title": "Refuse a booking for a time that has passed",
+      "priority": "p1",
+      "auto": true,
+      "why": "A customer can book a time that is over. The salon then gets a message for a visit that cannot happen.",
+      "evidence": "app/api/bookings/route.ts, line 42: the time is saved without a check against the present time.",
+      "todo": "Compare the time with the present time in the route, and answer with an error when it has passed. Add a test for it.",
+      "done": "A request with a past time gets an error, and the new test passes.",
+      "added": "2026-12-24T18:20:05.000Z",
+      "by": "claude"
+    }
+  ],
+  "last": {
+    "ok": true,
+    "at": "2026-12-24T18:20:05.000Z",
+    "by": "claude",
+    "added": 1,
+    "summary": "The booking route accepts a time that has passed. I saw no other fault."
+  }
+}</code></pre>
+      <p><code>priority</code> is <code>p1</code>, <code>p2</code> or <code>p3</code>: broken or unsafe, an improvement, nice to have. <code>auto</code> is true for a task that <a href="/docs/tasks#task">Forge could do alone</a>. <code>key</code> is the short name that keeps a task from being added twice. <code>last</code> says how the last run ended. After a run that failed, it holds the reason in place of a summary.</p>
+
+      <h3 id="by-hand">If you change a file by hand</h3>
       <p>GritShip reads these files each time it needs them, and it trusts them no more than text from outside.</p>
       <ul>
         <li>An address in <code>project.json</code> counts only in the form that the app writes. A folder without a <code>project.json</code> that names a repo or a website is left out of your projects.</li>
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
+        <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
+        <li>A task cannot be closed in the app yet. To take one off the list, remove its whole entry from <code>board.json</code>.</li>
       </ul>
-      <p>The clone in <code>repo</code> belongs to the agents. Do your own work in your own copy of the repo.</p>
+      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo.</p>
 
       <h2 id="cache">The limits test</h2>
 <pre tabindex="0"><code>~/.cache/gritship/
@@ -147,7 +179,7 @@
       <p>These two are not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
 
       <h2 id="temporary">Temporary folders</h2>
-      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one.</p>
+      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar on a website.</p>
 
       <h2 id="never">What GritShip never keeps</h2>
       <ul>
@@ -157,7 +189,7 @@
         <li><strong>An API key.</strong> GritShip uses none.</li>
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading or a run of Radar opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -169,6 +201,7 @@
           <tbody>
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
+            <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
           </tbody>
@@ -177,7 +210,7 @@
       <p>A folder whose name starts with a dot is hidden in the Finder. Press Command-Shift-Period there to show it, or use Terminal.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
-        <a class="prev" href="/docs/read-a-project"><span>Before</span>Read a project</a>
+        <a class="prev" href="/docs/tasks"><span>Before</span>Tasks</a>
         <a class="next" href="/docs/what-a-job-can-touch"><span>Next</span>What a job can touch</a>
       </nav>
       <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>

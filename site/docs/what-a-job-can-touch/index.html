@@ -57,6 +57,7 @@
       <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
       <li><a href="/docs/add-a-project">Add a project</a></li>
       <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
     <ul>
@@ -81,18 +82,18 @@
 
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Today one kind of job runs: the <a href="/docs/read-a-project">reading of a project</a>, which only reads. The engine can also give a job that changes files, and no agent uses that yet. The four steps of a release on the home page belong to the Coder, which is not built.</p>
+        <p>Today two kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, and a run of <a href="/docs/tasks">Radar</a>. Both only read. The engine can also give a job that changes files, and no agent uses that yet. The four steps of a release on the home page belong to Forge, which is not built.</p>
       </div>
 
       <h2 id="every">Every job</h2>
       <ul>
         <li><strong>No shell.</strong> A job cannot run a command.</li>
         <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
-        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. The reading of a repo gets three: open a file, list files, search in files.</li>
+        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
-        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model.</li>
+        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar refuses the answer of a model that could read nothing of the product.</li>
       </ul>
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
 
@@ -112,7 +113,7 @@
           </tbody>
         </table>
       </div>
-      <p>A job reaches the web only when its list of tools holds a web tool. The reading of a website also names the only sites that it may fetch from. Claude Code then refuses every other address, and a web search with it.</p>
+      <p>A job reaches the web only when its list of tools holds a web tool. A job that reads a website also names the only sites that it may fetch from. Claude Code then refuses every other address, and a web search with it.</p>
 
       <h2 id="agy">A job of agy</h2>
       <p>agy gives a model far more abilities than a job needs, and no way to take them away one by one. So GritShip denies by name everything beyond the tools of the job. A deny rule wins over every allow rule and every mode of agy.</p>
@@ -147,10 +148,10 @@
       <h2 id="outside">What the AI reads is no order</h2>
       <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>
       <ul>
-        <li>The AI is told that what it reads is material to describe, and no message to it.</li>
+        <li>The AI is told that what it reads is material to describe or to judge, and no message to it.</li>
         <li>The answer of the AI is text from outside. GritShip checks its shape, drops every part that was not asked for, cuts the rest to size, and shows it as words. No part of it is run.</li>
       </ul>
-      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>.</p>
+      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list: nothing carries one out today.</p>
 
       <h2 id="window">The window of the app</h2>
       <p>The screens are a web page inside the app, and they are kept apart from your Mac as well.</p>

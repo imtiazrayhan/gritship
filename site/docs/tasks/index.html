@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks · GritShip docs</title>
+<meta name="description" content="Radar is the first agent of GritShip that works. A run has an AI look at your product and write down what is worth doing next, as tasks. It changes nothing.">
+<link rel="canonical" href="https://www.gritship.com/docs/tasks">
+<meta property="og:url" content="https://www.gritship.com/docs/tasks">
+<meta property="og:title" content="Tasks · GritShip docs">
+<meta property="og:description" content="Radar is the first agent of GritShip that works. A run has an AI look at your product and write down what is worth doing next, as tasks. It changes nothing.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/run-from-source">Run it from source</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks" aria-current="page">Tasks</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Tasks</h1>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. Press “Run Radar now”. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#run">What a run does</a>
+        <a href="#looks-for">What Radar looks for</a>
+        <a href="#task">What a task holds</a>
+        <a href="#limits">How many tasks</a>
+        <a href="#messages">What the screen can say</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <p>The tasks are on the screen of a project, below the suggested agents. They show once the project <a href="/docs/read-a-project">has been read</a>. Radar works from what GritShip understood of the product, and that includes <a href="/docs/read-a-project#correct">your own words</a>.</p>
+
+      <h2 id="run">What a run does</h2>
+      <h3>A project with a repo</h3>
+      <ol class="steps">
+        <li><p>GritShip fetches the newest state of the repo from GitHub, whatever branch is the main one there, and sets the clone to that state.</p></li>
+        <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. So a run changes no file and runs no command of the repo.</p></li>
+        <li><p>GritShip checks the answer of the AI and adds its tasks to the list.</p></li>
+      </ol>
+      <p>The AI is told to read what it needs to judge the product: the README and the docs, the pages or routes, the code that does the main work, and its tests.</p>
+
+      <h3>A project with a website</h3>
+      <p>Claude Code fetches the page that you gave. It is told to fetch at most eight more pages of the same site, the ones that a visitor needs most. It can fetch from the name of that site only, with and without <code>www</code>. Every other address is refused.</p>
+      <p>agy cannot fetch a page when it runs by itself. A website gets a run only when Claude Code is ready.</p>
+
+      <h3>For both</h3>
+      <ul>
+        <li>A run works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the first screen shows</a>.</li>
+        <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
+        <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
+        <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
+        <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already.</li>
+        <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
+        <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
+        <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run.</li>
+      </ul>
+      <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
+
+      <h2 id="looks-for">What Radar looks for</h2>
+      <h3>In a repo</h3>
+      <ul>
+        <li>Something that is broken or unsafe now, and that the code shows. The task names the file and the line.</li>
+        <li>Something that the README, the docs or a page promises, and that the code does not do.</li>
+        <li>A part that carries risk and that no test covers.</li>
+        <li>A public page that fails at its job: it has no clear title or description, a link in it leads nowhere, or its first sentences do not say what the product is.</li>
+        <li>A small change that clearly helps the people the product is for.</li>
+      </ul>
+
+      <h3>On a website</h3>
+      <ul>
+        <li>A page that is broken: an error, a link that leads nowhere, text that is missing.</li>
+        <li>A page that does not say what the product is, who it is for, or what to do next.</li>
+        <li>Something that one page says and another page contradicts.</li>
+        <li>What a search engine needs and a page lacks: a title, a description, one main heading.</li>
+      </ul>
+
+      <h3>What it is told to leave out</h3>
+      <ul>
+        <li>Whatever it did not see. An empty list is a good answer.</li>
+        <li>More than one change in a task. A task is one small, separate change.</li>
+        <li>What is on the list already, also when it is worded differently.</li>
+        <li>A third-party script, tracker, service or package. An A/B test or a price experiment.</li>
+      </ul>
+      <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
+
+      <h2 id="task">What a task holds</h2>
+      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. Each task has one of three more labels:</p>
+      <dl class="says">
+        <div>
+          <dt>Broken or unsafe</dt>
+          <dd>Something is broken or unsafe now.</dd>
+        </div>
+        <div>
+          <dt>Improvement</dt>
+          <dd>A clear improvement.</dd>
+        </div>
+        <div>
+          <dt>Nice to have</dt>
+          <dd>Good to do, and not pressing.</dd>
+        </div>
+      </dl>
+      <p>Press a task to open it. It has four parts, in the words of the AI:</p>
+      <dl class="says">
+        <div>
+          <dt>Why it matters</dt>
+          <dd>What the product or its users gain.</dd>
+        </div>
+        <div>
+          <dt>What was seen</dt>
+          <dd>What the AI saw, and where.</dd>
+        </div>
+        <div>
+          <dt>What to do</dt>
+          <dd>The change, written so that another person can make it without a question.</dd>
+        </div>
+        <div>
+          <dt>Done when</dt>
+          <dd>How to tell that the task is done.</dd>
+        </div>
+      </dl>
+      <p>A title has 120 letters at most, and each part 1,200. The last line of a task says who it waits for:</p>
+      <dl class="says">
+        <div>
+          <dt>“Forge could do this alone.”</dt>
+          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. It is not built yet, so the task waits.</dd>
+        </div>
+        <div>
+          <dt>“This one needs you.”</dt>
+          <dd>The task needs an account, a payment, a message to a person, a decision that is yours, or something outside the repo. Every task of a website project reads so: there is no repo that an agent could change.</dd>
+        </div>
+      </dl>
+
+      <h2 id="limits">How many tasks</h2>
+      <ul>
+        <li><strong>A run adds 5 tasks at most.</strong> When the list has room for fewer, the most important ones are kept.</li>
+        <li><strong>A list takes 40 tasks.</strong> A task cannot be closed yet. So a full list stays full, and Radar adds no more.</li>
+        <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when the list has that name already, or when its title shares most of its words with a title on the list.</li>
+      </ul>
+      <p>The tasks, and how the last run ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
+
+      <h2 id="messages">What the screen can say</h2>
+      <dl class="says">
+        <div>
+          <dt>“Radar has not run for this project yet.”</dt>
+          <dd>Below it the screen says what a run does, and how many tasks it may add.</dd>
+        </div>
+        <div>
+          <dt>“Radar is at work.”</dt>
+          <dd>A run goes on. It can take a few minutes, and you can leave the screen.</dd>
+        </div>
+        <div>
+          <dt>“Claude Code did the last run, on 24 December 2026 at 18:20, and added 3 tasks.”</dt>
+          <dd>The screen names the tool, which is Claude Code or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing new adds no task, and that is a good run too.</dd>
+        </div>
+        <div>
+          <dt>“The run of 24 December 2026 at 18:20 added no task.”</dt>
+          <dd>The run could not do its work. The reason follows, in one of the messages below.</dd>
+        </div>
+        <div>
+          <dt>“The newest state of the repo could not be fetched.”</dt>
+          <dd>git on your Mac could not bring the clone up to date, and the screen quotes what git said. Check your internet connection and this Mac’s sign-in to GitHub, then try again. No AI was asked.</dd>
+        </div>
+        <div>
+          <dt>“No AI could do the run now.”</dt>
+          <dd>Each model was out of quota, was unavailable, failed, answered in the wrong shape, or could read nothing of the product. The screen quotes what the tools said. Try again later.</dd>
+        </div>
+        <div>
+          <dt>“The board is full: it holds 40 tasks, and a task cannot be closed yet. Radar adds no more.”</dt>
+          <dd>See <a href="#limits">How many tasks</a>.</dd>
+        </div>
+        <div>
+          <dt>“No AI tool is ready.”</dt>
+          <dd>Go back to the AI tools and <a href="/docs/connect-an-ai">connect one</a>.</dd>
+        </div>
+        <div>
+          <dt>“Only Claude Code can read a website, and Claude Code is not ready.”</dt>
+          <dd>The project is a website, and only agy is connected.</dd>
+        </div>
+        <div>
+          <dt>“GritShip has not read this project yet.”</dt>
+          <dd>The <code>profile.json</code> of the project is gone or cannot be used. Have the project read first.</dd>
+        </div>
+        <div>
+          <dt>“This project is not in the folder of GritShip any more.”</dt>
+          <dd>Its folder was moved or deleted while the app was open. Go back to the projects.</dd>
+        </div>
+        <div>
+          <dt>“That did not work.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason. One reason is “The file board.json of this project cannot be read”: see <a href="/docs/files-on-your-mac#by-hand">If you change a file by hand</a>.</dd>
+        </div>
+      </dl>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>Radar runs only when you press its button: no agent runs on a schedule yet. A task cannot be closed, changed or commented on yet. And no task is carried out. Forge, Beacon and Signal are not built, and neither is Helm, the agent that is to steer the other four.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/read-a-project"><span>Before</span>Read a project</a>
+        <a class="next" href="/docs/files-on-your-mac"><span>Next</span>Files on your Mac</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+  </div>
+</footer>
+</body>
+</html>
