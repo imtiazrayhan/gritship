@@ -27,6 +27,7 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
+import { takePath } from './terminal';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -131,8 +132,16 @@ async function open(address: string | null): Promise<boolean> {
 }
 
 function start(): void {
+  // From its source code the app has the PATH of the Terminal that started it.
+  const path = app.isPackaged ? takePath().catch(() => {}) : null;
+
   // The names are the ones that src/preload/index.ts calls.
-  answer('ai:state', () => aiState());
+  answer('ai:state', async () => {
+    // An AI tool can need a program that only the Terminal finds. This is the first question of
+    // the page, and the page goes on from there: so nothing that starts a program comes before.
+    await path;
+    return aiState();
+  });
   answer('ai:test-agy', () => testAgy());
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
