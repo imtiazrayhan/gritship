@@ -2182,6 +2182,7 @@ describe('the push', () => {
       time = waits(),
       edit: (dir: string) => void = fixLink,
       open = gh().open,
+      online = () => Promise.resolve(true),
     ) =>
       work('thing', 1, {
         root: at.root,
@@ -2190,6 +2191,7 @@ describe('the push', () => {
         check: inTurn(passed).check,
         look: page.look,
         pause: time.pause,
+        online,
         open,
       });
 
@@ -2279,6 +2281,7 @@ describe('the push', () => {
         check: inTurn(passed).check,
         look: page.look,
         pause: waits().pause,
+        online: () => Promise.resolve(true),
       });
       expect(at.task(1)?.forged).not.toHaveProperty('pushed');
 
@@ -2404,6 +2407,28 @@ describe('the push', () => {
       });
       expect(tip(at)).toBe(began);
       expect(time.waited).toEqual([]);
+    });
+
+    it('undoes no release for looks that got no answer while this Mac had no network', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      // It answers before the release and at two looks after it. Then the Mac is without a
+      // network for five looks, and after that the page answers as before.
+      const page = live(true, true, true, false, false, false, false, false, true);
+      let asked = 0;
+      const offline = () => {
+        asked++;
+        return Promise.resolve(false);
+      };
+
+      await releasing(at, page, waits(), fixLink, gh().open, offline);
+
+      const commit = there(at);
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, commit, test: 'held' } });
+      expect(at.task(1)?.forged).not.toHaveProperty('released.undo');
+      expect(tip(at)).toBe(commit);
+      expect(asked).toBe(5);
     });
 
     it('undoes a release when the live page stops answering', async () => {

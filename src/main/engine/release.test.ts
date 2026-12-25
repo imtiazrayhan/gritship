@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fine, holds, known, LOOKS, PACE, STRIKES, turn } from './release';
+import { fine, holds, known, LOOKS, online, PACE, STRIKES, turn } from './release';
 
 const made: string[] = [];
 const servers: http.Server[] = [];
@@ -272,6 +272,9 @@ describe('fine', () => {
 });
 
 describe('holds', () => {
+  /** This Mac has its network. */
+  const up = () => Promise.resolve(true);
+
   /** A page that answers as the list says, look by look, and then as its last entry says. */
   function watched(...answers: boolean[]) {
     const waits: number[] = [];
@@ -291,7 +294,7 @@ describe('holds', () => {
   it('is true when the page answers at every look, and waits before each one', async () => {
     const page = watched(true);
 
-    expect(await holds('https://thing.example/', page.look, page.pause)).toBe(true);
+    expect(await holds('https://thing.example/', page.look, page.pause, up)).toBe(true);
     expect(page.looks()).toBe(LOOKS);
     expect(page.waits).toEqual(Array.from({ length: LOOKS }, () => PACE));
   });
@@ -303,7 +306,7 @@ describe('holds', () => {
       return Promise.resolve(true);
     };
 
-    await holds('https://thing.example/app', look, () => Promise.resolve());
+    await holds('https://thing.example/app', look, () => Promise.resolve(), up);
 
     expect([...asked]).toEqual(['https://thing.example/app']);
   });
@@ -311,7 +314,7 @@ describe('holds', () => {
   it('is false as soon as the page gave no answer several times in a row', async () => {
     const page = watched(true, true, false);
 
-    expect(await holds('https://thing.example/', page.look, page.pause)).toBe(false);
+    expect(await holds('https://thing.example/', page.look, page.pause, up)).toBe(false);
     // Not watched to the end: each minute that a broken release stays is a minute of harm.
     expect(page.looks()).toBe(2 + STRIKES);
   });
@@ -321,7 +324,7 @@ describe('holds', () => {
     const blip = Array.from({ length: STRIKES - 1 }, () => false);
     const page = watched(true, ...blip, true, ...blip, true);
 
-    expect(await holds('https://thing.example/', page.look, page.pause)).toBe(true);
+    expect(await holds('https://thing.example/', page.look, page.pause, up)).toBe(true);
     expect(page.looks()).toBe(LOOKS);
   });
 
@@ -329,12 +332,80 @@ describe('holds', () => {
     const before = Array.from({ length: LOOKS - 1 }, () => true);
 
     const back = watched(...before, false, false, true);
-    expect(await holds('https://thing.example/', back.look, back.pause)).toBe(true);
+    expect(await holds('https://thing.example/', back.look, back.pause, up)).toBe(true);
     // The last look of the ten minutes got no answer, so the test did not end there.
     expect(back.looks()).toBe(LOOKS + 2);
 
     const gone = watched(...before, false);
-    expect(await holds('https://thing.example/', gone.look, gone.pause)).toBe(false);
+    expect(await holds('https://thing.example/', gone.look, gone.pause, up)).toBe(false);
     expect(gone.looks()).toBe(LOOKS - 1 + STRIKES);
+  });
+
+  /** A Mac that reaches the internet as the list says, question by question, and then as its last entry says. */
+  function mac(...answers: boolean[]) {
+    let asked = 0;
+    return {
+      asked: () => asked,
+      online: () => Promise.resolve(answers[Math.min(asked++, answers.length - 1)] ?? true),
+    };
+  }
+
+  it('does not count a look against the page while this Mac has no network', async () => {
+    // The Mac wakes from its sleep, and its network comes back two minutes later.
+    const page = watched(false, false, false, false, false, true);
+    const net = mac(false);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(true);
+    expect(page.looks()).toBe(LOOKS);
+    // Only a look without an answer asks whether the Mac is online.
+    expect(net.asked()).toBe(5);
+  });
+
+  it('counts a look without an answer once this Mac has its network again', async () => {
+    const page = watched(false);
+    const net = mac(false, false, true);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(false);
+    expect(page.looks()).toBe(2 + STRIKES);
+  });
+
+  it('keeps what it counted before the network went away', async () => {
+    const page = watched(false);
+    const net = mac(true, true, false, false, true, true);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(false);
+    expect(page.looks()).toBe(2 + STRIKES);
+  });
+
+  it('waits for as long as this Mac has no network, also past the ten minutes', async () => {
+    const offline = Array.from({ length: LOOKS + 30 }, () => false);
+    const page = watched(...offline, true);
+    const net = mac(false);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(true);
+    expect(page.looks()).toBe(LOOKS + 31);
+  });
+});
+
+describe('online', () => {
+  it('is true when the address answers, also with an error', async () => {
+    const server = http.createServer((_request, response) => {
+      response.statusCode = 503;
+      response.end('down');
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as { port: number };
+
+    expect(await online(`http://127.0.0.1:${String(port)}/`)).toBe(true);
+  });
+
+  it('is false when nothing answers', async () => {
+    const server = http.createServer();
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as { port: number };
+    await new Promise((done) => server.close(done));
+
+    expect(await online(`http://127.0.0.1:${String(port)}/`)).toBe(false);
   });
 });

@@ -69,21 +69,46 @@ export async function fine(url: string, timeout = 15_000): Promise<boolean> {
 }
 
 /**
+ * True when this Mac reaches the internet now. GitHub is asked, because an undo of a release
+ * needs GitHub too. Any answer counts, also an error. Nothing of the answer is read or kept.
+ */
+export async function online(url = 'https://github.com/', timeout = 10_000): Promise<boolean> {
+  try {
+    const response = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeout),
+    });
+    await response.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Watches a page after a release. True when it still answers at the end, and false as soon as
  * it gave no answer several times in a row. While the last look got no answer, the watch goes
  * on: it ends with a page that answers, or with one that counts as broken.
+ *
+ * A look without an answer counts against the page only when this Mac is online in that moment.
+ * A Mac that wakes from its sleep can be without a network for minutes, and a release that did
+ * no harm must not be undone for that. While the Mac has no network, the watch waits.
  */
 export async function holds(
   url: string,
   look: (url: string) => Promise<boolean>,
   pause: (ms: number) => Promise<void>,
+  isOnline: () => Promise<boolean>,
 ): Promise<boolean> {
   let missed = 0;
   for (let looks = 1; ; looks++) {
     await pause(PACE);
-    missed = (await look(url)) ? 0 : missed + 1;
+    const answered = await look(url);
+    if (answered) missed = 0;
+    else if (await isOnline()) missed++;
     if (missed >= STRIKES) return false;
-    if (looks >= LOOKS && missed === 0) return true;
+    if (looks >= LOOKS && answered) return true;
   }
 }
 

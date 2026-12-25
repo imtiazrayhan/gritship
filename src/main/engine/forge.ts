@@ -52,7 +52,7 @@ import { exec } from './exec';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
-import { fine, holds, stateOf } from './release';
+import { fine, holds, online, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -446,6 +446,8 @@ export interface Io {
   look: (url: string) => Promise<boolean>;
   /** Waits between two looks at the live page. */
   pause: (ms: number) => Promise<void>;
+  /** True when this Mac reaches the internet now. */
+  online: () => Promise<boolean>;
   /** Has gh make a pull request in a repo. */
   open: (repo: string, form: Form) => Promise<Opened>;
 }
@@ -1046,7 +1048,7 @@ async function release(
       test: null,
     } as const;
     note(out);
-    if (await holds(url, io.look, io.pause)) return { ...out, test: 'held' };
+    if (await holds(url, io.look, io.pause, io.online)) return { ...out, test: 'held' };
     return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main) };
   } catch (error) {
     return not('failed', reason(error));
@@ -1108,6 +1110,7 @@ const ready = (io: Partial<Io>): Io => ({
   check,
   look: fine,
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
+  online,
   open,
   ...io,
 });
