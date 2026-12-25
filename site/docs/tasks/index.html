@@ -239,7 +239,7 @@
       <p>For a project with a repo, the section of Helm has a second switch, “Tasks for Forge”. It is off at first. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button.</p>
       <ul>
         <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
-        <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, before a person read the change. Any other change waits for you on its task.</li>
+        <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, with <a href="#pull">a pull request</a>, before a person read the change. Any other change waits for you on its task.</li>
         <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
         <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app.</li>
         <li><strong>Each task once.</strong> Helm does not give a task again when Forge left no change, or after you discarded the change. Only you can have Forge work on it again, with the button.</li>
@@ -307,7 +307,7 @@
       </dl>
 
       <h2 id="forge">Forge</h2>
-      <p>Forge is the agent that changes code. It works on one task when you ask it to, or when <a href="#give">Helm gives it the task</a>: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>, where you make the pull request. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change. That changes only when you switch <a href="#release">the release</a> on for the project.</p>
+      <p>Forge is the agent that changes code. It works on one task when you ask it to, or when <a href="#give">Helm gives it the task</a>: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>. GritShip then <a href="#pull">makes the pull request</a>. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change. That changes only when you switch <a href="#release">the release</a> on for the project.</p>
       <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
@@ -323,6 +323,7 @@
         <li><p>When no check fails, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
         <li><p>When every check passed and the second reading left nothing to correct, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
         <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering.</p></li>
+        <li><p>When GritShip pushed the change by itself and did not release it, <a href="#pull">it makes the pull request</a>.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
@@ -331,8 +332,8 @@
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
-      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. “Open the pull request page” opens GitHub in your browser, on the page where you make the pull request. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, and whether the release was undone.</p>
-      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub. What Forge wrote under the task stays.</p>
+      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, and whether the release was undone.</p>
+      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails. No AI is asked, so the checks spend nothing of your AI plan.</p>
@@ -380,17 +381,29 @@
       </ul>
 
       <h3 id="push">The push to GitHub</h3>
-      <p>GritShip commits a change and pushes the branch of its task to GitHub, so that you can make a pull request from it. It makes no pull request, and it merges nothing. It pushes to no other branch, unless you switched <a href="#release">the release</a> on.</p>
+      <p>GritShip commits a change and pushes the branch of its task to GitHub, and makes <a href="#pull">the pull request</a> for a change that it pushed by itself. It merges nothing. It pushes to no other branch, unless you switched <a href="#release">the release</a> on.</p>
       <ul>
         <li><strong>By itself, for a change that passed everything.</strong> Every check of the project passed, a second model read the change, and nothing that it found is left open. No background service was switched while the checks ran, and the change touches nothing in the folder <code>.github</code>. Any other change waits: you look at it, and “Commit and push the branch” sends it when you want that.</li>
         <li><strong>Why .github waits.</strong> GitHub runs a workflow as soon as its branch arrives, with the secrets that the repo gives to workflows. So a change to that folder leaves your Mac only after you read it.</li>
-        <li><strong>A push can start things.</strong> Your repo may run GitHub Actions on each branch, and a host such as Vercel may build a preview of it. They run the code of the change with what your repo gives them, outside <a href="/docs/what-a-job-can-touch#checks">the limits that GritShip sets on your Mac</a>. At that moment only AI models have read the change.</li>
+        <li><strong>A push can start things.</strong> Your repo may run GitHub Actions on each branch and on each pull request, and a host such as Vercel may build a preview of it. They run the code of the change with what your repo gives them, outside <a href="/docs/what-a-job-can-touch#checks">the limits that GritShip sets on your Mac</a>. At that moment only AI models have read the change.</li>
         <li><strong>The commit is yours.</strong> git makes it with the name and the email that it has for you on this Mac, and with the title of the task as its message. No line in it names an AI. Your own git settings count: a commit hook that you set for all your repos runs and can refuse the commit, and the commit is signed when you set that. When git has no name or no email for you, GritShip commits nothing, because git would make them up from the name of your Mac.</li>
         <li><strong>Only what Forge left.</strong> What you changed in the folder by hand after Forge is not in the commit. It stays in the folder.</li>
         <li><strong>With the sign-in of git.</strong> GritShip has no sign-in to GitHub and asks for none. git pushes with the sign-in that it has on this Mac, the one that also fetched the repo. When that sign-in may not write to the repo, the task says so.</li>
         <li><strong>It writes over its own branch only.</strong> GritShip remembers the commit that it pushed for a task. “Have Forge start again” puts the new change in the place of the pushed one. A branch named <code>gritship/task-4</code> that GritShip did not push, or that someone moved since, is left as it is, and the task says so.</li>
-        <li><strong>The pull request is yours to make.</strong> “Open the pull request page” opens the page of GitHub that compares the branch with the main branch, with the title and the words of the task filled in. You can change them there. Very long words are cut.</li>
-        <li><strong>Discard does not reach GitHub.</strong> “Discard the change” removes the folder and the branch on your Mac. A pushed branch stays on GitHub until you delete it there.</li>
+        <li><strong>Discard does not reach GitHub.</strong> “Discard the change” removes the folder and the branch on your Mac. A pushed branch stays on GitHub until you delete it there, and its pull request stays open until you close it there.</li>
+      </ul>
+
+      <h3 id="pull">The pull request</h3>
+      <p>After a push that GritShip made by itself, it makes the pull request too. For that it starts <code>gh</code>, the command-line tool of GitHub. Install <code>gh</code> from <a href="https://cli.github.com">cli.github.com</a>, and run <code>gh auth login</code> in Terminal once.</p>
+      <ul>
+        <li><strong>One pull request, and nothing else.</strong> GritShip has <code>gh</code> do this one thing. It merges nothing, closes nothing and writes no comment.</li>
+        <li><strong>With the sign-in of gh.</strong> <code>gh</code> uses the sign-in that it has on this Mac, so the pull request is made in your name. GritShip never reads that sign-in, and it gives <code>gh</code> no token.</li>
+        <li><strong>With the words of the task.</strong> The title is the title of the task. The text says why the task matters, what was to do and when it is done. Very long words are cut. GitHub reads the text as it reads your own: a name after an @ tells that person, and words such as “closes #4” close that issue when you merge.</li>
+        <li><strong>Not after a release.</strong> When <a href="#release">the release</a> put the change on the main branch, there is nothing left to pull, and GritShip makes no pull request. A change that was not released gets one.</li>
+        <li><strong>Not after your own push.</strong> When you push with “Commit and push the branch”, you make the pull request. “Open the pull request page” opens the page of GitHub that compares the branch with the main branch, with the title and the words of the task filled in. You can change them there.</li>
+        <li><strong>Once for a branch.</strong> When a pull request is open for the branch already, GritShip names that one. “Have Forge start again” puts the new change into it.</li>
+        <li><strong>No second try by itself.</strong> When <code>gh</code> cannot make the pull request, the task says why, and “Open the pull request page” stays. The branch is on GitHub in each case.</li>
+        <li><strong>Said once.</strong> GritShip does not look at the pull request again. The task goes on naming it after you merged or closed it.</li>
       </ul>
 
       <h3 id="release">The release</h3>
@@ -399,7 +412,7 @@
         <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first.</li>
         <li><strong>Only what GritShip pushed by itself.</strong> Every check passed, a second model read the change and left nothing open, and the change touches nothing in <code>.github</code>. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
         <li><strong>A look before.</strong> GritShip asks for the live page before the release. When the page gives no answer then, nothing is released: a look afterwards would prove nothing.</li>
-        <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change stays on its branch for a pull request.</li>
+        <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change gets <a href="#pull">a pull request</a> in place of a release.</li>
         <li><strong>A look for 10 minutes.</strong> After the push, GritShip asks for the live page every 30 seconds, for 10 minutes. It notes only whether the page answers, and keeps nothing of the page. No AI is asked.</li>
         <li><strong>The undo.</strong> When the page gives no answer 4 times in a row, GritShip undoes the release: the main branch gets one more commit, which puts the files back as they were. git makes that commit with your name, and its message says which commit it reverts. Nothing is forced. When the main branch got other commits since, GritShip leaves it as it is, and the task says how to undo the release by hand.</li>
         <li><strong>The change stays.</strong> After an undo the change is still in its folder and on its branch. The main branch holds both commits then, so GitHub has no pull request to offer for that branch. “Have Forge start again” makes a new change.</li>
@@ -416,7 +429,27 @@
         </div>
         <div>
           <dt>“GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 10:09. Nothing reached the main branch.”</dt>
-          <dd>The branch is on GitHub. “Open the pull request page” is below.</dd>
+          <dd>The branch is on GitHub. The next line says what came of <a href="#pull">the pull request</a>. After a push with the button there is no such line, and you make the pull request.</dd>
+        </div>
+        <div>
+          <dt>“Pull request 12 for this change was open on GitHub on 25 December 2026 at 10:09.”</dt>
+          <dd>GritShip made it, or found it open for the branch. “Open pull request 12” is below. Read the change on GitHub, and merge it when you want it.</dd>
+        </div>
+        <div>
+          <dt>“GritShip made no pull request on 25 December 2026 at 10:09: gh, the command-line tool of GitHub, is not on this Mac.”</dt>
+          <dd>Install <code>gh</code> and sign it in with <code>gh auth login</code>. Then GritShip makes the next one. For this change, press “Open the pull request page”.</dd>
+        </div>
+        <div>
+          <dt>“gh, the command-line tool of GitHub, has no sign-in on this Mac that may make one in this repo.”</dt>
+          <dd><code>gh</code> is not signed in, or its account may not write to the repo. The screen quotes what <code>gh</code> said. Run <code>gh auth login</code> in Terminal. For this change, press “Open the pull request page”.</dd>
+        </div>
+        <div>
+          <dt>“GitHub could not be reached for the pull request on 25 December 2026 at 10:09.”</dt>
+          <dd>The branch is on GitHub. Press “Open the pull request page” later.</dd>
+        </div>
+        <div>
+          <dt>“GritShip got no pull request from gh, the command-line tool of GitHub, on 25 December 2026 at 10:09.”</dt>
+          <dd>Something else went wrong, and the screen quotes what <code>gh</code> said. “Open the pull request page” shows whether there is one.</dd>
         </div>
         <div>
           <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github.”</dt>
@@ -464,15 +497,15 @@
         </div>
         <div>
           <dt>“GritShip did not release the change on 25 December 2026 at 10:10: the live page https://www.example.com/ gave no answer before the release.”</dt>
-          <dd>Nothing reached the main branch. The change is on its branch, and you can make the pull request.</dd>
+          <dd>Nothing reached the main branch. The change is on its branch, and the next line says what came of <a href="#pull">the pull request</a>.</dd>
         </div>
         <div>
           <dt>“GritShip did not release the change on 25 December 2026 at 10:10: the main branch on GitHub got other commits after Forge began, and GritShip forces nothing.”</dt>
-          <dd>Make the pull request for the branch, or press “Have Forge start again”: Forge then begins at the newest commit.</dd>
+          <dd>Merge <a href="#pull">the pull request</a> of the change, or press “Have Forge start again”: Forge then begins at the newest commit.</dd>
         </div>
         <div>
           <dt>“GitHub did not take the change on the main branch on 25 December 2026 at 10:10. A rule of the repo protects that branch.”</dt>
-          <dd>The repo asks for a pull request, or for something else that a plain push does not have. The screen quotes what GitHub said. With such a rule, Forge cannot release by itself: make the pull request.</dd>
+          <dd>The repo asks for a pull request, or for something else that a plain push does not have. The screen quotes what GitHub said. With such a rule, Forge cannot release by itself: merge <a href="#pull">the pull request</a> of the change.</dd>
         </div>
         <div>
           <dt>“The page gave no answer, or it answered with an error or asked for a sign-in.”</dt>
@@ -750,7 +783,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub. The checks work only for a project that installs with npm. Forge makes no pull request by itself and merges none. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. The checks work only for a project that installs with npm. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and its test of a release is a look at one page: it runs no test of yours against the live site. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
