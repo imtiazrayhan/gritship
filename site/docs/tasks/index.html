@@ -76,6 +76,7 @@
         <a href="#run">What a run does</a>
         <a href="#looks-for">What Radar looks for</a>
         <a href="#task">What a task holds</a>
+        <a href="#act">What you can do with a task</a>
         <a href="#limits">How many tasks</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
@@ -181,13 +182,42 @@
           <dt>“This one needs you.”</dt>
           <dd>The task needs an account, a payment, a message to a person, a decision that is yours, or something outside the repo. Every task of a website project reads so: there is no repo that an agent could change.</dd>
         </div>
+        <div>
+          <dt>“You added this task.”</dt>
+          <dd>A task of your own. No AI has judged who could do it.</dd>
+        </div>
+      </dl>
+
+      <h2 id="act">What you can do with a task</h2>
+      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while Radar runs, and a run keeps what you did meanwhile.</p>
+      <dl class="says">
+        <div>
+          <dt>“Done”</dt>
+          <dd>The task is finished. It leaves the list of open tasks. When Radar later finds that the thing is not done, it may file the task again as a new one. It is asked to say what shows that.</dd>
+        </div>
+        <div>
+          <dt>“Not wanted”</dt>
+          <dd>You do not want this done. The task leaves the list, and Radar does not file it again, by its short name or by its words.</dd>
+        </div>
+        <div>
+          <dt>“Open again”</dt>
+          <dd>Closed tasks stand below the open ones, in a row that opens: “2 closed tasks”. Each says how and when you closed it. This button puts a closed task back on the list.</dd>
+        </div>
+        <div>
+          <dt>“Add the comment”</dt>
+          <dd>Your words are kept under the task with their date. A comment has 1,200 letters at most, and a task takes 50 comments. No agent reads a comment yet: Helm and Forge, which will, are not built.</dd>
+        </div>
+        <div>
+          <dt>“Add a task of your own”</dt>
+          <dd>A row below the open tasks. It takes what is to be done, more about it if you like, and a priority. The task gets the label “Yours”. It can be added to a full list too.</dd>
+        </div>
       </dl>
 
       <h2 id="limits">How many tasks</h2>
       <ul>
         <li><strong>A run adds 5 tasks at most.</strong> When the list has room for fewer, the most important ones are kept.</li>
-        <li><strong>A list takes 40 tasks.</strong> A task cannot be closed yet. So a full list stays full, and Radar adds no more.</li>
-        <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when the list has that name already, or when its title shares most of its words with a title on the list.</li>
+        <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, Radar adds no more until you close some.</li>
+        <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when an open task has that name already, or when its title shares most of its words with the title of an open task. The same holds for a task that you closed as not wanted. A task that you closed as done holds nothing back.</li>
       </ul>
       <p>The tasks, and how the last run ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
 
@@ -218,8 +248,16 @@
           <dd>Each model was out of quota, was unavailable, failed, answered in the wrong shape, or could read nothing of the product. The screen quotes what the tools said. Try again later.</dd>
         </div>
         <div>
-          <dt>“The board is full: it holds 40 tasks, and a task cannot be closed yet. Radar adds no more.”</dt>
+          <dt>“The board is full: it holds 40 open tasks. Close some, and Radar can add more.”</dt>
           <dd>See <a href="#limits">How many tasks</a>.</dd>
+        </div>
+        <div>
+          <dt>“The file board.json in the folder of this project cannot be read, so nothing was changed.”</dt>
+          <dd>You closed a task, wrote a comment or added a task, and the file could not be used. GritShip does not write over such a file. See <a href="/docs/files-on-your-mac#by-hand">If you change a file by hand</a>.</dd>
+        </div>
+        <div>
+          <dt>“This task is not on the board any more.”</dt>
+          <dd>The task was taken out of <code>board.json</code> while the screen showed it. Leave the screen and open it again.</dd>
         </div>
         <div>
           <dt>“No AI tool is ready.”</dt>
@@ -246,7 +284,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Radar runs only when you press its button: no agent runs on a schedule yet. A task cannot be closed, changed or commented on yet. And no task is carried out. Forge, Beacon and Signal are not built, and neither is Helm, the agent that is to steer the other four.</p>
+        <p>Radar runs only when you press its button: no agent runs on a schedule yet. No agent reads a comment yet, and no task is carried out. The words of a task cannot be changed in the app. Forge, Beacon and Signal are not built, and neither is Helm, the agent that is to steer the other four.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
