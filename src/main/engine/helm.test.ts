@@ -273,7 +273,7 @@ describe('pick', () => {
 
   it('takes a task again for which no AI could do the work, whoever had Forge try it', () => {
     const left: Forged = { ok: false, at: ago(1), why: 'later', detail: 'claude: out of quota' };
-    const tasks = [ready(1, { priority: 'p1', forged: left }), ready(2)];
+    const tasks = [ready(1, { priority: 'p1', forged: left }), old(2)];
 
     // The owner pressed the button of Forge.
     expect(pick(tasks)?.id).toBe(1);
@@ -282,6 +282,26 @@ describe('pick', () => {
     // All else that keeps a task from Forge still does.
     expect(pick([ready(1, { forged: left, notes: [mine('Wait.')] })])).toBeNull();
     expect(pick([old(1, { forged: left })])).toBeNull();
+  });
+
+  it('puts a task that no AI could work on behind the ones that were never tried, the oldest try first', () => {
+    const left = (hours: number): Forged => ({
+      ok: false,
+      at: ago(hours),
+      why: 'later',
+      detail: null,
+    });
+
+    // One task that no AI can do must not hold up the others, whatever its priority.
+    const first = [ready(1, { priority: 'p1', forged: left(1) }), ready(2, { priority: 'p3' })];
+    expect(pick(first)?.id).toBe(2);
+    // Among the ones that were tried, the turn goes round.
+    const tried = [
+      ready(1, { priority: 'p1', forged: left(1) }),
+      ready(2, { priority: 'p3', forged: left(3) }),
+      ready(3, { forged: left(2) }),
+    ];
+    expect(pick(tried)?.id).toBe(2);
   });
 
   it('leaves a task alone while something is open between the owner and Helm', () => {
@@ -1343,9 +1363,10 @@ describe('round with Forge', () => {
 
     const first = await round('thing', at(0), false);
     expect(first.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'later' });
+    // The task that was never tried comes first now, so that this one does not hold it up.
     expect(first.forge).toEqual({
       on: true,
-      next: 1,
+      next: 2,
       today: 1,
       again: later(PACE.retry)().toISOString(),
     });
@@ -1357,14 +1378,15 @@ describe('round with Forge', () => {
     await round('thing', at(PACE.retry - 1), false);
     expect(out.got).toEqual([1]);
     await round('thing', at(PACE.retry), false);
-    expect(out.got).toEqual([1, 1]);
+    expect(out.got).toEqual([1, 2]);
 
-    // The owner has it look: that skips the wait, and not the limit of the day.
+    // The owner has it look: that skips the wait, and not the limit of the day. Both tasks were
+    // tried now, so the first one is given again.
     const third = await round('thing', at(PACE.retry + 1));
-    expect(out.got).toEqual([1, 1, 1]);
+    expect(out.got).toEqual([1, 2, 1]);
     expect(third.forge.today).toBe(PACE.day);
     await round('thing', at(PACE.retry + 2));
-    expect(out.got).toEqual([1, 1, 1]);
+    expect(out.got).toEqual([1, 2, 1]);
 
     // On the next day an AI does the work, and the task is used up.
     const good = smith(root);

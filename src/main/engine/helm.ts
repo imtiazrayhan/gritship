@@ -238,7 +238,8 @@ const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === '
 /**
  * The task that Helm gives Forge next, or null when none fits. It is the most important open
  * task that Forge could do alone and has not worked on, and the oldest one among equals. A task
- * for which no AI could do the work still counts as one that Forge has not worked on. While
+ * for which no AI could do the work still counts as one that Forge has not worked on, and waits
+ * behind the ones that were never tried. While
  * something is open between the owner and Helm about a task, it is not given. `starts` are the
  * tasks that Helm gave Forge before: after the owner discarded a change, its task looks as if
  * Forge never worked on it, and Helm must not have it made once more.
@@ -258,7 +259,12 @@ export function pick(tasks: readonly Task[], starts: readonly Start[] = []): Tas
         (one) => one.ended && one.task === task.id && Date.parse(one.at) >= Date.parse(task.added),
       ),
   );
-  return fit.sort((a, b) => a.priority.localeCompare(b.priority) || a.id - b.id)[0] ?? null;
+  // A task that no AI could work on goes behind the ones that were never tried, the oldest try
+  // first. So one task that no AI can do does not hold up the others.
+  const tried = (task: Task) => (task.forged ? Date.parse(task.forged.at) : 0);
+  const order = (a: Task, b: Task) =>
+    tried(a) - tried(b) || a.priority.localeCompare(b.priority) || a.id - b.id;
+  return fit.sort(order)[0] ?? null;
 }
 
 /**
