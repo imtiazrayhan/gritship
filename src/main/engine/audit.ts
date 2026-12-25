@@ -6,9 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Board, Listed, Unlisted } from '../../shared/board';
+import type { Unlisted } from '../../shared/board';
 import { isRecord } from './ask';
-import { run } from './board';
+import { look, type Found, type Kind, type Look } from './board';
 import {
   box,
   drop,
@@ -28,7 +28,6 @@ import {
 } from './check';
 import { exec, type ExecResult } from './exec';
 import { line } from './profile';
-import { projectsRoot } from './project';
 
 /** The advisories that Radar gets. */
 export const GIVEN = 20;
@@ -58,7 +57,36 @@ export interface Advisory {
 }
 
 /** The faults that a tool named, or why there is no list. `more` counts the ones that are not in it. */
-export type Audit = { ok: true; list: Advisory[]; more: number } | Extract<Listed, { ok: false }>;
+export type Audit = Found<Advisory>;
+
+/** How the request of an agent speaks of the advisories. */
+export const ADVISORIES: Kind<Advisory> = {
+  name: 'advisories',
+  holds: 'the known faults in the packages of the lockfile, the worst first',
+  seek: 'A package with a known security fault that matters for this product.',
+  rules: [
+    '- File a task for an advisory only where its fault matters for this product. Look at how the product uses the package before you decide.',
+    '- One update of a package is one task, also when it closes several advisories. Name the package in the title. In the evidence, name the package and the address of each advisory that the update closes.',
+    '- File nothing for an advisory that an open task on the board already covers.',
+    '- auto is false for an update of a package. It changes the lockfile, and a coder cannot write that file by hand.',
+  ],
+  updates: true,
+  // Each part stands on a line of its own.
+  row: ({ name, versions, severity, title, url, fix, direct }) =>
+    [
+      `- ${name}, ${severity}: ${title}`,
+      `  Versions with the fault: ${versions}`,
+      `  Address: ${url}`,
+      fix ? `  Repaired by: ${fix.name} ${fix.version}` : '',
+      direct === null
+        ? ''
+        : direct
+          ? '  The product names this package itself.'
+          : '  Another package brings this one.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+};
 
 /** The same fields as a tool printed them. Nothing in them was checked. */
 type Row = Partial<Record<Exclude<keyof Advisory, 'direct'>, unknown>> & {
@@ -408,6 +436,6 @@ export async function audit(clone: string, io: Partial<Io> = {}): Promise<Audit>
   }
 }
 
-/** Has Radar run once for a project, with the list. The page asks for it, and so does Helm. */
-export const radar = (name: unknown, root = projectsRoot): Promise<Board> =>
-  run(name, { root, audit });
+/** Looks the advisories up for a run. A website has no lockfile. */
+export const advisories = (ask: (clone: string) => Promise<Audit> = audit): Look =>
+  look(ADVISORIES, (project, folder) => (project.repo ? ask(path.join(folder, 'repo')) : null));

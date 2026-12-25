@@ -17,7 +17,6 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
-import { radar } from './audit';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   data,
@@ -37,6 +36,7 @@ import {
 import { known as forgeOf, work } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
+import { radar } from './radar';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */

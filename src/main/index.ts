@@ -8,7 +8,6 @@ import {
   remove as removeAgent,
   run as runAgent,
 } from './engine/agents';
-import { radar } from './engine/audit';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen } from './engine/board';
 import { tidy } from './engine/check';
@@ -33,6 +32,7 @@ import {
 } from './engine/mail';
 import { correct, known, read } from './engine/profile';
 import { add, list } from './engine/project';
+import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import {

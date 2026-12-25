@@ -362,7 +362,14 @@ export type Unrun =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
-/** Why Radar got no list of the packages that have a known fault. */
+/**
+ * What GritShip looks up before a run and gives to the agent. Each has this name in the request
+ * of the agent and in the record of the run. `advisories`: the known faults in the packages of
+ * the lockfile.
+ */
+export type Subject = 'advisories';
+
+/** Why an agent got no list of something that GritShip looks up. */
 export type Unlisted =
   /** The repo has no lockfile that GritShip knows. */
   | 'lockfile'
@@ -382,24 +389,25 @@ export type Unlisted =
   | 'failed';
 
 /**
- * What Radar got to know of faults in the packages of the lockfile. `got` counts the advisories
- * in its request, and `more` the ones that did not fit. `tool` is the one that was asked, or
- * null when there was none to ask.
+ * What a look-up before a run gave. `got` counts the entries in the request of the agent, and
+ * `more` the ones that did not fit. `tool` is the one that was asked, or null when there was
+ * none to ask.
  */
 export type Listed =
   { ok: true; got: number; more: number } | { ok: false; why: Unlisted; tool: string | null };
 
-/** How a run of Radar ended. `at` is when, as an ISO date. */
+/**
+ * How a run of Radar ended. `at` is when, as an ISO date. What was looked up for the run stands
+ * in it under its own name, and is not there when nobody looked it up.
+ */
 export type Ran =
-  | {
+  | ({
       ok: true;
       at: string;
       by: 'agy' | 'claude';
       added: number;
       summary: string;
-      /** Not there after a run for a website, after a run of Beacon, and in an older record. */
-      advisories?: Listed;
-    }
+    } & Partial<Record<Subject, Listed>>)
   | { ok: false; at: string; why: Unrun; detail: string | null };
 
 /** The board of a project as it is now. */
