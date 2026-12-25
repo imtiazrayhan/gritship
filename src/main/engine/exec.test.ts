@@ -18,6 +18,7 @@ function alive(pid: number): boolean {
 describe('exec', () => {
   afterEach(() => {
     delete process.env['GRITSHIP_TEST_KEY'];
+    vi.unstubAllEnvs();
   });
 
   it('returns what the program wrote and its exit code', async () => {
@@ -130,6 +131,28 @@ describe('exec', () => {
 
   it('tells programs that nobody is there to answer', async () => {
     expect((await sh('echo "$CI|$GIT_TERMINAL_PROMPT"')).out).toBe('1|0\n');
+  });
+
+  // The Finder starts an app with these four folders and no more.
+  it.each(['/usr/bin:/bin:/usr/sbin:/sbin', undefined])(
+    'lets a program find the tools of Homebrew when the PATH of the app is %s',
+    async (given) => {
+      vi.stubEnv('PATH', given);
+
+      const { out } = await sh('command -v ls; echo "$PATH"');
+
+      const [ls, dirs = ''] = out.trim().split('\n');
+      expect(ls).toBe('/bin/ls');
+      expect(dirs.split(':')).toEqual(
+        expect.arrayContaining(['/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin']),
+      );
+    },
+  );
+
+  it('leaves the folders of the app before those of Homebrew', async () => {
+    vi.stubEnv('PATH', '/first:/usr/bin:/bin');
+
+    expect((await sh('echo "$PATH"')).out).toMatch(/^\/first:\/usr\/bin:\/bin:/);
   });
 
   it('adds the values it is given and removes the names it is told to', async () => {

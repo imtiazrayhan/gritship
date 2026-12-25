@@ -1,5 +1,11 @@
 import { spawn } from 'node:child_process';
 
+/**
+ * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
+ * started has neither folder on its PATH. An app that the Terminal started mostly has both.
+ */
+export const PLACES = ['/opt/homebrew/bin', '/usr/local/bin'];
+
 export interface ExecOptions {
   /** The folder the program runs in. */
   cwd?: string;
@@ -68,6 +74,8 @@ export function exec(
     // reports usage about a project.
     const full: NodeJS.ProcessEnv = {
       ...process.env,
+      // A program looks here for the programs that it starts itself: git starts git-lfs, and gpg.
+      PATH: [process.env['PATH'] ?? '/usr/bin:/bin', ...PLACES].join(':'),
       CI: '1',
       GIT_TERMINAL_PROMPT: '0',
       NEXT_TELEMETRY_DISABLED: '1',

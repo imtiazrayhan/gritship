@@ -11,16 +11,13 @@ import path from 'node:path';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
-import { exec, type ExecResult } from './exec';
+import { exec, PLACES, type ExecResult } from './exec';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
 export const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
 
 const SANDBOX = '/usr/bin/sandbox-exec';
-
-/** Where Homebrew and the installer of Node.js put node and npm. An app that the Finder started has neither on its PATH. */
-const PLACES = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 /** Where node and npm are on this Mac. */
 export interface Tools {
