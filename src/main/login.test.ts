@@ -91,10 +91,14 @@ describe('the start at login', () => {
 });
 
 describe('the place of the app', () => {
-  it('lasts on a disk that can be written, also where only another user may write', () => {
+  it('lasts on a disk that can be written, also where the user may not write', () => {
     expect(lasts(process.execPath)).toBe(true);
-    // A program of the system: nobody may write it.
-    expect(lasts('/bin/ls')).toBe(true);
+    // A program of macOS is no example of this: its disk can only be read, and not every version
+    // of macOS says the same of it.
+    const closed = path.join(home, 'program');
+    fs.writeFileSync(closed, '');
+    fs.chmodSync(closed, 0o555);
+    expect(lasts(closed)).toBe(true);
   });
 
   it('does not last on a disk that can only be read, such as the .dmg of the app', () => {
