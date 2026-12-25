@@ -651,6 +651,24 @@ describe('run', () => {
     );
   });
 
+  it('knows everyone on a long record, also those of whom the AI was not told', async () => {
+    const root = projects();
+    put(root, { drafts: olds(TOLD + 3, { closed: sent }), last: null });
+    const first = person(0, {
+      email: 'someone@old1.example.net',
+      page: 'https://old1.example.net/about',
+    });
+    const ai = tools(found([first, person(1)]));
+
+    const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+
+    expect(ai.jobs[0]?.prompt).not.toContain('\nold1.example.net\n');
+    expect(ai.jobs[0]?.prompt).toContain('\nold4.example.net\n');
+    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 1 });
+    expect(signal.drafts.at(-1)?.site).toBe('site1.example.org');
+    expect(signal.drafts).toHaveLength(TOLD + 4);
+  });
+
   it('takes one person of a site from one answer', async () => {
     const root = projects();
     const ai = tools(
@@ -1617,7 +1635,7 @@ describe('brief', () => {
     expect(prompt.match(/<\/data>/g)).toHaveLength(2);
   });
 
-  it('names only the newest sites of a long record, and still knows them all', () => {
+  it('names only the newest sites of a long record', () => {
     const sites = Array.from({ length: TOLD + 2 }, (_, n) => `s${n}.example.org`);
 
     const prompt = brief(code, words, sites, 5, day);
