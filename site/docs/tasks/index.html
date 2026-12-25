@@ -260,7 +260,7 @@
       </dl>
 
       <h2 id="forge">Forge</h2>
-      <p>Forge is the agent that changes code. This is its first version. It works on one task when you ask it to, and it stops before anything leaves your Mac: it commits nothing, pushes nothing, and runs no command of the repo. You look at what it changed, and you decide what happens to it.</p>
+      <p>Forge is the agent that changes code. It works on one task when you ask it to: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. Forge stops before anything leaves your Mac: it commits nothing and pushes nothing. You look at what it changed, and you decide what happens to it.</p>
       <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
@@ -268,17 +268,39 @@
         <li><p>GritShip fetches the newest state of the repo from GitHub. When that cannot be fetched, no AI is asked.</p></li>
         <li><p>It makes a folder for the task in <a href="/docs/files-on-your-mac#work">the folder of the project</a>, such as <code>work/task-4</code>. The folder holds the code at the newest commit, on a new branch named <code>gritship/task-4</code>. The clone that Radar reads is not changed, and neither is the main branch.</p></li>
         <li><p>An AI gets the task and what is written under it. Your comments there are its instructions. So write under the task what you want, and then press the button.</p></li>
-        <li><p>The AI works in that folder with file tools only: it opens, searches, edits and writes files. It has no shell and no web. So it runs no test and no build, and it installs nothing.</p></li>
+        <li><p>The AI works in that folder with file tools only: it opens, searches, edits and writes files. It has no shell and no web. So the AI runs no test and no build, and it installs nothing.</p></li>
         <li><p>GritShip looks at the folder before git does, and removes a change that <a href="/docs/what-a-job-can-touch#edits">could make git run a program</a>.</p></li>
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
+        <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
       <h3>What you see</h3>
       <p>The task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
-      <p>The AI ran nothing, so nothing proves that the change works. Open the folder that the task names, read the change, and run the checks of your project there yourself.</p>
-      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Discard the change” removes the folder and the branch, after it asked once more. What Forge wrote under the task stays.</p>
+      <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
+      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch, after it asked once more. What Forge wrote under the task stays.</p>
+
+      <h3 id="checks">The checks of the project</h3>
+      <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails. No AI is asked, so the checks spend nothing of your AI plan.</p>
+      <p>These scripts come from the repo, and an AI has just written in that repo. So GritShip runs them where they can do no harm.</p>
+      <ol class="steps">
+        <li><p>GritShip has git write a copy of the change into the temporary folder of the Mac. The copy holds the files as Forge left them. The folder of the task is not touched: no package is installed in it, and no check writes in it.</p></li>
+        <li><p>It installs the packages with <code>npm ci</code>, exactly as <code>package-lock.json</code> names them. No code of the repo runs in this step, and no script of a package. The step can reach the registry of npm and no other computer.</p></li>
+        <li><p>It runs each check with <code>npm run</code>, shut in by the sandbox of the Mac. A check reads and writes the copy. It cannot read your home folder, it has no network, and it gets no setting, sign-in or key of your Mac.</p></li>
+        <li><p>It removes the copy, and writes on the task how each check ended.</p></li>
+      </ol>
+      <p>The install may take 10 minutes and each check 15 minutes. A step that takes longer is stopped. The limits in full are on the page <a href="/docs/what-a-job-can-touch#checks">What a job can touch</a>.</p>
+      <p>The price of these limits is that some checks cannot pass here that pass in your terminal:</p>
+      <ul>
+        <li><strong>Only npm.</strong> A project with a lockfile of pnpm, yarn or bun, or with no lockfile, gets no checks yet.</li>
+        <li><strong>Only packages from the registry of npm.</strong> A private package, a package from another registry and a package that comes from a git address cannot be installed.</li>
+        <li><strong>No install scripts.</strong> A package that builds a part of itself when it is installed is not complete, and a check that needs that part fails.</li>
+        <li><strong>No network.</strong> A build that fetches a font from the web fails, and so does a test that starts a server and calls it over a port.</li>
+        <li><strong>Only what git holds.</strong> A file that is not in the repo is not in the copy: an <code>.env</code> file of your own, for example. A file that Git LFS keeps is there as its pointer.</li>
+        <li><strong>node and npm of the Mac.</strong> GritShip looks for them where the app finds programs, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own.</li>
+        <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
+      </ul>
 
       <h3>What Forge can say</h3>
       <dl class="says">
@@ -299,6 +321,42 @@
           <dd>See <a href="/docs/what-a-job-can-touch#edits">A job that changes files</a>. The line names where the <code>.git</code> was.</dd>
         </div>
         <div>
+          <dt>“All 4 checks of the project passed on 25 December 2026 at 10:05.”</dt>
+          <dd>Each check that the project has ran on a copy of the change, and none failed. Below the line, each one stands with the time that it took.</dd>
+        </div>
+        <div>
+          <dt>“The check "test" of the project failed on 25 December 2026 at 10:05. What comes after it was not run.”</dt>
+          <dd>The box below shows the end of what the check printed, 6,000 letters at most. It can be the change that is wrong, or <a href="#checks">a check that cannot pass shut in</a>: the text says which.</dd>
+        </div>
+        <div>
+          <dt>“GritShip runs the checks of the project on a copy of this change now, shut in.”</dt>
+          <dd>This can take a few minutes. You can read the change meanwhile, and you can leave the screen.</dd>
+        </div>
+        <div>
+          <dt>“The checks of the project were not run on this change.”</dt>
+          <dd>You quit GritShip while they ran, or the change is older than the checks in GritShip. Press “Run the checks”.</dd>
+        </div>
+        <div>
+          <dt>“GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.”</dt>
+          <dd>The repo has no <code>package.json</code> at its top, or that file names none of the four scripts.</dd>
+        </div>
+        <div>
+          <dt>“GritShip did not run the checks. This project installs its packages with pnpm, and GritShip can only use npm for now.”</dt>
+          <dd>The line names yarn or bun in the same way. A repo without any lockfile gets: “The repo has no package-lock.json, and GritShip installs only what such a file names.”</dd>
+        </div>
+        <div>
+          <dt>“GritShip did not run the checks. It found no node and npm on this Mac.”</dt>
+          <dd>Install Node.js, with Homebrew or with the installer from nodejs.org, and press “Run the checks again”.</dd>
+        </div>
+        <div>
+          <dt>“GritShip did not run the checks on 25 December 2026 at 10:05. The packages of the project could not be installed.”</dt>
+          <dd>The box below shows the end of what npm printed. No check ran.</dd>
+        </div>
+        <div>
+          <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
+          <dd>Something else went wrong, and the screen quotes the reason. The change is kept.</dd>
+        </div>
+        <div>
           <dt>“No AI could do the work of Forge on 25 December 2026 at 10:02.”</dt>
           <dd>Each model was out of quota, was unavailable, failed, or gave an answer that said nothing. The screen quotes what the tools said, and ends with “Try again later.”</dd>
         </div>
@@ -308,7 +366,7 @@
         </div>
         <div>
           <dt>“Forge works on task 4 of this project now. It does one task at a time.”</dt>
-          <dd>Wait until that work is done.</dd>
+          <dd>Wait until that work is done. The checks of a change count as work of Forge too.</dd>
         </div>
         <div>
           <dt>“This change is not in its folder any more. Discard it, or have Forge start again.”</dt>
@@ -388,7 +446,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has only the first part of its work. It does not run the checks of your project, makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has the first parts of its work: it changes code, and the checks of the project run on the change. Nothing follows from the checks yet: no AI gets what a failed check printed to correct its change. The checks work only for a project that installs with npm. Forge makes no commit, opens no pull request and releases nothing, and no second model reads its change. It works only when you press its button: Helm does not start it. Beacon and Signal are not built. Helm works only while GritShip is open, so nothing happens while the app is closed. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

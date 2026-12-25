@@ -74,7 +74,7 @@
 
       <nav class="toc" aria-label="On this page">
         <a href="#projects">The projects</a>
-        <a href="#cache">The limits test</a>
+        <a href="#cache">The cache folder</a>
         <a href="#temporary">Temporary folders</a>
         <a href="#never">What GritShip never keeps</a>
         <a href="#remove">Remove a project, or everything</a>
@@ -175,9 +175,19 @@
     { "path": "app/api/bookings/route.ts", "added": 6, "removed": 1 },
     { "path": "app/api/bookings/route.test.ts", "added": 14, "removed": 0 }
   ],
-  "more": 0
+  "more": 0,
+  "checks": {
+    "ran": true,
+    "at": "2026-12-25T10:05:00.000Z",
+    "steps": [
+      { "name": "lint", "ok": true, "secs": 4, "out": null },
+      { "name": "test", "ok": false, "secs": 61, "out": "FAIL app/api/bookings/route.test.ts" }
+    ],
+    "left": ["build"]
+  }
 }</code></pre>
       <p><code>files</code> names at most 60 changed files, and <code>more</code> counts the rest. A file that is no text has <code>null</code> for its lines. <code>branch</code> and <code>folder</code> are there to be shown: GritShip finds the folder by the number of the task. After work that left no change, <code>forged</code> holds <code>"ok": false</code> and the reason in <code>why</code>.</p>
+      <p><code>checks</code> says how <a href="/docs/tasks#checks">the checks of the project</a> ended on the change. It is not there before they ran. <code>steps</code> lists the checks that ran, with the seconds that each took. A check that failed has the end of what it printed in <code>out</code>, 6,000 letters at most, and <code>left</code> names the checks that did not run after it. When no check ran, <code>checks</code> holds <code>"ran": false</code> and the reason in <code>why</code>.</p>
 
       <h3 id="helm">helm.json</h3>
 <pre tabindex="0"><code>{
@@ -206,17 +216,19 @@
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
       </ul>
       <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
-      <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
+      <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
 
-      <h2 id="cache">The limits test</h2>
+      <h2 id="cache">The cache folder</h2>
 <pre tabindex="0"><code>~/.cache/gritship/
   agy-limits.json   <span class="say">the result of the limits test of agy</span>
-  agy-limits/       <span class="say">where that test works; empty when no test runs</span></code></pre>
-      <p>Both are there only after a first test. The file says which version of agy was tested, whether it passed, which limit it broke when it failed, and when the test ran. See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>. agy names no build that a file can be matched to, so the size and the date of the program stand for the version.</p>
-      <p>These two are not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
+  agy-limits/       <span class="say">where that test works; empty when no test runs</span>
+  npm/              <span class="say">the packages that npm downloaded for the checks of a project</span></code></pre>
+      <p><code>npm</code> is there after the first <a href="/docs/tasks#checks">checks of a project</a> that installed packages. npm keeps what it downloaded there, so that the next install fetches less. Only the install writes in it, and a check cannot read it. You can delete it at any time.</p>
+      <p>The first two are there only after a first test. The file says which version of agy was tested, whether it passed, which limit it broke when it failed, and when the test ran. See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>. agy names no build that a file can be matched to, so the size and the date of the program stand for the version.</p>
+      <p>This folder is not in <code>~/Library</code>, and the projects are not either. A job of agy may not read in <code>~/Library</code>, and a job has to read its own folder.</p>
 
       <h2 id="temporary">Temporary folders</h2>
-      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar on a website.</p>
+      <p>Some work needs a folder for a moment. GritShip makes it in the temporary folder of the Mac, under a name that starts with <code>gritship-</code>, and removes it when the work is done. A job without a project folder gets such a folder, and it is empty: the reading of a website runs in one, and so does a run of Radar on a website. The checks of a project run in such a folder too. Its name starts with <code>gritship-check-</code>, and it holds a copy of the change and the packages that were installed for it. It is removed when the checks end, and when you quit GritShip while they run.</p>
 
       <h2 id="never">What GritShip never keeps</h2>
       <ul>
@@ -242,6 +254,7 @@
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
+            <tr><td>Remove the packages that the checks downloaded</td><td><code>~/.cache/gritship/npm</code></td></tr>
             <tr><td>Remove all that GritShip wrote</td><td><code>~/.gritship</code> and <code>~/.cache/gritship</code></td></tr>
           </tbody>
         </table>

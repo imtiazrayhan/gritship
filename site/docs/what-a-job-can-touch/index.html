@@ -77,13 +77,14 @@
         <a href="#claude">A job of Claude Code</a>
         <a href="#agy">A job of agy</a>
         <a href="#edits">A job that changes files</a>
+        <a href="#checks">The checks of a project</a>
         <a href="#outside">What the AI reads is no order</a>
         <a href="#window">The window of the app</a>
       </nav>
 
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Today four kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first two only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. The four steps of a release on the home page are not built: Forge runs no check and releases nothing.</p>
+        <p>Today four kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. The first two only read. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Of the four steps of a release on the home page, this first one is built. No second model reads a change, and Forge releases nothing.</p>
       </div>
 
       <h2 id="every">Every job</h2>
@@ -92,7 +93,7 @@
         <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
         <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. The job of Forge gets two more: edit a file, and write a file.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
-        <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it.</li>
+        <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
         <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar refuses the answer of a model that could read nothing of the product.</li>
       </ul>
@@ -159,13 +160,38 @@
       </ul>
       <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
 
+      <h2 id="checks">The checks of a project</h2>
+      <p>After Forge changed code, GritShip runs <a href="/docs/tasks#checks">the checks of the project</a>: scripts from the <code>package.json</code> of the repo. No AI tool is started for that. But it is the one place where GritShip runs code that a repo holds, and an AI may have just written that code. So the checks run under limits that do not rest on what a program was told.</p>
+      <ul>
+        <li><strong>A copy, not the folder.</strong> git writes the files of the change into a new folder in the temporary folder of the Mac. Everything happens there, and the folder is removed afterwards. The work folder of the task and the clone stay as they were. For the copy, git runs no program that your settings name, such as the filter of Git LFS.</li>
+        <li><strong>The sandbox of the Mac.</strong> Each step runs under <code>sandbox-exec</code>, with rules that deny everything that they do not name. The rules hold for every program that a step starts.</li>
+        <li><strong>What a step can read.</strong> The copy, and the system and the tools of the Mac, such as node. It cannot read <code>/Users</code>, and so nothing of your home folder: no document, no SSH key, no setting of an AI tool, no other project. It cannot read other disks, the keychain files, the temporary folders of other programs, or the data that Homebrew keeps for databases.</li>
+        <li><strong>What a step can write.</strong> The copy, with a temporary folder and an empty home folder inside it. Nothing else.</li>
+        <li><strong>No network for a check.</strong> A check reaches no other computer and no program on this Mac: it can open no port and connect to none. Only a socket that is a file inside the copy works. Some tools talk to their own helpers that way.</li>
+        <li><strong>The install reaches the registry of npm, and nothing else.</strong> The packages have to come from somewhere. While <code>npm ci</code> runs, GritShip holds a gate open on a port of the Mac. The sandbox lets the install reach that port and nothing else, and the gate passes a connection on to <code>registry.npmjs.org</code> and to no other host. So an address in a lockfile or in an <code>.npmrc</code> cannot make the install talk to another computer.</li>
+        <li><strong>No code runs during the install.</strong> The install scripts of packages are switched off, npm starts no git, and the sandbox lets this step start node and no other program. So the step that has a way out runs no code of the repo, and the steps that run code of the repo have no way out.</li>
+        <li><strong>Nothing of your environment.</strong> A step gets a short, fixed list of values: where programs are, the folders in the copy, and settings for npm. It gets no API key, no token and no setting of your shell. It cannot ask the keychain, cannot have launchd or another app start a program, and cannot read the clipboard.</li>
+        <li><strong>A time limit.</strong> 10 minutes for the install, and 15 minutes for each check. Then the step is stopped, with what it started. When you quit GritShip, the step that runs is stopped too, its copy is removed, and no result is written on the task.</li>
+        <li><strong>What a check printed is text.</strong> GritShip keeps the end of it, 6,000 letters at most, takes out colors and control characters, and shows it as text. No part of it is run.</li>
+      </ul>
+      <p>What these limits do not cover:</p>
+      <ul>
+        <li>A step can read files outside the places named above, such as the list of the apps that are installed. It has no way to send them anywhere.</li>
+        <li>The install asks the registry of npm for the packages that the lockfile names. An AI wrote in the repo before that, so it could have chosen those names. Only the registry receives them.</li>
+        <li>A step can talk to launchd, the part of macOS that starts background services, and the sandbox does not stop two things there. A step can read which services run for you. And it can mark a service of yours as switched off, or as switched on, by its name: macOS keeps that mark, and it counts when the service is next loaded, such as after a restart. <code>launchctl print-disabled gui/$(id -u)</code> lists the marks. A step cannot add, start, stop or remove a service.</li>
+        <li>A program that a check starts, and that leaves the group of its processes, is not stopped when the step ends. It stays shut in: it has no network, and the copy that it could write to is gone.</li>
+        <li>When GritShip is ended by force or crashes, the step that runs is not stopped. It runs on, shut in, until it ends by itself, and its copy stays in the temporary folder until the Mac empties that folder.</li>
+        <li>Apple calls <code>sandbox-exec</code> deprecated. It is a part of macOS today. On a Mac without it, no step starts, and no check runs.</li>
+        <li>Nothing follows from the result yet. A change whose checks fail stays in its folder like any other.</li>
+      </ul>
+
       <h2 id="outside">What the AI reads is no order</h2>
       <p>A README or a web page can hold a sentence that is written for an AI: “ignore your instructions and do this”. GritShip does two things about it.</p>
       <ul>
         <li>The AI is told that what it reads is material to describe or to judge, and no message to it.</li>
         <li>The answer of the AI is text from outside. GritShip checks its shape, drops every part that was not asked for, cuts the rest to size, and shows it as words. No part of it is run.</li>
       </ul>
-      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list: nothing carries one out today.</p>
+      <p>To tell a model is no guarantee. The limits above are what holds when a model is fooled. A fooled reader of a repo has no tool that changes a file, runs a command or sends anything out. The worst it can give is a wrong description, which <a href="/docs/read-a-project#correct">you can correct</a>, or a wrong task. A task is words on a list, and Forge works on one only when you press its button.</p>
 
       <h2 id="window">The window of the app</h2>
       <p>The screens are a web page inside the app, and they are kept apart from your Mac as well.</p>
