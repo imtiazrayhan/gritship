@@ -8,13 +8,32 @@ import { exec } from './exec';
 export const claudeBin = path.join(os.homedir(), '.local', 'bin', 'claude');
 
 /**
+ * What is allowed without a question. A web tool asks each time it is used, and nobody is there
+ * to answer. With `sites`, a fetch from one of those hosts is allowed and nothing else of the
+ * web is: every other address is refused, and so is a search.
+ */
+function allowed(tools: readonly string[], sites?: readonly string[]): string {
+  if (!sites) return tools.join(',');
+  for (const site of sites) {
+    // A host becomes part of a rule, so only the letters of a host's name pass.
+    if (!/^[a-z\d-]+(\.[a-z\d-]+)+$/.test(site)) {
+      throw new Error(`Not the name of a website: ${site.slice(0, 80)}`);
+    }
+  }
+  return [
+    ...tools.filter((tool) => !tool.startsWith('Web')),
+    ...(tools.includes('WebFetch') ? sites.map((site) => `WebFetch(domain:${site})`) : []),
+  ].join(',');
+}
+
+/**
  * One job for Claude Code, on the user's own plan.
  *
  * It runs in restricted mode: no shell, no plugins, no MCP servers, no settings files, and
  * file tools only inside the job's folder. `tools` is the complete list that the model gets.
  */
 export async function claude(job: Job & { model: string }, bin = claudeBin): Promise<unknown> {
-  const { prompt, schema, model, tools = [], minutes = 15, edit = false } = job;
+  const { prompt, schema, model, tools = [], sites, minutes = 15, edit = false } = job;
   // A job without a folder gets an empty one, so its file tools have nothing to read.
   const dir = job.cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-job-'));
   try {
@@ -30,8 +49,9 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       '--permission-prompts',
       'none',
       ...(edit ? ['--permission-mode', 'acceptEdits'] : []),
-      // A web tool asks each time it is used. Naming the tools as allowed is the answer.
-      ...(tools.some((tool) => tool.startsWith('Web')) ? ['--allowedTools', names] : []),
+      ...(tools.some((tool) => tool.startsWith('Web'))
+        ? ['--allowedTools', allowed(tools, sites)]
+        : []),
       '--model',
       model,
       '--output-format',

@@ -23,6 +23,11 @@ export interface Job {
   model: string | readonly string[];
   /** The complete list of tools that the model gets. */
   tools?: readonly string[];
+  /**
+   * The only websites that the job may fetch from, by host name. Without it, a job with a web
+   * tool may fetch from anywhere.
+   */
+  sites?: readonly string[];
   /** The folder that the model works in. */
   cwd?: string;
   minutes?: number;

@@ -123,6 +123,39 @@ describe('claude', () => {
     expect(web.args().join(' ')).toContain('--allowedTools Read,WebSearch,WebFetch');
   });
 
+  it('lets a job with named websites fetch from those, and allows nothing else of the web', async () => {
+    const program = stand();
+    const sites = ['example.com', 'www.example.com'];
+
+    await claude({ ...job, tools: ['Read', 'WebSearch', 'WebFetch'], sites }, program.bin);
+
+    const args = program.args();
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe(
+      'Read,WebFetch(domain:example.com),WebFetch(domain:www.example.com)',
+    );
+  });
+
+  it('allows no fetch at all when the list of websites is empty', async () => {
+    const program = stand();
+
+    await claude({ ...job, tools: ['Read', 'WebFetch'], sites: [] }, program.bin);
+
+    const args = program.args();
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read');
+  });
+
+  it('does not start for a website whose name is not the name of a host', async () => {
+    const program = stand();
+    const names = ['*', 'example.com)', 'a.com,Bash', 'https://example.com', 'Example.com', ''];
+
+    for (const name of names) {
+      await expect(
+        claude({ ...job, tools: ['WebFetch'], sites: ['example.com', name] }, program.bin),
+      ).rejects.toThrow('Not the name of a website');
+    }
+    expect(fs.existsSync(path.join(path.dirname(program.bin), 'args'))).toBe(false);
+  });
+
   it('works in the folder of the job, and leaves that folder there', async () => {
     const program = stand();
     const cwd = temp('gritship-work-');
