@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exec } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
@@ -40,6 +43,16 @@ describe('exec', () => {
     expect((await sh('printf "\\303"; sleep 0.3; printf "\\251"')).out).toBe('é');
   });
 
+  it('keeps only the end of what a program wrote when it is told how much', async () => {
+    const did = await sh('printf 0123456789; printf abcdefghij >&2; printf XY; printf Z >&2', {
+      last: 4,
+    });
+
+    expect(did).toEqual({ code: 0, out: '89XY', err: 'hijZ' });
+    // Without a limit all of it is kept.
+    expect((await sh('printf 0123456789')).out).toBe('0123456789');
+  });
+
   it('throws when the program fails, with the end of what it wrote', async () => {
     await expect(sh('echo broken >&2; exit 3')).rejects.toThrow(/failed \(3\): broken/);
   });
@@ -69,6 +82,50 @@ describe('exec', () => {
     expect(started).toBeGreaterThan(0);
     await expect.poll(() => alive(started)).toBe(false);
     await expect(sh('sleep 30', { timeout: 300 })).rejects.toThrow(/timed out/);
+  });
+
+  it('stops what a program left behind when it is told to', async () => {
+    const began = Date.now();
+    // The program ends at once. What it started holds its output open for 30 seconds.
+    const result = await sh('sleep 30 & echo $!', { sweep: true, timeout: 20_000 });
+    const started = Number(result.out);
+
+    expect(result.code).toBe(0);
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(started).toBeGreaterThan(0);
+    await expect.poll(() => alive(started)).toBe(false);
+  });
+
+  it('stops every program, and what each one started, when the app quits, and reports nothing of them', async () => {
+    // A copy of the module of its own: after a quit it starts nothing, for good.
+    vi.resetModules();
+    const quitting = await import('./exec');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const pids = path.join(dir, 'pids');
+    const later = path.join(dir, 'later');
+    let reported = 0;
+    const count = () => reported++;
+
+    try {
+      void quitting
+        .exec('/bin/sh', ['-c', `sleep 30 & echo $$ $! > "${pids}"; wait`], { soft: true })
+        .then(count, count);
+      await expect
+        .poll(() => fs.existsSync(pids) && fs.readFileSync(pids, 'utf8'))
+        .toMatch(/\d \d/);
+      const [program, started] = fs.readFileSync(pids, 'utf8').trim().split(' ').map(Number);
+
+      quitting.stopAll();
+      void quitting.exec('/usr/bin/touch', [later], { soft: true }).then(count, count);
+
+      await expect.poll(() => alive(program ?? 0) || alive(started ?? 0)).toBe(false);
+      await new Promise((wait) => setTimeout(wait, 500));
+      // The quit is no failure of a job or of a check, so neither hears of one.
+      expect(reported).toBe(0);
+      expect(fs.existsSync(later)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('tells programs that nobody is there to answer', async () => {

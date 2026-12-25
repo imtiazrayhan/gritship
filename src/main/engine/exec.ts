@@ -13,6 +13,16 @@ export interface ExecOptions {
   timeout?: number;
   /** Return a failure as a result. Without it a failure is thrown. */
   soft?: boolean;
+  /**
+   * How many letters of each stream are kept, the newest ones. Without it all are kept. A
+   * program of a repo can print without end, and only the end says how it went.
+   */
+  last?: number;
+  /**
+   * Stop what the program started when the program itself ends. A script of a repo can leave
+   * a server behind. It would run on with nobody to stop it, and hold the step open.
+   */
+  sweep?: boolean;
 }
 
 export interface ExecResult {
@@ -22,13 +32,38 @@ export interface ExecResult {
   err: string;
 }
 
+// The programs that run now. Each entry stops one, and what that one started.
+const running = new Set<() => void>();
+let quitting = false;
+
+/**
+ * Stops every program that runs, and starts none from then on. The app calls it when it
+ * quits: nothing else would stop a script of a repo that does not end by itself. No program
+ * reports how it ended afterwards. The quit is no failure of a job or of a check, so nothing
+ * may be written down as one.
+ */
+export function stopAll(): void {
+  quitting = true;
+  for (const stop of running) stop();
+}
+
 /** Runs a program without a shell, so no argument is ever read as a command. */
 export function exec(
   bin: string,
   args: readonly string[],
-  { cwd, env = {}, unset = [], input, timeout = 120_000, soft = false }: ExecOptions = {},
+  {
+    cwd,
+    env = {},
+    unset = [],
+    input,
+    timeout = 120_000,
+    soft = false,
+    last,
+    sweep = false,
+  }: ExecOptions = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
+    if (quitting) return;
     // Nobody watches a program that runs here, so none may wait for a person, and none
     // reports usage about a project.
     const full: NodeJS.ProcessEnv = {
@@ -46,29 +81,40 @@ export function exec(
     let out = '';
     let err = '';
     let late = false;
-    const timer = setTimeout(() => {
-      late = true;
+    const kept = (text: string) => (last === undefined ? text : text.slice(-last));
+    const stop = () => {
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL');
       } catch {
         // It ended by itself in the same moment.
       }
+    };
+    running.add(stop);
+    const timer = setTimeout(() => {
+      late = true;
+      stop();
     }, timeout);
+    if (sweep) child.on('exit', stop);
 
     // Decoded as text by the stream, or a character that arrives in two pieces is lost.
-    child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
-    child.stderr.setEncoding('utf8').on('data', (text: string) => (err += text));
+    child.stdout.setEncoding('utf8').on('data', (text: string) => (out = kept(out + text)));
+    child.stderr.setEncoding('utf8').on('data', (text: string) => (err = kept(err + text)));
     // A program that ends without reading its input is no failure of ours.
     child.stdin.on('error', () => {});
     child.stdin.end(input ?? '');
 
     child.on('error', (error) => {
+      running.delete(stop);
       clearTimeout(timer);
+      if (quitting) return;
       if (soft) resolve({ code: 127, out, err: String(error) });
       else reject(error);
     });
+    // Not at 'exit': what the program started can still run then, and holds its output open.
     child.on('close', (exit) => {
+      running.delete(stop);
       clearTimeout(timer);
+      if (quitting) return;
       // A program that a signal ended has no exit code. It still failed.
       const code = late ? 124 : (exit ?? 1);
       if (code === 0 || soft) return resolve({ code, out, err });
