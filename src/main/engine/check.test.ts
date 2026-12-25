@@ -1357,6 +1357,22 @@ describe('check', () => {
       expect(await check(files, none, live)).toMatchObject({ ran: false, why: 'tools' });
     });
 
+    it('does not run the script against a page without https, which it could not reach', async () => {
+      const { steps, io, gates } = runner({ 'test:live': { code: 1, err: 'fetch failed' } });
+
+      const did = await check(files, io, { ...live, url: 'http://thing.example/app' });
+
+      expect(did).toEqual({
+        ran: false,
+        at: date,
+        why: 'failed',
+        detail:
+          'The address of the live page does not begin with https, and a script reaches no other.',
+      });
+      expect(steps).toEqual([]);
+      expect(gates).toEqual({ opened: 0, closed: 0 });
+    });
+
     it('says that the script did not run when a program that it names is not there', async () => {
       const lost = 'sh: playwright: command not found';
       for (const [how, detail] of [

@@ -851,6 +851,13 @@ export async function check(
     await fill(repo + path.sep);
     const todo = plan(repo, live && [live.script]);
     if (!todo.ok) return no(todo.why, todo.detail);
+    // The gate passes on https alone. A script would fail there and say nothing about the site.
+    if (live && !live.url.startsWith('https:')) {
+      return no(
+        'failed',
+        'The address of the live page does not begin with https, and a script reaches no other.',
+      );
+    }
     const own = todo.by === 'npm' ? undefined : at.installer(todo.by, found.node);
     if (own === null) return no('tools', todo.by);
     const how = own && HOW[own.name];
