@@ -164,6 +164,8 @@ export interface Task {
   added: string;
   /** The tool that wrote it, or `you` for a task that the owner added. */
   by: 'agy' | 'claude' | 'you';
+  /** The agent that filed it, by its id: `growth` is Beacon. Not there on a task of Radar, of Helm or of the owner. */
+  agent?: 'growth';
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
   /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */

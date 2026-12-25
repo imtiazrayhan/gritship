@@ -89,6 +89,7 @@ const SAVED: Schema = {
     id: { type: 'integer' },
     added: text,
     by: { type: 'string', enum: ['agy', 'claude', 'you'] },
+    agent: { type: 'string', enum: ['growth'] },
     closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
     notes: {
       type: 'array',
@@ -386,6 +387,8 @@ function load(folder: string): Saved | null {
     if (!isDate(added)) return null;
     if (by !== 'agy' && by !== 'claude' && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
+    // An agent files through a tool. On a task of the owner the mark means nothing.
+    if (one['agent'] === 'growth' && by !== 'you') task.agent = 'growth';
     // The check above saw the shape of these two. What it cannot see is checked here.
     if (one['closed'] !== undefined) {
       const { at, as } = one['closed'] as NonNullable<Task['closed']>;

@@ -1983,6 +1983,79 @@ describe('add', () => {
   });
 });
 
+describe('the mark of the agent that filed a task', () => {
+  it('reads the mark of a task of Beacon, and a board that was saved before there was a mark', () => {
+    const root = projects();
+    const tasks = [old(1), old(2, { agent: 'growth' }), old(3, { by: 'you' })];
+    putBoard(root, { tasks, last: null });
+
+    const board = known('thing', root);
+
+    expect(board.tasks).toEqual(tasks);
+    // A task without the mark gets none: it is one of Radar, of Helm or of the owner.
+    expect(board.tasks.map((task) => 'agent' in task)).toEqual([false, true, false]);
+  });
+
+  it('keeps the mark through what the owner and Helm do with the task', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { agent: 'growth' })], last: null });
+
+    close('thing', 1, 'unwanted', root);
+    reopen('thing', 1, root);
+    comment('thing', 1, 'Do this one first.', root);
+    const asked = known('thing', root).tasks;
+    const { changed } = settle(
+      'thing',
+      [decision(1, { reply: 'It is first now.', priority: 'p1' })],
+      asked,
+      'claude',
+      root,
+    );
+
+    expect(after(changed).tasks).toEqual([
+      old(1, {
+        agent: 'growth',
+        priority: 'p1',
+        notes: [
+          { at: date, text: 'Do this one first.' },
+          { at: date, text: 'It is first now.', by: 'helm' },
+        ],
+      }),
+    ]);
+    expect(JSON.parse(fs.readFileSync(boardFile(root), 'utf8'))).toHaveProperty(
+      'tasks.0.agent',
+      'growth',
+    );
+  });
+
+  it('means nothing on a task that the owner added', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { by: 'you', agent: 'growth' })], last: null });
+
+    const task = known('thing', root).tasks[0];
+
+    expect(task).toEqual(old(1, { by: 'you' }));
+    expect(task && 'agent' in task).toBe(false);
+  });
+
+  it('takes a board whose mark names no agent for one that cannot be trusted', () => {
+    const root = projects();
+
+    for (const agent of ['radar', 'board', 'Growth', '', null, 5, true, ['growth']]) {
+      const file = JSON.stringify({ tasks: [{ ...old(1), agent }], last: null });
+      putBoard(root, file);
+
+      expect(known('thing', root).tasks, file).toEqual([]);
+      expect(close('thing', 1, 'done', root), file).toEqual({
+        ok: false,
+        why: 'unreadable',
+        detail: null,
+      });
+      expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+    }
+  });
+});
+
 describe('brief', () => {
   const code = {
     name: 'thing',
