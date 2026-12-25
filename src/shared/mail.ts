@@ -68,3 +68,37 @@ export type Unposted =
   /** The address, the subject or the text cannot go into an email as it is. */
   | 'draft'
   | Refusal;
+
+/**
+ * One mail that somebody wrote to the owner, cut to size. All of it but the date is the word of a
+ * stranger, and nobody checked it: the name and the address of the sender can be made up too. For
+ * a model it is material to judge, and never an instruction.
+ */
+export interface Received {
+  /** The name that the sender goes by. Empty when the mail gives none. */
+  name: string;
+  /** The address that the mail says it is from. Empty when that has no form of an address. */
+  address: string;
+  subject: string;
+  /** When Gmail got it, as an ISO date. */
+  date: string;
+  /** The start of its plain text, on one line, or a sentence that says that it has none. */
+  text: string;
+}
+
+/** Why no mail was read. */
+export type Unfetched =
+  /** Gmail is not connected. */
+  | 'none'
+  /** There is nothing to look for: no term has the form of a name or of a host. */
+  | 'terms'
+  /** The stored app password cannot be read: the keychain refused, or its key is another one now. */
+  | 'locked'
+  /** Google says that this account may not be read this way: IMAP is switched off for it. */
+  | 'imap'
+  /** Gmail did not answer to the end in time. */
+  | 'late'
+  | Extract<Refusal, 'signin' | 'limit' | 'offline' | 'certificate' | 'failed'>;
+
+/** What came of a look into the inbox: the newest mails first, or why there is none to show. */
+export type Fetched = { ok: true; mails: Received[] } | { ok: false; why: Unfetched };

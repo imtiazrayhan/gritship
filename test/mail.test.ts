@@ -1,7 +1,7 @@
 // GritShip holds two secrets of the owner: an app password of Gmail and an API key of Resend.
 // These tests read the code of the app and hold it to a few rules: where a secret can go, which
-// file handles one, and what is told of it. No program is started. How an email goes out is
-// tested in src/main/engine/mail.test.ts.
+// file handles one, and what is told of it. No program is started. How an email goes out, and how
+// mail is read, is tested in src/main/engine/mail.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,28 +27,49 @@ const holding = (what: RegExp) =>
   [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
 
 describe('the secrets of the mail connections', () => {
-  it('go to two servers, which are written into one file', () => {
+  it('go to three servers, which are written into one file', () => {
     expect(code.size).toBeGreaterThan(30);
     expect(mail).toContain("GMAIL = { host: 'smtp.gmail.com', port: 465 } as const;");
+    expect(mail).toContain("INBOX = { host: 'imap.gmail.com', port: 993 } as const;");
     expect(mail).toContain("RESEND = 'https://api.resend.com/emails';");
-    expect(holding(/smtp\.|api\.resend/)).toEqual(['main/engine/mail.ts']);
-    expect(mail.match(/\bhttps?:\/\/|\bsmtp\.\w+\.com/g)).toHaveLength(2);
+    expect(holding(/smtp\.|imap\.|api\.resend/)).toEqual(['main/engine/mail.ts']);
+    expect(mail.match(/\bhttps?:\/\/|\b(?:smtp|imap)\.\w+\.com/g)).toHaveLength(3);
     // One place hands a secret to each of them.
     expect(mail.match(/(?<!\.)\bfetch\(/g)).toHaveLength(1);
     expect(mail.match(/new SMTPConnection\(/g)).toHaveLength(1);
-    expect(holding(/nodemailer/)).toEqual(['main/engine/mail.ts']);
+    expect(mail.match(/new ImapFlow\(/g)).toHaveLength(1);
+    expect(holding(/nodemailer|imapflow/)).toEqual(['main/engine/mail.ts']);
   });
 
   it('go nowhere that a setting or the environment could name', () => {
     // The one variable that is read here only stops a request.
     expect(mail.match(/process\.env\S*/g)).toEqual(["process.env['NODE_TLS_REJECT_UNAUTHORIZED']"]);
     expect(mail).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED'\] === '0'\) return 'certificate';/);
-    expect(mail).toContain('rejectUnauthorized: true');
+    // Once for the server that takes mail, and once for the one that gives it out.
+    expect(mail.match(/rejectUnauthorized: true/g)).toHaveLength(2);
     expect(holding(/rejectUnauthorized: (?!true)/)).toEqual([]);
   });
 
   it('are in no log, and in no program that GritShip starts', () => {
-    expect(mail).not.toMatch(/console\.|\blogger\b|\bexec\b|child_process/);
+    expect(mail).not.toMatch(/console\.|\bexec\b|child_process/);
+    // The package that reads mail writes every step to the output of the app, unless it is told not to.
+    expect(mail.match(/\blogger\b.*/g)).toEqual(['logger: false,']);
+  });
+
+  // The same package can also write, mark, move and delete. A call that is not on this list needs a
+  // look at what it does to the mailbox of the owner.
+  it('open the inbox to read it, and for nothing else', () => {
+    const calls = [...mail.matchAll(/\bclient\.(\w+)/g)].map(([, name]) => name);
+    expect([...new Set(calls)].sort()).toEqual([
+      'close',
+      'connect',
+      'fetchAll',
+      'fetchOne',
+      'mailboxOpen',
+      'on',
+      'search',
+    ]);
+    expect(mail.match(/mailboxOpen\(.*/g)).toEqual(["mailboxOpen('INBOX', { readOnly: true });"]);
   });
 
   // The page asks for a sending in one place. That place is the part that the first press opens,

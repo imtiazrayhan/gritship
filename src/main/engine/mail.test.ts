@@ -5,12 +5,26 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connect, GMAIL, known, post, remove, RESEND, type Io, type Mail } from './mail';
+import type { Fetched } from '../../shared/mail';
+import {
+  connect,
+  GMAIL,
+  INBOX,
+  known,
+  NO_TEXT,
+  post,
+  read,
+  remove,
+  RESEND,
+  type Io,
+  type Mail,
+} from './mail';
 
 /** An app password as Google shows it, and as it goes to the server. */
 const SHOWN = 'abcd efgh ijkl mnop';
@@ -145,6 +159,184 @@ async function resend(
   return { asked, close, api: `http://127.0.0.1:${(server.address() as AddressInfo).port}/emails` };
 }
 
+/** One part of a mail in the inbox of the stand-in. Each letter of it is one byte on the line. */
+interface Part {
+  type: string;
+  body: string;
+  /** What the mail says beside the type, such as `"NAME" "a.txt"`. */
+  beside?: string;
+  encoding?: string;
+  /** How the mail shows the part, such as `("ATTACHMENT" NIL)`. */
+  place?: string;
+}
+
+interface Mailed {
+  date: string;
+  subject?: string;
+  /** The name of the sender, and the two halves of the address. */
+  from?: [name: string, box: string, host: string];
+  /** One part alone is a mail that has no parts. */
+  parts?: Part[];
+}
+
+const bytes = (text: string) => Buffer.from(text, 'utf8').toString('latin1');
+const plain = (body: string): Part => ({ type: 'text/plain', beside: '"CHARSET" "utf-8"', body });
+const page: Part = { type: 'text/html', beside: '"CHARSET" "utf-8"', body: '<h1>GritShip</h1>' };
+const partsOf = ({ parts = [plain('GritShip works.')] }: Mailed) => parts;
+
+/** Text of any kind, in the one form of IMAP that can hold it. */
+const literal = (text?: string) => (text === undefined ? 'NIL' : `{${text.length}}\r\n${text}`);
+
+const structure = ({ type, body, beside, encoding = '7BIT', place = 'NIL' }: Part) => {
+  const [kind = '', sub = ''] = type.toUpperCase().split('/');
+  const rows = kind === 'TEXT' ? ' 1' : '';
+  return `("${kind}" "${sub}" ${beside ? `(${beside})` : 'NIL'} NIL NIL "${encoding}" ${body.length}${rows} NIL ${place} NIL NIL)`;
+};
+
+/** What a search asks of a mail. The stand-in knows the three words of it that Gmail is asked. */
+function asks(search: string): (mail: Mailed) => boolean {
+  const said = search.match(/"[^"]*"|\S+/g) ?? [];
+  const next = () => (said.shift() ?? '').replaceAll('"', '');
+  const key = (): ((mail: Mailed) => boolean) => {
+    const word = next();
+    if (word === 'SINCE') {
+      const day = Date.parse(`${next()} UTC`);
+      return ({ date }) => Date.parse(date) >= day;
+    }
+    if (word === 'TEXT') {
+      const term = next().toLowerCase();
+      return (mail) => JSON.stringify(mail).toLowerCase().includes(term);
+    }
+    if (word !== 'OR') throw new Error(`The stand-in does not know ${word}`);
+    const [one, other] = [key(), key()];
+    return (mail) => one(mail) || other(mail);
+  };
+  const all: ((mail: Mailed) => boolean)[] = [];
+  while (said.length) all.push(key());
+  return (mail) => all.every((one) => one(mail));
+}
+
+/** What Gmail shows of one mail, for the items that a FETCH names. */
+function shown(mail: Mailed, uid: number, items: string): string {
+  const parts = partsOf(mail);
+  const given = [`UID ${uid}`];
+  if (items.includes('INTERNALDATE')) {
+    const [, day, month, year, time] = new Date(mail.date).toUTCString().split(' ');
+    given.push(`INTERNALDATE "${day}-${month}-${year} ${time} +0000"`);
+  }
+  if (items.includes('ENVELOPE')) {
+    const [name, box, host] = (mail.from ?? []).map(literal);
+    const who = name ? `((${name} NIL ${box} ${host}))` : 'NIL';
+    given.push(`ENVELOPE (NIL ${literal(mail.subject)} ${who} NIL NIL NIL NIL NIL NIL NIL)`);
+  }
+  if (items.includes('BODYSTRUCTURE')) {
+    const all = parts.map(structure).join('');
+    given.push(`BODYSTRUCTURE ${parts.length > 1 ? `(${all} "MIXED" NIL NIL NIL)` : all}`);
+  }
+  const [, key, most] = /BODY\.PEEK\[(\w+)\]<0\.(\d+)>/.exec(items) ?? [];
+  if (key) {
+    const { body } = parts[key === 'TEXT' ? 0 : Number(key) - 1] ?? {};
+    given.push(`BODY[${key}]<0> ${literal(body?.slice(0, Number(most)))}`);
+  }
+  return given.join(' ');
+}
+
+/**
+ * What Gmail offers before a sign-in, as it said on 25 December 2026. Nobody here could sign in, so
+ * what comes after it is a guess. It names all that a client could try to make use of.
+ */
+const OFFERS =
+  'IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 XYZZY SASL-IR AUTH=XOAUTH2 AUTH=PLAIN AUTH=PLAIN-CLIENTTOKEN AUTH=OAUTHBEARER';
+const MORE =
+  'UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE';
+
+/**
+ * The commands that only read. SELECT is none of them: it opens a mailbox to change it. Nor is a
+ * FETCH of a body without PEEK: it marks the mail as read.
+ */
+const READS =
+  /^(?:CAPABILITY|ID \([^()]*\)|AUTHENTICATE PLAIN|NAMESPACE|(?:LIST|LSUB) "" "INBOX".*|EXAMINE INBOX|UID SEARCH .+|UID FETCH [\d,:]+ \((?!.*\bBODY\[).+\))$/;
+const writes = (said: readonly string[]) => said.filter((command) => !READS.test(command));
+
+/** The inboxes of a test: what each one was told, and how many lines to it are open. */
+const inboxes: { said: string[]; open: () => number }[] = [];
+
+/**
+ * Stands in for the server of Gmail that gives out mail. The first mail has the number 1, and so
+ * on. `other` has another answer to a command that begins so, or null for no answer at all.
+ */
+async function inbox(mails: Mailed[] = [], other: Record<string, string | null> = {}) {
+  const said: string[] = [];
+  const signed: string[] = [];
+  const lines = new Set<tls.TLSSocket>();
+  const answer = (command: string): string[] => {
+    const [, verb = '', rest = ''] = /^(?:UID )?(\S+) ?(.*)$/.exec(command) ?? [];
+    const numbered = mails.map((mail, at) => ({ mail, uid: at + 1 }));
+    if (verb === 'CAPABILITY') return [`CAPABILITY ${OFFERS}${signed.length ? ` ${MORE}` : ''}`];
+    if (verb === 'ID') return ['ID ("name" "GImap" "vendor" "Google, Inc.")'];
+    if (verb === 'NAMESPACE') return ['NAMESPACE (("" "/")) NIL NIL'];
+    if (verb === 'LSUB') return ['LSUB (\\HasNoChildren) "/" "INBOX"'];
+    if (verb === 'LIST') return ['LIST (\\HasNoChildren) "/" "INBOX"'];
+    if (verb === 'EXAMINE') return [`${mails.length} EXISTS`, 'OK [UIDVALIDITY 1] UIDs valid.'];
+    if (verb === 'SEARCH') {
+      const wanted = asks(rest);
+      const found = numbered.filter(({ mail }) => wanted(mail));
+      return [['SEARCH', ...found.map(({ uid }) => uid)].join(' ')];
+    }
+    if (verb !== 'FETCH') return [];
+    const [set = '', ...items] = rest.split(' ');
+    const ranges = set.split(',').map((range) => range.split(':').map(Number));
+    return numbered
+      .filter(({ uid }) => ranges.some(([from = 0, to = from]) => uid >= from && uid <= to))
+      .map(({ mail, uid }) => `${uid} FETCH (${shown(mail, uid, items.join(' '))})`);
+  };
+  const server = tls.createServer(cert, (line) => {
+    lines.add(line);
+    line.on('close', () => lines.delete(line)).on('error', () => {});
+    const say = (row: string) => line.write(`${row}\r\n`, 'latin1');
+    if (other['greeting'] !== null) say('* OK Gimap ready');
+    /** The name of the command that waits for the app password. */
+    let waiting = '';
+    let got = '';
+    line.setEncoding('latin1').on('data', (part: string) => {
+      const rows = (got + part).split('\r\n');
+      got = rows.pop() ?? '';
+      for (const row of rows) {
+        const tag = waiting || (row.split(' ')[0] ?? '');
+        const command = waiting ? 'PASSWORD' : row.slice(tag.length + 1);
+        const own = Object.keys(other).find((start) => command.startsWith(start));
+        if (!waiting) said.push(command);
+        if (waiting) signed.push(Buffer.from(row, 'base64').toString('utf8'));
+        waiting = '';
+        if (own) {
+          if (other[own]) say(`${tag} ${other[own]}`);
+        } else if (command === 'AUTHENTICATE PLAIN') {
+          waiting = tag;
+          say('+ ');
+        } else if (command === 'PASSWORD') {
+          const right = signed.at(-1) === `\0owner@example.com\0${PASS}`;
+          say(`${tag} ${right ? 'OK signed in' : 'NO [AUTHENTICATIONFAILED] Invalid credentials'}`);
+        } else {
+          const given = answer(command);
+          given.forEach((one) => say(`* ${one}`));
+          say(`${tag} ${given.length || command.startsWith('UID') ? 'OK Success' : 'BAD Unknown'}`);
+        }
+      }
+    });
+  });
+  // A stranger to the certificate leaves before a word was said.
+  server.on('tlsClientError', () => {});
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  const cut = () => lines.forEach((line) => line.destroy());
+  closing.push(() => {
+    cut();
+    return new Promise((ready) => server.close(ready));
+  });
+  inboxes.push({ said, open: () => lines.size });
+  const { port } = server.address() as AddressInfo;
+  return { said, signed, cut, imap: { host: '127.0.0.1', port, ca: cert.cert } };
+}
+
 /** What Resend says when it refuses, in the form of its docs. */
 const no = (status: number, name: string, message: string) => {
   return (_: Asked, response: http.ServerResponse) => {
@@ -168,6 +360,7 @@ beforeEach(() => {
     root: temp(),
     // No test may reach the real ones by mistake.
     smtp: { host: '127.0.0.1', port: 1 },
+    imap: { host: '127.0.0.1', port: 1 },
     api: 'http://127.0.0.1:1/emails',
     now: () => at,
     ...vault(),
@@ -205,6 +398,7 @@ const forms = (secret: string) => [
 describe('the servers', () => {
   it('are the real ones, written into the code', () => {
     expect(GMAIL).toEqual({ host: 'smtp.gmail.com', port: 465 });
+    expect(INBOX).toEqual({ host: 'imap.gmail.com', port: 993 });
     expect(RESEND).toBe('https://api.resend.com/emails');
   });
 });
@@ -737,5 +931,399 @@ describe('post', () => {
     const lost = { ...io, ...vault(), api: address };
     expect(await post('resend', mail, once, lost)).toBe('locked');
     expect(asked).toEqual([]);
+  });
+});
+
+describe('read', () => {
+  /** The words that name the product: its project, and the host of its site. */
+  const terms = ['gritship', 'www.gritship.com'];
+  /** An hour of the days before the test, the first one a moment ago. */
+  const ago = (hours: number) => new Date(at.getTime() - hours * 3_600_000).toISOString();
+  const mailsOf = (fetched: Fetched) => (fetched.ok ? fetched.mails : fetched.why);
+
+  beforeEach(async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+  });
+  // For each test here, whatever it is about.
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const { said, open } of inboxes.splice(0)) {
+      expect(writes(said), 'nothing in the mailbox is changed').toEqual([]);
+      await vi.waitFor(() => expect(open(), 'the connection is closed').toBe(0));
+    }
+  });
+
+  it('gives the 10 newest of the mails that name the product', async () => {
+    // Every second mail names it, up to 12, in the subject, in the text, or by its host. They came
+    // into the inbox in another order than the one of their dates.
+    const mails = Array.from({ length: 30 }, (_, at): Mailed => {
+      const hours = 1 + ((at * 7) % 30);
+      const mail = { date: ago(hours), from: undefined, subject: `Mail ${hours}` };
+      if (at % 2 || at >= 24) return { ...mail, parts: [plain('Lunch on Friday?')] };
+      if (at % 3 === 0) return { ...mail, subject: `${mail.subject} on GritShip`, parts: [page] };
+      return { ...mail, parts: [plain(at % 4 ? 'Is GRITSHIP down?' : 'See www.gritship.com.')] };
+    });
+    const { imap } = await inbox(mails);
+
+    const fetched = mailsOf(await read(terms, { ...io, imap }));
+
+    const named = mails.filter((mail) => /gritship/i.test(JSON.stringify(mail)));
+    expect(named).toHaveLength(12);
+    const dates = named.map(({ date }) => date).sort((one, other) => (one < other ? 1 : -1));
+    expect(fetched).toHaveLength(10);
+    expect(fetched).toEqual(
+      dates.slice(0, 10).map((date) => {
+        const { subject } = named.find((mail) => mail.date === date) ?? {};
+        return expect.objectContaining({ date, subject }) as unknown;
+      }),
+    );
+  });
+
+  it('compares the dates of the last 500 mails, which is what one command can hold', async () => {
+    const mails = Array.from({ length: 700 }, (_, at) => ({
+      date: ago(1 + (at % 300)),
+      subject: `GritShip ${at}`,
+      parts: [page],
+    }));
+    const { imap, said } = await inbox(mails);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject(
+      [300, 600, 301, 601, 302, 602, 303, 603, 304, 604].map((at) => ({
+        subject: `GritShip ${at}`,
+      })),
+    );
+    // RFC 7162 asks a client for no line that is much longer than 8192 letters.
+    expect(Math.max(...said.map(({ length }) => length))).toBeLessThan(8192);
+  });
+
+  it('tells who wrote a mail, what it is about, when it came, and how its text begins', async () => {
+    const { imap, said, signed } = await inbox([
+      {
+        date: ago(5),
+        from: ['=?utf-8?Q?Zo=C3=AB_Example?=', 'Zoe', 'Example.org'],
+        subject: '=?utf-8?B?R3LDvMOfZQ==?= from GritShip',
+        parts: [plain(bytes('Hello,\r\n\r\nis  GritShip für me?\r\n')), page],
+      },
+    ]);
+
+    expect(await read(terms, { ...io, imap })).toEqual({
+      ok: true,
+      mails: [
+        {
+          name: 'Zoë Example',
+          address: 'zoe@example.org',
+          subject: 'Grüße from GritShip',
+          date: ago(5),
+          text: 'Hello, is GritShip für me?',
+        },
+      ],
+    });
+    expect(signed).toEqual([`\0owner@example.com\0${PASS}`]);
+    // Gmail is told the name of the app, and nothing of the Mac.
+    expect(said.filter((command) => command.startsWith('ID'))).toEqual(['ID ("name" "GritShip")']);
+  });
+
+  it('reads the text in the form that the mail gives it', async () => {
+    const coded = (body: string, encoding: string, alphabet: string): Mailed => ({
+      date: ago(1),
+      subject: 'GritShip',
+      parts: [{ type: 'text/plain', beside: `"CHARSET" "${alphabet}"`, encoding, body }],
+    });
+    const cases: [Mailed, string][] = [
+      [coded('Gr=C3=BC=\r\n=C3=9Fe =3D ok', 'QUOTED-PRINTABLE', 'UTF-8'), 'Grüße = ok'],
+      [coded('R3LDvMOf\r\nZQ==', 'BASE64', 'utf-8'), 'Grüße'],
+      [coded('Gr\xfc\xdfe', '8BIT', 'iso-8859-1'), 'Grüße'],
+      [coded('\x1b$B$3$s$K$A$O\x1b(B', '7BIT', 'ISO-2022-JP'), 'こんにちは'],
+      [coded(bytes('Grüße'), '8BIT', 'no-such-alphabet'), 'Grüße'],
+    ];
+    for (const [mail, text] of cases) {
+      const { imap } = await inbox([mail]);
+      expect(mailsOf(await read(terms, { ...io, imap })), text).toMatchObject([{ text }]);
+    }
+  });
+
+  it('looks back 14 days to the hour, and into an inbox that holds nothing', async () => {
+    const mails = [ago(14 * 24 + 1), ago(14 * 24 - 1), ago(40 * 24)].map((date) => ({
+      date,
+      subject: 'GritShip',
+    }));
+    const { imap } = await inbox(mails);
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([{ date: ago(14 * 24 - 1) }]);
+
+    const { imap: empty } = await inbox();
+    expect(await read(terms, { ...io, imap: empty })).toEqual({ ok: true, mails: [] });
+
+    // The owner deleted the first one between two questions.
+    const two = [ago(1), ago(2)].map((date) => ({ date, subject: 'GritShip' }));
+    const { imap: fewer } = await inbox(two, { 'UID FETCH 1 (BODYSTRUCTURE': 'OK Success' });
+    expect(mailsOf(await read(terms, { ...io, imap: fewer }))).toMatchObject([{ date: ago(2) }]);
+  });
+
+  // The check after each test here is only worth something when it sees a command that writes.
+  it('would show each command that changes a mailbox', async () => {
+    const changing = [
+      'SELECT INBOX',
+      'UID STORE 1 +FLAGS.SILENT (\\Seen)',
+      'STORE 1 -X-GM-LABELS (\\Inbox)',
+      'UID FETCH 1 (X-GM-MSGID UID BODY[TEXT]<0.16384>)',
+      'FETCH 1 (BODY[])',
+      'UID MOVE 1 "[Gmail]/Trash"',
+      'UID COPY 1 Other',
+      'APPEND "[Gmail]/Drafts" (\\Draft) {10}',
+      'UID EXPUNGE 1',
+      'EXPUNGE',
+      'CLOSE',
+      'CREATE Other',
+      'DELETE Other',
+      'RENAME Other More',
+    ];
+    expect(writes(changing)).toEqual(changing);
+
+    const { imap, said } = await inbox([{ date: ago(1), subject: 'GritShip' }]);
+    await read(terms, { ...io, imap });
+    expect(said.some((command) => command.startsWith('EXAMINE'))).toBe(true);
+    expect(said.some((command) => command.includes('BODY.PEEK[TEXT]'))).toBe(true);
+    expect(writes(said)).toEqual([]);
+  });
+
+  it('says so when a mail has no plain text, and fetches no page', async () => {
+    const { imap, said } = await inbox([
+      { date: ago(1), subject: 'GritShip', parts: [page] },
+      { date: ago(2), subject: 'GritShip', parts: [plain(' \r\n'), page] },
+    ]);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([
+      { text: NO_TEXT },
+      { text: NO_TEXT },
+    ]);
+    expect(said.filter((command) => command.includes('BODY.PEEK'))).toHaveLength(1);
+  });
+
+  it('fetches no attachment', async () => {
+    const file = (type: string, beside: string, place: string): Part => ({
+      type,
+      beside,
+      place,
+      body: 'GritShip in a file',
+    });
+    const first = file('text/plain', '"NAME" "a.txt"', '("ATTACHMENT" ("FILENAME" "a.txt"))');
+    const { imap, said } = await inbox([
+      {
+        date: ago(1),
+        parts: [
+          // Some mail programs show a file of text in place, and some give it no name.
+          file('text/plain', '"CHARSET" "utf-8"', '("INLINE" ("FILENAME" "b.txt"))'),
+          file('text/plain', '"NAME" "c.txt"', 'NIL'),
+          file('text/plain', '', '("ATTACHMENT" NIL)'),
+          plain('GritShip in words'),
+          file('application/pdf', '"NAME" "d.pdf"', '("ATTACHMENT" ("FILENAME" "d.pdf"))'),
+        ],
+      },
+      { date: ago(2), parts: [first] },
+    ]);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([
+      { text: 'GritShip in words' },
+      { text: NO_TEXT },
+    ]);
+    const bodies = said.flatMap(
+      (command) => /BODY\S*/.exec(command.replace('STRUCTURE', '')) ?? [],
+    );
+    expect(bodies.filter((one) => one.includes('['))).toEqual(['BODY.PEEK[4]<0.16384>)']);
+  });
+
+  it('cuts what a stranger wrote, and keeps no letter that breaks a line or hides', async () => {
+    const hidden = '\u202e\u200b\u034f\u{e0041}';
+    const long = 'x'.repeat(200_000);
+    const coded = (text: string) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+    const { imap, said } = await inbox([
+      {
+        date: ago(1),
+        from: [coded(`Sam\r\nBcc: other${hidden}\u0000${long}`), 'sam", "x', 'example.org'],
+        subject: coded(`GritShip${hidden}\r\n\u001b[2J\u0007Subject: ${long}`),
+        parts: [plain(bytes(`On${hidden}\r\n\u0008GritShip ${'é'.repeat(100_000)}`))],
+      },
+      { date: ago(2), subject: 'GritShip', from: ['', '', ''] },
+      { date: ago(3), parts: [plain('GritShip without a head')] },
+    ]);
+
+    const fetched = await read(terms, { ...io, imap });
+
+    expect(mailsOf(fetched)).toEqual([
+      {
+        name: `Sam Bcc: other ${'x'.repeat(65)}`,
+        address: '',
+        subject: `GritShip [2J Subject: ${'x'.repeat(128)}`,
+        date: ago(1),
+        text: `On GritShip ${'é'.repeat(588)}`,
+      },
+      { name: '', address: '', subject: 'GritShip', date: ago(2), text: 'GritShip works.' },
+      { name: '', address: '', subject: '', date: ago(3), text: 'GritShip without a head' },
+    ]);
+    // The rest of a long mail stays where it is.
+    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.16384>'))).toHaveLength(3);
+  });
+
+  it('looks for no word that could be a part of a command', async () => {
+    const { imap, said, signed } = await inbox([{ date: ago(1), subject: 'GritShip' }]);
+    const wrong = [
+      'x"\r\na9 DELETE INBOX',
+      'gritship" OR ALL "',
+      'gritship\n',
+      'grit\\ship',
+      '{5}',
+      '(gritship)',
+      'grit*',
+      '%',
+      '\u0000gritship',
+      'grüße',
+      ' gritship',
+      '-gritship',
+      'g',
+      '',
+      'x'.repeat(254),
+    ];
+    for (const term of wrong) {
+      expect(await read([term], { ...io, imap }), JSON.stringify(term)).toEqual({
+        ok: false,
+        why: 'terms',
+      });
+    }
+    expect(await read([], { ...io, imap })).toEqual({ ok: false, why: 'terms' });
+    expect(signed).toEqual([]);
+
+    // One that has the form is looked for all the same, and the others are never sent.
+    expect(mailsOf(await read([...wrong, 'GritShip'], { ...io, imap }))).toHaveLength(1);
+    // A name with a space in it stays one word.
+    await read(['Grit Ship', 'gritship.com'], { ...io, imap });
+    expect(said.filter((command) => command.includes('SEARCH'))).toEqual([
+      'UID SEARCH SINCE 10-Dec-2026 TEXT GritShip',
+      'UID SEARCH SINCE 10-Dec-2026 OR TEXT "Grit Ship" TEXT gritship.com',
+    ]);
+  });
+
+  it('says in a word of its own why Google refused the sign-in', async () => {
+    const cases: [string, string][] = [
+      ['NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)', 'signin'],
+      ['NO [ALERT] Application-specific password required: example.com (Failure)', 'signin'],
+      ['NO [ALERT] Your account is not enabled for IMAP use. Go to example.com (Failure)', 'imap'],
+      ['NO [ALERT] IMAP access is disabled for your domain. (Failure)', 'imap'],
+      ['NO [ALERT] Too many simultaneous connections. (Failure)', 'limit'],
+      ['NO [UNAVAILABLE] Temporary System Error', 'limit'],
+    ];
+    for (const [answer, why] of cases) {
+      const { imap, said, signed } = await inbox([], { PASSWORD: answer });
+      expect(await read(terms, { ...io, imap }), answer).toEqual({ ok: false, why });
+      expect(signed).toHaveLength(1);
+      expect(said.at(-1)).toBe('AUTHENTICATE PLAIN');
+    }
+  });
+
+  it('gives the app password to no server whose certificate it cannot trust', async () => {
+    const { imap, said } = await inbox();
+    const strange = { ...io, imap: { ...imap, ca: undefined } };
+    expect(await read(terms, strange)).toEqual({ ok: false, why: 'certificate' });
+
+    vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+    expect(await read(terms, strange)).toEqual({ ok: false, why: 'certificate' });
+    expect(said).toEqual([]);
+  });
+
+  it('ends after 30 seconds when Gmail falls silent, wherever it does', async () => {
+    const mails = [{ date: ago(1), subject: 'GritShip' }];
+    for (const silent of [
+      'greeting',
+      'PASSWORD',
+      'EXAMINE',
+      'UID SEARCH',
+      'UID FETCH 1 (X-GM-MSGID UID BODY',
+    ]) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { imap, said } = await inbox(mails, { [silent]: null });
+      let fetched: Fetched | null = null;
+      const going = read(terms, { ...io, imap }).then((done) => (fetched = done));
+      const last = { greeting: '', PASSWORD: 'AUTHENTICATE' }[silent] ?? silent;
+      const open = inboxes.at(-1)?.open ?? (() => 0);
+      while (!open() || (last && !said.at(-1)?.startsWith(last))) {
+        await new Promise((next) => setImmediate(next));
+      }
+
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(fetched, silent).toBeNull();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await going, silent).toEqual({ ok: false, why: 'late' });
+      vi.useRealTimers();
+    }
+  });
+
+  it('says when there is no way to Gmail, and when the line breaks', async () => {
+    const nobody = { host: '127.0.0.1', port: await shut() };
+    expect(await read(terms, { ...io, imap: nobody })).toEqual({ ok: false, why: 'offline' });
+
+    // This one takes the call and never says a word of TLS.
+    const deaf = net.createServer((line) => line.on('error', () => {}).resume());
+    await new Promise<void>((ready) => deaf.listen(0, '127.0.0.1', ready));
+    closing.push(() => new Promise((ready) => deaf.close(ready)));
+    const { port } = deaf.address() as AddressInfo;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const going = read(terms, { ...io, imap: { host: '127.0.0.1', port } });
+    await new Promise((next) => setImmediate(next));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await going).toEqual({ ok: false, why: 'offline' });
+    vi.useRealTimers();
+
+    const { imap, said, cut } = await inbox([], { 'UID SEARCH': null });
+    const broken = read(terms, { ...io, imap });
+    await vi.waitFor(() => expect(said.at(-1)).toMatch(/^UID SEARCH/));
+    cut();
+    expect(await broken).toEqual({ ok: false, why: 'offline' });
+  });
+
+  it('does not take a refusal for an inbox that holds nothing', async () => {
+    const mails = [{ date: ago(1), subject: 'GritShip' }];
+    for (const command of [
+      'EXAMINE',
+      'UID SEARCH',
+      'UID FETCH 1 (X-GM-MSGID UID BODY',
+      'UID FETCH',
+    ]) {
+      const { imap } = await inbox(mails, { [command]: `NO what ${PASS} may hold` });
+      expect(await read(terms, { ...io, imap }), command).toEqual({ ok: false, why: 'failed' });
+    }
+  });
+
+  it('asks nobody without a connection, or without its secret', async () => {
+    const { imap, said } = await inbox();
+    // Another key in the keychain, as after its item was deleted there.
+    expect(await read(terms, { ...io, ...vault(), imap })).toEqual({ ok: false, why: 'locked' });
+    remove('gmail', io.root);
+    await connect(api, io);
+    expect(await read(terms, { ...io, imap })).toEqual({ ok: false, why: 'none' });
+    expect(said).toEqual([]);
+  });
+
+  it('writes no word about a reading, and has the app password in no answer', async () => {
+    const mails = [{ date: ago(1), subject: 'GritShip' }];
+    const { imap } = await inbox(mails);
+    const { imap: closed } = await inbox(mails, { PASSWORD: `NO [ALERT] Not with ${PASS}` });
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => {}),
+    );
+    // The package has a program of its own to write to the output, past the console.
+    const written = [vi.spyOn(fs, 'write'), vi.spyOn(fs, 'writeSync')];
+
+    const answers = [
+      await read(terms, { ...io, imap }),
+      await read(terms, { ...io, imap: closed }),
+      await read(terms, { ...io, imap: { ...imap, ca: undefined } }),
+    ];
+
+    expect(answers.map(({ ok }) => ok)).toEqual([true, false, false]);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    for (const spy of written) expect(spy).not.toHaveBeenCalled();
+    for (const form of forms(PASS)) expect(JSON.stringify(answers)).not.toContain(form);
+    // Nothing of a mail is kept on the disk.
+    expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
   });
 });
