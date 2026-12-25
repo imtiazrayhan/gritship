@@ -225,13 +225,20 @@ interface Start {
   task: number;
   /** When, as an ISO date. */
   at: string;
-  /** Not there while Forge works, and after the app was closed before the work ended. */
+  /**
+   * Set when the work ended and the task is used up. Not there while Forge works, after the
+   * app was closed before the work ended, and when no AI could do the work.
+   */
   ended?: true;
 }
 
+/** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
+const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === 'later');
+
 /**
  * The task that Helm gives Forge next, or null when none fits. It is the most important open
- * task that Forge could do alone and has not worked on, and the oldest one among equals. While
+ * task that Forge could do alone and has not worked on, and the oldest one among equals. A task
+ * for which no AI could do the work still counts as one that Forge has not worked on. While
  * something is open between the owner and Helm about a task, it is not given. `starts` are the
  * tasks that Helm gave Forge before: after the owner discarded a change, its task looks as if
  * Forge never worked on it, and Helm must not have it made once more.
@@ -242,7 +249,7 @@ export function pick(tasks: readonly Task[], starts: readonly Start[] = []): Tas
     (task) =>
       task.auto &&
       !task.closed &&
-      !task.forged &&
+      untouched(task.forged) &&
       !unheard.includes(task) &&
       !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
       // The numbers begin anew when the owner deletes board.json. A start that is older than
@@ -255,8 +262,8 @@ export function pick(tasks: readonly Task[], starts: readonly Start[] = []): Tas
 }
 
 /**
- * How many tasks Helm gave Forge today. One that is dated later than today counts as well: a
- * clock that was set back must not give a second helping.
+ * How many times Helm gave Forge a task today. One that is dated later than today counts as
+ * well: a clock that was set back must not give a second helping.
  */
 const todayOf = (starts: readonly Start[], now: Date) =>
   starts.filter((one) => Date.parse(one.at) >= dayOf(now)).length;
@@ -271,7 +278,8 @@ interface Saved {
   rounds: Round[];
   /**
    * Every task that Helm gave Forge, the oldest first. The list is not cut as the rounds are:
-   * the limit of a day and the rule of one time for each task both rest on it.
+   * the limit of a day rests on it, and so does the rule that no task is given twice after
+   * Forge worked on it.
    */
   starts: Start[];
 }
@@ -402,6 +410,19 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 const recent = (last: Round, now: Date) =>
   now.getTime() - Date.parse(last.at) < PACE.retry * 60_000;
 
+/**
+ * Until when Helm gives Forge no task by itself, as an ISO date, or null when it need not wait.
+ * It waits after a try in which Forge did not begin or no AI could do the work: the next try
+ * would most likely end like it. A round after that try can have done something else, so the
+ * last round is not always the one that tells.
+ */
+function pause(rounds: readonly Round[], now: Date): string | null {
+  const last = rounds.find((one) => one.forge);
+  if (!last?.forge || !recent(last, now)) return null;
+  if (last.forge.ok && last.forge.end !== 'later') return null;
+  return new Date(Date.parse(last.at) + PACE.retry * 60_000).toISOString();
+}
+
 /** Deals with the tasks that wait for Helm. Null when none waits, or when nothing can be done now. */
 async function hear(
   project: Project,
@@ -484,8 +505,7 @@ async function give(
   if (!on || !forge || !project.repo) return null;
   if (forgeOf(project.name, io.root).task !== null) return null;
   if (readingOf(project.name, io.root).reading) return null;
-  const last = rounds.find((one) => one.forge);
-  if (!force && last?.forge?.ok === false && recent(last, io.now())) return null;
+  if (!force && pause(rounds, io.now())) return null;
   if (todayOf(starts, io.now()) >= PACE.day) return null;
   const task = pick(boardOf(project.name, io.root).tasks, starts);
   if (!task) return null;
@@ -504,11 +524,14 @@ async function give(
     why: 'failed',
     detail: short(reason(error)),
   }));
-  note(did.ok ? { ...start, ended: true } : null);
   if (did.ok) {
-    const now = did.board.tasks.find((one) => one.id === task.id);
-    return { ok: true, task: task.id, end: endOf(now?.forged) };
+    const end = endOf(did.board.tasks.find((one) => one.id === task.id)?.forged);
+    // Without an AI nobody worked on the task, so it can be given again. The try still counts
+    // for the day: a model may have worked and given an answer that could not be used.
+    note(end === 'later' ? start : { ...start, ended: true });
+    return { ok: true, task: task.id, end };
   }
+  note(null);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
   return { ok: false, task: task.id, why: did.why, detail: did.detail };
@@ -555,7 +578,12 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     busy: going.has(folder),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
-    forge: { on: forge, next: next?.id ?? null, today: todayOf(starts, now) },
+    forge: {
+      on: forge,
+      next: next?.id ?? null,
+      today: todayOf(starts, now),
+      again: pause(rounds, now),
+    },
     pace: PACE,
   };
 }
@@ -565,7 +593,7 @@ const nothing = (): Helm => ({
   busy: false,
   waits: [],
   rounds: [],
-  forge: { on: false, next: null, today: 0 },
+  forge: { on: false, next: null, today: 0, again: null },
   pace: PACE,
 });
 

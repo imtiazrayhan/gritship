@@ -19,7 +19,7 @@ const helm = (forge: Partial<Giving> = {}, more: Partial<Helm> = {}): Helm => ({
   busy: false,
   waits: [],
   rounds: [],
-  forge: { on: false, next: 1, today: 0, ...forge },
+  forge: { on: false, next: 1, today: 0, again: null, ...forge },
   pace,
   ...more,
 });

@@ -111,7 +111,7 @@ describe('ahead', () => {
   const rest: Forge = { task: null, step: null };
   const helm = (forge: Partial<Giving> = {}, on = true) => ({
     on,
-    forge: { on: true, next: 4, today: 0, ...forge },
+    forge: { on: true, next: 4, today: 0, again: null, ...forge },
     pace,
   });
 

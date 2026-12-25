@@ -68,13 +68,14 @@ export interface Pace {
   quiet: number;
   few: number;
   /**
-   * Minutes that Helm waits after a job that failed, before it asks an AI again by itself, and
-   * after Forge did not begin, before it gives Forge a task again.
+   * Minutes that Helm waits after a job that failed, before it asks an AI again by itself. It
+   * waits as long before it gives Forge a task again, after Forge did not begin or no AI could
+   * do the work.
    */
   retry: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
   once: number;
-  /** The tasks that Helm may give Forge for one project on one day of the calendar. */
+  /** How many times Helm may give Forge a task of one project on one day of the calendar. */
   day: number;
 }
 
@@ -84,8 +85,13 @@ export interface Giving {
   on: boolean;
   /** The number of the task that Helm would give Forge now, or null when none fits. */
   next: number | null;
-  /** How many tasks Helm gave Forge today. */
+  /** How many times Helm gave Forge a task today. */
   today: number;
+  /**
+   * Until when Helm gives Forge no task by itself, as an ISO date: at the last try Forge did not
+   * begin, or no AI could do the work. Null when Helm does not wait.
+   */
+  again: string | null;
 }
 
 /** What is known of Helm for one project. */

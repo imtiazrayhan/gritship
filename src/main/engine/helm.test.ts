@@ -170,7 +170,7 @@ function smith(root: string, did: Forged | Extract<Forging, { ok: false }> = cha
 }
 
 /** What is known of Helm and Forge while the switch for it was never turned. */
-const rest = { on: false, next: null, today: 0 };
+const rest = { on: false, next: null, today: 0, again: null };
 /** What helm.json holds. */
 const saved = (root: string) => JSON.parse(fs.readFileSync(file(root, 'helm'), 'utf8')) as object;
 
@@ -259,7 +259,7 @@ describe('pick', () => {
   });
 
   it('takes only an open task that Forge could do alone and never worked on', () => {
-    const why = ['later', 'blocked', 'empty', 'unsafe', 'failed'] as const;
+    const why = ['blocked', 'empty', 'unsafe', 'failed'] as const;
 
     expect(pick([old(1)])).toBeNull();
     expect(pick([ready(1, { closed: { at: ago(1), as: 'done' } })])).toBeNull();
@@ -269,6 +269,19 @@ describe('pick', () => {
       expect(pick([ready(1, { forged: left })]), one).toBeNull();
     }
     expect(pick([ready(1)])?.id).toBe(1);
+  });
+
+  it('takes a task again for which no AI could do the work, whoever had Forge try it', () => {
+    const left: Forged = { ok: false, at: ago(1), why: 'later', detail: 'claude: out of quota' };
+    const tasks = [ready(1, { priority: 'p1', forged: left }), ready(2)];
+
+    // The owner pressed the button of Forge.
+    expect(pick(tasks)?.id).toBe(1);
+    // Helm gave the task.
+    expect(pick(tasks, [{ task: 1, at: ago(1) }])?.id).toBe(1);
+    // All else that keeps a task from Forge still does.
+    expect(pick([ready(1, { forged: left, notes: [mine('Wait.')] })])).toBeNull();
+    expect(pick([old(1, { forged: left })])).toBeNull();
   });
 
   it('leaves a task alone while something is open between the owner and Helm', () => {
@@ -1125,7 +1138,7 @@ describe('round with Forge', () => {
         forge: { ok: true, task: 2, end: 'waits' },
       },
     ]);
-    expect(helm.forge).toEqual({ on: true, next: 1, today: 1 });
+    expect(helm.forge).toEqual({ on: true, next: 1, today: 1, again: null });
     expect(saved(root)).toMatchObject({
       starts: [{ task: 2, at: noon.toISOString(), ended: true }],
     });
@@ -1153,6 +1166,7 @@ describe('round with Forge', () => {
         (why): [Forged, string] => [{ ok: false, at: ago(0), why, detail: null }, why],
       ),
     ];
+    const again = later(PACE.retry)().toISOString();
 
     for (const [did, end] of ends) {
       const root = projects();
@@ -1161,8 +1175,10 @@ describe('round with Forge', () => {
       const helm = await round('thing', ioOf(root, smith(root, did)), false);
       expect(helm.rounds[0]?.forge, end).toEqual({ ok: true, task: 1, end });
       expect(known('thing', root).rounds[0]?.forge, end).toEqual({ ok: true, task: 1, end });
-      // Also work that left no change counts, and its task is not given again.
-      expect(helm.forge, end).toEqual({ on: true, next: null, today: 1 });
+      // Also work that left no change counts, and its task is not given again. Only a task for
+      // which no AI could do the work is, after a wait.
+      const next = end === 'later' ? { next: 1, again } : { next: null, again: null };
+      expect(helm.forge, end).toEqual({ on: true, today: 1, ...next });
     }
   });
 
@@ -1226,7 +1242,7 @@ describe('round with Forge', () => {
     expect(PACE.day).toBe(3);
     expect(forge.got).toEqual([]);
     expect(full.rounds).toEqual([]);
-    expect(full.forge).toEqual({ on: true, next: 1, today: 3 });
+    expect(full.forge).toEqual({ on: true, next: 1, today: 3, again: null });
 
     // The owner cannot get past it with the button either.
     await round('thing', ioOf(root, forge));
@@ -1294,14 +1310,18 @@ describe('round with Forge', () => {
         forge: { ok: false, task: 1, why: 'fetch', detail: 'fatal: no route' },
       },
     ]);
-    expect(helm.forge).toEqual({ on: true, next: 1, today: 0 });
+    const again = later(PACE.retry)().toISOString();
+    expect(helm.forge).toEqual({ on: true, next: 1, today: 0, again });
     expect(saved(root)).toMatchObject({ starts: [] });
 
     // By itself Helm waits, also after a round that did something else.
     putBoard(root, [ready(1)], null);
     await round('thing', ioOf(root, bad, { now: later(10) }), false);
-    await round('thing', ioOf(root, bad, { now: later(PACE.retry - 1) }), false);
+    const still = await round('thing', ioOf(root, bad, { now: later(PACE.retry - 1) }), false);
+    expect(still.rounds[0]).toMatchObject({ radar: { ok: true }, forge: null });
+    expect(still.forge.again).toBe(again);
     expect(bad.got).toEqual([1]);
+    expect(known('thing', root, later(PACE.retry)()).forge.again).toBeNull();
     // The owner has it look: it tries at once.
     await round('thing', ioOf(root, bad, { now: later(PACE.retry - 1) }));
     expect(bad.got).toEqual([1, 1]);
@@ -1311,7 +1331,48 @@ describe('round with Forge', () => {
     expect(good.got).toEqual([]);
     const after = await round('thing', ioOf(root, good, { now: later(2 * PACE.retry - 1) }), false);
     expect(good.got).toEqual([1]);
-    expect(after.forge.today).toBe(1);
+    expect(after.forge).toMatchObject({ today: 1, again: null });
+  });
+
+  it('gives a task again for which no AI could do the work, after a wait and within the limit of the day', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { priority: 'p1' }), ready(2)]);
+    set(root);
+    const out = smith(root, { ok: false, at: ago(0), why: 'later', detail: 'out of quota' });
+    const at = (minutes: number) => ioOf(root, out, { now: later(minutes) });
+
+    const first = await round('thing', at(0), false);
+    expect(first.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'later' });
+    expect(first.forge).toEqual({
+      on: true,
+      next: 1,
+      today: 1,
+      again: later(PACE.retry)().toISOString(),
+    });
+    // It is on the list for the limit of the day, and nothing there says that the task is used up.
+    expect(saved(root)).toMatchObject({ starts: [{ task: 1, at: noon.toISOString() }] });
+    expect(JSON.stringify(saved(root))).not.toContain('ended');
+
+    // By itself Helm waits, and gives no other task meanwhile either.
+    await round('thing', at(PACE.retry - 1), false);
+    expect(out.got).toEqual([1]);
+    await round('thing', at(PACE.retry), false);
+    expect(out.got).toEqual([1, 1]);
+
+    // The owner has it look: that skips the wait, and not the limit of the day.
+    const third = await round('thing', at(PACE.retry + 1));
+    expect(out.got).toEqual([1, 1, 1]);
+    expect(third.forge.today).toBe(PACE.day);
+    await round('thing', at(PACE.retry + 2));
+    expect(out.got).toEqual([1, 1, 1]);
+
+    // On the next day an AI does the work, and the task is used up.
+    const good = smith(root);
+    const next = await round('thing', ioOf(root, good, { now: later(24 * 60) }), false);
+    expect(good.got).toEqual([1]);
+    expect(next.forge).toEqual({ on: true, next: 2, today: 1, again: null });
+    forged('thing', 1, null, '', root);
+    expect(known('thing', root, later(24 * 60)()).forge.next).toBe(2);
   });
 
   it('takes a fault of Forge for a try that did not begin', async () => {
@@ -1356,7 +1417,7 @@ describe('round with Forge', () => {
 
     expect(forge.got).toEqual([]);
     expect(helm.rounds).toEqual([]);
-    expect(helm.forge).toEqual({ on: true, next: 2, today: 0 });
+    expect(helm.forge).toEqual({ on: true, next: 2, today: 0, again: null });
     wait.end(null);
     expect(await pressed).toMatchObject({ ok: false, why: 'ai' });
     expect(known('thing', root, noon).forge.next).toBe(1);
@@ -1404,7 +1465,7 @@ describe('round with Forge', () => {
     const helm = await round('example.com', ioOf(root, forge), false);
 
     expect(forge.got).toEqual([]);
-    expect(helm.forge).toEqual({ on: true, next: null, today: 0 });
+    expect(helm.forge).toEqual({ on: true, next: null, today: 0, again: null });
   });
 
   it('takes the switches as they are when it is the turn of Forge', async () => {
@@ -1556,7 +1617,7 @@ describe('known', () => {
     expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 4, end: 'pushed' });
     const kept = helm.rounds[1]?.forge;
     expect(kept?.ok === false && kept.detail).toHaveLength(300);
-    expect(helm.forge).toEqual({ on: true, next: null, today: 2 });
+    expect(helm.forge).toEqual({ on: true, next: null, today: 2, again: null });
   });
 
   it('counts a file that cannot be used as off, with no round', () => {
