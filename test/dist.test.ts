@@ -132,14 +132,21 @@ describe('the app for download', () => {
 describe('the page "Download the app"', () => {
   const page = read('site/docs/download/index.html');
 
-  it('names the oldest macOS on which this Electron starts', () => {
-    const electron = read('node_modules/electron/dist/Electron.app/Contents/Info.plist');
-    const oldest = /<key>LSMinimumSystemVersion<\/key>\s*<string>(\d+)/.exec(electron)?.[1];
+  // Only the Electron of a Mac names it. On Linux, where the checks on GitHub run, npm installs
+  // the Electron of Linux.
+  const plist = 'node_modules/electron/dist/Electron.app/Contents/Info.plist';
 
-    expect(oldest).toBeTruthy();
-    expect(page).toContain(`macOS ${oldest} or newer`);
-    expect(read('README.md')).toContain(`macOS ${oldest} or newer`);
-  });
+  it.skipIf(!fs.existsSync(root + plist))(
+    'names the oldest macOS on which this Electron starts',
+    () => {
+      const electron = read(plist);
+      const oldest = /<key>LSMinimumSystemVersion<\/key>\s*<string>(\d+)/.exec(electron)?.[1];
+
+      expect(oldest).toBeTruthy();
+      expect(page).toContain(`macOS ${oldest} or newer`);
+      expect(read('README.md')).toContain(`macOS ${oldest} or newer`);
+    },
+  );
 
   it('names the file and the id as they are, and the README the command', () => {
     // electron-builder names the file after the product, the version and the kind of Mac.

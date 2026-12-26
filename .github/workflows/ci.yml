@@ -17,10 +17,15 @@ concurrency:
 jobs:
   check:
     name: Lint, test and build
-    # GritShip is a Mac app, so its checks run on a Mac.
-    runs-on: macos-latest
+    # The repo is private, and a minute on a Mac costs many times a minute on Linux. So the checks
+    # run on Linux. A test that needs a Mac skips itself there: the sandbox, launchd, plutil and
+    # the Electron of a Mac. Those run on the Mac of whoever changes the code, and in release.yml
+    # before an app is made.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The tests ask zsh for its PATH, as the app asks the shell of a Mac.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends zsh
       # Actions are pinned to a commit, so a moved tag cannot change what runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

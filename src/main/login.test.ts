@@ -7,11 +7,14 @@ import { agentFile, agentFor, correct, lasts, startsAtLogin, startsHidden, turn 
 
 const PROGRAM = '/Applications/GritShip.app/Contents/MacOS/GritShip';
 
+const PLUTIL = '/usr/bin/plutil';
+
+/** Only a Mac has plutil. The checks on GitHub run on Linux, and nothing there reads the file. */
+const mac = fs.existsSync(PLUTIL);
+
 /** The file as macOS reads it. */
 const readAs = (file: string): unknown =>
-  JSON.parse(
-    execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }),
-  );
+  JSON.parse(execFileSync(PLUTIL, ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }));
 
 let home: string;
 let file: string;
@@ -31,25 +34,31 @@ describe('the start at login', () => {
     );
   });
 
-  it('has macOS start the app without a window, once at login, and nothing else', () => {
-    turn(true, PROGRAM, file);
+  it.skipIf(!mac)(
+    'has macOS start the app without a window, once at login, and nothing else',
+    () => {
+      turn(true, PROGRAM, file);
 
-    // No key that would start it again, such as KeepAlive or StartInterval.
-    expect(readAs(file)).toEqual({
-      Label: 'com.gritship.app',
-      ProgramArguments: [PROGRAM, '--hidden'],
-      RunAtLoad: true,
-      ProcessType: 'Interactive',
-      AssociatedBundleIdentifiers: 'com.gritship.app',
-    });
-  });
+      // No key that would start it again, such as KeepAlive or StartInterval.
+      expect(readAs(file)).toEqual({
+        Label: 'com.gritship.app',
+        ProgramArguments: [PROGRAM, '--hidden'],
+        RunAtLoad: true,
+        ProcessType: 'Interactive',
+        AssociatedBundleIdentifiers: 'com.gritship.app',
+      });
+    },
+  );
 
-  it('names the app also when its folder has a sign that the file could misread', () => {
-    const odd = '/Users/someone/Apps & <more> "ä"/GritShip.app/Contents/MacOS/GritShip';
-    turn(true, odd, file);
+  it.skipIf(!mac)(
+    'names the app also when its folder has a sign that the file could misread',
+    () => {
+      const odd = '/Users/someone/Apps & <more> "ä"/GritShip.app/Contents/MacOS/GritShip';
+      turn(true, odd, file);
 
-    expect(readAs(file)).toMatchObject({ ProgramArguments: [odd, '--hidden'] });
-  });
+      expect(readAs(file)).toMatchObject({ ProgramArguments: [odd, '--hidden'] });
+    },
+  );
 
   it('is on while the file is there, and turning it off removes the file and nothing else', () => {
     const other = path.join(path.dirname(file), 'com.example.other.plist');
