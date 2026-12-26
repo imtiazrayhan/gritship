@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
 ### Added
 
 - A chat with each agent. The overview of a project has a field at its top, with a button that chooses the agent: Helm, Radar, Forge, Beacon, Signal, or an agent of your own. The agent answers from the repo with tools that only read, or for a website from at most five pages of that site, and from the list of tasks. The chat stays on the overview, above the field, and "New chat" begins another one. A message can also lead to one thing beside the answer: a direction that the agent keeps and gets with each later piece of work, a run of the agent that does first what the message asks for, a comment under a task, a new task, or Forge on a task. The AI only names which of these the message asks for. What GritShip keeps or writes is your message, word for word. When your message does not name a task by its number, after "#" or the word "task", GritShip does nothing to a task before you press a button under the answer, and a task that holds words from outside always waits for that press before Forge begins. The new screen "Chats" in the sidebar lists every chat, and each one opens on a screen of its own, with the directions of its agent beside it and a button that removes one. The chats are in `chat.json` in the folder of the project and the directions in `directions.json`. The docs have a page for it, [Chat](https://www.gritship.com/docs/chat).
@@ -32,9 +34,6 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - AI tools onboarding now provides a clear "Continue to Projects" button as soon as one tool is ready, automatically rechecks installed tools when the window regains focus, and collapses model-routing details behind a toggle.
 - The first-run Forge prompt is now a non-blocking inline decision banner instead of an interruptive modal dialog, and dismissing or navigating away no longer permanently declines Forge.
 - UI copy across screens was modernized from spec-style prose to plain English (such as "Autopilot", "Build fix with Forge", "AI Code Review", and "Product Profile"), with Forge autopilot disclosures formatted as concise bullet points.
-
-### Changed
-
 - What the screen says before you connect mail. It now says that the Mailbox reads through Gmail without a switch, and that a key of Resend needs full access to read, which is more than a draft of Signal needs.
 
 ## 0.1.0 - 2026-12-26
