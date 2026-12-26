@@ -4,7 +4,7 @@ import type { Project as Shared } from '../../shared/project';
 import { ActivityScreen } from './ActivityScreen';
 import { BeaconScreen } from './BeaconScreen';
 import { ChangesScreen } from './ChangesScreen';
-import { openDesk, type Facts, type Screen } from './desk';
+import { ended, openDesk, type Facts, type Screen } from './desk';
 import { DraftsScreen } from './DraftsScreen';
 import { ForgeScreen } from './ForgeScreen';
 import { HelmScreen } from './HelmScreen';
@@ -50,9 +50,10 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'activity':
       return <ActivityScreen {...screen} who={place.who} />;
     case 'agent': {
-      if (typeof place.who === 'number') return <OwnScreen {...screen} who={place.who} />;
+      const its = { ...screen, state: { ...screen.state, facts: ended(screen.state) } };
+      if (typeof place.who === 'number') return <OwnScreen {...its} who={place.who} />;
       const Agent = FIVE[place.who];
-      return <Agent {...screen} />;
+      return <Agent {...its} />;
     }
     case 'new-agent':
       return <NewAgentScreen {...screen} />;

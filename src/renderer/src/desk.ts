@@ -6,7 +6,7 @@ import type { Entry } from '../../shared/activity';
 import type { Agent, Agents, Kept, Often, Source, Words } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Changed, Closed, Own } from '../../shared/board';
+import type { Board, Changed, Closed, Own, Ran } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
@@ -15,7 +15,7 @@ import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
-import type { Signal } from '../../shared/signal';
+import type { Signal, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
@@ -93,6 +93,14 @@ export interface Said {
   mail: { at: Service; text: string };
 }
 
+/** How a run ended, by its agent. One of the user's own has its number. */
+export interface Ends {
+  radar?: Ran | null;
+  beacon?: Ran | null;
+  signal?: Sought | null;
+  [own: number]: Ran | null;
+}
+
 /** Everything that the page knows of one project now. A new value for each change, so React sees it. */
 export interface State {
   facts: Facts;
@@ -103,6 +111,11 @@ export interface State {
    * the screen does not take it away: an email that may be out is never forgotten.
    */
   posted: Partial<Record<number, Line>>;
+  /**
+   * How the runs ended that the user started here. The app says only once why a run did not begin,
+   * and has it on no record, so the facts forget it at the next look.
+   */
+  ends?: Ends;
 }
 
 /** What the user can have done. A promise of a boolean is true when it was done, so that a form knows when to empty. */
@@ -156,8 +169,8 @@ export interface Desk {
   listen(heard: () => void): () => void;
   /**
    * Called when the user leaves the screen of a place. What was said of a press goes away once it
-   * stood there to be read. How a run ended stays, and so does every word about the sending of a
-   * draft.
+   * stood there to be read, and so does why a run did not begin. How any other run ended stays,
+   * and so does every word about the sending of a draft.
    */
   leave(place: Place): void;
   acts: Acts;
@@ -211,6 +224,29 @@ export function after(said: Partial<Said>, place: Place, project: Project): Part
   return left;
 }
 
+/** The later end of two runs. `saved` is the one on record, and `said` the one that the user was told. */
+const later = <L extends { at: string }>(saved: L | null, said: L | null | undefined): L | null =>
+  said && !(saved && Date.parse(saved.at) >= Date.parse(said.at)) ? said : saved;
+
+/**
+ * What the screen of an agent shows: the facts, with a run that did not begin as the last one of
+ * its agent until a newer one ended. No other screen gets it: such a run added nothing, and what
+ * the one before it added is still new there.
+ */
+export function ended({ facts, ends = {} }: State): Facts {
+  const { board, beacon, signal, agents } = facts;
+  return {
+    ...facts,
+    board: board && { ...board, last: later(board.last, ends.radar) },
+    beacon: beacon && { ...beacon, last: later(beacon.last, ends.beacon) },
+    signal: signal && { ...signal, last: later(signal.last, ends.signal) },
+    agents: agents && {
+      ...agents,
+      agents: agents.agents.map((one) => ({ ...one, last: later(one.last, ends[one.id]) })),
+    },
+  };
+}
+
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const failed = (error: unknown) => trouble('failed', words(error));
 
@@ -258,6 +294,8 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     else said[spot] = what;
     set({ said });
   };
+
+  const end = (ends: Ends) => set({ ends: { ...state.ends, ...ends } });
 
   const text = (words: string) => words;
 
@@ -406,22 +444,32 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     read: () => reading('read', () => app.projects.read(name)),
     correct: (words) => reading('save', () => app.projects.correct(name, words)),
     radar: () =>
-      void act(['radar', true], ['radar', text], async () =>
-        take({ board: await app.board.run(name) }),
-      ),
+      void act(['radar', true], ['radar', text], async () => {
+        end({ radar: null });
+        const board = await app.board.run(name);
+        end({ radar: board.last });
+        take({ board });
+      }),
     beacon: () =>
       void act(['beacon', true], ['beacon', text], async () => {
+        end({ beacon: null });
         const beacon = await app.beacon.run(name);
+        end({ beacon: beacon.last });
         // Beacon files on the board, so the board is read again.
         take({ beacon, board: await app.board.known(name) });
       }),
     signal: () =>
-      void act(['signal', true], ['signal', text], async () =>
-        take({ signal: await app.signal.run(name) }),
-      ),
+      void act(['signal', true], ['signal', text], async () => {
+        end({ signal: null });
+        const signal = await app.signal.run(name);
+        end({ signal: signal.last });
+        take({ signal });
+      }),
     run: (id) =>
       void act(['agent', id], ['agent', (words) => ({ at: id, text: words })], async () => {
+        end({ [id]: null });
         const agents = await app.agents.run(name, id);
+        end({ [id]: agents.agents.find((one) => one.id === id)?.last ?? null });
         take({ agents, board: await app.board.known(name) });
       }),
     turn: (which, on) =>
@@ -585,7 +633,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         if (!listeners.size) clearInterval(timer);
       };
     },
-    leave: (place) => set({ said: after(state.said, place, project) }),
+    leave: (place) => {
+      set({ said: after(state.said, place, project) });
+      if (place.on === 'agent') end({ [place.who]: null });
+    },
     acts,
   };
 }

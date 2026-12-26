@@ -1,12 +1,16 @@
 // The state of a project without a window: a stand-in answers for the app, and the clock is a false one.
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Connection, Form } from '../../shared/mail';
 import type { Project } from '../../shared/project';
+import { helm as lead, ran, screen, task } from './agentsFixture';
 import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
-import type { Place } from './route';
+import { View } from './Project';
+import type { Place, Who } from './route';
 
 const project: Project = {
   name: 'thing',
@@ -70,6 +74,9 @@ function app(more: Record<string, Record<string, unknown>> = {}) {
     Record<string, Record<string, ReturnType<typeof vi.fn>>>;
 }
 const settle = () => vi.advanceTimersByTimeAsync(0);
+/** What the user sees at a place. */
+const page = (desk: Desk, place: Place) =>
+  renderToStaticMarkup(createElement(View, { desk, state: desk.now(), ai: screen().ai, place }));
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -286,6 +293,158 @@ describe('openDesk', () => {
     desk.acts.run(2);
     await settle();
     expect(desk.now().said.agent).toEqual({ at: 2, text: expect.stringContaining('boom') });
+  });
+
+  describe('a run that did not begin', () => {
+    const REFUSED = 'No AI tool is ready';
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 9, minute)).toISOString();
+    const no = (minute: number) => ({ ok: false, at: at(minute), why: 'ai', detail: null });
+    const good = (minute: number) => ({
+      ...{ ok: true, at: at(minute), by: 'claude', added: 0, left: 0 },
+      summary: `Seen at ${minute}.`,
+    });
+    const drafts = { drafts: [], room: 5, readable: true, limits: { day: 5, waiting: 10 } };
+    const mine = {
+      ...{ id: 2, name: 'Issue reader', assignment: 'Read the issues.', added: at(0) },
+      ...{ often: 'never', github: false, gmail: false },
+    };
+    const limits = { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 900 } };
+    /** Each agent whose run the user starts: its part of the app, what that part says, and the press. */
+    type Runner = [Who, string, (last: object | null) => object, (desk: Desk) => void];
+    const runners: Runner[] = [
+      ['radar', 'board', (last) => board([], { last } as never), ({ acts }) => acts.radar()],
+      ['beacon', 'beacon', (last) => ({ last, running: false }), ({ acts }) => acts.beacon()],
+      [
+        'signal',
+        'signal',
+        (last) => ({ ...drafts, last, running: false }),
+        ({ acts }) => acts.signal(),
+      ],
+      [
+        2,
+        'agents',
+        (last) => ({ agents: [{ ...mine, last, running: false }], readable: true, limits }),
+        ({ acts }) => acts.run(2),
+      ],
+    ];
+    /** A project that is open, and whose app refuses the run of one agent. No run is on record. */
+    const opened = async ([who, part, says, press]: Runner, more: Record<string, unknown> = {}) => {
+      const known = vi.fn(() => Promise.resolve(says(null)));
+      const run = vi.fn(() => Promise.resolve(says(no(10))));
+      const found = { about: '', audience: '', stack: [], agents: [], read: at(0), by: 'claude' };
+      const desk = openDesk(
+        project,
+        app({
+          projects: { known: () => Promise.resolve({ profile: found, reading: false }) },
+          helm: { known: () => Promise.resolve(lead) },
+          [part]: { known, run, ...more },
+        }),
+      );
+      desk.listen(() => {});
+      await settle();
+      const place: Place = { on: 'agent', who };
+      return {
+        ...{ desk, run, place },
+        /** What the app has on record of the last run from now on. */
+        record: (last: object | null) => known.mockResolvedValue(says(last)),
+        says,
+        press: async () => {
+          press(desk);
+          await settle();
+        },
+        seen: () => page(desk, place),
+      };
+    };
+
+    describe.each(runners)('of %s', (...runner) => {
+      // The app says it once and keeps it nowhere, so no look can bring it again.
+      it('says why until the user leaves the screen that shows it', async () => {
+        const { desk, place, press, seen } = await opened(runner);
+        await press();
+        expect(seen()).toContain(REFUSED);
+        await vi.advanceTimersByTimeAsync(3 * LOOK);
+        expect(seen()).toContain(REFUSED);
+        // The user was on another screen, and did not see it there.
+        desk.leave({ on: 'overview' });
+        await settle();
+        expect(seen()).toContain(REFUSED);
+        desk.leave(place);
+        await settle();
+        expect(seen()).not.toContain(REFUSED);
+      });
+
+      it('gives way to a newer run, and not to the one before it', async () => {
+        const { press, record, seen } = await opened(runner);
+        record(good(5));
+        await press();
+        expect(seen()).toContain(REFUSED);
+        expect(seen()).not.toContain('Seen at 5.');
+        // Helm started one.
+        record(good(15));
+        await vi.advanceTimersByTimeAsync(LOOK);
+        expect(seen()).toContain('Seen at 15.');
+        expect(seen()).not.toContain(REFUSED);
+      });
+
+      it('is forgotten when the user starts the run again, however that ends', async () => {
+        const { press, run, says, seen } = await opened(runner);
+        await press();
+        const answer = later<object>();
+        run.mockReturnValueOnce(answer.promise);
+        await press();
+        expect(seen()).not.toContain(REFUSED);
+        answer.fail(new Error('boom'));
+        await settle();
+        expect(seen()).toContain('boom');
+        expect(seen()).not.toContain(REFUSED);
+
+        run.mockResolvedValueOnce(says(good(20)));
+        await press();
+        expect(seen()).toContain('Seen at 20.');
+        expect(seen()).not.toContain('boom');
+      });
+    });
+
+    it('leaves on the other screens what the run before it added as new', async () => {
+      const old = board([], { tasks: [task(1, { added: at(5) })], last: ran(at(5), 1, '') });
+      const answer = later<Board>();
+      const [radar] = runners as [Runner];
+      const { desk, place, press, seen } = await opened(radar, {
+        known: () => Promise.resolve(old),
+        run: () => answer.promise,
+      });
+      const tasks = () => page(desk, { on: 'tasks', tab: 'open' });
+      expect(tasks()).toContain('>New<');
+      await press();
+      desk.leave(place);
+      answer.give({ ...old, last: no(10) } as Board);
+      await settle();
+      expect(tasks()).toContain('>New<');
+      expect(seen()).toContain(REFUSED);
+    });
+
+    it('is not taken away by the answer to something else that the user did', async () => {
+      const [, , signal, own] = runners as [Runner, Runner, Runner, Runner];
+      const presses: [Runner, Record<string, unknown>, (desk: Desk) => void][] = [
+        [
+          signal,
+          { mark: () => Promise.resolve({ ok: true, signal: signal[2](null) }) },
+          ({ acts }) => acts.mark(1, 'dismissed'),
+        ],
+        [
+          own,
+          { pace: () => Promise.resolve({ ok: true, agents: own[2](null) }) },
+          ({ acts }) => acts.pace(2, 'day'),
+        ],
+      ];
+      for (const [runner, more, act] of presses) {
+        const { desk, press, seen } = await opened(runner, more);
+        await press();
+        act(desk);
+        await settle();
+        expect(seen(), String(runner[0])).toContain(REFUSED);
+      }
+    });
   });
 
   // On the one long screen of before, a refusal was always in sight.
