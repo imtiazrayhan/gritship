@@ -6,7 +6,7 @@ import type { Checks, Forged, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { launched, pulled, shipped } from './forging';
-import { Work } from './Work';
+import { Next, Work } from './Work';
 
 const at = '2026-12-25T09:45:00.000Z';
 const project = { name: 'thing', repo: 'https://github.com/owner/thing' } as Project;
@@ -23,26 +23,53 @@ const change = (more: object = {}): Forged =>
     ...more,
   }) as Forged;
 
-/** The part of Forge as HTML, with the quotes as a reader sees them. */
-const drawn = (forged: Forged, step: Forge['step'] = null) =>
-  renderToStaticMarkup(
-    <Work
-      task={{ id: 4, auto: true, forged } as Task}
-      project={project}
-      at={step ? 4 : null}
-      step={step}
-      stop={null}
-      live={null}
-      script={undefined}
-      locked={false}
-      start={() => {}}
-      check={() => {}}
-      push={() => {}}
-      page={() => {}}
-      discard={() => {}}
-    />,
+/** What the task screen draws of Forge as HTML: the button of its head, and then the parts. */
+const drawn = (forged: Forged, step: Forge['step'] = null) => {
+  const task = { id: 4, auto: true, forged } as Task;
+  const both = { task, project, at: step ? 4 : null, stop: null, locked: false, start: () => {} };
+  return renderToStaticMarkup(
+    <>
+      <Next {...both} push={() => {}} page={() => {}} />
+      <Work
+        {...both}
+        step={step}
+        live={null}
+        script={undefined}
+        check={() => {}}
+        discard={() => {}}
+      />
+    </>,
   ).replaceAll('&quot;', '"');
+};
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)</g)].map(([, on]) => on);
+
+describe('Next and Work', () => {
+  it('never draw the same button twice, and fill only the one of the head', () => {
+    const filled = (html: string) =>
+      [...html.matchAll(/<button[^>]*class="button primary"[^>]*>([^<]*)</g)].map(([, on]) => on);
+    const again = ['Discard the change', 'Have Forge start again', 'Run the checks'];
+    const pull = drawn(change({ opened: { ok: true, at, number: 12 } }));
+    const push = drawn(change({ pushed: undefined }));
+
+    expect(buttons(pull)).toEqual(['Open pull request 12', ...again]);
+    expect(filled(pull)).toEqual(['Open pull request 12']);
+    expect(buttons(push)).toEqual(['Commit and push the branch', ...again]);
+    expect(filled(push)).toEqual(['Commit and push the branch']);
+    // A released change has no pull request and nothing to push, so the next thing is new work.
+    const url = 'https://thing.example/';
+    const released = { ok: true, at, commit: 'a'.repeat(40), base: 'main', url, test: 'held' };
+    const out = drawn(change({ released }));
+    expect(buttons(out)).toEqual([
+      'Have Forge start again',
+      'Discard the change',
+      'Run the checks',
+    ]);
+    expect(filled(out)).toEqual(['Have Forge start again']);
+    // Without a change there is one thing to do, and it is in the head.
+    const none = drawn({ ok: false, at, why: 'empty', detail: null });
+    expect(buttons(none)).toEqual(['Have Forge do this']);
+  });
+});
 
 describe('Work', () => {
   it('names the pull request, and the button opens it', () => {

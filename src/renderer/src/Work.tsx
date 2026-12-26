@@ -6,8 +6,10 @@ import {
   able,
   amiss,
   launched,
+  marked,
   mended,
   named,
+  next,
   offer,
   outcome,
   plain,
@@ -15,17 +17,18 @@ import {
   printout,
   pulled,
   recheck,
+  refusal,
   rest,
   rows,
   second,
-  ship,
   shipped,
   shown,
   switched,
   tally,
+  UNMADE,
   verdict,
-  way,
 } from './forging';
+import { More, Panel } from './Parts';
 
 /** Shows the end of what a check printed first: the end says how it went. */
 const toEnd = (box: HTMLPreElement | null) => {
@@ -33,7 +36,18 @@ const toEnd = (box: HTMLPreElement | null) => {
 };
 
 /** One changed file. Its changes are asked for when the row is opened, and not before. */
-function File({ file, project, task }: { file: Filed; project: Project; task: Task }) {
+function File({
+  file,
+  project,
+  task,
+  alone,
+}: {
+  file: Filed;
+  project: Project;
+  task: Task;
+  /** True for the only file of a change. Its row is open from the start. */
+  alone: boolean;
+}) {
   const [patch, setPatch] = useState<Patch | 'asked' | null>(null);
 
   const open = async () => {
@@ -49,7 +63,10 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
 
   return (
     <li>
-      <details onToggle={(event) => event.currentTarget.open && patch === null && void open()}>
+      <details
+        open={alone}
+        onToggle={(event) => event.currentTarget.open && patch === null && void open()}
+      >
         <summary>
           <span className="path">{named(file.path)}</span>
           <span className="lines">{tally(file)}</span>
@@ -58,7 +75,15 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
           {patch === 'asked' && <p className="about">GritShip asks git what changed…</p>}
           {patch && patch !== 'asked' && patch.ok && patch.text && (
             // The text of a change is shown as text. Nothing in it is run or read as a page.
-            <pre tabIndex={0}>{plain(patch.text)}</pre>
+            <pre tabIndex={0}>
+              <code>
+                {marked(patch.text).map(({ text, kind }, n) => (
+                  <span key={n} className={kind}>
+                    {text || ' '}
+                  </span>
+                ))}
+              </code>
+            </pre>
           )}
           {said && <p className="about">{said}</p>}
         </div>
@@ -67,10 +92,56 @@ function File({ file, project, task }: { file: Filed; project: Project; task: Ta
   );
 }
 
+/** What the button of the head and the parts under it both need. */
+interface Smith {
+  task: Task;
+  project: Project;
+  /** The number of the task that Forge works on now, or null. */
+  at: number | null;
+  /** Why Forge cannot begin now, or null when it can. */
+  stop: string | null;
+  /** True while a change of the user is on its way. */
+  locked: boolean;
+  start: () => void;
+}
+
+/** The one thing that comes next for a task, as the filled button of its screen. */
+export function Next({
+  task,
+  project,
+  at,
+  stop,
+  locked,
+  start,
+  push,
+  page,
+}: Smith & {
+  /** Commits the change and pushes its branch to GitHub. */
+  push: () => void;
+  /** Opens the pull request on GitHub, or the page there on which it is made. */
+  page: () => void;
+}) {
+  const what = next(task, project, at);
+  if (!what) return null;
+  const busy = locked || at !== null;
+  const { off, does } = {
+    wait: { off: true, does: undefined },
+    // The address is made by the app itself, and opens in the browser of the user.
+    pull: { off: false, does: page },
+    push: { off: busy, does: push },
+    code: { off: busy || stop !== null, does: start },
+  }[what.act];
+  return (
+    <button type="button" className="button primary" disabled={off} onClick={does}>
+      {what.text}
+    </button>
+  );
+}
+
 /**
  * What Forge did for a task, how the checks of the project ended on it and where the change is,
- * with the buttons that have Forge work, that run the checks again, that push the change to
- * GitHub and that take it away. A release and a pull request are said here too.
+ * with the buttons that have Forge work again, that run the checks again and that take the change
+ * away. A release and a pull request are said here too. What comes next is the button of `Next`.
  */
 export function Work({
   task,
@@ -83,38 +154,23 @@ export function Work({
   locked,
   start,
   check,
-  push,
-  page,
   discard,
-}: {
-  task: Task;
-  project: Project;
-  /** The number of the task that Forge works on now, or null. */
-  at: number | null;
+}: Smith & {
   /** What goes on for that task: an AI changes the code, the checks run, and so on. */
   step: Forge['step'];
-  /** Why Forge cannot begin now, or null when it can. */
-  stop: string | null;
   /** The live page of the project when the release is switched on for it, or null. */
   live: string | null;
   /** The script of the owner that tests the live site after a release, when there is one. */
   script: string | undefined;
-  /** True while a change of the user is on its way. */
-  locked: boolean;
-  start: () => void;
   check: () => void;
-  /** Commits the change and pushes its branch to GitHub. */
-  push: () => void;
-  /** Opens the pull request on GitHub, or the page there on which it is made. */
-  page: () => void;
   discard: () => void;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
   const [sure, setSure] = useState(false);
   const did = task.forged;
   const can = able(task, project);
-  if (!did && !can) return null;
   const here = at === task.id;
+  if (!did && !can && !here) return null;
   // While its checks run, and while it is corrected, a change is on the board already and can
   // be read.
   const checking = here && step === 'checks';
@@ -126,203 +182,215 @@ export function Work({
   // The branch is on GitHub, and gh makes the pull request for it.
   const opening = here && step === 'open';
   const seen = !here || checking || fixing || reading || pushing || releasing || opening;
+  const change = did?.ok && seen ? did : null;
   const fixed = mended(did);
   const read = second(did);
   const sent = shipped(did);
   const out = launched(did, releasing);
   const trial = did?.ok && did.released?.ok ? did.released.trial : undefined;
   const pull = pulled(did);
-  const offered = ship(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
   const proved = printout(trial?.end);
+  const busy = locked || at !== null;
+  const again = can && !here && next(task, project, at)?.act !== 'code';
+
+  const buttons = sure ? (
+    <>
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={() => {
+          setSure(false);
+          discard();
+        }}
+      >
+        Yes, remove its folder and branch on this Mac
+      </button>
+      <button type="button" className="button" onClick={() => setSure(false)}>
+        Keep it
+      </button>
+    </>
+  ) : (
+    <>
+      {did?.ok && (
+        <button type="button" className="button" disabled={busy} onClick={() => setSure(true)}>
+          Discard the change
+        </button>
+      )}
+      {again && (
+        <button type="button" className="button" disabled={busy || stop !== null} onClick={start}>
+          {offer(task, at)}
+        </button>
+      )}
+    </>
+  );
 
   return (
-    <section className="work" aria-label="Forge">
-      <h3>Forge</h3>
-      {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
-      {did?.ok && seen && (
-        <ul className="files" aria-label="Changed files">
-          {did.files.map((file) => (
-            // A new change is a new list: a row that was open must not show the old text.
-            <File key={`${did.at} ${file.path}`} file={file} project={project} task={task} />
-          ))}
-        </ul>
-      )}
-      {did?.ok && seen && did.more > 0 && <p className="about">{rest(did.more)}</p>}
-      {did?.ok && seen && (
-        <div className="checks" aria-live="polite">
-          <h4>Checks of the project</h4>
-          {checking ? (
-            <p className="note">
-              GritShip runs the checks of the project on a copy of this change now, shut in. This
-              can take a few minutes. You can leave this screen, and the checks go on.
-            </p>
-          ) : (
-            <>
-              <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
-              {switched(checks).map((said) => (
-                <p className="note problem" key={said}>
-                  {said}
-                </p>
-              ))}
-              {rows(checks).length > 0 && (
-                <ul className="steps">
-                  {rows(checks).map((row) => (
-                    <li key={row.name}>
-                      <span className="path">{named(row.name)}</span>
-                      <span className={`lines ${row.state}`}>{row.said}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {printed && (
-                // What a check printed is shown as text. Nothing in it is run or read as a page.
-                <pre ref={toEnd} tabIndex={0} aria-label="The end of what it printed">
-                  {plain(printed)}
-                </pre>
-              )}
-              {fixed && <p className="note">{fixed}</p>}
-              <p className="about">
-                The checks run on a copy of what Forge left. What you changed in the folder by hand
-                since is not in the copy.
+    <div className="work">
+      <Panel title="Change" right={did?.ok && !here && buttons}>
+        <div className="body">
+          <div className="words" aria-live="polite">
+            {here && !seen && (
+              <p className="note">
+                Forge is at work on this task. This can take a few minutes. You can leave this
+                screen, and the work goes on.
               </p>
-            </>
+            )}
+            {fixing && (
+              <p className="note">
+                Forge corrects its change now. This can take a few minutes. You can leave this
+                screen, and the work goes on.
+              </p>
+            )}
+            {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
+            {!did && !here && <p className="note">{UNMADE}</p>}
+            {can && !here && stop && <p className="note">{stop}</p>}
+            {at !== null && !here && <p className="note">{refusal('busy', String(at))}</p>}
+          </div>
+          {change && (
+            <ul className="files" aria-label="Changed files">
+              {change.files.map((file) => (
+                // A new change is a new list: a row that was open must not show the old text.
+                <File
+                  key={`${change.at} ${file.path}`}
+                  file={file}
+                  project={project}
+                  task={task}
+                  alone={change.files.length === 1}
+                />
+              ))}
+            </ul>
+          )}
+          {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
+          {can && !here && !stop && (
+            <More title="What Forge does">
+              <p className="about">{pledge(did?.ok === true, live, script)}</p>
+            </More>
           )}
         </div>
-      )}
-      {did?.ok && seen && (reading || read) && (
-        <div className="checks" aria-live="polite">
-          <h4>Second reading</h4>
-          {reading ? (
-            <p className="note">
-              A second AI model reads the change now. This can take a few minutes. You can leave
-              this screen, and the work goes on.
-            </p>
-          ) : (
-            read && (
-              <>
-                <p className={read.open ? 'note problem' : 'note'}>{read.said}</p>
-                {read.found.length > 0 && (
-                  <ol className="found">
-                    {read.found.map((one, n) => (
-                      // Two findings can have the same words.
-                      <li key={`${n} ${one}`}>{one}</li>
-                    ))}
-                  </ol>
-                )}
-              </>
+      </Panel>
+      {change && (
+        <Panel
+          title="Checks"
+          right={
+            !here && (
+              <button type="button" className="button" disabled={busy} onClick={check}>
+                {recheck(checks)}
+              </button>
             )
-          )}
-        </div>
+          }
+        >
+          <div aria-live="polite">
+            {checking ? (
+              <p className="body note">
+                GritShip runs the checks of the project on a copy of this change now, shut in. This
+                can take a few minutes. You can leave this screen, and the checks go on.
+              </p>
+            ) : (
+              <>
+                <div className="body">
+                  <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
+                  {switched(checks).map((said) => (
+                    <p className="note problem" key={said}>
+                      {said}
+                    </p>
+                  ))}
+                </div>
+                {rows(checks).length > 0 && (
+                  <ul className="checks">
+                    {rows(checks).map((row) => (
+                      <li key={row.name}>
+                        <span className="path">{named(row.name)}</span>
+                        <span className={`lines ${row.state}`}>{row.said}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="body">
+                  {printed && (
+                    // What a check printed is shown as text. Nothing in it is run or read as a page.
+                    <pre ref={toEnd} tabIndex={0} aria-label="The end of what it printed">
+                      {plain(printed)}
+                    </pre>
+                  )}
+                  {fixed && <p className="note">{fixed}</p>}
+                  <More title="What the checks run on">
+                    <p className="about">
+                      The checks run on a copy of what Forge left. What you changed in the folder by
+                      hand since is not in the copy.
+                    </p>
+                  </More>
+                </div>
+              </>
+            )}
+          </div>
+        </Panel>
+      )}
+      {change && (reading || read) && (
+        <Panel title="Second reading">
+          <div className="body" aria-live="polite">
+            {reading ? (
+              <p className="note">
+                A second AI model reads the change now. This can take a few minutes. You can leave
+                this screen, and the work goes on.
+              </p>
+            ) : (
+              read && (
+                <>
+                  <p className={read.open ? 'note problem' : 'note'}>{read.said}</p>
+                  {read.found.length > 0 && (
+                    <ol className="found">
+                      {read.found.map((one, n) => (
+                        // Two findings can have the same words.
+                        <li key={`${n} ${one}`}>{one}</li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )
+            )}
+          </div>
+        </Panel>
       )}
       {sent && (!here || pushing || releasing || opening) && (
-        <div className="checks" aria-live="polite">
-          <h4>GitHub</h4>
-          {pushing ? (
-            <p className="note">
-              GritShip commits the change and pushes its branch to GitHub now.
-              {live ? '' : ' Nothing reaches the main branch.'}
-            </p>
-          ) : releasing && !out ? (
-            // The few seconds before the main branch has the change.
-            <p className="note">
-              The branch of the task is on GitHub. GritShip now looks at the live page, and then
-              pushes the change to the main branch.
-            </p>
-          ) : opening ? (
-            <p className="note">
-              The branch of the task is on GitHub. GritShip now makes the pull request there.
-            </p>
-          ) : (
-            <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
-          )}
-          {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
-          {switched(trial?.end, trial?.script).map((said) => (
-            <p className="note problem" key={said}>
-              {said}
-            </p>
-          ))}
-          {proved && (
-            // What the script printed is shown as text, like the words of a check.
-            <pre ref={toEnd} tabIndex={0} aria-label="The end of what your script printed">
-              {plain(proved)}
-            </pre>
-          )}
-          {pull && <p className={pull.problem ? 'note problem' : 'note'}>{pull.said}</p>}
-        </div>
+        <Panel title="GitHub">
+          <div className="body" aria-live="polite">
+            {pushing ? (
+              <p className="note">
+                GritShip commits the change and pushes its branch to GitHub now.
+                {live ? '' : ' Nothing reaches the main branch.'}
+              </p>
+            ) : releasing && !out ? (
+              // The few seconds before the main branch has the change.
+              <p className="note">
+                The branch of the task is on GitHub. GritShip now looks at the live page, and then
+                pushes the change to the main branch.
+              </p>
+            ) : opening ? (
+              <p className="note">
+                The branch of the task is on GitHub. GritShip now makes the pull request there.
+              </p>
+            ) : (
+              <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
+            )}
+            {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
+            {switched(trial?.end, trial?.script).map((said) => (
+              <p className="note problem" key={said}>
+                {said}
+              </p>
+            ))}
+            {proved && (
+              // What the script printed is shown as text, like the words of a check.
+              <pre ref={toEnd} tabIndex={0} aria-label="The end of what your script printed">
+                {plain(proved)}
+              </pre>
+            )}
+            {pull && <p className={pull.problem ? 'note problem' : 'note'}>{pull.said}</p>}
+          </div>
+        </Panel>
       )}
-      <div aria-live="polite">
-        {here && !checking && !fixing && !reading && !pushing && !releasing && !opening && (
-          <p className="note">
-            Forge is at work on this task. This can take a few minutes. You can leave this screen,
-            and the work goes on.
-          </p>
-        )}
-        {fixing && (
-          <p className="note">
-            Forge corrects its change now. This can take a few minutes. You can leave this screen,
-            and the work goes on.
-          </p>
-        )}
-        {can && !here && <p className="about">{stop ?? pledge(did?.ok === true, live, script)}</p>}
-      </div>
-      <div className="row">
-        {can && (
-          <button
-            type="button"
-            className="button"
-            disabled={locked || at !== null || stop !== null}
-            onClick={start}
-          >
-            {offer(task, at)}
-          </button>
-        )}
-        {did?.ok && !here && (
-          <button type="button" className="button" disabled={locked || at !== null} onClick={check}>
-            {recheck(checks)}
-          </button>
-        )}
-        {offered && !here && (
-          <button type="button" className="button" disabled={locked || at !== null} onClick={push}>
-            {offered}
-          </button>
-        )}
-        {sent?.sent && !here && (
-          // The address is made by the app itself, and opens in the browser of the user.
-          <button type="button" className="button" onClick={page}>
-            {way(did)}
-          </button>
-        )}
-        {did?.ok && !here && !sure && (
-          <button
-            type="button"
-            className="button"
-            disabled={locked || at !== null}
-            onClick={() => setSure(true)}
-          >
-            Discard the change
-          </button>
-        )}
-        {did?.ok && !here && sure && (
-          <>
-            <button
-              type="button"
-              className="button"
-              disabled={locked || at !== null}
-              onClick={() => {
-                setSure(false);
-                discard();
-              }}
-            >
-              Yes, remove its folder and branch on this Mac
-            </button>
-            <button type="button" className="button" onClick={() => setSure(false)}>
-              Keep it
-            </button>
-          </>
-        )}
-      </div>
-    </section>
+    </div>
   );
 }

@@ -1,0 +1,244 @@
+// One task, as text without a window: its parts, its comments, how far its change got, and what
+// each button asks for. What Forge says of a change is tested in Work.test.tsx.
+import type { ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Forged, Task } from '../../shared/board';
+import type { Forge } from '../../shared/forge';
+import type { Screen } from './desk';
+import { TaskScreen } from './TaskScreen';
+
+// There is no window here to press in, so the buttons are kept as they are drawn.
+const { pressed, keep } = vi.hoisted(() => {
+  const pressed: ComponentProps<'button'>[] = [];
+  type Make = (type: unknown, props: object, ...rest: unknown[]) => unknown;
+  const keep =
+    (make: Make): Make =>
+    (type, props, ...rest) => {
+      if (type === 'button') pressed.push(props);
+      return make(type, props, ...rest);
+    };
+  return { pressed, keep };
+});
+type Make = Parameters<typeof keep>[0];
+vi.mock('react/jsx-dev-runtime', async (real) => {
+  const runtime = await real<{ jsxDEV: Make }>();
+  return { ...runtime, jsxDEV: keep(runtime.jsxDEV) };
+});
+vi.mock('react/jsx-runtime', async (real) => {
+  const runtime = await real<{ jsx: Make; jsxs: Make }>();
+  return { ...runtime, jsx: keep(runtime.jsx), jsxs: keep(runtime.jsxs) };
+});
+
+const at = '2020-03-05T10:00:00';
+const task: Task = {
+  id: 9,
+  key: 'title',
+  title: 'Give the page a title',
+  priority: 'p1',
+  auto: true,
+  why: 'The tab shows "Untitled".',
+  evidence: 'Line 4 is empty.',
+  todo: 'Write a title.\n\nPut the name first.',
+  done: 'The page has a title.',
+  added: '2020-03-01T10:00:00',
+  by: 'claude',
+};
+const forged = {
+  ok: true,
+  at,
+  by: 'claude',
+  branch: 'gritship/task-9',
+  folder: '~/work/task-9',
+  files: [{ path: 'src/a.html', added: 1, removed: 1 }],
+  more: 0,
+  checks: { ran: true, at, steps: [{ name: 'test', ok: true, secs: 41, out: null }], left: [] },
+} as Extract<Forged, { ok: true }>;
+const pushed = { ok: true, at, commit: 'a'.repeat(40), base: 'main' } as const;
+
+const names = ['close', 'reopen', 'comment', 'forge', 'discard', 'pull'] as const;
+const acts = Object.fromEntries(names.map((name) => [name, vi.fn()]));
+beforeEach(() => names.forEach((name) => acts[name]?.mockClear()));
+
+const drawn = (
+  more: Partial<Task> | null = {},
+  {
+    forge = { task: null, step: null } as Forge,
+    doing = {},
+    said = {},
+    models = {} as object | null,
+  } = {},
+) => {
+  pressed.length = 0;
+  const board = more && { tasks: [{ ...task, ...more }], last: null, limits: { open: 40, run: 5 } };
+  return renderToStaticMarkup(
+    <TaskScreen
+      {...({
+        desk: { project: { name: 'thing', repo: 'https://github.com/o/thing', site: null }, acts },
+        state: {
+          facts: {
+            board,
+            helm: { on: true, waits: [] },
+            forge,
+            beacon: null,
+            agents: null,
+            release: null,
+          },
+          doing,
+          said,
+        },
+        ai: { models },
+      } as unknown as Screen)}
+      id={9}
+    />,
+  ).replaceAll('&quot;', '"');
+};
+const texts = () => pressed.map(({ children }) => children);
+const press = (text: string) => {
+  const button = pressed.find(({ children }) => children === text);
+  if (!button?.onClick || button.disabled) throw new Error(`No button "${text}" to press.`);
+  button.onClick({} as never);
+};
+const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
+
+describe('one task', () => {
+  it('shows every part of the task, and who it waits for', () => {
+    const html = drawn();
+
+    expect(html).toContain('Task 9. Broken or unsafe. From Radar.');
+    expect(html).toContain('href="#/p/thing/tasks"');
+    const parts = [...html.matchAll(/<dt>(.*?)<\/dt><dd>(.*?)<\/dd>/g)].map(([, name, text]) => [
+      name,
+      text,
+    ]);
+    expect(parts).toEqual([
+      ['Why it matters', '<p>The tab shows "Untitled".</p>'],
+      ['What was seen', '<p>Line 4 is empty.</p>'],
+      ['What to do', '<p>Write a title.</p><p>Put the name first.</p>'],
+      ['Done when', '<p>The page has a title.</p>'],
+    ]);
+    expect(html).toContain('Forge could do this alone.');
+    // A task of the user has perhaps only a title.
+    expect(drawn({ by: 'you', why: '', evidence: '', done: '' }).match(/<dt>/g)).toHaveLength(1);
+  });
+
+  it('shows what was written under it, with who wrote it and when', () => {
+    const notes: Task['notes'] = [
+      { at: '2020-03-04T18:02:00', text: 'Use the <b>name</b>.' },
+      { at: '2020-03-04T18:10:00', text: 'Which name?', by: 'helm', asks: true },
+    ];
+    const html = drawn({ notes });
+    const written = [...html.matchAll(/<li class="said">(.*?)<\/li>/g)].map(([, note = '']) =>
+      note.split(/<[^>]*>/).filter(Boolean),
+    );
+
+    expect(written).toEqual([
+      ['You', 'Wednesday 4 March 2020, 18:02', 'Use the &lt;b&gt;name&lt;/b&gt;.'],
+      ['Helm', 'Wednesday 4 March 2020, 18:10', 'Which name?'],
+    ]);
+    expect(html).toContain('Question for you');
+    expect(html).toContain('Helm reads your comment in its next round');
+    expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Add the comment</);
+  });
+
+  it('closes an open task in two ways, and opens a closed one again', () => {
+    drawn();
+    press('Done');
+    press('Not wanted');
+    expect(acts.close?.mock.calls).toEqual([
+      [9, 'done'],
+      [9, 'unwanted'],
+    ]);
+
+    const html = drawn({ closed: { at, as: 'done' } });
+    expect(html).toContain('Closed as done on 5 March 2020');
+    expect(texts()).not.toContain('Done');
+    press('Open again');
+    expect(acts.reopen).toHaveBeenCalledWith(9);
+  });
+
+  it('has Forge begin on a task without a change, and shows no steps for it', () => {
+    const html = drawn();
+
+    expect(headings(html)).toEqual(['Task', 'Change', 'Comments']);
+    expect(html).not.toContain('How far the change got');
+    press('Have Forge do this');
+    expect(acts.forge).toHaveBeenCalledWith(9, 'code');
+    // What Forge does is said before it is asked.
+    expect(html).toContain('has an AI change the code for this task');
+  });
+
+  it('shows how far a change got, and asks for the right thing with each button', () => {
+    const html = drawn({ forged });
+    const steps = [...html.matchAll(/<li class="(done|now|bad|open)">(.*?)<\/li>/g)].map(
+      ([, state, step = '']) => [state, ...step.split(/<[^>]*>/).filter(Boolean)],
+    );
+
+    expect(steps).toEqual([
+      ['done', 'Change', '1 file'],
+      ['done', 'Checks', 'Passed'],
+      ['open', 'Second reading', 'Not yet'],
+      ['open', 'Pull request', 'Not yet'],
+      ['open', 'Release', 'Off'],
+    ]);
+    expect(headings(html)).toEqual(['Task', 'Change', 'Checks', 'GitHub', 'Comments']);
+    expect(html).toContain('passed in 41 s');
+    press('Commit and push the branch');
+    press('Run the checks again');
+    press('Have Forge start again');
+    expect(acts.forge?.mock.calls).toEqual([
+      [9, 'push'],
+      [9, 'checks'],
+      [9, 'code'],
+    ]);
+
+    drawn({ forged: { ...forged, pushed, opened: { ok: true, at, number: 12 } } });
+    press('Open pull request 12');
+    expect(acts.pull).toHaveBeenCalledWith(9);
+  });
+
+  it('says what goes on while Forge works on it, and lets nothing else begin', () => {
+    const html = drawn({}, { forge: { task: 9, step: 'code' } });
+
+    expect(html).toContain('Forge is at work on this task.');
+    expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
+    expect(texts()).toEqual(['Done', 'Not wanted', 'Forge is at work…', 'Add the comment']);
+    expect(pressed[2]?.disabled).toBe(true);
+  });
+
+  it('says why Forge cannot begin', () => {
+    const off = () => pressed.find(({ children }) => children === 'Have Forge do this')?.disabled;
+
+    expect(drawn({}, { forge: { task: 7, step: 'code' } })).toContain(
+      'Forge works on task 7 of this project now.',
+    );
+    expect(off()).toBe(true);
+    expect(drawn({}, { doing: { read: 'read' } })).toContain(
+      'Forge waits while GritShip reads the project.',
+    );
+    expect(off()).toBe(true);
+    drawn({}, { models: null });
+    expect(off()).toBe(true);
+  });
+
+  it('turns the buttons off while a change of the user is on its way', () => {
+    drawn({ forged }, { doing: { task: 9 } });
+    expect(pressed.every(({ disabled }) => disabled)).toBe(true);
+  });
+
+  it('says what was refused, and names another task that it is about', () => {
+    expect(drawn({}, { said: { task: { at: 9, text: 'It is closed.' } } })).toContain(
+      '<p class="note problem">It is closed.</p>',
+    );
+    expect(drawn({}, { said: { task: { at: 7, text: 'It is closed.' } } })).toContain(
+      '>Task 7. It is closed.</p>',
+    );
+  });
+
+  it('has its title before the app said what is there, and says why when it cannot', () => {
+    expect(drawn(null)).toContain('Task 9</h1>');
+    expect(drawn(null)).toContain('Looking…');
+    expect(drawn(null, { said: { radar: 'It broke.' } })).toContain('It broke.');
+    expect(drawn(null, { said: { radar: 'It broke.' } })).not.toContain('Looking…');
+  });
+});
