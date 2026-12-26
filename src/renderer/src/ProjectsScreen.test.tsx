@@ -65,13 +65,15 @@ describe('ProjectsScreen', () => {
     expect(drawn()).toMatch(/<details class="shut">.*Your own working folder is not touched/);
   });
 
-  it('lists each project as a link to its overview', () => {
+  it('lists each project as a link to its overview, above the Add a project form', () => {
     const html = drawn();
 
     expect([...html.matchAll(/<a class="line" href="([^"]*)"/g)].map(([, to]) => to)).toEqual([
       '#/p/thing',
       '#/p/example.com',
     ]);
+    expect(html.indexOf('Your projects')).toBeLessThan(html.indexOf('Add a project'));
+    expect(html).toContain('>Add project</button>');
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
     expect(html).not.toContain('Open a project to have GritShip read it');

@@ -253,12 +253,28 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
     [projects],
   );
 
+  const hasProjects = Boolean(projects && projects.length > 0);
+
   return (
     <>
-      <Head title="Projects" sub="Each project is a folder on this Mac." />
+      <Head title="Projects" sub="Each project is a folder on this Mac.">
+        {hasProjects && (
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              const input = document.getElementById('link');
+              input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              input?.focus();
+            }}
+          >
+            Add project
+          </button>
+        )}
+      </Head>
       <Said line={said ? { text: said, problem: true } : null} />
-      <Add first={projects?.length === 0} load={load} />
       {projects && projects.length > 0 && <Listed projects={projects} ai={ai} seen={seen} />}
+      <Add first={projects?.length === 0} load={load} />
     </>
   );
 }

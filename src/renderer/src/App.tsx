@@ -11,6 +11,23 @@ import { Outside, Side } from './Sidebar';
 import { ToolsScreen } from './ToolsScreen';
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const LAST_PROJECT_KEY = 'gritship:last-project';
+
+function readLastProject(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastProject(name: string): void {
+  try {
+    window.localStorage.setItem(LAST_PROJECT_KEY, name);
+  } catch {
+    // Storage unavailable; safe to ignore.
+  }
+}
 
 const listen = (heard: () => void) => {
   window.addEventListener('hashchange', heard);
@@ -73,11 +90,26 @@ export function App() {
 
   const route = shown(asked, ai, fault !== null);
   const known = ai !== null;
+  const landed = useRef(false);
   useEffect(() => {
-    // An address that names nothing gets this place, so a tool that gets ready does not change the
-    // screen of a new user. One that names a place stays, and leads there once a tool is ready.
-    if (known && route && !asked) window.location.replace(hashOf(route));
-  });
+    // Wait until projects load on fresh launch so returning users reopen their last project directly.
+    if (!known || !route || asked || landed.current) return;
+    if (route.at === 'projects' && ai?.models) {
+      if (projects === null && !unlisted) return;
+      landed.current = true;
+      const saved = readLastProject();
+      const target =
+        (saved && projects?.find(({ name }) => name === saved)?.name) ??
+        (projects?.length === 1 ? projects[0]?.name : null);
+      if (target) {
+        window.location.replace(hashOf({ at: 'project', name: target, place: { on: 'overview' } }));
+        return;
+      }
+    } else {
+      landed.current = true;
+    }
+    window.location.replace(hashOf(route));
+  }, [known, route, asked, ai?.models, projects, unlisted]);
   // A project is a folder, and the user can add or remove one by hand.
   useEffect(() => {
     if (known) void load();
@@ -90,6 +122,14 @@ export function App() {
       .catch(() => {});
   }, [known, route?.at]);
   useArrival(route && screenOf(route));
+
+  const activeProjectName =
+    route?.at === 'project' && projects?.some(({ name }) => name === route.name)
+      ? route.name
+      : null;
+  useEffect(() => {
+    if (activeProjectName) saveLastProject(activeProjectName);
+  }, [activeProjectName]);
 
   const lastFocus = useRef(0);
   // Automatically re-check AI tools when returning from Terminal during setup.
