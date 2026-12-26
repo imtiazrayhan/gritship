@@ -11,7 +11,7 @@ import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { comment, FILES, FOUND, known as boardOf } from './board';
-import { tools as nodeTools } from './check';
+import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
 import {
   branchOf,
@@ -3419,7 +3419,16 @@ describe.skipIf(!boxable)('the checks that GritShip ships', () => {
       fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify(lock));
     });
 
-    await work('thing', 1, { root: at.root, models, ask: ai.ask });
+    // The checks keep what npm downloads. Here that is a folder of the test: the one of the app,
+    // in the home folder, is not for a test to write into.
+    const cache = temp('gritship-cache-');
+
+    await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: ai.ask,
+      check: (fill) => shipped(fill, { caches: cache }),
+    });
 
     const change = at.task(1)?.forged;
     expect(change).toMatchObject({
@@ -3435,6 +3444,7 @@ describe.skipIf(!boxable)('the checks that GritShip ships', () => {
     });
     expect(change?.ok && change.checks?.ran && change.checks.steps[1]?.out).toContain('EPERM');
     expect(fs.readdirSync(outside)).toEqual([]);
+    expect(fs.readdirSync(cache)).toEqual(['npm']);
     // No package was installed in the folder of the task, and no check wrote there.
     expect(fs.readdirSync(at.folder(1)).sort()).toEqual([
       '.git',
