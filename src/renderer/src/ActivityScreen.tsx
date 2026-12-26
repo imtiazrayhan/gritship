@@ -4,7 +4,7 @@ import type { Entry } from '../../shared/activity';
 import { dayOf, linesOf } from './counting';
 import type { Screen } from './desk';
 import './overview.css';
-import { By, Dot, Head, nameOf, Panel, Rows, Said } from './Parts';
+import { By, Head, nameOf, Panel, Picker, Rows, Said } from './Parts';
 import { clock } from './planning';
 import { FIVE, to, whoIs, type Who } from './route';
 import { faults, narrowed, owns } from './surveying';
@@ -24,38 +24,18 @@ function Filter({
   who: Who | null;
   all: readonly { who: Who | null; name: string }[];
 }) {
-  const box = useRef<HTMLDetailsElement>(null);
-  const shut = (focus: boolean) => {
-    if (!box.current?.open) return;
-    box.current.open = false;
-    // What had the focus is hidden now.
-    if (focus) box.current.querySelector('summary')?.focus();
-  };
-
   return (
-    <details
-      className="pick"
-      ref={box}
-      onKeyDown={(event) => event.key === 'Escape' && shut(true)}
-      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && shut(false)}
-    >
-      <summary className="button" aria-label={`Show the lines of: ${called(who, all)}`}>
-        {called(who, all)} <span aria-hidden="true">▾</span>
-      </summary>
-      <div>
-        {all.map((one) => (
-          <a
-            key={one.who ?? 'all'}
-            href={to(name, { on: 'activity', who: one.who })}
-            aria-current={one.who === who ? 'true' : undefined}
-            onClick={() => shut(true)}
-          >
-            {one.who !== null && <Dot who={one.who} />}
-            {one.name}
-          </a>
-        ))}
-      </div>
-    </details>
+    <Picker
+      label="Show the lines of"
+      chosen={called(who, all)}
+      items={all.map((one) => ({
+        key: one.who ?? 'all',
+        text: one.name,
+        href: to(name, { on: 'activity', who: one.who }),
+        on: one.who === who,
+        ...(one.who !== null ? { dot: one.who } : {}),
+      }))}
+    />
   );
 }
 

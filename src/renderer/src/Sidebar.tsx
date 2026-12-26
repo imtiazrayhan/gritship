@@ -92,6 +92,7 @@ const SCREENS = [
     holds: ['drafts'],
   },
   { name: 'Activity', icon: 'activity', place: { on: 'activity', who: null }, holds: ['activity'] },
+  { name: 'Chats', icon: 'chats', place: { on: 'chats' }, holds: ['chats', 'chat'] },
 ] as const satisfies {
   name: string;
   icon: Parameters<typeof Icon>[0]['name'];

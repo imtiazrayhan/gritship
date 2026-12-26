@@ -4,6 +4,8 @@ import type { Project as Shared } from '../../shared/project';
 import { ActivityScreen } from './ActivityScreen';
 import { BeaconScreen } from './BeaconScreen';
 import { ChangesScreen } from './ChangesScreen';
+import { ChatScreen } from './ChatScreen';
+import { ChatsScreen } from './ChatsScreen';
 import { ended, openDesk, type Facts, type Screen } from './desk';
 import { DraftsScreen } from './DraftsScreen';
 import { ForgeScreen } from './ForgeScreen';
@@ -37,7 +39,11 @@ const FIVE = {
 function drawn(place: Place, screen: Screen): ReactNode {
   switch (place.on) {
     case 'overview':
-      return <OverviewScreen {...screen} />;
+      return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent ?? 'helm'} />;
+    case 'chats':
+      return <ChatsScreen {...screen} />;
+    case 'chat':
+      return <ChatScreen {...screen} id={place.id} />;
     case 'tasks':
       return <TasksScreen {...screen} tab={place.tab} />;
     case 'task':
@@ -64,8 +70,12 @@ function drawn(place: Place, screen: Screen): ReactNode {
 }
 
 /** What a place is called while its own screen cannot be drawn. */
-function called(place: Place, { board, agents }: Facts): string {
+function called(place: Place, { board, agents, chats }: Facts): string {
   switch (place.on) {
+    case 'chat': {
+      const who = chats?.chats.find(({ id }) => id === place.id)?.who;
+      return who ? `Chat with ${nameOf(who)}` : `Chat ${place.id}`;
+    }
     case 'task':
       return board?.tasks.find(({ id }) => id === place.id)?.title ?? `Task ${place.id}`;
     case 'new-task':
@@ -112,6 +122,8 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
     tasks: ids(facts.board?.tasks),
     drafts: ids(facts.signal?.drafts),
     agents: ids(facts.agents?.agents),
+    // A file that cannot be read tells of no chat that it is gone.
+    chats: facts.chats?.readable ? ids(facts.chats.chats) : null,
   };
   const land = landed(place, there);
   // Then the list of the agents is empty, and that does not tell whether this one is gone.
@@ -138,13 +150,21 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
             why={
               place.on === 'task'
                 ? refusal('gone', null)
-                : broken
-                  ? BROKEN
-                  : 'This agent is not in the project any more.'
+                : place.on === 'chat'
+                  ? 'This chat is not in the project any more.'
+                  : broken
+                    ? BROKEN
+                    : 'This agent is not in the project any more.'
             }
             problem={broken}
             href={to(project.name, land)}
-            link={place.on === 'task' ? 'Show the tasks' : 'Show the overview'}
+            link={
+              place.on === 'task'
+                ? 'Show the tasks'
+                : place.on === 'chat'
+                  ? 'Show the chats'
+                  : 'Show the overview'
+            }
           />
         ) : (
           // Another screen begins with nothing that was typed, or opened, on the last one.
@@ -163,8 +183,10 @@ export function Project({ project, ai, place }: { project: Shared; ai: AiState; 
   const [desk] = useState(() => openDesk(project, window.gritship));
   const state = useSyncExternalStore(desk.listen, desk.now);
   const screen = screenOf({ at: 'project', name: project.name, place });
-  // A tab is the same screen, so it does not matter with which one the user came or left.
-  useEffect(() => () => desk.leave(place), [desk, screen]);
+  // A tab is the same screen, so it does not matter with which one the user came or left. The card
+  // of the overview is left with its chat: what was said under its field is about that chat.
+  const card = place.on === 'overview' ? (place.chat ?? null) : null;
+  useEffect(() => () => desk.leave(place), [desk, screen, card]);
 
   return <View desk={desk} state={state} ai={ai} place={place} />;
 }

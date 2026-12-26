@@ -1,3 +1,4 @@
+import { Ask } from './Ask';
 import { chart, pushes, standing, waitsForYou, week } from './counting';
 import type { Screen } from './desk';
 import { Chart } from './Chart';
@@ -54,8 +55,17 @@ function Unread({ desk, state, ai }: Screen) {
   );
 }
 
-/** What waits for the user, what the agents do, and what they did last. */
-export function OverviewScreen({ desk, state, ai }: Screen) {
+/**
+ * The chat with the agents, what waits for the user, what the agents do, and what they did last.
+ * `chat` is the chat that is open in the card, and `agent` the one that a new chat is with.
+ */
+export function OverviewScreen({
+  desk,
+  state,
+  ai,
+  chat = null,
+  agent = 'helm',
+}: Screen & { chat?: number | null; agent?: Who }) {
   const { project } = desk;
   const { profile, board, helm, agents, log } = state.facts;
   const known = Boolean(profile?.found);
@@ -83,11 +93,13 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
     <>
       <Head title="Overview" sub={today()}>
         {known && (
-          <a className="button primary" href={to(project.name, { on: 'new-task' })}>
+          // The filled button of this screen is the one that sends a message.
+          <a className="button" href={to(project.name, { on: 'new-task' })}>
             Add task
           </a>
         )}
       </Head>
+      {known && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
       {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
       {blank ? (
         !first && <Unread desk={desk} state={state} ai={ai} />

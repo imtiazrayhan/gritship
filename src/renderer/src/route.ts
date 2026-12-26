@@ -16,7 +16,11 @@ export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
 
 /** A screen of one project. */
 export type Place =
-  | { on: 'overview' }
+  /**
+   * `chat` is the chat that is open in the card of the overview. Without it the card begins a new
+   * chat, with the agent that `agent` names, or with Helm.
+   */
+  | { on: 'overview'; chat?: number; agent?: Who }
   | { on: 'tasks'; tab: (typeof TASKS)[number] }
   | { on: 'task'; id: number }
   | { on: 'new-task' }
@@ -27,6 +31,8 @@ export type Place =
   | { on: 'activity'; who: Who | null }
   | { on: 'agent'; who: Who }
   | { on: 'new-agent' }
+  | { on: 'chats' }
+  | { on: 'chat'; id: number }
   | { on: 'settings' };
 
 export type Route =
@@ -70,8 +76,16 @@ function placeOf([first, second]: readonly string[], asked: URLSearchParams): Pl
       const who = whoOf(second);
       return who ? { on: 'agent', who } : OVERVIEW;
     }
-    default:
-      return OVERVIEW;
+    case 'chats': {
+      const id = numbered(second);
+      return id ? { on: 'chat', id } : { on: 'chats' };
+    }
+    default: {
+      const chat = numbered(asked.get('chat'));
+      if (chat) return { on: 'overview', chat };
+      const agent = whoOf(asked.get('agent'));
+      return agent && agent !== 'helm' ? { on: 'overview', agent } : OVERVIEW;
+    }
   }
 }
 
@@ -98,7 +112,12 @@ export function routeOf(hash: string): Route {
 function pathOf(place: Place): string {
   switch (place.on) {
     case 'overview':
-      return '';
+      if (place.chat) return `?chat=${place.chat}`;
+      return place.agent && place.agent !== 'helm' ? `?agent=${place.agent}` : '';
+    case 'chats':
+      return '/chats';
+    case 'chat':
+      return `/chats/${place.id}`;
     case 'tasks':
       return place.tab === 'open' ? '/tasks' : `/tasks?tab=${place.tab}`;
     case 'task':
@@ -149,6 +168,7 @@ export function shown(asked: Route | null, ai: AiState | null, failed: boolean):
 export function screenOf(route: Route): string {
   if (route.at !== 'project') return hashOf(route);
   const { name, place } = route;
+  if (place.on === 'overview') return to(name, { on: 'overview' });
   if (place.on === 'tasks') return to(name, { on: 'tasks', tab: 'open' });
   if (place.on === 'drafts') return to(name, { on: 'drafts', tab: 'waiting', id: null });
   if (place.on === 'activity') return to(name, { on: 'activity', who: null });
@@ -156,19 +176,21 @@ export function screenOf(route: Route): string {
 }
 
 /**
- * The numbers that are in a project now: of its tasks, of its drafts and of the agents of the
- * user's own. Each is null until the app said what is there.
+ * The numbers that are in a project now: of its tasks, of its drafts, of the agents of the
+ * user's own and of its chats. Each is null until the app said what is there.
  */
 export interface There {
   tasks: readonly number[] | null;
   drafts: readonly number[] | null;
   agents: readonly number[] | null;
+  chats: readonly number[] | null;
 }
 
 /**
- * The place that an address leads to in the project as it is. For a task or an agent that is gone
- * it is the screen that listed it, and for a draft that is gone it is the first one of its tab.
- * Until the app said what is there, the place stays: a reload must not lose it.
+ * The place that an address leads to in the project as it is. For a task, an agent or a chat that
+ * is gone it is the screen that listed it, and for a draft that is gone it is the first one of its
+ * tab. The card of the overview begins a new chat in place of one that is gone. Until the app
+ * said what is there, the place stays: a reload must not lose it.
  */
 export function landed(place: Place, there: There): Place {
   const gone = (all: readonly number[] | null, id: number) => all !== null && !all.includes(id);
@@ -178,6 +200,10 @@ export function landed(place: Place, there: There): Place {
   }
   if (place.on === 'drafts' && place.id !== null && gone(there.drafts, place.id)) {
     return { ...place, id: null };
+  }
+  if (place.on === 'chat' && gone(there.chats, place.id)) return { on: 'chats' };
+  if (place.on === 'overview' && place.chat && gone(there.chats, place.chat)) {
+    return { on: 'overview' };
   }
   return place;
 }

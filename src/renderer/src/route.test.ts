@@ -14,6 +14,11 @@ import {
 
 const places: [Place, string][] = [
   [{ on: 'overview' }, ''],
+  [{ on: 'overview', chat: 7 }, '?chat=7'],
+  [{ on: 'overview', agent: 'radar' }, '?agent=radar'],
+  [{ on: 'overview', agent: 4 }, '?agent=4'],
+  [{ on: 'chats' }, '/chats'],
+  [{ on: 'chat', id: 7 }, '/chats/7'],
   [{ on: 'tasks', tab: 'open' }, '/tasks'],
   [{ on: 'tasks', tab: 'closed' }, '/tasks?tab=closed'],
   [{ on: 'task', id: 9 }, '/tasks/9'],
@@ -73,6 +78,17 @@ describe('the address of a screen', () => {
       expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+    for (const rest of ['chats/0', 'chats/new', 'chats/1e3']) {
+      expect(place(rest), rest).toEqual({ on: 'chats' });
+    }
+    // Helm is the agent of a new chat when the address names none, so it is not named.
+    for (const rest of ['?chat=0', '?chat=x', '?agent=nobody', '?agent=helm', '?agent=0']) {
+      expect(place(rest), rest).toEqual({ on: 'overview' });
+    }
+    expect(to('x', { on: 'overview', agent: 'helm' })).toBe('#/p/x');
+    // A chat that is open has its agent, so the address names the chat alone.
+    expect(place('?chat=3&agent=radar')).toEqual({ on: 'overview', chat: 3 });
+    expect(to('x', { on: 'overview', chat: 3, agent: 'radar' })).toBe('#/p/x?chat=3');
   });
 });
 
@@ -106,12 +122,12 @@ describe('the screen that the app shows', () => {
 });
 
 describe('what an address leads to in the project as it is', () => {
-  const there: There = { tasks: [1, 2], drafts: [3], agents: [4] };
-  const none: There = { tasks: null, drafts: null, agents: null };
+  const there: There = { tasks: [1, 2], drafts: [3], agents: [4], chats: [5] };
+  const none: There = { tasks: null, drafts: null, agents: null, chats: null };
 
   it('is the place itself while the thing is there', () => {
     for (const [place] of places) {
-      const here = { tasks: [9], drafts: [3], agents: [4] };
+      const here = { tasks: [9], drafts: [3], agents: [4], chats: [7] };
       expect(landed(place, here), place.on).toEqual(place);
     }
   });
@@ -119,6 +135,12 @@ describe('what an address leads to in the project as it is', () => {
   it('is the list that held a task or an agent that is gone', () => {
     expect(landed({ on: 'task', id: 9 }, there)).toEqual({ on: 'tasks', tab: 'open' });
     expect(landed({ on: 'agent', who: 9 }, there)).toEqual({ on: 'overview' });
+  });
+
+  it('is the list of the chats for a chat that is gone, and a new chat in the card of the overview', () => {
+    expect(landed({ on: 'chat', id: 9 }, there)).toEqual({ on: 'chats' });
+    expect(landed({ on: 'overview', chat: 9 }, there)).toEqual({ on: 'overview' });
+    expect(landed({ on: 'overview', chat: 5 }, there)).toEqual({ on: 'overview', chat: 5 });
   });
 
   it('is the first draft of the tab when the draft is gone', () => {
@@ -134,6 +156,8 @@ describe('what an address leads to in the project as it is', () => {
       { on: 'task', id: 9 },
       { on: 'agent', who: 9 },
       { on: 'drafts', tab: 'sent', id: 9 },
+      { on: 'chat', id: 9 },
+      { on: 'overview', chat: 9 },
     ] satisfies Place[]) {
       expect(landed(place, none)).toEqual(place);
     }
@@ -149,6 +173,9 @@ describe('screenOf', () => {
       of({ on: 'drafts', tab: 'waiting', id: null }),
     );
     expect(of({ on: 'activity', who: 'forge' })).toBe(of({ on: 'activity', who: null }));
+    // The card of the overview changes its chat, and the rest of the screen stays where it is.
+    expect(of({ on: 'overview', chat: 3 })).toBe(of({ on: 'overview' }));
+    expect(of({ on: 'overview', agent: 'radar' })).toBe(of({ on: 'overview' }));
   });
 
   it('is another one for each screen, each task, each agent and each project', () => {
@@ -159,6 +186,9 @@ describe('screenOf', () => {
       of({ on: 'task', id: 2 }),
       of({ on: 'agent', who: 'radar' }),
       of({ on: 'agent', who: 1 }),
+      of({ on: 'chats' }),
+      of({ on: 'chat', id: 1 }),
+      of({ on: 'chat', id: 2 }),
       screenOf({ at: 'project', name: 'other', place: { on: 'overview' } }),
       screenOf({ at: 'projects' }),
       screenOf({ at: 'tools' }),

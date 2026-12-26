@@ -317,6 +317,68 @@ export function Said({ line }: { line: Line | readonly Line[] | null | undefined
   );
 }
 
+/** One choice of a `Picker`. Each one is an address, so it is a link. */
+export interface Choice {
+  key: string | number;
+  text: string;
+  href: string;
+  /** True for the one that is chosen now. */
+  on: boolean;
+  /** The agent whose dot stands before the text. */
+  dot?: Who;
+}
+
+/** A button that names what is chosen, and opens a short list of the choices under it. */
+export function Picker({
+  label,
+  chosen,
+  dot,
+  items,
+}: {
+  /** What the choice is about. A screen reader says it before what is chosen. */
+  label: string;
+  /** What is chosen now, as the button says it. It can be something that the list has no more. */
+  chosen: string;
+  /** The agent whose dot the button shows. */
+  dot?: Who;
+  items: readonly Choice[];
+}) {
+  const box = useRef<HTMLDetailsElement>(null);
+  const shut = (focus: boolean) => {
+    if (!box.current?.open) return;
+    box.current.open = false;
+    // What had the focus is hidden now.
+    if (focus) box.current.querySelector('summary')?.focus();
+  };
+
+  return (
+    <details
+      className="pick"
+      ref={box}
+      onKeyDown={(event) => event.key === 'Escape' && shut(true)}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && shut(false)}
+    >
+      <summary className="button" aria-label={`${label}: ${chosen}`}>
+        {dot !== undefined && <Dot who={dot} />}
+        {chosen} <span aria-hidden="true">▾</span>
+      </summary>
+      <div>
+        {items.map((one) => (
+          <a
+            key={one.key}
+            href={one.href}
+            aria-current={one.on ? 'true' : undefined}
+            onClick={() => shut(true)}
+          >
+            {one.dot !== undefined && <Dot who={one.dot} />}
+            {one.text}
+          </a>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 /** Two columns that stand under each other in a narrow window. `ratio` is that of their widths. */
 export function Columns({
   wide,

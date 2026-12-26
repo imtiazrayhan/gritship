@@ -8,6 +8,7 @@ import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Closed, Own, Ran } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
+import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Connection, Form, Service } from '../../shared/mail';
@@ -17,6 +18,7 @@ import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
 import type { Signal, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
+import { untaken } from './chatting';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
@@ -45,6 +47,8 @@ export interface Facts {
   agents: Agents | null;
   /** What the agents did, the newest first. */
   log: Entry[] | null;
+  /** The chats of the user with the agents, and what each agent was told for all its runs. */
+  chats: Chats | null;
   release: Release | null;
   services: Services | null;
   /** The mail connections. They belong to no project, and Settings and the drafts show them. */
@@ -74,6 +78,8 @@ export interface Doing {
   draft: number;
   /** The kind of mail connection that is being made. */
   mail: Service;
+  /** The number of the chat that a message is sent in, or null for a new chat. */
+  chat: number | null;
 }
 
 /** What the page says about something that the user asked for: why it was not done, in most cases. */
@@ -97,6 +103,8 @@ export interface Said {
   services: { at: keyof Services; text: string };
   draft: { at: number; text: string };
   mail: { at: Service; text: string };
+  /** `at` is the number of the chat, or null for a new one. */
+  chat: { at: number | null; text: string };
 }
 
 /** How a run ended, by its agent. One of the user's own has its number. */
@@ -165,6 +173,15 @@ export interface Acts {
   send(id: number, service: Service): void;
   connect(form: Form): void;
   disconnect(service: Service): void;
+  /**
+   * Sends a message to an agent: in a chat that is there, or in a new one. The number of the chat
+   * when the message was taken, and null when it was not. The answer comes later.
+   */
+  tell(to: { chat: number } | { who: Named }, words: string): Promise<number | null>;
+  /** Has done what an answer waits for with a button. `at` is the moment of that answer. */
+  allow(chat: number, at: string): void;
+  /** Takes away one thing that an agent was told for all its runs. */
+  forget(direction: number): void;
 }
 
 export interface Desk {
@@ -219,6 +236,10 @@ const STANDS: {
   services: (_, { on }) => on === 'settings',
   draft: (_, { on }) => on === 'drafts',
   mail: (_, { on }) => on === 'settings',
+  // Under the field in which the message was written: the card of the overview, or the bar of
+  // the chat.
+  chat: ({ at }, place) =>
+    place.on === 'overview' ? (place.chat ?? null) === at : place.on === 'chat' && place.id === at,
 };
 
 /** What is still said after the user left a place. */
@@ -271,6 +292,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       signal: null,
       agents: null,
       log: null,
+      chats: null,
       release: null,
       services: null,
       mail: null,
@@ -370,6 +392,15 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       agents: await app.agents.known(name),
     }));
     void see(['log', text], async () => ({ log: await app.activity.known(name) }));
+    // Without them the card of the overview and the screens of the chats stay as they were. The
+    // user is told why a message was not taken when one is sent.
+    const at = stamp;
+    void app.chat.known(name).then(
+      (chats) => {
+        if (at === stamp && listeners.size) set({ facts: { ...state.facts, chats } });
+      },
+      () => {},
+    );
   };
 
   /** Asks once for what only the user changes, here. */
@@ -643,6 +674,37 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         () => say('mail', { at: service, text: BROKEN }),
       );
     },
+    tell: async (to, wrote) => {
+      const at = 'chat' in to ? to.chat : null;
+      let taken: number | null = null;
+      await act(['chat', at], ['chat', (words) => ({ at, text: words })], async () => {
+        const did = await app.chat.send(name, to, wrote);
+        if (!did.ok) return say('chat', { at, text: untaken(did.why, did.detail) });
+        taken = did.chat;
+        take({ chats: did.chats });
+      });
+      // The answer takes a while, and the form does not wait for it. What it led to can be on
+      // the board by then, so everything is looked at once more.
+      if (taken !== null) {
+        void app.chat
+          .answered(name, taken)
+          .then((chats) => take({ chats }))
+          .catch(() => {})
+          .finally(glance);
+      }
+      return taken;
+    },
+    allow: (chat, at) =>
+      void act(['chat', chat], ['chat', (words) => ({ at: chat, text: words })], async () => {
+        const did = await app.chat.allow(name, chat, at);
+        if (did.ok) take({ chats: did.chats });
+        else say('chat', { at: chat, text: untaken(did.why, did.detail) });
+      }),
+    forget: (direction) =>
+      void app.chat.forget(name, direction).then(
+        (chats) => take({ chats }),
+        () => {},
+      ),
   };
 
   return {

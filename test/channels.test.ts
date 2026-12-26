@@ -262,6 +262,28 @@ describe('the channels between the page and the app', () => {
     expect(main.match(/(?<!\/|'helm:)\bradar\b(?!:)/g)).toHaveLength(2);
   });
 
+  // A message can start a run. The chat gets the three that each round of Helm gets, so such a run
+  // measures the live page, asks a search engine and reads the inbox like any other. The tests
+  // above and below hold that nothing starts an agent in another way.
+  it('lets the page chat with an agent, and starts a run for a message with what Helm starts it with', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    for (const channel of ['known', 'send', 'answered', 'allow', 'forget']) {
+      expect(asked).toContain(`chat:${channel}`);
+      expect(answered).toContain(`chat:${channel}`);
+    }
+    expect(main).toContain(
+      "answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));",
+    );
+    expect(main).toContain(
+      "answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));",
+    );
+    // The page gives a message, and the number of a chat or of an agent. It gives no way to run.
+    expect(read('preload/index.ts')).toContain(
+      "send: (name, to, text) => ipcRenderer.invoke('chat:send', name, to, text),",
+    );
+  });
+
   // The run of Beacon in the engine asks no search engine by itself: without what asks one, it is
   // the check of the pages alone. The tests above hold that Helm and a new project start Beacon
   // with it too.

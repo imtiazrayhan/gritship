@@ -3,6 +3,7 @@ import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
+import type { Chats, Named, Taken } from './chat';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Connected, Connection, Form, Service } from './mail';
@@ -180,6 +181,25 @@ export interface Bridge {
      * writes down that it was sent. This cannot be taken back.
      */
     send(name: string, id: number, service: Service): Promise<Sent>;
+  };
+  chat: {
+    /** The chats of the user with the agents of a project, and what each agent was told for all its runs. No AI is asked. */
+    known(name: string): Promise<Chats>;
+    /**
+     * Takes a message of the user, for a chat that is there or for a new one with an agent, and
+     * has the agent answer it on the user's plan. It returns when the message is kept. The answer
+     * comes later, and `answered` waits for it.
+     */
+    send(name: string, to: { chat: number } | { who: Named }, text: string): Promise<Taken>;
+    /** Waits until the agent has answered in a chat, and returns the chats as they are then. */
+    answered(name: string, chat: number): Promise<Chats>;
+    /**
+     * Does what an answer waits for with a button: the message of the user goes under the task
+     * that the agent named, or Forge begins on it. `at` is the moment of that answer.
+     */
+    allow(name: string, chat: number, at: string): Promise<Taken>;
+    /** Takes away one thing that an agent was told for all its runs. */
+    forget(name: string, direction: number): Promise<Chats>;
   };
   mail: {
     /** The mail connections of the owner. They belong to no project. No answer holds a secret. */

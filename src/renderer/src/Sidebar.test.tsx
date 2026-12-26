@@ -40,6 +40,7 @@ describe('Inside', () => {
       ['Changes', '', '#/p/thing/changes'],
       ['Drafts', '', '#/p/thing/drafts'],
       ['Activity', '', '#/p/thing/activity'],
+      ['Chats', '', '#/p/thing/chats'],
       ['Helm', '', '#/p/thing/agents/helm'],
       ['Radar', '', '#/p/thing/agents/radar'],
       ['Forge', '', '#/p/thing/agents/forge'],
@@ -102,6 +103,10 @@ describe('Inside', () => {
       ].map(([, name]) => name);
 
     expect(marked({ on: 'overview' })).toEqual(['Overview']);
+    // A chat in the card of the overview is still the overview.
+    expect(marked({ on: 'overview', chat: 4 })).toEqual(['Overview']);
+    expect(marked({ on: 'chats' })).toEqual(['Chats']);
+    expect(marked({ on: 'chat', id: 4 })).toEqual(['Chats']);
     expect(marked({ on: 'tasks', tab: 'closed' })).toEqual(['Tasks']);
     expect(marked({ on: 'task', id: 9 })).toEqual(['Tasks']);
     expect(marked({ on: 'new-task' })).toEqual(['Tasks']);

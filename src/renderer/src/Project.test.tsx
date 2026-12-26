@@ -85,6 +85,22 @@ const facts: Facts = {
     limits: { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 2000 } },
   },
   log: [],
+  chats: {
+    chats: [
+      {
+        id: 4,
+        who: 'radar',
+        answering: false,
+        messages: [
+          { by: 'you', at, text: 'How is the login made?' },
+          { by: 'agent', at, text: 'With a link by mail.', model: 'claude' },
+        ],
+      },
+    ],
+    directions: [],
+    readable: true,
+    limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+  },
   release: null,
   services: null,
   mail: [],
@@ -106,6 +122,9 @@ const title = (html: string) =>
 
 const places: [Place, string][] = [
   [{ on: 'overview' }, 'Overview'],
+  [{ on: 'overview', chat: 4 }, 'Overview'],
+  [{ on: 'chats' }, 'Chats'],
+  [{ on: 'chat', id: 4 }, 'Chat with Radar'],
   [{ on: 'tasks', tab: 'waiting' }, 'Tasks'],
   [{ on: 'task', id: 9 }, 'Fix the login'],
   [{ on: 'new-task' }, 'Add task'],
@@ -157,6 +176,21 @@ describe('View', () => {
   it('does not say so before the app said what is there', () => {
     expect(drawn({ on: 'task', id: 7 }, { board: null })).not.toContain('any more');
     expect(drawn({ on: 'agent', who: 5 }, { agents: null })).not.toContain('any more');
+    expect(drawn({ on: 'chat', id: 7 }, { chats: null })).not.toContain('any more');
+  });
+
+  it('says that a chat is gone, and links to the list of the chats', () => {
+    const chat = drawn({ on: 'chat', id: 7 });
+    expect(title(chat)).toEqual(['Chat 7']);
+    expect(chat).toContain('This chat is not in the project any more.');
+    expect(chat).toMatch(/<main>.*href="#\/p\/thing\/chats".*Show the chats<\/a>.*<\/main>/);
+    // The card of the overview begins a new chat in its place.
+    const card = drawn({ on: 'overview', chat: 7 });
+    expect(card).not.toContain('any more');
+    expect(card).toContain('aria-label="The message goes to: Helm"');
+    // A file that cannot be read tells of no chat that it is gone.
+    const unreadable = { ...facts.chats, chats: [], readable: false };
+    expect(drawn({ on: 'chat', id: 7 }, { chats: unreadable })).not.toContain('any more');
   });
 
   it('sends the user of a project that was not read to the overview, where it is read', () => {
@@ -207,6 +241,8 @@ describe('View', () => {
       [{ services: { at: 'speed', text } }, project],
       [{ draft: { at: 3, text } }, project],
       [{ mail: { at: 'gmail', text } }, project],
+      [{ chat: { at: 4, text } }, project],
+      [{ chat: { at: null, text } }, project],
     ];
     for (const [said, of] of all) {
       for (const [place, name] of places) {

@@ -12,6 +12,13 @@ import {
 } from './engine/agents';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import { add as addTask, close, comment, known as boardOf, reopen } from './engine/board';
+import {
+  allow,
+  answered,
+  known as chatsOf,
+  remove as forget,
+  send as sendChat,
+} from './engine/chat';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
@@ -250,6 +257,14 @@ function start(): void {
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
   answer('activity:known', (name) => activityOf(name));
+  answer('chat:known', (name) => chatsOf(name));
+  // What the page sends is checked where it is read. The words of a message go to an AI as the
+  // message of the owner, and the number of a chat or of an agent is only compared with the
+  // ones on the disk. A run that a message starts is started as Helm starts it.
+  answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));
+  answer('chat:answered', (name, id) => answered(name, id));
+  answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));
+  answer('chat:forget', (name, id) => forget(name, id));
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
   answer('services:gmail', (name, on) => turnGmail(name, on));
