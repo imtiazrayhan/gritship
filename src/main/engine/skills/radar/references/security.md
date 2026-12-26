@@ -2,7 +2,7 @@
 
 Use this for a product with accounts, payments, uploads or an API that others call. Take only the parts that the product has.
 
-For each part: search first, then read the place, then confirm. A fault counts only when a stranger can reach it. In the evidence, say the way in: "A request to POST /api/notes/:id with the id of another user's note reaches line 40, which loads the note without the user."
+For each part: find the place first, with a search when you have one, then read it, then confirm. A fault counts only when a stranger can reach it. In the evidence, say the way in: "A request to POST /api/notes/:id with the id of another user's note reaches line 40, which loads the note without the user."
 
 Your request forbids a task that proposes a new package or service. So the cure in a task uses what the product has already: its own check, its own helper, a setting of a library that it uses.
 
@@ -44,7 +44,7 @@ False alarms: a query method that binds its values. A template that escapes by d
 ## Secrets and settings
 
 - A key, a token or a password written in a file of code or of settings. Search the code for it.
-- An env file or a key file that is in the repository. Find it by its name, with Glob. Never open it and do not search inside it: its name is the evidence, and a try to open it can end your job with nothing.
+- An env file or a key file that is in the repository. Find it by its name: with a search for names, or in what your request says of the files of the product. Never open it and do not search inside it: its name is the evidence, and a try to open it can end your job with nothing.
 - A secret in a variable that the build puts into the browser, such as one that begins with NEXT_PUBLIC_ or VITE_.
 - Access from every origin together with cookies.
 - An error that is sent to the browser with its stack, or a debug setting in what runs live.

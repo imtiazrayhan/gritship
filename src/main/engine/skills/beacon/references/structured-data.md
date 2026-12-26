@@ -6,7 +6,7 @@ One rule stands above the rest: the block says what the page shows, in the same 
 
 ## Find it
 
-Grep for "ld+json", for "schema.org" and for "@type". Then find what writes the block: one layout for every page, a helper that a page calls, or text typed into each page. A fault in a shared writer is one task.
+Search for "ld+json", for "schema.org" and for "@type". Without a search, look in the layout and in the code that writes the head of a page, which the guide had you read first. Then find what writes the block: one layout for every page, a helper that a page calls, or text typed into each page. A fault in a shared writer is one task.
 
 ## Faults that are worth a task
 

@@ -16,13 +16,13 @@ Go from what touches every page to what touches one. One fault in a shared place
 In a repository:
 
 1. **How a page is made.** Find the layout or the template that writes the head of a page, the code that sets a title and a description, the place that writes structured data, and the sitemap and the robots file, or the code that writes them. Read these whole. Do not say that a page lacks a tag before you know what the layout adds to it.
-2. **The list of the pages.** Glob the pages or the routes. Hold the list against the sitemap, in both directions.
-3. **Can a page be found at all.** A page that is meant to be found and is kept away: by the robots file, by a noindex, by a canonical address that points to another page, or because no page links to it. Grep for the path of a page to see who links to it. A link between pages that leads to no file.
-4. **Does each page say what it is.** Grep for the titles and the descriptions. Look for one that two pages share, for a default that a page never replaced, and for a title that names the site and not the page. Each page has one main heading, and it agrees with the title.
+2. **The list of the pages.** Find the pages or the routes by their names: with a search for the names of files, or in the list of files that the request of a run without a search holds. Hold the list against the sitemap, in both directions.
+3. **Can a page be found at all.** A page that is meant to be found and is kept away: by the robots file, by a noindex, by a canonical address that points to another page, or because no page links to it. Search for the path of a page to see who links to it. Without a search, read where links are kept: the navigation, the footer and the sitemap. A link between pages that leads to no file.
+4. **Does each page say what it is.** Search for the titles and the descriptions. Without a search, read them where step 1 showed that they are set. Look for one that two pages share, for a default that a page never replaced, and for a title that names the site and not the page. Each page has one main heading, and it agrees with the title.
 5. **Can an answer be lifted from the page.** See below.
 6. **Structured data.** Only then.
 
-Read two or three pages whole, the ones that a visitor from a search needs most: the home page, the prices, the main feature or the start of the docs. Search the rest. Every file that you read costs the owner usage.
+Read two or three pages whole, the ones that a visitor from a search needs most: the home page, the prices, the main feature or the start of the docs. Search the rest, when you have a search. Every file that you read costs the owner usage.
 
 On a website: fetch the robots file and the sitemap first, then the home page and the pages named above.
 

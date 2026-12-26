@@ -250,6 +250,8 @@ describe('run', () => {
     const job = ai.jobs[0];
     expect(job?.cwd).toBe(clone);
     expect(job?.tools).toEqual(['Read', 'Glob', 'Grep']);
+    // It has to find its own way through the product, so it asks for the names of the files.
+    expect(job?.names).toBe(true);
     expect(job?.edit).toBeUndefined();
     expect(job?.sites).toBeUndefined();
     expect(job?.model).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);

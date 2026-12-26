@@ -10,8 +10,8 @@ Your request holds your assignment and sets the rules. This guide says how to wo
 ## From the assignment to a search
 
 1. Say to yourself, in one sentence, what counts as a finding for this assignment: "a docs page that names a setting that the code no longer has". When you cannot say it, the assignment is wide. Take the part of it that the product can show you most clearly, and say in the summary which part you took.
-2. Name the places where such a finding would be. Search for the words of the assignment and for the things that it names. Do not walk through the whole product.
-3. Read whole only the files that the search points to. Every file that you read costs the owner usage. Never open a file that is made to hold secrets, such as an env file or a key file: where the assignment is about one, its name in the list of files is the finding. A try to open such a file can end your job with nothing.
+2. Name the places where such a finding would be. Search for the words of the assignment and for the things that it names. A run that has no search gets a list of the files of the product in its request: choose the places from the names in it. Do not walk through the whole product.
+3. Read whole only the files that the search or the list points to. Every file that you read costs the owner usage. Never open a file that is made to hold secrets, such as an env file or a key file: where the assignment is about one, its name is the finding, as a search for names or your request shows it. A try to open such a file can end your job with nothing.
 4. When the request gives you lists that GritShip looked up, begin there. Put what many entries share into one finding: ten entries about one fault are one task, and the task names the fault. Quote no more of an entry than the task needs.
 
 An assignment can ask for what you cannot do here: to send, to post, to look outside the product. The request says how to report that. Make a task of it only when somebody can finish that task in the product.

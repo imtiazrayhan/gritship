@@ -9,19 +9,21 @@ Your request says what to look for and sets the rules. This guide says how to lo
 
 ## Read little, and in this order
 
-Every file that you read costs the owner usage. Search before you read, and read a file whole only when it carries risk.
+Every file that you read costs the owner usage. Find before you read, and read a file whole only when it carries risk.
+
+How you find a file depends on the run. Some runs have two searches: one for the names of files, and one for a word inside the files. Others have neither, and their request holds a list of the files of the product. Use what you have, and never try a name that neither showed you.
 
 In a repository:
 
 1. The README, the package manifest and the list of the top folders. They say what the product promises, what it is built with and which checks it has.
-2. The way in: routes, pages, handlers, commands. Glob for them. This is your map.
+2. The way in: routes, pages, handlers, commands. Find them by their names. This is your map.
 3. The code that carries risk. Read it whole: whatever takes input from outside (a form, a request, a webhook, an upload), sign-in and sessions, payments, whatever deletes or sends, and whatever builds a query, a command, a path or HTML out of input.
-4. Everything else by search. One Grep finds what twenty reads find: an empty catch, a TODO or a FIXME, a test with .only or .skip, a key or a token written into a file, input put straight into a query or a command.
-5. Files that are made to hold secrets, such as an env file or a key file. Look for one by its name, with Glob. Never open one, and do not search inside one: its name in the repository is the finding. A try to open such a file can end your job with nothing.
-6. Promises. Take each thing that the README, the docs or a page says the product does, and search for the code that does it.
-7. Tests. Glob the test files and hold them against the code of step 3. Do not try to open a test file that Glob did not show. A risky part that no test names is a finding.
+4. Everything else by search, when you have one. One search inside the files finds what twenty reads find: an empty catch, a TODO or a FIXME, a test with .only or .skip, a key or a token written into a file, input put straight into a query or a command. Without one, look for these only in the files that you read for step 3, and open no more files to hunt for them.
+5. Files that are made to hold secrets, such as an env file or a key file. Look for one by its name: with the search for names, or in what your request says of the files of the product. Never open one, and do not search inside one: its name in the repository is the finding. A try to open such a file can end your job with nothing.
+6. Promises. Take each thing that the README, the docs or a page says the product does, and find the code that does it.
+7. Tests. Find the test files by their names and hold them against the code of step 3. A risky part that no test names is a finding. When you have no search and the list in your request does not hold every file, you do not know which tests there are: then file no task that says a test is missing.
 
-About twenty files read whole are enough for most products. Past that, search.
+About twenty files read whole are enough for most products. Past that, search, or stop.
 
 On a website: after the home page, fetch what a visitor needs to decide and to start: the prices, the sign-up, the main feature, the start of the docs, the contact page. Hold the pages against each other. A price, a limit or a name that two pages state differently is a finding. Call a link dead only when you fetched its address.
 

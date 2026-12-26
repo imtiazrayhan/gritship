@@ -96,7 +96,7 @@
       <ol class="steps">
         <li><p>GritShip fetches the newest state of the repo from GitHub, whatever branch is the main one there, and sets the clone to that state.</p></li>
         <li><p>GritShip asks the package registry which packages of the lockfile have a known security fault. The AI gets <a href="#advisories">that list</a>. Where you switched <a href="/docs/services">GitHub</a> on, it also gets the failed runs of GitHub Actions on the main branch and the open Dependabot alerts. Where you switched <a href="/docs/services#speed">page speed</a> on, GritShip loads the live page once and measures it, and the AI gets the numbers.</p></li>
-        <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. So a run changes no file and runs no command of the repo.</p></li>
+        <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. Where the AI is agy, it has the first of the three, and GritShip gives it <a href="/docs/what-a-job-can-touch#files">the names of the files</a> with its request. So a run changes no file and runs no command of the repo.</p></li>
         <li><p>GritShip checks the answer of the AI and adds its tasks to the list.</p></li>
       </ol>
       <p>The AI is told to read what it needs to judge the product: the README and the docs, the pages or routes, the code that does the main work, and its tests.</p>

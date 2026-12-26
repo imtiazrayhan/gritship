@@ -950,7 +950,7 @@ async function work(
     skill: as?.skill ?? 'radar',
     ...(project.repo
       ? // Reading tools only: no file is changed, and no command of the repo is run.
-        { tools: ['Read', 'Glob', 'Grep'], cwd: clone }
+        { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
       : { tools: ['WebFetch'], sites: hosts }),
   });
   const value = isRecord(answer.value) ? answer.value : {};

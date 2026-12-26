@@ -108,6 +108,7 @@ describe('read', () => {
     const job = ai.jobs[0];
     expect(job?.cwd).toBe(path.join(root, 'thing', 'repo'));
     expect(job?.tools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(job?.names).toBe(true);
     expect(job?.edit).toBeUndefined();
     expect(job?.sites).toBeUndefined();
     expect(job?.model).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);

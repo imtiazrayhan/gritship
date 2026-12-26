@@ -35,6 +35,12 @@ export interface Job {
   /** More folders that the model may read in with its file tools. */
   dirs?: readonly string[];
   /**
+   * True for a job that has to find its own way through its folder. Where the tool of the model
+   * can neither list files nor search in them, the job gets the names of the files with its
+   * request.
+   */
+  names?: boolean;
+  /**
    * The name of the skill of GritShip for this job. Its guide goes in front of the request. A
    * job that names none gets its request alone, and so does one that names a skill that the
    * app does not have.
