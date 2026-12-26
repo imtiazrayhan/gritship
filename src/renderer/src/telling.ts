@@ -10,6 +10,7 @@ import { called, reason as owns } from './owning';
 import { clock, count, reason as radars } from './planning';
 import type { Place } from './route';
 import { count as drafts, reason as signals } from './signaling';
+import { answers } from './steering';
 
 /** The days between a moment and now. A moment of today and one to come have none. */
 const ago = (at: string, now: Date) =>
@@ -148,25 +149,25 @@ export function line(
   return { text, place: { on: 'task', id: entry.task } };
 }
 
-/** Tasks by their numbers: "task 9", "tasks 9 and 12", "tasks 9, 12 and 14". */
-function numbered(ids: readonly number[]): string {
-  const all = [...ids].sort((a, b) => a - b);
+/**
+ * Tasks by their numbers: "task 9", "tasks 9 and 12", "tasks 9, 12 and 14". Of more than `most`
+ * the last ones are only counted.
+ */
+export function numbered(ids: readonly number[], most = Infinity): string {
+  const all = [...ids].sort((a, b) => a - b).map(String);
   if (all.length === 1) return `task ${all[0]}`;
-  return `tasks ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+  const named =
+    all.length > most ? [...all.slice(0, most - 1), `${all.length - most + 1} more`] : all;
+  return `tasks ${named.slice(0, -1).join(', ')} and ${named.at(-1)}`;
 }
 
 /** What Helm did in one round, in a line. `told` in steering.ts says it in full. */
-export function gist(
-  { at, heard, radar, beacon, signal, agents, forge }: Round,
-  log: readonly Entry[] | null,
-): string {
+export function gist(round: Round, log: readonly Entry[] | null): string {
+  const { heard, radar, beacon, signal, agents, forge } = round;
   const said: string[] = [];
   if (heard?.ok) {
-    // A round keeps the number of its answers only. They are the newest ones when it ended.
-    const under = (log ?? [])
-      .filter((one) => one.did === 'answered' && one.at <= at)
-      .slice(0, heard.settled) as Extract<Entry, { did: 'answered' }>[];
-    if (under.length < heard.settled) said.push(`Answered you on ${count(heard.settled)}.`);
+    const under = answers(round, log);
+    if (!under) said.push(`Answered you on ${count(heard.settled)}.`);
     else {
       const [asked, told] = [true, false].map((asks) =>
         under.filter((one) => one.asks === asks).map((one) => one.task),

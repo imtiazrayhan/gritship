@@ -11,7 +11,7 @@ import { working, type Facts, type Said, type State } from './desk';
 import { clock } from './planning';
 import { blocked, promise } from './reading';
 import { whoIs, type Who } from './route';
-import { result, soon, when } from './telling';
+import { numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-GB', how).format(day);
@@ -114,12 +114,7 @@ export function gives({ on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>):
 }
 
 /** Tasks by their numbers, with the first ones named and the rest counted. */
-export function numbered(ids: readonly number[]): string {
-  const all = [...ids].sort((a, b) => a - b).map(String);
-  if (all.length === 1) return `task ${all[0]}`;
-  const named = all.length > 4 ? [...all.slice(0, 3), `${all.length - 3} more`] : all;
-  return `tasks ${joined(named)}`;
-}
+export const numbered = (ids: readonly number[]): string => named(ids, 4);
 
 /** The changes that rest at one point, under their number. One alone is said in full. */
 export function rests(all: readonly { task: Task; stands: Pick<Standing, 'kind'> }[]): string {

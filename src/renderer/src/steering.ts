@@ -1,6 +1,6 @@
 // What the screen of one project says about Helm, the agent that leads the others. Words only,
 // so they can be tested without a window.
-import type { Entry } from '../../shared/activity';
+import type { Answered, Entry } from '../../shared/activity';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
@@ -430,14 +430,21 @@ export function goes(step: Forge['step']): string {
 /** Said where the rounds stand while there is none. */
 export const NO_ROUND = 'Helm has done nothing in this project yet.';
 
-/** The tasks of a round that a row of it can open: the ones answered under, and the one that Forge got. */
-export function touched({ at, heard, forge }: Round, log: readonly Entry[] | null): number[] {
-  // A round keeps the number of its answers only. As `gist` does, this takes the newest ones when
-  // it ended, and none when the log does not have them all.
+/**
+ * What Helm answered in a round, or null when the log does not have all of it any more. A round
+ * keeps the number of its answers only. They are the newest ones when it ended.
+ */
+export function answers({ at, heard }: Round, log: readonly Entry[] | null): Answered[] | null {
   const settled = heard?.ok ? heard.settled : 0;
-  const under = (log ?? [])
-    .flatMap((one) => (one.did === 'answered' && one.at <= at ? [one.task] : []))
+  const all = (log ?? [])
+    .filter((one): one is Answered => one.did === 'answered' && one.at <= at)
     .slice(0, settled);
-  const ids = [...(under.length === settled ? under : []), ...(forge ? [forge.task] : [])];
+  return all.length === settled ? all : null;
+}
+
+/** The tasks of a round that a row of it can open: the ones answered under, and the one that Forge got. */
+export function touched(round: Round, log: readonly Entry[] | null): number[] {
+  const under = (answers(round, log) ?? []).map(({ task }) => task);
+  const ids = [...under, ...(round.forge ? [round.forge.task] : [])];
   return [...new Set(ids)].sort((a, b) => a - b);
 }

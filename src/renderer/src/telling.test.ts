@@ -233,6 +233,11 @@ describe('a round of Helm', () => {
     );
   });
 
+  it('names each of many tasks, as nothing else on the row does', () => {
+    const log = [5, 3, 1, 4, 2].map((task) => answered(task, at(25, '13:20')));
+    expect(gist(round({ heard: heard(5) }), log)).toBe('Answered you on tasks 1, 2, 3, 4 and 5.');
+  });
+
   it('tells a question from an answer', () => {
     const log = [answered(12, at(25, '13:20'), true), answered(9, at(25, '13:20'))];
     expect(gist(round({ heard: heard(2) }), log)).toBe(
