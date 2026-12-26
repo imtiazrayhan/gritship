@@ -342,6 +342,24 @@ describe('ask', () => {
     ]);
   });
 
+  it('passes on what a tool said of the weekly limit, also with an answer that cannot be used', async () => {
+    const got: unknown[] = [];
+    const onWeek: Io['onWeek'] = (engine, week) => void got.push([engine, week]);
+    const week = { used: 55, resets: '2026-12-27T02:00:00.000Z' };
+    const engines: Io['engines'] = {
+      // Not in the shape that was asked for. It took as much of the plan.
+      claude: async () => ({ value: { ok: 'no' }, usage: null, week }),
+      agy: async () => ({ value: { ok: true }, usage: null }),
+    };
+
+    await ask(
+      { ...job, model: ['claude-opus-5-6', 'gemini-4-neon-high'] },
+      io(engines, { onWeek }),
+    );
+
+    expect(got).toEqual([['claude', week]]);
+  });
+
   it('writes only the time for a tool that does not say what the job took', async () => {
     const said: string[] = [];
     const log = (message: string) => void said.push(message);

@@ -1,3 +1,4 @@
+import type { Week } from '../../shared/ai';
 import { guided, lend, type Lent, type Skill } from './skill';
 
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
@@ -82,6 +83,8 @@ export interface Reply {
   value: unknown;
   /** Null when the tool did not say what the job took. */
   usage: Usage | null;
+  /** What the tool said with this job of the weekly limit of the plan. Only Claude Code does. */
+  week?: Week | null;
 }
 
 /** Puts a folder back as it was when it was remembered. `done` frees what that took. */
@@ -102,6 +105,8 @@ export interface Io {
   log(message: string): void;
   /** Optional hook called whenever a tool reports usage for an attempted job. */
   onUsage?: (engine: EngineName, usage: Usage | null) => void;
+  /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
+  onWeek?: (engine: EngineName, week: Week) => void;
   /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
   skill?: (name: string) => Skill | null;
   /** Where the other files of a skill are written for a job. Without this, where skill.ts has it. */
@@ -258,8 +263,9 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
           continue;
         }
         const start = Date.now();
-        const { value, usage } = await io.engines[engine]({ ...given, model });
+        const { value, usage, week } = await io.engines[engine]({ ...given, model });
         io.onUsage?.(engine, usage);
+        if (week) io.onWeek?.(engine, week);
         // Noted before the answer is judged: one that cannot be used took as much of the plan.
         took = `${Math.round((Date.now() - start) / 1000)}s${spent(usage)}`;
         const bad = fits(job.schema, value) ?? job.check?.(value);

@@ -12,9 +12,28 @@ const temp = (name: string) => {
   return dir;
 };
 
+/** The last line of what Claude Code prints for a job: how the job ended, and its answer. */
+const ending = (answer: object) => JSON.stringify({ type: 'result', ...answer });
+
+/** What Claude Code prints for a job: one line for each record, in the order given. */
+const lines = (...records: object[]) => records.map((record) => JSON.stringify(record)).join('\n');
+
+/** A line of Claude Code about the limits of the plan, as version 2.1.358 printed it. */
+const limit = (windows: object, more: object = {}) => ({
+  type: 'rate_limit_event',
+  rate_limit_info: {
+    status: 'allowed',
+    resetsAt: 1798336800,
+    rateLimitType: 'seven_day',
+    unifiedWindows: windows,
+    ...more,
+  },
+});
+
 /**
  * A program that stands in for Claude Code. It writes down how it was started, then prints
- * the answer and ends with the exit code that the test set. No model is called.
+ * the answer and ends with the exit code that the test set. No model is called. An answer
+ * that is no text is printed as the last line of a job.
  */
 function stand(answer: unknown = { is_error: false, structured_output: { ok: true } }, code = 0) {
   const dir = temp('gritship-stand-');
@@ -22,7 +41,7 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
   const seen = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
   fs.writeFileSync(
     path.join(dir, 'answer'),
-    typeof answer === 'string' ? answer : JSON.stringify(answer),
+    typeof answer === 'string' ? answer : ending(answer as object),
   );
   fs.writeFileSync(
     bin,
@@ -78,7 +97,8 @@ describe('claude', () => {
       '--model',
       'claude-opus-5-6',
       '--output-format',
-      'json',
+      'stream-json',
+      '--verbose',
       '--json-schema',
       JSON.stringify(schema),
     ]);
@@ -226,7 +246,112 @@ describe('claude', () => {
   it('returns the answer in the shape that was asked for', async () => {
     const program = stand({ is_error: false, result: 'Done.', structured_output: { ok: false } });
 
-    expect(await claude(job, program.bin)).toEqual({ value: { ok: false }, usage: null });
+    expect(await claude(job, program.bin)).toEqual({
+      value: { ok: false },
+      usage: null,
+      week: null,
+    });
+  });
+
+  it('reads the answer from the last line, after the lines of the work', async () => {
+    const program = stand(
+      lines(
+        { type: 'system', subtype: 'init', cwd: '/somewhere' },
+        { type: 'assistant', message: { content: [{ type: 'text', text: '{"ok":false}' }] } },
+        { type: 'result', is_error: false, structured_output: { ok: false } },
+        { type: 'result', is_error: false, structured_output: { ok: true } },
+      ) + '\n',
+    );
+
+    expect((await claude(job, program.bin)).value).toEqual({ ok: true });
+  });
+
+  it('returns what Claude Code said of the weekly limit of the plan', async () => {
+    const program = stand(
+      lines(
+        { type: 'system', subtype: 'init' },
+        limit({ seven_day: { utilization: 0.55, resetsAt: 1798336800, status: 'allowed' } }),
+        { type: 'result', is_error: false, structured_output: { ok: true } },
+      ),
+    );
+
+    expect((await claude(job, program.bin)).week).toEqual({
+      used: 55,
+      resets: '2026-12-27T02:00:00.000Z',
+    });
+  });
+
+  it('takes the newest word on the limit when a job got several, and the week only', async () => {
+    const program = stand(
+      lines(
+        limit({ seven_day: { utilization: 0.4, resetsAt: 1798336800 } }),
+        limit({
+          five_hour: { utilization: 0.9, resetsAt: 1798000000 },
+          seven_day: { utilization: 0.412, resetsAt: 1798336800 },
+        }),
+        { type: 'result', is_error: false, structured_output: { ok: true } },
+      ),
+    );
+
+    expect((await claude(job, program.bin)).week).toEqual({
+      used: 41,
+      resets: '2026-12-27T02:00:00.000Z',
+    });
+  });
+
+  it('reads a limit that is named without a list of windows', async () => {
+    const week = { type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'seven_day' } };
+    const said = (info: object) =>
+      stand(
+        lines(
+          { ...week, rate_limit_info: { ...week.rate_limit_info, ...info } },
+          { type: 'result', is_error: false, structured_output: { ok: true } },
+        ),
+      );
+
+    expect((await claude(job, said({ utilization: 1.3, resetsAt: 1798336800 }).bin)).week).toEqual({
+      used: 100,
+      resets: '2026-12-27T02:00:00.000Z',
+    });
+    expect((await claude(job, said({ utilization: 0 }).bin)).week).toEqual({
+      used: 0,
+      resets: null,
+    });
+  });
+
+  it('takes nothing from a line about a limit that is not in a form it knows', async () => {
+    const odd = [
+      limit(
+        { five_hour: { utilization: 0.9, resetsAt: 1798000000 } },
+        { rateLimitType: 'five_hour' },
+      ),
+      limit({ seven_day: { utilization: '0.5', resetsAt: 1798336800 } }),
+      limit({ seven_day: { utilization: -0.1 } }),
+      limit({ seven_day: { utilization: Number.NaN } }),
+      limit({ seven_day: 'half' }),
+      { type: 'rate_limit_event', rate_limit_info: 'none' },
+      { type: 'rate_limit_event' },
+    ];
+
+    for (const line of odd) {
+      const program = stand(
+        lines(line, { type: 'result', is_error: false, structured_output: { ok: true } }),
+      );
+      expect((await claude(job, program.bin)).week).toBeNull();
+    }
+  });
+
+  it('names no time for a limit whose time is no time', async () => {
+    for (const resetsAt of ['tomorrow', -5, 0, 1e300, Number.NaN]) {
+      const program = stand(
+        lines(limit({ seven_day: { utilization: 0.2, resetsAt } }), {
+          type: 'result',
+          is_error: false,
+          structured_output: { ok: true },
+        }),
+      );
+      expect((await claude(job, program.bin)).week).toEqual({ used: 20, resets: null });
+    }
   });
 
   it('returns what the job took, with what went into the cache counted as new', async () => {
@@ -270,6 +395,15 @@ describe('claude', () => {
     await expect(claude(job, stand('null').bin)).rejects.toThrow(/Claude gave no answer/);
     await expect(claude(job, stand('[1]').bin)).rejects.toThrow(/Claude gave no answer/);
     await expect(claude(job, text.bin)).rejects.toThrow(Later);
+  });
+
+  it('does not quote the lines of its work when the answer never came', async () => {
+    const cut = stand(lines({ type: 'system', subtype: 'init', cwd: '/Users/someone/work' }), 1);
+
+    const failed = await claude(job, cut.bin).catch((error: unknown) => String(error));
+
+    expect(failed).toMatch(/Claude gave no answer \(exit 1\)/);
+    expect(failed).not.toContain('someone');
   });
 
   it('reports a Claude Code that is not installed', async () => {

@@ -473,7 +473,8 @@ describe('run', () => {
     const bin = path.join(dir, 'claude');
     fs.writeFileSync(
       path.join(dir, 'answer'),
-      JSON.stringify({ is_error: false, structured_output: found() }),
+      // The last line of a job, as Claude Code prints it.
+      JSON.stringify({ type: 'result', is_error: false, structured_output: found() }),
     );
     fs.writeFileSync(
       bin,

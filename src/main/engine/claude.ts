@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Week } from '../../shared/ai';
 import { isRecord, Later, usageOf, type Job, type Reply } from './ask';
 import { exec } from './exec';
 
@@ -24,6 +25,42 @@ function allowed(tools: readonly string[], sites?: readonly string[]): string {
     ...tools.filter((tool) => !tool.startsWith('Web')),
     ...(tools.includes('WebFetch') ? sites.map((site) => `WebFetch(domain:${site})`) : []),
   ].join(',');
+}
+
+/** A line of what Claude Code printed, when it is a record. */
+function record(line: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(line);
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a line of Claude Code says of the weekly limit of the plan, or null. Claude Code prints
+ * such a line with a job, and its docs do not describe it for a job that is started this way.
+ * So every part counts only in the form that version 2.1.358 printed, and a line in another
+ * form says nothing.
+ */
+function weekIn(line: Record<string, unknown>): Week | null {
+  if (line['type'] !== 'rate_limit_event') return null;
+  const info = line['rate_limit_info'];
+  if (!isRecord(info)) return null;
+  const windows = info['unifiedWindows'];
+  const week = isRecord(windows)
+    ? windows['seven_day']
+    : info['rateLimitType'] === 'seven_day'
+      ? info
+      : null;
+  if (!isRecord(week)) return null;
+  const share = week['utilization'];
+  if (typeof share !== 'number' || !(share >= 0)) return null;
+  const at = week['resetsAt'];
+  // Seconds since 1970. A number far from any date would be no date at all.
+  const resets =
+    typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
+  return { used: Math.min(100, Math.round(share * 100)), resets };
 }
 
 /**
@@ -61,8 +98,11 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       ...dirs.flatMap((dir) => ['--add-dir', dir]),
       '--model',
       model,
+      // A line for each step, and the answer as the last one. Only this form has the line
+      // about the limits of the plan. Claude Code gives it to a job only together with --verbose.
       '--output-format',
-      'json',
+      'stream-json',
+      '--verbose',
       '--json-schema',
       JSON.stringify(schema),
     ];
@@ -76,14 +116,14 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       unset: ['ANTHROPIC_API_KEY'],
     });
 
-    let out: unknown;
-    try {
-      out = JSON.parse(result.out);
-    } catch {
-      // Handled below, with every other output that is not an answer.
-    }
-    if (!isRecord(out)) {
-      const said = (result.err || result.out).slice(0, 300);
+    const printed = result.out
+      .split('\n')
+      .map(record)
+      .filter((line) => line !== null);
+    const out = printed.findLast((line) => line['type'] === 'result');
+    if (!out) {
+      // The lines of a job that was cut short name its folder, and say nothing to a person.
+      const said = (result.err || (printed.length ? '' : result.out)).slice(0, 300);
       throw new Later(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {
@@ -97,6 +137,12 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
         cached: 'cache_read_input_tokens',
         output: 'output_tokens',
       }),
+      // The newest word: a job of many turns gets more than one.
+      week:
+        printed
+          .map(weekIn)
+          .filter((week) => week !== null)
+          .at(-1) ?? null,
     };
   } finally {
     if (!job.cwd) fs.rmSync(dir, { recursive: true, force: true });

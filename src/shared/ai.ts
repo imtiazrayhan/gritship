@@ -1,6 +1,14 @@
 // What the app's main process and its page tell each other about the AI tools.
 // Types only: the page gets no code from here.
 
+/** How much of the weekly limit of a plan is used, as the tool of that plan said it. */
+export interface Week {
+  /** The share that is used, in percent: a whole number from 0 to 100. */
+  used: number;
+  /** When the limit starts again, as an ISO date. Null when the tool named no time. */
+  resets: string | null;
+}
+
 /** What is known about one AI tool on this Mac. */
 export interface ToolState {
   /** The version that the tool reports. Null when the tool is not installed. */
@@ -10,6 +18,12 @@ export interface ToolState {
   said: string | null;
   /** True when the tool can be given jobs. */
   ready: boolean;
+  /**
+   * What the tool said of the weekly limit. agy says it at each look. Claude Code says it with
+   * a job, so this is what its last job got while the app runs. Not there, or null, when the
+   * tool said nothing.
+   */
+  week?: Week | null;
 }
 
 export interface ClaudeState extends ToolState {
