@@ -94,8 +94,9 @@ const drawn = (
   known: object = {},
   said: Partial<Said> = {},
   of: Project = project,
+  doing: State['doing'] = {},
 ) => {
-  const state: State = { facts: { ...facts, ...known } as Facts, doing: {}, said, posted: {} };
+  const state: State = { facts: { ...facts, ...known } as Facts, doing, said, posted: {} };
   const desk = { project: of, acts: {} } as unknown as Desk;
   return renderToStaticMarkup(<View desk={desk} state={state} ai={ai} place={place} />);
 };
@@ -172,6 +173,15 @@ describe('View', () => {
     }
     // Until the app answered, nobody knows whether it was read.
     expect(drawn({ on: 'changes' }, { profile: null })).not.toContain(words);
+  });
+
+  it('asks nobody to have a project read that is being read', () => {
+    const unread = { profile: { found: null } };
+    expect(drawn({ on: 'tasks', tab: 'open' }, unread)).toContain('Read it on the overview</a>');
+    const html = drawn({ on: 'tasks', tab: 'open' }, unread, {}, project, { read: 'read' });
+    expect(html).toContain('GritShip has not read this project yet.');
+    expect(html).toContain('Show the overview</a>');
+    expect(html).not.toContain('Read it on');
   });
 
   // A refusal goes away when a screen that shows it is left. If the two did not agree on what a

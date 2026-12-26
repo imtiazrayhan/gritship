@@ -155,17 +155,16 @@ describe('next', () => {
     expect(next([], ai(true))).toEqual([]);
   });
 
-  it('says what a project is opened for', () => {
-    expect(next([code], ai(true))).toEqual([
-      'Open a project to have GritShip read it and suggest agents for it.',
-    ]);
+  // A project starts by itself, so there is nothing for the user to do with one.
+  it('says nothing of a project that GritShip can read', () => {
+    expect(next([code, site], ai(true))).toEqual([]);
   });
 
   it('warns that a website cannot be read without Claude Code', () => {
     const warning = /agy cannot read the web.*only when Claude Code is connected/;
 
-    expect(next([code, site], ai(false))[1]).toMatch(warning);
-    expect(next([site], ai(true))).toHaveLength(1);
-    expect(next([code], ai(false))).toHaveLength(1);
+    expect(next([code, site], ai(false))).toEqual([expect.stringMatching(warning)]);
+    expect(next([site], ai(true))).toEqual([]);
+    expect(next([code], ai(false))).toEqual([]);
   });
 });

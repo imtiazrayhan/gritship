@@ -51,6 +51,10 @@ export function problem(why: Refusal, detail: string | null): Problem {
 export const LEAD =
   "Give GritShip the GitHub repo of your product, or its website when it has no repo. A repo is cloned into a folder of GritShip's own, with the git sign-in that your Mac already has. Your own working folder is not touched.";
 
+/** Said under the form: what a new project starts without another press, and what never happens by itself. */
+export const STARTS =
+  'GritShip then reads the project, and its agents start by themselves and work every day on your AI plan. Forge can open a pull request on your repo, and nothing is merged.';
+
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
 export const dated = (at: string, zone?: string): string =>
   new Intl.DateTimeFormat('en-GB', {
@@ -86,14 +90,10 @@ export function facts(project: Project, zone?: string): { label: string; value: 
   return lines;
 }
 
-/** What comes after the projects, and what stands in its way. */
+/** What stands in the way of a project that is there. */
 export function next(projects: Project[], ai: AiState): string[] {
-  if (projects.length === 0) return [];
-  const notes = ['Open a project to have GritShip read it and suggest agents for it.'];
-  if (!ai.claude.ready && projects.some((project) => !project.repo)) {
-    notes.push(
-      'agy cannot read the web when it runs by itself. GritShip can read a website only when Claude Code is connected.',
-    );
-  }
-  return notes;
+  if (ai.claude.ready || projects.every((project) => project.repo)) return [];
+  return [
+    'agy cannot read the web when it runs by itself. GritShip can read a website only when Claude Code is connected.',
+  ];
 }

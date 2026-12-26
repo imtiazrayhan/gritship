@@ -115,8 +115,8 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
   const land = landed(place, there);
   // Then the list of the agents is empty, and that does not tell whether this one is gone.
   const broken = place.on === 'agent' && facts.agents?.readable === false;
-  // Only a reading fills the other screens, and it is started on the overview. The connections of
-  // mail and the services in Settings need none.
+  // Only a reading fills the other screens, and the overview shows how it goes and has the button
+  // for it. The connections of mail and the services in Settings need none.
   const unread =
     facts.profile?.found === null && place.on !== 'overview' && place.on !== 'settings';
 
@@ -127,7 +127,8 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
           title={called(place, facts)}
           why="GritShip has not read this project yet."
           href={to(project.name, { on: 'overview' })}
-          link="Read it on the overview"
+          // The first reading of a project begins by itself, and then there is nothing to press.
+          link={screen.state.doing.read ? 'Show the overview' : 'Read it on the overview'}
         />
       ) : land.on !== place.on ? (
         <Instead

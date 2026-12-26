@@ -74,7 +74,17 @@ describe('ProjectsScreen', () => {
     ]);
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
-    expect(html).toContain('Open a project to have GritShip read it and suggest agents for it.');
+    expect(html).not.toContain('Open a project to have GritShip read it');
+  });
+
+  // The work begins without another press, so the user has to read of it before this one.
+  it('says beside the form what starts by itself, for the first project and for each later one', () => {
+    for (const html of [drawn({ projects: [] }), drawn()]) {
+      const open = html.replace(/<details.*?<\/details>/g, '');
+      expect(open).toMatch(
+        /<\/form><p class="about">GritShip then reads the project, and its agents start by themselves and work every day on your AI plan. Forge can open a pull request on your repo, and nothing is merged.<\/p>/,
+      );
+    }
   });
 
   it('warns that a website cannot be read while Claude Code is not ready', () => {

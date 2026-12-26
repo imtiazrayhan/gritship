@@ -3,7 +3,7 @@ import type { Doer } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import type { Bridge } from '../../shared/bridge';
 import type { Added, Project } from '../../shared/project';
-import { LEAD, next, problem, unseen, where, type Problem } from './adding';
+import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './adding';
 import { Command } from './Command';
 import { waitsForYou } from './counting';
 import { LOOK, working, type Facts } from './desk';
@@ -215,6 +215,7 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
             </button>
           </div>
         </form>
+        <p className="about">{STARTS}</p>
         <Said
           line={[
             ...(busy
