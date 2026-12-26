@@ -75,10 +75,12 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">Open a project and press “Read the project”. An AI reads it, says what it understood, and suggests which agents fit. It reads, and it does nothing else.</p>
+      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents start by themselves</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
+        <a href="#first-run">The first run</a>
+        <a href="#fails">When the first reading fails</a>
         <a href="#answer">What you get</a>
         <a href="#correct">Correct the words</a>
         <a href="#agents">The four agents</a>
@@ -104,6 +106,38 @@
         <li>Its answer is text from outside. GritShip checks the shape of the answer, cuts each part to size, and shows it as words. No part of it is run.</li>
       </ul>
       <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
+
+      <h2 id="first-run">The first run</h2>
+      <p>The overview of a new project shows the panel “First run”. It has a row for the reading, and one each for Radar, Beacon, Signal and Forge. A website has no row for Forge, because it has no code to change. One step begins when the one before it ended. Each can take a few minutes, and Forge can take longer. A row says one of these things:</p>
+      <dl class="says">
+        <div>
+          <dt>“Next”</dt>
+          <dd>The step has not begun.</dd>
+        </div>
+        <div>
+          <dt>“Working”</dt>
+          <dd>The step goes on now.</dd>
+        </div>
+        <div>
+          <dt>“Done”</dt>
+          <dd>The row says what came of the step, such as “Added tasks 1, 2 and 3.” Press the row to see more.</dd>
+        </div>
+        <div>
+          <dt>“Failed”</dt>
+          <dd>The row says why. The next step begins all the same. The page on tasks says <a href="/docs/tasks#runs">when Helm has the agent run again</a>. You can have it run sooner with its button.</dd>
+        </div>
+        <div>
+          <dt>“Skipped”</dt>
+          <dd>Helm did not start the agent, for example because you turned its switch off before its turn.</dd>
+        </div>
+      </dl>
+      <p>Above the rows the panel can say “This project waits for its turn.” GritShip does one job at a time of those that it begins by itself, for all your projects together. It works for another project then. When Forge works there, the wait can be long.</p>
+      <p>You can leave the screen or close the window, and the first run goes on. The panel stands in the place of the list “Agents”, and it is gone when the first round of Helm has ended. When you quit GritShip after the reading, the panel does not come back. Helm stays on, and it goes on one minute after the app starts again.</p>
+
+      <h2 id="fails">When the first reading fails</h2>
+      <p>Then GritShip turns no switch on, and no agent starts. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>
+      <p>Press the button when the reason is gone. When that reading ends well, the agents start, as they would have after the first one. The reason is kept until you quit GritShip. After that, the overview shows the button without it.</p>
+      <p>Once the agents have started, no reading turns a switch again. A project that you added with an older GritShip is only read.</p>
 
       <h2 id="answer">What you get</h2>
       <p>After the reading, the other screens of the project work too. What the AI understood stands in “Settings”:</p>
@@ -133,7 +167,7 @@
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
       <h2 id="agents">The four agents</h2>
-      <p>The AI says for each agent whether it fits the product as it is now.</p>
+      <p>The AI says for each agent whether it fits the product as it is now. This is a suggestion, and it does not decide what starts. In a new project, an agent with the label “Not suggested” <a href="/docs/add-a-project#starts">starts by itself too</a>. Switch off the ones that you do not want.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="The four agents">
         <table>
           <thead>
@@ -147,10 +181,10 @@
           </tbody>
         </table>
       </div>
-      <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it.</p>
+      <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it and does not start.</p>
       <div class="note">
         <p class="label">What works today</p>
-        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when you <a href="/docs/tasks#give">let Helm give it tasks</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a> when you ask it to, or when you let Helm start it. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when you let Helm start it. You send it. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
+        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when <a href="/docs/tasks#give">Helm gives it a task</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a> when you ask it to, or when Helm starts it. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when Helm starts it. You send it. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
       </div>
 
       <h2 id="messages">What the screen can say</h2>

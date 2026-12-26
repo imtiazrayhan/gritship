@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Add a project · GritShip docs</title>
-<meta name="description" content="Add a project to GritShip with a link to a GitHub repo or to a website. Which links work, how private repos work, and what each message means.">
+<meta name="description" content="Add a project to GritShip with a link to a GitHub repo or to a website. Which links work, how private repos work, what starts by itself after that, and what each message means.">
 <link rel="canonical" href="https://www.gritship.com/docs/add-a-project">
 <meta property="og:url" content="https://www.gritship.com/docs/add-a-project">
 <meta property="og:title" content="Add a project · GritShip docs">
-<meta property="og:description" content="Add a project to GritShip with a link to a GitHub repo or to a website. Which links work, how private repos work, and what each message means.">
+<meta property="og:description" content="Add a project to GritShip with a link to a GitHub repo or to a website. Which links work, how private repos work, what starts by itself after that, and what each message means.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,13 +75,14 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">A project is a product that the agents work on. You add one with a link: to its GitHub repo, or to its website when it has no repo.</p>
+      <p class="lede">A project is a product that the agents work on. You add one with a link: to its GitHub repo, or to its website when it has no repo. GritShip then reads the project, and its agents start by themselves and work every day on your AI plan. Forge can open a pull request on your repo, and nothing is merged. <a href="#starts">What starts by itself</a> says how to switch each part off.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
         <a href="#repo">What happens to a repo</a>
         <a href="#private">Private repos</a>
         <a href="#website">What happens to a website</a>
+        <a href="#starts">What starts by itself</a>
         <a href="#projects">Your projects</a>
         <a href="#messages">What the screen can say</a>
       </nav>
@@ -113,7 +114,8 @@
       <ol class="steps">
         <li><p>GritShip asks GitHub whether your Mac can see the repo. It tries https first and then SSH. For a link that starts with <code>git@</code> it tries SSH first.</p></li>
         <li><p>It clones the repo into <code>~/.gritship/projects/your-repo/repo</code>. That can take a few minutes. After ten minutes GritShip gives up.</p></li>
-        <li><p>It writes a <code>project.json</code> beside the clone. The project then shows under “Your projects”, and its overview opens when you are still on the screen.</p></li>
+        <li><p>It writes a <code>project.json</code> and a <code>helm.json</code> beside the clone. The project then shows under “Your projects”, and its overview opens when you are still on the screen.</p></li>
+        <li><p>It begins to <a href="/docs/read-a-project">read the project</a>, and <a href="#starts">the agents start</a> after that.</p></li>
       </ol>
       <p>The clone belongs to the agents. It is a copy of its own, and your own working folder is not touched.</p>
       <p>The name of the project is the name of the repo in small letters. When a folder of that name is there already, the name becomes <code>you-your-repo</code>.</p>
@@ -126,17 +128,57 @@
       <p>That signs you in with the GitHub CLI. Then add the link again. GitHub gives the same answer for a wrong link and for a private repo that you cannot see, so the screen names both.</p>
 
       <h2 id="website">What happens to a website</h2>
-      <p>GritShip opens the address once, to see whether the site answers. Any answer counts within 15 seconds, a refusal too: it shows that the site is there. GritShip then writes a <code>project.json</code>. It keeps nothing of the site.</p>
+      <p>GritShip opens the address once, to see whether the site answers. Any answer counts within 15 seconds, a refusal too: it shows that the site is there. GritShip then writes a <code>project.json</code> and a <code>helm.json</code>. It keeps nothing of the site. After that it begins to <a href="/docs/read-a-project">read the project</a>, and <a href="#starts">the agents start</a>.</p>
       <p>The name of the project is the name of the site without <code>www</code>, such as <code>yoursite.com</code>.</p>
       <div class="note">
         <p class="label">Good to know</p>
-        <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it.</p>
+        <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it and does not start.</p>
       </div>
       <p>A project is made from one link: a repo or a website. The app cannot add a website to a repo project yet.</p>
 
+      <h2 id="starts">What starts by itself</h2>
+      <p>After “Add”, GritShip goes on without another press. It does so too when you leave the screen or close the window.</p>
+      <ol class="steps">
+        <li><p>It <a href="/docs/read-a-project">reads the project</a>. When that fails, nothing else starts, and <a href="/docs/read-a-project#fails">the overview says why</a>.</p></li>
+        <li><p>When the reading has ended well, GritShip switches on Helm, Beacon and Signal. For a project with a repo it switches on Forge too. The switches are in the table below.</p></li>
+        <li><p>Helm does its first round at once. Radar, Beacon, Signal and Forge work one after the other, and the overview shows <a href="/docs/read-a-project#first-run">how far they are</a>.</p></li>
+      </ol>
+      <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. An agent also starts when the reading gave it the label “Not suggested”.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="What starts by itself, and how to switch it off">
+        <table>
+          <thead>
+            <tr><th scope="col">Agent</th><th scope="col">What it does without a press</th><th scope="col">How to switch it off</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 10 minutes, starts the other agents, and answers what you write under a task.</td><td>“Work by itself” on the screen of Helm. This stops all the agents.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open.</td><td>It has no switch of its own. It stops with Helm.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks, about once a week.</td><td>“Run every week” on the screen of Beacon.</td></tr>
+            <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web, and writes drafts of emails, about once a day while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Changes the code for a task, on a branch of its own, for 3 tasks a day at most. Only for a project with a repo.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>What reaches GitHub, and what does not start</h3>
+      <ul>
+        <li><strong>Forge can open a pull request before you read the change.</strong> When every check of the project passed and the second reading left nothing to correct, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
+        <li><strong>Nothing is merged.</strong> GritShip pushes nothing to your main branch, because <a href="/docs/tasks#release">the release</a> is off until you switch it on.</li>
+        <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
+        <li><strong>GitHub, Gmail and page speed stay off.</strong> You switch <a href="/docs/services">these services</a> on in “Settings”.</li>
+      </ul>
+
+      <h3 id="stop">When you do not want this</h3>
+      <p>The app has no switch that keeps a new project from starting. The screens of the agents open when the reading has ended, and Radar begins at that moment.</p>
+      <ul>
+        <li><strong>To stop all of it,</strong> turn “Work by itself” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. When that job is the work of Forge, it can still end with a pull request. To cut a job off, quit GritShip.</li>
+        <li><strong>To stop one agent,</strong> turn its switch off. You can still start its work with the button on its screen, and the work of Forge with the button on a task.</li>
+        <li><strong>To have no agent start,</strong> quit GritShip while it still reads the project. The agents then wait until you press “Read the project” and that reading ends well.</li>
+      </ul>
+      <p>A project that you added with an older GritShip stays as it was. To read it again turns no switch.</p>
+
       <h2 id="projects">Your projects</h2>
-      <p>Each project is a row on the screen “Projects”. The row names the project and its repo, and says how many tasks wait for you, how many are open, and which agents are at work. Press it to open the overview of the project, where GritShip <a href="/docs/read-a-project">reads it</a>. The settings of the project name its folder.</p>
-      <p>One project is added at a time. The app has no button that removes a project yet. To remove one, <a href="/docs/files-on-your-mac#remove">delete its folder</a>.</p>
+      <p>Each project is a row on the screen “Projects”. The row names the project and its repo, and says how many tasks wait for you, how many are open, and which agents are at work. Press it to open the overview of the project. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>. The settings of the project name its folder.</p>
+      <p>One project is added at a time. The app has no button that removes a project yet. To remove one, <a href="/docs/files-on-your-mac#remove">delete its folder</a>. When you add it again, it is a new project, and its agents start by themselves again.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
