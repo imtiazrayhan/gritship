@@ -71,6 +71,9 @@ export const where = (project: Project): string =>
 export const unseen = (name: string, detail: string): string =>
   `GritShip could not look at the project "${name}": ${detail}`;
 
+/** Said on the screen of the projects when an address names a project that is not there. */
+export const GONE = 'This project is not in the folder of GritShip any more.';
+
 /** What the screen shows about one project. */
 export function facts(project: Project, zone?: string): { label: string; value: string }[] {
   const lines = [];

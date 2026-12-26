@@ -65,7 +65,7 @@ describe('blocked', () => {
   });
 
   it('lets nothing be read while no tool is ready', () => {
-    const words = 'No AI tool is ready. Go back to the AI tools and connect one.';
+    const words = 'No AI tool is ready. Open the AI tools in Settings and connect one.';
 
     expect(blocked(code, ai(false, false))).toBe(words);
     expect(blocked(site, ai(false, false))).toBe(words);

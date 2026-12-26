@@ -557,7 +557,7 @@ describe('told', () => {
       'Helm wanted to give Forge the task "Fix the login", and Forge did not begin. The newest state of the repo could not be fetched: "fatal: no route". Check your internet connection and this Mac\'s sign-in to GitHub, then try again.',
     );
     expect(told(round({ forge: { ok: false, task: 4, why: 'ai', detail: null } }), tasks)).toBe(
-      'Helm wanted to give Forge the task "Fix the login", and Forge did not begin. No AI tool is ready. Go back to the AI tools and connect one.',
+      'Helm wanted to give Forge the task "Fix the login", and Forge did not begin. No AI tool is ready. Open the AI tools in Settings and connect one.',
     );
   });
 

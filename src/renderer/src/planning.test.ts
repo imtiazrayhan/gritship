@@ -93,7 +93,7 @@ describe('held', () => {
 
   it('says that no AI tool is ready', () => {
     expect(held(code, ai(false, false), board([], 5))).toBe(
-      'No AI tool is ready. Go back to the AI tools and connect one.',
+      'No AI tool is ready. Open the AI tools in Settings and connect one.',
     );
   });
 
@@ -233,7 +233,7 @@ describe('outcome', () => {
       start + 'This project is not in the folder of GritShip any more. Go back to the projects.',
     );
     expect(said('ai')).toBe(
-      start + 'No AI tool is ready. Go back to the AI tools and connect one.',
+      start + 'No AI tool is ready. Open the AI tools in Settings and connect one.',
     );
     expect(said('web')).toBe(
       start + 'Only Claude Code can read a website, and Claude Code is not ready.',

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project, Refusal } from '../../shared/project';
-import { dated, facts, LEAD, next, problem, unseen, where } from './adding';
+import { dated, facts, GONE, LEAD, next, problem, unseen, where } from './adding';
+import { trouble } from './reading';
 
 const ai = (claudeReady: boolean): AiState => ({
   claude: {
@@ -132,6 +133,13 @@ describe('unseen', () => {
     expect(unseen('thing', 'No such file.')).toBe(
       'GritShip could not look at the project "thing": No such file.',
     );
+  });
+});
+
+describe('GONE', () => {
+  it('is said on the screen of the projects, so it sends nobody there', () => {
+    expect(GONE).toBe('This project is not in the folder of GritShip any more.');
+    expect(trouble('unknown', null)).toBe(`${GONE} Go back to the projects.`);
   });
 });
 

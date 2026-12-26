@@ -139,7 +139,7 @@ describe('halt', () => {
 
   it('says that no AI tool is ready', () => {
     expect(halt(now({ ai: ai(false, false) }))).toBe(
-      'No AI tool is ready. Go back to the AI tools and connect one.',
+      'No AI tool is ready. Open the AI tools in Settings and connect one.',
     );
   });
 
@@ -213,7 +213,7 @@ describe('reason', () => {
         null,
         'This project is not in the folder of GritShip any more. Go back to the projects.',
       ],
-      ai: [null, 'No AI tool is ready. Go back to the AI tools and connect one.'],
+      ai: [null, 'No AI tool is ready. Open the AI tools in Settings and connect one.'],
       web: [null, 'Only Claude Code can read a website, and Claude Code is not ready.'],
       unread: [
         null,
@@ -314,7 +314,7 @@ describe('told', () => {
     ]);
     expect(told(now({ ai: ai(false, false) }), 'UTC')).toEqual([
       line(NEVER),
-      line('No AI tool is ready. Go back to the AI tools and connect one.'),
+      line('No AI tool is ready. Open the AI tools in Settings and connect one.'),
     ]);
   });
 

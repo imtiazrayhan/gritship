@@ -2,11 +2,14 @@
 import type { AiState } from '../../shared/ai';
 import type { Profile, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { dated } from './adding';
+import { dated, GONE } from './adding';
+
+/** Said on the screens of a project, where the way to the AI tools is the link in Settings. */
+const NO_AI = 'No AI tool is ready. Open the AI tools in Settings and connect one.';
 
 /** Why this project cannot be read now, or null when it can. */
 export function blocked(project: Project, ai: AiState): string | null {
-  if (!ai.models) return 'No AI tool is ready. Go back to the AI tools and connect one.';
+  if (!ai.models) return NO_AI;
   if (!project.repo && !ai.claude.ready) {
     return 'Only Claude Code can read a website, and Claude Code is not ready. agy cannot read the web when it runs by itself.';
   }
@@ -36,9 +39,9 @@ export const BUILT =
 export function trouble(why: Unread, detail: string | null): string {
   switch (why) {
     case 'unknown':
-      return 'This project is not in the folder of GritShip any more. Go back to the projects.';
+      return `${GONE} Go back to the projects.`;
     case 'ai':
-      return 'No AI tool is ready. Go back to the AI tools and connect one.';
+      return NO_AI;
     case 'web':
       return 'Only Claude Code can read a website, and Claude Code is not ready.';
     case 'fetch':

@@ -111,9 +111,9 @@ const now = (more: Partial<Now> = {}): Now => ({
   ...more,
 });
 
-const NO_AI = 'No AI tool is ready. Go back to the AI tools and connect one.';
+const NO_AI = 'No AI tool is ready. Open the AI tools in Settings and connect one.';
 const NO_WEB =
-  'Only Claude Code can search the web, and Claude Code is not ready. Go back to the AI tools and connect it.';
+  'Only Claude Code can search the web, and Claude Code is not ready. Open the AI tools in Settings and connect it.';
 const BROKEN =
   'The file signal.json in the folder of this project cannot be read. It says whom Signal proposed before, and without it Signal could propose the same people again. So Signal adds nothing until you correct the file.';
 const FULL =

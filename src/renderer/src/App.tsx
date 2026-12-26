@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
-import { problem } from './adding';
+import { GONE, problem } from './adding';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
-import { trouble } from './reading';
 import { hashOf, routeOf, screenOf, shown, type Route } from './route';
 import { Shell } from './Shell';
 import { Outside, Side } from './Sidebar';
@@ -112,7 +111,7 @@ export function App() {
       <ProjectsScreen
         ai={ai}
         projects={projects}
-        said={unlisted ?? (open ? trouble('unknown', null) : null)}
+        said={unlisted ?? (open ? GONE : null)}
         load={load}
       />
     </Shell>

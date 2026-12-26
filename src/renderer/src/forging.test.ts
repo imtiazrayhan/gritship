@@ -143,7 +143,7 @@ describe('refusal', () => {
 
   it('says in the words of a reading what fails in the same way', () => {
     expect(refusal('ai', null)).toBe(
-      'No AI tool is ready. Go back to the AI tools and connect one.',
+      'No AI tool is ready. Open the AI tools in Settings and connect one.',
     );
     expect(refusal('fetch', 'fatal: no route')).toContain(
       'could not be fetched: "fatal: no route"',

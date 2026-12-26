@@ -61,7 +61,7 @@ export const LAST =
   'The email goes out as it stands above. GritShip adds nothing to it, not even your name at the end. To change it, open it in your mail program. A sent email cannot be taken back.';
 
 const NO_WEB =
-  'Only Claude Code can search the web, and Claude Code is not ready. Go back to the AI tools and connect it.';
+  'Only Claude Code can search the web, and Claude Code is not ready. Open the AI tools in Settings and connect it.';
 
 // The words about board.json say that the file can be moved away. These do not: without this
 // file Signal forgets everyone whom it proposed.
