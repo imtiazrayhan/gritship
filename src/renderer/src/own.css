@@ -32,3 +32,11 @@
 .pace > :not(label, select) {
   grid-column: 1 / -1;
 }
+
+.recipes {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+}

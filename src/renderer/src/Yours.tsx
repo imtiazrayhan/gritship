@@ -318,33 +318,92 @@ export function Rules({
   );
 }
 
+/** Starter recipes for 1-click custom agent creation. */
+export const RECIPES: readonly { label: string; name: string; assignment: string }[] = [
+  {
+    label: 'GitHub Issue Triager',
+    name: 'Issue triager',
+    assignment:
+      'Review open GitHub issues, identify reproducible bugs or high-impact user requests, and file concise tasks with clear reproduction steps and acceptance criteria.',
+  },
+  {
+    label: 'Customer Bug Catcher (Gmail)',
+    name: 'Support watch',
+    assignment:
+      'Read recent customer emails mentioning the product, extract bug reports, billing snags, or onboarding confusion, and file actionable tasks without including private personal data.',
+  },
+  {
+    label: 'Pricing & Docs Drift',
+    name: 'Docs & pricing check',
+    assignment:
+      'Compare pricing tiers, feature limits, and setup instructions in docs and marketing pages against the actual codebase. File a task whenever documentation and code disagree.',
+  },
+  {
+    label: 'Accessibility Auditor',
+    name: 'Accessibility audit',
+    assignment:
+      'Audit interactive screens and forms for missing labels, broken keyboard navigation, poor focus states, low contrast, and unannounced status changes. File focused tasks for each gap.',
+  },
+];
+
 /** The form that adds an agent, or that the project takes no more. Nothing while the record cannot be read. */
 export function AddAgent({
   known,
   locked,
   refused,
   add,
+  recipes,
 }: {
   known: Agents | null;
   locked: boolean;
   refused: Refused;
   /** True when it was added. */
   add: (words: Words) => Promise<boolean>;
+  /** Optional 1-click starter recipes to prefill name and assignment. */
+  recipes?: typeof RECIPES;
 }) {
+  const [preset, setPreset] = useState<{ n: number; words: Words } | null>(null);
   if (!known?.readable) return null;
 
   return (
     <Panel label="Add an agent of your own">
       <div className="body">
         {known.agents.length < known.limits.agents ? (
-          <Form
-            id="new"
-            limits={known.limits}
-            locked={locked}
-            refused={refused?.at === null ? refused.text : null}
-            does="Add the agent"
-            save={add}
-          />
+          <>
+            {recipes && recipes.length > 0 && (
+              <div className="recipes" role="group" aria-label="Starter recipes">
+                <p className="hint">Start from a recipe (or write your own below):</p>
+                <div className="row">
+                  {recipes.map((recipe) => (
+                    <button
+                      key={recipe.label}
+                      type="button"
+                      className="button"
+                      disabled={locked}
+                      onClick={() =>
+                        setPreset((prev) => ({
+                          n: (prev?.n ?? 0) + 1,
+                          words: { name: recipe.name, assignment: recipe.assignment },
+                        }))
+                      }
+                    >
+                      {recipe.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Form
+              key={preset?.n ?? 0}
+              id="new"
+              words={preset?.words}
+              limits={known.limits}
+              locked={locked}
+              refused={refused?.at === null ? refused.text : null}
+              does="Add the agent"
+              save={add}
+            />
+          </>
         ) : (
           <p className="note">{full(known.limits)}</p>
         )}

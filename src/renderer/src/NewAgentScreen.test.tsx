@@ -46,6 +46,11 @@ describe('the screen that adds an agent', () => {
     for (const text of intro(project)) expect(html).toContain(text);
     expect(html).toContain('2 to 40 letters.');
     expect(html).toContain('20 to 2000 letters.');
+    expect(html).toContain('Starter recipes');
+    expect(html).toContain('GitHub Issue Triager');
+    expect(html).toContain('Customer Bug Catcher (Gmail)');
+    expect(html).toContain('Pricing &amp; Docs Drift');
+    expect(html).toContain('Accessibility Auditor');
     // Nothing is written yet, so nothing can be added.
     expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add the agent</);
   });
