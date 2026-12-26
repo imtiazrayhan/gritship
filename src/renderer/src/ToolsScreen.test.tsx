@@ -1,0 +1,151 @@
+// The screen of the AI tools, drawn as text without a window. What its sentences say is tested in
+// cards.test.ts.
+import type { ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { AgyState, AiState, ClaudeState } from '../../shared/ai';
+import { agyCard, LEAD, outlook } from './cards';
+import { ToolsScreen } from './ToolsScreen';
+
+const claude: ClaudeState = {
+  version: '2.4.1',
+  current: true,
+  signedIn: true,
+  plan: 'max',
+  said: null,
+  ready: true,
+};
+const agy: AgyState = {
+  version: '1.9.0',
+  signedIn: true,
+  said: null,
+  limits: true,
+  limitsWhy: null,
+  ready: true,
+};
+const both: AiState = {
+  claude,
+  agy,
+  models: { board: ['gemini-a', 'claude-b'], coder: ['gemini-c'], reviewer: ['claude-d'] },
+};
+const untested: AiState = { ...both, agy: { ...agy, limits: null, ready: false } };
+const none: AiState = {
+  claude: { ...claude, signedIn: false, plan: null, ready: false },
+  agy: { ...agy, version: null, signedIn: null, limits: null, ready: false },
+  models: null,
+};
+
+const drawn = (more: Partial<ComponentProps<typeof ToolsScreen>> = {}) =>
+  renderToStaticMarkup(
+    <ToolsScreen ai={both} asking={null} said={null} ask={() => {}} {...more} />,
+  ).replaceAll('&quot;', '"');
+/** The words of a part that has this title, in the order of the page. */
+const part = (html: string, title: string) =>
+  (new RegExp(`<section[^>]*><header><h2[^>]*>${title}</h2>.*?</section>`).exec(html)?.[0] ?? '')
+    .split(/<[^>]*>/)
+    .filter(Boolean);
+const buttons = (html: string) =>
+  [...html.matchAll(/<button([^>]*)>([^<]*)</g)].map(
+    ([, more, text]) => `${text}${more?.includes('disabled') ? ' (off)' : ''}`,
+  );
+
+describe('ToolsScreen', () => {
+  it('says whose tools these are, and shows how each of the two stands', () => {
+    const html = drawn();
+
+    expect(html).toContain(LEAD);
+    expect(part(html, 'Claude Code')).toEqual([
+      'Claude Code',
+      'Ready',
+      'The tool of Anthropic. It can read the web.',
+      'Installed',
+      'Version 2.4.1',
+      'Signed in',
+      'Yes, on the max plan',
+    ]);
+    expect(part(html, 'Antigravity \\(agy\\)').slice(-6)).toEqual([
+      'Installed',
+      'Version 1.9.0',
+      'Signed in',
+      'Yes',
+      'Limits test',
+      'Passed',
+    ]);
+    expect(html).toContain(outlook(both).note);
+    expect(buttons(html)).toEqual(['Check again']);
+  });
+
+  it('says what is left to do for a tool that is not ready, with the command that does it', () => {
+    const html = drawn({ ai: none });
+
+    const left = part(html, 'Claude Code');
+    expect(left).toContain('Not ready');
+    expect(left).toContain('Sign in with your Claude plan in Terminal. Then check again.');
+    expect(left).toContain('claude auth login');
+    expect(left).toContain('Copy');
+    expect(part(html, 'Antigravity \\(agy\\)')).toContain(agyCard(none.agy).todo);
+    expect(html).toContain('Connect one tool to go on.');
+    // Nobody does any work then.
+    expect(html).not.toContain('Which tool does which work');
+    // What is not in order is marked, and the rest is not.
+    expect(html).toMatch(/<dd class="bad">.*?No<\/dd>/);
+    expect(html).toContain('<dd>Version 2.4.1</dd>');
+  });
+
+  it('names for each kind of work the model that goes first, and the one that takes over', () => {
+    const words = part(drawn(), 'Which tool does which work');
+
+    expect(words.filter((word) => word !== '›')).toEqual([
+      'Which tool does which work',
+      'Work',
+      'First',
+      'When the first cannot',
+      'Finding work',
+      'gemini-a',
+      'claude-b',
+      'Writing changes',
+      'gemini-c',
+      'Second reading',
+      'claude-d',
+    ]);
+  });
+
+  it('has no column for a second model while one tool does everything', () => {
+    const alone = { board: ['claude-a'], coder: ['claude-b'], reviewer: ['claude-b'] };
+    const html = drawn({ ai: { ...both, models: alone } });
+
+    expect(html).not.toContain('When the first cannot');
+    expect(part(html, 'Which tool does which work').slice(0, 5)).toEqual([
+      'Which tool does which work',
+      'Work',
+      'Model',
+      'Finding work',
+      'claude-a',
+    ]);
+  });
+
+  it('offers the test of agy only while it is the next step, and says while it goes on', () => {
+    expect(buttons(drawn({ ai: untested }))).toEqual(['Check again', 'Run the test']);
+    expect(buttons(drawn({ ai: untested, asking: 'test' }))).toEqual([
+      'Check again (off)',
+      'Testing. This can take a few minutes… (off)',
+    ]);
+    expect(buttons(drawn({ ai: untested, asking: 'check' }))).toEqual([
+      'Checking… (off)',
+      'Run the test (off)',
+    ]);
+  });
+
+  it('says why a look did not work, beside what was known before it', () => {
+    const said = 'The tools could not be checked: it broke.';
+
+    const again = drawn({ said });
+    expect(again).toContain(`<p class="note problem">${said}</p>`);
+    expect(again).toContain('Version 2.4.1');
+
+    const first = drawn({ ai: null, said });
+    expect(first).toContain(`<p class="note problem">${said}</p>`);
+    expect(first).not.toContain('Claude Code');
+    expect(buttons(first)).toEqual(['Check again']);
+  });
+});

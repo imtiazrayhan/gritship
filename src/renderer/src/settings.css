@@ -1,1 +1,191 @@
 /* The screens of the settings, the projects and the AI tools. What every screen shares is in app.css. */
+
+/* ---- Names and what stands for them, in rows from edge to edge of a panel */
+
+.pairs > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.pairs dt {
+  color: var(--muted);
+}
+
+.pairs .bad {
+  color: var(--no);
+}
+
+.pairs .bad .icon {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+/* A name with a state at the right end. */
+.pairs.ends > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 14px 20px;
+}
+
+.pairs.ends dt,
+.pairs dt > span:first-child {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.pairs.ends dd {
+  color: var(--muted);
+}
+
+.pairs dt > .badge {
+  margin-top: 4px;
+}
+
+/* A line between the title of a panel and its rows. */
+.panel > .under {
+  margin-top: -6px;
+  padding: 0 20px 14px;
+}
+
+/* What stands under the rows of a panel. */
+.pairs + .body,
+.panel > .body.more {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+/* While agy is tested its button holds a sentence. */
+.todo .button {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+
+/* ---- A command for Terminal */
+
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 8px;
+  background: var(--over);
+}
+
+.command code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- The AI tools */
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.tools > .panel {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+/* ---- The projects */
+
+.beside {
+  display: flex;
+  gap: 8px;
+}
+
+.beside > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.works {
+  display: block;
+}
+
+.works > span:last-child {
+  color: var(--muted);
+}
+
+/* ---- The mail connections. The summary that opens the form looks like the button of its row. */
+
+.account {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.account > header,
+.account > .hint {
+  padding-right: 184px;
+}
+
+.account > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+}
+
+.account h3 {
+  font-weight: 500;
+}
+
+.account .off {
+  color: var(--muted);
+}
+
+.account > .hint {
+  margin-top: -12px;
+}
+
+.account > .shut > summary {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  justify-content: center;
+  width: 168px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.account > .shut > summary:hover {
+  background: var(--soft-over);
+}
+
+.account > .shut > summary::before {
+  content: none;
+}
+
+.account .pairs > div {
+  padding: 2px 0;
+  border-top: 0;
+}
+
+.account > .remove {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Nothing was said yet, or the form is closed: neither may leave a gap in the row. */
+.account > :empty,
+.account > .shut:not([open]) {
+  margin-top: -8px;
+}
