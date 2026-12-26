@@ -1,3 +1,4 @@
+import { currentLocale } from './locale';
 import { charted } from './surveying';
 
 /** The height of the highest bar, and the most that one push adds to a bar. */
@@ -8,7 +9,7 @@ const STEP = 40;
 export function Chart({ days }: { days: readonly { day: number; count: number }[] }) {
   const most = Math.max(...days.map(({ count }) => count));
   const step = Math.min(STEP, HIGH / most);
-  const named = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
+  const named = new Intl.DateTimeFormat(currentLocale(), { day: 'numeric', month: 'long' });
 
   return (
     <div className="chart">

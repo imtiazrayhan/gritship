@@ -218,9 +218,15 @@ h1:focus {
   gap: 22px;
   width: 224px;
   height: 100vh;
-  padding: 20px 12px;
+  padding: 46px 12px 20px;
   overflow-y: auto;
   background: var(--card);
+  -webkit-app-region: drag;
+}
+
+.side a,
+.side button {
+  -webkit-app-region: no-drag;
 }
 
 .side > div {
@@ -260,8 +266,23 @@ h1:focus {
 }
 
 /* An agent of the user can have a long name. */
+.side .label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .side .name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side .role {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 15px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -289,11 +310,15 @@ h1:focus {
   letter-spacing: -0.01em;
 }
 
-.brand span {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--ink);
+.brand .emblem {
+  flex: none;
+  color: var(--ink);
+}
+
+.brand .emblem-bg {
+  fill: var(--soft);
+  stroke: var(--line);
+  stroke-width: 1;
 }
 
 .side a.switcher {
@@ -309,6 +334,16 @@ h1:focus {
 .side a:not(.brand):hover,
 .side a[aria-current] {
   background: var(--soft);
+}
+
+/* Screens that need the initial project scan stay visibly dimmed until the scan finishes. */
+.side a.locked {
+  opacity: 0.45;
+}
+
+.side a.locked:not([aria-current]):hover {
+  opacity: 0.65;
+  background: var(--over);
 }
 
 /* ---- The head of a screen */
@@ -777,7 +812,18 @@ a.line:focus-visible,
   transform: translateX(14px);
 }
 
-/* ---- The dialog. There is one, over any screen of a project. */
+/* ---- Non-blocking decision banner for starting Forge */
+
+.start-forge {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.start-forge header {
+  background: var(--over);
+}
+
+/* ---- Dialog */
 
 dialog {
   width: min(460px, calc(100vw - 48px));
@@ -889,6 +935,116 @@ dialog > .row {
 
 .shut > :not(summary) {
   margin-top: 8px;
+}
+
+.bullets {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.bullets li {
+  list-style: disc;
+}
+
+.elapsed {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ⌘K Command Palette */
+
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  background: rgba(8, 9, 10, 0.35);
+}
+
+.palette {
+  width: min(520px, calc(100vw - 32px));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+}
+
+.palette-input {
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.palette-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+.palette-item.active {
+  background: var(--soft);
+}
+
+.palette-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.palette-sub {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-kbd {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.palette-empty {
+  padding: 18px 12px;
+  color: var(--muted);
+  text-align: center;
 }
 
 /* ---- Forms */

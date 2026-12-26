@@ -556,6 +556,7 @@ describe('openDesk', () => {
       // The app gives its answers one after the other, in the order in which it was asked.
       let asked = 0;
       for (const part of Object.values(there)) {
+        if (!part || !('known' in part)) continue;
         const known = part.known as unknown as () => Promise<unknown>;
         part.known = vi.fn(async () => {
           const turn = ++asked;
@@ -1037,5 +1038,37 @@ describe('openDesk', () => {
     expect(await desk.acts.addTask(own)).toBe(2);
     add.mockResolvedValue({ ok: false, why: 'empty', detail: null });
     expect(await desk.acts.addTask(own)).toBeNull();
+  });
+
+  it('refreshes immediately when the main process pushes a change event for this project', async () => {
+    const callbacks: ((project: string | null) => void)[] = [];
+    const unsub = vi.fn();
+    const known = vi.fn(() => Promise.resolve(board(['One'])));
+    const bridge = {
+      ...app({ board: { known } }),
+      events: {
+        onChanged: (cb: (project: string | null) => void) => {
+          callbacks.push(cb);
+          return unsub;
+        },
+      },
+    };
+    const desk = openDesk(project, bridge);
+    const stop = desk.listen(() => {});
+    await settle();
+    const before = known.mock.calls.length;
+
+    // Events for another project are ignored.
+    for (const cb of callbacks) cb('other-project');
+    await settle();
+    expect(known.mock.calls.length).toBe(before);
+
+    // Events for this project trigger an immediate refresh.
+    for (const cb of callbacks) cb('thing');
+    await settle();
+    expect(known.mock.calls.length).toBe(before + 1);
+
+    stop();
+    expect(unsub).toHaveBeenCalledOnce();
   });
 });

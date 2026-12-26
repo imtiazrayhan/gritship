@@ -56,9 +56,9 @@ export const CAUTION =
 export const FINAL =
   '"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.';
 
-/** Said between the two presses that send a draft. An AI leaves the end of an email to the user. */
+/** Said between the two presses that send a draft. */
 export const LAST =
-  'The email goes out as it stands above. GritShip adds nothing to it, not even your name at the end. To change it, open it in your mail program. A sent email cannot be taken back.';
+  'The email goes out as it stands above. Edit the draft or add your sign-off first if needed. A sent email cannot be taken back.';
 
 const NO_WEB =
   'Only Claude Code can search the web, and Claude Code is not ready. Open the AI tools in Settings and connect it.';

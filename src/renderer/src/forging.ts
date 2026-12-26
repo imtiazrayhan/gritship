@@ -19,7 +19,7 @@ export function able(
 /** What the button of Forge says. `at` is the number of the task that Forge works on, or null. */
 export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): string {
   if (at === task.id) return 'Forge is at work…';
-  return task.forged?.ok ? 'Have Forge start again' : 'Have Forge do this';
+  return task.forged?.ok ? 'Re-run Forge' : 'Run Forge on this';
 }
 
 /** What GritShip makes a pull request with. */

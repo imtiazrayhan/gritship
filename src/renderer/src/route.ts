@@ -44,6 +44,7 @@ export type Place =
 export type Route =
   | { at: 'projects' }
   | { at: 'tools' }
+  | { at: 'preferences' }
   /** `name` is what the address says. The app compares it with the projects on this Mac. */
   | { at: 'project'; name: string; place: Place };
 
@@ -114,6 +115,7 @@ export function routeOf(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#\/?/, '').split('?', 2);
   const [first, name = '', ...rest] = path.split('/');
   if (first === 'tools') return { at: 'tools' };
+  if (first === 'preferences') return { at: 'preferences' };
   const called = first === 'p' ? plain(name) : null;
   if (!called) return { at: 'projects' };
   return { at: 'project', name: called, place: placeOf(rest, new URLSearchParams(query)) };

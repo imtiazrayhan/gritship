@@ -1,7 +1,46 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Connection, Form, Service } from '../../shared/mail';
 import { ABOUT, facts, KEEPING, KINDS } from './mailing';
 import { More, Panel } from './Parts';
+
+/** Default sign-off editor for a connected mail account. */
+function Signature({
+  service,
+  saved,
+  locked,
+  save,
+}: {
+  service: Service;
+  saved: string;
+  locked: boolean;
+  save: (text: string) => void;
+}) {
+  const [text, setText] = useState(saved);
+  const dirty = text.trim() !== saved.trim();
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save(text);
+  };
+  return (
+    <form className="words" onSubmit={submit}>
+      <label htmlFor={`${service}-signature`}>Default email signature (optional)</label>
+      <textarea
+        id={`${service}-signature`}
+        rows={2}
+        maxLength={300}
+        value={text}
+        placeholder="Best,\nYour Name"
+        onChange={(event) => setText(event.target.value)}
+        disabled={locked}
+      />
+      <div className="row">
+        <button type="submit" className="button" disabled={locked || !dirty}>
+          Save signature
+        </button>
+      </div>
+    </form>
+  );
+}
 
 /**
  * What the user typed, for the app. The secret is taken out of its field here, so that it stands
@@ -22,6 +61,7 @@ export function Account({
   said,
   connect,
   remove,
+  signature,
 }: {
   service: Service;
   connection: Connection | null;
@@ -31,6 +71,7 @@ export function Account({
   said: string | null;
   connect: (form: Form) => void;
   remove: () => void;
+  signature?: (text: string) => void;
 }) {
   const kind = KINDS[service];
   const locked = busy !== null;
@@ -99,6 +140,15 @@ export function Account({
         {busy === service && <p className="note">{kind.wait}</p>}
         {said && <p className="note problem">{said}</p>}
       </div>
+      {connection && signature && (
+        <Signature
+          key={connection.signature ?? ''}
+          service={service}
+          saved={connection.signature ?? ''}
+          locked={locked}
+          save={signature}
+        />
+      )}
       {connection && (
         <div className="remove">
           <p className="hint">{kind.remove}</p>
@@ -118,6 +168,7 @@ export function Mail({
   said,
   connect,
   remove,
+  signature,
 }: {
   /** Null until the app said which there are. */
   connections: readonly Connection[] | null;
@@ -127,6 +178,7 @@ export function Mail({
   said: { at: Service; text: string } | null;
   connect: (form: Form) => void;
   remove: (service: Service) => void;
+  signature?: (service: Service, text: string) => void;
 }) {
   return (
     <Panel title="Mail">
@@ -140,6 +192,7 @@ export function Mail({
             said={said?.at === service ? said.text : null}
             connect={connect}
             remove={() => remove(service)}
+            signature={signature ? (text) => signature(service, text) : undefined}
           />
         ))}
       <div className="body more">

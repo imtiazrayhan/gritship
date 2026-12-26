@@ -2,16 +2,18 @@ import type { Entry } from './activity';
 import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
-import type { Board, Changed, Closed, Own } from './board';
+import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
+import type { Prefs } from './prefs';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
 import type { Services, Timed } from './services';
 import type { Marked, Sent, Signal } from './signal';
+import type { UsageSummary } from './usage';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
@@ -36,6 +38,14 @@ export interface Bridge {
     read(name: string, going?: boolean): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
+    /** Stops any AI or check subprocess currently running for this project. */
+    stop(name: string): Promise<boolean>;
+    /** Removes a project folder from GritShip. Never touches the user's repo or own folder. */
+    remove(name: string): Promise<{ ok: true } | { ok: false; why: string }>;
+    /** Opens a folder picker on this Mac and detects its GitHub origin remote URL. */
+    pickFolder(): Promise<
+      { ok: true; url: string } | { ok: false; cancelled?: true; why?: string }
+    >;
   };
   board: {
     /** The tasks of a project, how the last run of Radar ended, and whether one goes on. No AI is asked. */
@@ -50,6 +60,8 @@ export interface Bridge {
     comment(name: string, id: number, words: string): Promise<Changed>;
     /** Adds a task of the user's own. */
     add(name: string, own: Own): Promise<Changed>;
+    /** Directly updates a task's title, priority, text, or Forge-ready flag. */
+    edit(name: string, id: number, patch: TaskEdit): Promise<Changed>;
   };
   beacon: {
     /** How the last run of Beacon ended for a project, and whether one goes on. No AI is asked. */
@@ -103,6 +115,8 @@ export interface Bridge {
      * Helm has other agents work: the round ends when the last of them is done.
      */
     round(name: string): Promise<Helm>;
+    /** Turns Helm autopilot off across every project. Returns how many projects were paused. */
+    pauseAll(): Promise<number>;
   };
   forge: {
     /** The task of a project that Forge works on now, if any, and what goes on for it. No AI is asked. */
@@ -122,6 +136,10 @@ export interface Bridge {
      * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+    /** Reveals the Forge worktree folder of a task in Finder. */
+    reveal(name: string, id: number): Promise<boolean>;
+    /** Opens the Forge worktree folder of a task on this Mac. */
+    folder(name: string, id: number): Promise<boolean>;
   };
   activity: {
     /**
@@ -161,6 +179,8 @@ export interface Bridge {
      * away with an empty name. The switch stays as it is.
      */
     script(name: string, script: string): Promise<Turned>;
+    /** Sets or clears the unified Live Website URL for a repo project. */
+    url(name: string, url: string): Promise<Turned>;
   };
   signal: {
     /** The drafts of Signal for a project, how its last run ended, and its limits. No AI is asked. */
@@ -169,6 +189,8 @@ export interface Bridge {
     run(name: string): Promise<Signal>;
     /** Writes down that the user sent a draft, or dismissed it. Neither can be taken back. */
     mark(name: string, id: number, as: 'sent' | 'dismissed'): Promise<Marked>;
+    /** Updates the subject and body of a waiting draft before sending. */
+    edit(name: string, id: number, words: { subject: string; body: string }): Promise<Marked>;
     /** Opens a waiting draft in the mail program of the user. False when there is none to open. */
     mail(name: string, id: number): Promise<boolean>;
     /**
@@ -211,6 +233,22 @@ export interface Bridge {
     connect(form: Form): Promise<Connected>;
     /** Deletes a connection and its secret from this Mac, and returns the ones that are left. */
     remove(service: Service): Promise<Connection[]>;
+    /** Saves or clears the optional default signature of a connected mail account. */
+    signature(service: Service, text: string): Promise<Connection[]>;
+  };
+  prefs: {
+    /** App-wide preferences (such as desktop notifications). */
+    known(): Promise<Prefs>;
+    /** Enables or disables native macOS desktop notifications. */
+    notifications(on: boolean): Promise<Prefs>;
+  };
+  usage: {
+    /** Aggregate local AI plan usage over today and the last 7 days. */
+    known(): Promise<UsageSummary>;
+  };
+  /** Optional main-to-renderer push notifications for instant UI updates. */
+  events?: {
+    onChanged(listener: (project: string | null) => void): () => void;
   };
   mailbox: {
     /**

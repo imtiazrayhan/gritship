@@ -106,22 +106,75 @@ export function ChangesScreen({ desk, state }: Screen) {
       {board && (
         <Panel label="Changes">
           {all.length > 0 ? (
-            <Rows
-              head={['Change', 'Files', 'Checks', 'Second reading', 'Pull request', 'When']}
-              cols="minmax(0, 1fr) 76px 140px 130px 130px 90px"
-              narrow={{ cols: 'minmax(0, 1fr) 140px 130px 90px', hide: [1, 3] }}
-              items={all.map((task) => ({
-                key: task.id,
-                href: to(project.name, { on: 'task', id: task.id }),
-                cells: [
-                  <Two key="task" title={task.title} sub={`Task ${task.id}`} />,
-                  ...way(task, forge, release),
-                  <span key="when" className="about">
-                    {when(task.forged.at)}
-                  </span>,
-                ],
-              }))}
-            />
+            typeof desk.acts?.pull === 'function' ? (
+              <div
+                className="list"
+                style={
+                  {
+                    '--cols': 'minmax(0, 1fr) 76px 140px 130px 130px 90px',
+                    '--narrow': 'minmax(0, 1fr) 140px 130px 90px',
+                  } as React.CSSProperties
+                }
+              >
+                <div className="names">
+                  <span>Change</span>
+                  <span className="wide">Files</span>
+                  <span>Checks</span>
+                  <span className="wide">Code review</span>
+                  <span>Pull request</span>
+                  <span>When</span>
+                </div>
+                <ul>
+                  {all.map((task) => {
+                    const pr = task.forged.opened?.ok ? task.forged.opened.number : null;
+                    const [files, checks, read, prCell] = way(task, forge, release);
+                    return (
+                      <li key={task.id} className="change-row-wrap">
+                        <a className="line" href={to(project.name, { on: 'task', id: task.id })}>
+                          <span>
+                            <Two title={task.title} sub={`Task ${task.id}`} />
+                          </span>
+                          <span className="wide">{files}</span>
+                          <span>{checks}</span>
+                          <span className="wide">{read}</span>
+                          <span>{prCell}</span>
+                          <span className="about">{when(task.forged.at)}</span>
+                          <span className="go" aria-hidden="true">
+                            ›
+                          </span>
+                        </a>
+                        {pr !== null && (
+                          <button
+                            type="button"
+                            className="button quick-btn pr-btn"
+                            onClick={() => desk.acts.pull(task.id)}
+                          >
+                            {`PR #${pr} ↗`}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : (
+              <Rows
+                head={['Change', 'Files', 'Checks', 'Code review', 'Pull request', 'When']}
+                cols="minmax(0, 1fr) 76px 140px 130px 130px 90px"
+                narrow={{ cols: 'minmax(0, 1fr) 140px 130px 90px', hide: [1, 3] }}
+                items={all.map((task) => ({
+                  key: task.id,
+                  href: to(project.name, { on: 'task', id: task.id }),
+                  cells: [
+                    <Two key="task" title={task.title} sub={`Task ${task.id}`} />,
+                    ...way(task, forge, release),
+                    <span key="when" className="about">
+                      {when(task.forged.at)}
+                    </span>,
+                  ],
+                }))}
+              />
+            )
           ) : (
             <p className="body note">
               {project.repo ? 'Forge made no change yet.' : refusal('repo', null)}

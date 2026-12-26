@@ -98,6 +98,16 @@ describe('Account', () => {
   it('says why nothing was connected', () => {
     expect(drawn({ said: 'A reason.' })).toContain('<p class="note problem">A reason.</p>');
   });
+
+  it('shows the default signature form for a connected account when signature handler is given', () => {
+    const html = drawn({
+      connection: { ...connection, signature: 'Best,\nSam' },
+      signature: () => {},
+    });
+    expect(html).toContain('Default email signature (optional)');
+    expect(html).toContain('Best,\nSam');
+    expect(buttons(html)).toContain('Save signature (off)');
+  });
 });
 
 describe('typed', () => {

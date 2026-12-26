@@ -245,3 +245,39 @@ export function choose(name: unknown, script: unknown, root = projectsRoot): Tur
   save(folder, release);
   return { ok: true, release };
 }
+
+/**
+ * Updates the single Live Website URL of a repo project (shared by Page Speed and Auto-deploy).
+ * If Auto-deploy is currently on, verifies the new URL answers before switching.
+ */
+export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}): Promise<Turned> {
+  const { root = projectsRoot, look = fine } = io;
+  const project = find(name, root);
+  if (!project) return { ok: false, why: 'unknown', release: OFF };
+  const folder = path.join(root, project.name);
+  const now = stateOf(folder);
+  const not = (why: Unturned): Turned => ({ ok: false, why, release: now });
+  if (!project.repo) return not('repo');
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed) {
+    if (now.on) return not('link');
+    const release: Release = {
+      on: false,
+      url: null,
+      ...(now.script ? { script: now.script } : {}),
+    };
+    save(folder, release);
+    return { ok: true, release };
+  }
+  const to = target(trimmed);
+  if (to.kind !== 'site') return not('link');
+  if (now.on && !(await look(to.url))) return not('down');
+  const fresh = stateOf(folder);
+  const release: Release = {
+    on: fresh.on,
+    url: to.url,
+    ...(fresh.script ? { script: fresh.script } : {}),
+  };
+  save(folder, release);
+  return { ok: true, release };
+}

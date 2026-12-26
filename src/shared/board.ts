@@ -354,6 +354,16 @@ export interface Own {
   priority: Priority;
 }
 
+/** Direct edits an owner can make to any task on the board. */
+export interface TaskEdit {
+  title?: string;
+  priority?: Priority;
+  why?: string;
+  todo?: string;
+  done?: string;
+  auto?: boolean;
+}
+
 /** Why Radar added nothing. */
 export type Unrun =
   /** No project has this name. */

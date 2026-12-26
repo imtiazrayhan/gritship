@@ -41,7 +41,7 @@ import {
   type Unposted,
 } from '../../shared/mail';
 import { isRecord } from './ask';
-import { isDate } from './board';
+import { isDate, lines } from './board';
 import { line } from './profile';
 import { projectsRoot } from './project';
 import { addressOf, BODY, SUBJECT } from './signal';
@@ -67,6 +67,8 @@ const SECRET: Record<Service, RegExp> = {
 
 /** The letters of the name beside an address. */
 const NAME = 80;
+/** The letters of an optional plain-text email signature. */
+const SIGNATURE = 300;
 
 /** Turns a secret into bytes that say nothing without the key in the keychain, and back. */
 export interface Vault {
@@ -99,10 +101,16 @@ const real = (io: Vault & Partial<Io>): Io => ({
 });
 
 /** A connection as it is on the disk. `secret` is what the vault made of it, as base64. */
-type Kept = Pick<Connection, 'address' | 'name' | 'added'> & { secret: string };
+type Kept = Pick<Connection, 'address' | 'name' | 'added' | 'signature'> & { secret: string };
 type Saved = Partial<Record<Service, Kept>>;
 
 const serviceOf = (value: unknown) => SERVICES.find((one) => one === value) ?? null;
+
+const signatureOf = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const clean = lines(value, SIGNATURE);
+  return clean || undefined;
+};
 
 /**
  * The name beside an address, on one line, or null. A sign that ends the name or begins an
@@ -135,7 +143,8 @@ function load(root: string): Saved {
     const { added, secret } = one;
     if (!address || name === null || !isDate(added)) continue;
     if (typeof secret !== 'string' || !secret) continue;
-    saved[service] = { address, name, added, secret };
+    const signature = signatureOf(one['signature']);
+    saved[service] = { address, name, added, secret, ...(signature ? { signature } : {}) };
   }
   return saved;
 }
@@ -161,11 +170,38 @@ function save(root: string, saved: Saved): void {
 const shown = (saved: Saved): Connection[] =>
   SERVICES.flatMap((service) => {
     const one = saved[service];
-    return one ? [{ service, address: one.address, name: one.name, added: one.added }] : [];
+    return one
+      ? [
+          {
+            service,
+            address: one.address,
+            name: one.name,
+            added: one.added,
+            ...(one.signature ? { signature: one.signature } : {}),
+          },
+        ]
+      : [];
   });
 
 /** The connections of the owner, without their secrets. */
 export const known = (root = home): Connection[] => shown(load(root));
+
+/** Saves or clears the optional default signature of an existing mail connection. */
+export function setSignature(service: unknown, signature: unknown, root = home): Connection[] {
+  const saved = load(root);
+  const one = serviceOf(service);
+  if (one && saved[one]) {
+    const clean = signatureOf(signature);
+    if (clean) saved[one] = { ...saved[one], signature: clean };
+    else {
+      const rest = { ...saved[one] };
+      delete rest.signature;
+      saved[one] = rest;
+    }
+    save(root, saved);
+  }
+  return shown(saved);
+}
 
 /** Deletes a connection and its secret from the disk. Returns the connections that are left. */
 export function remove(service: unknown, root = home): Connection[] {
@@ -404,9 +440,20 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
     if (refused) return no(refused);
     const added = at.now().toISOString();
     // Read again now: the other connection may have changed during the sign-in.
+    const existing = load(at.root);
+    const signature =
+      form['signature'] !== undefined
+        ? signatureOf(form['signature'])
+        : existing[service]?.signature;
     const saved = {
-      ...load(at.root),
-      [service]: { address, name, added, secret: sealed.toString('base64') },
+      ...existing,
+      [service]: {
+        address,
+        name,
+        added,
+        secret: sealed.toString('base64'),
+        ...(signature ? { signature } : {}),
+      },
     };
     save(at.root, saved);
     return { ok: true, connections: shown(saved) };

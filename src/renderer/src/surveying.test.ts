@@ -12,6 +12,7 @@ import {
   adds,
   brief,
   charted,
+  digest,
   faults,
   gives,
   landing,
@@ -106,6 +107,23 @@ describe('the words under the numbers', () => {
     expect(summed([stands('release'), stands('release')])).toBe('2 failed releases');
     const four = ['change', 'change', 'question', 'check', 'stopped'] as const;
     expect(summed(four.map(stands))).toBe('2 changes, a question and 2 more');
+    expect(summed([stands('approval')], { drafts: 3 })).toBe('A proposal and 3 drafts');
+    expect(summed([], { drafts: 1, asks: true })).toBe('A draft and Forge setup');
+  });
+
+  it('summarizes the last 24 hours of progress', () => {
+    expect(digest([], now)).toBeNull();
+    expect(
+      digest(
+        [
+          ended(25, 9, 'pushed', { pull: 12 }),
+          ran(at(25, '09:00'), 'radar', { added: 2 }),
+          sought(at(25, '08:00'), 3),
+          ended(20, 4, 'pushed', { pull: 9 }),
+        ],
+        now,
+      ),
+    ).toBe('Last 24 hours: 1 pull request opened, 2 tasks found and 3 outreach drafts written.');
   });
 
   it('counts the open tasks that were added today', () => {

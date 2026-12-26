@@ -29,6 +29,8 @@ export function DraftsScreen({
   const held = keep(last, { at: `${tab}/${id}`, id }, drafts, listed);
   if (held !== last) setLast(held);
   const open = drafts.find((draft) => draft.id === held.id);
+  const nextWaiting =
+    tab === 'waiting' && open ? waiting.find((one) => one.id !== open.id) : undefined;
 
   const undone = state.said.draft;
   const other = undone && drafts.find((draft) => draft.id === undone.at && draft !== open);
@@ -101,9 +103,15 @@ export function DraftsScreen({
                   locked={state.doing.draft === open.id}
                   connections={mail ?? []}
                   posted={state.posted[open.id]}
+                  nextHref={
+                    nextWaiting
+                      ? to(project.name, { on: 'drafts', tab: 'waiting', id: nextWaiting.id })
+                      : undefined
+                  }
                   mail={(one) => acts.open(one, 'mail')}
                   page={(one) => acts.open(one, 'page')}
                   mark={acts.mark}
+                  edit={acts.editDraft}
                   send={acts.send}
                 />
               }

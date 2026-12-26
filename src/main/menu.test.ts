@@ -68,4 +68,44 @@ describe('the menu of the icon in the menu bar', () => {
     expect(words(0, null)).not.toContain('Start GritShip when I log in');
     expect(words(0, false)).toContain('Start GritShip when I log in');
   });
+
+  it('shows active status, waiting count, project quick links, Pause all, and notifications toggle', () => {
+    const openProject = vi.fn();
+    const pauseAll = vi.fn();
+    const notifications = vi.fn();
+    const items = menuItems(
+      {
+        helm: 2,
+        login: false,
+        waiting: 3,
+        working: 'Forge on gritship',
+        notifications: true,
+        projects: [
+          { name: 'gritship', waiting: 2, working: true },
+          { name: 'docs', waiting: 1, working: false },
+        ],
+      },
+      { ...none, openProject, pauseAll, notifications },
+    );
+
+    const labels = items.map((item) => item.label ?? item.type);
+    expect(labels).toContain('Active: Forge on gritship');
+    expect(labels).toContain('3 items waiting for you');
+    expect(labels).toContain('gritship (2 waiting, working)');
+    expect(labels).toContain('docs (1 waiting)');
+    expect(labels).toContain('Pause all autopilot');
+    expect(labels).toContain('Desktop notifications');
+
+    (
+      items.find((i) => i.label === 'gritship (2 waiting, working)')?.click as
+        (() => void) | undefined
+    )?.();
+    expect(openProject).toHaveBeenCalledWith('gritship');
+
+    (items.find((i) => i.label === 'Pause all autopilot')?.click as (() => void) | undefined)?.();
+    expect(pauseAll).toHaveBeenCalledOnce();
+
+    (items.find((i) => i.label === 'Desktop notifications')?.click as (() => void) | undefined)?.();
+    expect(notifications).toHaveBeenCalledWith(false);
+  });
 });

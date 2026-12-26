@@ -3,29 +3,48 @@ import type { ReactNode } from 'react';
 import type { Project } from '../../shared/project';
 import { working, type State } from './desk';
 import { Icon } from './Icon';
-import { Dot, nameOf } from './Parts';
+import { Dot, nameOf, roleOf } from './Parts';
 import { FIVE, hashOf, to, type Place } from './route';
 
-/** One row: what it opens, and at its end a number or what goes on there. */
+/** One row: what it opens, optional plain-English subtitle, and at its end a number or state. */
 function Row({
   href,
   on,
   mark,
+  sub,
   end,
+  locked = false,
   children,
 }: {
   href: string;
   /** True for the row whose screen is open. */
   on: boolean;
   mark: ReactNode;
+  /** Optional short role subtitle shown beneath the row label. */
+  sub?: string;
   /** Nothing is shown for 0. */
   end?: number | string | false;
+  /** True while the initial project scan has not finished and this screen cannot show yet. */
+  locked?: boolean;
   children: string;
 }) {
   return (
-    <a href={href} aria-current={on ? 'page' : undefined}>
+    <a
+      href={href}
+      className={locked ? 'locked' : undefined}
+      aria-disabled={locked || undefined}
+      title={locked ? 'Available once the initial project scan finishes' : undefined}
+      aria-current={on ? 'page' : undefined}
+    >
       <span className="mark">{mark}</span>
-      <span className="name">{children}</span>
+      {sub ? (
+        <span className="label">
+          <span className="name">{children}</span>
+          <span className="role">{sub}</span>
+        </span>
+      ) : (
+        <span className="name">{children}</span>
+      )}
       {end ? <span className="end">{end}</span> : null}
     </a>
   );
@@ -36,7 +55,12 @@ export function Side({ children }: { children?: ReactNode }) {
   return (
     <nav className="side" aria-label="GritShip">
       <a className="brand" href={hashOf({ at: 'projects' })}>
-        <span aria-hidden="true" />
+        <svg className="emblem" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="31" height="31" rx="7" className="emblem-bg" />
+          <path d="M17 6v14H8z" fill="currentColor" />
+          <path d="M19 11v9h6z" fill="currentColor" opacity="0.65" />
+          <path d="M6 22h20l-3 4H9z" fill="currentColor" />
+        </svg>
         GritShip
       </a>
       {children}
@@ -111,8 +135,9 @@ export function Inside({
   place: Place;
   state: State;
 }) {
-  const { board, signal, agents } = state.facts;
+  const { board, signal, agents, profile } = state.facts;
   const works = working(state);
+  const unread = profile?.found === null;
   const waiting = (all: readonly { closed?: unknown }[] = []) =>
     all.filter(({ closed }) => !closed).length;
   const ends: Partial<Record<Place['on'], number>> = {
@@ -141,6 +166,7 @@ export function Inside({
             on={(screen.holds as readonly Place['on'][]).includes(place.on)}
             mark={<Icon name={screen.icon} />}
             end={ends[screen.place.on]}
+            locked={unread && screen.place.on !== 'overview'}
           >
             {screen.name}
           </Row>
@@ -154,7 +180,9 @@ export function Inside({
             href={leads({ on: 'agent', who })}
             on={at === who}
             mark={<Dot who={who} />}
+            sub={roleOf(who)}
             end={(who === 'forge' ? works.forge !== null : works[who]) && 'Working'}
+            locked={unread}
           >
             {nameOf(who)}
           </Row>
@@ -166,6 +194,7 @@ export function Inside({
             on={at === id}
             mark={<Dot who={id} />}
             end={works.own?.id === id && 'Working'}
+            locked={unread}
           >
             {name}
           </Row>
@@ -174,6 +203,7 @@ export function Inside({
           href={leads({ on: 'new-agent' })}
           on={place.on === 'new-agent'}
           mark={<Icon name="add" />}
+          locked={unread}
         >
           Add agent
         </Row>

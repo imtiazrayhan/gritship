@@ -129,7 +129,7 @@ export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }
 
   return (
     <Switch
-      title="Work by itself"
+      title="Run on autopilot"
       words={habit(helm.pace)}
       label="Helm works by itself for this project"
       on={helm.on}
@@ -301,7 +301,7 @@ export function LookNow({
       disabled={atWork(told) || told.doing !== null || paused || stop !== null}
       onClick={look}
     >
-      {atWork(told) ? 'Helm is at work…' : 'Have Helm look now'}
+      {atWork(told) ? 'Helm is at work…' : 'Run Helm check-in'}
     </button>
   );
 }

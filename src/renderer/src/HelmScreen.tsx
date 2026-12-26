@@ -27,6 +27,11 @@ export function HelmScreen({ desk, state, ai }: Screen) {
         dot="helm"
         sub="Reads what you wrote, keeps the board in order, and decides who works next."
       >
+        {works.helm && typeof acts?.stop === 'function' && (
+          <button type="button" className="button" onClick={acts.stop}>
+            Stop
+          </button>
+        )}
         {told && <LookNow {...told} paused={works.reading} look={acts.look} />}
       </Head>
       {told ? (
@@ -76,6 +81,18 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             side={
               <Panel title="What Helm does by itself">
                 <Itself {...told} turn={(on) => acts.turn('turn', on)} />
+                {told.helm.on && typeof acts?.pauseAll === 'function' && (
+                  <div className="body">
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={doing.helm !== undefined}
+                      onClick={acts.pauseAll}
+                    >
+                      Pause all projects
+                    </button>
+                  </div>
+                )}
               </Panel>
             }
           />

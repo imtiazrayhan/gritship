@@ -15,6 +15,7 @@ import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
 import { known as boardOf, material, once, ranOf, type Filer } from './board';
+import { withScope } from './exec';
 import { find, live, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import type { Suggest } from './suggest';
@@ -199,7 +200,9 @@ export async function run(name: unknown, io: Partial<Io & Given> = {}): Promise<
   const folder = path.join(at.root, project.name);
   let going = running.get(folder);
   if (!going) {
-    going = both(project, folder, at).finally(() => running.delete(folder));
+    going = withScope(project.name, () => both(project, folder, at)).finally(() =>
+      running.delete(folder),
+    );
     running.set(folder, going);
   }
   // What stood in the way before a part began is said here, and is not in the file. A look that

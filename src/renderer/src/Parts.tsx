@@ -1,6 +1,6 @@
 // The pieces that more than one screen draws. None of them asks the app for anything. How they
 // look is in app.css.
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doer } from '../../shared/activity';
 import type { Line } from './beaconing';
@@ -16,9 +16,22 @@ const NAMES = {
   you: 'You',
 };
 
+/** Plain-English role subtitles for the five built-in agents. */
+export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', string> = {
+  helm: 'Team lead',
+  radar: 'QA & security',
+  forge: 'Code & PRs',
+  beacon: 'SEO & pages',
+  signal: 'Outreach',
+};
+
 /** The name of an agent as a row says it. */
 export const nameOf = (who: Doer | 'you'): string =>
   typeof who === 'object' ? who.name : NAMES[who];
+
+/** The short plain-English role of a built-in agent, or undefined for custom agents. */
+export const roleOf = (who: Who): string | undefined =>
+  typeof who === 'number' ? undefined : ROLES[who];
 
 /** The dot in the color of an agent. The agents of the user's own share one color. */
 export function Dot({ who }: { who: Who | 'you' }) {
@@ -285,6 +298,45 @@ export function Switch({
         {children}
       </div>
     </div>
+  );
+}
+
+/** Formats an elapsed duration in ms as a compact live clock like "42s" or "2m 15s". */
+export function formatElapsed(ms: number): string {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+}
+
+/** Live elapsed clock shown beside a Stop button while an agent job is running. */
+export function Elapsed({ since }: { since?: number }) {
+  const [started] = useState(() => since ?? Date.now());
+  const [now, setNow] = useState(() => since ?? Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="elapsed" aria-live="off">
+      {`Running · ${formatElapsed(now - started)}`}
+    </span>
+  );
+}
+
+/** Breaks a multi-sentence disclosure paragraph into scannable bullet points while keeping every word. */
+export function Bullets({ text }: { text: string }) {
+  const sentences = text
+    .split(/(?<=\.)\s+(?=[A-Z])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) return <p className="about">{text}</p>;
+  return (
+    <ul className="bullets">
+      {sentences.map((sentence, n) => (
+        <li key={n}>{sentence}</li>
+      ))}
+    </ul>
   );
 }
 

@@ -1,0 +1,36 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { readPrefs, setNotifications } from './prefs';
+
+const made: string[] = [];
+const temp = () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-prefs-')));
+  made.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('prefs', () => {
+  it('defaults notifications to enabled when no file exists or file is invalid', () => {
+    const root = temp();
+    expect(readPrefs(root)).toEqual({ notifications: true });
+
+    fs.writeFileSync(path.join(root, 'prefs.json'), 'not json');
+    expect(readPrefs(root)).toEqual({ notifications: true });
+  });
+
+  it('persists notification changes atomically with private file permissions', () => {
+    const root = temp();
+    expect(setNotifications(false, root)).toEqual({ notifications: false });
+    expect(readPrefs(root)).toEqual({ notifications: false });
+    expect(fs.statSync(path.join(root, 'prefs.json')).mode & 0o777).toBe(0o600);
+
+    expect(setNotifications(true, root)).toEqual({ notifications: true });
+    expect(readPrefs(root)).toEqual({ notifications: true });
+  });
+});

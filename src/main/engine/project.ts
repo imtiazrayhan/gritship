@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
-import { exec } from './exec';
+import { exec, stopScope } from './exec';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -355,5 +355,34 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
     return no('failed', lastLine(error instanceof Error ? error.message : String(error)));
   } finally {
     adding = false;
+  }
+}
+
+/**
+ * Safely removes a project folder from GritShip's projects root after stopping any active jobs for
+ * it. Only matches an existing project returned by `list(root)` so arbitrary paths can never be
+ * deleted. Never touches the user's own GitHub repository or working folder.
+ */
+export function remove(
+  name: unknown,
+  root = projectsRoot,
+): { ok: true } | { ok: false; why: string } {
+  if (typeof name !== 'string' || !name) return { ok: false, why: 'No project named.' };
+  const project = list(root).find((one) => one.name === name);
+  if (!project) return { ok: false, why: 'This project is not in GritShip any more.' };
+  stopScope(project.name);
+  const resolvedRoot = path.resolve(root);
+  const folder = path.resolve(resolvedRoot, project.name);
+  if (path.dirname(folder) !== resolvedRoot) {
+    return { ok: false, why: 'Invalid project folder.' };
+  }
+  try {
+    fs.rmSync(folder, { recursive: true, force: true });
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      why: error instanceof Error ? error.message : String(error),
+    };
   }
 }

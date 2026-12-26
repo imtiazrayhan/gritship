@@ -134,7 +134,7 @@ export function turns(models: Models): { work: string; first: string; then: stri
   return [
     line('Finding work', models.board),
     line('Writing changes', models.coder),
-    line('Second reading', models.reviewer),
+    line('Code review', models.reviewer),
   ];
 }
 

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { known as activityOf } from './engine/activity';
 import {
   add as addAgent,
@@ -11,7 +11,14 @@ import {
   run as runAgent,
 } from './engine/agents';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
-import { add as addTask, close, comment, known as boardOf, reopen } from './engine/board';
+import {
+  add as addTask,
+  close,
+  comment,
+  edit as editTask,
+  known as boardOf,
+  reopen,
+} from './engine/board';
 import {
   allow,
   answered,
@@ -21,11 +28,12 @@ import {
 } from './engine/chat';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
-import { stopAll } from './engine/exec';
+import { stopAll, stopScope } from './engine/exec';
 import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
 import {
   agree,
   known as helmOf,
+  pauseAll,
   round,
   tick,
   turn,
@@ -35,6 +43,7 @@ import {
   turnSignal,
   watch,
 } from './engine/helm';
+import { onNote } from './engine/log';
 import {
   connect as connectMail,
   answer as answerMail,
@@ -45,6 +54,7 @@ import {
   read as readMail,
   remove as removeMail,
   respond,
+  setSignature,
   thread,
   threads,
   type Vault,
@@ -57,13 +67,23 @@ import {
   type Doors,
 } from './engine/mailbox';
 import { correct } from './engine/profile';
-import { list } from './engine/project';
+import { list, remove as removeProject } from './engine/project';
 import { radar } from './engine/radar';
-import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
+import { choose, known as releaseOf, setUrl, turn as turnRelease } from './engine/release';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
-import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
+import {
+  edit as editDraft,
+  known as signalOf,
+  letter,
+  mark,
+  run as runSignal,
+  send,
+  source,
+} from './engine/signal';
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
+import { usageSummary } from './engine/usage';
+import { notifyChanged } from './events';
 import {
   correct as correctLogin,
   lasts,
@@ -72,8 +92,13 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
+import { deliverNotice, summarizeNote } from './notify';
+import { pickGitFolder } from './pick';
+import { readPrefs, setNotifications } from './prefs';
+import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
 import { takePath } from './terminal';
+import { summarizeProjects } from './trayState';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -82,7 +107,7 @@ const pageFile = join(__dirname, '../renderer/index.html');
 // macOS starts the app this way at login: it works, and no window opens.
 const hidden = startsHidden(process.argv);
 
-function createWindow(): void {
+function createWindow(hash?: string): BrowserWindow {
   const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
 
   // The page is the app's own code. It must not open other windows or load another address.
@@ -92,18 +117,25 @@ function createWindow(): void {
   });
 
   if (devServerUrl) {
-    void mainWindow.loadURL(devServerUrl);
+    void mainWindow.loadURL(hash ? `${devServerUrl}${hash}` : devServerUrl);
   } else {
-    void mainWindow.loadFile(pageFile);
+    void mainWindow.loadFile(pageFile, hash ? { hash: hash.replace(/^#/, '') } : undefined);
   }
+  return mainWindow;
 }
 
-/** Opens the window of the app, or brings the one that is open to the front. */
-function showWindow(): void {
-  const [there] = BrowserWindow.getAllWindows();
-  if (!there) createWindow();
-  if (there?.isMinimized()) there.restore();
-  there?.show();
+/** Opens the window of the app, or brings the one that is open to the front. Optionally jumps to a hash route. */
+function showWindow(hash?: string): void {
+  const [existing] = BrowserWindow.getAllWindows();
+  const win = existing ?? createWindow(hash);
+  if (existing && hash) {
+    const clean = hash.replace(/^#/, '');
+    void win.webContents
+      .executeJavaScript(`location.hash = ${JSON.stringify(`#${clean}`)}`)
+      .catch(() => {});
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
   // A click in the menu bar, or a second start of the app, does not bring the app to the front.
   void app.dock?.show().then(() => app.focus({ steal: true }));
 }
@@ -127,13 +159,28 @@ const canLogin = () => app.isPackaged && lasts();
 
 /** Gives the icon in the menu bar its menu, as things are now. */
 function freshMenu(): void {
+  const summary = summarizeProjects();
+  const prefs = readPrefs();
   const items = menuItems(
     {
-      helm: list().filter((project) => helmOf(project.name).on).length,
+      helm: summary.helm,
+      waiting: summary.waiting,
+      working: summary.working,
+      projects: summary.projects,
+      notifications: prefs.notifications,
       login: canLogin() ? startsAtLogin() : null,
     },
     {
-      show: showWindow,
+      show: () => showWindow(),
+      openProject: (projectName) => showWindow(`#/p/${encodeURIComponent(projectName)}`),
+      pauseAll: () => {
+        pauseAll();
+        freshMenu();
+      },
+      notifications: (on) => {
+        setNotifications(on);
+        freshMenu();
+      },
       login: (on) => {
         try {
           turnLogin(on);
@@ -241,6 +288,17 @@ function start(): void {
   // The page also asks this to hear how a reading ends that goes on. Only a plain yes says so.
   answer('projects:read', (name, going) => read(name, alone, going === true));
   answer('projects:correct', (name, words) => correct(name, words));
+  answer('projects:stop', (name) => {
+    const stopped = stopScope(name);
+    if (stopped) notifyChanged(typeof name === 'string' ? name : undefined);
+    return stopped;
+  });
+  answer('projects:remove', (name) => {
+    const res = removeProject(name);
+    freshMenu();
+    return res;
+  });
+  answer('projects:pick-folder', () => pickGitFolder());
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the
@@ -249,6 +307,7 @@ function start(): void {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
+  answer('board:edit', (name, id, patch) => editTask(name, id, patch));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => startBeacon(name));
   answer('agents:known', (name) => agentsOf(name));
@@ -275,6 +334,11 @@ function start(): void {
   answer('helm:round', (name) =>
     round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),
   );
+  answer('helm:pause-all', () => {
+    const paused = pauseAll();
+    freshMenu();
+    return paused;
+  });
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
@@ -284,6 +348,8 @@ function start(): void {
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  answer('forge:reveal', (name, id) => revealWorktree(name, id));
+  answer('forge:folder', (name, id) => launchWorktree(name, id));
   answer('activity:known', (name) => activityOf(name));
   answer('chat:known', (name) => chatsOf(name));
   // What the page sends is checked where it is read. The words of a message go to an AI as the
@@ -304,11 +370,13 @@ function start(): void {
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
   // The name from the page is checked there too, because it becomes part of an order to npm.
   answer('release:script', (name, script) => choose(name, script));
+  answer('release:url', (name, url) => setUrl(name, url));
   answer('signal:known', (name) => signalOf(name));
   answer('signal:run', (name) => runSignal(name));
   // The number of a draft is only compared with the numbers on the record, and only the two
   // things that an owner can do with a draft are taken.
   answer('signal:mark', (name, id, as) => mark(name, id, as));
+  answer('signal:edit', (name, id, words) => editDraft(name, id, words));
   // The engine makes both addresses, from the draft as it is on the disk.
   answer('signal:mail', (name, id) => open(letter(name, id)));
   answer('signal:page', (name, id) => open(source(name, id)));
@@ -320,6 +388,14 @@ function start(): void {
   // What the owner typed is checked where it is read. It holds a secret, and no answer does.
   answer('mail:connect', (form) => connectMail(form, vault));
   answer('mail:remove', (service) => removeMail(service));
+  answer('mail:signature', (service, text) => setSignature(service, text));
+  answer('prefs:known', () => readPrefs());
+  answer('prefs:notifications', (on) => {
+    const next = setNotifications(on);
+    freshMenu();
+    return next;
+  });
+  answer('usage:known', () => usageSummary());
   // The name of a project is only compared with the names on the disk. What names a conversation
   // is checked where it is read, and a conversation that does not name the project is not opened.
   answer('mailbox:known', (name) => mailboxOf(name, doors));
@@ -330,6 +406,20 @@ function start(): void {
   );
   // The engine makes the address, from the number of the conversation.
   answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));
+
+  // Deliver opt-in native macOS notifications when agents finish key milestones,
+  // and push an immediate refresh signal to open windows.
+  onNote((folder, entries) => {
+    const projectName = basename(folder);
+    notifyChanged(projectName);
+    if (readPrefs().notifications) {
+      for (const entry of entries) {
+        const notice = summarizeNote(projectName, entry);
+        if (notice) deliverNotice(notice, (hash) => showWindow(hash));
+      }
+    }
+    freshMenu();
+  });
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run

@@ -23,16 +23,31 @@
   border-radius: 10px;
 }
 
-/* Under a list the draft would be out of sight, so in a narrow window it stays beside it too. */
-@media (max-width: 1100px) {
+/* Keep a readable list width side-by-side on desktop; stack cleanly on narrow windows (900-1040px)
+   so neither the list nor the email body gets crushed into an unreadable strip. */
+.drafts > .columns > div:first-child,
+.mailbox > .columns > div:first-child {
+  min-width: 260px;
+}
+
+@media (max-width: 1040px) {
   .drafts > .columns,
   .mailbox > .columns {
-    flex-wrap: nowrap;
+    flex-direction: column;
+    flex-wrap: wrap;
   }
 
   .drafts > .columns > div,
   .mailbox > .columns > div {
-    flex-basis: 0;
+    flex-basis: auto;
+    min-width: 0;
+  }
+
+  .drafts > .columns > div:last-child,
+  .mailbox > .columns > div:last-child {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
   }
 }
 
@@ -69,6 +84,14 @@
   padding: 14px 16px;
   border-radius: 6px;
   background: var(--over);
+}
+
+.letter .mail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .letter .mail h3 {

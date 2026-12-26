@@ -51,6 +51,8 @@ describe('ProjectsScreen', () => {
 
     expect(html).toContain('<label for="link">Link to the repo or the website</label>');
     expect(html).toMatch(/<input[^>]*id="link"[^>]*placeholder="github.com\/you\/your-repo"/);
+    expect(html).toContain('>Pick folder…</button>');
+    expect(html).toContain('id="add-live-url"');
     expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add<\/button>/);
     expect(html).toContain(LEAD);
   });
@@ -65,13 +67,15 @@ describe('ProjectsScreen', () => {
     expect(drawn()).toMatch(/<details class="shut">.*Your own working folder is not touched/);
   });
 
-  it('lists each project as a link to its overview', () => {
+  it('lists each project as a link to its overview, above the Add a project form', () => {
     const html = drawn();
 
     expect([...html.matchAll(/<a class="line" href="([^"]*)"/g)].map(([, to]) => to)).toEqual([
       '#/p/thing',
       '#/p/example.com',
     ]);
+    expect(html.indexOf('Your projects')).toBeLessThan(html.indexOf('Add a project'));
+    expect(html).toContain('>Add project</button>');
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
     expect(html).not.toContain('Open a project to have GritShip read it');
@@ -141,6 +145,18 @@ describe('Listed', () => {
       ['example.com', 'A website without a repo', '1'],
     ]);
     expect(html.match(/class="badge blue"/g)).toHaveLength(1);
+
+    const withDrafts = {
+      ...calm,
+      signal: { running: false, drafts: [{ id: 1, name: 'A', site: 'a.example' }] },
+      helm: { waits: [], busy: false, asks: true },
+    };
+    expect(rows([['thing', seen(withDrafts)]]).words[0]).toEqual([
+      'thing',
+      'github.com/o/thing',
+      '2',
+      '1',
+    ]);
   });
 
   it('names each agent that works now, also one of the user', () => {

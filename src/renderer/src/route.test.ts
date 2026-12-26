@@ -47,7 +47,11 @@ describe('the address of a screen', () => {
       expect(hash).toBe(`#/p/example.com-8080${path}`);
       expect(routeOf(hash)).toEqual({ at: 'project', name: 'example.com-8080', place });
     }
-    for (const route of [{ at: 'projects' }, { at: 'tools' }] satisfies Route[]) {
+    for (const route of [
+      { at: 'projects' },
+      { at: 'tools' },
+      { at: 'preferences' },
+    ] satisfies Route[]) {
       expect(routeOf(hashOf(route))).toEqual(route);
     }
   });

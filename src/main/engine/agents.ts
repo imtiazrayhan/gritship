@@ -28,6 +28,7 @@ import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
+import { withScope } from './exec';
 import {
   data,
   isDate,
@@ -435,9 +436,9 @@ export async function run(
   let going = running.get(key);
   if (!going) {
     const looks = [...(agent.github ? at.looks : []), ...(agent.gmail ? [mails(at.inbox)] : [])];
-    going = once(project, folder, { ...at, looks }, filer(agent)).finally(() =>
-      running.delete(key),
-    );
+    going = withScope(project.name, () =>
+      once(project, folder, { ...at, looks }, filer(agent)),
+    ).finally(() => running.delete(key));
     running.set(key, going);
   }
   return agentsOf(folder, { id: agent.id, last: await going });

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec } from './exec';
+import { exec, stopScope, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -164,5 +164,32 @@ describe('exec', () => {
       (await sh('echo "$A|$GRITSHIP_TEST_KEY"', { env: { A: 'a' }, unset: ['GRITSHIP_TEST_KEY'] }))
         .out,
     ).toBe('a|\n');
+  });
+
+  it('stops only child processes belonging to one scope without touching other scopes', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-scope-'));
+    const pidFile = path.join(dir, 'pid');
+    try {
+      const a = withScope('proj-a', () =>
+        exec('/bin/sh', ['-c', `sleep 30 & echo $! > "${pidFile}"; wait`], { soft: true }),
+      );
+      const b = withScope('proj-b', () => exec('/bin/sh', ['-c', 'sleep 0.25; echo ok']));
+      await expect
+        .poll(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+        .toMatch(/\d+/);
+      const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+
+      expect(stopScope('proj-a')).toBe(true);
+      expect(stopScope('proj-none')).toBe(false);
+
+      const resA = await a;
+      expect(resA.code).toBe(130);
+      expect(resA.err).toContain('Stopped by user.');
+      await expect.poll(() => alive(childPid)).toBe(false);
+      // Other scope completes normally.
+      expect((await b).out).toBe('ok\n');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

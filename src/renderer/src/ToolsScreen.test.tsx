@@ -105,7 +105,7 @@ describe('ToolsScreen', () => {
       'claude-b',
       'Writing changes',
       'gemini-c',
-      'Second reading',
+      'Code review',
       'claude-d',
     ]);
   });
@@ -147,5 +147,51 @@ describe('ToolsScreen', () => {
     expect(first).toContain(`<p class="note problem">${said}</p>`);
     expect(first).not.toContain('Claude Code');
     expect(buttons(first)).toEqual(['Check again']);
+  });
+
+  it('offers a Continue link once an AI tool is ready, and shows setup steps before the first project', () => {
+    const ready = drawn({ hasProjects: false });
+    expect(ready).toContain('href="#/projects">Continue to add a project</a>');
+    expect(ready).toContain('1. Connect AI');
+    expect(ready).toContain('2. Add project');
+    expect(ready).toContain('Show model routing');
+
+    const withProjects = drawn({ hasProjects: true });
+    expect(withProjects).toContain('href="#/projects">Open projects</a>');
+    expect(withProjects).not.toContain('1. Connect AI');
+
+    const waiting = drawn({ ai: none, hasProjects: false });
+    expect(waiting).not.toContain('href="#/projects"');
+    expect(waiting).toContain('automatically when you switch back to this window');
+  });
+
+  it('displays local AI plan usage when runs have occurred in the last 7 days', () => {
+    const html = drawn({
+      usage: {
+        today: { runs: 2, input: 1500, cached: 4500, output: 500, byEngine: { claude: 1, agy: 1 } },
+        week: {
+          runs: 5,
+          input: 12500,
+          cached: 37500,
+          output: 2400,
+          byEngine: { claude: 3, agy: 2 },
+        },
+        byProject: {
+          thing: {
+            runs: 5,
+            input: 12500,
+            cached: 37500,
+            output: 2400,
+            byEngine: { claude: 3, agy: 2 },
+          },
+        },
+        days: [],
+      },
+    });
+    expect(html).toContain('AI plan usage');
+    expect(html).toContain('12.5k in · 2.4k out');
+    expect(html).toContain('75% cached');
+    expect(html).toContain('3 Claude · 2 agy');
+    expect(html).toContain('thing');
   });
 });

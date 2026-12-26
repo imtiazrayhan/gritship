@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 
 /**
@@ -40,7 +41,34 @@ export interface ExecResult {
 
 // The programs that run now. Each entry stops one, and what that one started.
 const running = new Set<() => void>();
+const scopeStore = new AsyncLocalStorage<string>();
+const scoped = new Map<string, Set<() => void>>();
 let quitting = false;
+
+/**
+ * Runs an async operation tagged with a scope (typically a project name) so every child
+ * process started inside it can be stopped independently with `stopScope(scope)`.
+ */
+export function withScope<T>(scope: string, fn: () => T): T {
+  return scopeStore.run(scope, fn);
+}
+
+/** Returns the active project scope for the current async execution context, if any. */
+export function currentScope(): string | undefined {
+  return scopeStore.getStore();
+}
+
+/**
+ * Stops every running child process started inside `scope` without affecting other scopes
+ * or putting the app into quitting mode. Returns true if any process was stopped.
+ */
+export function stopScope(scope: unknown): boolean {
+  if (typeof scope !== 'string' || !scope) return false;
+  const stops = scoped.get(scope);
+  if (!stops || stops.size === 0) return false;
+  for (const stop of [...stops]) stop();
+  return true;
+}
 
 /**
  * Stops every program that runs, and starts none from then on. The app calls it when it
@@ -86,9 +114,11 @@ export function exec(
 
     // Its own process group, so that a timeout stops what the program started as well.
     const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
+    const scope = scopeStore.getStore();
     let out = '';
     let err = '';
     let late = false;
+    let cancelled = false;
     const kept = (text: string) => (last === undefined ? text : text.slice(-last));
     const stop = () => {
       try {
@@ -97,7 +127,28 @@ export function exec(
         // It ended by itself in the same moment.
       }
     };
+    const cancel = () => {
+      cancelled = true;
+      stop();
+    };
     running.add(stop);
+    if (scope) {
+      let group = scoped.get(scope);
+      if (!group) {
+        group = new Set();
+        scoped.set(scope, group);
+      }
+      group.add(cancel);
+    }
+    const release = () => {
+      running.delete(stop);
+      if (scope) {
+        const group = scoped.get(scope);
+        group?.delete(cancel);
+        if (group?.size === 0) scoped.delete(scope);
+      }
+      clearTimeout(timer);
+    };
     const timer = setTimeout(() => {
       late = true;
       stop();
@@ -112,17 +163,19 @@ export function exec(
     child.stdin.end(input ?? '');
 
     child.on('error', (error) => {
-      running.delete(stop);
-      clearTimeout(timer);
+      release();
       if (quitting) return;
       if (soft) resolve({ code: 127, out, err: String(error) });
       else reject(error);
     });
     // Not at 'exit': what the program started can still run then, and holds its output open.
     child.on('close', (exit) => {
-      running.delete(stop);
-      clearTimeout(timer);
+      release();
       if (quitting) return;
+      if (cancelled) {
+        if (soft) return resolve({ code: 130, out, err: err || 'Stopped by user.' });
+        return reject(new Error('Stopped by user.'));
+      }
       // A program that a signal ended has no exit code. It still failed.
       const code = late ? 124 : (exit ?? 1);
       if (code === 0 || soft) return resolve({ code, out, err });

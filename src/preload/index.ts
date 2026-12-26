@@ -14,6 +14,9 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('projects:known', name),
     read: (name, going) => ipcRenderer.invoke('projects:read', name, going),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
+    stop: (name) => ipcRenderer.invoke('projects:stop', name),
+    remove: (name) => ipcRenderer.invoke('projects:remove', name),
+    pickFolder: () => ipcRenderer.invoke('projects:pick-folder'),
   },
   board: {
     known: (name) => ipcRenderer.invoke('board:known', name),
@@ -22,6 +25,7 @@ const bridge: Bridge = {
     reopen: (name, id) => ipcRenderer.invoke('board:reopen', name, id),
     comment: (name, id, words) => ipcRenderer.invoke('board:comment', name, id, words),
     add: (name, own) => ipcRenderer.invoke('board:add', name, own),
+    edit: (name, id, patch) => ipcRenderer.invoke('board:edit', name, id, patch),
   },
   beacon: {
     known: (name) => ipcRenderer.invoke('beacon:known', name),
@@ -45,6 +49,7 @@ const bridge: Bridge = {
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
     answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),
     round: (name) => ipcRenderer.invoke('helm:round', name),
+    pauseAll: () => ipcRenderer.invoke('helm:pause-all'),
   },
   forge: {
     known: (name) => ipcRenderer.invoke('forge:known', name),
@@ -54,6 +59,8 @@ const bridge: Bridge = {
     patch: (name, id, file) => ipcRenderer.invoke('forge:patch', name, id, file),
     push: (name, id) => ipcRenderer.invoke('forge:push', name, id),
     page: (name, id) => ipcRenderer.invoke('forge:page', name, id),
+    reveal: (name, id) => ipcRenderer.invoke('forge:reveal', name, id),
+    folder: (name, id) => ipcRenderer.invoke('forge:folder', name, id),
   },
   activity: {
     known: (name) => ipcRenderer.invoke('activity:known', name),
@@ -68,11 +75,13 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('release:known', name),
     turn: (name, on, url) => ipcRenderer.invoke('release:turn', name, on, url),
     script: (name, script) => ipcRenderer.invoke('release:script', name, script),
+    url: (name, url) => ipcRenderer.invoke('release:url', name, url),
   },
   signal: {
     known: (name) => ipcRenderer.invoke('signal:known', name),
     run: (name) => ipcRenderer.invoke('signal:run', name),
     mark: (name, id, as) => ipcRenderer.invoke('signal:mark', name, id, as),
+    edit: (name, id, words) => ipcRenderer.invoke('signal:edit', name, id, words),
     mail: (name, id) => ipcRenderer.invoke('signal:mail', name, id),
     page: (name, id) => ipcRenderer.invoke('signal:page', name, id),
     send: (name, id, service) => ipcRenderer.invoke('signal:send', name, id, service),
@@ -88,6 +97,23 @@ const bridge: Bridge = {
     known: () => ipcRenderer.invoke('mail:known'),
     connect: (form) => ipcRenderer.invoke('mail:connect', form),
     remove: (service) => ipcRenderer.invoke('mail:remove', service),
+    signature: (service, text) => ipcRenderer.invoke('mail:signature', service, text),
+  },
+  prefs: {
+    known: () => ipcRenderer.invoke('prefs:known'),
+    notifications: (on) => ipcRenderer.invoke('prefs:notifications', on),
+  },
+  usage: {
+    known: () => ipcRenderer.invoke('usage:known'),
+  },
+  events: {
+    onChanged: (listener) => {
+      const handle = (_event: Electron.IpcRendererEvent, project: unknown) => {
+        listener(typeof project === 'string' ? project : null);
+      };
+      ipcRenderer.on('gritship:changed', handle);
+      return () => ipcRenderer.removeListener('gritship:changed', handle);
+    },
   },
   mailbox: {
     known: (name) => ipcRenderer.invoke('mailbox:known', name),

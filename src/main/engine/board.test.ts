@@ -22,6 +22,7 @@ import {
   choose,
   close,
   comment,
+  edit,
   FILES,
   forged,
   keyOf,
@@ -3041,5 +3042,79 @@ describe('choose', () => {
 
   it('adds nothing when there is no room', () => {
     expect(choose([want('Broken now', 'p1')], [], 0)).toEqual([]);
+  });
+});
+
+describe('edit', () => {
+  it('updates priority, title, text fields, and auto directly on an existing task', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { auto: false, priority: 'p3' })], last: null });
+
+    const board = after(
+      edit(
+        'thing',
+        1,
+        {
+          title: 'Fix login redirect',
+          priority: 'p1',
+          why: 'Users bounce to 404.',
+          todo: 'Update callback route.',
+          done: 'Callback opens dashboard.',
+          auto: true,
+        },
+        root,
+      ),
+    );
+
+    expect(board.tasks[0]).toMatchObject({
+      id: 1,
+      title: 'Fix login redirect',
+      priority: 'p1',
+      why: 'Users bounce to 404.',
+      todo: 'Update callback route.',
+      done: 'Callback opens dashboard.',
+      auto: true,
+    });
+  });
+
+  it('never enables auto on tasks influenced by outside content or projects without a repo', () => {
+    const root = projects();
+    putBoard(root, {
+      tasks: [old(1, { auto: false, outside: { able: true } })],
+      last: null,
+    });
+
+    const board = after(edit('thing', 1, { auto: true, priority: 'p1' }, root));
+    expect(board.tasks[0]?.priority).toBe('p1');
+    expect(board.tasks[0]?.auto).toBe(false);
+    expect(board.tasks[0]?.outside).toEqual({ able: true });
+
+    // Website-only projects never allow auto=true on edit.
+    const siteAdded = after(
+      add('example.com', { title: 'Update meta', todo: '', priority: 'p2' }, root),
+    );
+    expect(siteAdded.tasks[0]?.auto).toBe(false);
+    expect(after(edit('example.com', 1, { auto: true }, root)).tasks[0]?.auto).toBe(false);
+  });
+
+  it('allows setting auto on owner-added tasks via edit for repo projects and rejects invalid edits', () => {
+    const root = projects();
+    const added = after(
+      add('thing', { title: 'Ship header fix', todo: 'Center nav', priority: 'p1' }, root),
+    );
+    expect(added.tasks[0]?.auto).toBe(false);
+    expect(after(edit('thing', 1, { auto: true }, root)).tasks[0]?.auto).toBe(true);
+
+    expect(edit('thing', 1, { title: '   ' }, root)).toEqual({
+      ok: false,
+      why: 'empty',
+      detail: null,
+    });
+    expect(edit('thing', 1, { priority: 'p0' }, root)).toMatchObject({ ok: false, why: 'failed' });
+    expect(edit('thing', 99, { priority: 'p1' }, root)).toEqual({
+      ok: false,
+      why: 'gone',
+      detail: null,
+    });
   });
 });

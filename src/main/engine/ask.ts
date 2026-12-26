@@ -100,6 +100,8 @@ export interface Io {
   /** Remembers a folder, and returns the way to put it back. */
   keep(cwd: string): Promise<Restore>;
   log(message: string): void;
+  /** Optional hook called whenever a tool reports usage for an attempted job. */
+  onUsage?: (engine: EngineName, usage: Usage | null) => void;
   /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
   skill?: (name: string) => Skill | null;
   /** Where the other files of a skill are written for a job. Without this, where skill.ts has it. */
@@ -257,6 +259,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         }
         const start = Date.now();
         const { value, usage } = await io.engines[engine]({ ...given, model });
+        io.onUsage?.(engine, usage);
         // Noted before the answer is judged: one that cannot be used took as much of the plan.
         took = `${Math.round((Date.now() - start) / 1000)}s${spent(usage)}`;
         const bad = fits(job.schema, value) ?? job.check?.(value);

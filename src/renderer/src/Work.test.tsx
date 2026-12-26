@@ -48,7 +48,7 @@ describe('Next and Work', () => {
   it('never draw the same button twice, and fill only the one of the head', () => {
     const filled = (html: string) =>
       [...html.matchAll(/<button[^>]*class="button primary"[^>]*>([^<]*)</g)].map(([, on]) => on);
-    const again = ['Discard the change', 'Have Forge start again', 'Run the checks'];
+    const again = ['Discard the change', 'Re-run Forge', 'Run the checks'];
     const pull = drawn(change({ opened: { ok: true, at, number: 12 } }));
     const push = drawn(change({ pushed: undefined }));
 
@@ -60,15 +60,11 @@ describe('Next and Work', () => {
     const url = 'https://thing.example/';
     const released = { ok: true, at, commit: 'a'.repeat(40), base: 'main', url, test: 'held' };
     const out = drawn(change({ released }));
-    expect(buttons(out)).toEqual([
-      'Have Forge start again',
-      'Discard the change',
-      'Run the checks',
-    ]);
-    expect(filled(out)).toEqual(['Have Forge start again']);
+    expect(buttons(out)).toEqual(['Re-run Forge', 'Discard the change', 'Run the checks']);
+    expect(filled(out)).toEqual(['Re-run Forge']);
     // Without a change there is one thing to do, and it is in the head.
     const none = drawn({ ok: false, at, why: 'empty', detail: null });
-    expect(buttons(none)).toEqual(['Have Forge do this']);
+    expect(buttons(none)).toEqual(['Run Forge on this']);
   });
 });
 
@@ -155,5 +151,31 @@ describe('Work', () => {
       expect(html).toContain('While your script test:live ran, macOS was told');
       expect(html).toContain('"com.example.sync" is now marked as switched off.');
     });
+  });
+
+  it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {
+    const html = renderToStaticMarkup(
+      <Work
+        task={{ id: 4, auto: true, forged: change() } as Task}
+        project={project}
+        at={null}
+        step={null}
+        stop={null}
+        live={null}
+        script={undefined}
+        locked={false}
+        start={() => {}}
+        check={() => {}}
+        discard={() => {}}
+        patch={async () => ({ ok: true, text: '', cut: false })}
+        reveal={() => {}}
+        openFolder={() => {}}
+        revise={async () => true}
+      />,
+    );
+    expect(buttons(html)).toContain('Copy branch');
+    expect(buttons(html)).toContain('Reveal in Finder');
+    expect(buttons(html)).toContain('Open folder');
+    expect(buttons(html)).toContain('Revise with Forge');
   });
 });

@@ -6,6 +6,7 @@ import type { End, Round } from '../../shared/helm';
 import { reason as beacons } from './beaconing';
 import { dayOf, filed, written, type Run } from './counting';
 import type { Facts } from './desk';
+import { currentLocale } from './locale';
 import { called, reason as owns } from './owning';
 import { clock, count, reason as radars } from './planning';
 import type { Place } from './route';
@@ -20,7 +21,7 @@ const ago = (at: string, now: Date) =>
 const dated = (at: string, now: Date, more: Intl.DateTimeFormatOptions = {}) => {
   const date = new Date(at);
   const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric';
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year, ...more })
+  return new Intl.DateTimeFormat(currentLocale(), { day: 'numeric', month: 'long', year, ...more })
     .format(date)
     .replace(',', '');
 };
@@ -31,7 +32,7 @@ export function when(at: string, now = new Date()): string {
   if (days === 0) return clock(at);
   if (days === 1) return 'Yesterday';
   return days < 7
-    ? new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(new Date(at))
+    ? new Intl.DateTimeFormat(currentLocale(), { weekday: 'long' }).format(new Date(at))
     : dated(at, now);
 }
 

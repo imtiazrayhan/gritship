@@ -39,12 +39,30 @@ describe('the form for a new task', () => {
     const said = { task: { at: null, text: 'Write a few words first.' } };
     expect(drawn({ said })).toContain('<p class="note problem">Write a few words first.</p>');
   });
+
+  it('offers Forge-ready and immediate Forge start checkboxes when the project has a repo', () => {
+    const html = renderToStaticMarkup(
+      <NewTaskScreen
+        {...({
+          desk: { project: { name: 'thing', repo: 'https://github.com/o/thing' } },
+          state: { facts: {}, doing: {}, said: {} },
+        } as unknown as Screen)}
+      />,
+    );
+    expect(html).toContain('Forge can do this alone');
+    expect(html).toContain('Start Forge immediately after adding');
+  });
 });
 
 describe('add', () => {
   const own = { title: 'Fix it', todo: '', priority: 'p1' } as const;
-  const desk = (addTask: Desk['acts']['addTask']) =>
-    ({ project: { name: 'my shop' }, acts: { addTask } }) as unknown as Desk;
+  const desk = (
+    addTask: Desk['acts']['addTask'],
+    forge = vi.fn(),
+    editTask = vi.fn(async () => true),
+    repo: string | null = null,
+  ) =>
+    ({ project: { name: 'my shop', repo }, acts: { addTask, forge, editTask } }) as unknown as Desk;
 
   beforeEach(() => vi.stubGlobal('location', { hash: '#/p/my%20shop/tasks/new' }));
   afterEach(() => vi.unstubAllGlobals());
@@ -53,6 +71,19 @@ describe('add', () => {
     const asked = vi.fn(async () => 22);
     await add(desk(asked), own);
     expect(asked).toHaveBeenCalledWith(own);
+    expect(location.hash).toBe('#/p/my%20shop/tasks/22');
+  });
+
+  it('marks Forge-ready and starts Forge immediately when requested on a repo project', async () => {
+    const asked = vi.fn(async () => 22);
+    const forge = vi.fn();
+    const editTask = vi.fn(async () => true);
+    await add(desk(asked, forge, editTask, 'https://github.com/o/shop'), own, {
+      auto: true,
+      startForge: true,
+    });
+    expect(editTask).toHaveBeenCalledWith(22, { auto: true });
+    expect(forge).toHaveBeenCalledWith(22, 'code');
     expect(location.hash).toBe('#/p/my%20shop/tasks/22');
   });
 

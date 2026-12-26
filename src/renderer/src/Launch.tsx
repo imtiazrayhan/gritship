@@ -114,7 +114,7 @@ export function Launch({
 
   return (
     <Switch
-      title="Release changes by itself"
+      title="Auto-deploy to main"
       words={further(release)}
       label="Forge releases by itself for this project"
       on={release.on}

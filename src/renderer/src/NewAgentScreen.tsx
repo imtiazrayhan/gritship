@@ -3,7 +3,7 @@ import type { Desk, Screen } from './desk';
 import './own.css';
 import { Columns, Head, Said } from './Parts';
 import { to } from './route';
-import { AddAgent, Rules } from './Yours';
+import { AddAgent, RECIPES, Rules } from './Yours';
 
 /**
  * Adds an agent and opens its screen. True when it was added. `page` is the address of the page.
@@ -45,6 +45,7 @@ export function NewAgentScreen({ desk, state }: Screen) {
               locked={state.doing.tend !== undefined}
               refused={state.said.tend ?? null}
               add={(words) => adder(desk, location)(words)}
+              recipes={RECIPES}
             />
           }
           side={rules}

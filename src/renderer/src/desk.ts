@@ -6,7 +6,7 @@ import type { Entry } from '../../shared/activity';
 import type { Agent, Agents, Kept, Often, Source, Words } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Changed, Closed, Own, Ran } from '../../shared/board';
+import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Patch } from '../../shared/forge';
@@ -172,6 +172,8 @@ export interface Acts {
   comment(id: number, words: string): Promise<boolean>;
   /** Adds a task of the user. The number that it got, or null when it was not added. */
   addTask(own: Own): Promise<number | null>;
+  /** Directly updates a task's title, priority, text, or Forge-ready flag. */
+  editTask(id: number, patch: TaskEdit): Promise<boolean>;
   /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
   forge(id: number, step: 'code' | 'checks' | 'push'): void;
   discard(id: number): void;
@@ -179,8 +181,14 @@ export interface Acts {
   patch(id: number, file: string): Promise<Patch>;
   /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
   pull(id: number): void;
+  /** Reveals the Forge worktree folder of a task in Finder. */
+  reveal(id: number): void;
+  /** Opens the Forge worktree folder of a task on this Mac. */
+  openFolder(id: number): void;
   release(on: boolean, url: string): void;
   script(name: string): void;
+  /** Updates the single Live Website URL shared by Page Speed and Auto-deploy. */
+  setLiveUrl(url: string): Promise<{ ok: true } | { ok: false; text: string }>;
   serve(what: Source, on: boolean): void;
   speed(on: boolean, url: string): void;
   run(id: number): void;
@@ -191,11 +199,21 @@ export interface Acts {
   pace(id: number, often: Often): void;
   reads(id: number, what: Source, on: boolean): void;
   mark(id: number, as: 'sent' | 'dismissed'): void;
+  /** Saves inline edits to a waiting Signal draft. Returns true when saved. */
+  editDraft(id: number, words: { subject: string; body: string }): Promise<boolean>;
   /** Opens a draft in the mail program of the user, or the page of its address in the browser. */
   open(id: number, what: 'mail' | 'page'): void;
   send(id: number, service: Service): void;
   connect(form: Form): void;
   disconnect(service: Service): void;
+  /** Saves or clears the optional default signature of a connected mail account. */
+  signature(service: Service, text: string): void;
+  /** Stops any AI or check subprocess currently running for this project. */
+  stop(): void;
+  /** Switches Helm autopilot off across every project. */
+  pauseAll(): void;
+  /** Removes this project from GritShip (leaves user's own GitHub repo and working folder untouched). */
+  removeProject(): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Reads the Mailbox of the project now: the conversations of each mail connection. */
   mailbox(): void;
   /** Reads one conversation of the Mailbox now. */
@@ -343,6 +361,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
    */
   let stamp = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let stopPush: (() => void) | undefined;
 
   const set = (next: Partial<State>) => {
     state = { ...state, ...next };
@@ -586,6 +605,25 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           }
         },
       ),
+    stop: () => {
+      void app.projects.stop(name).finally(() => void glance());
+    },
+    removeProject: async () => {
+      try {
+        return await app.projects.remove(name);
+      } catch (error) {
+        return { ok: false, why: words(error) };
+      }
+    },
+    pauseAll: () =>
+      void act(
+        ['helm', 'turn'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => {
+          await app.helm.pauseAll();
+          take({ helm: await app.helm.known(name) });
+        },
+      ),
     answer: (start) => {
       // The first answer counts. Escape can come right after a press, and the other way round.
       if (state.doing.answer || state.facts.helm?.asks !== true) return;
@@ -601,6 +639,8 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     addTask: async (own) =>
       (await change(null, () => app.board.add(name, own)))?.tasks.findLast(({ by }) => by === 'you')
         ?.id ?? null,
+    editTask: async (id, patch) =>
+      (await change(id, () => app.board.edit(name, id, patch))) !== null,
     discard: (id) => void change(id, () => app.forge.discard(name, id)),
     patch: (id, file) =>
       app.forge
@@ -638,6 +678,28 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           ),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
+    reveal: (id) =>
+      void app.forge.reveal(name, id).then(
+        (found) =>
+          found
+            ? null
+            : say('task', {
+                at: id,
+                text: 'The change folder for this task is no longer on disk.',
+              }),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
+    openFolder: (id) =>
+      void app.forge.folder(name, id).then(
+        (found) =>
+          found
+            ? null
+            : say('task', {
+                at: id,
+                text: 'The change folder for this task is no longer on disk.',
+              }),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
     release: (on, url) =>
       void act(['release', true], ['release', text], async () => {
         const did = await app.release.turn(name, on, url);
@@ -650,6 +712,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ release: did.release });
         if (!did.ok) say('script', unturned(did.why));
       }),
+    setLiveUrl: async (url) => {
+      try {
+        const did = await app.release.url(name, url);
+        take({ release: did.release });
+        if (!did.ok) return { ok: false, text: unturned(did.why) };
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, text: failed(error) };
+      }
+    },
     serve: (what, on) =>
       void act(['services', true], ['services', (words) => ({ at: what, text: words })], async () =>
         take({ services: await app.services[what](name, on) }),
@@ -680,6 +752,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ signal: did.signal });
         return null;
       }),
+    editDraft: async (id, words) => {
+      let saved = false;
+      await draft(id, async () => {
+        const did = await app.signal.edit(name, id, words);
+        if (!did.ok) return unmarked(did.why, did.detail);
+        take({ signal: did.signal });
+        saved = true;
+        return null;
+      });
+      return saved;
+    },
     open: (id, what) =>
       void draft(id, async () => ((await app.signal[what](name, id)) ? null : unopened(what))),
     send: (id, service) => {
@@ -713,6 +796,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       say('mail', null);
       void app.mail.remove(service).then(
         (mail) => joined(mail),
+        () => say('mail', { at: service, text: BROKEN }),
+      );
+    },
+    signature: (service, text) => {
+      say('mail', null);
+      void app.mail.signature(service, text).then(
+        (mail) => take({ mail }),
         () => say('mail', { at: service, text: BROKEN }),
       );
     },
@@ -807,10 +897,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         first();
         glance();
         timer = setInterval(glance, LOOK);
+        stopPush = app.events?.onChanged((changed) => {
+          if (!changed || changed === name) glance();
+        });
       }
       return () => {
         listeners.delete(heard);
-        if (!listeners.size) clearInterval(timer);
+        if (!listeners.size) {
+          clearInterval(timer);
+          stopPush?.();
+          stopPush = undefined;
+        }
       };
     },
     leave: (place) => {

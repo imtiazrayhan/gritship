@@ -255,44 +255,47 @@ describe('View', () => {
     }
   });
 
-  // The owner answers here that code is changed, so the dialog must be over whatever is open.
+  // The owner chooses whether Forge starts coding via a non-blocking banner so they can review tasks first.
   describe('while the owner is asked whether Forge starts the work', () => {
     const release = { on: false, url: null };
     const asked = { release, helm: { ...helm, asks: true } };
-    const dialog = (html: string) => /<dialog.*<\/dialog>/.exec(html)?.[0] ?? '';
+    const banner = (html: string) =>
+      /<section class="panel start-forge"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
 
-    it('has one dialog on each screen of the project, with a button for each answer', () => {
+    it('shows a non-blocking banner on each screen of the project with Start, Review tasks, and Leave off', () => {
       for (const [place, name] of places) {
         const html = drawn(place, asked);
-        expect(html.match(/<dialog/g), name).toHaveLength(1);
+        expect(html, name).not.toContain('<dialog');
+        expect(html.match(/class="panel start-forge"/g), name).toHaveLength(1);
         expect(title(html), name).toEqual([name]);
-        const box = dialog(html);
+        const box = banner(html);
         expect(filled(box), name).toEqual([['Start Forge now', true]]);
         expect(
           [...box.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, words]) => words),
         ).toEqual(['Start Forge now', 'Leave Forge off']);
+        expect(box).toContain('href="#/p/thing/tasks"');
+        expect(box).toContain('Review tasks first');
       }
     });
 
-    it('names the dialog by its title, and has it described by what follows from a yes', () => {
-      const box = dialog(drawn({ on: 'overview' }, asked));
-      const [, name, words] = /^<dialog aria-labelledby="(.*?)" aria-describedby="(.*?)"/.exec(
-        box,
-      )!;
-      expect(box).toContain(`<h2 id="${name}" tabindex="-1">Start the work?</h2>`);
-      expect(box).toContain(`<div id="${words}"><p>Your agents found one task.`);
-      // The browser opens it as a modal. An attribute would have it open without one.
-      expect(box).not.toMatch(/<dialog[^>]* open/);
+    it('names the banner by its title, and has it described by what follows from a yes', () => {
+      const box = banner(drawn({ on: 'overview' }, asked));
+      const [, name, words] =
+        /^<section class="panel start-forge" role="region" aria-labelledby="(.*?)" aria-describedby="(.*?)"/.exec(
+          box,
+        )!;
+      expect(box).toContain(`<h2 id="${name}">Start the work?</h2>`);
+      expect(box).toContain(`<div id="${words}" class="words"><p>Your agents found one task.`);
     });
 
     it('takes no second answer while the first one is on its way', () => {
-      const box = dialog(drawn({ on: 'overview' }, asked, {}, project, { answer: true }));
+      const box = banner(drawn({ on: 'overview' }, asked, {}, project, { answer: true }));
       expect(box.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
     });
 
-    it('says in the dialog why an answer did not reach the app', () => {
+    it('says in the banner why an answer did not reach the app', () => {
       const text = 'It was not done.';
-      expect(dialog(drawn({ on: 'changes' }, asked, { answer: text }))).toContain(
+      expect(banner(drawn({ on: 'changes' }, asked, { answer: text }))).toContain(
         `<p class="note problem">${text}</p>`,
       );
     });
@@ -304,7 +307,7 @@ describe('View', () => {
         { ...asked, release: null },
         { ...asked, board: null },
       ]) {
-        expect(drawn({ on: 'overview' }, known)).not.toContain('<dialog');
+        expect(drawn({ on: 'overview' }, known)).not.toContain('start-forge');
       }
     });
   });

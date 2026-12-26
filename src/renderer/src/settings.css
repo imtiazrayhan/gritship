@@ -82,6 +82,39 @@
   min-width: 0;
 }
 
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stepper li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.stepper li.now {
+  background: var(--blue-fill);
+  color: var(--blue);
+}
+
+.stepper li.done {
+  background: var(--ok-fill);
+  color: var(--ok);
+}
+
+.ready-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 /* ---- The projects */
 
 .beside {
@@ -176,4 +209,15 @@
 .account > :empty,
 .account > .shut:not([open]) {
   margin-top: -8px;
+}
+
+.suggested-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.live-url {
+  border-top: 1px solid var(--rule);
 }

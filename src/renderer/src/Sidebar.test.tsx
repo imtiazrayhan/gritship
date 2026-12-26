@@ -26,7 +26,7 @@ const drawn = (known = state(), place: Place = { on: 'overview' }, of = project)
 const rows = (html: string) =>
   [
     ...html.matchAll(
-      /<a href="([^"]*)"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>(?:<span class="end">([^<]*)<\/span>)?<\/a>/g,
+      /<a href="([^"]*)"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>(?:<span class="role">[^<]*<\/span><\/span>)?(?:<span class="end">([^<]*)<\/span>)?<\/a>/g,
     ),
   ].map(([, href, name, end]) => [name, end ?? '', href]);
 
@@ -51,6 +51,16 @@ describe('Inside', () => {
       ['Add agent', '', '#/p/thing/agents/new'],
       ['Settings', '', '#/p/thing/settings'],
     ]);
+    const html = drawn(state({ agents }));
+    for (const role of [
+      'Team lead',
+      'QA &amp; security',
+      'Code &amp; PRs',
+      'SEO &amp; pages',
+      'Outreach',
+    ]) {
+      expect(html).toContain(`<span class="role">${role}</span>`);
+    }
   });
 
   it('leads to the other projects, and names this one', () => {
@@ -117,6 +127,40 @@ describe('Inside', () => {
     expect(marked({ on: 'new-agent' })).toEqual(['Add agent']);
     expect(marked({ on: 'settings' })).toEqual(['Settings']);
   });
+
+  it('dims and marks locked screens until the initial project scan finishes', () => {
+    const agents = { agents: [{ id: 2, name: 'Two', running: false }] };
+    const lockedNames = (html: string) =>
+      [
+        ...html.matchAll(
+          /<a href="[^"]*" class="locked" aria-disabled="true" title="Available once the initial project scan finishes"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>/g,
+        ),
+      ].map(([, name]) => name);
+
+    const unreadHtml = drawn(state({ profile: { found: null }, agents }));
+    expect(lockedNames(unreadHtml)).toEqual([
+      'Tasks',
+      'Changes',
+      'Drafts',
+      'Mailbox',
+      'Activity',
+      'Chats',
+      'Helm',
+      'Radar',
+      'Forge',
+      'Beacon',
+      'Signal',
+      'Two',
+      'Add agent',
+    ]);
+    // Overview and Settings remain unlocked during the initial scan.
+    expect(lockedNames(unreadHtml)).not.toContain('Overview');
+    expect(lockedNames(unreadHtml)).not.toContain('Settings');
+
+    // Once the profile exists, nothing is locked.
+    const readyHtml = drawn(state({ profile: { found: { summary: 'A product' } }, agents }));
+    expect(lockedNames(readyHtml)).toEqual([]);
+  });
 });
 
 describe('Outside', () => {
@@ -132,9 +176,11 @@ describe('Outside', () => {
   });
 
   // The app shows the AI tools for every address then, so a link to the projects would do nothing.
-  it('has the AI tools alone while no tool is ready', () => {
+  it('has the AI tools alone while no tool is ready, with the GritShip sailboat emblem', () => {
     const html = renderToStaticMarkup(<Outside at="tools" alone />);
 
     expect(rows(html)).toEqual([['AI tools', '', '#/tools']]);
+    expect(html).toContain('class="emblem"');
+    expect(html).toContain('M17 6v14H8z');
   });
 });

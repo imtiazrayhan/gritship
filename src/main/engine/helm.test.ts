@@ -19,6 +19,7 @@ import {
   due,
   known,
   PACE,
+  pauseAll,
   pick,
   round,
   tick,
@@ -3217,5 +3218,18 @@ describe('watch', () => {
 
     vi.advanceTimersByTime(3 * PACE.every * 60_000);
     expect(look).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe('pauseAll', () => {
+  it('switches Helm off across all projects that have it on and returns how many changed', () => {
+    const root = projects();
+    turn('thing', true, root);
+    turn('example.com', true, root);
+
+    expect(pauseAll(root)).toBe(2);
+    expect(known('thing', root).on).toBe(false);
+    expect(known('example.com', root).on).toBe(false);
+    expect(pauseAll(root)).toBe(0);
   });
 });

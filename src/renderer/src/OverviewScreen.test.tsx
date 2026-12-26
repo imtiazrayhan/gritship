@@ -239,15 +239,70 @@ describe('OverviewScreen', () => {
     ]);
   });
 
-  it('has a row for each of the five and for each agent of the user', () => {
+  it('includes waiting Signal drafts, proposals, and the 24-hour digest on Overview', () => {
+    const html = drawn({
+      board: {
+        tasks: [
+          task(20, { agent: 'growth', auto: false, outside: { able: true } }),
+          task(21, { priority: 'p1', auto: false }),
+        ],
+        limits: { open: 40, run: 5 },
+      },
+      signal: {
+        drafts: [
+          { id: 1, name: 'Maya', site: 'maya.example' },
+          { id: 2, name: '', site: 'blog.example' },
+        ],
+      },
+    });
+    expect(part(html, 'Waiting for you')).toContain('Needs approval');
+    expect(part(html, 'Waiting for you')).toContain('Needs you');
+    expect(part(html, 'Waiting for you')).toContain('2 outreach drafts ready to review');
+    expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/drafts"');
+    expect(html).toContain('Last 24 hours: 1 pull request opened.');
+  });
+
+  it('has a row for each of the five and for each agent of the user, with role subtitles', () => {
     expect(rows(part(drawn(), 'Agents'))).toEqual([
-      ['#/p/thing/agents/helm', 'Helm', 'Looks again in 6 minutes'],
-      ['#/p/thing/agents/radar', 'Radar', 'Failed yesterday'],
-      ['#/p/thing/agents/forge', 'Forge', 'Task 14', 'Working'],
-      ['#/p/thing/agents/beacon', 'Beacon', 'Did not run yet'],
-      ['#/p/thing/agents/signal', 'Signal', 'Did not run yet'],
+      ['#/p/thing/agents/helm', 'Helm', 'Team lead', 'Looks again in 6 minutes'],
+      ['#/p/thing/agents/radar', 'Radar', 'QA &amp; security', 'Failed yesterday'],
+      ['#/p/thing/agents/forge', 'Forge', 'Code &amp; PRs', 'Task 14', 'Working'],
+      ['#/p/thing/agents/beacon', 'Beacon', 'SEO &amp; pages', 'Did not run yet'],
+      ['#/p/thing/agents/signal', 'Signal', 'Outreach', 'Did not run yet'],
       ['#/p/thing/agents/2', 'Issue &lt;reader&gt;', 'Did not run yet'],
     ]);
+  });
+
+  it('shows inline autopilot switches and a Pause autopilot button in the Agents panel', () => {
+    const html = renderToStaticMarkup(
+      <OverviewScreen
+        desk={{ project: repo, acts: { turn: () => {} } } as unknown as Desk}
+        state={
+          {
+            facts: {
+              ...facts,
+              helm: {
+                ...facts.helm,
+                radar: { on: true },
+                beacon: { on: false },
+                signal: { on: false },
+              },
+            },
+            doing: {},
+            said: {},
+            posted: {},
+          } as unknown as State
+        }
+        ai={{ models: {}, claude: { ready: true } } as unknown as AiState}
+      />,
+    );
+    const panel = part(html, 'Agents');
+    expect(panel).toContain('Pause autopilot');
+    expect(panel).toContain('aria-label="Autopilot for Helm"');
+    expect(panel).toContain('aria-label="Autopilot for Radar"');
+    expect(panel).toContain('aria-label="Autopilot for Forge"');
+    expect(panel).toContain('aria-label="Autopilot for Beacon"');
+    expect(panel).toContain('aria-label="Autopilot for Signal"');
   });
 
   it('shows the three newest lines of the log, and the way to all of them', () => {
