@@ -53,6 +53,7 @@ import {
 } from './board';
 import { check, type Live } from './check';
 import { aiState } from './connect';
+import { told } from './direct';
 import { exec } from './exec';
 import { note } from './log';
 import { find, line, live, short } from './profile';
@@ -481,6 +482,13 @@ const asking: Io['ask'] = (job, again) =>
   // model left in the folder.
   live('forge', () => Promise.resolve(Object.assign(() => again(), { done: () => {} })))(job);
 
+/**
+ * A request of Forge with what the owner told it in the chat for all its work. That comes after
+ * the rules, which these words cannot change.
+ */
+const directed = (folder: string, request: string) =>
+  [request, told(folder, 'forge')].filter(Boolean).join('\n\n');
+
 /** The work on one task: a new folder, one job, and what the job changed. */
 async function attempt(
   project: Project,
@@ -499,7 +507,7 @@ async function attempt(
   let mark = await make(clone, work, id, commit);
   const answer = await io.ask(
     {
-      prompt: brief(project, task),
+      prompt: directed(folder, brief(project, task)),
       schema: SHAPE,
       check: unsaid,
       model: models,
@@ -568,7 +576,7 @@ async function correct(
     const before = await tree(admin, work);
     const answer = await io.ask(
       {
-        prompt: brief(project, task, cause),
+        prompt: directed(folder, brief(project, task, cause)),
         schema: SHAPE,
         check: unsaid,
         model: models,

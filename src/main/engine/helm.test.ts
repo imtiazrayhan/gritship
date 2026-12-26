@@ -10,6 +10,7 @@ import type { Draft, Signal, Sought } from '../../shared/signal';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
+import { keep as tell } from './direct';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
@@ -561,6 +562,19 @@ describe('round', () => {
       asks: true,
     });
     expect(first?.notes?.at(-1)).toEqual({ at: date, text: 'Noted.', by: 'helm' });
+  });
+
+  it('gives the AI what the owner told Helm in the chat, after its rules', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { by: 'you' }), old(2)]);
+    const ai = tools({ tasks: [entry(1)] });
+    tell(path.join(root, 'thing'), 'helm', 'Give every task of mine the priority p1.');
+
+    await round('thing', { root, models: both, ask: ai.ask, radar: radar(root).start, now });
+
+    expect(ai.jobs[0]?.prompt).toMatch(
+      /:\nGive every task of mine the priority p1\.\n<\/directions>$/,
+    );
   });
 
   it('gives the AI the words of the board alone: no tool, no folder, a few minutes', async () => {

@@ -12,6 +12,7 @@ import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { comment, FILES, FOUND, known as boardOf } from './board';
 import { tools as nodeTools } from './check';
+import { keep as tell } from './direct';
 import {
   branchOf,
   brief,
@@ -526,6 +527,20 @@ describe('work', () => {
     const other = temp('gritship-copy-');
     gitIn(at.folder(1), 'checkout-index', '--all', `--prefix=${other}/`);
     expect(fs.existsSync(fired)).toBe(true);
+  });
+
+  it('gives the AI what the owner told Forge in the chat, after its rules', async () => {
+    const at = projects();
+    const ai = tools();
+    tell(path.join(at.root, 'thing'), 'forge', 'Write a test for every change.');
+    tell(path.join(at.root, 'thing'), 'radar', 'Skip the admin pages.');
+
+    await work('thing', 2, { root: at.root, models, ask: ai.ask });
+
+    expect(ai.jobs[0]?.prompt).toMatch(
+      /<directions>\nOn \d{4}-\d\d-\d\d:\nWrite a test for every change\.\n<\/directions>$/,
+    );
+    expect(ai.jobs[0]?.prompt).not.toContain('Skip the admin pages.');
   });
 
   it('gives the AI file tools in the folder of the task, and nothing else', async () => {

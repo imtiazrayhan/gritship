@@ -1,0 +1,159 @@
+// What the app's main process and its page tell each other about the chats of the owner with the
+// agents of a project, and about what the owner told an agent there for all its later runs.
+// Types only: the page gets no code from here.
+import type { Author } from './board';
+import type { Unstarted } from './forge';
+
+/** The agent of a chat: one of GritShip's five, or one of the owner's own with the name that it had then. */
+export type Partner = 'helm' | 'radar' | 'forge' | 'beacon' | 'signal' | Author;
+
+/** An agent as a request names it: one of the owner's own by its number. */
+export type Named = Exclude<Partner, Author> | number;
+
+/**
+ * Why something that a message asked for was not done. When Forge did not begin, the reason is
+ * the one that Forge gave.
+ */
+export type Undone =
+  /** No task has this number, or the agent of the chat is not in the project any more. */
+  | 'gone'
+  /** The agent runs already. */
+  | 'busy'
+  /** The agent has as many directions as it may have. `detail` is that number. */
+  | 'many'
+  /** The message is too long for it. `detail` is the number of letters that it may have. */
+  | 'long'
+  /** The task has as many comments of the owner as it may have. `detail` is that number. */
+  | 'full'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed'
+  | Unstarted;
+
+/**
+ * What a message of the owner led to beside the answer. GritShip does each of these, and the
+ * agent only says which one fits. What is kept or written is the message as the owner wrote it.
+ */
+export type Led =
+  /** The message is kept as a direction for every later run of the agent. */
+  | { did: 'kept' }
+  /**
+   * A run of the agent began, with the message as what it looks at first. `ended` is the moment
+   * that its tasks or drafts carry. It is not there while the agent runs.
+   */
+  | { did: 'ran'; ended?: string }
+  /** The message stands under this task as a comment of the owner. */
+  | { did: 'noted'; task: number }
+  /** The message is a new task of the owner. */
+  | { did: 'added'; task: number }
+  /** Forge began on this task. */
+  | { did: 'began'; task: number }
+  /**
+   * GritShip waits for the owner, who has it done with one button. The agent named the task, and
+   * the owner did not: so nothing is done to it on the word of the agent alone.
+   */
+  | { did: 'asks'; what: 'begin' | 'note'; task: number }
+  /** It was not done. */
+  | {
+      did: 'not';
+      what: 'keep' | 'run' | 'note' | 'add' | 'begin';
+      task: number | null;
+      why: Undone;
+      detail: string | null;
+    };
+
+/** Why an agent did not answer. */
+export type Unanswered =
+  /** No AI tool is ready. */
+  | 'ai'
+  /** The project has only a website, and no tool that can fetch a page is ready. */
+  | 'web'
+  /** The project was not read yet, so nothing says what the product is. */
+  | 'unread'
+  /** No model can do it just now. */
+  | 'later'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/** One message of a chat. */
+export type Message =
+  | { by: 'you'; at: string; text: string }
+  | {
+      by: 'agent';
+      at: string;
+      /** The answer. Empty when there is none. */
+      text: string;
+      /** The engine that answered. */
+      model?: 'agy' | 'claude';
+      led?: Led;
+      /** Why there is no answer. */
+      failed?: { why: Unanswered; detail: string | null };
+    };
+
+/** One chat of the owner with one agent. */
+export interface Chat {
+  /** Counted up within the project, from 1. */
+  id: number;
+  who: Partner;
+  /** The oldest first. The first one is of the owner. */
+  messages: Message[];
+  /** True while the agent answers the last message. */
+  answering: boolean;
+}
+
+/** The numbers that hold for the chats, so that the screen can say them. */
+export interface Limits {
+  /** The letters of one message of the owner. */
+  message: number;
+  /** The messages of one chat. A new chat takes what comes after them. */
+  messages: number;
+  /** The directions that one agent keeps. */
+  directions: number;
+  /** The letters of one direction. */
+  direction: number;
+}
+
+/** One thing that the owner told an agent for all its later runs. */
+export interface Direction {
+  /** Counted up within the project, from 1. */
+  id: number;
+  who: Named;
+  /** When the owner wrote it, as an ISO date. */
+  at: string;
+  /** The message of the owner, as it was written. */
+  text: string;
+}
+
+/** What is known of the chats of one project. */
+export interface Chats {
+  /** The chat with the newest message first. */
+  chats: Chat[];
+  /** The oldest first. */
+  directions: Direction[];
+  /** False when chat.json is there and cannot be read. Nothing is sent then. */
+  readable: boolean;
+  limits: Limits;
+}
+
+/** Why a message was not taken. */
+export type Untaken =
+  /** No project has this name. */
+  | 'unknown'
+  /** The file chat.json cannot be read. It is never written over. */
+  | 'unreadable'
+  /** No chat has this number, or the project has no agent of this number. */
+  | 'gone'
+  /** The message has no words. */
+  | 'empty'
+  /** The agent still answers the message before this one. */
+  | 'busy'
+  /** The chat has as many messages as one may have. `detail` is that number. */
+  | 'full'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * What a request of the owner did: the chats after it and the number of the chat that it was
+ * for, or why it was not done. A message is taken before it is answered.
+ */
+export type Taken =
+  { ok: true; chat: number; chats: Chats } | { ok: false; why: Untaken; detail: string | null };

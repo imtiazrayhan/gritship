@@ -43,6 +43,7 @@ import {
   waiting,
   type Decision,
 } from './board';
+import { told } from './direct';
 import { endOf, known as forgeOf, work } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
@@ -717,13 +718,13 @@ async function hear(
   try {
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
-      prompt: brief(
-        project,
-        profile,
-        asked,
-        board.tasks.filter(own),
-        !alone && saved.on && saved.forge,
-      ),
+      prompt: [
+        brief(project, profile, asked, board.tasks.filter(own), !alone && saved.on && saved.forge),
+        // After the rules, which these words of the owner cannot change.
+        told(folder, 'helm'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
       schema: SHAPE,
       check: (value) => unanswered(value, asked),
       model: models,

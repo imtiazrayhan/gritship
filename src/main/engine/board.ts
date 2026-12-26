@@ -45,6 +45,7 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { told as directed } from './direct';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -964,15 +965,14 @@ async function work(
       // task is still not filed twice: that is looked at below, without an AI.
       before.tasks.filter((task) => strangers || !task.outside);
   const answer = await ask({
-    prompt: (as?.brief ?? brief)(
-      project,
-      profile,
-      told,
-      room(before.tasks),
-      hosts,
-      new Date(),
-      found,
-    ),
+    prompt: [
+      (as?.brief ?? brief)(project, profile, told, room(before.tasks), hosts, new Date(), found),
+      // After the rules, which these words of the owner cannot change. A job on the web gets them
+      // too: the owner wrote them for this agent to work by.
+      directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
     schema: SHAPE,
     check: web ? unsearched : unread,
     model: able,
