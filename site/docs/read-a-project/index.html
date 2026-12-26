@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents start by themselves</a>.</p>
+      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents that find work start by themselves</a>, each only when it is suggested. GritShip <a href="/docs/add-a-project#ask">asks you</a> before Forge changes code.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
@@ -108,7 +108,7 @@
       <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h2 id="first-run">The first run</h2>
-      <p>The overview of a new project shows the panel “First run”. It has a row for the reading, and one each for Radar, Beacon, Signal and Forge. A website has no row for Forge, because it has no code to change. One step begins when the one before it ended. Each can take a few minutes, and Forge can take longer. A row says one of these things:</p>
+      <p>The overview of a new project shows the panel “First run”. It has a row for the reading, and one each for Radar, Beacon, Signal and Forge. After the reading, an agent that it does not suggest has no row. A line above the rows says that this agent does not start, and “Settings” says why. A website has no row for Forge, because it has no code to change. One step begins when the one before it ended. Each can take a few minutes. A row says one of these things:</p>
       <dl class="says">
         <div>
           <dt>“Next”</dt>
@@ -124,19 +124,23 @@
         </div>
         <div>
           <dt>“Failed”</dt>
-          <dd>The row says why. The next step begins all the same. The page on tasks says <a href="/docs/tasks#runs">when Helm has the agent run again</a>. You can have it run sooner with its button.</dd>
+          <dd>The row says why. The next step begins all the same. Helm has the agent run again by itself: the page on tasks says <a href="/docs/tasks#failed">when, and how often</a>. You can have it run sooner with its button.</dd>
         </div>
         <div>
           <dt>“Skipped”</dt>
           <dd>Helm did not start the agent, for example because you turned its switch off before its turn.</dd>
         </div>
+        <div>
+          <dt>“Waits for you”</dt>
+          <dd>Only the row of Forge says this. The agents that find work are done, and GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>.</dd>
+        </div>
       </dl>
       <p>Above the rows the panel can say “This project waits for its turn.” GritShip does one job at a time of those that it begins by itself, for all your projects together. It works for another project then. When Forge works there, the wait can be long.</p>
-      <p>You can leave the screen or close the window, and the first run goes on. The panel stands in the place of the list “Agents”, and it is gone when the first round of Helm has ended. When you quit GritShip after the reading, the panel does not come back. Helm stays on, and it goes on one minute after the app starts again.</p>
+      <p>You can leave the screen or close the window, and the first run goes on. The panel stands in the place of the list “Agents”. It stays until you say whether Forge starts. When GritShip has nothing to ask, the panel is gone as soon as the first round of Helm has ended. When you quit GritShip after the reading, the panel does not come back. Helm stays on, and it goes on one minute after the app starts again. The question about Forge comes back too, until you answer it.</p>
 
       <h2 id="fails">When the first reading fails</h2>
       <p>Then GritShip turns no switch on, and no agent starts. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>
-      <p>Press the button when the reason is gone. When that reading ends well, the agents start, as they would have after the first one. The reason is kept until you quit GritShip. After that, the overview shows the button without it.</p>
+      <p>Press the button when the reason is gone. When that reading ends well, it starts the agents that it suggests, as the first one would have. The reason is kept until you quit GritShip. After that, the overview shows the button without it.</p>
       <p>Once the agents have started, no reading turns a switch again. A project that you added with an older GritShip is only read.</p>
 
       <h2 id="answer">What you get</h2>
@@ -167,7 +171,7 @@
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
       <h2 id="agents">The four agents</h2>
-      <p>The AI says for each agent whether it fits the product as it is now. This is a suggestion, and it does not decide what starts. In a new project, an agent with the label “Not suggested” <a href="/docs/add-a-project#starts">starts by itself too</a>. Switch off the ones that you do not want.</p>
+      <p>The AI says for each agent whether it fits the product as it is now. In a new project, the first reading that ends well decides what starts. Radar, Beacon and Signal <a href="/docs/add-a-project#starts">start by themselves</a>, each only when it is suggested. GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>, and only when Forge is suggested. An agent with the label “Not suggested” stays off until you turn its switch on. A later reading turns no switch.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="The four agents">
         <table>
           <thead>
