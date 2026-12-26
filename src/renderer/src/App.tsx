@@ -3,6 +3,7 @@ import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
 import type { UsageSummary } from '../../shared/usage';
 import { GONE, problem } from './adding';
+import { CommandPalette } from './CommandPalette';
 import { PreferencesScreen } from './PreferencesScreen';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
@@ -64,6 +65,7 @@ export function App() {
   const [projects, setProjects] = useState<Shared[] | null>(null);
   const [unlisted, setUnlisted] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const ask = useCallback(async (what: 'check' | 'test') => {
     setAsking(what);
@@ -124,13 +126,69 @@ export function App() {
   }, [known, route?.at]);
   useArrival(route && screenOf(route));
 
-  const activeProjectName =
-    route?.at === 'project' && projects?.some(({ name }) => name === route.name)
-      ? route.name
-      : null;
+  const activeProject =
+    route?.at === 'project' ? (projects?.find(({ name }) => name === route.name) ?? null) : null;
+  const activeProjectName = activeProject?.name ?? null;
   useEffect(() => {
     if (activeProjectName) saveLastProject(activeProjectName);
   }, [activeProjectName]);
+
+  // Global macOS keyboard shortcuts: ⌘K palette, ⌘, preferences, ⌘N new task, ⌘1-5 project tabs.
+  useEffect(() => {
+    if (!ai?.models) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (key === ',') {
+        event.preventDefault();
+        setPaletteOpen(false);
+        window.location.hash = hashOf({ at: 'preferences' });
+        return;
+      }
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!activeProject) return;
+      const p = activeProject.name;
+      if (key === 'n') {
+        event.preventDefault();
+        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'new-task' } });
+      } else if (key === '1') {
+        event.preventDefault();
+        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'overview' } });
+      } else if (key === '2') {
+        event.preventDefault();
+        window.location.hash = hashOf({
+          at: 'project',
+          name: p,
+          place: { on: 'tasks', tab: 'open' },
+        });
+      } else if (key === '3' && activeProject.repo) {
+        event.preventDefault();
+        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'changes' } });
+      } else if (key === '4') {
+        event.preventDefault();
+        window.location.hash = hashOf({
+          at: 'project',
+          name: p,
+          place: { on: 'drafts', tab: 'waiting', id: null },
+        });
+      } else if (key === '5') {
+        event.preventDefault();
+        window.location.hash = hashOf({
+          at: 'project',
+          name: p,
+          place: { on: 'activity', who: null },
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ai?.models, activeProject]);
 
   const lastFocus = useRef(0);
   // Automatically re-check AI tools when returning from Terminal during setup.
@@ -155,44 +213,67 @@ export function App() {
       </Shell>
     );
   }
+  const palette = (
+    <CommandPalette
+      open={paletteOpen}
+      projects={projects ?? []}
+      activeProject={activeProject}
+      close={() => setPaletteOpen(false)}
+    />
+  );
+
   if (!ai || route.at === 'tools') {
     return (
-      <Shell side={<Outside at="tools" alone={!ai?.models} />}>
-        <ToolsScreen
-          ai={ai}
-          asking={asking}
-          said={fault}
-          ask={(what) => void ask(what)}
-          hasProjects={projects === null ? true : projects.length > 0}
-          usage={usage}
-        />
-      </Shell>
+      <>
+        <Shell side={<Outside at="tools" alone={!ai?.models} />}>
+          <ToolsScreen
+            ai={ai}
+            asking={asking}
+            said={fault}
+            ask={(what) => void ask(what)}
+            hasProjects={projects === null ? true : projects.length > 0}
+            usage={usage}
+          />
+        </Shell>
+        {palette}
+      </>
     );
   }
 
   if (route.at === 'preferences') {
     return (
-      <Shell side={<Outside at={null} />}>
-        <PreferencesScreen ai={ai} />
-      </Shell>
+      <>
+        <Shell side={<Outside at={null} />}>
+          <PreferencesScreen ai={ai} />
+        </Shell>
+        {palette}
+      </>
     );
   }
 
   const open = route.at === 'project' ? route : null;
   const project = projects?.find(({ name }) => name === open?.name);
   if (open && project) {
-    return <Project key={project.name} project={project} ai={ai} place={open.place} />;
+    return (
+      <>
+        <Project key={project.name} project={project} ai={ai} place={open.place} />
+        {palette}
+      </>
+    );
   }
   // The list is there in a moment, and until then nobody knows whether it has this project.
   if (open && !projects && !unlisted) return <Shell side={<Side />}>{null}</Shell>;
   return (
-    <Shell side={<Outside at="projects" />}>
-      <ProjectsScreen
-        ai={ai}
-        projects={projects}
-        said={unlisted ?? (open ? GONE : null)}
-        load={load}
-      />
-    </Shell>
+    <>
+      <Shell side={<Outside at="projects" />}>
+        <ProjectsScreen
+          ai={ai}
+          projects={projects}
+          said={unlisted ?? (open ? GONE : null)}
+          load={load}
+        />
+      </Shell>
+      {palette}
+    </>
   );
 }
