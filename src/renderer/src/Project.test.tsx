@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
-import type { Desk, State } from './desk';
+import type { Desk, Facts, State } from './desk';
 import { View } from './Project';
 import type { Place } from './route';
 
@@ -14,28 +14,90 @@ const project: Project = {
   repo: 'https://github.com/o/thing',
   site: null,
 };
-const facts = {
-  profile: { found: { about: '', audience: '', stack: [], agents: [] } },
-  board: { tasks: [{ id: 9, title: 'Fix the login' }], limits: { open: 40, run: 5 } },
+const at = '2026-12-20T09:00:00.000Z';
+// Each record is whole, as the app sends it: a screen may read any field of one that is there.
+const ai: AiState = {
+  claude: { version: '9.9.9', current: true, signedIn: true, plan: 'max', said: null, ready: true },
+  agy: { version: null, signedIn: null, said: null, ready: false, limits: null, limitsWhy: null },
+  models: { board: ['a-model'], coder: ['a-model'], reviewer: ['a-model'] },
+};
+const facts: Facts = {
+  profile: {
+    found: {
+      about: '',
+      audience: '',
+      stack: [],
+      agents: [],
+      read: at,
+      by: 'claude',
+      corrected: false,
+    },
+  },
+  board: {
+    tasks: [
+      {
+        id: 9,
+        key: 'fix-the-login',
+        title: 'Fix the login',
+        priority: 'p2',
+        auto: true,
+        why: '',
+        evidence: '',
+        todo: '',
+        done: '',
+        added: at,
+        by: 'claude',
+      },
+    ],
+    last: null,
+    running: false,
+    room: 5,
+    limits: { open: 40, run: 5 },
+  },
   helm: null,
   forge: { task: null, step: null },
   beacon: null,
-  signal: { drafts: [] },
-  agents: { agents: [{ id: 2, name: 'Issue reader' }] },
+  signal: {
+    drafts: [],
+    last: null,
+    running: false,
+    room: 5,
+    readable: true,
+    limits: { day: 5, waiting: 10 },
+  },
+  agents: {
+    agents: [
+      {
+        id: 2,
+        name: 'Issue reader',
+        assignment: 'Read the issues.',
+        added: at,
+        often: 'week',
+        github: false,
+        gmail: false,
+        last: null,
+        running: false,
+      },
+    ],
+    readable: true,
+    limits: { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 2000 } },
+  },
   log: [],
   release: null,
   services: null,
   mail: [],
 };
-const drawn = (place: Place, known: object = {}) =>
-  renderToStaticMarkup(
-    <View
-      desk={{ project, acts: {} } as unknown as Desk}
-      state={{ facts: { ...facts, ...known }, doing: {}, said: {}, posted: {} } as unknown as State}
-      ai={{ models: {} } as unknown as AiState}
-      place={place}
-    />,
+const drawn = (place: Place, known: object = {}) => {
+  const state: State = {
+    facts: { ...facts, ...known } as Facts,
+    doing: {},
+    said: {},
+    posted: {},
+  };
+  return renderToStaticMarkup(
+    <View desk={{ project, acts: {} } as unknown as Desk} state={state} ai={ai} place={place} />,
   );
+};
 /** The title of a screen, without the dot of an agent. */
 const title = (html: string) =>
   [...html.matchAll(/<h1[^>]*>(?:<span[^>]*><\/span>)?([^<]*)<\/h1>/g)].map(([, text]) => text);
