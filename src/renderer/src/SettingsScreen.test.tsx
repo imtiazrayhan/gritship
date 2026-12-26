@@ -6,7 +6,7 @@ import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
 import type { Desk, State } from './desk';
 import { ABOUT, KEEPING } from './mailing';
-import { AGAIN, blocked, BUILT, promise, READING } from './reading';
+import { AGAIN, blocked, BUILT, follows, promise, READING } from './reading';
 import { SettingsScreen } from './SettingsScreen';
 
 const project: Project = {
@@ -154,6 +154,14 @@ describe('SettingsScreen', () => {
     expect(html).not.toContain('<textarea');
     expect(html).toContain(`<p class="about">${promise(project, false)}</p>`);
     expect(button(html, 'Read the project')).toBe(' type="button" class="button primary"');
+  });
+
+  // The button does the same here as on the overview, so it says the same before the press.
+  it('says beside that button what else begins with it, for a new project only', () => {
+    expect(drawn({ known: { profile: { found: null, starts: true } } })).toContain(
+      follows(project),
+    );
+    expect(drawn({ known: { profile: { found: null } } })).not.toContain(follows(project));
   });
 
   it('has both kinds of mail connection, and gives each what is said of it', () => {

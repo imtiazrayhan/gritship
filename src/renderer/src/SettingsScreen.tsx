@@ -6,7 +6,7 @@ import type { Screen } from './desk';
 import { Facts } from './Facts';
 import { Mail } from './Mail';
 import { Badge, Columns, Head, More, Panel, Said } from './Parts';
-import { AGAIN, blocked, BUILT, byline, promise, READING } from './reading';
+import { AGAIN, blocked, BUILT, byline, follows, promise, READING } from './reading';
 import { hashOf } from './route';
 import { Services } from './Services';
 import { Readiness } from './ToolsScreen';
@@ -150,6 +150,7 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
                 {profile && !found && (
                   <>
                     <p className="about">{promise(project, false)}</p>
+                    {profile.starts && <p className="about">{follows(project)}</p>}
                     <div className="row">
                       <button
                         type="button"
