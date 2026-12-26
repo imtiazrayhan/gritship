@@ -50,7 +50,7 @@ describe('the channels between the page and the app', () => {
   // The app opens an address outside itself in one place only: the function `open`. The engine
   // makes each address that it gets, from the name of a project and a number, and the page of
   // the app gives no part of one.
-  it('opens no address outside the app but the three that the engine makes from a name and a number', () => {
+  it('opens no address outside the app but the four that the engine makes itself', () => {
     // A comment can hold the same words, so only the code is read.
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
@@ -69,8 +69,13 @@ describe('the channels between the page and the app', () => {
       ['signal:mail', 'letter'],
       ['signal:page', 'source'],
     ]);
-    // `open` is named where it is written and in these three calls, and nowhere else.
-    expect(main.match(/\bopen\b/g)).toHaveLength(1 + calls.length);
+    // The fourth is a conversation at Gmail. The page gives its number, and the engine makes the
+    // address from that and from the address of the owner.
+    const talk = "answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));";
+    expect(main).toContain(talk);
+    // `open` is named where it is written and in these four calls, and nowhere else.
+    expect(main.match(/\bopen\b/g)).toHaveLength(1 + calls.length + 1);
+    expect(main).toMatch(/import \{[^}]*\bpage as talkAt\b[^}]*\} from '\.\/engine\/mailbox';/);
     // The three that make an address are the engine's own.
     expect(main).toMatch(/import \{[^}]*\bpage\b[^}]*\} from '\.\/engine\/forge';/);
     expect(main).toMatch(
@@ -166,10 +171,17 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  it('lets the page ask for the Mailbox of a project, read a conversation, and open it at its service', () => {
+    for (const channel of ['mailbox:known', 'mailbox:read', 'mailbox:page']) {
+      expect(asked).toContain(channel);
+      expect(answered).toContain(channel);
+    }
+  });
+
   // The page gives a secret once, to connect. What reads one again is handed to the function that
-  // gives an email to a server and to the one that reads the inbox, and to nothing else, so no
-  // answer to the page can hold one.
-  it('can read a secret of the owner for two uses only: to give an email to a server, and to read the inbox', () => {
+  // gives an email to a server and to the ones that read the mail of the owner, and to nothing
+  // else, so no answer to the page can hold one.
+  it('can read a secret of the owner for three uses only: to give an email to a server, to read the inbox for an agent, and to read the Mailbox', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     // The import, and the three calls inside `vault`.
@@ -182,8 +194,8 @@ describe('the channels between the page and the app', () => {
     const vault = /const vault: Vault = \{[\s\S]*?\n\};/.exec(main)?.[0] ?? '';
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
-    // `vault` is named where it is written, in these two channels, and in the run of an agent of
-    // the owner, and nowhere else.
+    // `vault` is named where it is written, in these two channels, in the run of an agent of the
+    // owner, and in the two doors of the Mailbox, and nowhere else.
     expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
     expect(main).toMatch(
       /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
@@ -191,7 +203,10 @@ describe('the channels between the page and the app', () => {
     expect(main).toMatch(
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
     );
-    expect(main.match(/\bvault\b/g)).toHaveLength(4);
+    expect(main).toMatch(
+      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+\},\s+\};/,
+    );
+    expect(main.match(/\bvault\b/g)).toHaveLength(6);
     expect(main.match(/\breadMail\b/g)).toHaveLength(2);
     expect(main).toMatch(
       /import \{[^}]*\bpost,\s+read as readMail\b[^}]*\} from '\.\/engine\/mail';/,

@@ -3,6 +3,7 @@
 // tested without a window.
 import type { Doer } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
+import type { Service } from '../../shared/mail';
 
 export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 /** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
@@ -13,6 +14,9 @@ export const whoIs = (doer: Doer): Who => (typeof doer === 'object' ? doer.id : 
 
 export const TASKS = ['open', 'waiting', 'closed'] as const;
 export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
+const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[];
+/** What names a conversation at its service, as far as an address can hold it. The app checks the rest. */
+const TALK = /^[\w.:-]{1,120}$/;
 
 /** A screen of one project. */
 export type Place =
@@ -23,6 +27,8 @@ export type Place =
   | { on: 'changes' }
   /** `id` is the draft that is open beside the list. Null opens the first one of the tab. */
   | { on: 'drafts'; tab: (typeof DRAFTS)[number]; id: number | null }
+  /** `talk` is the conversation that is open beside the list. Null opens none. */
+  | { on: 'mailbox'; talk: { service: Service; id: string } | null }
   /** `who` is the agent whose lines are shown. Null shows those of everyone. */
   | { on: 'activity'; who: Who | null }
   | { on: 'agent'; who: Who }
@@ -48,7 +54,7 @@ const whoOf = (text: string | undefined | null): Who | null =>
   oneOf(FIVE, text ?? null) ?? numbered(text);
 
 /** The place that a project address names. What it does not name in full falls back to the nearest whole screen. */
-function placeOf([first, second]: readonly string[], asked: URLSearchParams): Place {
+function placeOf([first, second, third]: readonly string[], asked: URLSearchParams): Place {
   switch (first) {
     case 'tasks': {
       if (second === 'new') return { on: 'new-task' };
@@ -62,6 +68,11 @@ function placeOf([first, second]: readonly string[], asked: URLSearchParams): Pl
     case 'drafts': {
       const tab = oneOf(DRAFTS, asked.get('tab')) ?? 'waiting';
       return { on: 'drafts', tab, id: numbered(second) };
+    }
+    case 'mailbox': {
+      const service = oneOf(SERVICES, second ?? null);
+      const id = third !== undefined && TALK.test(third) ? third : null;
+      return { on: 'mailbox', talk: service && id ? { service, id } : null };
     }
     case 'activity':
       return { on: 'activity', who: whoOf(asked.get('who')) };
@@ -109,6 +120,8 @@ function pathOf(place: Place): string {
       const path = place.id ? `/drafts/${place.id}` : '/drafts';
       return place.tab === 'waiting' ? path : `${path}?tab=${place.tab}`;
     }
+    case 'mailbox':
+      return place.talk ? `/mailbox/${place.talk.service}/${place.talk.id}` : '/mailbox';
     case 'activity':
       return place.who ? `/activity?who=${place.who}` : '/activity';
     case 'agent':
@@ -143,14 +156,15 @@ export function shown(asked: Route | null, ai: AiState | null, failed: boolean):
 }
 
 /**
- * The address of a screen without its view. A tab, a filter and the draft that is open change
- * only the view, so the page stays where the user scrolled it to.
+ * The address of a screen without its view. A tab, a filter, and the draft or the conversation
+ * that is open change only the view, so the page stays where the user scrolled it to.
  */
 export function screenOf(route: Route): string {
   if (route.at !== 'project') return hashOf(route);
   const { name, place } = route;
   if (place.on === 'tasks') return to(name, { on: 'tasks', tab: 'open' });
   if (place.on === 'drafts') return to(name, { on: 'drafts', tab: 'waiting', id: null });
+  if (place.on === 'mailbox') return to(name, { on: 'mailbox', talk: null });
   if (place.on === 'activity') return to(name, { on: 'activity', who: null });
   return to(name, place);
 }

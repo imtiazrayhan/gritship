@@ -39,6 +39,7 @@ describe('Inside', () => {
       ['Tasks', '', '#/p/thing/tasks'],
       ['Changes', '', '#/p/thing/changes'],
       ['Drafts', '', '#/p/thing/drafts'],
+      ['Mailbox', '', '#/p/thing/mailbox'],
       ['Activity', '', '#/p/thing/activity'],
       ['Helm', '', '#/p/thing/agents/helm'],
       ['Radar', '', '#/p/thing/agents/radar'],

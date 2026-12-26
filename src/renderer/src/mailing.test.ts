@@ -29,13 +29,17 @@ describe('KINDS', () => {
     );
   });
 
-  it('says that GritShip can also read mail through Gmail, and where the user chooses that', () => {
+  it('says that GritShip can also read mail through Gmail, for whom, and where the user chooses that', () => {
     expect(KINDS.gmail.about).toContain(
-      'GritShip can also read mail through it, for agents of your own.',
+      'GritShip can also read mail through it: for the Mailbox of a project, and for agents of your own.',
     );
     expect(KINDS.resend.about).not.toContain('read');
+    // The Mailbox reads without a switch, so the user is told of it before the connection is made.
     expect(ABOUT).toContain(
-      'It does that only where you switch Gmail on for a project and choose it for the agent.',
+      'It shows them to you in the Mailbox of a project, when you open that screen.',
+    );
+    expect(ABOUT).toContain(
+      'An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent.',
     );
   });
 

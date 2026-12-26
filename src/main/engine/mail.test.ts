@@ -14,6 +14,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Fetched } from '../../shared/mail';
 import {
   connect,
+  conversation,
+  conversations,
   GMAIL,
   INBOX,
   known,
@@ -179,7 +181,21 @@ interface Mailed {
   to?: string;
   /** One part alone is a mail that has no parts. */
   parts?: Part[];
+  /** The number that Gmail gives its conversation. Without one, the mail is a conversation alone. */
+  thread?: string;
+  /** True for a mail that the owner sent. It is in no inbox, and "All Mail" holds it. */
+  sent?: boolean;
+  /** What Gmail noted of it, such as `\\Seen \\Draft`. */
+  flags?: string;
+  /** To whom an answer is to go, when that is not the sender. */
+  answers?: [name: string, box: string, host: string];
+  /** The name that the mail gave itself, and the names of the mails before it. */
+  id?: string;
+  before?: string;
 }
+
+/** The mailbox of Gmail that holds every mail, in the language of an account that speaks English. */
+const ALL = '[Gmail]/All Mail';
 
 const bytes = (text: string) => Buffer.from(text, 'utf8').toString('latin1');
 const plain = (body: string): Part => ({ type: 'text/plain', beside: '"CHARSET" "utf-8"', body });
@@ -218,6 +234,10 @@ function asks(search: string): (mail: Mailed) => boolean {
       const term = next().toLowerCase();
       return (mail) => (JSON.stringify(place(mail)) ?? '').toLowerCase().includes(term);
     }
+    if (word === 'X-GM-THRID') {
+      const id = next();
+      return ({ thread }) => thread === id;
+    }
     if (word !== 'OR') throw new Error(`The stand-in does not know ${word}`);
     const [one, other] = [key(), key()];
     return (mail) => one(mail) || other(mail);
@@ -235,10 +255,22 @@ function shown(mail: Mailed, uid: number, items: string): string {
     const [, day, month, year, time] = new Date(mail.date).toUTCString().split(' ');
     given.push(`INTERNALDATE "${day}-${month}-${year} ${time} +0000"`);
   }
+  if (items.includes('X-GM-THRID')) given.push(`X-GM-THRID ${mail.thread}`);
+  if (/\bFLAGS\b/.test(items)) given.push(`FLAGS (${mail.flags ?? ''})`);
   if (items.includes('ENVELOPE')) {
-    const [name, box, host] = (mail.from ?? []).map(literal);
-    const who = name ? `((${name} NIL ${box} ${host}))` : 'NIL';
-    given.push(`ENVELOPE (NIL ${literal(mail.subject)} ${who} NIL NIL NIL NIL NIL NIL NIL)`);
+    const person = (one: Mailed['from']) => {
+      const [name, box, host] = (one ?? []).map(literal);
+      return name ? `((${name} NIL ${box} ${host}))` : 'NIL';
+    };
+    const [who, answers] = [person(mail.from), person(mail.answers)];
+    given.push(
+      `ENVELOPE (NIL ${literal(mail.subject)} ${who} NIL ${answers} NIL NIL NIL NIL ${literal(mail.id)})`,
+    );
+  }
+  const [, lines] = /BODY\.PEEK\[HEADER\.FIELDS \(([^)]*)\)\]/.exec(items) ?? [];
+  if (lines) {
+    const head = mail.before === undefined ? '' : `References: ${mail.before}\r\n`;
+    given.push(`BODY[HEADER.FIELDS (${lines})] ${literal(`${head}\r\n`)}`);
   }
   if (items.includes('BODYSTRUCTURE')) {
     const all = parts.map(structure).join('');
@@ -266,11 +298,23 @@ const MORE =
  * FETCH of a body without PEEK: it marks the mail as read.
  */
 const READS =
-  /^(?:CAPABILITY|ID \([^()]*\)|AUTHENTICATE PLAIN|NAMESPACE|(?:LIST|LSUB) "" "INBOX".*|EXAMINE INBOX|UID SEARCH .+|UID FETCH [\d,:]+ \((?!.*\bBODY\[).+\))$/;
+  /^(?:CAPABILITY|ID \([^()]*\)|AUTHENTICATE PLAIN|NAMESPACE|(?:LIST|LSUB) "" "(?:INBOX|\*|\[Gmail\]\/All Mail)".*|EXAMINE (?:INBOX|"\[Gmail\]\/All Mail")|UID SEARCH .+|UID FETCH [\d,:]+ \((?!.*\bBODY\[).+\))$/;
 const writes = (said: readonly string[]) => said.filter((command) => !READS.test(command));
 
 /** The inboxes of a test: what each one was told, and how many lines to it are open. */
 const inboxes: { said: string[]; open: () => number }[] = [];
+
+/** Holds each inbox of a test to what every look at the mail promises, whatever the test is about. */
+async function untouched() {
+  vi.useRealTimers();
+  for (const { said, open } of inboxes.splice(0)) {
+    expect(writes(said), 'nothing in the mailbox is changed').toEqual([]);
+    await vi.waitFor(() => expect(open(), 'the connection is closed').toBe(0));
+  }
+}
+
+/** An hour of the days before the test. */
+const ago = (hours: number) => new Date(at.getTime() - hours * 3_600_000).toISOString();
 
 /**
  * Stands in for the server of Gmail that gives out mail. The first mail has the number 1, and so
@@ -280,15 +324,28 @@ async function inbox(mails: Mailed[] = [], other: Record<string, string | null> 
   const said: string[] = [];
   const signed: string[] = [];
   const lines = new Set<tls.TLSSocket>();
+  /** True while the mailbox that holds every mail is the open one. */
+  let whole = false;
   const answer = (command: string): string[] => {
     const [, verb = '', rest = ''] = /^(?:UID )?(\S+) ?(.*)$/.exec(command) ?? [];
-    const numbered = mails.map((mail, at) => ({ mail, uid: at + 1 }));
+    // A mail has one number in the inbox and another one in the mailbox that holds every mail.
+    const numbered = mails
+      .map((mail, at) => ({ thread: `${7000 + at}`, ...mail }))
+      .filter(({ sent }) => whole || !sent)
+      .map((mail, at) => ({ mail, uid: at + 1 }));
     if (verb === 'CAPABILITY') return [`CAPABILITY ${OFFERS}${signed.length ? ` ${MORE}` : ''}`];
     if (verb === 'ID') return ['ID ("name" "GImap" "vendor" "Google, Inc.")'];
     if (verb === 'NAMESPACE') return ['NAMESPACE (("" "/")) NIL NIL'];
     if (verb === 'LSUB') return ['LSUB (\\HasNoChildren) "/" "INBOX"'];
-    if (verb === 'LIST') return ['LIST (\\HasNoChildren) "/" "INBOX"'];
-    if (verb === 'EXAMINE') return [`${mails.length} EXISTS`, 'OK [UIDVALIDITY 1] UIDs valid.'];
+    if (verb === 'LIST') {
+      const only = ['LIST (\\HasNoChildren) "/" "INBOX"'];
+      return rest.includes('*') ? [...only, `LIST (\\All \\HasNoChildren) "/" "${ALL}"`] : only;
+    }
+    if (verb === 'EXAMINE') {
+      whole = rest.includes(ALL);
+      const held = mails.filter(({ sent }) => whole || !sent).length;
+      return [`${held} EXISTS`, 'OK [UIDVALIDITY 1] UIDs valid.'];
+    }
     if (verb === 'SEARCH') {
       const wanted = asks(rest);
       const found = numbered.filter(({ mail }) => wanted(mail));
@@ -948,22 +1005,13 @@ describe('post', () => {
 describe('read', () => {
   /** The words that name the product: its project, and the host of its site. */
   const terms = ['gritship', 'www.gritship.com'];
-  /** An hour of the days before the test, the first one a moment ago. */
-  const ago = (hours: number) => new Date(at.getTime() - hours * 3_600_000).toISOString();
   const mailsOf = (fetched: Fetched) => (fetched.ok ? fetched.mails : fetched.why);
 
   beforeEach(async () => {
     const { smtp } = await gmail();
     await connect(google, { ...io, smtp });
   });
-  // For each test here, whatever it is about.
-  afterEach(async () => {
-    vi.useRealTimers();
-    for (const { said, open } of inboxes.splice(0)) {
-      expect(writes(said), 'nothing in the mailbox is changed').toEqual([]);
-      await vi.waitFor(() => expect(open(), 'the connection is closed').toBe(0));
-    }
-  });
+  afterEach(untouched);
 
   it('gives the 10 newest of the mails that name the product', async () => {
     // Every second mail names it, up to 12, in the subject, in the text, or by its host. They came
@@ -1387,6 +1435,342 @@ describe('read', () => {
     for (const spy of written) expect(spy).not.toHaveBeenCalled();
     for (const form of forms(PASS)) expect(JSON.stringify(answers)).not.toContain(form);
     // Nothing of a mail is kept on the disk.
+    expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
+  });
+});
+
+/** The words that name the product: its project, and the host of its site. */
+const terms = ['gritship', 'www.gritship.com'];
+const kim: Mailed['from'] = ['Kim Reader', 'kim', 'example.org'];
+const olive: Mailed['from'] = ['Olive Owner', 'owner', 'example.com'];
+const lunch = [plain('Lunch on Friday?')];
+const searches = (said: readonly string[]) => said.filter((command) => command.includes('SEARCH'));
+
+describe('conversations', () => {
+  const listed = async (imap: Io['imap'], sought = terms) => {
+    const got = await conversations(sought, { ...io, imap });
+    return got.ok ? got.conversations : got.why;
+  };
+
+  beforeEach(async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+  });
+  afterEach(untouched);
+
+  it('lists the conversations of the inbox that name the product, the newest first', async () => {
+    const { imap, said } = await inbox([
+      { date: ago(50), subject: 'GritShip is slow', thread: '77', from: kim },
+      { date: ago(30), subject: 'Rent', thread: '78', parts: lunch },
+      {
+        date: ago(20),
+        subject: '=?utf-8?B?R3LDvMOfZQ==?=',
+        thread: '79',
+        from: ['=?utf-8?Q?Zo=C3=AB_Example?=', 'Zoe', 'Example.org'],
+        parts: [plain('Is www.gritship.com yours?')],
+      },
+      { date: ago(10), subject: 'Re: GritShip is slow', thread: '77', from: kim, parts: lunch },
+      // The owner answered. That mail is in no inbox.
+      { date: ago(5), subject: 'Re: GritShip is slow', thread: '77', from: olive, sent: true },
+      // An answer that names the product no more. Its conversation shows with the mail before it.
+      { date: ago(1), subject: 'Thanks', thread: '77', from: kim, parts: lunch },
+    ]);
+
+    expect(await conversations(terms, { ...io, imap })).toEqual({
+      ok: true,
+      conversations: [
+        {
+          id: '77',
+          name: 'Kim Reader',
+          address: 'kim@example.org',
+          subject: 'Re: GritShip is slow',
+          date: ago(10),
+        },
+        {
+          id: '79',
+          name: 'Zoë Example',
+          address: 'zoe@example.org',
+          subject: 'Grüße',
+          date: ago(20),
+        },
+      ],
+    });
+    // In the subject and in the text, and not in who wrote or got a mail: see `read`.
+    expect(searches(said)).toEqual([
+      'UID SEARCH SINCE 24-Nov-2026 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
+    ]);
+    expect(said.some((command) => command.includes('BODY.PEEK'))).toBe(false);
+  });
+
+  it('shows 30 conversations, and looks back 30 days to the hour', async () => {
+    const mails = Array.from({ length: 40 }, (_, at) => ({
+      date: ago(1 + ((at * 7) % 40)),
+      subject: `GritShip ${1 + ((at * 7) % 40)}`,
+    }));
+    const { imap } = await inbox(mails);
+    expect(await listed(imap)).toMatchObject(
+      Array.from({ length: 30 }, (_, at) => ({ subject: `GritShip ${at + 1}` })),
+    );
+
+    const old = [ago(30 * 24 + 1), ago(30 * 24 - 1), ago(90 * 24)];
+    const { imap: older } = await inbox(old.map((date) => ({ date, subject: 'GritShip' })));
+    expect(await listed(older)).toMatchObject([{ date: ago(30 * 24 - 1) }]);
+
+    const { imap: empty } = await inbox();
+    expect(await conversations(terms, { ...io, imap: empty })).toEqual({
+      ok: true,
+      conversations: [],
+    });
+  });
+
+  it('cuts what a stranger wrote, and keeps no letter that breaks a line or hides', async () => {
+    const hidden = '\u202e\u200b\u034f\u{e0041}';
+    const long = 'x'.repeat(200_000);
+    const coded = (text: string) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+    const { imap } = await inbox([
+      {
+        date: ago(1),
+        from: [coded(`Sam\r\nBcc: other${hidden}\u0000${long}`), 'sam", "x', 'example.org'],
+        subject: coded(`GritShip${hidden}\r\n\u001b[2J\u0007Subject: ${long}`),
+      },
+      { date: ago(2), subject: 'GritShip', from: ['', '', ''] },
+      // Gmail gives every mail such a number. One without it cannot be opened, so it is not listed.
+      { date: ago(3), subject: 'GritShip', thread: '0' },
+    ]);
+
+    expect(await listed(imap)).toEqual([
+      {
+        id: '7000',
+        name: `Sam Bcc: other ${'x'.repeat(65)}`,
+        address: '',
+        subject: `GritShip [2J Subject: ${'x'.repeat(128)}`,
+        date: ago(1),
+      },
+      { id: '7001', name: '', address: '', subject: 'GritShip', date: ago(2) },
+    ]);
+  });
+
+  it('signs in for no word that could be a part of a command', async () => {
+    const { imap, signed } = await inbox([{ date: ago(1), subject: 'GritShip' }]);
+    expect(await listed(imap, ['x"\r\na9 DELETE INBOX', 'gritship" OR ALL "', ''])).toBe('terms');
+    expect(await listed(imap, [])).toBe('terms');
+    expect(signed).toEqual([]);
+  });
+
+  it('says why it lists nothing, and takes no refusal for an inbox that holds nothing', async () => {
+    const mails = [{ date: ago(1), subject: 'GritShip' }];
+    for (const command of ['EXAMINE', 'UID SEARCH', 'UID FETCH']) {
+      const { imap } = await inbox(mails, { [command]: `NO what ${PASS} may hold` });
+      expect(await listed(imap), command).toBe('failed');
+    }
+    const { imap: closed } = await inbox(mails, {
+      PASSWORD: 'NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)',
+    });
+    expect(await listed(closed)).toBe('signin');
+
+    const { imap, said } = await inbox(mails);
+    expect(await conversations(terms, { ...io, ...vault(), imap })).toEqual({
+      ok: false,
+      why: 'locked',
+    });
+    remove('gmail', io.root);
+    expect(await listed(imap)).toBe('none');
+    expect(said).toEqual([]);
+  });
+});
+
+describe('conversation', () => {
+  const opened = async (imap: Io['imap'], id: unknown = '77') => {
+    const got = await conversation(id, terms, { ...io, imap });
+    return got.ok ? got : got.why;
+  };
+  const talk: Mailed[] = [
+    {
+      date: ago(50),
+      subject: 'GritShip is slow',
+      thread: '77',
+      from: kim,
+      parts: [plain('Hello,\r\n\r\nGritShip takes a minute to open.  \r\n\r\n\r\n\r\nKim')],
+    },
+    { date: ago(40), subject: 'Rent', thread: '78', parts: lunch },
+    {
+      date: ago(30),
+      subject: 'Re: GritShip is slow',
+      thread: '77',
+      from: olive,
+      sent: true,
+      parts: [plain('We look at it.')],
+    },
+    { date: ago(20), subject: 'Re: GritShip is slow', thread: '77', from: kim, parts: [page] },
+  ];
+
+  beforeEach(async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+  });
+  afterEach(untouched);
+
+  it('gives the mails of one conversation, the oldest first, with what the owner sent', async () => {
+    const { imap, said } = await inbox(talk);
+
+    expect(await conversation('77', terms, { ...io, imap })).toEqual({
+      ok: true,
+      subject: 'Re: GritShip is slow',
+      from: 'owner@example.com',
+      to: 'kim@example.org',
+      messages: [
+        {
+          own: false,
+          name: 'Kim Reader',
+          address: 'kim@example.org',
+          date: ago(50),
+          text: 'Hello,\n\nGritShip takes a minute to open.\n\nKim',
+        },
+        {
+          own: true,
+          name: 'Olive Owner',
+          address: 'owner@example.com',
+          date: ago(30),
+          text: 'We look at it.',
+        },
+        {
+          own: false,
+          name: 'Kim Reader',
+          address: 'kim@example.org',
+          date: ago(20),
+          text: NO_TEXT,
+        },
+      ],
+    });
+    // The inbox does not hold what the owner sent, so Gmail is asked for the mailbox that does.
+    expect(said.filter((command) => command.startsWith('EXAMINE'))).toEqual([`EXAMINE "${ALL}"`]);
+    expect(searches(said)).toEqual([
+      'UID SEARCH X-GM-THRID 77 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
+      'UID SEARCH X-GM-THRID 77',
+    ]);
+  });
+
+  it('opens no conversation that does not name the product, and none without a number', async () => {
+    const { imap, said, signed } = await inbox(talk);
+    expect(await opened(imap, '78')).toBe('gone');
+    expect(await opened(imap, '79')).toBe('gone');
+    // Nothing of a mail was asked for.
+    expect(said.filter((command) => command.includes('FETCH'))).toEqual([]);
+
+    const before = signed.length;
+    for (const id of ['', '0', '077', 'abc', '77 OR ALL', '77\r\na1 DELETE INBOX', 77, null]) {
+      expect(await opened(imap, id), JSON.stringify(id)).toBe('gone');
+    }
+    expect(await opened(imap, '9'.repeat(21))).toBe('gone');
+    expect(signed).toHaveLength(before);
+  });
+
+  it('says where an answer goes: to the newest mail of another person', async () => {
+    const own = { thread: '77', subject: 'GritShip', from: olive, sent: true };
+    const { imap } = await inbox([
+      { date: ago(9), thread: '77', subject: 'GritShip', from: kim },
+      { date: ago(8), ...own },
+      {
+        date: ago(7),
+        thread: '77',
+        subject: 'GritShip',
+        from: ['A form', 'no-reply', 'forms.example.net'],
+        answers: ['Sam', 'Sam', 'Example.org'],
+      },
+      { date: ago(6), ...own },
+    ]);
+    expect(await opened(imap)).toMatchObject({ to: 'sam@example.org' });
+
+    // An address that has not the form of one leads nowhere, and the sender is asked.
+    const { imap: odd } = await inbox([
+      { date: ago(9), thread: '77', from: kim, answers: ['Sam', 'sam, other', 'example.org'] },
+    ]);
+    expect(await opened(odd)).toMatchObject({ to: 'kim@example.org' });
+
+    const { imap: alone } = await inbox([
+      { date: ago(9), ...own },
+      { date: ago(8), thread: '77', subject: 'GritShip', from: ['', '', ''] },
+    ]);
+    expect(await opened(alone)).toMatchObject({ to: null });
+  });
+
+  it('shows the 20 newest mails, and no draft', async () => {
+    const mails = Array.from({ length: 25 }, (_, at) => ({
+      date: ago(100 - at),
+      subject: 'GritShip',
+      thread: '77',
+      from: kim,
+      parts: [plain(`Mail ${at}`)],
+    }));
+    const draft = { date: ago(1), thread: '77', sent: true, from: olive, flags: '\\Seen \\Draft' };
+    const { imap } = await inbox([...mails, draft]);
+
+    const got = await opened(imap);
+
+    expect(got).toMatchObject({
+      to: 'kim@example.org',
+      messages: Array.from({ length: 19 }, (_, at) => ({ text: `Mail ${at + 6}` })),
+    });
+  });
+
+  it('keeps the lines of a text, cuts it, and keeps no letter that steers a screen', async () => {
+    const hidden = '\u202e\u200b\u034f\u{e0041}';
+    const head = `On${hidden}e\ttwo  \r\n\u001b[2J\u0007\u0008three\rfour\u2028five\n\n\n\n\n`;
+    const { imap, said } = await inbox([
+      {
+        date: ago(1),
+        thread: '77',
+        subject: 'GritShip',
+        parts: [plain(bytes(`\r\n ${head}${'é'.repeat(30_000)}`))],
+      },
+    ]);
+
+    const shown = 'One two\n[2Jthree\nfour\nfive\n\n';
+    expect(await opened(imap)).toMatchObject({
+      messages: [{ text: `${shown}${'é'.repeat(20_000 - shown.length)}` }],
+    });
+    // The rest of a long mail stays where it is.
+    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.131072>'))).toHaveLength(1);
+  });
+
+  it('shows what came in when Gmail names no mailbox that holds every mail', async () => {
+    const { imap, said } = await inbox(talk, { 'LIST "" "*"': 'OK Success' });
+
+    expect(await opened(imap)).toMatchObject({
+      messages: [{ date: ago(50) }, { date: ago(20) }],
+    });
+    expect(said.filter((command) => command.startsWith('EXAMINE'))).toEqual(['EXAMINE INBOX']);
+  });
+
+  it('says why it opens nothing, and takes no refusal for a conversation that is gone', async () => {
+    for (const command of ['LIST "" "*"', 'EXAMINE', 'UID SEARCH', 'UID FETCH']) {
+      const { imap } = await inbox(talk, { [command]: `NO what ${PASS} may hold` });
+      expect(await opened(imap), command).toBe('failed');
+    }
+    const { imap, said } = await inbox(talk);
+    expect(await conversation('77', [], { ...io, imap })).toEqual({ ok: false, why: 'terms' });
+    remove('gmail', io.root);
+    expect(await opened(imap)).toBe('none');
+    expect(said).toEqual([]);
+  });
+
+  it('writes no word about a conversation, and keeps nothing of it', async () => {
+    const { imap } = await inbox(talk);
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => {}),
+    );
+    const written = [vi.spyOn(fs, 'write'), vi.spyOn(fs, 'writeSync')];
+    // A test before this one can have left its spies, and they saw the connection being stored.
+    for (const spy of written) spy.mockClear();
+
+    const answers = [
+      await conversations(terms, { ...io, imap }),
+      await conversation('77', terms, { ...io, imap }),
+    ];
+
+    expect(answers.map(({ ok }) => ok)).toEqual([true, true]);
+    for (const spy of [...spies, ...written]) expect(spy).not.toHaveBeenCalled();
+    for (const form of forms(PASS)) expect(JSON.stringify(answers)).not.toContain(form);
     expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
   });
 });

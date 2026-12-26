@@ -21,6 +21,11 @@ const places: [Place, string][] = [
   [{ on: 'changes' }, '/changes'],
   [{ on: 'drafts', tab: 'waiting', id: null }, '/drafts'],
   [{ on: 'drafts', tab: 'sent', id: 3 }, '/drafts/3?tab=sent'],
+  [{ on: 'mailbox', talk: null }, '/mailbox'],
+  [
+    { on: 'mailbox', talk: { service: 'gmail', id: '1278455344230334865' } },
+    '/mailbox/gmail/1278455344230334865',
+  ],
   [{ on: 'activity', who: null }, '/activity'],
   [{ on: 'activity', who: 'forge' }, '/activity?who=forge'],
   [{ on: 'activity', who: 2 }, '/activity?who=2'],
@@ -73,6 +78,23 @@ describe('the address of a screen', () => {
       expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+    // A conversation is named by its service and by what the service calls it. Half of that, or
+    // a sign that no service uses, names none.
+    for (const rest of [
+      'mailbox/gmail',
+      'mailbox/77',
+      'mailbox/other/77',
+      'mailbox/gmail/',
+      'mailbox/gmail/7%207',
+      'mailbox/gmail/<b>',
+      `mailbox/gmail/${'7'.repeat(121)}`,
+    ]) {
+      expect(place(rest), rest).toEqual({ on: 'mailbox', talk: null });
+    }
+    expect(place('mailbox/resend/a-1:b.2_c')).toEqual({
+      on: 'mailbox',
+      talk: { service: 'resend', id: 'a-1:b.2_c' },
+    });
   });
 });
 
@@ -149,6 +171,9 @@ describe('screenOf', () => {
       of({ on: 'drafts', tab: 'waiting', id: null }),
     );
     expect(of({ on: 'activity', who: 'forge' })).toBe(of({ on: 'activity', who: null }));
+    expect(of({ on: 'mailbox', talk: { service: 'gmail', id: '77' } })).toBe(
+      of({ on: 'mailbox', talk: null }),
+    );
   });
 
   it('is another one for each screen, each task, each agent and each project', () => {

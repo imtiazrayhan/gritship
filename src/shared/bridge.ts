@@ -5,7 +5,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
-import type { Connected, Connection, Form, Service } from './mail';
+import type { Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
@@ -191,5 +191,19 @@ export interface Bridge {
     connect(form: Form): Promise<Connected>;
     /** Deletes a connection and its secret from this Mac, and returns the ones that are left. */
     remove(service: Service): Promise<Connection[]>;
+  };
+  mailbox: {
+    /**
+     * The Mailbox of a project: the conversations in the mail connections of the owner that name
+     * it. This reads the mail now, which takes seconds, and keeps nothing. No AI is asked.
+     */
+    known(name: string): Promise<Mailbox>;
+    /** One conversation of the Mailbox of a project with its mails, read now. */
+    read(name: string, service: Service, id: string): Promise<Opened>;
+    /**
+     * Opens a conversation at its service, in the browser of the user. False when there is none
+     * to open.
+     */
+    page(service: Service, id: string): Promise<boolean>;
   };
 }

@@ -1,8 +1,9 @@
-// The mail connections of the owner, the way an email goes out through one, and the way the newest
-// mail of Gmail comes in. These are the only two secrets that GritShip holds: an app password of
-// Gmail, and an API key of Resend. The page sends a secret here once. From then on it is on the
-// disk, encrypted with a key that is in the keychain of the Mac. It is read again for one email, or
-// for one look into the inbox, and goes to one server.
+// The mail connections of the owner, the way an email goes out through one, and the way the mail
+// of Gmail comes in: the newest mail for an agent, and the conversations of the Mailbox. These are
+// the only two secrets that GritShip holds: an app password of Gmail, and an API key of Resend.
+// The page sends a secret here once. From then on it is on the disk, encrypted with a key that is
+// in the keychain of the Mac. It is read again for one email, or for one look at the mail, and
+// goes to one server.
 //
 // No secret is in an answer, in a reason, in a log, or in a program that GritShip starts. What a
 // server or a library says can hold anything, so none of it leaves this file: it becomes one of
@@ -11,13 +12,23 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { ImapFlow, type ImapFlowError, type MessageStructureObject } from 'imapflow';
+import {
+  ImapFlow,
+  type ImapFlowError,
+  type MessageEnvelopeObject,
+  type MessageStructureObject,
+  type SearchObject,
+} from 'imapflow';
 import MailComposer from 'nodemailer/lib/mail-composer';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import type {
   Connected,
   Connection,
+  Conversation,
   Fetched,
+  Listed,
+  Message,
+  Opened,
   Received,
   Refusal,
   Service,
@@ -424,6 +435,21 @@ const DAY = 24 * 60 * 60 * 1000;
 /** What stands in place of the text of a mail that has only a page of HTML, or nothing. */
 export const NO_TEXT = 'This mail has no plain text.';
 
+/** The days that the Mailbox goes back in the inbox, and the conversations that it lists. */
+export const BOX_DAYS = 30;
+export const TALKS = 30;
+/** The mails of one conversation that the Mailbox shows: its newest ones. */
+export const TALK = 20;
+/**
+ * The letters that are kept of the text of one mail of a conversation, and the bytes that are
+ * asked for of it. The owner reads a mail there to answer it, so this is far more than an agent
+ * gets, and still not what a stranger chose to send.
+ */
+const WHOLE = 20_000;
+const WHOLE_BYTES = 128 * 1024;
+/** The form of the number that Gmail gives a conversation. It becomes part of a command. */
+const THREAD = /^[1-9]\d{0,19}$/;
+
 /**
  * The form of a word to look for: the name of a project, or a host. It becomes part of a command,
  * so no letter passes that could end the word or begin another command.
@@ -436,6 +462,24 @@ const TERM = /^[a-z\d][\w. -]{1,252}$/i;
  */
 const outside = (words: string | undefined, max: number) =>
   line((words ?? '').replace(/\p{Default_Ignorable_Code_Point}/gu, ''), max);
+
+/**
+ * The text of a mail with its line breaks, cut to size. A letter that cannot be seen is left out,
+ * and so is every sign that steers a screen. Empty lines that follow each other become one.
+ */
+const passage = (words: string, max: number) =>
+  [
+    ...words
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+      .replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
+      .replace(/\t/g, ' ')
+      .replace(/[^\P{Cc}\n]/gu, '')
+      .replace(/[^\S\n]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+  ]
+    .slice(0, max)
+    .join('');
 
 /**
  * The part of a mail that is its plain text, or null. A part with the name of a file is an
@@ -491,24 +535,59 @@ function unfetched(error: ImapFlowError): Unfetched {
   return broken.test(code) || code === 'CONNECT_TIMEOUT' ? 'offline' : 'failed';
 }
 
+/**
+ * The mails of the open mailbox that have a term in the subject or in the text, and that `more`
+ * fits too. Not in the whole mail. That has the line that says to whom it went, and an owner whose
+ * address is at the host of the product would get every mail of the inbox.
+ */
+async function named(
+  client: ImapFlow,
+  terms: readonly string[],
+  more: SearchObject,
+): Promise<number[]> {
+  const found = await client.search(
+    { ...more, or: terms.flatMap((term) => [{ subject: term }, { body: term }]) },
+    { uid: true, strict: true },
+  );
+  // The package says so when Gmail refused the search. That must not read as an empty inbox.
+  if (!found) throw new Error('refused');
+  return found;
+}
+
+/** Who a mail says that it is from. Both are words of a stranger. */
+function sender(envelope: MessageEnvelopeObject | undefined): Pick<Received, 'name' | 'address'> {
+  const [from] = envelope?.from ?? [];
+  return { name: outside(from?.name, NAME), address: addressOf(from?.address) ?? '' };
+}
+
+/** The start of the plain text of one mail, as words, or null when it has none. */
+async function textOf(
+  client: ImapFlow,
+  uid: number,
+  structure: MessageStructureObject | undefined,
+  most: number,
+): Promise<string | null> {
+  const plain = plainOf(structure);
+  if (!plain) return null;
+  // A mail of one part has no number for it.
+  const key = plain.part ?? 'text';
+  const body = await client.fetchOne(
+    `${uid}`,
+    { bodyParts: [{ key, start: 0, maxLength: most }] },
+    { uid: true },
+  );
+  const bytes = body ? body.bodyParts?.get(key) : null;
+  return bytes ? decoded(bytes, plain) : null;
+}
+
 /** The newest mails of a client that is signed in, of those with a term in the subject or the text. */
 async function newest(client: ImapFlow, terms: readonly string[], now: Date): Promise<Received[]> {
   // Opened to read: Gmail then lets this connection change nothing, and marks no mail as read.
   await client.mailboxOpen('INBOX', { readOnly: true });
   const since = now.getTime() - DAYS * DAY;
-  const found = await client.search(
-    {
-      // A search knows days and no hours, and the days of a time zone of its own. So it starts one
-      // day early, and the dates below decide.
-      since: new Date(since - DAY),
-      // Not in the whole mail. That has the line that says to whom it went, and an owner whose
-      // address is at the host of the product would get every mail of the inbox.
-      or: terms.flatMap((term) => [{ subject: term }, { body: term }]),
-    },
-    { uid: true, strict: true },
-  );
-  // The package says so when Gmail refused the search. That must not read as an empty inbox.
-  if (!found) throw new Error('refused');
+  // A search knows days and no hours, and the days of a time zone of its own. So it starts one
+  // day early, and the dates below decide.
+  const found = await named(client, terms, { since: new Date(since - DAY) });
   if (!found.length) return [];
   // The numbers follow the order in which mails came into the inbox. An old mail that the owner
   // moved back there has a new one, so the date decides. It is Gmail's, and no word of the sender.
@@ -520,43 +599,146 @@ async function newest(client: ImapFlow, terms: readonly string[], now: Date): Pr
     .slice(0, MAILS);
   const mails: Received[] = [];
   for (const { uid, date } of last) {
-    const one = `${uid}`;
-    const mail = await client.fetchOne(one, { envelope: true, bodyStructure: true }, { uid: true });
+    const mail = await client.fetchOne(
+      `${uid}`,
+      { envelope: true, bodyStructure: true },
+      { uid: true },
+    );
     // Deleted by the owner a moment ago.
     if (!mail) continue;
-    const plain = plainOf(mail.bodyStructure);
-    // A mail of one part has no number for it.
-    const key = plain?.part ?? 'text';
-    const body =
-      plain &&
-      (await client.fetchOne(
-        one,
-        { bodyParts: [{ key, start: 0, maxLength: BYTES }] },
-        { uid: true },
-      ));
-    const bytes = body ? body.bodyParts?.get(key) : null;
-    const [from] = mail.envelope?.from ?? [];
+    const text = await textOf(client, uid, mail.bodyStructure, BYTES);
     mails.push({
-      name: outside(from?.name, NAME),
-      address: addressOf(from?.address) ?? '',
+      ...sender(mail.envelope),
       subject: outside(mail.envelope?.subject, TITLE),
       date: date.toISOString(),
-      text: (plain && bytes && outside(decoded(bytes, plain), TEXT)) || NO_TEXT,
+      text: (text !== null && outside(text, TEXT)) || NO_TEXT,
     });
   }
   return mails;
 }
 
 /**
- * Reads the newest mail of the connected Gmail that names a product: at most 10 mails of the last
- * 14 days that have one of the terms in the subject or in the text, such as the name of the project
- * and the host of its site. A term that does not have the form of one is left out. It changes
- * nothing in the mailbox, fetches no attachment, and keeps nothing. Strangers wrote what comes
- * back: see `Received`.
+ * The conversations in the inbox that name a term, the one with the newest mail first. Gmail
+ * gives every mail the number of its conversation, and a conversation shows here with the newest
+ * of its mails that name a term.
  */
-export async function read(terms: readonly string[], io: Vault & Partial<Io>): Promise<Fetched> {
+async function talks(
+  client: ImapFlow,
+  terms: readonly string[],
+  now: Date,
+): Promise<Conversation[]> {
+  await client.mailboxOpen('INBOX', { readOnly: true });
+  const since = now.getTime() - BOX_DAYS * DAY;
+  // One day early, and the dates below decide: see `newest`.
+  const found = await named(client, terms, { since: new Date(since - DAY) });
+  if (!found.length) return [];
+  const dated = await client.fetchAll(
+    found.slice(-LOOKED),
+    { internalDate: true, threadId: true },
+    { uid: true },
+  );
+  const last = new Map<string, { uid: number; date: Date }>();
+  for (const { uid, internalDate, threadId = '' } of dated) {
+    const date = new Date(internalDate ?? NaN);
+    if (!THREAD.test(threadId) || !(date.getTime() >= since)) continue;
+    const newer = last.get(threadId);
+    if (!newer || newer.date < date) last.set(threadId, { uid, date });
+  }
+  const shown = [...last]
+    .map(([id, mail]) => ({ id, ...mail }))
+    .sort((one, other) => other.date.getTime() - one.date.getTime())
+    .slice(0, TALKS);
+  if (!shown.length) return [];
+  const heads = await client.fetchAll(
+    shown.map(({ uid }) => uid),
+    { envelope: true },
+    { uid: true },
+  );
+  return shown.map(({ id, uid, date }) => {
+    // Without a head when the owner deleted the mail a moment ago.
+    const { envelope } = heads.find((head) => head.uid === uid) ?? {};
+    return {
+      id,
+      ...sender(envelope),
+      subject: outside(envelope?.subject, TITLE),
+      date: date.toISOString(),
+    };
+  });
+}
+
+/** One conversation as Gmail holds it: what the Mailbox shows of it. */
+interface Whole {
+  subject: string;
+  messages: Message[];
+  /** The address that an answer goes to, or null when no mail of another person gives one. */
+  to: string | null;
+}
+
+/**
+ * One conversation with the mails that the owner sent in it, or null when none of its mails
+ * names a term: then it is no conversation of this project, whoever asks for it. `own` is the
+ * address of the owner.
+ */
+async function whole(
+  client: ImapFlow,
+  id: string,
+  terms: readonly string[],
+  own: string,
+): Promise<Whole | null> {
+  // The inbox holds what came in. What the owner sent is in another mailbox, and Gmail has one
+  // that holds both. Its name is in the language of the account, so Gmail is asked which it is.
+  const boxes = await client.list();
+  const all = boxes.find((box) => box.specialUse === '\\All' && !box.flags.has('\\Noselect'));
+  // An owner can hide that mailbox from programs. Then the conversation is what came in.
+  await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
+  if (!(await named(client, terms, { threadId: id })).length) return null;
+  const found = await client.search({ threadId: id }, { uid: true });
+  if (!found) throw new Error('refused');
+  const heads = await client.fetchAll(
+    found.slice(-TALK),
+    { internalDate: true, flags: true, envelope: true, bodyStructure: true },
+    { uid: true },
+  );
+  const mails = heads
+    // A draft is no mail yet: nobody got it.
+    .filter(({ flags }) => !flags?.has('\\Draft'))
+    .map((head) => ({ ...head, date: new Date(head.internalDate ?? NaN) }))
+    .filter(({ date }) => !Number.isNaN(date.getTime()))
+    .sort((one, other) => one.date.getTime() - other.date.getTime());
+  const messages: Message[] = [];
+  let to: string | null = null;
+  for (const { uid, date, envelope, bodyStructure } of mails) {
+    const from = sender(envelope);
+    const mine = from.address === own;
+    const text = await textOf(client, uid, bodyStructure, WHOLE_BYTES);
+    messages.push({
+      own: mine,
+      ...from,
+      date: date.toISOString(),
+      text: (text !== null && passage(text, WHOLE)) || NO_TEXT,
+    });
+    // An answer goes where the newest mail of another person asks for it.
+    if (!mine) to = addressOf(envelope?.replyTo?.[0]?.address) ?? (from.address || null);
+  }
+  if (!messages.length) return null;
+  return { subject: outside(mails.at(-1)?.envelope?.subject, TITLE), messages, to };
+}
+
+/** What a look into Gmail gives: what was read, or why nothing was. */
+type Looked<T> = { ok: true; got: T } | { ok: false; why: Unfetched };
+
+/**
+ * Signs in to the connected Gmail for one piece of reading, and closes the connection after it.
+ * `work` gets the terms that have the form of one, and the address of the owner. No app password
+ * is opened without a term: every look is for the mail that names a product.
+ */
+async function look<T>(
+  terms: readonly string[],
+  io: Vault & Partial<Io>,
+  work: (client: ImapFlow, sought: readonly string[], own: string, now: Date) => Promise<T>,
+): Promise<Looked<T>> {
   const at = real(io);
-  const no = (why: Unfetched): Fetched => ({ ok: false, why });
+  const no = (why: Unfetched): Looked<T> => ({ ok: false, why });
   const kept = load(at.root).gmail;
   if (!kept) return no('none');
   const sought = terms.filter((term) => TERM.test(term));
@@ -587,7 +769,7 @@ export async function read(terms: readonly string[], io: Vault & Partial<Io>): P
     logger: false,
     // Without this it tells the server the version of macOS.
     clientInfo: { name: 'GritShip', version: '', vendor: '', 'support-url': '', os: '' },
-    // It asks for nothing that this one look does not need.
+    // It asks for nothing that one look does not need.
     disableAutoIdle: true,
     disableAutoEnable: true,
     disableCompression: true,
@@ -603,7 +785,7 @@ export async function read(terms: readonly string[], io: Vault & Partial<Io>): P
   }, TIME);
   try {
     await client.connect();
-    return { ok: true, mails: await newest(client, sought, at.now()) };
+    return { ok: true, got: await work(client, sought, kept.address, at.now()) };
   } catch (error) {
     // What Gmail or the package says can hold anything, so only the reason leaves this file.
     return no(late ? 'late' : unfetched(error as ImapFlowError));
@@ -611,4 +793,50 @@ export async function read(terms: readonly string[], io: Vault & Partial<Io>): P
     clearTimeout(clock);
     client.close();
   }
+}
+
+/**
+ * Reads the newest mail of the connected Gmail that names a product: at most 10 mails of the last
+ * 14 days that have one of the terms in the subject or in the text, such as the name of the project
+ * and the host of its site. A term that does not have the form of one is left out. It changes
+ * nothing in the mailbox, fetches no attachment, and keeps nothing. Strangers wrote what comes
+ * back: see `Received`.
+ */
+export async function read(terms: readonly string[], io: Vault & Partial<Io>): Promise<Fetched> {
+  const looked = await look(terms, io, (client, sought, _, now) => newest(client, sought, now));
+  return looked.ok ? { ok: true, mails: looked.got } : looked;
+}
+
+/**
+ * Lists the conversations of the connected Gmail that name a product, for the Mailbox: at most 30,
+ * of the mails of the last 30 days in the inbox that have one of the terms in the subject or in
+ * the text. It changes nothing in the mailbox and keeps nothing.
+ */
+export async function conversations(
+  terms: readonly string[],
+  io: Vault & Partial<Io>,
+): Promise<Listed> {
+  const looked = await look(terms, io, (client, sought, _, now) => talks(client, sought, now));
+  return looked.ok ? { ok: true, conversations: looked.got } : looked;
+}
+
+/**
+ * Reads one conversation of the connected Gmail, for the Mailbox: its 20 newest mails, with the
+ * ones that the owner sent, each with its plain text. `id` is what `conversations` gave. A
+ * conversation of which no mail names a term is not opened. It changes nothing in the mailbox, so
+ * no mail is marked as read, fetches no attachment, and keeps nothing.
+ */
+export async function conversation(
+  id: unknown,
+  terms: readonly string[],
+  io: Vault & Partial<Io>,
+): Promise<Opened> {
+  if (typeof id !== 'string' || !THREAD.test(id)) return { ok: false, why: 'gone' };
+  let from = '';
+  const looked = await look(terms, io, (client, sought, own) => {
+    from = own;
+    return whole(client, id, sought, own);
+  });
+  if (!looked.ok) return looked;
+  return looked.got ? { ok: true, ...looked.got, from } : { ok: false, why: 'gone' };
 }

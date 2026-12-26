@@ -242,15 +242,17 @@ describe('what an own agent gets of the mail', () => {
   // without the owner, and Signal writes to people.
   it('is asked for in the file of the own agents, and in no other one of the engine', () => {
     const folder = fileURLToPath(new URL('.', import.meta.url));
+    const code = (file: string) => fs.readFileSync(path.join(folder, file), 'utf8');
     const using = fs
       .readdirSync(folder)
       .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
-      .filter((file) =>
-        /from '\.\/gmail'|import\('\.\/gmail'\)/.test(
-          fs.readFileSync(path.join(folder, file), 'utf8'),
-        ),
-      );
+      .filter((file) => /from '\.\/gmail'|import\('\.\/gmail'\)/.test(code(file)));
 
-    expect(using).toEqual(['agents.ts']);
+    expect(using).toEqual(['agents.ts', 'mailbox.ts']);
+    // The Mailbox shows mail to the owner and to no agent. It takes from here only the words that
+    // a mail of a project has to name, and nothing that reads one.
+    expect(code('mailbox.ts').match(/.*'\.\/gmail'.*/g)).toEqual([
+      "import { termsOf } from './gmail';",
+    ]);
   });
 });

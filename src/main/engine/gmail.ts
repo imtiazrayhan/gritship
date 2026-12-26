@@ -34,8 +34,8 @@ const NEWEST: Kind<Received> = {
     ].join('\n'),
 };
 
-/** What a mail has to name to count as one about the product. */
-const termsOf = ({ name, site }: Project) => [
+/** What a mail has to name to count as one about the product. The Mailbox goes by the same. */
+export const termsOf = ({ name, site }: Project) => [
   ...new Set([name, ...(site ? hostsOf(site).slice(0, 1) : [])]),
 ];
 

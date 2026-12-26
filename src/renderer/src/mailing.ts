@@ -32,7 +32,7 @@ export const KINDS: Record<Service, Kind> = {
   gmail: {
     name: 'Gmail',
     about:
-      'Sends from your Gmail address. GritShip can also read mail through it, for agents of your own.',
+      'Sends from your Gmail address. GritShip can also read mail through it: for the Mailbox of a project, and for agents of your own.',
     how: `You need an app password of Google. It has 16 letters, and it is not the password of your account. ${GOOGLE} Your account must use 2-Step Verification for that.`,
     address: 'Your Gmail address',
     example: 'you@gmail.com',
@@ -60,7 +60,7 @@ export const KINDS: Record<Service, Kind> = {
 
 /** What a mail connection is for, said above both. */
 export const ABOUT =
-  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product, for an agent of your own. It does that only where you switch Gmail on for a project and choose it for the agent. A connection is for all your projects.';
+  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product. It shows them to you in the Mailbox of a project, when you open that screen. An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent. A connection is for all your projects.';
 
 /** What happens with a secret, said before the user gives one. */
 export const KEEPING =

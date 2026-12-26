@@ -136,8 +136,8 @@ function given(words: Words, list: Listed, who: string): string {
   return `${who} got no list of ${many}. ${why[list.why] ?? ended}`;
 }
 
-/** Why GritShip read no mail. The run went on without it. */
-const UNREAD: Record<Unfetched, string> = {
+/** Why GritShip read no mail. The run went on without it. The Mailbox says most of these too. */
+export const UNREAD: Record<Unfetched, string> = {
   none: 'Gmail is not connected any more. Go to Settings and connect it.',
   terms:
     'GritShip had no word to look for: the name of the project needs two letters or more, and has to begin with a letter or a number.',

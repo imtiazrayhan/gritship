@@ -1,7 +1,9 @@
-/* The screens of the drafts and of Signal. What every screen shares is in app.css. */
+/* The screens of the drafts and of Signal. What every screen shares is in app.css. The Mailbox is
+   laid out like the drafts: a list, and beside it the one thing that is open. */
 
 /* Without an open draft the list stands here alone, with what is under it. */
-.drafts {
+.drafts,
+.mailbox {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -12,7 +14,8 @@
 }
 
 /* A list can be long. The draft stays beside the row that opened it, and scrolls by itself. */
-.drafts > .columns > div:last-child {
+.drafts > .columns > div:last-child,
+.mailbox > .columns > div:last-child {
   position: sticky;
   top: 24px;
   max-height: calc(100vh - 48px);
@@ -22,11 +25,13 @@
 
 /* Under a list the draft would be out of sight, so in a narrow window it stays beside it too. */
 @media (max-width: 1100px) {
-  .drafts > .columns {
+  .drafts > .columns,
+  .mailbox > .columns {
     flex-wrap: nowrap;
   }
 
-  .drafts > .columns > div {
+  .drafts > .columns > div,
+  .mailbox > .columns > div {
     flex-basis: 0;
   }
 }

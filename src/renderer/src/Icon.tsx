@@ -18,6 +18,7 @@ const SHAPES = {
       <path d="m4 7.5 8 5.5 8-5.5" />
     </>
   ),
+  mailbox: <path d="M3.5 13.5 6.5 5.5h11l3 8v5h-17zM3.5 13.5h5l1.2 2.5h4.6l1.2-2.5h5" />,
   activity: <path d="M3.5 12h4l2.5-7 4 14 2.5-7h4" />,
   settings: (
     <>

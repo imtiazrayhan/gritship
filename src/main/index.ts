@@ -30,12 +30,15 @@ import {
 } from './engine/helm';
 import {
   connect as connectMail,
+  conversation,
+  conversations,
   known as mailOf,
   post,
   read as readMail,
   remove as removeMail,
   type Vault,
 } from './engine/mail';
+import { known as mailboxOf, page as talkAt, talk, type Doors } from './engine/mailbox';
 import { correct } from './engine/profile';
 import { list } from './engine/project';
 import { radar } from './engine/radar';
@@ -159,8 +162,8 @@ async function open(address: string | null): Promise<boolean> {
 /**
  * Encrypts a secret of the owner with a key that Electron keeps in the keychain of the Mac, and
  * reads it again. The engine does not know Electron, so it gets these two from here. What reads
- * a secret is handed on for two uses only: to give an email to a server, and to read the inbox
- * for an agent of the owner.
+ * a secret is handed on for these uses only: to give an email to a server, to read the inbox for
+ * an agent of the owner, and to read the conversations of a project for its Mailbox.
  */
 const vault: Vault = {
   seal: async (secret) =>
@@ -168,6 +171,14 @@ const vault: Vault = {
       ? safeStorage.encryptStringAsync(secret)
       : null,
   unseal: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
+};
+
+/** What reads the mail of the owner for the Mailbox of a project. */
+const doors: Doors = {
+  gmail: {
+    list: (terms) => conversations(terms, vault),
+    read: (id, terms) => conversation(id, terms, vault),
+  },
 };
 
 /** Has an agent of the owner run, for the page or for Helm, with what reads the inbox for it. */
@@ -271,6 +282,12 @@ function start(): void {
   // What the owner typed is checked where it is read. It holds a secret, and no answer does.
   answer('mail:connect', (form) => connectMail(form, vault));
   answer('mail:remove', (service) => removeMail(service));
+  // The name of a project is only compared with the names on the disk. What names a conversation
+  // is checked where it is read, and a conversation that does not name the project is not opened.
+  answer('mailbox:known', (name) => mailboxOf(name, doors));
+  answer('mailbox:read', (name, service, id) => talk(name, service, id, doors));
+  // The engine makes the address, from the number of the conversation.
+  answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run

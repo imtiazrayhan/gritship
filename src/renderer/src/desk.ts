@@ -10,13 +10,14 @@ import type { Board, Changed, Closed, Own, Ran } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
-import type { Connection, Form, Service } from '../../shared/mail';
+import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
 import type { Signal, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
+import { keyOf, UNSHOWN } from './conversing';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
@@ -74,6 +75,10 @@ export interface Doing {
   draft: number;
   /** The kind of mail connection that is being made. */
   mail: Service;
+  /** The mail of the user is read for the list of the Mailbox. */
+  mailbox: true;
+  /** The conversation of the Mailbox that is read, by `keyOf`. */
+  talk: string;
 }
 
 /** What the page says about something that the user asked for: why it was not done, in most cases. */
@@ -97,6 +102,8 @@ export interface Said {
   services: { at: keyof Services; text: string };
   draft: { at: number; text: string };
   mail: { at: Service; text: string };
+  /** Why the app could not be asked for the Mailbox, or could not open a conversation at its service. */
+  mailbox: string;
 }
 
 /** How a run ended, by its agent. One of the user's own has its number. */
@@ -117,6 +124,14 @@ export interface State {
    * the screen does not take it away: an email that may be out is never forgotten.
    */
   posted: Partial<Record<number, Line>>;
+  /**
+   * The Mailbox of the project as it was read last, and its conversations that were read, by
+   * `keyOf`. Neither is there before the user opened the Mailbox. The app keeps no mail, so this
+   * is all there is of it: it stays while the project is open, and a change of the screen does
+   * not take it away.
+   */
+  mailbox?: Mailbox;
+  talks?: Partial<Record<string, Opened>>;
   /**
    * How the runs ended that the user started here. The app says only once why a run did not begin,
    * and has it on no record, so the facts forget it at the next look.
@@ -165,6 +180,12 @@ export interface Acts {
   send(id: number, service: Service): void;
   connect(form: Form): void;
   disconnect(service: Service): void;
+  /** Reads the Mailbox of the project now: the conversations of each mail connection. */
+  mailbox(): void;
+  /** Reads one conversation of the Mailbox now. */
+  talk(service: Service, id: string): void;
+  /** Opens a conversation at its service, in the browser of the user. */
+  show(service: Service, id: string): void;
 }
 
 export interface Desk {
@@ -219,6 +240,7 @@ const STANDS: {
   services: (_, { on }) => on === 'settings',
   draft: (_, { on }) => on === 'drafts',
   mail: (_, { on }) => on === 'settings',
+  mailbox: (_, { on }) => on === 'mailbox',
 };
 
 /** What is still said after the user left a place. */
@@ -415,6 +437,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       }
       glance();
     }
+  };
+
+  /** Takes the mail connections as they are now, after the user made or removed one. */
+  const joined = (mail: Connection[]) => {
+    take({ mail });
+    // What was read is the mail of an account that may not be connected any more.
+    set({ mailbox: undefined, talks: undefined });
   };
 
   const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
@@ -631,7 +660,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         async () => {
           const older = (state.facts.mail ?? []).some(({ service }) => service === form.service);
           const did = await app.mail.connect(form);
-          if (did.ok) take({ mail: did.connections });
+          if (did.ok) joined(did.connections);
           else say('mail', { at: form.service, text: snag(form.service, did.why, older) });
         },
       ),
@@ -639,8 +668,32 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     disconnect: (service) => {
       say('mail', null);
       void app.mail.remove(service).then(
-        (mail) => take({ mail }),
+        (mail) => joined(mail),
         () => say('mail', { at: service, text: BROKEN }),
+      );
+    },
+    mailbox: () => {
+      // One look at a time: each one signs in to the mail of the user.
+      if (state.doing.mailbox) return;
+      void act(['mailbox', true], ['mailbox', text], async () =>
+        set({ mailbox: await app.mailbox.known(name) }),
+      );
+    },
+    talk: (service, id) => {
+      const key = keyOf(service, id);
+      if (state.doing.talk === key) return;
+      void act(['talk', key], ['mailbox', text], async () => {
+        const opened = await app.mailbox.read(name, service, id);
+        set({ talks: { ...state.talks, [key]: opened } });
+      });
+    },
+    show: (service, id) => {
+      say('mailbox', null);
+      void app.mailbox.page(service, id).then(
+        (opened) => {
+          if (!opened) say('mailbox', UNSHOWN);
+        },
+        (error: unknown) => say('mailbox', failed(error)),
       );
     },
   };

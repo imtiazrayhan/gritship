@@ -57,19 +57,27 @@ describe('the secrets of the mail connections', () => {
   });
 
   // The same package can also write, mark, move and delete. A call that is not on this list needs a
-  // look at what it does to the mailbox of the owner.
-  it('open the inbox to read it, and for nothing else', () => {
+  // look at what it does to the mailbox of the owner. `list` asks which folders there are, for the
+  // one that holds a whole conversation, and changes none.
+  it('open a folder to read it, and for nothing else', () => {
     const calls = [...mail.matchAll(/\bclient\.(\w+)/g)].map(([, name]) => name);
     expect([...new Set(calls)].sort()).toEqual([
       'close',
       'connect',
       'fetchAll',
       'fetchOne',
+      'list',
       'mailboxOpen',
       'on',
       'search',
     ]);
-    expect(mail.match(/mailboxOpen\(.*/g)).toEqual(["mailboxOpen('INBOX', { readOnly: true });"]);
+    // The inbox for an agent and for the list of the Mailbox. For one conversation of the Mailbox,
+    // the folder of Gmail that holds all mail, or the inbox where Gmail names none.
+    expect(mail.match(/mailboxOpen\(.*/g)).toEqual([
+      "mailboxOpen('INBOX', { readOnly: true });",
+      "mailboxOpen('INBOX', { readOnly: true });",
+      "mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });",
+    ]);
   });
 
   // The page asks for a sending in one place. That place is the part that the first press opens,

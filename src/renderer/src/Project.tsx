@@ -8,6 +8,7 @@ import { ended, openDesk, type Facts, type Screen } from './desk';
 import { DraftsScreen } from './DraftsScreen';
 import { ForgeScreen } from './ForgeScreen';
 import { HelmScreen } from './HelmScreen';
+import { MailboxScreen } from './MailboxScreen';
 import { NewAgentScreen } from './NewAgentScreen';
 import { NewTaskScreen } from './NewTaskScreen';
 import { OverviewScreen } from './OverviewScreen';
@@ -48,6 +49,8 @@ function drawn(place: Place, screen: Screen): ReactNode {
       return <ChangesScreen {...screen} />;
     case 'drafts':
       return <DraftsScreen {...screen} tab={place.tab} id={place.id} />;
+    case 'mailbox':
+      return <MailboxScreen {...screen} talk={place.talk} />;
     case 'activity':
       return <ActivityScreen {...screen} who={place.who} />;
     case 'agent': {

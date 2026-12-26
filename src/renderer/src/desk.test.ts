@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
-import type { Connection, Form } from '../../shared/mail';
+import type { Connection, Form, Mailbox, Opened } from '../../shared/mail';
 import type { Project } from '../../shared/project';
 import { filled, helm as lead, ran, screen, task } from './agentsFixture';
+import { UNSHOWN } from './conversing';
 import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
 import { View } from './Project';
@@ -179,6 +180,122 @@ describe('openDesk', () => {
     answer.give([]);
     await settle();
     expect(desk.now().facts.mail).toEqual([]);
+  });
+
+  describe('the Mailbox', () => {
+    const listed: Mailbox = {
+      gmail: {
+        ok: true,
+        conversations: [
+          { id: '77', name: 'Kim', address: 'k@example.org', subject: 'Hi', date: '' },
+        ],
+      },
+    };
+    const talk: Opened = {
+      ok: true,
+      subject: 'Hi',
+      messages: [],
+      from: 'me@example.com',
+      to: null,
+    };
+
+    it('is read when the user asks, one look at a time, and never by the looks of the page', async () => {
+      const answer = later<Mailbox>();
+      const known = vi.fn(() => answer.promise);
+      const desk = openDesk(project, app({ mailbox: { known } }));
+      desk.listen(() => {});
+      await settle();
+      // Each look signs in to the mail of the user, so nothing but the screen asks for one.
+      await vi.advanceTimersByTimeAsync(LOOK * 3);
+      expect(known).not.toHaveBeenCalled();
+      expect(desk.now().mailbox).toBeUndefined();
+
+      desk.acts.mailbox();
+      desk.acts.mailbox();
+      expect(desk.now().doing.mailbox).toBe(true);
+      expect(known.mock.calls).toEqual([['thing']]);
+      answer.give(listed);
+      await settle();
+      expect(desk.now().mailbox).toEqual(listed);
+      expect(desk.now().doing.mailbox).toBeUndefined();
+
+      // What was read stays while the next look goes on, and after the screen was left.
+      desk.acts.mailbox();
+      expect(known).toHaveBeenCalledTimes(2);
+      desk.leave({ on: 'mailbox', talk: null });
+      expect(desk.now().mailbox).toEqual(listed);
+    });
+
+    it('keeps each conversation that was read apart, by its service and its number', async () => {
+      const read = vi.fn((...asked: string[]) =>
+        Promise.resolve(asked[2] === '77' ? talk : { ok: false, why: 'gone' }),
+      );
+      const desk = openDesk(project, app({ mailbox: { read } }));
+      desk.listen(() => {});
+      desk.acts.talk('gmail', '77');
+      // The same one is not asked for twice at a time.
+      desk.acts.talk('gmail', '77');
+      desk.acts.talk('resend', '77x');
+      await settle();
+      expect(read.mock.calls).toEqual([
+        ['thing', 'gmail', '77'],
+        ['thing', 'resend', '77x'],
+      ]);
+      expect(desk.now().talks).toEqual({
+        'gmail/77': talk,
+        'resend/77x': { ok: false, why: 'gone' },
+      });
+      expect(desk.now().doing.talk).toBeUndefined();
+    });
+
+    it('says why the app could not be asked, until the user leaves the Mailbox', async () => {
+      const known = () => Promise.reject(new Error('no answer'));
+      const desk = openDesk(project, app({ mailbox: { known } }));
+      desk.listen(() => {});
+      desk.acts.mailbox();
+      await settle();
+      expect(desk.now().said.mailbox).toContain('no answer');
+      desk.leave({ on: 'mailbox', talk: null });
+      expect(desk.now().said.mailbox).toBeUndefined();
+    });
+
+    it('says so when a conversation could not be opened at its service', async () => {
+      const shown = vi.fn((_: string, id: string) => Promise.resolve(id === '77'));
+      const desk = openDesk(project, app({ mailbox: { page: shown } }));
+      desk.listen(() => {});
+      desk.acts.show('gmail', '77');
+      await settle();
+      expect(shown.mock.calls).toEqual([['gmail', '77']]);
+      expect(desk.now().said.mailbox).toBeUndefined();
+      desk.acts.show('gmail', '78');
+      await settle();
+      expect(desk.now().said.mailbox).toBe(UNSHOWN);
+    });
+
+    // The mail that was read is that of the account that was connected then.
+    it('forgets the mail that it read when a mail connection is made or removed', async () => {
+      const mailbox = { known: () => Promise.resolve(listed), read: () => Promise.resolve(talk) };
+      const ways: [string, (desk: Desk) => void][] = [
+        ['remove', (desk) => desk.acts.disconnect('gmail')],
+        ['connect', (desk) => desk.acts.connect({ service: 'gmail' } as Form)],
+      ];
+      for (const [way, press] of ways) {
+        const mail = {
+          remove: () => Promise.resolve([]),
+          connect: () => Promise.resolve({ ok: true, connections: [] }),
+        };
+        const desk = openDesk(project, app({ mailbox, mail }));
+        desk.listen(() => {});
+        desk.acts.mailbox();
+        desk.acts.talk('gmail', '77');
+        await settle();
+        expect(desk.now().talks, way).toEqual({ 'gmail/77': talk });
+        press(desk);
+        await settle();
+        expect(desk.now().mailbox, way).toBeUndefined();
+        expect(desk.now().talks, way).toBeUndefined();
+      }
+    });
   });
 
   it('asks nothing before somebody listens, looks at its pace, and stops with the last one', async () => {

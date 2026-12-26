@@ -82,6 +82,11 @@ const bridge: Bridge = {
     connect: (form) => ipcRenderer.invoke('mail:connect', form),
     remove: (service) => ipcRenderer.invoke('mail:remove', service),
   },
+  mailbox: {
+    known: (name) => ipcRenderer.invoke('mailbox:known', name),
+    read: (name, service, id) => ipcRenderer.invoke('mailbox:read', name, service, id),
+    page: (service, id) => ipcRenderer.invoke('mailbox:page', service, id),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

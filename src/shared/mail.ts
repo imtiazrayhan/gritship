@@ -102,3 +102,68 @@ export type Unfetched =
 
 /** What came of a look into the inbox: the newest mails first, or why there is none to show. */
 export type Fetched = { ok: true; mails: Received[] } | { ok: false; why: Unfetched };
+
+/**
+ * One conversation in the Mailbox of a project, as its list shows it. All of it but the date is
+ * the word of a stranger, cut to size.
+ */
+export interface Conversation {
+  /**
+   * What names the conversation at its service. The page gives it back to open the conversation or
+   * to answer in it, and the app checks there that it belongs to the project.
+   */
+  id: string;
+  /** The name and the address of the person who wrote the newest mail. Each can be empty. */
+  name: string;
+  address: string;
+  subject: string;
+  /** When the newest mail came, as an ISO date. */
+  date: string;
+}
+
+/** Why the Mailbox shows no conversation of a service. */
+export type Unlisted =
+  | Unfetched
+  /** Resend: the API key may only send, so no mail can be read with it. */
+  | 'restricted';
+
+/** The conversations of one service that belong to a project, the newest first, or why none shows. */
+export type Listed = { ok: true; conversations: Conversation[] } | { ok: false; why: Unlisted };
+
+/**
+ * The Mailbox of a project: what each mail connection of the owner holds for it. A service that is
+ * not connected is not there. Nothing of it is kept on the disk.
+ */
+export type Mailbox = Partial<Record<Service, Listed>>;
+
+/** One mail of a conversation. All of it but the date is the word of whoever wrote it. */
+export interface Message {
+  /** True when it went out from the address of the owner. */
+  own: boolean;
+  /** Who wrote it. Each can be empty. */
+  name: string;
+  address: string;
+  /** When it came or went out, as an ISO date. */
+  date: string;
+  /** Its plain text with its line breaks, cut to size, or a sentence that says that it has none. */
+  text: string;
+}
+
+/** Why a conversation was not opened. */
+export type Unopened =
+  | Unlisted
+  /** There is no such conversation in the Mailbox of this project. */
+  | 'gone';
+
+/** One conversation: its mails, the oldest first, and where an answer would go. */
+export type Opened =
+  | {
+      ok: true;
+      subject: string;
+      messages: Message[];
+      /** The address that an answer goes out from. */
+      from: string;
+      /** The address that an answer goes to. Null when no mail of another person gives one. */
+      to: string | null;
+    }
+  | { ok: false; why: Unopened };

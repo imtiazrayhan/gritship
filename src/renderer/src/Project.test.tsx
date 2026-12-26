@@ -111,6 +111,7 @@ const places: [Place, string][] = [
   [{ on: 'new-task' }, 'Add task'],
   [{ on: 'changes' }, 'Changes'],
   [{ on: 'drafts', tab: 'waiting', id: null }, 'Drafts'],
+  [{ on: 'mailbox', talk: null }, 'Mailbox'],
   [{ on: 'activity', who: null }, 'Activity'],
   [{ on: 'agent', who: 'helm' }, 'Helm'],
   [{ on: 'agent', who: 'radar' }, 'Radar'],
@@ -207,6 +208,7 @@ describe('View', () => {
       [{ services: { at: 'speed', text } }, project],
       [{ draft: { at: 3, text } }, project],
       [{ mail: { at: 'gmail', text } }, project],
+      [{ mailbox: text }, project],
     ];
     for (const [said, of] of all) {
       for (const [place, name] of places) {

@@ -91,6 +91,7 @@ const SCREENS = [
     place: { on: 'drafts', tab: 'waiting', id: null },
     holds: ['drafts'],
   },
+  { name: 'Mailbox', icon: 'mailbox', place: { on: 'mailbox', talk: null }, holds: ['mailbox'] },
   { name: 'Activity', icon: 'activity', place: { on: 'activity', who: null }, holds: ['activity'] },
 ] as const satisfies {
   name: string;

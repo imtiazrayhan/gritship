@@ -74,7 +74,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Mail</h1>
-      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product, for <a href="/docs/your-agents#gmail">an agent of your own</a>. All of this is optional. Without a connection you send a draft from your own mail program, and no agent gets a mail.</p>
+      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product: for <a href="/docs/your-agents#gmail">an agent of your own</a>, and for you, in <a href="#mailbox">the Mailbox</a> of a project. All of this is optional. Without a connection you send a draft from your own mail program, no agent gets a mail, and the Mailbox shows none.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#connection">What a connection is</a>
@@ -83,7 +83,8 @@
         <a href="#stores">What GritShip stores</a>
         <a href="#secret">What it does with the secret</a>
         <a href="#send">Send a draft</a>
-        <a href="#read">What GritShip reads in Gmail</a>
+        <a href="#read">What GritShip reads in Gmail for an agent</a>
+        <a href="#mailbox">The Mailbox</a>
         <a href="#remove">Remove a connection</a>
         <a href="#keychain">When macOS asks about the keychain</a>
         <a href="#connecting">If a connection does not work</a>
@@ -94,7 +95,7 @@
       <h2 id="connection">What a connection is</h2>
       <p>A connection holds the address that sends, and a secret that the mail service gave you for it. There are two kinds, and you can have one of each:</p>
       <ul>
-        <li><strong>Gmail</strong> sends from your Gmail address. GritShip can also <a href="#read">read mail</a> through it, where you switch that on. The secret is an app password of Google.</li>
+        <li><strong>Gmail</strong> sends from your Gmail address. GritShip can also read mail through it: <a href="#read">for an agent</a>, where you switch that on, and for <a href="#mailbox">the Mailbox</a>, when you open it. The secret is an app password of Google.</li>
         <li><strong>Resend</strong> sends from an address of your own domain. GritShip reads nothing through it. The secret is an API key of Resend.</li>
       </ul>
       <p>A connection is for all your projects. You make it in the settings of any project: open the project, press “Settings” in the sidebar, and look for the part “Mail”. The settings of each project show the same connections.</p>
@@ -109,7 +110,7 @@
         <li><p>Press “Connect”. GritShip signs in once to the server of Gmail that sends, to test the app password. It sends nothing and reads nothing. It stores the connection only when that worked.</p></li>
       </ol>
       <p>Google does not offer app passwords for every account. Google names these cases: the account belongs to a company or a school, its 2-Step Verification uses security keys only, or it has Advanced Protection.</p>
-      <p>An app password opens your whole mailbox. A program that has it can send, and it can read and delete every mail. GritShip uses it for two things: to send a draft when you press the buttons for that, and to <a href="#read">read the mails that name a product</a>, where you switched that on.</p>
+      <p>An app password opens your whole mailbox. A program that has it can send, and it can read and delete every mail. GritShip uses it for three things: to send a draft when you press the buttons for that, to <a href="#read">read the mails that name a product</a> for an agent, where you switched that on, and to show you <a href="#mailbox">the Mailbox</a> of a project when you open it.</p>
 
       <h2 id="resend">Connect Resend</h2>
       <p><a href="https://resend.com">Resend</a> is a service that sends email from an address of your own domain.</p>
@@ -130,7 +131,7 @@
       </ul>
 
       <h2 id="secret">What it does with the secret</h2>
-      <p>GritShip reads the secret again when you send an email, and before a run of an agent that you chose to <a href="#read">read Gmail</a>. It sends it only to the service that it is for, over an encrypted connection to a server that has to prove who it is:</p>
+      <p>GritShip reads the secret again when you send an email, when you open <a href="#mailbox">the Mailbox</a>, and before a run of an agent that you chose to <a href="#read">read Gmail</a>. It sends it only to the service that it is for, over an encrypted connection to a server that has to prove who it is:</p>
       <ul>
         <li>An app password goes to <code>smtp.gmail.com</code>, on port 465, to send, and to <code>imap.gmail.com</code>, on port 993, to read.</li>
         <li>An API key goes to <code>api.resend.com</code>.</li>
@@ -153,8 +154,8 @@
         <li><strong>An answer goes to the address that sent.</strong> Signal does not look for it, so look for it there.</li>
       </ul>
 
-      <h2 id="read">What GritShip reads in Gmail</h2>
-      <p>To connect Gmail lets GritShip send. It does not make it read anything. GritShip reads mail only when you did two more things: you <a href="/docs/services#gmail">switched Gmail on</a> for a project, and you turned on “Reads Gmail” for <a href="/docs/your-agents#gmail">an agent of your own</a> there. Then this happens before each run of that agent:</p>
+      <h2 id="read">What GritShip reads in Gmail for an agent</h2>
+      <p>To connect Gmail lets GritShip send, and lets you open <a href="#mailbox">the Mailbox</a>. It gives no mail to an agent. An agent gets mail only when you did two more things: you <a href="/docs/services#gmail">switched Gmail on</a> for a project, and you turned on “Reads Gmail” for <a href="/docs/your-agents#gmail">an agent of your own</a> there. Then this happens before each run of that agent:</p>
       <ul>
         <li><strong>It reads the newest mails in the inbox that name the product.</strong> They are of the last 14 days, and 10 at most. The agent gets of each who it is from, the subject, the date and the start of the text. The page Services says <a href="/docs/services#mails">what “names the product” means</a>.</li>
         <li><strong>It changes nothing.</strong> It opens the inbox to read only. It marks no mail as read, moves none, deletes none and answers none.</li>
@@ -165,6 +166,18 @@
       <p>Radar, Beacon, Signal, Helm and Forge get no mail. Each task from a run that got mails <a href="/docs/services#waits">waits for you</a>.</p>
       <p>To end it, turn off “Reads Gmail” for the agent or the switch of the project. The connection stays, and you can still send. What the screen says when GritShip could not read the mails is on the page <a href="/docs/services#messages">Services</a>.</p>
 
+      <h2 id="mailbox">The Mailbox</h2>
+      <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product, and you read them there. It needs no switch: it works while Gmail is connected. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
+      <ul>
+        <li><strong>It reads when you open the screen,</strong> and again when you press “Check for new mail”. Nothing reads your mail for the Mailbox at another time.</li>
+        <li><strong>The list is from the inbox.</strong> It has the conversations with a mail of the last 30 days that <a href="/docs/services#mails">names the product</a>, the newest first, 30 at most. A mail that you archived, or that is in Spam, is not found.</li>
+        <li><strong>An open conversation shows its mails,</strong> the 20 newest, with your own answers. For this, GritShip also reads the mails of that one conversation that are outside the inbox, in “All Mail”. It reads no other conversation there. A conversation of which no mail names the product does not open.</li>
+        <li><strong>A mail shows as plain text.</strong> Nothing in it is a link, no picture is loaded, and no attachment is fetched. A long mail is cut after 20,000 letters. “Open in Gmail” opens the conversation in your browser, where all of it is.</li>
+        <li><strong>It changes nothing in Gmail.</strong> It opens a folder to read only. It marks no mail as read, moves none and deletes none. So a mail that you read here stays unread in Gmail.</li>
+        <li><strong>GritShip keeps no mail.</strong> What you see is in the memory of the app while the project is open. It is written to no file, and no agent and no AI gets it.</li>
+      </ul>
+      <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>. You cannot answer a mail from the Mailbox yet, and it shows no mail of Resend.</p>
+
       <h2 id="remove">Remove a connection</h2>
       <p>Open the settings of any project, and press “Remove” in the part “Mail”. GritShip deletes the connection, with its secret, from your Mac. With the last one it deletes the file too. The drafts stay as they are. No agent gets a mail from then on, also where Gmail is still switched on for a project.</p>
       <p>The secret still works until you delete it where it came from. Delete an app password at <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, and an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>.</p>
@@ -174,7 +187,7 @@
       <h2 id="keychain">When macOS asks about the keychain</h2>
       <p>The entry in the keychain names the app that made it. macOS can ask you when another app wants to read it.</p>
       <p>The app is not signed with an ID of a developer that Apple gave out: see <a href="/docs/download#why">Why macOS asks</a>. So macOS knows one version of it by its exact content, and a new version can count as another app. After <a href="/docs/download#update">an update</a>, macOS can therefore ask whether GritShip may use “GritShip Safe Storage”, and want the password of your keychain. That is normally the password of your Mac.</p>
-      <p>GritShip needs that entry when you connect, when you send, and before a run of an agent that <a href="#read">reads Gmail</a>. So a question that comes at such a moment, right after an update, is to be expected. Helm can start a run of such an agent, so the question can also come while you do something else. When you refuse it, GritShip cannot read the secret. No email goes out then, and the draft waits. A run goes on without the mails, and it does so too when nobody answers the question within two minutes.</p>
+      <p>GritShip needs that entry when you connect, when you send, when you open <a href="#mailbox">the Mailbox</a>, and before a run of an agent that <a href="#read">reads Gmail</a>. So a question that comes at such a moment, right after an update, is to be expected. Helm can start a run of such an agent, so the question can also come while you do something else. When you refuse it, GritShip cannot read the secret. No email goes out then, and the draft waits. A run goes on without the mails, and it does so too when nobody answers the question within two minutes.</p>
 
       <h2 id="connecting">If a connection does not work</h2>
       <p>After each of these messages the screen says “Nothing was stored.” When you had a connection of this kind before, it says “Your older connection stays as it was.”</p>
@@ -273,7 +286,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>GritShip does not look whether a person answered a draft. It reads mail only in the inbox of Gmail, and only for an agent of your own. It sends only drafts of Signal, and only to one person at a time. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
+        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail only in Gmail, for an agent of your own and for the Mailbox. You cannot answer a mail from the app. It sends only drafts of Signal, and only to one person at a time. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
