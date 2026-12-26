@@ -451,8 +451,9 @@ export function soughtOf(value: unknown): Sought | null {
     return { ok: true, at, by, added, left, summary: line(value['summary'], 300) };
   }
   if (value['ok'] !== false) return null;
-  // Only a run that got to its work is kept, so only its ways to end count here.
-  if (why !== 'later' && why !== 'failed') return null;
+  // Only a run that got to its work is kept, so only its ways to end count here. The record can
+  // break while Signal works, and then the log of the project alone says how the run ended.
+  if (why !== 'later' && why !== 'failed' && why !== 'unreadable') return null;
   return { ok: false, at, why, detail: line(detail, 300) || null };
 }
 

@@ -477,8 +477,8 @@ function save(folder: string, saved: Saved): void {
   }
 }
 
-/** What Helm gave Forge in a project folder, the oldest first. */
-export const startsOf = (folder: string): readonly Start[] => load(folder).starts;
+/** What Helm did in a project folder: its rounds, the newest first, and what it gave Forge, the oldest first. */
+export const pastOf = (folder: string): Readonly<Pick<Saved, 'rounds' | 'starts'>> => load(folder);
 
 export interface Io {
   /** The folder that holds the projects. */

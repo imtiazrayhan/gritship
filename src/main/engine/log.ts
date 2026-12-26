@@ -17,9 +17,12 @@ export const ALL = 500;
 
 const fileOf = (folder: string) => path.join(folder, 'activity.json');
 
-/** The agent of a line, as a name that no other agent has. An agent of the owner can be renamed. */
+/**
+ * The agent of a line, as a name that no other agent has. An agent of the owner can be renamed. The
+ * line can hold anything here, and one that has no name must not keep the next line out.
+ */
 export const doerOf = (who: unknown): string =>
-  isRecord(who) ? `own ${String(who['id'])}` : String(who);
+  typeof who === 'string' ? who : `own ${JSON.stringify(isRecord(who) ? who['id'] : who)}`;
 
 /** The newest lines first, and no more of them than are kept. Lines of the same moment keep their order. */
 export function kept<T extends { at: string; who: unknown }>(lines: readonly T[]): T[] {
@@ -62,14 +65,16 @@ export function note(folder: string, ...lines: readonly Logged[]): void {
   if (!lines.length) return;
   const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
-    const entries = kept([...lines, ...load(folder)]);
-    // The words of a run of Signal can name a person, so only the user of this Mac reads them.
-    fs.writeFileSync(draft, JSON.stringify({ entries }, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(draft, fileOf(folder));
+    try {
+      const entries = kept([...lines, ...load(folder)]);
+      // The words of a run of Signal can name a person, so only the user of this Mac reads them.
+      fs.writeFileSync(draft, JSON.stringify({ entries }, null, 2) + '\n', { mode: 0o600 });
+      fs.renameSync(draft, fileOf(folder));
+    } finally {
+      // Gone already when the file got its name. In a folder that cannot be reached this fails too.
+      fs.rmSync(draft, { force: true });
+    }
   } catch (error) {
     console.error(`activity: ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
   }
 }

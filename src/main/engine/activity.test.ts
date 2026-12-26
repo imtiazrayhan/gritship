@@ -8,9 +8,9 @@ import type { Sought } from '../../shared/signal';
 import { known } from './activity';
 import { run as runAgent } from './agents';
 import { run as runBeacon } from './beacon';
-import { run as runRadar, settle, type Decision, known as boardOf } from './board';
+import { known as boardOf, OPEN, run as runRadar, settle, type Decision } from './board';
 import { ALL, EACH, note } from './log';
-import { run as runSignal } from './signal';
+import { run as runSignal, WAITING } from './signal';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -155,6 +155,59 @@ describe('known', () => {
     expect(fs.readdirSync(folder).sort()).toEqual(before);
   });
 
+  it('shows a run that a round of Helm holds and the record of its agent holds too once', () => {
+    const { root, folder, put } = projects();
+    const round = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
+    put('board', { tasks: [], last: ran(7) });
+    put('growth', { last: ran(6) });
+    put('signal', { drafts: [], last: sought(5) });
+    put('helm', {
+      rounds: [
+        { ...round, at: at(8), radar: ran(7), beacon: ran(6), signal: sought(5) },
+        // A round names an agent of the owner without its number. So nobody can tell which one it was.
+        { ...round, at: at(4), radar: ran(3), agents: [{ name: 'Scout', ran: ran(2) }] },
+      ],
+    });
+    const all = ['radar ran 07', 'beacon ran 06', 'signal sought 05', 'radar ran 03'];
+    expect(said(known('thing', root))).toEqual(all);
+    note(folder, { did: 'ran', who: 'radar', at: at(3), ran: ran(3) });
+    note(folder, { did: 'ran', who: 'radar', at: at(7), ran: ran(7) });
+    note(folder, { did: 'sought', who: 'signal', at: at(5), ran: sought(5) });
+    expect(said(known('thing', root))).toEqual(all);
+  });
+
+  it('shows an answer of Helm once, and knows from the log whether the task was changed', () => {
+    const { root, folder, put } = projects();
+    const answer = (minute: number) => ({ at: at(minute), text: 'Done.', by: 'helm' });
+    const notes = [answer(2), { at: at(3), text: 'Thanks.' }, answer(4)];
+    put('board', { tasks: [task(1, { notes }), task(2, { notes: [answer(4)] })], last: null });
+    const line = { did: 'answered', who: 'helm', asks: false, changed: true } as const;
+    note(folder, { ...line, at: at(4), task: 1 }, { ...line, at: at(4), task: 2 });
+    expect(known('thing', root)).toEqual([
+      { ...line, at: at(4), task: 1 },
+      { ...line, at: at(4), task: 2 },
+      { ...line, at: at(2), task: 1, changed: null },
+    ]);
+  });
+
+  it('shows no last run that the engine would not have kept', () => {
+    const { root, put } = projects();
+    const own = { assignment: 'Look at every page of the product.', added: at(0) };
+    for (const last of [
+      { ok: false, at: at(5), why: 'full', detail: '40' },
+      { ok: false, at: at(5), why: 'ai', detail: null },
+      { ...ran(5), added: -1 },
+      { ...ran(5), at: 'soon' },
+      'never',
+    ]) {
+      put('board', { tasks: [], last });
+      put('growth', { last });
+      put('signal', { drafts: [], last });
+      put('agents', { next: 2, agents: [{ id: 1, name: 'Scout', ...own, last }] });
+      expect(known('thing', root), JSON.stringify(last)).toEqual([]);
+    }
+  });
+
   it('knows nothing of a project that is not there, or in which nothing happened', () => {
     const { root } = projects();
     for (const name of ['nothing', 'thing/repo', 7, null, 'thing'])
@@ -189,26 +242,149 @@ describe('known', () => {
     expect(said(known('thing', root))).toEqual(['forge ended 09']);
   });
 
-  it('reads a file that was changed by hand like the answer of a model', () => {
+  const made = {
+    ok: true,
+    by: 'claude',
+    branch: 'gritship/task-1',
+    folder: '~/work',
+    files: [{ path: 'README.md', added: 1, removed: 1 }],
+    more: 0,
+  };
+  const sent = { ok: true, commit: 'a'.repeat(40), base: 'main' };
+  const checks = (minute: number, ok: boolean) => ({
+    ran: true,
+    at: at(minute),
+    steps: [{ name: 'test', ok, secs: 1, out: null }],
+    left: [],
+  });
+  /** What a folder shows whose only task has this record of Forge, with these lines in the log. */
+  const ends = (forged: object, ...log: Logged[]) => {
+    const { root, folder, put } = projects();
+    put('board', { tasks: [task(1, { forged })], last: null });
+    note(folder, ...log);
+    return known('thing', root).filter((one) => one.did === 'ended');
+  };
+  const began = (minute: number): Logged => ({
+    did: 'began',
+    who: 'forge',
+    at: at(minute),
+    task: 1,
+  });
+
+  it('says of work from before the log only what Forge alone can have done', () => {
+    const waits = { end: 'waits', at: at(8), failed: null, pull: null };
+    const change = { ...made, at: at(8) };
+    // The owner has a button that pushes a change, and one that runs its checks again. The task
+    // does not say who pressed, so neither is told as the work of Forge.
+    expect(ends(change)).toMatchObject([waits]);
+    expect(ends({ ...change, pushed: { ...sent, at: at(30) } })).toMatchObject([waits]);
+    expect(ends({ ...change, checks: checks(30, false) })).toMatchObject([waits]);
+    // A pull request and a release come only after a push that Forge made by itself.
+    const pushed = { ...sent, at: at(12) };
+    const opened = { ok: true, at: at(13), number: 7 };
+    const later = { checks: checks(30, false) };
+    expect(ends({ ...change, ...later, pushed, opened })).toMatchObject([
+      { end: 'pushed', at: at(13), failed: null, pull: 7 },
+    ]);
+    const released = { ...sent, at: at(14), url: 'https://thing.example/', test: 'broke' };
+    expect(ends({ ...change, pushed, released })).toMatchObject([
+      { end: 'broke', at: at(14), pull: null },
+    ]);
+  });
+
+  it('leaves it to the log how work ended that the log saw begin', () => {
+    const change = { ...made, at: at(8) };
+    // The app was closed while the checks ran. The change is on the task, and the work has no end.
+    expect(ends(change, began(6))).toEqual([]);
+    // This change is older than the work that the log saw begin.
+    expect(ends(change, began(9))).toMatchObject([{ end: 'waits', at: at(8) }]);
+  });
+
+  it('tells nothing of a task that had the number of one that is on the board now', () => {
+    const { root, folder, put } = projects();
+    // The owner deleted board.json, and the numbers began anew.
+    put('board', { tasks: [task(1, { added: at(20) })], last: null });
+    put('helm', { starts: [1, 21].map((minute) => ({ task: 1, at: at(minute) })) });
+    note(folder, began(2), { ...began(3), task: 2 } as Logged, began(22));
+    expect(said(known('thing', root))).toEqual([
+      'forge began 22',
+      'helm gave 21',
+      'forge began 03',
+    ]);
+  });
+
+  it('shows a line once that stands twice in the file', () => {
     const { root, put } = projects();
-    put('activity', {
-      entries: [
-        { did: 'began', who: 'forge', at: at(5), task: 3 },
-        { did: 'ran', who: 'radar', at: 'yesterday', ran: ran(4) },
-        { did: 'ran', who: 'nobody', at: at(4), ran: ran(4) },
-        { did: 'ran', who: { id: 0, name: 'X' }, at: at(4), ran: ran(4) },
-        { did: 'ended', who: 'forge', at: at(4), task: 3, end: 'unheard' },
-        { did: 'began', who: 'forge', at: at(4), task: '3' },
-        'a line',
-        null,
-        { did: 'ran', who: 'beacon', at: at(1), ran: ran(2) },
+    const line = { did: 'ran', who: 'radar', at: at(4), ran: ran(4) };
+    put('activity', { entries: [line, line] });
+    expect(said(known('thing', root))).toEqual(['radar ran 04']);
+  });
+
+  it('leaves out a line that was changed by hand, and only that one', () => {
+    const { root, put } = projects();
+    const own = { id: 1, name: 'Scout' };
+    const good = {
+      ran: { did: 'ran', who: own, at: at(4), ran: ran(4) },
+      sought: { did: 'sought', who: 'signal', at: at(4), ran: sought(4) },
+      began: { did: 'began', who: 'forge', at: at(4), task: 3 },
+      ended: {
+        did: 'ended',
+        who: 'forge',
+        at: at(4),
+        task: 3,
+        end: 'pushed',
+        failed: null,
+        pull: 7,
+      },
+      answered: { did: 'answered', who: 'helm', at: at(4), task: 3, asks: false, changed: true },
+    };
+    const every = [{ at: 'yesterday' }, { at: 4 }, { did: 'gave' }, { did: null }];
+    const numbers = [0, -1, 1.5, '3', 1e300, null].map((id) => ({ task: id }));
+    const bad: Record<keyof typeof good, object[]> = {
+      ran: [
+        ...['nobody', 'forge', 'signal', null, { ...own, id: 0 }, { ...own, name: ' ' }].map(
+          (who) => ({ who }),
+        ),
+        ...[null, 'ok', { ...ran(4), by: 'you' }, { ...ran(4), added: 1.5 }].map((one) => ({
+          ran: one,
+        })),
+        { ran: { ok: false, at: at(4), why: 'full', detail: '40' } },
       ],
-    });
-    expect(said(known('thing', root))).toEqual(['forge began 05', 'beacon ran 02']);
-    for (const text of ['not json', '[]', '{"entries":7}']) {
-      put('activity', text);
-      expect(known('thing', root)).toEqual([]);
+      sought: [{ who: 'radar' }, { ran: ran(4) }, { ran: { ...sought(4), left: -1 } }],
+      began: [{ who: 'helm' }, ...numbers],
+      ended: [{ who: own }, { end: 'unheard' }, { end: null }, ...numbers],
+      answered: [{ who: 'forge' }, { asks: 'no' }, { asks: undefined }, ...numbers],
+    };
+    const first = { did: 'began', who: 'forge', at: at(5), task: 1 };
+    const last = { did: 'began', who: 'forge', at: at(3), task: 1 };
+    for (const [kind, line] of Object.entries(good)) {
+      put('activity', { entries: [first, line, last] });
+      expect(known('thing', root), kind).toEqual([first, line, last]);
+      for (const wrong of [...every, ...bad[kind as keyof typeof good]]) {
+        // A run says when it ended, and that date is read.
+        if ('at' in wrong && (kind === 'ran' || kind === 'sought')) continue;
+        put('activity', { entries: [first, { ...line, ...wrong }, last] });
+        expect(known('thing', root), `${kind} ${JSON.stringify(wrong)}`).toEqual([first, last]);
+      }
     }
+    // What is only a part of a line and does not show is left out of it.
+    const odd = { ...good.ended, failed: 7, pull: '7' };
+    put('activity', { entries: ['a line', null, 7, [], odd] });
+    expect(known('thing', root)).toEqual([{ ...good.ended, pull: null }]);
+    // The date of a run is the one that its tasks have.
+    put('activity', { entries: [{ ...good.ran, at: at(1) }] });
+    expect(known('thing', root)).toEqual([good.ran]);
+  });
+
+  it('takes a file that is no log for an empty one', () => {
+    const { root, folder, put } = projects();
+    for (const text of ['not json', '', '[]', '7', 'null', '{"entries":7}', '{}']) {
+      put('activity', text);
+      expect(known('thing', root), text).toEqual([]);
+    }
+    fs.rmSync(path.join(folder, 'activity.json'));
+    fs.mkdirSync(path.join(folder, 'activity.json'));
+    expect(known('thing', root)).toEqual([]);
   });
 });
 
@@ -221,24 +397,76 @@ describe('note', () => {
     expect(said(known('thing', root))).toEqual(['forge began 02']);
   });
 
-  it('keeps a number of lines of each agent, so that a busy one pushes out no other', () => {
+  it('goes on after a line whose agent is nothing that this app knows', () => {
     const { root, folder, put } = projects();
-    const lines: Logged[] = [{ did: 'ran', who: 'beacon', at: at(0), ran: ran(0) }];
-    for (let n = 1; n <= EACH + 20; n++)
-      lines.push({ did: 'began', who: 'forge', at: at(n), task: n });
-    note(folder, ...lines);
-    const entries = known('thing', root);
-    expect(entries).toHaveLength(EACH + 1);
-    expect(entries.at(-1)).toMatchObject({ who: 'beacon' });
-    put('activity', {
-      entries: Array.from({ length: 900 }, (_, n) => ({
-        did: 'ran',
-        who: { id: n + 1, name: `A${n}` },
-        at: at(n),
-        ran: ran(n),
-      })),
+    const odd = { id: { toString: 1, valueOf: 1 }, name: 'Odd' };
+    put('activity', { entries: [{ did: 'began', who: odd, at: at(1), task: 1 }] });
+    note(folder, { did: 'began', who: 'forge', at: at(2), task: 1 });
+    expect(said(known('thing', root))).toEqual(['forge began 02']);
+  });
+
+  /** The lines that the file holds. */
+  const inFile = (text: string) => (JSON.parse(text) as { entries: Logged[] }).entries;
+  const forge = (minute: number): Logged => ({
+    did: 'began',
+    who: 'forge',
+    at: at(minute),
+    task: 1,
+  });
+
+  it('adds to what is there, the newest first, also twice in the same moment', () => {
+    const { folder, put, saved } = projects();
+    put('activity', 'no log');
+    note(folder, forge(2));
+    note(folder, forge(3));
+    // A run is dated by its end, and its line can come after that of a later one.
+    note(folder, { did: 'ran', who: 'radar', at: at(1), ran: ran(1) });
+    expect(inFile(saved()).map((one) => one.at)).toEqual([at(3), at(2), at(1)]);
+    // Without a line there is nothing to write.
+    fs.rmSync(path.join(folder, 'activity.json'));
+    note(folder);
+    expect(fs.existsSync(path.join(folder, 'activity.json'))).toBe(false);
+  });
+
+  it('does not read a draft that a quit left', () => {
+    const { root, folder, saved } = projects();
+    fs.writeFileSync(
+      path.join(folder, 'activity.json.1.a.tmp'),
+      JSON.stringify({ entries: [forge(9)] }),
+    );
+    expect(known('thing', root)).toEqual([]);
+    note(folder, forge(2));
+    expect(inFile(saved())).toEqual([forge(2)]);
+  });
+
+  it('keeps the newest lines of each agent, so that a busy one pushes out no other', () => {
+    const { root, folder, saved } = projects();
+    note(folder, { did: 'ran', who: 'beacon', at: at(0), ran: ran(0) });
+    for (let n = 1; n <= EACH + 20; n++) note(folder, forge(n));
+    const lines = inFile(saved());
+    expect(lines).toHaveLength(EACH + 1);
+    expect(lines[0]).toEqual(forge(EACH + 20));
+    expect(lines.at(-2)).toEqual(forge(21));
+    expect(lines.at(-1)).toMatchObject({ who: 'beacon' });
+    expect(known('thing', root)).toEqual(lines);
+  });
+
+  it('keeps a number of lines of all agents together, the newest ones', () => {
+    const { root, folder, put, saved } = projects();
+    // The agents that the owner added and removed again have their lines too, with their numbers.
+    const own = (n: number) => ({
+      did: 'ran',
+      who: { id: n, name: 'Own' },
+      at: at(n),
+      ran: ran(n),
     });
-    expect(known('thing', root)).toHaveLength(ALL);
+    put('activity', { entries: Array.from({ length: 900 }, (_, n) => own(n + 1)) });
+    note(folder, forge(901));
+    const lines = inFile(saved());
+    expect(lines).toHaveLength(ALL);
+    expect(lines[0]).toEqual(forge(901));
+    expect(lines.at(-1)).toEqual(own(900 - ALL + 2));
+    expect(known('thing', root)).toEqual(lines);
   });
 
   it('is for the eyes of the user alone, leaves no draft, and never throws', () => {
@@ -249,6 +477,9 @@ describe('note', () => {
     expect(() =>
       note(path.join(folder, 'gone'), { did: 'began', who: 'forge', at: at(1), task: 1 }),
     ).not.toThrow();
+    // Nothing in the folder can be reached, and not even the draft can be looked for.
+    const file = path.join(folder, 'activity.json');
+    expect(() => note(file, { did: 'began', who: 'forge', at: at(1), task: 1 })).not.toThrow();
     fs.rmSync(path.join(folder, 'activity.json'));
     fs.mkdirSync(path.join(folder, 'activity.json'));
     expect(() => note(folder, { did: 'began', who: 'forge', at: at(1), task: 1 })).not.toThrow();
@@ -340,9 +571,187 @@ describe('the runs', () => {
     }
   });
 
-  it('keep whether Helm changed the task that it answered under', () => {
+  it('leave a line also when the record of Signal broke while it worked', async () => {
     const { root, put } = projects();
-    put('board', { tasks: [task(1), task(2)], last: null });
+    await runSignal('thing', {
+      root,
+      models: io(root).models,
+      log: () => {},
+      ask: () => {
+        put('signal', '{ "drafts": [');
+        return Promise.resolve({ by: 'claude', value: { people: [], summary: '', blocked: '' } });
+      },
+    });
+    expect(known('thing', root)).toMatchObject([
+      { did: 'sought', who: 'signal', ran: { ok: false, why: 'unreadable' } },
+    ]);
+  });
+
+  const scout = {
+    id: 1,
+    name: 'Scout',
+    assignment: 'Look at every page of the product.',
+    added: at(0),
+    often: 'never',
+    last: null,
+  };
+  const read = (folder: string, name: string): unknown =>
+    (JSON.parse(fs.readFileSync(path.join(folder, `${name}.json`), 'utf8')) as { last?: unknown })
+      .last;
+  /** Each agent that runs: its name in the log, the file of its record, and how it is started. */
+  const agents = [
+    { who: 'radar', record: 'board', run: runRadar },
+    { who: 'beacon', record: 'growth', run: runBeacon },
+    {
+      who: { id: 1, name: 'Scout' },
+      record: 'agents',
+      run: (name: string, io: object) => runAgent(name, 1, { ...io, looks: [] }),
+    },
+  ];
+
+  it('write their line after the record of the agent, however they ended', async () => {
+    const boom = () => Promise.reject(new Error('boom'));
+    const away = () => Promise.resolve('GitHub gave no answer.');
+    for (const { who, record, run } of agents) {
+      for (const [io2, ended] of [
+        [{ ask: found('Fix the login page') }, { ok: true, added: 1 }],
+        [{ ask: boom }, { ok: false, why: 'failed', detail: 'boom' }],
+        [
+          { ask: boom, refresh: away },
+          { ok: false, why: 'fetch' },
+        ],
+      ] as const) {
+        const { root, folder, put } = projects();
+        put('agents', { next: 2, agents: [scout] });
+        const rename = fs.renameSync;
+        const before: unknown[] = [];
+        vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (path.basename(String(to)) === 'activity.json') {
+            const held = read(folder, record);
+            const { agents: all } = JSON.parse(
+              fs.readFileSync(path.join(folder, 'agents.json'), 'utf8'),
+            ) as { agents: { last: unknown }[] };
+            before.push(record === 'agents' ? all[0]?.last : held);
+          }
+          rename(from, to);
+        });
+
+        await run('thing', { ...io(root), ...io2 });
+
+        vi.restoreAllMocks();
+        const [line, ...more] = known('thing', root);
+        expect(more).toEqual([]);
+        expect(line).toMatchObject({ did: 'ran', who, ran: ended });
+        // The record had the run already when the line was written.
+        expect(before).toEqual([line?.did === 'ran' && line.ran]);
+      }
+    }
+  });
+
+  it('of Signal do the same', async () => {
+    const answer = { people: [], summary: 'Nobody.', blocked: '' };
+    for (const [ask, ended] of [
+      [() => Promise.resolve({ by: 'claude', value: answer }), { ok: true, added: 0, left: 0 }],
+      [() => Promise.reject(new Error('boom')), { ok: false, why: 'failed', detail: 'boom' }],
+    ] as const) {
+      const { root, folder } = projects();
+      const rename = fs.renameSync;
+      const before: unknown[] = [];
+      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (path.basename(String(to)) === 'activity.json') before.push(read(folder, 'signal'));
+        rename(from, to);
+      });
+
+      await runSignal('thing', {
+        root,
+        models: io(root).models,
+        log: () => {},
+        ask: ask as () => Promise<never>,
+      });
+
+      vi.restoreAllMocks();
+      const [line, ...more] = known('thing', root);
+      expect(more).toEqual([]);
+      expect(line).toMatchObject({ did: 'sought', who: 'signal', ran: ended });
+      expect(before).toEqual([line?.did === 'sought' && line.ran]);
+    }
+  });
+
+  it('write no line when they stop before their work', async () => {
+    const claude = () => Promise.resolve(['claude-x']);
+    const full = Array.from({ length: OPEN }, (_, n) => task(n + 1));
+    const waits = Array.from({ length: WAITING }, (_, n) => ({
+      id: n + 1,
+      kind: 'link',
+      site: `site${n}.example.org`,
+      name: '',
+      email: `someone@site${n}.example.org`,
+      page: `https://site${n}.example.org/`,
+      why: 'w',
+      subject: 's',
+      body: 'b',
+      added: at(0),
+      by: 'claude',
+    }));
+    type Put = ReturnType<typeof projects>;
+    const stops: Record<string, { io?: object; spoil?: (at: Put) => void; name?: string }> = {
+      'no AI': { io: { models: () => Promise.resolve(null) } },
+      'no look at the AI tools': { io: { models: () => Promise.reject(new Error('boom')) } },
+      'an unknown project': { name: 'other' },
+      'an unread project': { spoil: ({ folder }) => fs.rmSync(path.join(folder, 'profile.json')) },
+      'no room': {
+        spoil: ({ put }) => {
+          put('board', { tasks: full, last: null });
+          put('signal', { drafts: waits, last: null });
+        },
+      },
+      'a record that cannot be read': {
+        spoil: ({ put }) => {
+          put('board', '{');
+          put('signal', '{');
+        },
+      },
+    };
+    for (const [way, { io: more = {}, spoil, name = 'thing' }] of Object.entries(stops)) {
+      const place = projects();
+      place.put('agents', { next: 2, agents: [scout] });
+      spoil?.(place);
+      const never = vi.fn(() => Promise.reject(new Error('An AI was asked.')));
+      const how = { ...io(place.root), models: claude, ask: never, ...more };
+      for (const { run } of agents) await run(name, how);
+      await runSignal(name, { root: place.root, models: how.models, ask: never, log: () => {} });
+      expect(never, way).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(place.folder, 'activity.json')), way).toBe(false);
+    }
+  });
+
+  it('write one line for a run that is asked for twice, and are not held up by the log', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { root, folder } = projects();
+    const how = { ...io(root), ask: found('Fix the login page') };
+    await Promise.all([runRadar('thing', how), runRadar('thing', how)]);
+    expect(known('thing', root)).toHaveLength(1);
+
+    fs.rmSync(path.join(folder, 'activity.json'));
+    fs.mkdirSync(path.join(folder, 'activity.json'));
+    const board = await runRadar('thing', { ...io(root), ask: found('Describe the prices') });
+    expect(board.last).toMatchObject({ ok: true, added: 1 });
+    // The record of Radar still says how its last run ended.
+    expect(known('thing', root)).toMatchObject([{ who: 'radar', ran: board.last }]);
+  });
+
+  it('write their line also when the record of the agent could not be kept', async () => {
+    const { root } = projects();
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (path.basename(String(to)) === 'growth.json') throw new Error('The disk is full.');
+      rename(from, to);
+    });
+    const beacon = await runBeacon('thing', { ...io(root), ask: found('Describe the prices') });
+    expect(known('thing', root)).toMatchObject([{ who: 'beacon', ran: beacon.last }]);
+  });
+
+  describe('of Helm', () => {
     const same: Decision = {
       id: 1,
       reply: 'I left it.',
@@ -356,17 +765,99 @@ describe('the runs', () => {
       auto: null,
       split: [],
     };
-    settle(
-      'thing',
-      [same, { ...same, id: 2, reply: 'It is urgent now.', priority: 'p1' }],
-      boardOf('thing', root).tasks,
-      'claude',
-      root,
-    );
-    const answers = known('thing', root).filter((one) => one.did === 'answered');
-    expect(answers.map(({ task: id, changed }) => [id, changed])).toEqual([
-      [1, false],
-      [2, true],
-    ]);
+    const part = { ...task(9), key: 'part', title: 'Another matter' } as Decision['split'][number];
+    /** What the log says after Helm decided about the first task of a board. */
+    const answer = (decision: Partial<Decision>, first: object = {}, closed = false) => {
+      const { root, put } = projects();
+      const shut = closed ? { closed: { at: at(1), as: 'done' } } : {};
+      put('board', { tasks: [task(1, { ...first, ...shut }), task(2)], last: null });
+      const { tasks } = boardOf('thing', root);
+      settle('thing', [{ ...same, ...decision }], tasks, 'claude', root);
+      const notes = boardOf('thing', root).tasks[0]?.notes;
+      const lines = known('thing', root);
+      // The line and the note under the task have the same moment.
+      expect(lines.map((one) => one.at)).toEqual([notes?.at(-1)?.at]);
+      return lines[0];
+    };
+
+    it('keep whether the task was changed, or split', () => {
+      for (const [did, decision] of Object.entries<Partial<Decision>>({
+        title: { title: 'A better title' },
+        why: { why: 'It costs a sale.' },
+        todo: { todo: 'Change the link.' },
+        done: { done: 'The link opens.' },
+        priority: { priority: 'p1' },
+        auto: { auto: false },
+        close: { status: 'done' },
+        split: { split: [part] },
+      }))
+        expect(answer(decision), did).toMatchObject({ did: 'answered', task: 1, changed: true });
+      expect(answer({ status: 'open' }, {}, true)).toMatchObject({ changed: true });
+      expect(answer({ status: 'unwanted' }, {}, true)).toMatchObject({ changed: true });
+      // Strangers can have had a part in this one, and Forge could not do it. Now it could.
+      expect(answer({ auto: true }, { auto: false, outside: { able: false } })).toMatchObject({
+        changed: true,
+      });
+    });
+
+    it('call a task that is as it was not changed', () => {
+      expect(answer({})).toMatchObject({ changed: false, asks: false });
+      expect(answer({ asks: true })).toMatchObject({ changed: false, asks: true });
+      // Helm can say again what is there already.
+      const { title, why, todo, done, auto } = task(1);
+      expect(
+        answer({ title, why, todo, done, auto, priority: 'p2', status: 'open' }),
+      ).toMatchObject({ changed: false });
+      expect(answer({ status: 'done' }, {}, true)).toMatchObject({ changed: false });
+      expect(answer({}, { auto: false, outside: { able: true } })).toMatchObject({
+        changed: false,
+      });
+      // The one part of the split is on the board already.
+      expect(answer({ split: [{ ...part, title: 'Matter 2' }] })).toMatchObject({ changed: false });
+    });
+
+    it('are written after the board, and not at all when the board could not be', () => {
+      const { root, folder, put } = projects();
+      put('board', { tasks: [task(1), task(2)], last: null });
+      const { tasks } = boardOf('thing', root);
+      const both = [same, { ...same, id: 2, reply: 'Is it urgent?', asks: true }];
+      const rename = fs.renameSync;
+      const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (path.basename(String(to)) === 'board.json') throw new Error('The disk is full.');
+        rename(from, to);
+      });
+      expect(settle('thing', both, tasks, 'claude', root).changed.ok).toBe(false);
+      expect(fs.existsSync(path.join(folder, 'activity.json'))).toBe(false);
+
+      const before: unknown[] = [];
+      spy.mockImplementation((from, to) => {
+        if (path.basename(String(to)) === 'activity.json')
+          before.push(...boardOf('thing', root).tasks.map((one) => one.notes?.length));
+        rename(from, to);
+      });
+      expect(settle('thing', both, tasks, 'claude', root).settled).toBe(2);
+      expect(before).toEqual([1, 1]);
+      expect(known('thing', root)).toMatchObject([
+        { task: 1, asks: false, changed: false },
+        { task: 2, asks: true, changed: false },
+      ]);
+    });
+
+    it('are none for a task that Helm did not answer under', () => {
+      const { root, folder, put } = projects();
+      put('board', { tasks: [task(1)], last: null });
+      const { tasks } = boardOf('thing', root);
+      settle(
+        'thing',
+        [
+          { ...same, reply: '' },
+          { ...same, id: 7 },
+        ],
+        tasks,
+        'claude',
+        root,
+      );
+      expect(fs.existsSync(path.join(folder, 'activity.json'))).toBe(false);
+    });
   });
 });
