@@ -3,6 +3,7 @@ import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
 import type { UsageSummary } from '../../shared/usage';
 import { GONE, problem } from './adding';
+import { PreferencesScreen } from './PreferencesScreen';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
 import { hashOf, routeOf, screenOf, shown, type Route } from './route';
@@ -165,6 +166,14 @@ export function App() {
           hasProjects={projects === null ? true : projects.length > 0}
           usage={usage}
         />
+      </Shell>
+    );
+  }
+
+  if (route.at === 'preferences') {
+    return (
+      <Shell side={<Outside at={null} />}>
+        <PreferencesScreen ai={ai} />
       </Shell>
     );
   }

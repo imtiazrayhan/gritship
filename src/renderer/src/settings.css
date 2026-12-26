@@ -210,3 +210,14 @@
 .account > .shut:not([open]) {
   margin-top: -8px;
 }
+
+.suggested-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.live-url {
+  border-top: 1px solid var(--rule);
+}

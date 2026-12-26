@@ -49,7 +49,7 @@ import {
 import { correct } from './engine/profile';
 import { list, remove as removeProject } from './engine/project';
 import { radar } from './engine/radar';
-import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
+import { choose, known as releaseOf, setUrl, turn as turnRelease } from './engine/release';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
 import {
   edit as editDraft,
@@ -317,6 +317,7 @@ function start(): void {
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
   // The name from the page is checked there too, because it becomes part of an order to npm.
   answer('release:script', (name, script) => choose(name, script));
+  answer('release:url', (name, url) => setUrl(name, url));
   answer('signal:known', (name) => signalOf(name));
   answer('signal:run', (name) => runSignal(name));
   // The number of a draft is only compared with the numbers on the record, and only the two

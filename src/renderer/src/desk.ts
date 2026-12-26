@@ -152,6 +152,8 @@ export interface Acts {
   pull(id: number): void;
   release(on: boolean, url: string): void;
   script(name: string): void;
+  /** Updates the single Live Website URL shared by Page Speed and Auto-deploy. */
+  setLiveUrl(url: string): Promise<{ ok: true } | { ok: false; text: string }>;
   serve(what: Source, on: boolean): void;
   speed(on: boolean, url: string): void;
   run(id: number): void;
@@ -610,6 +612,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ release: did.release });
         if (!did.ok) say('script', unturned(did.why));
       }),
+    setLiveUrl: async (url) => {
+      try {
+        const did = await app.release.url(name, url);
+        take({ release: did.release });
+        if (!did.ok) return { ok: false, text: unturned(did.why) };
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, text: failed(error) };
+      }
+    },
     serve: (what, on) =>
       void act(['services', true], ['services', (words) => ({ at: what, text: words })], async () =>
         take({ services: await app.services[what](name, on) }),

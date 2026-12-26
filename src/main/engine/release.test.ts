@@ -16,6 +16,7 @@ import {
   online,
   onward,
   PACE,
+  setUrl,
   STRIKES,
   turn,
 } from './release';
@@ -626,5 +627,38 @@ describe('online', () => {
     await new Promise((done) => server.close(done));
 
     expect(await online(`http://127.0.0.1:${String(port)}/`)).toBe(false);
+  });
+});
+
+describe('setUrl', () => {
+  it('saves or clears the live website URL without toggling auto-deploy, and verifies when on', async () => {
+    const { root } = projects();
+
+    const saved = await setUrl('thing', 'example.com/app', { root, look: async () => true });
+    expect(saved).toEqual({
+      ok: true,
+      release: { on: false, url: 'https://example.com/app' },
+    });
+    expect(known('thing', root).url).toBe('https://example.com/app');
+
+    // Clearing is allowed while auto-deploy is off.
+    const cleared = await setUrl('thing', '   ', { root });
+    expect(cleared).toEqual({ ok: true, release: { on: false, url: null } });
+
+    // When auto-deploy is on, setUrl checks reachability and refuses blank URLs.
+    await turn('thing', true, 'https://good.example/', { root, look: async () => true });
+    expect((await setUrl('thing', '', { root })).ok).toBe(false);
+    expect(
+      await setUrl('thing', 'https://down.example/', { root, look: async () => false }),
+    ).toMatchObject({
+      ok: false,
+      why: 'down',
+    });
+    expect(
+      await setUrl('thing', 'https://next.example/', { root, look: async () => true }),
+    ).toEqual({
+      ok: true,
+      release: { on: true, url: 'https://next.example/' },
+    });
   });
 });

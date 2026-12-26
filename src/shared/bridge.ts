@@ -170,6 +170,8 @@ export interface Bridge {
      * away with an empty name. The switch stays as it is.
      */
     script(name: string, script: string): Promise<Turned>;
+    /** Sets or clears the unified Live Website URL for a repo project. */
+    url(name: string, url: string): Promise<Turned>;
   };
   signal: {
     /** The drafts of Signal for a project, how its last run ended, and its limits. No AI is asked. */

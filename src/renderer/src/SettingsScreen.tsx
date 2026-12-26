@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import type { Profile } from '../../shared/profile';
+import type { Helm } from '../../shared/helm';
+import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
+import type { Release } from '../../shared/release';
 import { agyCard, claudeCard } from './cards';
-import type { Screen } from './desk';
+import type { Desk, Screen } from './desk';
 import { Facts } from './Facts';
 import { Mail } from './Mail';
 import { Badge, Columns, Head, More, Panel, Said } from './Parts';
@@ -93,23 +95,74 @@ function Understood({
   );
 }
 
+const SUGGESTED_SWITCH: Record<AgentId, 'radar' | 'give' | 'beacon' | 'signal'> = {
+  board: 'radar',
+  coder: 'give',
+  growth: 'beacon',
+  outreach: 'signal',
+};
+
 /** The agents of the app, and which of them the reading found to fit the project. */
-function Suggested({ agents }: { agents: Profile['agents'] }) {
+function Suggested({
+  agents,
+  helm,
+  repo,
+  locked,
+  turn,
+}: {
+  agents: Profile['agents'];
+  helm: Helm | null;
+  repo: boolean;
+  locked: boolean;
+  turn?: Desk['acts']['turn'];
+}) {
+  const isOn = (id: AgentId): boolean => {
+    if (!helm) return false;
+    switch (id) {
+      case 'board':
+        return helm.radar.on;
+      case 'coder':
+        return helm.forge.on;
+      case 'growth':
+        return helm.beacon.on;
+      case 'outreach':
+        return helm.signal.on;
+    }
+  };
   return (
     <Panel title="Suggested agents">
       <dl className="pairs">
-        {agents.map(({ id, name, does, fits, why }) => (
-          <div key={id}>
-            <dt>
-              <span>{name}</span>
-              {!fits && <Badge tone="grey">Not suggested</Badge>}
-            </dt>
-            <dd>
-              <p>{does}</p>
-              <p className="hint">{why}</p>
-            </dd>
-          </div>
-        ))}
+        {agents.map(({ id, name, does, fits, why }) => {
+          const canToggle = helm !== null && typeof turn === 'function' && (id !== 'coder' || repo);
+          const on = isOn(id);
+          return (
+            <div key={id}>
+              <dt>
+                <span>{name}</span>
+                {!fits && <Badge tone="grey">Not suggested</Badge>}
+              </dt>
+              <dd>
+                <div className="suggested-head">
+                  <div>
+                    <p>{does}</p>
+                    <p className="hint">{why}</p>
+                  </div>
+                  {canToggle && (
+                    <button
+                      type="button"
+                      role="switch"
+                      className="switch"
+                      aria-checked={on}
+                      aria-label={`Autopilot for ${name}`}
+                      disabled={locked || !helm.on}
+                      onClick={() => turn(SUGGESTED_SWITCH[id], !on)}
+                    />
+                  )}
+                </div>
+              </dd>
+            </div>
+          );
+        })}
       </dl>
       <div className="body more">
         <More title="What starts each of them">
@@ -117,6 +170,53 @@ function Suggested({ agents }: { agents: Profile['agents'] }) {
         </More>
       </div>
     </Panel>
+  );
+}
+
+/** Single editable Live Website URL shared by Page Speed and Auto-deploy. */
+function LiveUrl({
+  release,
+  save,
+}: {
+  release: Release;
+  save: (url: string) => Promise<{ ok: true } | { ok: false; text: string }>;
+}) {
+  const [url, setUrl] = useState(release.url ?? '');
+  const [busy, setBusy] = useState(false);
+  const [fault, setFault] = useState<string | null>(null);
+  const dirty = url.trim() !== (release.url ?? '');
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setFault(null);
+    const res = await save(url);
+    if (!res.ok) setFault(res.text);
+    setBusy(false);
+  };
+
+  return (
+    <form className="body words live-url" onSubmit={(e) => void submit(e)}>
+      <label htmlFor="project-live-url">Live website URL</label>
+      <p className="hint">Used by both Page speed checks and Auto-deploy verification.</p>
+      <div className="beside">
+        <input
+          id="project-live-url"
+          type="text"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="https://your-product.com"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          disabled={busy}
+        />
+        <button type="submit" className="button" disabled={busy || !dirty}>
+          {busy ? 'Saving…' : 'Save URL'}
+        </button>
+      </div>
+      {fault && <p className="note problem">{fault}</p>}
+    </form>
   );
 }
 
@@ -180,7 +280,7 @@ function RemoveProject({
 export function SettingsScreen({ desk, state, ai }: Screen) {
   const { project, acts } = desk;
   const { facts, doing, said } = state;
-  const { profile, release, services, mail } = facts;
+  const { profile, helm, release, services, mail } = facts;
   const found = profile?.found;
   const busy = doing.read;
   const stop = blocked(project, ai);
@@ -228,7 +328,15 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
                 />
               </div>
             </Panel>
-            {found && found.agents.length > 0 && <Suggested agents={found.agents} />}
+            {found && found.agents.length > 0 && (
+              <Suggested
+                agents={found.agents}
+                helm={helm}
+                repo={project.repo !== null}
+                locked={doing.helm !== undefined}
+                turn={acts.turn}
+              />
+            )}
             <Mail
               connections={mail}
               busy={doing.mail ?? null}
@@ -259,6 +367,9 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
           <>
             <Panel title="Project">
               <Facts project={project} />
+              {project.repo && release && typeof acts?.setLiveUrl === 'function' && (
+                <LiveUrl key={release.url ?? ''} release={release} save={acts.setLiveUrl} />
+              )}
               {typeof acts?.removeProject === 'function' && (
                 <RemoveProject name={project.name} remove={acts.removeProject} />
               )}
@@ -276,6 +387,9 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
               </dl>
               <a className="foot" href={hashOf({ at: 'tools' })}>
                 Open the AI tools
+              </a>
+              <a className="foot" href={hashOf({ at: 'preferences' })}>
+                App preferences &amp; notifications
               </a>
             </Panel>
           </>

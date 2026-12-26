@@ -228,7 +228,7 @@ describe('SettingsScreen', () => {
     expect(rows(drawn({ of: { ...project, added: undefined } }))).not.toContain('Added');
   });
 
-  it('says how the AI tools stand, and links to their screen', () => {
+  it('says how the AI tools stand, and links to their screen and global preferences', () => {
     const html = part(drawn(), 'AI tools');
 
     expect(words(html)).toEqual([
@@ -238,8 +238,48 @@ describe('SettingsScreen', () => {
       'Antigravity (agy)',
       'Not ready',
       'Open the AI tools',
+      'App preferences &amp; notifications',
     ]);
     expect(html).toContain('href="#/tools"');
+    expect(html).toContain('href="#/preferences"');
+  });
+
+  it('offers inline autopilot switches on Suggested agents and a single Live website URL editor', () => {
+    const html = renderToStaticMarkup(
+      <SettingsScreen
+        desk={
+          {
+            project,
+            acts: {
+              turn: () => {},
+              setLiveUrl: async () => ({ ok: true }),
+            },
+          } as unknown as Desk
+        }
+        state={
+          {
+            facts: {
+              ...facts,
+              helm: {
+                on: true,
+                radar: { on: true },
+                forge: { on: false },
+                beacon: { on: false },
+                signal: { on: false },
+              },
+            },
+            doing: {},
+            said: {},
+            posted: {},
+          } as unknown as State
+        }
+        ai={ready}
+      />,
+    );
+    expect(part(html, 'Suggested agents')).toContain('aria-label="Autopilot for Radar"');
+    expect(part(html, 'Suggested agents')).toContain('aria-label="Autopilot for Forge"');
+    expect(part(html, 'Project')).toContain('Live website URL');
+    expect(part(html, 'Project')).toContain('Save URL');
   });
 
   it('offers a Remove project button inside the Project panel when removeProject is wired', () => {
