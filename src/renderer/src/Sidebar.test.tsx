@@ -121,6 +121,38 @@ describe('Inside', () => {
     expect(marked({ on: 'new-agent' })).toEqual(['Add agent']);
     expect(marked({ on: 'settings' })).toEqual(['Settings']);
   });
+
+  it('dims and marks locked screens until the initial project scan finishes', () => {
+    const agents = { agents: [{ id: 2, name: 'Two', running: false }] };
+    const lockedNames = (html: string) =>
+      [
+        ...html.matchAll(
+          /<a href="[^"]*" class="locked" aria-disabled="true" title="Available once the initial project scan finishes"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>/g,
+        ),
+      ].map(([, name]) => name);
+
+    const unreadHtml = drawn(state({ profile: { found: null }, agents }));
+    expect(lockedNames(unreadHtml)).toEqual([
+      'Tasks',
+      'Changes',
+      'Drafts',
+      'Activity',
+      'Helm',
+      'Radar',
+      'Forge',
+      'Beacon',
+      'Signal',
+      'Two',
+      'Add agent',
+    ]);
+    // Overview and Settings remain unlocked during the initial scan.
+    expect(lockedNames(unreadHtml)).not.toContain('Overview');
+    expect(lockedNames(unreadHtml)).not.toContain('Settings');
+
+    // Once the profile exists, nothing is locked.
+    const readyHtml = drawn(state({ profile: { found: { summary: 'A product' } }, agents }));
+    expect(lockedNames(readyHtml)).toEqual([]);
+  });
 });
 
 describe('Outside', () => {

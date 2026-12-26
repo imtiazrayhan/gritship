@@ -13,6 +13,7 @@ function Row({
   mark,
   sub,
   end,
+  locked = false,
   children,
 }: {
   href: string;
@@ -23,10 +24,18 @@ function Row({
   sub?: string;
   /** Nothing is shown for 0. */
   end?: number | string | false;
+  /** True while the initial project scan has not finished and this screen cannot show yet. */
+  locked?: boolean;
   children: string;
 }) {
   return (
-    <a href={href} aria-current={on ? 'page' : undefined}>
+    <a
+      href={href}
+      className={locked ? 'locked' : undefined}
+      aria-disabled={locked || undefined}
+      title={locked ? 'Available once the initial project scan finishes' : undefined}
+      aria-current={on ? 'page' : undefined}
+    >
       <span className="mark">{mark}</span>
       {sub ? (
         <span className="label">
@@ -124,8 +133,9 @@ export function Inside({
   place: Place;
   state: State;
 }) {
-  const { board, signal, agents } = state.facts;
+  const { board, signal, agents, profile } = state.facts;
   const works = working(state);
+  const unread = profile?.found === null;
   const waiting = (all: readonly { closed?: unknown }[] = []) =>
     all.filter(({ closed }) => !closed).length;
   const ends: Partial<Record<Place['on'], number>> = {
@@ -154,6 +164,7 @@ export function Inside({
             on={(screen.holds as readonly Place['on'][]).includes(place.on)}
             mark={<Icon name={screen.icon} />}
             end={ends[screen.place.on]}
+            locked={unread && screen.place.on !== 'overview'}
           >
             {screen.name}
           </Row>
@@ -169,6 +180,7 @@ export function Inside({
             mark={<Dot who={who} />}
             sub={roleOf(who)}
             end={(who === 'forge' ? works.forge !== null : works[who]) && 'Working'}
+            locked={unread}
           >
             {nameOf(who)}
           </Row>
@@ -180,6 +192,7 @@ export function Inside({
             on={at === id}
             mark={<Dot who={id} />}
             end={works.own?.id === id && 'Working'}
+            locked={unread}
           >
             {name}
           </Row>
@@ -188,6 +201,7 @@ export function Inside({
           href={leads({ on: 'new-agent' })}
           on={place.on === 'new-agent'}
           mark={<Icon name="add" />}
+          locked={unread}
         >
           Add agent
         </Row>

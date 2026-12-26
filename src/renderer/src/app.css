@@ -336,6 +336,16 @@ h1:focus {
   background: var(--soft);
 }
 
+/* Screens that need the initial project scan stay visibly dimmed until the scan finishes. */
+.side a.locked {
+  opacity: 0.45;
+}
+
+.side a.locked:not([aria-current]):hover {
+  opacity: 0.65;
+  background: var(--over);
+}
+
 /* ---- The head of a screen */
 
 .head {
