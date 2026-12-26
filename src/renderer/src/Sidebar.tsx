@@ -3,14 +3,15 @@ import type { ReactNode } from 'react';
 import type { Project } from '../../shared/project';
 import { working, type State } from './desk';
 import { Icon } from './Icon';
-import { Dot, nameOf } from './Parts';
+import { Dot, nameOf, roleOf } from './Parts';
 import { FIVE, hashOf, to, type Place } from './route';
 
-/** One row: what it opens, and at its end a number or what goes on there. */
+/** One row: what it opens, optional plain-English subtitle, and at its end a number or state. */
 function Row({
   href,
   on,
   mark,
+  sub,
   end,
   children,
 }: {
@@ -18,6 +19,8 @@ function Row({
   /** True for the row whose screen is open. */
   on: boolean;
   mark: ReactNode;
+  /** Optional short role subtitle shown beneath the row label. */
+  sub?: string;
   /** Nothing is shown for 0. */
   end?: number | string | false;
   children: string;
@@ -25,7 +28,14 @@ function Row({
   return (
     <a href={href} aria-current={on ? 'page' : undefined}>
       <span className="mark">{mark}</span>
-      <span className="name">{children}</span>
+      {sub ? (
+        <span className="label">
+          <span className="name">{children}</span>
+          <span className="role">{sub}</span>
+        </span>
+      ) : (
+        <span className="name">{children}</span>
+      )}
       {end ? <span className="end">{end}</span> : null}
     </a>
   );
@@ -152,6 +162,7 @@ export function Inside({
             href={leads({ on: 'agent', who })}
             on={at === who}
             mark={<Dot who={who} />}
+            sub={roleOf(who)}
             end={(who === 'forge' ? works.forge !== null : works[who]) && 'Working'}
           >
             {nameOf(who)}

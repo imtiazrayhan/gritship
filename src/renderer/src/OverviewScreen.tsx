@@ -12,7 +12,20 @@ import { Chart } from './Chart';
 import { Facts } from './Facts';
 import { FirstRun } from './FirstRun';
 import './overview.css';
-import { Badge, By, Columns, Dot, Head, nameOf, Panel, Rows, Said, Stats, Two } from './Parts';
+import {
+  Badge,
+  By,
+  Columns,
+  Dot,
+  Head,
+  nameOf,
+  Panel,
+  roleOf,
+  Rows,
+  Said,
+  Stats,
+  Two,
+} from './Parts';
 import { filer } from './planning';
 import { blocked } from './reading';
 import { FIVE, to, type Who } from './route';
@@ -242,29 +255,74 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
               <>
                 {/* The first run says the same of each agent, and more. */}
                 {!first && (
-                  <Panel title="Agents">
-                    <Rows
-                      cols="100px minmax(0, 1fr) auto"
-                      first={team.length}
-                      items={team.map(({ who, name }) => ({
-                        key: who,
-                        href: to(project.name, { on: 'agent', who }),
-                        cells: [
-                          <span key="who" className="who">
-                            <Dot who={who} />
-                            {name}
-                          </span>,
-                          <span key="did" className="about">
-                            {lately(who, state, project)}
-                          </span>,
-                          atWork(who, state) && (
-                            <Badge key="works" tone="violet">
-                              Working
-                            </Badge>
-                          ),
-                        ],
-                      }))}
-                    />
+                  <Panel
+                    title="Agents"
+                    right={
+                      helm && typeof desk.acts?.turn === 'function' ? (
+                        <button
+                          type="button"
+                          className="button"
+                          disabled={state.doing.helm !== undefined}
+                          onClick={() => desk.acts.turn('turn', !helm.on)}
+                        >
+                          {helm.on ? 'Pause autopilot' : 'Resume autopilot'}
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    <ul className="team-list">
+                      {team.map(({ who, name }) => {
+                        const role = roleOf(who);
+                        const busy = atWork(who, state);
+                        const switchInfo =
+                          helm && typeof desk.acts?.turn === 'function'
+                            ? who === 'helm'
+                              ? { which: 'turn' as const, on: helm.on, locked: false }
+                              : who === 'forge' && project.repo
+                                ? {
+                                    which: 'give' as const,
+                                    on: helm.forge.on,
+                                    locked: !helm.on,
+                                  }
+                                : who === 'radar' || who === 'beacon' || who === 'signal'
+                                  ? {
+                                      which: who,
+                                      on: helm[who]?.on === true,
+                                      locked: !helm.on,
+                                    }
+                                  : null
+                            : null;
+                        return (
+                          <li key={who}>
+                            <a className="team-link" href={to(project.name, { on: 'agent', who })}>
+                              <span className="who">
+                                <Dot who={who} />
+                                <span className="team-name">
+                                  <span>{name}</span>
+                                  {role && <span className="role">{role}</span>}
+                                </span>
+                              </span>
+                              <span className="about">{lately(who, state, project)}</span>
+                              {busy && <Badge tone="violet">Working</Badge>}
+                              <span className="go" aria-hidden="true">
+                                ›
+                              </span>
+                            </a>
+                            {switchInfo && (
+                              <button
+                                type="button"
+                                role="switch"
+                                className="switch"
+                                aria-checked={switchInfo.on}
+                                aria-label={`Autopilot for ${name}`}
+                                disabled={state.doing.helm !== undefined || switchInfo.locked}
+                                onClick={() => desk.acts.turn(switchInfo.which, !switchInfo.on)}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </Panel>
                 )}
                 <Panel title="Latest activity">

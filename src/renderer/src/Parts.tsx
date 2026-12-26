@@ -16,9 +16,22 @@ const NAMES = {
   you: 'You',
 };
 
+/** Plain-English role subtitles for the five built-in agents. */
+export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', string> = {
+  helm: 'Team lead',
+  radar: 'QA & security',
+  forge: 'Code & PRs',
+  beacon: 'SEO & pages',
+  signal: 'Outreach',
+};
+
 /** The name of an agent as a row says it. */
 export const nameOf = (who: Doer | 'you'): string =>
   typeof who === 'object' ? who.name : NAMES[who];
+
+/** The short plain-English role of a built-in agent, or undefined for custom agents. */
+export const roleOf = (who: Who): string | undefined =>
+  typeof who === 'number' ? undefined : ROLES[who];
 
 /** The dot in the color of an agent. The agents of the user's own share one color. */
 export function Dot({ who }: { who: Who | 'you' }) {

@@ -26,7 +26,7 @@ const drawn = (known = state(), place: Place = { on: 'overview' }, of = project)
 const rows = (html: string) =>
   [
     ...html.matchAll(
-      /<a href="([^"]*)"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>(?:<span class="end">([^<]*)<\/span>)?<\/a>/g,
+      /<a href="([^"]*)"[^>]*>(?:(?!<\/a>).)*?<span class="name">([^<]*)<\/span>(?:<span class="role">[^<]*<\/span><\/span>)?(?:<span class="end">([^<]*)<\/span>)?<\/a>/g,
     ),
   ].map(([, href, name, end]) => [name, end ?? '', href]);
 
@@ -49,6 +49,16 @@ describe('Inside', () => {
       ['Add agent', '', '#/p/thing/agents/new'],
       ['Settings', '', '#/p/thing/settings'],
     ]);
+    const html = drawn(state({ agents }));
+    for (const role of [
+      'Team lead',
+      'QA &amp; security',
+      'Code &amp; PRs',
+      'SEO &amp; pages',
+      'Outreach',
+    ]) {
+      expect(html).toContain(`<span class="role">${role}</span>`);
+    }
   });
 
   it('leads to the other projects, and names this one', () => {

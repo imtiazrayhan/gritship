@@ -260,8 +260,23 @@ h1:focus {
 }
 
 /* An agent of the user can have a long name. */
+.side .label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .side .name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side .role {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 15px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
