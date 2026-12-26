@@ -97,7 +97,8 @@ describe('openDesk', () => {
     expect(said.radar).toContain('no board');
     expect(said.beacon).toContain('no beacon');
     expect(said.signal).toContain('no signal');
-    expect(said.agent).toContain('no agents');
+    // It is about all of the agents of the user, so it has the number of none.
+    expect(said.agent).toEqual({ at: null, text: expect.stringContaining('no agents') });
     expect(said.log).toContain('no log');
     // The user can go to another screen and find it there.
     desk.leave({ on: 'agent', who: 'beacon' });
@@ -263,6 +264,15 @@ describe('openDesk', () => {
     expect(desk.now().said.radar).toContain('boom');
     expect(desk.now().posted[3]).toMatchObject({ problem: true });
     expect(desk.now().doing).toEqual({});
+  });
+
+  it('says at which agent of the user a run failed', async () => {
+    const run = () => Promise.reject(new Error('boom'));
+    const desk = openDesk(project, app({ agents: { run } }));
+    desk.listen(() => {});
+    desk.acts.run(2);
+    await settle();
+    expect(desk.now().said.agent).toEqual({ at: 2, text: expect.stringContaining('boom') });
   });
 
   // On the one long screen of before, a refusal was always in sight.

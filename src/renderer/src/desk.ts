@@ -75,7 +75,8 @@ export interface Said {
   radar: string;
   beacon: string;
   signal: string;
-  agent: string;
+  /** `at` is the number of the agent whose run failed, or null while the app cannot name any. */
+  agent: { at: number | null; text: string };
   /** Why the page cannot show what the agents did. */
   log: string;
   helm: Line;
@@ -254,14 +255,19 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     set({ said });
   };
 
+  const text = (words: string) => words;
+
   /**
    * For each spot, why the app could not be asked, or null once it answered. Until then the part is
    * empty, and the user is told why. After that a look that fails is silent: the page shows what it
    * had, and the next look asks again.
    */
-  const blind: Partial<Record<Stays, string | null>> = {};
+  const blind: { [K in Stays]?: Said[K] | null } = {};
   /** Asks for a part of the facts, apart from the rest, so that a fault in one does not hide the others. */
-  const see = async (spot: Stays, ask: () => Promise<Partial<Facts>>) => {
+  const see = async <K extends Stays>(
+    [spot, fault]: [K, (text: string) => Said[K]],
+    ask: () => Promise<Partial<Facts>>,
+  ) => {
     const at = stamp;
     try {
       const facts = await ask();
@@ -276,7 +282,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       if (why === null || !listeners.size) return;
       // How a run ended says more than this.
       if (state.said[spot] && state.said[spot] !== why) return;
-      say(spot, (blind[spot] = failed(error)));
+      say(spot, (blind[spot] = fault(failed(error))));
     }
   };
 
@@ -284,7 +290,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
   const glance = () => {
     if (!listeners.size) return;
     // These three belong together: Helm and Forge name tasks of the board.
-    void see('radar', async () => {
+    void see(['radar', text], async () => {
       const [board, helm, forge] = await Promise.all([
         app.board.known(name),
         app.helm.known(name),
@@ -292,12 +298,14 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       ]);
       return { board, helm, forge };
     });
-    void see('beacon', async () => ({ beacon: await app.beacon.known(name) }));
-    void see('signal', async () => ({ signal: await app.signal.known(name) }));
-    void see('agent', async () => ({ agents: await app.agents.known(name) }));
-    void see('log', async () => ({ log: await app.activity.known(name) }));
+    void see(['beacon', text], async () => ({ beacon: await app.beacon.known(name) }));
+    void see(['signal', text], async () => ({ signal: await app.signal.known(name) }));
+    void see(['agent', (words) => ({ at: null, text: words })], async () => ({
+      agents: await app.agents.known(name),
+    }));
+    void see(['log', text], async () => ({ log: await app.activity.known(name) }));
     if (state.facts.profile) return;
-    void see('read', async () => {
+    void see(['read', text], async () => {
       const known = await app.projects.known(name);
       // A reading that was started before this project was opened goes on. To ask again is to wait
       // for the same one. Only its answer says why it failed, so no look can follow it.
@@ -350,7 +358,6 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       glance();
     }
   };
-  const text = (words: string) => words;
 
   const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
     void act(['read', what], ['read', text], async () => {
@@ -409,7 +416,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ signal: await app.signal.run(name) }),
       ),
     run: (id) =>
-      void act(['agent', id], ['agent', text], async () => {
+      void act(['agent', id], ['agent', (words) => ({ at: id, text: words })], async () => {
         const agents = await app.agents.run(name, id);
         take({ agents, board: await app.board.known(name) });
       }),

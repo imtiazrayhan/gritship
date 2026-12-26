@@ -77,7 +77,7 @@ describe('the screen that adds an agent', () => {
   });
 
   it('shows no form before the app said what is there, and says why when it could not', () => {
-    const html = drawn(null, { said: { agent: 'It broke.' } });
+    const html = drawn(null, { said: { agent: { at: null, text: 'It broke.' } } });
     expect(html).toContain('<p class="note problem">It broke.</p>');
     expect(html).not.toContain('<form');
   });

@@ -191,13 +191,14 @@ describe('the screen of an agent of the user', () => {
 
   it('says why a run or a change was not done, and nothing of another agent', () => {
     const said = {
-      agent: 'The run broke.',
+      agent: { at: 1, text: 'The run broke.' },
       tend: { at: 1, text: 'This name is taken.' },
     };
     const html = drawn(1, {}, { said });
     expect(top(html)).toBe('<p class="note problem">The run broke.</p>');
     expect(html).toContain('<p class="note problem">This name is taken.</p>');
     expect(drawn(2, {}, { said })).not.toContain('This name is taken.');
+    expect(drawn(2, {}, { said })).not.toContain('The run broke.');
   });
 
   it('is locked while a change to one of these agents is on its way', () => {
@@ -207,7 +208,7 @@ describe('the screen of an agent of the user', () => {
   });
 
   it('has its title and says what went wrong before the app said what is there', () => {
-    const html = drawn(1, { agents: null }, { said: { agent: 'It broke.' } });
+    const html = drawn(1, { agents: null }, { said: { agent: { at: null, text: 'It broke.' } } });
     expect(html).toContain('Agent 1</h1>');
     expect(top(html)).toBe('<p class="note problem">It broke.</p>');
     expect(buttons(html)).toEqual([]);

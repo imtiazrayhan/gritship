@@ -36,7 +36,7 @@ export function NewAgentScreen({ desk, state }: Screen) {
     <>
       <Head title="Add agent" />
       {/* How a run ended is said at the agents. Here it matters only that there is no form yet. */}
-      <Said line={!agents && fault ? { text: fault, problem: true } : null} />
+      <Said line={!agents && fault ? { text: fault.text, problem: true } : null} />
       {agents?.readable ? (
         <Columns
           wide={

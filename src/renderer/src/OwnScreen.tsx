@@ -49,6 +49,9 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
     reading: works.reading,
   };
   const told = agent && { agent, now, atWork };
+  const broke = state.said.agent;
+  // Without a number it is why the app could name no agent, so it is about this one too.
+  const fault = broke && (broke.at ?? who) === who ? broke.text : null;
 
   return (
     <AgentScreen
@@ -58,7 +61,7 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
       name={agent?.name ?? `Agent ${who}`}
       sub={DOES}
       numbers={agent && board && helm ? numbersOf(agent, board.tasks, helm) : []}
-      said={halted({ now, atWork, fault: state.said.agent ?? null })}
+      said={halted({ now, atWork, fault })}
       action={told && <RunOwn {...told} run={(id) => acts.run(id)} />}
       switches={
         told &&
