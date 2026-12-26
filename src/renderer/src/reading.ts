@@ -24,6 +24,10 @@ export function promise(project: Project, again: boolean): string {
   return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
 }
 
+/** Said after that for a new project: what begins without a press when it was read. */
+export const follows = ({ repo }: Project): string =>
+  `Then its agents start by themselves, and work every day on your AI plan.${repo ? ' Forge can open a pull request on your repo, and nothing is merged.' : ''}`;
+
 /** Said beside "Read again" in the open: what a new reading takes away. */
 export const AGAIN = '"Read again" replaces these words, also the ones that you wrote.';
 

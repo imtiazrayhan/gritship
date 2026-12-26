@@ -2,10 +2,12 @@ import { chart, pushes, standing, waitsForYou, week } from './counting';
 import type { Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
+import { FirstRun } from './FirstRun';
 import './overview.css';
 import { Badge, By, Columns, Dot, Head, nameOf, Panel, Rows, Said, Stats, Two } from './Parts';
 import { blocked } from './reading';
 import { FIVE, to, type Who } from './route';
+import { firstRun } from './starting';
 import {
   about,
   adds,
@@ -57,8 +59,10 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
   const { project } = desk;
   const { profile, board, helm, agents, log } = state.facts;
   const known = Boolean(profile?.found);
+  const first = firstRun(state);
   // The first look can fail. The user can have the project read then too.
-  const blank = !known && (profile !== null || Boolean(state.said.read ?? state.doing.read));
+  const blank =
+    !known && (profile !== null || first !== null || Boolean(state.said.read ?? state.doing.read));
 
   const tasks = board?.tasks ?? [];
   const waits = waitsForYou(state.facts).flatMap((task) => {
@@ -84,8 +88,9 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
           </a>
         )}
       </Head>
+      {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
       {blank ? (
-        <Unread desk={desk} state={state} ai={ai} />
+        !first && <Unread desk={desk} state={state} ai={ai} />
       ) : (
         <>
           <Said line={faults(state, ['radar', 'log'])} />
@@ -165,30 +170,33 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
             }
             side={
               <>
-                <Panel title="Agents">
-                  <Rows
-                    cols="100px minmax(0, 1fr) auto"
-                    first={team.length}
-                    items={team.map(({ who, name }) => ({
-                      key: who,
-                      href: to(project.name, { on: 'agent', who }),
-                      cells: [
-                        <span key="who" className="who">
-                          <Dot who={who} />
-                          {name}
-                        </span>,
-                        <span key="did" className="about">
-                          {lately(who, state, project)}
-                        </span>,
-                        atWork(who, state) && (
-                          <Badge key="works" tone="violet">
-                            Working
-                          </Badge>
-                        ),
-                      ],
-                    }))}
-                  />
-                </Panel>
+                {/* The first run says the same of each agent, and more. */}
+                {!first && (
+                  <Panel title="Agents">
+                    <Rows
+                      cols="100px minmax(0, 1fr) auto"
+                      first={team.length}
+                      items={team.map(({ who, name }) => ({
+                        key: who,
+                        href: to(project.name, { on: 'agent', who }),
+                        cells: [
+                          <span key="who" className="who">
+                            <Dot who={who} />
+                            {name}
+                          </span>,
+                          <span key="did" className="about">
+                            {lately(who, state, project)}
+                          </span>,
+                          atWork(who, state) && (
+                            <Badge key="works" tone="violet">
+                              Working
+                            </Badge>
+                          ),
+                        ],
+                      }))}
+                    />
+                  </Panel>
+                )}
                 <Panel title="Latest activity">
                   {lines.length > 0 ? (
                     <>

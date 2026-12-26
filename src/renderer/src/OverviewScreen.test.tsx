@@ -185,6 +185,75 @@ describe('OverviewScreen', () => {
   });
 });
 
+describe('OverviewScreen in the first run of a new project', () => {
+  const run = (first: object) => ({ helm: { ...facts.helm, first } });
+  const owed = { profile: { found: null, starts: true } };
+  const titles = (html: string) =>
+    [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([, one]) => one);
+
+  it('shows the steps and nothing else while the project is read', () => {
+    const html = drawn(
+      { ...owed, ...run({ now: 'reading', read: false }), forge: { task: null, step: null } },
+      { doing: { read: 'read' } },
+    );
+    expect(titles(html)).toEqual(['First run']);
+    expect(rows(html)).toEqual([
+      [null, 'Reading', 'An AI reads the files of the repo.', 'Working'],
+      [null, 'Radar', 'Looks at the product and adds what is worth doing as tasks.', 'Next'],
+      [null, 'Beacon', 'Finds search improvements and adds them as tasks.', 'Next'],
+      [
+        ...[null, 'Signal', 'Finds people who are worth an email and writes a draft for each.'],
+        'Next',
+      ],
+      [null, 'Forge', 'Changes the code for one task on a branch of its own.', 'Next'],
+    ]);
+    expect(html).not.toContain('<button');
+    // Also in the moment before the app was asked again.
+    expect(titles(drawn(owed, { doing: { read: 'read' } }))).toEqual(['First run']);
+  });
+
+  it('shows what each came to above the overview, in place of the list of the agents', () => {
+    const html = drawn(
+      run({
+        ...{ now: 'signal', read: true },
+        radar: { ok: true, at: at(25, '13:30'), by: 'claude', added: 1, summary: '' },
+        beacon: { ok: false, at: at(25, '13:35'), why: 'later', detail: 'out of <quota>' },
+      }),
+    );
+    expect(titles(html)).toEqual([
+      'First run',
+      'Waiting for you',
+      'Changes pushed by Forge',
+      'Latest activity',
+    ]);
+    expect(rows(part(html, 'First run')).map(([, ...cells]) => cells)).toEqual([
+      ['Reading', 'An AI reads the files of the repo.', 'Done'],
+      ['Radar', 'Added 1 task.', 'Done'],
+      ['Beacon', expect.stringContaining('out of &lt;quota&gt;'), 'Failed'],
+      ['Signal', 'Finds people who are worth an email and writes a draft for each.', 'Working'],
+      ['Forge', 'Works on task 14. An AI changes the code.', 'Working'],
+    ]);
+    expect(html).toContain('class="badge violet">Working<');
+    expect(html).toContain('class="badge amber">');
+  });
+
+  it('goes away when the round ended', () => {
+    expect(titles(drawn())).toContain('Agents');
+    expect(titles(drawn())).not.toContain('First run');
+  });
+
+  it('gives way to the reason when the reading failed, with the button for the next one', () => {
+    const html = drawn(
+      { ...owed, ...run({ now: 'reading', read: false }) },
+      { said: { read: 'GitHub said no.' } },
+    );
+    expect(titles(html)).toEqual(['GritShip has not read this project yet']);
+    expect(html).toContain('<p class="note problem">GitHub said no.</p>');
+    expect(html).toContain('>Read the project<');
+    expect(html).toContain('Then its agents start by themselves');
+  });
+});
+
 describe('OverviewScreen of a project that was not read', () => {
   const unread = { profile: { found: null } };
   const button = (html: string) =>

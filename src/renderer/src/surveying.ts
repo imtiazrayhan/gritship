@@ -9,7 +9,7 @@ import type { Line } from './beaconing';
 import { dayOf, failing, filed, runsOf, type Push, type Standing } from './counting';
 import { working, type Facts, type Said, type State } from './desk';
 import { clock } from './planning';
-import { blocked, promise } from './reading';
+import { blocked, follows, promise } from './reading';
 import { whoIs, type Who } from './route';
 import { numbered as named, result, soon, when } from './telling';
 
@@ -234,7 +234,7 @@ export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
 }
 
 /** Said on the overview of a project that no AI has read. */
-export function unread(project: Project, ai: AiState, { doing, said }: State): Line[] {
+export function unread(project: Project, ai: AiState, { facts, doing, said }: State): Line[] {
   const plain = (text: string) => ({ text, problem: false });
   if (doing.read) {
     return [
@@ -243,9 +243,13 @@ export function unread(project: Project, ai: AiState, { doing, said }: State): L
       ),
     ];
   }
+  const stop = blocked(project, ai);
+  // The app gave the same reason for a reading that it could not begin.
+  if (stop && said.read && stop.startsWith(said.read)) return [{ text: stop, problem: true }];
   return [
     ...(said.read ? [{ text: said.read, problem: true }] : []),
-    plain(blocked(project, ai) ?? promise(project, false)),
+    plain(stop ?? promise(project, false)),
+    ...(facts.profile?.starts ? [plain(follows(project))] : []),
   ];
 }
 

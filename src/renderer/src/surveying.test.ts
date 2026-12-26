@@ -6,6 +6,7 @@ import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Standing } from './counting';
 import type { State } from './desk';
+import { trouble } from './reading';
 import {
   about,
   adds,
@@ -316,6 +317,27 @@ describe('what a project that was not read says', () => {
       state({ profile: { found: null } }, { said: { read: 'No.' } }),
     );
     expect(lines).toContainEqual({ text: 'No.', problem: true });
+  });
+
+  it('says for a new project what begins after the reading, and for an older one nothing of it', () => {
+    const facts = { profile: { found: null, starts: true } };
+    const said = (of: Project) => unread(of, ai, state(facts)).map(({ text }) => text);
+    expect(said(project)[1]).toBe(
+      'Then its agents start by themselves, and work every day on your AI plan. Forge can open a pull request on your repo, and nothing is merged.',
+    );
+    expect(said({ ...project, repo: null, site: 'https://thing.example/' })[1]).toBe(
+      'Then its agents start by themselves, and work every day on your AI plan.',
+    );
+    expect(unread(project, ai, state({ profile: { found: null } }))).toHaveLength(1);
+  });
+
+  it('says once why no reading can begin, when the last one failed for that', () => {
+    const none = { ...ai, models: null } as unknown as AiState;
+    const why = trouble('ai', null);
+    expect(unread(project, none, state({}, { said: { read: why } }))).toEqual([
+      { text: why, problem: true },
+    ]);
+    expect(unread(project, none, state({}, { said: { read: 'No.' } }))).toHaveLength(2);
   });
 });
 
