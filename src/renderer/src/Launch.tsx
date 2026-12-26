@@ -83,6 +83,7 @@ export function Launch({
   doing,
   said,
   turn,
+  saving,
   unnamed,
   choose,
   settings,
@@ -93,6 +94,8 @@ export function Launch({
   /** Why the last turn did not work, when it did not. */
   said: string | null;
   turn: (on: boolean, url: string) => void;
+  /** True while the name of a script is saved. No page is looked at then. */
+  saving: boolean;
   /** Why the last name of a script was not taken, when it was not. */
   unnamed: string | null;
   choose: (script: string) => void;
@@ -144,7 +147,7 @@ export function Launch({
           ...(said ? [{ text: said, problem: true }] : []),
         ]}
       />
-      <Proof release={release} doing={doing} said={unnamed} choose={choose} />
+      <Proof release={release} doing={doing || saving} said={unnamed} choose={choose} />
     </Switch>
   );
 }

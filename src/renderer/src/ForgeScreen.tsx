@@ -142,6 +142,7 @@ export function ForgeScreen({ desk, state }: Screen) {
                 doing={doing.release === true}
                 said={said.release ?? null}
                 turn={acts.release}
+                saving={doing.script === true}
                 unnamed={said.script ?? null}
                 choose={acts.script}
                 settings={to(project.name, { on: 'settings' })}

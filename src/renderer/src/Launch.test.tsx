@@ -10,13 +10,17 @@ import { SAME_AS_SPEED } from './serving';
 const url = 'https://thing.example/';
 
 /** The section as HTML, with the quotes as a reader sees them. */
-const drawn = (release: Release, more: { doing?: boolean; unnamed?: string } = {}) =>
+const drawn = (
+  release: Release,
+  more: { doing?: boolean; saving?: boolean; unnamed?: string } = {},
+) =>
   renderToStaticMarkup(
     <Launch
       release={release}
       doing={more.doing ?? false}
       said={null}
       turn={() => {}}
+      saving={more.saving ?? false}
       unnamed={more.unnamed ?? null}
       choose={() => {}}
       settings="#/p/thing/settings"
@@ -69,5 +73,16 @@ describe('Launch', () => {
     expect(drawn({ on: true, url }, { unnamed: no })).toContain(
       `<p class="note problem">${no}</p>`,
     );
+  });
+
+  it('locks the script alone while it is saved, and does not say that GritShip looks at a page', () => {
+    const release = { on: true, url, script: 'test:live' };
+    const html = drawn(release, { saving: true });
+
+    expect(field(html)).toContain('disabled=""');
+    expect(html).toContain('disabled="">Use no script</button>');
+    expect(html).not.toContain('GritShip looks at the page');
+    expect(/<button[^>]*role="switch"[^>]*>/.exec(html)?.[0]).not.toContain('disabled');
+    expect(drawn(release, { doing: true })).toContain('GritShip looks at the page');
   });
 });

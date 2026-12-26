@@ -266,6 +266,19 @@ describe('openDesk', () => {
     expect(desk.now().doing).toEqual({});
   });
 
+  // The words of the release switch, "GritShip looks at the page…", would be untrue here.
+  it('is at no turn of the release switch while it saves the script', async () => {
+    const answer = later<object>();
+    const desk = openDesk(project, app({ release: { script: () => answer.promise } }));
+    desk.listen(() => {});
+    desk.acts.script('test:live');
+    expect(desk.now().doing).toEqual({ script: true });
+    answer.give({ ok: true, release: { on: false, url: null, script: 'test:live' } });
+    await settle();
+    expect(desk.now().doing).toEqual({});
+    expect(desk.now().facts.release?.script).toBe('test:live');
+  });
+
   it('says at which agent of the user a run failed', async () => {
     const run = () => Promise.reject(new Error('boom'));
     const desk = openDesk(project, app({ agents: { run } }));

@@ -62,6 +62,8 @@ export interface Doing {
   /** The number of the agent of the user that is changed, or null for a new one. */
   tend: number | null;
   release: true;
+  /** The script that tests the live site after a release is saved. */
+  script: true;
   services: true;
   /** The number of the draft that something is done with. */
   draft: number;
@@ -489,7 +491,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         if (!did.ok) say('release', unturned(did.why));
       }),
     script: (script) =>
-      void act(['release', true], ['script', text], async () => {
+      void act(['script', true], ['script', text], async () => {
         const did = await app.release.script(name, script);
         take({ release: did.release });
         if (!did.ok) say('script', unturned(did.why));

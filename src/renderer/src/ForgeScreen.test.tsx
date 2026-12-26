@@ -131,6 +131,12 @@ describe('the screen of Forge', () => {
     expect(filled(html)).toEqual([]);
   });
 
+  it('says that GritShip looks at the page for a turn of the switch, and not for the script', () => {
+    const looks = 'GritShip looks at the page';
+    expect(drawn(known, { doing: { release: true } })).toContain(looks);
+    expect(drawn(known, { doing: { script: true } })).not.toContain(looks);
+  });
+
   it('keeps the warning in the open while a change can go live by itself', () => {
     const url = 'https://thing.example/';
 
