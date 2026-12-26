@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { hashOf, landed, routeOf, screenOf, to, type Place, type Route, type There } from './route';
+import type { AiState } from '../../shared/ai';
+import {
+  hashOf,
+  landed,
+  routeOf,
+  screenOf,
+  shown,
+  to,
+  type Place,
+  type Route,
+  type There,
+} from './route';
 
 const places: [Place, string][] = [
   [{ on: 'overview' }, ''],
@@ -62,6 +73,35 @@ describe('the address of a screen', () => {
       expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+  });
+});
+
+describe('the screen that the app shows', () => {
+  const none = { models: null } as AiState;
+  const ready = { models: { board: ['a-model'], coder: [], reviewer: [] } } as unknown as AiState;
+  const asked: Route[] = [
+    { at: 'projects' },
+    { at: 'tools' },
+    { at: 'project', name: 'thing', place: { on: 'task', id: 9 } },
+  ];
+
+  it('is the one of the AI tools while no tool is ready, whatever the address names', () => {
+    for (const route of [...asked, null]) {
+      expect(shown(route, none, false)).toEqual({ at: 'tools' });
+      // Nobody knows then what tools there are, and that screen says why.
+      expect(shown(route, null, true)).toEqual({ at: 'tools' });
+    }
+  });
+
+  it('is the one that the address names once a tool is ready, and else the projects', () => {
+    for (const route of asked) expect(shown(route, ready, false)).toBe(route);
+    expect(shown(null, ready, false)).toEqual({ at: 'projects' });
+    // A later look that failed does not take away what is known.
+    expect(shown(asked[2] ?? null, ready, true)).toBe(asked[2]);
+  });
+
+  it('is none before the app answered what tools there are', () => {
+    for (const route of [...asked, null]) expect(shown(route, null, false)).toBeNull();
   });
 });
 

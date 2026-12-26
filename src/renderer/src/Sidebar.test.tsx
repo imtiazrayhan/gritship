@@ -124,4 +124,11 @@ describe('Outside', () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/href="#\/tools" aria-current="page"/);
   });
+
+  // The app shows the AI tools for every address then, so a link to the projects would do nothing.
+  it('has the AI tools alone while no tool is ready', () => {
+    const html = renderToStaticMarkup(<Outside at="tools" alone />);
+
+    expect(rows(html)).toEqual([['AI tools', '', '#/tools']]);
+  });
 });

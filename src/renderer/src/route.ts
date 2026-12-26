@@ -2,6 +2,7 @@
 // reload keeps the place, and a row that opens something is a plain link. Pure, so it can be
 // tested without a window.
 import type { Doer } from '../../shared/activity';
+import type { AiState } from '../../shared/ai';
 
 export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 /** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
@@ -128,6 +129,18 @@ export function hashOf(route: Route): string {
 
 /** The address of a place in a project. */
 export const to = (name: string, place: Place): string => hashOf({ at: 'project', name, place });
+
+/**
+ * The screen that the app shows. Nothing in the app works without an AI, so until a tool is ready
+ * it is the one of the AI tools, whatever the address names. `asked` is what the address names, or
+ * null when it names nothing. `ai` is null until the app said what tools there are, and `failed` is
+ * true when it could not. Before the one or the other there is no screen.
+ */
+export function shown(asked: Route | null, ai: AiState | null, failed: boolean): Route | null {
+  if (!ai && !failed) return null;
+  if (!ai?.models) return { at: 'tools' };
+  return asked ?? { at: 'projects' };
+}
 
 /**
  * The address of a screen without its view. A tab, a filter and the draft that is open change

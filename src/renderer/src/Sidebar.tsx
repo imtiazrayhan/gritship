@@ -44,18 +44,29 @@ export function Side({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Beside the screens that belong to no project. `at` is null while none of the two is open. */
-export function Outside({ at }: { at: 'projects' | 'tools' | null }) {
+/**
+ * Beside the screens that belong to no project. `at` is null while none of the two is open. `alone`
+ * is true while no AI tool is ready: the app opens no other screen then.
+ */
+export function Outside({
+  at,
+  alone = false,
+}: {
+  at: 'projects' | 'tools' | null;
+  alone?: boolean;
+}) {
   return (
     <Side>
       <div>
-        <Row
-          href={hashOf({ at: 'projects' })}
-          on={at === 'projects'}
-          mark={<Icon name="projects" />}
-        >
-          Projects
-        </Row>
+        {!alone && (
+          <Row
+            href={hashOf({ at: 'projects' })}
+            on={at === 'projects'}
+            mark={<Icon name="projects" />}
+          >
+            Projects
+          </Row>
+        )}
         <Row href={hashOf({ at: 'tools' })} on={at === 'tools'} mark={<Icon name="tools" />}>
           AI tools
         </Row>

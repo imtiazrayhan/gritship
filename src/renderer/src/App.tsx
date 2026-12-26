@@ -5,7 +5,7 @@ import { problem } from './adding';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
 import { trouble } from './reading';
-import { hashOf, routeOf, screenOf, type Route } from './route';
+import { hashOf, routeOf, screenOf, shown, type Route } from './route';
 import { Shell } from './Shell';
 import { Outside, Side } from './Sidebar';
 import { ToolsScreen } from './ToolsScreen';
@@ -23,12 +23,16 @@ function useRoute(): Route | null {
   return /^#?\/?$/.test(hash) ? null : routeOf(hash);
 }
 
-/** A new screen starts at its top, and a screen reader starts at its title. A tab is no new screen. */
-function useArrival(screen: string) {
+/**
+ * A new screen starts at its top, and a screen reader starts at its title. A tab is no new screen,
+ * and neither is the first one: `screen` is null before it.
+ */
+function useArrival(screen: string | null) {
   const last = useRef(screen);
   useEffect(() => {
-    if (last.current === screen) return;
+    const before = last.current;
     last.current = screen;
+    if (before === null || before === screen) return;
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
   }, [screen]);
@@ -66,20 +70,20 @@ export function App() {
   // The app finds the programs of the Mac while it answers this one, so nothing is asked before.
   useEffect(() => void ask('check'), [ask]);
 
-  // Nothing in the app works without an AI, so a new user begins there.
-  const route: Route = asked ?? { at: ai?.models ? 'projects' : 'tools' };
+  const route = shown(asked, ai, fault !== null);
   const known = ai !== null;
   useEffect(() => {
-    // The address keeps this place, so a tool that gets ready does not change the screen.
-    if (known && !asked) window.location.replace(hashOf(route));
+    // An address that names nothing gets this place, so a tool that gets ready does not change the
+    // screen of a new user. One that names a place stays, and leads there once a tool is ready.
+    if (known && route && !asked) window.location.replace(hashOf(route));
   });
   // A project is a folder, and the user can add or remove one by hand.
   useEffect(() => {
     if (known) void load();
-  }, [known, load, route.at]);
-  useArrival(screenOf(route));
+  }, [known, load, route?.at]);
+  useArrival(route && screenOf(route));
 
-  if (!ai && !fault) {
+  if (!route) {
     return (
       <Shell side={<Side />}>
         <p className="note" role="status">
@@ -90,7 +94,7 @@ export function App() {
   }
   if (!ai || route.at === 'tools') {
     return (
-      <Shell side={<Outside at="tools" />}>
+      <Shell side={<Outside at="tools" alone={!ai?.models} />}>
         <ToolsScreen ai={ai} asking={asking} said={fault} ask={(what) => void ask(what)} />
       </Shell>
     );
