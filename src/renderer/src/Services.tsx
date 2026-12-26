@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Source } from '../../shared/agents';
 import type { Services as Known } from '../../shared/services';
-import { ABOUT, LOST, measures, NAMES, sameAddress, SPEED, unconnected } from './serving';
+import { More, Said, Switch } from './Parts';
+import { ABOUT, LOST, measures, NAMES, sameAddress, SHORT, SPEED, unconnected } from './serving';
 
 /**
  * One service with its switch. `stop` says what is missing for it, and then it can only go off. The
@@ -10,6 +11,7 @@ import { ABOUT, LOST, measures, NAMES, sameAddress, SPEED, unconnected } from '.
 function Service({
   name,
   label,
+  words,
   about,
   on,
   stop = null,
@@ -22,6 +24,8 @@ function Service({
   name: string;
   /** What the switch does, for a reader who does not see the screen. */
   label: string;
+  /** The same in one short line, which is always in the open. */
+  words: string;
   about: readonly string[];
   on: boolean;
   stop?: string | null;
@@ -34,32 +38,26 @@ function Service({
   children?: ReactNode;
 }) {
   return (
-    <section className="plan service" aria-label={name}>
-      <header>
-        <h2>{name}</h2>
-        <button
-          type="button"
-          role="switch"
-          className="switch"
-          aria-checked={on}
-          aria-label={label}
-          disabled={doing || ((stop !== null || !able) && !on)}
-          onClick={() => turn(!on)}
-        />
-        <span className="about" aria-hidden="true">
-          {on ? 'On' : 'Off'}
-        </span>
-      </header>
-      {stop && <p className={on ? 'note problem' : 'note'}>{stop}</p>}
-      {children}
-      <div className="told" aria-live="polite">
-        {said && <p className="note problem">{said}</p>}
-      </div>
-      {about.map((text) => (
-        <p className="about" key={text}>
-          {text}
-        </p>
-      ))}
+    <section className="service" aria-label={name}>
+      <Switch
+        label={label}
+        title={name}
+        words={words}
+        on={on}
+        locked={doing || ((stop !== null || !able) && !on)}
+        turn={turn}
+      >
+        {stop && <p className={on ? 'note problem' : 'note'}>{stop}</p>}
+        {children}
+        <Said line={said ? { text: said, problem: true } : null} />
+        <More>
+          {about.map((text) => (
+            <p className="about" key={text}>
+              {text}
+            </p>
+          ))}
+        </More>
+      </Switch>
     </section>
   );
 }
@@ -107,6 +105,7 @@ function PageSpeed({
     <Service
       name="Page speed"
       label="GritShip measures how fast the live page of this product loads, for Radar"
+      words={SHORT.speed}
       about={!repo && page ? [measures(page), ...SPEED] : SPEED}
       on={on}
       stop={on && !page ? LOST : null}
@@ -116,21 +115,19 @@ function PageSpeed({
       turn={(on) => turn(on, url)}
     >
       {repo && (
-        <form className="add" onSubmit={submit}>
+        <form className="words" onSubmit={submit}>
           <label htmlFor="page">The live page of the product</label>
-          <div className="field">
-            <input
-              id="page"
-              type="text"
-              value={closed ? (page ?? '') : url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="www.your-product.com"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              disabled={doing || closed}
-            />
-          </div>
+          <input
+            id="page"
+            type="text"
+            value={closed ? (page ?? '') : url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="www.your-product.com"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            disabled={doing || closed}
+          />
           <p className="note">{sameAddress(on, released)}</p>
         </form>
       )}
@@ -176,6 +173,7 @@ export function Services({
   });
   const of = (what: Source) => ({
     name: NAMES[what],
+    words: SHORT[what],
     about: ABOUT[what],
     ...state(what),
     turn: (on: boolean) => turn(what, on),

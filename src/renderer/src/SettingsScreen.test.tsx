@@ -1,0 +1,236 @@
+// The settings of a project, drawn as text without a window. The parts "Mail" and "Services" have
+// their own tests, and what the sentences say is tested with their modules.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { AiState } from '../../shared/ai';
+import type { Project } from '../../shared/project';
+import type { Desk, State } from './desk';
+import { ABOUT, KEEPING } from './mailing';
+import { AGAIN, blocked, BUILT, promise, READING } from './reading';
+import { SettingsScreen } from './SettingsScreen';
+
+const project: Project = {
+  name: 'thing',
+  folder: '~/.gritship/projects/thing',
+  repo: 'https://github.com/o/thing',
+  site: null,
+  added: '2026-12-11T12:00:00.000Z',
+};
+const found = {
+  about: 'A booking page.',
+  audience: 'Owners of salons.',
+  stack: ['TypeScript', 'Astro'],
+  read: '2026-12-18T12:00:00.000Z',
+  by: 'claude',
+  corrected: false,
+  agents: [
+    { id: 'board', name: 'Radar', does: 'Finds work.', fits: true, why: 'It has open ends.' },
+    { id: 'coder', name: 'Forge', does: 'Writes code.', fits: false, why: 'It has no code.' },
+  ],
+};
+const facts = {
+  profile: { found },
+  release: { on: false, url: 'https://thing.example/', script: null },
+  services: { github: true, gmail: false, speed: false },
+  mail: [],
+};
+const gmail = { service: 'gmail', address: 'owner@example.com', name: '', added: found.read };
+const ready = {
+  claude: { version: '2.4.1', current: true, signedIn: true, ready: true },
+  agy: { version: null, signedIn: null, limits: null, ready: false },
+  models: {},
+} as unknown as AiState;
+
+const drawn = ({
+  known = {},
+  doing = {},
+  said = {},
+  ai = ready,
+  of = project,
+}: { known?: object; doing?: object; said?: object; ai?: AiState; of?: Project } = {}) =>
+  renderToStaticMarkup(
+    <SettingsScreen
+      desk={{ project: of, acts: {} } as unknown as Desk}
+      state={{ facts: { ...facts, ...known }, doing, said, posted: {} } as unknown as State}
+      ai={ai}
+    />,
+  ).replaceAll('&quot;', '"');
+/** The titles of the parts, in the order of the page. */
+const titles = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
+/** One part of the screen, up to the title of the next one. */
+const part = (html: string, title: string) => {
+  const from = html.indexOf(`>${title}</h2>`);
+  if (from < 0) return '';
+  const next = html.indexOf('<h2', from);
+  return html.slice(from, next < 0 ? undefined : next);
+};
+const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+const button = (html: string, text: string) =>
+  new RegExp(`<button([^>]*)>${text}</button>`).exec(html)?.[1] ?? null;
+
+describe('SettingsScreen', () => {
+  it('has each part once, and the ones of the reading first', () => {
+    expect(titles(drawn())).toEqual([
+      'What GritShip understood',
+      'Suggested agents',
+      'Mail',
+      'Services',
+      'Project',
+      'AI tools',
+    ]);
+  });
+
+  it('has the words of the reading in two fields, and says who read the project', () => {
+    const html = part(drawn(), 'What GritShip understood');
+
+    expect(html).toMatch(/<label for="about">What the product is<\/label><textarea id="about"/);
+    expect(html).toMatch(/<textarea[^>]*maxLength="400"[^>]*>A booking page.<\/textarea>/i);
+    expect(html).toMatch(/<label for="audience">Who it is for<\/label><textarea id="audience"/);
+    expect(html).toMatch(/<textarea[^>]*maxLength="300"[^>]*>Owners of salons.<\/textarea>/i);
+    expect(html).toContain('Claude Code read this project on 18 December 2026.');
+    expect(html).toContain('Correct the words that are wrong.');
+    expect(html).toContain('Built with: TypeScript, Astro.');
+    // Nothing was changed yet, so there is nothing to save.
+    expect(button(html, 'Save my words')).toContain('disabled');
+    expect(button(html, 'Save my words')).toContain('type="submit" class="button primary"');
+  });
+
+  it('has a project read again, and says in the open what that replaces', () => {
+    const html = part(drawn(), 'What GritShip understood');
+
+    expect(button(html, 'Read again')).toBe(' type="button" class="button"');
+    expect(html).toContain(`<p class="hint">${AGAIN}</p>`);
+    expect(html).toContain(promise(project, true));
+  });
+
+  it('locks the form while an AI reads or the words are saved, and says which it is', () => {
+    const reads = part(drawn({ doing: { read: 'read' } }), 'What GritShip understood');
+    expect(button(reads, 'Reading…')).toContain('disabled');
+    expect(reads).toContain(`<p class="note">${READING}</p>`);
+    expect(reads.match(/<textarea[^>]*disabled/g)).toHaveLength(2);
+
+    const saves = part(drawn({ doing: { read: 'save' } }), 'What GritShip understood');
+    expect(button(saves, 'Saving…')).toContain('disabled');
+    expect(button(saves, 'Read again')).toContain('disabled');
+    expect(saves).not.toContain(READING);
+  });
+
+  it('says why a reading did not work, and what stands in the way of one', () => {
+    expect(part(drawn({ said: { read: 'It broke.' } }), 'What GritShip understood')).toContain(
+      '<p class="note problem">It broke.</p>',
+    );
+
+    const ai = { ...ready, models: null };
+    const html = part(drawn({ ai }), 'What GritShip understood');
+    expect(html).toContain(blocked(project, ai));
+    expect(button(html, 'Read again')).toContain('disabled');
+  });
+
+  it('shows each agent that the reading looked at with what it does and why, and marks one that does not fit', () => {
+    const html = part(drawn(), 'Suggested agents');
+
+    expect(words(html).slice(1, 8)).toEqual([
+      'Radar',
+      'Finds work.',
+      'It has open ends.',
+      'Forge',
+      'Not suggested',
+      'Writes code.',
+      'It has no code.',
+    ]);
+    expect(html).toContain(BUILT);
+  });
+
+  it('offers the reading of a project that was not read, and shows no words of one', () => {
+    const html = drawn({ known: { profile: { found: null } } });
+
+    expect(titles(html)).toEqual([
+      'What GritShip understood',
+      'Mail',
+      'Services',
+      'Project',
+      'AI tools',
+    ]);
+    expect(html).not.toContain('<textarea');
+    expect(html).toContain(`<p class="about">${promise(project, false)}</p>`);
+    expect(button(html, 'Read the project')).toBe(' type="button" class="button primary"');
+  });
+
+  it('has both kinds of mail connection, and gives each what is said of it', () => {
+    const html = part(
+      drawn({
+        known: { mail: [gmail] },
+        said: { mail: { at: 'resend', text: 'A reason.' } },
+      }),
+      'Mail',
+    );
+
+    expect(html).toContain('<dd>owner@example.com</dd>');
+    const [first = '', second = ''] = html.split('aria-label="Resend"');
+    expect(first).toContain('Connect again');
+    expect(first).not.toContain('A reason.');
+    expect(second).toContain('A reason.');
+    expect(second).toContain('<summary>Connect Resend</summary>');
+  });
+
+  it('says what happens with a mail secret before the field for it, and what a connection is for', () => {
+    const html = part(drawn(), 'Mail');
+
+    const forms = html.match(/<form.*?<\/form>/g) ?? [];
+    expect(forms).toHaveLength(2);
+    for (const form of forms) {
+      expect(form.split('type="password"')[0]).toContain(KEEPING);
+    }
+    expect(html).toContain(ABOUT);
+  });
+
+  it('gives the switches what the project has: its repo, its live page, its release and Gmail', () => {
+    const of = (...given: Parameters<typeof drawn>) => part(drawn(...given), 'Services');
+    const names = (html: string) =>
+      [...html.matchAll(/<section[^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+
+    const code = of();
+    expect(names(code)).toEqual(['GitHub', 'Gmail', 'Page speed']);
+    expect(code.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(code).toContain('value="https://thing.example/"');
+    expect(code).toContain('Gmail is not connected, so you cannot turn this switch on yet.');
+    expect(of({ known: { mail: [gmail] } })).not.toContain('is not connected');
+    // While the release is on, the address is changed there.
+    expect(of({ known: { release: { ...facts.release, on: true } } })).toContain(
+      'The release is on, so you change the address there.',
+    );
+
+    const site = of({ of: { ...project, repo: null, site: 'https://example.com/' } });
+    expect(names(site)).toEqual(['Gmail', 'Page speed']);
+    expect(site).toContain('The live page is https://example.com/');
+  });
+
+  it('shows no switch before the app said how it stands', () => {
+    expect(drawn({ known: { services: null } })).not.toContain('role="switch"');
+    // Without the connections the page would say that Gmail is not there.
+    expect(drawn({ known: { mail: null } })).not.toContain('role="switch"');
+  });
+
+  it('shows where the project is and when it was added', () => {
+    const rows = (html: string) => words(part(html, 'Project').replaceAll('<wbr/>', '')).join('|');
+
+    expect(rows(drawn())).toContain('GitHub repo|o/thing');
+    expect(rows(drawn())).toContain('Added|11 December 2026');
+    // The folder of an older project does not say when that was.
+    expect(rows(drawn({ of: { ...project, added: undefined } }))).not.toContain('Added');
+  });
+
+  it('says how the AI tools stand, and links to their screen', () => {
+    const html = part(drawn(), 'AI tools');
+
+    expect(words(html)).toEqual([
+      '>AI tools',
+      'Claude Code',
+      'Ready',
+      'Antigravity (agy)',
+      'Not ready',
+      'Open the AI tools',
+    ]);
+    expect(html).toContain('href="#/tools"');
+  });
+});

@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import type { Connection, Form, Service } from '../../shared/mail';
 import { ABOUT, facts, KEEPING, KINDS } from './mailing';
+import { More, Panel } from './Parts';
 
 /**
  * What the user typed, for the app. The secret is taken out of its field here, so that it stands
@@ -40,16 +41,16 @@ export function Account({
   };
 
   return (
-    <section className="card" aria-label={kind.name}>
+    <section className="account" aria-label={kind.name}>
       <header>
         <h3>{kind.name}</h3>
-        <span className={connection ? 'pill yes' : 'pill off'}>
+        <span className={connection ? 'pill yes' : 'off'}>
           {connection ? 'Connected' : 'Not connected'}
         </span>
       </header>
-      <p className="about">{kind.about}</p>
+      <p className="hint">{kind.about}</p>
       {connection && (
-        <dl className="rows">
+        <dl className="pairs">
           {facts(connection).map((row) => (
             <div key={row.label}>
               <dt>{row.label}</dt>
@@ -64,6 +65,7 @@ export function Account({
         <summary>{connection ? 'Connect again' : `Connect ${kind.name}`}</summary>
         <form className="words" autoComplete="off" onSubmit={submit}>
           <p className="about">{kind.how}</p>
+          <p className="about">{KEEPING}</p>
           <label htmlFor={`${service}-address`}>{kind.address}</label>
           <input
             id={`${service}-address`}
@@ -98,14 +100,12 @@ export function Account({
         {said && <p className="note problem">{said}</p>}
       </div>
       {connection && (
-        <>
-          <p className="about">{kind.remove}</p>
-          <div className="row">
-            <button type="button" className="button" disabled={locked} onClick={remove}>
-              Remove
-            </button>
-          </div>
-        </>
+        <div className="remove">
+          <p className="hint">{kind.remove}</p>
+          <button type="button" className="button" disabled={locked} onClick={remove}>
+            Remove
+          </button>
+        </div>
       )}
     </section>
   );
@@ -129,25 +129,24 @@ export function Mail({
   remove: (service: Service) => void;
 }) {
   return (
-    <section className="plan accounts" aria-label="Mail">
-      <h2>Mail</h2>
-      <p className="about">{ABOUT}</p>
-      <p className="about">{KEEPING}</p>
-      {connections && (
-        <div className="cards">
-          {(['gmail', 'resend'] as const).map((service) => (
-            <Account
-              key={service}
-              service={service}
-              connection={connections.find((one) => one.service === service) ?? null}
-              busy={busy}
-              said={said?.at === service ? said.text : null}
-              connect={connect}
-              remove={() => remove(service)}
-            />
-          ))}
-        </div>
-      )}
-    </section>
+    <Panel title="Mail">
+      {connections &&
+        (['gmail', 'resend'] as const).map((service) => (
+          <Account
+            key={service}
+            service={service}
+            connection={connections.find((one) => one.service === service) ?? null}
+            busy={busy}
+            said={said?.at === service ? said.text : null}
+            connect={connect}
+            remove={() => remove(service)}
+          />
+        ))}
+      <div className="body more">
+        <More title="What a mail connection is for">
+          <p className="about">{ABOUT}</p>
+        </More>
+      </div>
+    </Panel>
   );
 }

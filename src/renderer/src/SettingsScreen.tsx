@@ -1,7 +1,225 @@
-import type { FC } from 'react';
+import { useState, type FormEvent } from 'react';
+import type { Profile } from '../../shared/profile';
+import type { Project } from '../../shared/project';
+import { agyCard, claudeCard } from './cards';
 import type { Screen } from './desk';
-import { Head } from './Parts';
+import { Facts } from './Facts';
+import { Mail } from './Mail';
+import { Badge, Columns, Head, More, Panel, Said } from './Parts';
+import { AGAIN, blocked, BUILT, byline, promise, READING } from './reading';
+import { hashOf } from './route';
+import { Services } from './Services';
+import { Readiness } from './ToolsScreen';
 import './settings.css';
 
+/** What an AI understood of the project. The user can correct the words, or have it read again. */
+function Understood({
+  project,
+  found,
+  busy,
+  stop,
+  save,
+  read,
+}: {
+  project: Project;
+  found: Profile;
+  busy: 'read' | 'save' | undefined;
+  /** Why the project cannot be read now, or null when it can. */
+  stop: string | null;
+  save: (words: { about: string; audience: string }) => void;
+  read: () => void;
+}) {
+  // The words as the user types them. They start again with each answer of the app, and not when
+  // it refused them: then the user goes on from what was typed.
+  const [from, setFrom] = useState(found);
+  const [about, setAbout] = useState(found.about);
+  const [audience, setAudience] = useState(found.audience);
+  if (found !== from) {
+    setFrom(found);
+    setAbout(found.about);
+    setAudience(found.audience);
+  }
+  const changed = about.trim() !== found.about || audience.trim() !== found.audience;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save({ about, audience });
+  };
+
+  return (
+    <form className="words" onSubmit={submit}>
+      <p className="hint">{byline(found)} Correct the words that are wrong.</p>
+      <label htmlFor="about">What the product is</label>
+      <textarea
+        id="about"
+        rows={3}
+        maxLength={400}
+        value={about}
+        onChange={(event) => setAbout(event.target.value)}
+        disabled={busy !== undefined}
+      />
+      <label htmlFor="audience">Who it is for</label>
+      <textarea
+        id="audience"
+        rows={2}
+        maxLength={300}
+        value={audience}
+        onChange={(event) => setAudience(event.target.value)}
+        disabled={busy !== undefined}
+      />
+      {found.stack.length > 0 && <p className="hint">Built with: {found.stack.join(', ')}.</p>}
+      <div className="row">
+        <button
+          type="submit"
+          className="button primary"
+          disabled={!changed || !about.trim() || busy !== undefined}
+        >
+          {busy === 'save' ? 'Saving…' : 'Save my words'}
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={busy !== undefined || stop !== null}
+          onClick={read}
+        >
+          {busy === 'read' ? 'Reading…' : 'Read again'}
+        </button>
+      </div>
+      <p className="hint">{AGAIN}</p>
+      <More title="What a reading does">
+        <p className="about">{promise(project, true)}</p>
+      </More>
+    </form>
+  );
+}
+
+/** The agents of the app, and which of them the reading found to fit the project. */
+function Suggested({ agents }: { agents: Profile['agents'] }) {
+  return (
+    <Panel title="Suggested agents">
+      <dl className="pairs">
+        {agents.map(({ id, name, does, fits, why }) => (
+          <div key={id}>
+            <dt>
+              <span>{name}</span>
+              {!fits && <Badge tone="grey">Not suggested</Badge>}
+            </dt>
+            <dd>
+              <p>{does}</p>
+              <p className="hint">{why}</p>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="body more">
+        <More title="What starts each of them">
+          <p className="about">{BUILT}</p>
+        </More>
+      </div>
+    </Panel>
+  );
+}
+
 /** What GritShip understood, the mail connections, the services and the project itself. */
-export const SettingsScreen: FC<Screen> = () => <Head title="Settings" />;
+export function SettingsScreen({ desk, state, ai }: Screen) {
+  const { project, acts } = desk;
+  const { facts, doing, said } = state;
+  const { profile, release, services, mail } = facts;
+  const found = profile?.found;
+  const busy = doing.read;
+  const stop = blocked(project, ai);
+
+  return (
+    <>
+      <Head title="Settings" sub={`The project ${project.name}.`} />
+      <Columns
+        wide={
+          <>
+            <Panel title="What GritShip understood">
+              <div className="body">
+                {found && (
+                  <Understood
+                    project={project}
+                    found={found}
+                    busy={busy}
+                    stop={stop}
+                    save={acts.correct}
+                    read={acts.read}
+                  />
+                )}
+                {profile && !found && (
+                  <>
+                    <p className="about">{promise(project, false)}</p>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={busy !== undefined || stop !== null}
+                        onClick={acts.read}
+                      >
+                        {busy ? 'Reading…' : 'Read the project'}
+                      </button>
+                    </div>
+                  </>
+                )}
+                <Said
+                  line={[
+                    ...(busy === 'read' ? [{ text: READING, problem: false }] : []),
+                    ...(said.read ? [{ text: said.read, problem: true }] : []),
+                    ...(profile && stop ? [{ text: stop, problem: false }] : []),
+                  ]}
+                />
+              </div>
+            </Panel>
+            {found && found.agents.length > 0 && <Suggested agents={found.agents} />}
+            <Mail
+              connections={mail}
+              busy={doing.mail ?? null}
+              said={said.mail ?? null}
+              connect={acts.connect}
+              remove={acts.disconnect}
+            />
+            {/* Without the connections the switch of Gmail would say that there is none. */}
+            {services && mail && (
+              <Panel title="Services">
+                <Services
+                  services={services}
+                  repo={project.repo !== null}
+                  page={project.repo ? (release?.url ?? null) : project.site}
+                  released={project.repo !== null && release?.on === true}
+                  connected={mail.some(({ service }) => service === 'gmail')}
+                  doing={doing.services === true}
+                  said={said.services ?? null}
+                  turn={acts.serve}
+                  time={acts.speed}
+                />
+              </Panel>
+            )}
+          </>
+        }
+        side={
+          <>
+            <Panel title="Project">
+              <Facts project={project} />
+            </Panel>
+            <Panel title="AI tools">
+              <dl className="pairs ends">
+                {[claudeCard(ai.claude), agyCard(ai.agy)].map((card) => (
+                  <div key={card.name}>
+                    <dt>{card.name}</dt>
+                    <dd>
+                      <Readiness card={card} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <a className="foot" href={hashOf({ at: 'tools' })}>
+                Open the AI tools
+              </a>
+            </Panel>
+          </>
+        }
+      />
+    </>
+  );
+}

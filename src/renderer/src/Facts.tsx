@@ -5,14 +5,14 @@ import { facts } from './adding';
 const breakable = (text: string) =>
   text.split('/').flatMap((part, at) => (at === 0 ? [part] : ['/', <wbr key={at} />, part]));
 
-/** What the link of a project says about it: where its code or its site is, and its folder. */
+/** What is known of a project: where its code or its site is, its folder, and when it was added. */
 export function Facts({ project }: { project: Project }) {
   return (
-    <dl className="rows">
-      {facts(project).map((fact) => (
-        <div key={fact.label}>
-          <dt>{fact.label}</dt>
-          <dd>{breakable(fact.value)}</dd>
+    <dl className="pairs">
+      {facts(project).map(({ label, value }) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd className={label === 'Folder' ? 'mono' : undefined}>{breakable(value)}</dd>
         </div>
       ))}
     </dl>
