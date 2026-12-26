@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- A form for an invitation on the website, at [www.gritship.com/invite](https://www.gritship.com/invite). It asks for an email address and for the link of the product that the person runs. Each request goes as a mail to hello@gritship.com, through Resend, and an answer to that mail goes to the person. Every button "Request an invitation" leads to the form. Before, it opened a mail. The form has no script. The website has one function for it, `api/invite.ts`, which sends nothing for a form that a program filled in.
 - A link for the people who are invited. An invitation holds one address of `www.gritship.com` that cannot be guessed, and that stays the same for every version. It leads to the newest `.dmg`, which is in a Blob store of Vercel. The README says how a release gets there.
 
 ## 0.1.0 - 2026-12-26

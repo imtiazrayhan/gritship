@@ -44,8 +44,11 @@ const one = (text: string, pattern: RegExp) => text.match(pattern)?.[1] ?? null;
 const linksOf = (html: string) =>
   all(html, /\s(?:href|src)="([^"]*)"/g).filter((link) => !link.startsWith('data:'));
 
-/** The one address that the site writes to. A visitor asks for an invitation there. */
+/** The one address that the site writes to. */
 const MAIL = 'mailto:hello@gritship.com';
+
+/** The page with the form for an invitation. test/invite.test.ts reads the form itself. */
+const FORM = '/invite';
 
 /** A link that opens a mail leads to no page. */
 const isMail = (link: string) => link.startsWith('mailto:');
@@ -132,11 +135,17 @@ describe('the website', () => {
     expect(pages.filter((page) => read(page).includes('github.com/imtiazrayhan'))).toEqual([]);
   });
 
-  // GritShip is by invitation only, and a visitor asks for an invitation by mail.
-  it('asks for an invitation on every page, and writes every mail to one address', () => {
+  // GritShip is by invitation only, and a visitor asks for an invitation with the form. The pages
+  // of the form itself do not lead to it again.
+  it('leads from every page to the form for an invitation, and writes every mail to one address', () => {
     for (const page of pages) {
       const html = read(page);
-      expect(one(html, /href="([^"?]*)[^"]*">Request an invitation<\/a>/), page).toBe(MAIL);
+      const asks = all(html, /href="([^"]*)"[^>]*>Request an invitation<\/a>/g);
+      if (!page.startsWith('invite/')) expect(asks.length, page).toBeGreaterThan(0);
+      expect(
+        asks.filter((link) => link !== FORM),
+        page,
+      ).toEqual([]);
       for (const mail of linksOf(html).filter(isMail)) expect(mail.split('?')[0], page).toBe(MAIL);
     }
   });

@@ -4,7 +4,7 @@ AI agents that look after your project and keep shipping it, on your own Mac.
 
 Website: [www.gritship.com](https://www.gritship.com) · Docs: [www.gritship.com/docs](https://www.gritship.com/docs)
 
-> **Status: just started, and by invitation only.** This repo is private, and the code is not open source. People ask for an invitation at hello@gritship.com, as the website tells them. This page describes what is built. Each part is a first version.
+> **Status: just started, and by invitation only.** This repo is private, and the code is not open source. People ask for an invitation with the form of the website, at [www.gritship.com/invite](https://www.gritship.com/invite). This page describes what is built. Each part is a first version.
 
 ## What it is
 
@@ -80,6 +80,8 @@ npm run dist     # the build, packed into a .dmg in dist/; publishes nothing
 ```
 
 The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.
+
+The form for an invitation, at `/invite`, has no script. It posts to `api/invite.ts`, the one function of the website, which sends each request as a mail to hello@gritship.com through Resend. An answer to that mail goes to the person who asked. The function needs the variable `RESEND_API_KEY` in the Vercel project. `.env.example` names it, and the variable that sets another sender. `test/invite.test.ts` tests the function, and sends nothing.
 
 A pushed version tag makes a release. The tag is the version in `package.json` with a `v` in front, such as `v1.2.0`. `.github/workflows/release.yml` runs the checks, makes the `.dmg`, and puts it on the releases page.
 
