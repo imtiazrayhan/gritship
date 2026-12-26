@@ -1,0 +1,156 @@
+// The changes as text without a window, by the clock of a Friday.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiState } from '../../shared/ai';
+import { ChangesScreen } from './ChangesScreen';
+import type { Desk, State } from './desk';
+
+/** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
+const at = (day: number, clock = '12:00') =>
+  new Date(2026, 11, day, ...(clock.split(':').map(Number) as [number, number])).toISOString();
+beforeEach(() => vi.useFakeTimers({ now: new Date(at(25, '13:41')) }));
+afterEach(() => vi.useRealTimers());
+
+const checks = (...ends: boolean[]) => ({
+  ran: true,
+  steps: ends.map((ok, n) => ({ name: ['lint', 'test'][n], ok })),
+});
+const task = (id: number, when: string, forged: object, more: object = {}) => ({
+  id,
+  title: `Title ${id}`,
+  priority: 'p2',
+  forged: { ok: true, at: when, files: [{ path: 'a.ts' }], more: 0, ...forged },
+  ...more,
+});
+const read = { read: true, found: [], then: null };
+const live = (test: string, more: object = {}) => ({ released: { ok: true, test, ...more } });
+const tasks = [
+  task(
+    3,
+    at(16),
+    { checks: checks(true), review: read, ...live('held') },
+    { closed: { as: 'done' } },
+  ),
+  task(4, at(21), { checks: checks(true), ...live('broke') }),
+  task(7, at(25, '11:20'), { files: [1, 2, 3], checks: checks(true, false) }),
+  task(8, at(23), {
+    checks: checks(true, true),
+    review: { read: true, found: ['One'], then: 'fixed' },
+    pushed: { ok: true, at: at(23) },
+    opened: { ok: true, number: 11 },
+  }),
+  task(14, at(25, '13:20'), {}),
+  { id: 11, title: 'Title 11', priority: 'p2', forged: { ok: false, at: at(25), why: 'blocked' } },
+  { id: 15, title: 'Title 15', priority: 'p2' },
+];
+const facts = {
+  board: { tasks },
+  helm: { waits: [] },
+  forge: { task: 14, step: 'checks' },
+  log: [],
+  release: { on: true },
+};
+const repo = { name: 'thing', folder: '~/thing', repo: 'https://github.com/o/thing', site: null };
+const drawn = (known: object = {}, more: object = {}, project: object = repo) =>
+  renderToStaticMarkup(
+    <ChangesScreen
+      desk={{ project, acts: {} } as Desk}
+      state={
+        {
+          facts: { ...facts, ...known },
+          doing: {},
+          said: {},
+          posted: {},
+          ...more,
+        } as unknown as State
+      }
+      ai={{} as AiState}
+    />,
+  );
+const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+/** The rows, each as its address and the text of its cells. */
+const rows = (html: string) =>
+  [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) => [
+    /href="([^"]*)"/.exec(row)?.[1] ?? null,
+    ...words(row).filter((text) => text !== '›'),
+  ]);
+const numbers = (html: string) =>
+  [...html.matchAll(/<dt>(.*?)<\/dt>(.*?)<\/div>/g)].map(([, name, rest = '']) => [
+    name,
+    ...words(rest),
+  ]);
+
+describe('ChangesScreen', () => {
+  it('counts what runs, what waits, what stopped and what was pushed', () => {
+    expect(numbers(drawn())).toEqual([
+      ['Running', '1', 'Task 14'],
+      ['Waiting for you', '1', 'Pull request 11'],
+      ['Stopped', '2', 'Tasks 4 and 7'],
+      ['Pushed this week', '1', 'With a pull request'],
+    ]);
+    expect(numbers(drawn({ board: { tasks: [] }, forge: { task: null, step: null } }))).toEqual([
+      ['Running', '0', 'Nothing now'],
+      ['Waiting for you', '0', 'Nothing now'],
+      ['Stopped', '0', 'Nothing now'],
+      ['Pushed this week', '0', 'None since Monday'],
+    ]);
+  });
+
+  it('lists each task with a change, the newest first, and how far each one got', () => {
+    expect(rows(drawn())).toEqual([
+      ['#/p/thing/tasks/14', 'Title 14', 'Task 14', '1 file', 'Running', '13:20'],
+      ['#/p/thing/tasks/7', 'Title 7', 'Task 7', '3 files', 'Test failed', '11:20'],
+      [
+        '#/p/thing/tasks/8',
+        'Title 8',
+        'Task 8',
+        '1 file',
+        '2 passed',
+        '1 corrected',
+        '11',
+        'Wednesday',
+      ],
+      ['#/p/thing/tasks/4', 'Title 4', 'Task 4', '1 file', '1 passed', 'Release failed', 'Monday'],
+      [
+        '#/p/thing/tasks/3',
+        'Title 3',
+        'Task 3',
+        '1 file',
+        '1 passed',
+        'Nothing found',
+        'Released',
+        '16 December',
+      ],
+    ]);
+  });
+
+  it('puts a badge only on what runs and on what failed', () => {
+    const badges = [...drawn().matchAll(/class="badge (\w+)"[^>]*>(?:<svg.*?<\/svg>)?([^<]*)/g)];
+    expect(badges.map(([, tone, text]) => [tone, text])).toEqual([
+      ['violet', 'Running'],
+      ['amber', 'Test failed'],
+      ['amber', 'Release failed'],
+    ]);
+  });
+
+  it('has no filled button', () => {
+    expect(drawn()).not.toContain('button primary');
+  });
+
+  it('says that there is no change, and not before the board is there', () => {
+    expect(drawn({ board: { tasks: [] } })).toContain('Forge made no change yet.');
+    expect(drawn({ board: null })).not.toContain('Forge made no change yet.');
+    expect(drawn({ board: null })).toContain('Changes</h1>');
+    expect(drawn({ board: null }, { said: { radar: 'It broke.' } })).toContain(
+      '<p class="note problem">It broke.</p>',
+    );
+  });
+
+  it('says of a website without a repo that there is no code to change', () => {
+    const html = drawn({ board: { tasks: [] } }, {}, { ...repo, repo: null });
+    expect(html).toContain(
+      'This project has no repo, so there is no code that Forge could change.',
+    );
+    expect(numbers(html)).toEqual([]);
+  });
+});
