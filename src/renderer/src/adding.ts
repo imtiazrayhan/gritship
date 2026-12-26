@@ -1,4 +1,4 @@
-// What the "Add a project" screen says. Words only, so they can be tested without a window.
+// What the screen of the projects says. Words only, so they can be tested without a window.
 import type { AiState } from '../../shared/ai';
 import type { Project, Refusal } from '../../shared/project';
 
@@ -47,15 +47,39 @@ export function problem(why: Refusal, detail: string | null): Problem {
   }
 }
 
+/** Said before the user gives a link: what GritShip does with it, and what it leaves alone. */
+export const LEAD =
+  "Give GritShip the GitHub repo of your product, or its website when it has no repo. A repo is cloned into a folder of GritShip's own, with the git sign-in that your Mac already has. Your own working folder is not touched.";
+
+/** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
+export const dated = (at: string, zone?: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: zone,
+  }).format(new Date(at));
+
+/** An address without the parts that only a browser needs. */
+const short = (address: string) => address.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+/** The line under the name of a project in the list of all of them. */
+export const where = (project: Project): string =>
+  project.repo ? short(project.repo) : 'A website without a repo';
+
+/** Said while the list has no numbers of a project, because the app could not give them. */
+export const unseen = (name: string, detail: string): string =>
+  `GritShip could not look at the project "${name}": ${detail}`;
+
 /** What the screen shows about one project. */
-export function facts(project: Project): { label: string; value: string }[] {
-  const short = (address: string) => address.replace(/^https?:\/\//, '').replace(/\/$/, '');
+export function facts(project: Project, zone?: string): { label: string; value: string }[] {
   const lines = [];
   if (project.repo) {
     lines.push({ label: 'GitHub repo', value: short(project.repo).replace(/^github\.com\//, '') });
   }
   if (project.site) lines.push({ label: 'Website', value: short(project.site) });
   lines.push({ label: 'Folder', value: project.folder });
+  if (project.added) lines.push({ label: 'Added', value: dated(project.added, zone) });
   return lines;
 }
 

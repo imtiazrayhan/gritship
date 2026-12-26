@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgyState, AiState, ClaudeState } from '../../shared/ai';
-import { agyCard, claudeCard, outlook, who } from './cards';
+import { agyCard, claudeCard, LEAD, outlook, turns, who } from './cards';
 
 const claude = (over: Partial<ClaudeState> = {}): ClaudeState => ({
   version: '2.1.358',
@@ -161,6 +161,23 @@ describe('outlook', () => {
 
   it('says who goes first with both tools', () => {
     expect(outlook(state(true, true)).note).toMatch(/Gemini goes first/);
+  });
+});
+
+describe('LEAD', () => {
+  it('says on whose plan the agents work, and that GritShip sees no sign-in', () => {
+    expect(LEAD).toContain('on your own plan');
+    expect(LEAD).toContain('It never sees your sign-in.');
+  });
+});
+
+describe('turns', () => {
+  it('names the model that is asked first, and apart from it the ones that take over', () => {
+    expect(turns({ board: ['a', 'b'], coder: ['c'], reviewer: ['d', 'e', 'f'] })).toEqual([
+      { work: 'Finding work', first: 'a', then: 'b' },
+      { work: 'Writing changes', first: 'c', then: '' },
+      { work: 'Second reading', first: 'd', then: 'e, then f' },
+    ]);
   });
 });
 

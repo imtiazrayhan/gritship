@@ -2,6 +2,7 @@
 import type { AiState } from '../../shared/ai';
 import type { Profile, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
+import { dated } from './adding';
 
 /** Why this project cannot be read now, or null when it can. */
 export function blocked(project: Project, ai: AiState): string | null {
@@ -19,6 +20,13 @@ export function promise(project: Project, again: boolean): string {
     : 'Claude Code reads pages of this website, and of no other site. The reading works on your Claude plan and can take a few minutes.';
   return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
 }
+
+/** Said beside "Read again" in the open: what a new reading takes away. */
+export const AGAIN = '"Read again" replaces these words, also the ones that you wrote.';
+
+/** Said while an AI reads the project. */
+export const READING =
+  'Reading the project. This can take a few minutes. You can leave this screen, and the reading goes on.';
 
 /** Said under the suggested agents: which of them work now, and what starts each. */
 export const BUILT =
@@ -46,13 +54,7 @@ export function trouble(why: Unread, detail: string | null): string {
 
 /** Which tool read the project, and when. `zone` is the time zone of the date: the Mac's own without it. */
 export function byline(profile: Profile, zone?: string): string {
-  const day = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: zone,
-  }).format(new Date(profile.read));
   const tool = profile.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
   const changed = profile.corrected ? ' You changed the description afterwards.' : '';
-  return `${tool} read this project on ${day}.${changed}`;
+  return `${tool} read this project on ${dated(profile.read, zone)}.${changed}`;
 }

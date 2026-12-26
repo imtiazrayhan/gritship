@@ -4,11 +4,20 @@
 import type { Source } from '../../shared/agents';
 import type { Listed, Measured, Ran, Subject, Unanswered, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
+import type { Services } from '../../shared/services';
 import type { Unmeasured } from '../../shared/speed';
 import { advised } from './planning';
 
 /** The services that an agent of the user can read, in the order of the screen, with the names that a reader knows. */
 export const NAMES: Record<Source, string> = { github: 'GitHub', gmail: 'Gmail' };
+
+/** What each switch does, in the one line that is always in the open. */
+export const SHORT: Record<keyof Services, string> = {
+  github:
+    'Radar gets the failed runs and the security alerts of this repo. An agent of your own can get them too.',
+  gmail: 'An agent of your own can get the mails that name this product.',
+  speed: 'Radar gets how fast the live page loads.',
+};
 
 /** What the switch of each service does, in paragraphs. It is said before the user turns it on, and after. */
 export const ABOUT: Record<Source, readonly string[]> = {

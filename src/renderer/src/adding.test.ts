@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project, Refusal } from '../../shared/project';
-import { facts, next, problem } from './adding';
+import { dated, facts, LEAD, next, problem, unseen, where } from './adding';
 
 const ai = (claudeReady: boolean): AiState => ({
   claude: {
@@ -108,6 +108,37 @@ describe('facts', () => {
 
     expect(facts(both).map((fact) => fact.label)).toEqual(['GitHub repo', 'Website', 'Folder']);
     expect(facts(both)[1]?.value).toBe('example.com');
+  });
+
+  it('shows the day on which a project was added, when its folder says that', () => {
+    const late = { ...code, added: '2026-12-11T23:10:00.000Z' };
+
+    expect(facts(late, 'UTC').at(-1)).toEqual({ label: 'Added', value: '11 December 2026' });
+    expect(facts(late, 'Asia/Dhaka').at(-1)?.value).toBe('12 December 2026');
+    expect(dated('2026-01-02T12:00:00.000Z', 'UTC')).toBe('2 January 2026');
+  });
+});
+
+describe('where', () => {
+  it('says in one line where the code of a project is, or that it has none', () => {
+    expect(where(code)).toBe('github.com/Owner/Thing');
+    expect(where({ ...code, site: 'https://example.com/' })).toBe('github.com/Owner/Thing');
+    expect(where(site)).toBe('A website without a repo');
+  });
+});
+
+describe('unseen', () => {
+  it('names the project that GritShip could not look at, and passes on why', () => {
+    expect(unseen('thing', 'No such file.')).toBe(
+      'GritShip could not look at the project "thing": No such file.',
+    );
+  });
+});
+
+describe('LEAD', () => {
+  it('says before a link is given that the folder of the user is not touched', () => {
+    expect(LEAD).toContain("A repo is cloned into a folder of GritShip's own");
+    expect(LEAD).toContain('Your own working folder is not touched.');
   });
 });
 

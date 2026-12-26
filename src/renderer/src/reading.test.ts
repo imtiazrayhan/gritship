@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Profile, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { blocked, BUILT, byline, promise, trouble } from './reading';
+import { AGAIN, blocked, BUILT, byline, promise, READING, trouble } from './reading';
 
 const ai = (claudeReady: boolean, agyReady: boolean): AiState => ({
   claude: {
@@ -90,6 +90,20 @@ describe('promise', () => {
 
     expect(promise(code, true)).toBe(promise(code, false) + warning);
     expect(promise(site, true)).toBe(promise(site, false) + warning);
+  });
+});
+
+describe('AGAIN', () => {
+  it('says beside the button that a new reading takes the words of the user away', () => {
+    expect(AGAIN).toBe('"Read again" replaces these words, also the ones that you wrote.');
+  });
+});
+
+describe('READING', () => {
+  it('tells the user that nobody has to wait on the screen', () => {
+    expect(READING).toBe(
+      'Reading the project. This can take a few minutes. You can leave this screen, and the reading goes on.',
+    );
   });
 });
 

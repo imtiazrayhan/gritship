@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Listed, Measured, Ran, Records, Unlisted } from '../../shared/board';
 import type { Unfetched } from '../../shared/mail';
-import { ABOUT, lookedUp, LOST, measures, READS, sameAddress, SPEED, unconnected } from './serving';
+import {
+  ABOUT,
+  lookedUp,
+  LOST,
+  measures,
+  READS,
+  sameAddress,
+  SHORT,
+  SPEED,
+  unconnected,
+} from './serving';
 
 const ran = (more: Records = {}): Ran => ({
   ok: true,
@@ -13,6 +23,14 @@ const ran = (more: Records = {}): Ran => ({
 });
 const got = (got: number, more = 0): Listed => ({ ok: true, got, more });
 const no = (why: Unlisted, tool: string | null = 'gh'): Listed => ({ ok: false, why, tool });
+
+describe('SHORT', () => {
+  it('names for each switch who gets something, and promises Radar no mail', () => {
+    expect(SHORT.github).toMatch(/^Radar gets the failed runs and the security alerts/);
+    expect(SHORT.gmail).toBe('An agent of your own can get the mails that name this product.');
+    expect(SHORT.speed).toBe('Radar gets how fast the live page loads.');
+  });
+});
 
 describe('what the screen says of the switch of GitHub', () => {
   it('names what is run, what is read, where it goes, and that a task of an issue waits', () => {

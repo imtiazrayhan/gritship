@@ -1,4 +1,4 @@
-// What the "Connect an AI" screen says about each tool. Words only, so they can be tested
+// What the screen of the AI tools says about each tool. Words only, so they can be tested
 // without a window.
 import type { AgyState, AiState, ClaudeState, Models } from '../../shared/ai';
 
@@ -120,11 +120,28 @@ export function outlook({ claude, agy }: AiState): { canContinue: boolean; note:
   return { canContinue: false, note: 'Connect one tool to go on.' };
 }
 
+/** Said under the title: whose tools these are, and what GritShip does not see. */
+export const LEAD =
+  'The agents of GritShip work with an AI tool that is installed on this Mac, on your own plan. GritShip starts the tool. It never sees your sign-in.';
+
+/** The model that each kind of work goes to first, and the ones that take over when it cannot. */
+export function turns(models: Models): { work: string; first: string; then: string }[] {
+  const line = (work: string, [first = '', ...rest]: string[]) => ({
+    work,
+    first,
+    then: rest.join(', then '),
+  });
+  return [
+    line('Finding work', models.board),
+    line('Writing changes', models.coder),
+    line('Second reading', models.reviewer),
+  ];
+}
+
 /** The models of each kind of work, in the order tried. */
 export function who(models: Models): { work: string; models: string }[] {
-  return [
-    { work: 'Finding work', models: models.board.join(', then ') },
-    { work: 'Writing changes', models: models.coder.join(', then ') },
-    { work: 'Second reading', models: models.reviewer.join(', then ') },
-  ];
+  return turns(models).map(({ work, first, then }) => ({
+    work,
+    models: then ? `${first}, then ${then}` : first,
+  }));
 }
