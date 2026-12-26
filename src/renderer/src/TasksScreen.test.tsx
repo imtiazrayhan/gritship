@@ -1,0 +1,131 @@
+// The list of the tasks, as text without a window: its rows and where they lead, its views, and
+// what it says when it is empty.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { Forged, Task } from '../../shared/board';
+import type { Screen } from './desk';
+import { TasksScreen } from './TasksScreen';
+
+const at = '2026-12-20T08:00:00.000Z';
+const ran = { ok: true, at, by: 'claude', added: 1, summary: '' };
+const task = (id: number, more: Partial<Task> = {}) =>
+  ({
+    id,
+    title: `Title ${id}`,
+    priority: 'p2',
+    todo: `Do ${id}.`,
+    why: '',
+    by: 'claude',
+    ...more,
+  }) as Task;
+const forged = { ok: true, at, by: 'claude', branch: '', folder: '', files: [], more: 0 } as Forged;
+const tasks = [
+  task(1, { priority: 'p1' }),
+  task(2, { forged }),
+  task(3, { by: 'you', todo: '', why: 'It is slow.\nVery.' }),
+  task(4, { agent: 'growth', added: at }),
+  task(5, { agent: { id: 1, name: 'Issue reader' } }),
+  task(6, { closed: { at: '2026-12-21T08:00:00.000Z', as: 'done' } }),
+  task(7, { closed: { at: '2026-12-22T08:00:00.000Z', as: 'unwanted' }, priority: 'p3' }),
+  task(8, { priority: 'p3' }),
+];
+const board = (all: Task[] | null) =>
+  all && { tasks: all, last: null, limits: { open: 40, run: 5 } };
+
+const drawn = (tab: 'open' | 'waiting' | 'closed', all: Task[] | null = tasks, said: object = {}) =>
+  renderToStaticMarkup(
+    <TasksScreen
+      {...({
+        desk: { project: { name: 'thing' } },
+        state: {
+          facts: {
+            board: board(all),
+            helm: { waits: [3] },
+            forge: { task: 5, step: 'code' },
+            beacon: { last: ran },
+            agents: { agents: [] },
+          },
+          doing: {},
+          said,
+        },
+      } as unknown as Screen)}
+      tab={tab}
+    />,
+  );
+/** The rows of the list, each as its address and its words. */
+const rows = (html: string) =>
+  [...html.matchAll(/<a class="line" href="([^"]*)".*?<\/a>/g)].map(([row = '', to]) => [
+    to,
+    ...row
+      .replace(/<span class="go".*?<\/span>/, '')
+      .split(/<[^>]*>/)
+      .filter(Boolean),
+  ]);
+
+describe('the tasks', () => {
+  it('lists the open ones: what waits for the user, what Forge works on, and then the rest', () => {
+    expect(rows(drawn('open'))).toEqual([
+      ['#/p/thing/tasks/2', '2', 'Title 2', 'Do 2.', 'Improvement', 'Radar', 'Change to review'],
+      [
+        '#/p/thing/tasks/5',
+        '5',
+        'Title 5',
+        'Do 5.',
+        'Improvement',
+        'Issue reader',
+        'Forge is working',
+      ],
+      ['#/p/thing/tasks/1', '1', 'Title 1', 'Do 1.', 'Broken or unsafe', 'Radar'],
+      ['#/p/thing/tasks/4', '4', 'Title 4', 'Do 4.', 'Improvement', 'Beacon', 'New'],
+      ['#/p/thing/tasks/3', '3', 'Title 3', 'It is slow.', 'Improvement', 'You', 'Waits for Helm'],
+      ['#/p/thing/tasks/8', '8', 'Title 8', 'Do 8.', 'Nice to have', 'Radar'],
+    ]);
+    // Only what is out of the usual has a badge.
+    expect(drawn('open').match(/class="badge/g)).toHaveLength(2);
+  });
+
+  it('has a view for what waits for the user, and one for the closed ones, the last closed first', () => {
+    expect(rows(drawn('waiting')).map(([to]) => to)).toEqual(['#/p/thing/tasks/2']);
+    expect(rows(drawn('closed'))).toEqual([
+      ['#/p/thing/tasks/7', '7', 'Title 7', 'Do 7.', 'Nice to have', 'Radar', 'Not wanted'],
+      ['#/p/thing/tasks/6', '6', 'Title 6', 'Do 6.', 'Improvement', 'Radar', 'Done'],
+    ]);
+    expect(drawn('closed')).toContain('2 closed tasks');
+    expect(drawn('open')).not.toContain('closed tasks');
+  });
+
+  it('has a link to each view and to the form for a new task', () => {
+    const html = drawn('waiting');
+    const link = (to: string, more: string, text: string) =>
+      expect(html).toContain(`href="${to}"${more}>${text}</a>`);
+
+    link('#/p/thing/tasks', '', 'Open');
+    link('#/p/thing/tasks?tab=waiting', ' aria-current="page"', 'Waiting for you');
+    link('#/p/thing/tasks?tab=closed', '', 'Closed');
+    link('#/p/thing/tasks/new', '', 'Add task');
+    expect(html).toContain('6 open tasks. The board takes 40.');
+  });
+
+  it('shows eight rows, and then how many more there are', () => {
+    const many = Array.from({ length: 11 }, (_, n) => task(n + 1));
+    expect(rows(drawn('open', many))).toHaveLength(8);
+    expect(drawn('open', many)).toContain('Show 3 more');
+  });
+
+  it('says in one line that a view is empty, and not before the board is there', () => {
+    expect(drawn('open', [])).toContain('No task is open.');
+    expect(drawn('waiting', [])).toContain('No task waits for you.');
+    expect(drawn('closed', [])).toContain('No task is closed.');
+    expect(drawn('closed', [])).not.toContain('0 closed');
+    expect(drawn('open', null)).not.toContain('No task');
+    expect(drawn('open', null)).toContain('Tasks</h1>');
+  });
+
+  it('says why the app gave no board, and what was refused on a task that the user left', () => {
+    const said = { radar: 'It broke.', task: { at: 7, text: 'Try again.' } };
+    expect(drawn('open', null, said)).toContain('<p class="note problem">It broke.</p>');
+    expect(drawn('open', tasks, said)).toContain('<p class="note problem">Task 7. Try again.</p>');
+    // How a run of Radar ended is on the screen of Radar.
+    expect(drawn('open', tasks, said)).not.toContain('It broke.');
+  });
+});

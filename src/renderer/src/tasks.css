@@ -1,1 +1,301 @@
 /* The screens of the tasks, of one task and of a new one. What every screen shares is in app.css. */
+:root {
+  /* A line that a change took out. The one that it added has the fill of what ended well. */
+  --cut-fill: rgba(176, 58, 46, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cut-fill: rgba(255, 122, 107, 0.16);
+  }
+}
+
+/* Words beside a badge, or in place of one. */
+.aside {
+  color: var(--muted);
+}
+
+.badge + .aside {
+  display: block;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* ---- How far a change got */
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  padding: 14px 20px;
+}
+
+.strip li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strip .two {
+  min-width: 0;
+}
+
+.strip .mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--faint);
+  color: var(--card);
+}
+
+.strip .done .mark {
+  background: var(--ok);
+}
+
+.strip .bad .mark {
+  background: var(--no);
+}
+
+/* What goes on has a dot in its mark. */
+.strip .now .mark {
+  background: var(--forge);
+}
+
+.strip .now .mark::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The names of the steps need the width of the mark there. */
+@media (max-width: 1000px) {
+  .strip li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .strip .two {
+    max-width: 100%;
+  }
+}
+
+/* ---- The parts of a task */
+
+.parts {
+  display: grid;
+  gap: 10px;
+}
+
+.parts dt {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.parts p + p {
+  margin-top: 6px;
+}
+
+/* ---- What Forge did */
+
+.work {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Two buttons with long names can need a line of their own. */
+.work > .panel > header,
+.work > .panel > header > div {
+  flex-wrap: wrap;
+}
+
+.work .path,
+.work .lines {
+  min-width: 0;
+}
+
+.work .path {
+  flex: 1;
+  font:
+    12.5px/20px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+}
+
+.work .lines {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.files details {
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--over);
+}
+
+.files summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  list-style: none;
+}
+
+.files summary::-webkit-details-marker {
+  display: none;
+}
+
+.files summary::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+}
+
+.files details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.files summary:hover {
+  background: var(--soft);
+}
+
+.files summary:focus-visible,
+.work pre:focus-visible {
+  outline-offset: -2px;
+}
+
+.files .about {
+  padding: 4px 12px 8px;
+}
+
+/* A long change scrolls in its own box, so it does not make the page long or wide. */
+.work pre {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.work .body > pre {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--over);
+}
+
+/* Each line is as wide as the longest one, so its fill does not end where the box does. */
+.files code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.files code > span {
+  display: block;
+  padding: 2px 12px;
+}
+
+.files .head {
+  margin: 0;
+  color: var(--muted);
+}
+
+.files .added {
+  background: var(--ok-fill);
+}
+
+.files .removed {
+  background: var(--cut-fill);
+}
+
+.checks li {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.checks .lines::first-letter {
+  text-transform: uppercase;
+}
+
+/* A letter alone can be changed only in a block. */
+.checks .lines {
+  display: block;
+}
+
+.checks .failed {
+  color: var(--no);
+}
+
+.checks + .body {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.found {
+  display: grid;
+  gap: 6px;
+  padding-left: 22px;
+}
+
+.found li {
+  list-style: decimal;
+}
+
+/* ---- The comments */
+
+.notes li {
+  padding: 10px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.notes .hint {
+  margin-left: 8px;
+}
+
+.notes p {
+  margin-top: 2px;
+}
+
+.notes p + p {
+  margin-top: 6px;
+}
+
+.notes + .body {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+/* ---- A new task */
+
+.new-task {
+  max-width: 640px;
+}
+
+.new-task select {
+  justify-self: start;
+}
