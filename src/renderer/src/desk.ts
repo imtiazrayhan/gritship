@@ -1,0 +1,578 @@
+// The one owner of what the page knows of a project, and of what the user asks for there. It
+// stands above the screens, so that a change of the screen loses nothing: no run that goes on, no
+// answer that is on its way, and no word about an email that may be out. It is no part of React,
+// so it can be tested without a window. Project.tsx opens one for each project.
+import type { Entry } from '../../shared/activity';
+import type { Agent, Agents, Kept, Often, Source, Words } from '../../shared/agents';
+import type { AiState } from '../../shared/ai';
+import type { Beacon } from '../../shared/beacon';
+import type { Board, Changed, Closed, Own } from '../../shared/board';
+import type { Bridge } from '../../shared/bridge';
+import type { Forge } from '../../shared/forge';
+import type { Helm } from '../../shared/helm';
+import type { Connection, Form, Service } from '../../shared/mail';
+import type { Profile, Read } from '../../shared/profile';
+import type { Project } from '../../shared/project';
+import type { Release } from '../../shared/release';
+import type { Services } from '../../shared/services';
+import type { Signal } from '../../shared/signal';
+import type { Line } from './beaconing';
+import { refusal as unstarted, unturned } from './forging';
+import { BROKEN, KINDS, snag } from './mailing';
+import { refusal as unkept } from './owning';
+import { refusal } from './planning';
+import { trouble } from './reading';
+import { refusal as unmarked, unopened, unsent } from './signaling';
+import { idle, timed, type Timer } from './steering';
+
+/** The time between two looks at what changes by itself: the board, and what the agents do. */
+export const LOOK = 10_000;
+
+/** What the app said of a project. A part is null until the app answered for it. */
+export interface Facts {
+  /** What an AI understood of the project: `found` is null when none read it yet. */
+  profile: { found: Profile | null } | null;
+  board: Board | null;
+  helm: Helm | null;
+  /** At rest until the app said otherwise. */
+  forge: Forge;
+  beacon: Beacon | null;
+  signal: Signal | null;
+  agents: Agents | null;
+  /** What the agents did, the newest first. */
+  log: Entry[] | null;
+  release: Release | null;
+  services: Services | null;
+  /** The mail connections. They belong to no project, and Settings and the drafts show them. */
+  mail: Connection[] | null;
+}
+
+/** What the user asked for and what is on its way. A key is there only while it is. */
+export interface Doing {
+  read: 'read' | 'save';
+  radar: true;
+  beacon: true;
+  signal: true;
+  /** The number of the agent of the user for whose run the page waits. */
+  agent: number;
+  helm: 'turn' | 'give' | Timer | 'look';
+  /** The number of the task that is changed, or null for a new one. */
+  task: number | null;
+  /** The number of the agent of the user that is changed, or null for a new one. */
+  tend: number | null;
+  release: true;
+  services: true;
+  /** The number of the draft that something is done with. */
+  draft: number;
+  /** The kind of mail connection that is being made. */
+  mail: Service;
+}
+
+/** What the page says about something that the user asked for: why it was not done, in most cases. */
+export interface Said {
+  read: string;
+  radar: string;
+  beacon: string;
+  signal: string;
+  agent: string;
+  /** Why the page cannot show what the agents did. */
+  log: string;
+  helm: Line;
+  /** `at` is the number of the task, or null for a new one. */
+  task: { at: number | null; text: string };
+  /** `at` is the number of the agent, or null for a new one. */
+  tend: { at: number | null; text: string };
+  release: string;
+  script: string;
+  services: { at: keyof Services; text: string };
+  draft: { at: number; text: string };
+  mail: { at: Service; text: string };
+}
+
+/** Everything that the page knows of one project now. A new value for each change, so React sees it. */
+export interface State {
+  facts: Facts;
+  doing: Partial<Doing>;
+  said: Partial<Said>;
+  /**
+   * What is said of the sending of a draft, by its number. Each draft has its own, and a change of
+   * the screen does not take it away: an email that may be out is never forgotten.
+   */
+  posted: Partial<Record<number, Line>>;
+}
+
+/** What the user can have done. A promise of a boolean is true when it was done, so that a form knows when to empty. */
+export interface Acts {
+  read(): void;
+  correct(words: { about: string; audience: string }): void;
+  radar(): void;
+  beacon(): void;
+  signal(): void;
+  /** Turns a switch of Helm: its own, or one with which it has another agent work. */
+  turn(which: 'turn' | 'give' | Timer, on: boolean): void;
+  look(): void;
+  close(id: number, as: Closed['as']): void;
+  reopen(id: number): void;
+  comment(id: number, words: string): Promise<boolean>;
+  /** Adds a task of the user. The number that it got, or null when it was not added. */
+  addTask(own: Own): Promise<number | null>;
+  /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
+  forge(id: number, step: 'code' | 'checks' | 'push'): void;
+  discard(id: number): void;
+  /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
+  pull(id: number): void;
+  release(on: boolean, url: string): void;
+  script(name: string): void;
+  serve(what: Source, on: boolean): void;
+  speed(on: boolean, url: string): void;
+  run(id: number): void;
+  /** Adds an agent of the user. The number that it got, or null when it was not added. */
+  addAgent(words: Words): Promise<number | null>;
+  changeAgent(id: number, words: Words): Promise<boolean>;
+  removeAgent(id: number): Promise<boolean>;
+  pace(id: number, often: Often): void;
+  reads(id: number, what: Source, on: boolean): void;
+  mark(id: number, as: 'sent' | 'dismissed'): void;
+  /** Opens a draft in the mail program of the user, or the page of its address in the browser. */
+  open(id: number, what: 'mail' | 'page'): void;
+  send(id: number, service: Service): void;
+  connect(form: Form): void;
+  disconnect(service: Service): void;
+}
+
+export interface Desk {
+  project: Project;
+  now(): State;
+  /**
+   * Tells of each change until the returned function is called. The first listener starts the
+   * looks at the app, and they stop when the last one leaves.
+   */
+  listen(heard: () => void): () => void;
+  /**
+   * Called when the screen changes. What was said of a press on the screen that is left goes away.
+   * How a run ended stays, and so does every word about the sending of a draft.
+   */
+  leave(): void;
+  acts: Acts;
+}
+
+/** What each screen of a project gets. A place that names one thing gives its number or its view too. */
+export interface Screen {
+  desk: Desk;
+  state: State;
+  ai: AiState;
+}
+
+/**
+ * What is said of a run, which can end while the user is on another screen, and of a part that the
+ * app could not be asked for.
+ */
+const STAYS = [
+  'read',
+  'radar',
+  'beacon',
+  'signal',
+  'agent',
+  'log',
+] as const satisfies (keyof Said)[];
+type Stays = (typeof STAYS)[number];
+
+const failed = (error: unknown) =>
+  trouble('failed', error instanceof Error ? error.message : String(error));
+
+/** Opens a project. `app` is what the page asks: `window.gritship`, or a stand-in in a test. */
+export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
+  const { name } = project;
+  let state: State = {
+    facts: {
+      profile: null,
+      board: null,
+      helm: null,
+      forge: { task: null, step: null },
+      beacon: null,
+      signal: null,
+      agents: null,
+      log: null,
+      release: null,
+      services: null,
+      mail: null,
+    },
+    doing: {},
+    said: {},
+    posted: {},
+  };
+  const listeners = new Set<() => void>();
+  /**
+   * Counts what the page learned from what the user did. An answer to a look that was asked for
+   * before that is older, and must not be put over it.
+   */
+  let stamp = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const set = (next: Partial<State>) => {
+    state = { ...state, ...next };
+    for (const heard of listeners) heard();
+  };
+  /** Puts in its place what an answer to the user said. */
+  const take = (facts: Partial<Facts>) => {
+    stamp++;
+    set({ facts: { ...state.facts, ...facts } });
+  };
+  const say = <K extends keyof Said>(spot: K, what: Said[K] | null) => {
+    const said = { ...state.said };
+    if (what === null) delete said[spot];
+    else said[spot] = what;
+    set({ said });
+  };
+
+  /**
+   * For each spot, why the app could not be asked, or null once it answered. Until then the part is
+   * empty, and the user is told why. After that a look that fails is silent: the page shows what it
+   * had, and the next look asks again.
+   */
+  const blind: Partial<Record<Stays, string | null>> = {};
+  /** Asks for a part of the facts, apart from the rest, so that a fault in one does not hide the others. */
+  const see = async (spot: Stays, ask: () => Promise<Partial<Facts>>) => {
+    const at = stamp;
+    try {
+      const facts = await ask();
+      // The page knows something newer than this answer, or nobody looks any more.
+      if (at !== stamp || !listeners.size) return;
+      set({ facts: { ...state.facts, ...facts } });
+      const why = blind[spot];
+      blind[spot] = null;
+      if (why && state.said[spot] === why) say(spot, null);
+    } catch (error) {
+      const why = blind[spot];
+      if (why === null || !listeners.size) return;
+      // How a run ended says more than this.
+      if (state.said[spot] && state.said[spot] !== why) return;
+      say(spot, (blind[spot] = failed(error)));
+    }
+  };
+
+  /** Asks the app for all that changes by itself, and for what an AI understood until that is known. */
+  const glance = () => {
+    if (!listeners.size) return;
+    // These three belong together: Helm and Forge name tasks of the board.
+    void see('radar', async () => {
+      const [board, helm, forge] = await Promise.all([
+        app.board.known(name),
+        app.helm.known(name),
+        app.forge.known(name),
+      ]);
+      return { board, helm, forge };
+    });
+    void see('beacon', async () => ({ beacon: await app.beacon.known(name) }));
+    void see('signal', async () => ({ signal: await app.signal.known(name) }));
+    void see('agent', async () => ({ agents: await app.agents.known(name) }));
+    void see('log', async () => ({ log: await app.activity.known(name) }));
+    if (state.facts.profile) return;
+    void see('read', async () => {
+      const known = await app.projects.known(name);
+      // A reading that was started before this project was opened goes on. To ask again is to wait
+      // for the same one. Only its answer says why it failed, so no look can follow it.
+      if (known.reading && !state.doing.read && listeners.size) acts.read();
+      return { profile: { found: known.profile } };
+    });
+  };
+
+  /** Asks once for what only the user changes, here. */
+  const first = () => {
+    // Without one of these the page shows no switch, and the engine reads the file by itself.
+    void app.release.known(name).then(
+      (release) => set({ facts: { ...state.facts, release } }),
+      () => {},
+    );
+    void app.services.known(name).then(
+      (services) => set({ facts: { ...state.facts, services } }),
+      () => {},
+    );
+    void app.mail.known().then(
+      (mail) => set({ facts: { ...state.facts, mail } }),
+      // Without them the page is as it is for a user who connected none.
+      () => set({ facts: { ...state.facts, mail: [] } }),
+    );
+  };
+
+  /**
+   * One thing that the user asked for: `doing` says so while it is on its way, and what was said
+   * of the last try goes away. What `ask` throws is said at the same spot. After it everything is
+   * looked at once: the clock of Helm, the board and the log can all have moved.
+   */
+  const act = async <D extends keyof Doing, S extends keyof Said>(
+    [doing, what]: [D, Doing[D]],
+    [spot, fault]: [S, (text: string) => Said[S]],
+    ask: () => Promise<void>,
+  ): Promise<void> => {
+    set({ doing: { ...state.doing, [doing]: what } });
+    say(spot, null);
+    try {
+      await ask();
+    } catch (error) {
+      say(spot, fault(failed(error)));
+    } finally {
+      // Something else can be on its way at this spot by now, such as another draft.
+      if (state.doing[doing] === what) {
+        const left = { ...state.doing };
+        delete left[doing];
+        set({ doing: left });
+      }
+      glance();
+    }
+  };
+  const text = (words: string) => words;
+
+  const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
+    void act(['read', what], ['read', text], async () => {
+      const did = await ask();
+      if (did.ok) take({ profile: { found: did.profile } });
+      else say('read', trouble(did.why, did.detail));
+    });
+
+  /** Makes a change to the board. Null when it was not made. */
+  const change = async (id: number | null, ask: () => Promise<Changed>): Promise<Board | null> => {
+    let board: Board | null = null;
+    await act(['task', id], ['task', (words) => ({ at: id, text: words })], async () => {
+      const did = await ask();
+      if (did.ok) take({ board: (board = did.board) });
+      else say('task', { at: id, text: refusal(did.why, did.detail) });
+    });
+    return board;
+  };
+
+  /** Makes a change to the agents of the user. Null when it was not made. */
+  const tend = async (id: number | null, ask: () => Promise<Kept>): Promise<Agent[] | null> => {
+    let kept: Agent[] | null = null;
+    await act(['tend', id], ['tend', (words) => ({ at: id, text: words })], async () => {
+      const limits = state.facts.agents?.limits;
+      const did = await ask();
+      if (did.ok) {
+        take({ agents: did.agents });
+        kept = did.agents.agents;
+      } else if (limits) say('tend', { at: id, text: unkept(did.why, did.detail, limits) });
+    });
+    return kept;
+  };
+
+  /** Does one thing with a draft. `ask` gives the reason why it was not done, or null. */
+  const draft = (id: number, ask: () => Promise<string | null>) =>
+    act(['draft', id], ['draft', (words) => ({ at: id, text: words })], async () => {
+      const why = await ask();
+      if (why) say('draft', { at: id, text: why });
+    });
+
+  const acts: Acts = {
+    read: () => reading('read', () => app.projects.read(name)),
+    correct: (words) => reading('save', () => app.projects.correct(name, words)),
+    radar: () =>
+      void act(['radar', true], ['radar', text], async () =>
+        take({ board: await app.board.run(name) }),
+      ),
+    beacon: () =>
+      void act(['beacon', true], ['beacon', text], async () => {
+        const beacon = await app.beacon.run(name);
+        // Beacon files on the board, so the board is read again.
+        take({ beacon, board: await app.board.known(name) });
+      }),
+    signal: () =>
+      void act(['signal', true], ['signal', text], async () =>
+        take({ signal: await app.signal.run(name) }),
+      ),
+    run: (id) =>
+      void act(['agent', id], ['agent', text], async () => {
+        const agents = await app.agents.run(name, id);
+        take({ agents, board: await app.board.known(name) });
+      }),
+    turn: (which, on) =>
+      void act(['helm', which], ['helm', (words) => ({ text: words, problem: true })], async () =>
+        take({ helm: await app.helm[which === 'give' ? 'forge' : which](name, on) }),
+      ),
+    look: () =>
+      void act(
+        ['helm', 'look'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => {
+          const before = state.facts.helm?.rounds[0]?.at;
+          const helm = await app.helm.round(name);
+          take({ helm, board: await app.board.known(name) });
+          // A round in which Helm did something is in its list. Of any other, the user is told here.
+          if (helm.rounds[0]?.at === before) {
+            say('helm', {
+              text: idle(helm.waits.length, helm.forge.on, timed(helm)),
+              problem: false,
+            });
+          }
+        },
+      ),
+    close: (id, as) => void change(id, () => app.board.close(name, id, as)),
+    reopen: (id) => void change(id, () => app.board.reopen(name, id)),
+    comment: async (id, words) =>
+      (await change(id, () => app.board.comment(name, id, words))) !== null,
+    // The newest task of the user is the one that was added: no number is given twice.
+    addTask: async (own) =>
+      (await change(null, () => app.board.add(name, own)))?.tasks.findLast(({ by }) => by === 'you')
+        ?.id ?? null,
+    discard: (id) => void change(id, () => app.forge.discard(name, id)),
+    forge: (id, step) => {
+      const ask = { code: app.forge.work, checks: app.forge.check, push: app.forge.push }[step];
+      // Shown at once. What the page asked before this moment is older than that.
+      take({ forge: { task: id, step } });
+      say('task', null);
+      void ask(name, id)
+        .then(
+          (did) => {
+            if (did.ok) take({ board: did.board });
+            else say('task', { at: id, text: unstarted(did.why, did.detail) });
+          },
+          (error: unknown) => say('task', { at: id, text: failed(error) }),
+        )
+        // Forge can be at work on another task: then that was why it did not begin on this one.
+        .then(() => app.forge.known(name))
+        .then(
+          (forge) => take({ forge }),
+          () => take({ forge: { task: null, step: null } }),
+        )
+        .then(glance);
+    },
+    pull: (id) =>
+      void app.forge.page(name, id).then(
+        (opened) =>
+          say(
+            'task',
+            opened
+              ? null
+              : { at: id, text: 'This task has no pushed change to make a pull request for.' },
+          ),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
+    release: (on, url) =>
+      void act(['release', true], ['release', text], async () => {
+        const did = await app.release.turn(name, on, url);
+        take({ release: did.release });
+        if (!did.ok) say('release', unturned(did.why));
+      }),
+    script: (script) =>
+      void act(['release', true], ['script', text], async () => {
+        const did = await app.release.script(name, script);
+        take({ release: did.release });
+        if (!did.ok) say('script', unturned(did.why));
+      }),
+    serve: (what, on) =>
+      void act(['services', true], ['services', (words) => ({ at: what, text: words })], async () =>
+        take({ services: await app.services[what](name, on) }),
+      ),
+    speed: (on, url) =>
+      void act(
+        ['services', true],
+        ['services', (words) => ({ at: 'speed', text: words })],
+        async () => {
+          const did = await app.services.speed(name, on, url);
+          // It can save the address of the live page, which the release uses too.
+          take({ services: did.services, release: did.release });
+          if (!did.ok) say('services', { at: 'speed', text: unturned(did.why) });
+        },
+      ),
+    // The numbers of the agents only grow, and the newest one stands last.
+    addAgent: async (words) =>
+      (await tend(null, () => app.agents.add(name, words)))?.at(-1)?.id ?? null,
+    changeAgent: async (id, words) =>
+      (await tend(id, () => app.agents.change(name, id, words))) !== null,
+    removeAgent: async (id) => (await tend(id, () => app.agents.remove(name, id))) !== null,
+    pace: (id, often) => void tend(id, () => app.agents.pace(name, id, often)),
+    reads: (id, what, on) => void tend(id, () => app.agents.reads(name, id, what, on)),
+    mark: (id, as) =>
+      void draft(id, async () => {
+        const did = await app.signal.mark(name, id, as);
+        if (!did.ok) return unmarked(did.why, did.detail);
+        take({ signal: did.signal });
+        return null;
+      }),
+    open: (id, what) =>
+      void draft(id, async () => ((await app.signal[what](name, id)) ? null : unopened(what))),
+    send: (id, service) => {
+      const post = (line?: Line) => set({ posted: { ...state.posted, [id]: line } });
+      post({ text: `GritShip gives the email to ${KINDS[service].name}…`, problem: false });
+      void draft(id, async () => {
+        // Without an answer of the app nobody knows what came of it.
+        const sent = await app.signal
+          .send(name, id, service)
+          .catch(() => ({ ok: false, why: 'unsure', detail: null }) as const);
+        if (sent.ok) {
+          take({ signal: sent.signal });
+          post();
+        } else post({ text: unsent(service, sent.why, sent.detail), problem: true });
+        return null;
+      });
+    },
+    connect: (form) =>
+      void act(
+        ['mail', form.service],
+        ['mail', () => ({ at: form.service, text: BROKEN })],
+        async () => {
+          const older = (state.facts.mail ?? []).some(({ service }) => service === form.service);
+          const did = await app.mail.connect(form);
+          if (did.ok) take({ mail: did.connections });
+          else say('mail', { at: form.service, text: snag(form.service, did.why, older) });
+        },
+      ),
+    // `doing.mail` stands for a sign-in, and the card says so. A removal is done at once.
+    disconnect: (service) => {
+      say('mail', null);
+      void app.mail.remove(service).then(
+        (mail) => take({ mail }),
+        () => say('mail', { at: service, text: BROKEN }),
+      );
+    },
+  };
+
+  return {
+    project,
+    now: () => state,
+    listen: (heard) => {
+      listeners.add(heard);
+      if (listeners.size === 1) {
+        first();
+        glance();
+        timer = setInterval(glance, LOOK);
+      }
+      return () => {
+        listeners.delete(heard);
+        if (!listeners.size) clearInterval(timer);
+      };
+    },
+    leave: () => {
+      const said: Partial<Said> = {};
+      for (const spot of STAYS) if (state.said[spot]) said[spot] = state.said[spot];
+      set({ said });
+    },
+    acts,
+  };
+}
+
+/** Which agents work now, whoever started them: the page, Helm, or the page before a reload. */
+export interface Works {
+  helm: boolean;
+  radar: boolean;
+  beacon: boolean;
+  signal: boolean;
+  /** The task that Forge works on, or null. */
+  forge: number | null;
+  /** The agent of the user that runs, or null. */
+  own: Agent | null;
+  /** True while GritShip reads the project or saves words about it. A run waits for that. */
+  reading: boolean;
+}
+
+/** Which agents work now. */
+export function working({ facts, doing }: State): Works {
+  return {
+    helm: facts.helm?.busy === true || doing.helm === 'look',
+    radar: facts.board?.running === true || doing.radar === true,
+    beacon: facts.beacon?.running === true || doing.beacon === true,
+    signal: facts.signal?.running === true || doing.signal === true,
+    forge: facts.forge.task,
+    own: facts.agents?.agents.find((one) => one.running || one.id === doing.agent) ?? null,
+    reading: doing.read !== undefined,
+  };
+}

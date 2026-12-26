@@ -1,60 +1,101 @@
-/* The same colors as the website in site/index.html. Chrome is the main color: a run of metal
-   tones from polished silver to graphite, with no hue. Only a state (ready, not ready) has one. */
+/* What every screen shares: the colors, the frame of the window, and the pieces of Parts.tsx. What
+   only one group of screens needs is in the file of that group, such as tasks.css. */
 :root {
-  --bg: #f5f6f8;
-  --ink: #16181c;
-  --muted: #5f646d;
+  /* The page is grey, and what is on it is white and has no border. */
+  --bg: #f3f4f7;
   --card: #ffffff;
-  --line: #c9cdd4;
-  --hair: rgba(22, 24, 28, 0.08);
-  --fill: rgba(22, 24, 28, 0.06);
-  --fill-over: rgba(22, 24, 28, 0.11);
+  --ink: #16181c;
+  --on-ink: #ffffff;
+  --muted: #5f646d;
+  /* What is off, and marks that repeat what words say. Too light for words. */
+  --faint: #8b9099;
+  /* The line between two rows, and the border of a field. */
+  --rule: #eceef1;
+  --line: #d3d6dc;
+  /* A button, the row of the open screen, and the same under the pointer. */
+  --soft: #eceef2;
+  --soft-over: #e1e4e9;
+  /* A row of a list under the pointer, and other light fills. */
+  --over: #f7f8fa;
+  --track: #e6e8ec;
+  --tab: #ffffff;
+  --link: #0066cc;
   --focus: #5d626b;
   --ring: rgba(93, 98, 107, 0.3);
-  --button: linear-gradient(180deg, #4a4e56 0%, #22252a 50%, #121316 100%);
-  --on-button: #ffffff;
-  --press: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(22, 24, 28, 0.3);
-  --lift:
-    0 0 0 1px var(--hair), 0 1px 2px rgba(22, 24, 28, 0.04),
-    0 10px 28px -16px rgba(22, 24, 28, 0.16);
-  --glow: #ffffff;
+  /* One color for each agent, and one for all that the user made. */
+  --helm: #2b2e34;
+  --radar: #0066cc;
+  --forge: #6941d8;
+  --beacon: #0a7a72;
+  --signal: #b84a0c;
+  --own: #7a5c00;
+  --you: #8b9099;
+  /* The badges: words on a fill. */
+  --blue: #00539f;
+  --blue-fill: rgba(0, 102, 204, 0.1);
+  --violet: #5a33c4;
+  --violet-fill: rgba(105, 65, 216, 0.1);
+  --amber: #7a4f00;
+  --amber-fill: rgba(138, 90, 0, 0.12);
+  --grey: #4d5159;
+  --grey-fill: #eceef2;
+  /* How something ended. */
   --ok: #1c7a43;
   --ok-fill: rgba(28, 122, 67, 0.1);
-  --no: #8a5a00;
-  --no-fill: rgba(138, 90, 0, 0.1);
+  --no: #7a4f00;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #08090a;
-    --ink: #f4f5f7;
-    --muted: #a0a5ae;
     --card: #141518;
+    --ink: #f4f5f7;
+    --on-ink: #111215;
+    --muted: #a0a5ae;
+    --faint: #6f747d;
+    --rule: rgba(255, 255, 255, 0.08);
     --line: #3a3d44;
-    --hair: rgba(255, 255, 255, 0.09);
-    --fill: rgba(255, 255, 255, 0.1);
-    --fill-over: rgba(255, 255, 255, 0.16);
+    --soft: rgba(255, 255, 255, 0.1);
+    --soft-over: rgba(255, 255, 255, 0.16);
+    --over: rgba(255, 255, 255, 0.05);
+    --track: rgba(255, 255, 255, 0.08);
+    --tab: rgba(255, 255, 255, 0.14);
+    --link: #5aa9ff;
     --focus: #c4c8cf;
     --ring: rgba(196, 200, 207, 0.3);
-    --button: linear-gradient(180deg, #ffffff 0%, #dfe2e7 50%, #b9bdc5 100%);
-    --on-button: #111215;
-    --press: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.5);
-    --lift: 0 0 0 1px var(--hair);
-    --glow: rgba(255, 255, 255, 0.08);
+    --helm: #d5d8de;
+    --radar: #5aa9ff;
+    --forge: #a98cff;
+    --beacon: #3cc0b4;
+    --signal: #f28c4e;
+    --own: #d9b24a;
+    --blue: #8cc4ff;
+    --blue-fill: rgba(90, 169, 255, 0.16);
+    --violet: #c4b2ff;
+    --violet-fill: rgba(169, 140, 255, 0.18);
+    --amber: #f2c14e;
+    --amber-fill: rgba(242, 193, 78, 0.14);
+    --grey: #c4c8cf;
+    --grey-fill: rgba(255, 255, 255, 0.1);
     --ok: #4cd080;
     --ok-fill: rgba(76, 208, 128, 0.14);
     --no: #f2c14e;
-    --no-fill: rgba(242, 193, 78, 0.14);
   }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  background: radial-gradient(70% 420px at 50% 0, var(--glow), transparent) no-repeat var(--bg);
+  background: var(--bg);
   color: var(--ink);
   font:
-    15px/1.5 system-ui,
+    14px/20px system-ui,
     -apple-system,
     sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -70,819 +111,774 @@ h3,
 h4,
 p,
 dl,
-dd {
+dd,
+ol,
+ul {
   margin: 0;
+  padding: 0;
 }
 
-.screen {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 64px 40px 48px;
+li {
+  list-style: none;
 }
 
-.screen h1 {
-  font-size: 2rem;
-  line-height: 1.15;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-
-.add {
-  display: grid;
-  gap: 8px;
-  max-width: 620px;
-}
-
-.add label,
-.words label {
-  font-size: 0.9rem;
+h1 {
+  font-size: 22px;
+  line-height: 30px;
   font-weight: 600;
-}
-
-.field {
-  display: flex;
-  gap: 8px;
-}
-
-.words {
-  display: grid;
-  gap: 8px;
-  max-width: 620px;
-}
-
-.words label {
-  margin-top: 8px;
-}
-
-.words textarea,
-.say textarea {
-  resize: vertical;
-}
-
-.field input {
-  flex: 1;
-  min-width: 0;
-}
-
-.field input,
-.words input,
-.words select,
-.words textarea,
-.say textarea {
-  padding: 8px 12px;
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  font: inherit;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-
-.field input::placeholder {
-  color: var(--muted);
-}
-
-/* The border takes the color of the focus, and a soft ring goes around it. */
-.field input:focus-visible,
-.words input:focus-visible,
-.words select:focus-visible,
-.words textarea:focus-visible,
-.say textarea:focus-visible {
-  outline: none;
-  border-color: var(--focus);
-  box-shadow:
-    0 0 0 1px var(--focus),
-    0 0 0 4px var(--ring);
-}
-
-.told {
-  display: grid;
-  gap: 10px;
-  max-width: 620px;
-}
-
-.lead {
-  margin: 10px 0 32px;
-  max-width: 58ch;
-  color: var(--muted);
-  font-size: 1.0625rem;
-  line-height: 1.47;
-  letter-spacing: -0.01em;
-}
-
-.summary {
-  margin: 16px 0 32px;
-  max-width: 620px;
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.card,
-.summary,
-.plan > .rows {
-  background: var(--card);
-  border-radius: 16px;
-  box-shadow: var(--lift);
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 22px;
-}
-
-/* A list that stands alone is a card of its own, and its rows bring their own space. */
-.summary,
-.plan > .rows {
-  padding: 8px 22px;
-}
-
-.card header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.card h2,
-.card h3 {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-.plan h2,
-.words h2 {
-  font-size: 1.25rem;
-  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
-.pill {
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 0.75rem;
+h2,
+h3,
+h4 {
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
-  white-space: nowrap;
 }
 
-.pill.yes,
-.rows dd.yes::before {
-  color: var(--ok);
+a {
+  color: var(--link);
 }
 
-.pill.yes {
-  background: var(--ok-fill);
-}
-
-.pill.no,
-.rows dd.no::before,
-.note.problem {
-  color: var(--no);
-}
-
-.pill.no {
-  background: var(--no-fill);
-}
-
-/* Not a fault: an agent that does not fit is only left out. */
-.pill.off {
-  color: var(--muted);
-  background: var(--fill);
-}
-
-.about,
-.note {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.rows {
-  display: grid;
-  font-size: 0.9rem;
-}
-
-.rows > div {
-  display: grid;
-  grid-template-columns: 8.5em 1fr;
-  gap: 12px;
-  padding: 7px 0;
-}
-
-.rows > div + div {
-  border-top: 1px solid var(--hair);
-}
-
-.rows dt {
-  color: var(--muted);
-}
-
-/* An address or a folder has no space to break at. */
-.rows dd {
+/* A name, an address or a path can have no place to break at. */
+h1,
+h2,
+p,
+dd,
+li {
   overflow-wrap: anywhere;
 }
 
-/* The mark repeats what the words say, so the state does not depend on color. */
-.rows dd.yes::before {
-  content: '✓ ';
-}
-
-.rows dd.no::before {
-  content: '– ';
-}
-
-.rows dd.models,
-.command code {
+.mono,
+code,
+pre {
   font:
-    12.5px/1.6 ui-monospace,
+    12.5px/20px ui-monospace,
     SFMono-Regular,
     Menlo,
     monospace;
 }
 
-.todo {
-  font-size: 0.9rem;
-}
-
-.command {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.command code {
-  flex: 1;
-  padding: 6px 12px;
-  background: var(--fill);
-  border-radius: 10px;
-  /* One click selects the whole command. */
-  user-select: all;
-}
-
-.plan {
-  margin-top: 36px;
-  display: grid;
-  gap: 12px;
-}
-
-.note {
-  margin-top: 16px;
-  max-width: 68ch;
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 36px;
-}
-
-.button {
-  padding: 7px 16px;
-  background: var(--fill);
-  color: var(--ink);
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-weight: 500;
-  /* A Mac app keeps the arrow over a button. */
+/* A Mac app keeps the arrow over what is pressed. */
+button,
+summary {
   cursor: default;
-  transition:
-    background-color 0.15s,
-    filter 0.15s,
-    transform 0.1s;
 }
 
-.button:enabled:hover {
-  background: var(--fill-over);
-}
-
-.button:enabled:active {
-  transform: scale(0.97);
-}
-
-.button.primary,
-.button.primary:enabled:hover {
-  background: var(--button);
-  color: var(--on-button);
-  box-shadow: var(--press);
-  font-weight: 600;
-}
-
-.button.primary:enabled:hover {
-  filter: brightness(1.12);
-}
-
-.button:disabled {
-  opacity: 0.4;
-}
-
-.button:focus-visible {
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+pre:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* The tasks of a project: one column of cards. A card opens to show the rest of its task. */
-.tasks {
-  display: grid;
-  gap: 10px;
+/* The title of a new screen gets the focus from App.tsx. No key stops at it, so it shows none. */
+h1:focus {
+  outline: none;
 }
 
-.task {
-  background: var(--card);
-  border-radius: 16px;
-  box-shadow: var(--lift);
-}
-
-.task summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 22px;
-  border-radius: 16px;
-  /* A row like this has no marker of its own. The arrow below stands in for it. */
-  list-style: none;
-}
-
-.task summary::-webkit-details-marker,
-.own > summary::-webkit-details-marker,
-.shut > summary::-webkit-details-marker {
-  display: none;
-}
-
-.task summary::before,
-.own > summary::before,
-.shut > summary::before {
-  content: '';
+.icon {
   flex: none;
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.task[open] summary::before,
-.own[open] > summary::before,
-.shut[open] > summary::before {
-  transform: rotate(45deg);
+/* ---- The window */
+
+.shell {
+  display: flex;
+  min-height: 100vh;
 }
 
-.task summary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.task .title {
+.shell > main {
   flex: 1;
   min-width: 0;
+  padding: 24px 32px 32px;
+}
+
+.shell > main > div {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1180px;
+}
+
+/* The page scrolls beside it. In the smallest window its rows scroll by themselves. */
+.side {
+  position: sticky;
+  top: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 224px;
+  height: 100vh;
+  padding: 20px 12px;
+  overflow-y: auto;
+  background: var(--card);
+}
+
+.side > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* It stays in sight while the rows above it scroll. */
+.side > .last {
+  position: sticky;
+  bottom: 0;
+  margin: auto 0 -20px;
+  padding-bottom: 20px;
+  background: var(--card);
+}
+
+.side a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.side a:focus-visible {
+  outline-offset: -2px;
+}
+
+.side .mark {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 16px;
+}
+
+/* An agent of the user can have a long name. */
+.side .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side .end {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.side p {
+  padding: 0 10px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.side a.brand {
+  gap: 9px;
+  padding: 0 10px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-/* A task can name a long path, which has no place to break. */
-.task .title,
-.task dd {
-  overflow-wrap: anywhere;
+.brand span {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--ink);
 }
 
-.task dl {
-  display: grid;
-  gap: 12px;
-  padding: 2px 22px 0 38px;
-  font-size: 0.9rem;
+.side a.switcher {
+  justify-content: space-between;
+  background: var(--over);
+  font-weight: 500;
 }
 
-.task dt {
+.switcher [aria-hidden] {
   color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
 }
 
-.task dd p + p {
-  margin-top: 6px;
+.side a:not(.brand):hover,
+.side a[aria-current] {
+  background: var(--soft);
 }
 
-.task > .about {
-  padding: 12px 22px 18px 38px;
+/* ---- The head of a screen */
+
+.head {
+  margin-bottom: 4px;
 }
 
-/* The button of a section stands under the words that it belongs to. */
-.plan > .actions {
-  justify-content: flex-start;
-  margin-top: 4px;
-}
-
-/* What follows the tasks belongs to the whole screen, not to the button above it. */
-.plan + .told {
-  margin-top: 28px;
-}
-
-/* What the user and Helm wrote under a task. */
-.task .notes {
-  display: grid;
-  gap: 8px;
-  padding: 0 22px 4px 38px;
-  list-style: none;
-  font-size: 0.9rem;
-}
-
-.task .notes li {
-  padding: 10px 14px;
-  background: var(--fill);
-  border-radius: 12px;
-  overflow-wrap: anywhere;
-}
-
-.task .notes .by,
-.rounds .by,
-.say label {
-  display: block;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.task .notes p + p {
-  margin-top: 6px;
-}
-
-/* What an agent wrote is told apart from the words of the user by its outline. */
-.task .notes li.helm,
-.task .notes li.forge {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-/* What Forge did for a task, and its buttons. */
-.work {
-  display: grid;
-  gap: 10px;
-  padding: 6px 22px 4px 38px;
-  font-size: 0.9rem;
-}
-
-/* A long line of a change scrolls in its own box. Without this it would widen the page. */
-.work,
-.work .files {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.work h3,
-.work h4 {
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.work .note {
-  margin-top: 0;
-}
-
-.work .files {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.work .files summary {
+.head h1 {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 10px;
+}
+
+.head h1 .dot {
+  width: 10px;
+  height: 10px;
+}
+
+.head .top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  cursor: pointer;
 }
 
-/* The arrow of a file follows its own row, not the task around it. */
-.task .work .files summary::before {
-  transform: rotate(-45deg);
-}
-
-.task .work .files details[open] > summary::before {
-  transform: rotate(45deg);
-}
-
-.work .files summary:hover {
-  background: var(--fill);
-}
-
-.work .files summary:focus-visible,
-.work pre:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.work .path,
-.work pre {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.work .path {
-  flex: 1;
+.head .top > div:first-child {
   min-width: 0;
-  font-size: 0.82rem;
-  /* A path has no place to break. */
-  overflow-wrap: anywhere;
 }
 
-.work .lines {
-  flex: none;
+.head p {
   color: var(--muted);
-  font-size: 0.8rem;
+}
+
+.head .does {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.head .back {
+  display: inline-block;
+  margin-bottom: 6px;
+}
+
+/* ---- Panels */
+
+.panel {
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 14px 20px 10px;
+}
+
+.panel > header > div {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+}
+
+/* The words and the forms of a panel. A list goes from edge to edge, so it is not in one. */
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0 20px 18px;
+}
+
+.panel > .body:first-child {
+  padding-top: 18px;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.columns > div {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 300px;
+  gap: 16px;
+  min-width: 0;
+}
+
+.columns > div:first-child {
+  flex-basis: 480px;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 16px 20px;
+}
+
+.stats > div {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.stats dt,
+.stats dd {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.stats .number {
+  height: 28px;
+  margin-top: 2px;
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
-/* A long change scrolls in its own box, so the task stays one screen long. */
-.work pre {
-  max-height: 320px;
-  margin: 4px 0 8px;
-  padding: 10px 12px;
-  overflow: auto;
-  background: var(--fill);
-  border-radius: 8px;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  tab-size: 2;
+.stats .number span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
-.work .files .about {
-  padding: 2px 10px 6px;
-}
+/* ---- Lists. `--cols` holds the widths of the columns, and `--narrow` those in a narrow window. */
 
-/* How the checks of the project ended on a change. */
-.work .checks {
+.names,
+.line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding-top: 4px;
+  grid-template-columns: var(--cols) 12px;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 20px;
 }
 
-.work .steps {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.names {
+  padding: 0 20px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
-.work .steps li {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 3px 10px;
+.panel > .list:first-child > .names {
+  padding-top: 14px;
 }
 
-/* Only how a check ended has a hue. */
-.work .steps .passed {
-  color: var(--ok);
+.line {
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  text-decoration: none;
 }
 
-.work .steps .failed {
-  color: var(--no);
+/* Nothing is above the first row of a panel that has no title. */
+.panel > .list:first-child > ul:first-child > li:first-child > .line {
+  border-top: 0;
 }
 
-.work .checks pre {
-  margin: 0;
-}
-
-/* What the second reader found, one thing each. */
-.work .found {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0 10px 0 30px;
+.names > span,
+.line > span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.say {
-  display: grid;
-  gap: 8px;
-  padding: 10px 22px 18px 38px;
+a.line:hover,
+.line[aria-current] {
+  background: var(--over);
 }
 
-/* The words above the comment field end where the field begins. */
-.task > .about:has(+ .say),
-.task > .about:has(+ .work),
-.task > .about:has(+ .notes) {
-  padding-bottom: 8px;
+a.line:focus-visible,
+.foot:focus-visible {
+  outline-offset: -2px;
 }
 
+.line .go {
+  color: var(--faint);
+  text-align: right;
+}
+
+/* The last row of a panel: "Show 4 more", or a link to the whole list. */
+.foot {
+  display: block;
+  width: 100%;
+  padding: 11px 20px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.foot:hover {
+  background: var(--over);
+}
+
+.two > span {
+  display: block;
+  font-weight: 500;
+}
+
+.two > .sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .shell > main {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+
+  .names,
+  .line {
+    grid-template-columns: var(--narrow, var(--cols)) 12px;
+  }
+
+  .names > .wide,
+  .line > .wide {
+    display: none;
+  }
+}
+
+/* ---- Small pieces */
+
+.dot {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--own);
+}
+
+.dot.helm {
+  background: var(--helm);
+}
+
+.dot.radar {
+  background: var(--radar);
+}
+
+.dot.forge {
+  background: var(--forge);
+}
+
+.dot.beacon {
+  background: var(--beacon);
+}
+
+.dot.signal {
+  background: var(--signal);
+}
+
+.dot.you {
+  background: var(--you);
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.badge,
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--grey-fill);
+  color: var(--grey);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.badge.blue {
+  background: var(--blue-fill);
+  color: var(--blue);
+}
+
+.badge.violet {
+  background: var(--violet-fill);
+  color: var(--violet);
+}
+
+.badge.amber,
+.pill.no {
+  background: var(--amber-fill);
+  color: var(--amber);
+}
+
+.pill.yes {
+  background: var(--ok-fill);
+  color: var(--ok);
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  width: fit-content;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--track);
+}
+
+.tabs a {
+  padding: 5px 12px;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  background: var(--tab);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.button:not(:disabled):hover {
+  background: var(--soft-over);
+}
+
+.button.primary,
+.button.primary:not(:disabled):hover {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.button.primary:not(:disabled):hover {
+  opacity: 0.88;
+}
+
+.button:disabled,
+.switch:disabled {
+  opacity: 0.4;
+}
+
+/* Buttons beside each other. */
 .row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-/* Two rows that open: the form for a task of the user, and the closed tasks. */
-.own > summary,
-.shut > summary {
+/* ---- Switches */
+
+.choice {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: fit-content;
-  /* The arrow stands under the arrows of the tasks. */
-  padding: 6px 22px;
-  border-radius: 8px;
-  list-style: none;
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.own > summary:focus-visible,
-.shut > summary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.own[open] > summary,
-.shut[open] > summary {
-  margin-bottom: 8px;
-}
-
-.words select {
-  width: fit-content;
-}
-
-/* Helm: its name with its switch, and what it did lately. The release and GitHub have a switch like it. */
-.helm header,
-.launch header,
-.service header {
-  display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
 }
 
-.helm .about,
-.launch > .about,
-.service > .about,
-.accounts > .about,
-.reach > .about,
-.yours > .about {
-  max-width: 68ch;
+.panel > .choice:first-child {
+  border-top: 0;
 }
 
-.helm .note,
-.launch .note,
-.service .note,
-.reach .note,
-.yours .note {
-  margin-top: 0;
+.choice > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.choice h3 {
+  font-weight: 500;
+}
+
+/* The place of the knob says it. The word is there for a part that has no such place. */
+.choice > .about {
+  display: none;
 }
 
 .switch {
   position: relative;
   flex: none;
-  width: 40px;
-  height: 24px;
+  width: 34px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--fill-over);
-  /* A Mac app keeps the arrow over a switch. */
-  cursor: default;
+  background: var(--faint);
   transition: background-color 0.15s;
 }
 
 .switch::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(22, 24, 28, 0.35);
+  background: var(--card);
   transition: transform 0.15s;
 }
 
-/* On is a state, so it has the color of one. */
 .switch[aria-checked='true'] {
-  background: var(--ok);
+  background: var(--ink);
 }
 
 .switch[aria-checked='true']::after {
-  transform: translateX(16px);
+  transform: translateX(14px);
 }
 
-.switch:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+/* ---- Words */
+
+.note,
+.about,
+.hint {
+  color: var(--muted);
 }
 
-.switch:disabled {
-  opacity: 0.4;
+.note,
+.about {
+  max-width: 76ch;
 }
 
-.rounds {
-  display: grid;
-  gap: 10px;
-  max-width: 68ch;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.9rem;
+.hint {
+  font-size: 12.5px;
+  line-height: 18px;
 }
 
-/* What Helm does behind a switch of its own. It is a part of Helm, so a line sets it apart and no card. */
-.helm .give {
-  display: grid;
-  gap: 10px;
-  padding: 16px 0;
-  border: solid var(--hair);
-  border-width: 1px 0;
-}
-
-/* The line under the one before it sets this one apart already. */
-.helm .give + .give {
-  padding-top: 4px;
-  border-top: 0;
-}
-
-.helm .give h3 {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-/* In the section of Helm nothing stands above the row that opens, so it begins at the edge. */
-.helm .shut > summary {
-  padding-left: 0;
-}
-
-.rounds li.no p {
+.note.problem {
   color: var(--no);
 }
 
-/* A draft of Signal is a card like a task. Its mail shows each line break that goes out. */
-.reach .mail {
-  white-space: pre-line;
+.told {
+  display: grid;
+  gap: 8px;
 }
 
-.reach dd .button {
+/* It is there before it says something. Until then it must not make a gap. */
+.shell > main > div > .told:empty {
+  margin-bottom: -16px;
+}
+
+.panel > .told:not(:empty) {
+  padding: 0 20px 14px;
+}
+
+/* Words that open. */
+.shut > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  list-style: none;
+}
+
+.shut > summary::-webkit-details-marker {
+  display: none;
+}
+
+.shut > summary::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.shut[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.shut > summary:hover {
+  color: var(--ink);
+}
+
+.shut > :not(summary) {
   margin-top: 8px;
 }
 
-.reach .task > .row,
-.reach .task > .said > .note {
-  padding: 16px 22px 0 38px;
-}
+/* ---- Forms */
 
-/* What the user reads before the press that sends. It is set apart from the draft above it. */
-.reach .ask {
+.words {
   display: grid;
-  gap: 12px;
-  margin: 16px 22px 0 38px;
-  padding: 16px 18px;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 1px var(--line);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
 
-.reach .ask dl {
-  padding: 0;
+.words label:not(:first-child),
+.words .row {
+  margin-top: 8px;
 }
 
-/* A mail connection is a card with a form in it, so its row that opens begins at the edge. */
-.accounts .shut > summary {
-  padding-left: 0;
+main input,
+main textarea,
+main select {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
 }
 
-.accounts .note {
-  margin-top: 0;
+main input,
+main textarea {
+  width: 100%;
 }
 
-/* An assignment is shown as the user wrote it, line by line. */
-.yours .asked {
-  max-width: 68ch;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
+main textarea {
+  height: auto;
+  padding: 7px 10px;
+  resize: vertical;
 }
 
-/* A choice of yes or no in a card. Its words stand beside the switch. */
-.yours .choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.9rem;
-  font-weight: 600;
+main ::placeholder {
+  color: var(--muted);
 }
 
-/* The first label of a form or a choice in a card has the space of the card above it. */
-.yours .card .words label:first-child {
-  margin-top: 0;
+main input:focus-visible,
+main textarea:focus-visible,
+main select:focus-visible {
+  border-color: var(--focus);
+  outline: 3px solid var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch::after {
+    transition: none;
+  }
 }

@@ -1,0 +1,148 @@
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { AiState } from '../../shared/ai';
+import type { Project as Shared } from '../../shared/project';
+import { ActivityScreen } from './ActivityScreen';
+import { BeaconScreen } from './BeaconScreen';
+import { ChangesScreen } from './ChangesScreen';
+import { openDesk, type Facts, type Screen } from './desk';
+import { DraftsScreen } from './DraftsScreen';
+import { ForgeScreen } from './ForgeScreen';
+import { HelmScreen } from './HelmScreen';
+import { NewAgentScreen } from './NewAgentScreen';
+import { NewTaskScreen } from './NewTaskScreen';
+import { OverviewScreen } from './OverviewScreen';
+import { OwnScreen } from './OwnScreen';
+import { Head, nameOf } from './Parts';
+import { refusal } from './planning';
+import { RadarScreen } from './RadarScreen';
+import { landed, screenOf, to, type Place, type There } from './route';
+import { SettingsScreen } from './SettingsScreen';
+import { Shell } from './Shell';
+import { Inside } from './Sidebar';
+import { SignalScreen } from './SignalScreen';
+import { TaskScreen } from './TaskScreen';
+import { TasksScreen } from './TasksScreen';
+
+const FIVE = {
+  helm: HelmScreen,
+  radar: RadarScreen,
+  forge: ForgeScreen,
+  beacon: BeaconScreen,
+  signal: SignalScreen,
+};
+
+/** The screen of a place. */
+function drawn(place: Place, screen: Screen): ReactNode {
+  switch (place.on) {
+    case 'overview':
+      return <OverviewScreen {...screen} />;
+    case 'tasks':
+      return <TasksScreen {...screen} tab={place.tab} />;
+    case 'task':
+      return <TaskScreen {...screen} id={place.id} />;
+    case 'new-task':
+      return <NewTaskScreen {...screen} />;
+    case 'changes':
+      return <ChangesScreen {...screen} />;
+    case 'drafts':
+      return <DraftsScreen {...screen} tab={place.tab} id={place.id} />;
+    case 'activity':
+      return <ActivityScreen {...screen} who={place.who} />;
+    case 'agent': {
+      if (typeof place.who === 'number') return <OwnScreen {...screen} who={place.who} />;
+      const Agent = FIVE[place.who];
+      return <Agent {...screen} />;
+    }
+    case 'new-agent':
+      return <NewAgentScreen {...screen} />;
+    case 'settings':
+      return <SettingsScreen {...screen} />;
+  }
+}
+
+/** What a place is called while its own screen cannot be drawn. */
+function called(place: Place, { board, agents }: Facts): string {
+  switch (place.on) {
+    case 'task':
+      return board?.tasks.find(({ id }) => id === place.id)?.title ?? `Task ${place.id}`;
+    case 'new-task':
+      return 'Add task';
+    case 'agent': {
+      const { who } = place;
+      if (typeof who !== 'number') return nameOf(who);
+      return agents?.agents.find(({ id }) => id === who)?.name ?? `Agent ${who}`;
+    }
+    case 'new-agent':
+      return 'Add agent';
+    default:
+      return place.on[0]?.toUpperCase() + place.on.slice(1);
+  }
+}
+
+/** A place whose screen has nothing to show: why, and the way on. */
+function Instead({ title, why, href, link }: Record<'title' | 'why' | 'href' | 'link', string>) {
+  return (
+    <>
+      <Head title={title} />
+      <p className="note">
+        {why} <a href={href}>{link}</a>
+      </p>
+    </>
+  );
+}
+
+/** A project as it is now, at one place. */
+export function View({ place, ...screen }: Screen & { place: Place }) {
+  const { project } = screen.desk;
+  const { facts } = screen.state;
+  const ids = (all: readonly { id: number }[] | undefined) => all?.map(({ id }) => id) ?? null;
+  const there: There = {
+    tasks: ids(facts.board?.tasks),
+    drafts: ids(facts.signal?.drafts),
+    agents: ids(facts.agents?.agents),
+  };
+  const land = landed(place, there);
+  // Only a reading fills the other screens, and it is started on the overview. The connections of
+  // mail and the services in Settings need none.
+  const unread =
+    facts.profile?.found === null && place.on !== 'overview' && place.on !== 'settings';
+
+  return (
+    <Shell side={<Inside project={project} place={place} state={screen.state} />}>
+      {unread ? (
+        <Instead
+          title={called(place, facts)}
+          why="GritShip has not read this project yet."
+          href={to(project.name, { on: 'overview' })}
+          link="Read it on the overview"
+        />
+      ) : land.on !== place.on ? (
+        <Instead
+          title={called(place, facts)}
+          why={
+            place.on === 'task'
+              ? refusal('gone', null)
+              : 'This agent is not in the project any more.'
+          }
+          href={to(project.name, land)}
+          link={place.on === 'task' ? 'Show the tasks' : 'Show the overview'}
+        />
+      ) : (
+        // Another screen begins with nothing that was typed, or opened, on the last one.
+        <Fragment key={screenOf({ at: 'project', name: project.name, place })}>
+          {drawn(land, screen)}
+        </Fragment>
+      )}
+    </Shell>
+  );
+}
+
+/** A project that is open. App.tsx gives each project its own, with the name as the `key`. */
+export function Project({ project, ai, place }: { project: Shared; ai: AiState; place: Place }) {
+  const [desk] = useState(() => openDesk(project, window.gritship));
+  const state = useSyncExternalStore(desk.listen, desk.now);
+  const screen = screenOf({ at: 'project', name: project.name, place });
+  useEffect(() => () => desk.leave(), [desk, screen]);
+
+  return <View desk={desk} state={state} ai={ai} place={place} />;
+}

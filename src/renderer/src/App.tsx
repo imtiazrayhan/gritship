@@ -1,17 +1,116 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AiState } from '../../shared/ai';
-import type { Project } from '../../shared/project';
-import { AddProject } from './AddProject';
-import { Connect } from './Connect';
-import { ProjectScreen } from './ProjectScreen';
+import type { Project as Shared } from '../../shared/project';
+import { problem } from './adding';
+import { Project } from './Project';
+import { ProjectsScreen } from './ProjectsScreen';
+import { trouble } from './reading';
+import { hashOf, routeOf, screenOf, type Route } from './route';
+import { Shell } from './Shell';
+import { Outside, Side } from './Sidebar';
+import { ToolsScreen } from './ToolsScreen';
+
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const listen = (heard: () => void) => {
+  window.addEventListener('hashchange', heard);
+  return () => window.removeEventListener('hashchange', heard);
+};
+
+/** Where the user is. Null when the app was just opened, and the address names no screen. */
+function useRoute(): Route | null {
+  const hash = useSyncExternalStore(listen, () => window.location.hash);
+  return /^#?\/?$/.test(hash) ? null : routeOf(hash);
+}
+
+/** A new screen starts at its top, and a screen reader starts at its title. A tab is no new screen. */
+function useArrival(screen: string) {
+  const last = useRef(screen);
+  useEffect(() => {
+    if (last.current === screen) return;
+    last.current = screen;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+  }, [screen]);
+}
 
 export function App() {
-  // Nothing in the app works without an AI, so that screen comes first. The screens after it
-  // get what was found there.
+  const asked = useRoute();
   const [ai, setAi] = useState<AiState | null>(null);
-  const [open, setOpen] = useState<Project | null>(null);
+  const [asking, setAsking] = useState<'check' | 'test' | null>('check');
+  const [fault, setFault] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Shared[] | null>(null);
+  const [unlisted, setUnlisted] = useState<string | null>(null);
 
-  if (!ai) return <Connect onContinue={setAi} />;
-  if (open) return <ProjectScreen project={open} ai={ai} onBack={() => setOpen(null)} />;
-  return <AddProject ai={ai} onOpen={setOpen} onBack={() => setAi(null)} />;
+  const ask = useCallback(async (what: 'check' | 'test') => {
+    setAsking(what);
+    setFault(null);
+    try {
+      const tools = window.gritship.ai;
+      setAi(await (what === 'test' ? tools.testAgy() : tools.state()));
+    } catch (error) {
+      setFault(`The tools could not be checked: ${words(error)}`);
+    } finally {
+      setAsking(null);
+    }
+  }, []);
+  const load = useCallback(async () => {
+    try {
+      setProjects(await window.gritship.projects.list());
+      setUnlisted(null);
+    } catch (error) {
+      setUnlisted(problem('failed', words(error)).text);
+    }
+  }, []);
+
+  // The app finds the programs of the Mac while it answers this one, so nothing is asked before.
+  useEffect(() => void ask('check'), [ask]);
+
+  // Nothing in the app works without an AI, so a new user begins there.
+  const route: Route = asked ?? { at: ai?.models ? 'projects' : 'tools' };
+  const known = ai !== null;
+  useEffect(() => {
+    // The address keeps this place, so a tool that gets ready does not change the screen.
+    if (known && !asked) window.location.replace(hashOf(route));
+  });
+  // A project is a folder, and the user can add or remove one by hand.
+  useEffect(() => {
+    if (known) void load();
+  }, [known, load, route.at]);
+  useArrival(screenOf(route));
+
+  if (!ai && !fault) {
+    return (
+      <Shell side={<Side />}>
+        <p className="note" role="status">
+          Looking for the AI tools on this Mac…
+        </p>
+      </Shell>
+    );
+  }
+  if (!ai || route.at === 'tools') {
+    return (
+      <Shell side={<Outside at="tools" />}>
+        <ToolsScreen ai={ai} asking={asking} said={fault} ask={(what) => void ask(what)} />
+      </Shell>
+    );
+  }
+
+  const open = route.at === 'project' ? route : null;
+  const project = projects?.find(({ name }) => name === open?.name);
+  if (open && project) {
+    return <Project key={project.name} project={project} ai={ai} place={open.place} />;
+  }
+  // The list is there in a moment, and until then nobody knows whether it has this project.
+  if (open && !projects && !unlisted) return <Shell side={<Side />}>{null}</Shell>;
+  return (
+    <Shell side={<Outside at="projects" />}>
+      <ProjectsScreen
+        ai={ai}
+        projects={projects}
+        said={unlisted ?? (open ? trouble('unknown', null) : null)}
+        load={load}
+      />
+    </Shell>
+  );
 }

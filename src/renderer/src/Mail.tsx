@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import type { Connection, Form, Service } from '../../shared/mail';
-import { ABOUT, BROKEN, facts, KEEPING, KINDS, snag } from './mailing';
+import { ABOUT, facts, KEEPING, KINDS } from './mailing';
 
 /**
  * What the user typed, for the app. The secret is taken out of its field here, so that it stands
@@ -111,49 +111,23 @@ export function Account({
   );
 }
 
-/** The mail connections of the user. They belong to no project, so they stand beside the AI tools. */
-export function Mail() {
-  const [connections, setConnections] = useState<Connection[] | null>(null);
-  const [busy, setBusy] = useState<Service | null>(null);
-  const [said, setSaid] = useState<{ service: Service; text: string } | null>(null);
-
-  useEffect(() => {
-    // The screen may be left before the answer is there.
-    let shown = true;
-    const show = (found: Connection[]) => shown && setConnections(found);
-    window.gritship.mail.known().then(show, () => show([]));
-    return () => {
-      shown = false;
-    };
-  }, []);
-
-  // What an error says is not shown: the words about a secret are the ones in mailing.ts.
-  const broken = (service: Service) => setSaid({ service, text: BROKEN });
-
-  const connect = async (form: Form, older: boolean) => {
-    const { service } = form;
-    setBusy(service);
-    setSaid(null);
-    try {
-      const did = await window.gritship.mail.connect(form);
-      if (did.ok) setConnections(did.connections);
-      else setSaid({ service, text: snag(service, did.why, older) });
-    } catch {
-      broken(service);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async (service: Service) => {
-    setSaid(null);
-    try {
-      setConnections(await window.gritship.mail.remove(service));
-    } catch {
-      broken(service);
-    }
-  };
-
+/** The mail connections of the user. They belong to no project, so each one shows the same. */
+export function Mail({
+  connections,
+  busy,
+  said,
+  connect,
+  remove,
+}: {
+  /** Null until the app said which there are. */
+  connections: readonly Connection[] | null;
+  /** The kind that is being connected at this moment, or null. */
+  busy: Service | null;
+  /** Why something that the user asked for did not work, and for which kind. */
+  said: { at: Service; text: string } | null;
+  connect: (form: Form) => void;
+  remove: (service: Service) => void;
+}) {
   return (
     <section className="plan accounts" aria-label="Mail">
       <h2>Mail</h2>
@@ -161,20 +135,17 @@ export function Mail() {
       <p className="about">{KEEPING}</p>
       {connections && (
         <div className="cards">
-          {(['gmail', 'resend'] as const).map((service) => {
-            const connection = connections.find((one) => one.service === service) ?? null;
-            return (
-              <Account
-                key={service}
-                service={service}
-                connection={connection}
-                busy={busy}
-                said={said?.service === service ? said.text : null}
-                connect={(form) => void connect(form, connection !== null)}
-                remove={() => void remove(service)}
-              />
-            );
-          })}
+          {(['gmail', 'resend'] as const).map((service) => (
+            <Account
+              key={service}
+              service={service}
+              connection={connections.find((one) => one.service === service) ?? null}
+              busy={busy}
+              said={said?.at === service ? said.text : null}
+              connect={connect}
+              remove={() => remove(service)}
+            />
+          ))}
         </div>
       )}
     </section>

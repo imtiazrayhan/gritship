@@ -1,0 +1,179 @@
+// The way from one screen to another. Each row is a link, so the address says where the user is.
+import type { ReactNode } from 'react';
+import type { Project } from '../../shared/project';
+import { working, type State } from './desk';
+import { Icon } from './Icon';
+import { Dot, nameOf } from './Parts';
+import { FIVE, hashOf, to, type Place } from './route';
+
+/** One row: what it opens, and at its end a number or what goes on there. */
+function Row({
+  href,
+  on,
+  mark,
+  end,
+  children,
+}: {
+  href: string;
+  /** True for the row whose screen is open. */
+  on: boolean;
+  mark: ReactNode;
+  /** Nothing is shown for 0. */
+  end?: number | string | false;
+  children: string;
+}) {
+  return (
+    <a href={href} aria-current={on ? 'page' : undefined}>
+      <span className="mark">{mark}</span>
+      <span className="name">{children}</span>
+      {end ? <span className="end">{end}</span> : null}
+    </a>
+  );
+}
+
+/** The frame of both sidebars: the name of the app, and the rows. */
+export function Side({ children }: { children?: ReactNode }) {
+  return (
+    <nav className="side" aria-label="GritShip">
+      <a className="brand" href={hashOf({ at: 'projects' })}>
+        <span aria-hidden="true" />
+        GritShip
+      </a>
+      {children}
+    </nav>
+  );
+}
+
+/** Beside the screens that belong to no project. `at` is null while none of the two is open. */
+export function Outside({ at }: { at: 'projects' | 'tools' | null }) {
+  return (
+    <Side>
+      <div>
+        <Row
+          href={hashOf({ at: 'projects' })}
+          on={at === 'projects'}
+          mark={<Icon name="projects" />}
+        >
+          Projects
+        </Row>
+        <Row href={hashOf({ at: 'tools' })} on={at === 'tools'} mark={<Icon name="tools" />}>
+          AI tools
+        </Row>
+      </div>
+    </Side>
+  );
+}
+
+/** The screens of a project that have a row of their own, and the places that belong to each. */
+const SCREENS = [
+  { name: 'Overview', icon: 'overview', place: { on: 'overview' }, holds: ['overview'] },
+  {
+    name: 'Tasks',
+    icon: 'tasks',
+    place: { on: 'tasks', tab: 'open' },
+    holds: ['tasks', 'task', 'new-task'],
+  },
+  { name: 'Changes', icon: 'changes', place: { on: 'changes' }, holds: ['changes'] },
+  {
+    name: 'Drafts',
+    icon: 'drafts',
+    place: { on: 'drafts', tab: 'waiting', id: null },
+    holds: ['drafts'],
+  },
+  { name: 'Activity', icon: 'activity', place: { on: 'activity', who: null }, holds: ['activity'] },
+] as const satisfies {
+  name: string;
+  icon: Parameters<typeof Icon>[0]['name'];
+  place: Place;
+  holds: Place['on'][];
+}[];
+
+/** Beside the screens of one project. */
+export function Inside({
+  project,
+  place,
+  state,
+}: {
+  project: Project;
+  place: Place;
+  state: State;
+}) {
+  const { board, signal, agents } = state.facts;
+  const works = working(state);
+  const waiting = (all: readonly { closed?: unknown }[] = []) =>
+    all.filter(({ closed }) => !closed).length;
+  const ends: Partial<Record<Place['on'], number>> = {
+    tasks: waiting(board?.tasks),
+    drafts: waiting(signal?.drafts),
+  };
+  const leads = (there: Place) => to(project.name, there);
+  const at = place.on === 'agent' ? place.who : null;
+
+  return (
+    <Side>
+      <a
+        className="switcher"
+        href={hashOf({ at: 'projects' })}
+        aria-label={`Project: ${project.name}. Change project`}
+      >
+        <span className="name">{project.name}</span>
+        <span aria-hidden="true">▾</span>
+      </a>
+      <div>
+        {/* A website without a repo has no code that Forge could change. */}
+        {SCREENS.filter(({ name }) => name !== 'Changes' || project.repo).map((screen) => (
+          <Row
+            key={screen.name}
+            href={leads(screen.place)}
+            on={(screen.holds as readonly Place['on'][]).includes(place.on)}
+            mark={<Icon name={screen.icon} />}
+            end={ends[screen.place.on]}
+          >
+            {screen.name}
+          </Row>
+        ))}
+      </div>
+      <div role="group" aria-labelledby="side-agents">
+        <p id="side-agents">Agents</p>
+        {FIVE.map((who) => (
+          <Row
+            key={who}
+            href={leads({ on: 'agent', who })}
+            on={at === who}
+            mark={<Dot who={who} />}
+            end={(who === 'forge' ? works.forge !== null : works[who]) && 'Working'}
+          >
+            {nameOf(who)}
+          </Row>
+        ))}
+        {agents?.agents.map(({ id, name }) => (
+          <Row
+            key={id}
+            href={leads({ on: 'agent', who: id })}
+            on={at === id}
+            mark={<Dot who={id} />}
+            end={works.own?.id === id && 'Working'}
+          >
+            {name}
+          </Row>
+        ))}
+        <Row
+          href={leads({ on: 'new-agent' })}
+          on={place.on === 'new-agent'}
+          mark={<Icon name="add" />}
+        >
+          Add agent
+        </Row>
+      </div>
+      <div className="last">
+        <Row
+          href={leads({ on: 'settings' })}
+          on={place.on === 'settings'}
+          mark={<Icon name="settings" />}
+        >
+          Settings
+        </Row>
+      </div>
+    </Side>
+  );
+}
