@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import type { Forge } from '../../shared/forge';
 import type { Giving, Helm } from '../../shared/helm';
 import type { Release } from '../../shared/release';
-import { Lead } from './Lead';
-import { ahead, busy, caution, errand, rhythm, routine, upcoming } from './steering';
+import { Every, Give, Itself, LookNow, Rounds } from './Lead';
+import { ahead, busy, caution, errand, rhythm, routine, TIMERS, upcoming } from './steering';
 
 const pace = {
   every: 10,
@@ -57,21 +57,37 @@ const drawn = (
   },
 ) =>
   renderToStaticMarkup(
-    <Lead
-      helm={known}
-      release={release}
-      smith={smith}
-      works={works}
-      tasks={tasks}
-      stop={null}
-      doing={doing}
-      paused={false}
-      said={null}
-      turn={() => {}}
-      give={() => {}}
-      run={() => {}}
-      look={() => {}}
-    />,
+    <>
+      <Itself
+        helm={known}
+        release={release}
+        doing={doing}
+        stop={null}
+        said={null}
+        turn={() => {}}
+      />
+      <Give
+        helm={known}
+        release={release}
+        doing={doing}
+        smith={smith}
+        tasks={tasks}
+        give={() => {}}
+      />
+      {TIMERS.map((which) => (
+        <Every
+          key={which}
+          which={which}
+          helm={known}
+          release={release}
+          doing={doing}
+          works={works[which]}
+          run={() => {}}
+        />
+      ))}
+      <Rounds helm={known} tasks={tasks} />
+      <LookNow helm={known} doing={doing} stop={null} paused={false} look={() => {}} />
+    </>,
   ).replaceAll('&quot;', '"');
 /** What each switch is for, and whether it is on. */
 const switches = (html: string) =>
