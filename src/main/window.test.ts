@@ -13,10 +13,12 @@ describe('windowOptions', () => {
     });
   });
 
-  it('loads the preload script it is given', () => {
-    const { webPreferences } = windowOptions('/app/preload/index.js');
+  it('loads the preload script it is given and uses macOS hiddenInset titlebar', () => {
+    const opts = windowOptions('/app/preload/index.js');
 
-    expect(webPreferences?.preload).toBe('/app/preload/index.js');
+    expect(opts.webPreferences?.preload).toBe('/app/preload/index.js');
+    expect(opts.titleBarStyle).toBe('hiddenInset');
+    expect(opts.trafficLightPosition).toEqual({ x: 16, y: 16 });
   });
 });
 

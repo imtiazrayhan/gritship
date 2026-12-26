@@ -8,6 +8,8 @@ export function windowOptions(preloadPath: string): BrowserWindowConstructorOpti
     minWidth: 900,
     minHeight: 600,
     title: 'GritShip',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 16 },
     webPreferences: {
       preload: preloadPath,
       // The page gets no Node.js and no Electron APIs. It reaches the system only

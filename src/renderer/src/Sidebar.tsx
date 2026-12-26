@@ -46,7 +46,12 @@ export function Side({ children }: { children?: ReactNode }) {
   return (
     <nav className="side" aria-label="GritShip">
       <a className="brand" href={hashOf({ at: 'projects' })}>
-        <span aria-hidden="true" />
+        <svg className="emblem" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="31" height="31" rx="7" className="emblem-bg" />
+          <path d="M17 6v14H8z" fill="currentColor" />
+          <path d="M19 11v9h6z" fill="currentColor" opacity="0.65" />
+          <path d="M6 22h20l-3 4H9z" fill="currentColor" />
+        </svg>
         GritShip
       </a>
       {children}

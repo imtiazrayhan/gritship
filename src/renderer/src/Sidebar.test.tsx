@@ -136,9 +136,11 @@ describe('Outside', () => {
   });
 
   // The app shows the AI tools for every address then, so a link to the projects would do nothing.
-  it('has the AI tools alone while no tool is ready', () => {
+  it('has the AI tools alone while no tool is ready, with the GritShip sailboat emblem', () => {
     const html = renderToStaticMarkup(<Outside at="tools" alone />);
 
     expect(rows(html)).toEqual([['AI tools', '', '#/tools']]);
+    expect(html).toContain('class="emblem"');
+    expect(html).toContain('M17 6v14H8z');
   });
 });

@@ -218,9 +218,15 @@ h1:focus {
   gap: 22px;
   width: 224px;
   height: 100vh;
-  padding: 20px 12px;
+  padding: 46px 12px 20px;
   overflow-y: auto;
   background: var(--card);
+  -webkit-app-region: drag;
+}
+
+.side a,
+.side button {
+  -webkit-app-region: no-drag;
 }
 
 .side > div {
@@ -304,11 +310,15 @@ h1:focus {
   letter-spacing: -0.01em;
 }
 
-.brand span {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--ink);
+.brand .emblem {
+  flex: none;
+  color: var(--ink);
+}
+
+.brand .emblem-bg {
+  fill: var(--soft);
+  stroke: var(--line);
+  stroke-width: 1;
 }
 
 .side a.switcher {
