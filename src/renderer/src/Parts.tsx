@@ -1,0 +1,336 @@
+// The pieces that more than one screen draws. None of them asks the app for anything. How they
+// look is in app.css.
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import type { Doer } from '../../shared/activity';
+import type { Line } from './beaconing';
+import { Icon } from './Icon';
+import { whoIs, type Who } from './route';
+
+const NAMES = {
+  helm: 'Helm',
+  radar: 'Radar',
+  forge: 'Forge',
+  beacon: 'Beacon',
+  signal: 'Signal',
+  you: 'You',
+};
+
+/** The name of an agent as a row says it. */
+export const nameOf = (who: Doer | 'you'): string =>
+  typeof who === 'object' ? who.name : NAMES[who];
+
+/** The dot in the color of an agent. The agents of the user's own share one color. */
+export function Dot({ who }: { who: Who | 'you' }) {
+  return <span className={`dot ${typeof who === 'number' ? 'own' : who}`} aria-hidden="true" />;
+}
+
+/** Who did something: the dot and the name. */
+export function By({ who }: { who: Doer | 'you' }) {
+  return (
+    <span className="who">
+      <Dot who={who === 'you' ? who : whoIs(who)} />
+      {nameOf(who)}
+    </span>
+  );
+}
+
+/** The head of a screen: its title, one line under it, and at the right what the user can do. */
+export function Head({
+  title,
+  sub,
+  dot,
+  back,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  /** The agent whose screen it is. */
+  dot?: Who;
+  /** The list from which a screen of one thing was opened. */
+  back?: { href: string; text: string };
+  /** The buttons. One of them at most is the filled one. */
+  children?: ReactNode;
+}) {
+  return (
+    <header className="head">
+      {back && (
+        <a className="back" href={back.href}>
+          <span aria-hidden="true">←</span> {back.text}
+        </a>
+      )}
+      <div className="top">
+        <div>
+          {/* App.tsx gives the title of a new screen the focus. */}
+          <h1 tabIndex={-1}>
+            {dot && <Dot who={dot} />}
+            {title}
+          </h1>
+          {sub && <p>{sub}</p>}
+        </div>
+        {children && <div className="does">{children}</div>}
+      </div>
+    </header>
+  );
+}
+
+/** A white part of a screen. `label` names one that shows no title. */
+export function Panel({
+  title,
+  right,
+  label,
+  children,
+}: {
+  title?: string;
+  /** What stands beside the title: a few words, or buttons for this part alone. */
+  right?: ReactNode;
+  label?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section
+      className="panel"
+      // A label would write the title a second time, and a stranger can have written it.
+      {...(title ? { 'aria-labelledby': id } : { 'aria-label': label })}
+    >
+      {title && (
+        <header>
+          <h2 id={id}>{title}</h2>
+          {right && <div>{right}</div>}
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** One number of a screen. `of` is the most that it can be. */
+export interface Stat {
+  name: string;
+  value: string | number;
+  of?: number;
+  /** What the number means, in a few words. */
+  words: string;
+}
+
+/** The one row of numbers of a screen. */
+export function Stats({ items }: { items: readonly Stat[] }) {
+  return (
+    <section className="panel" aria-label="Numbers">
+      <dl className="stats">
+        {items.map(({ name, value, of, words }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className="number">
+              {value}
+              {of !== undefined && <span> {`of ${of}`}</span>}
+            </dd>
+            <dd>{words}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** A row of a list. With `href` the whole row is a link. Without it, the row opens nothing. */
+export interface Row {
+  key: string | number;
+  cells: readonly ReactNode[];
+  href?: string;
+  /** True for the row whose thing is open beside the list. */
+  on?: boolean;
+}
+
+/** A list in columns. It shows the first rows, and the rest after a press. */
+export function Rows({
+  cols,
+  narrow,
+  head,
+  items,
+  first = 8,
+}: {
+  /** The widths of the columns, as `grid-template-columns` takes them. The arrow has its own. */
+  cols: string;
+  /** The widths in a narrow window, and the columns that are left out there, counted from 0. */
+  narrow?: { cols: string; hide: readonly number[] };
+  /** The names of the columns. */
+  head?: readonly string[];
+  items: readonly Row[];
+  /** How many rows show before the user asks for more. */
+  first?: number;
+}) {
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const left = all ? 0 : items.length - first;
+  const style = { '--cols': cols, ...(narrow && { '--narrow': narrow.cols }) } as CSSProperties;
+  const line = (cells: readonly ReactNode[]) =>
+    cells.map((cell, n) => (
+      <span key={n} className={narrow?.hide.includes(n) ? 'wide' : undefined}>
+        {cell}
+      </span>
+    ));
+
+  const more = () => {
+    flushSync(() => setAll(true));
+    // The button is gone now. Without this the next Tab would begin at the top of the page.
+    list.current?.children[first]?.querySelector('a')?.focus();
+  };
+
+  return (
+    <div className="list" style={style}>
+      {head && <div className="names">{line(head)}</div>}
+      <ul ref={list}>
+        {(all ? items : items.slice(0, first)).map(({ key, cells, href, on }) => (
+          <li key={key}>
+            {href ? (
+              <a className="line" href={href} aria-current={on ? 'true' : undefined}>
+                {line(cells)}
+                <span className="go" aria-hidden="true">
+                  ›
+                </span>
+              </a>
+            ) : (
+              <div className="line">{line(cells)}</div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {left > 0 && (
+        <button type="button" className="foot" onClick={more}>
+          {`Show ${left} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The views of a screen. Each one is an address, so it is a link and no switch. */
+export function Tabs({ items }: { items: readonly { text: string; href: string; on: boolean }[] }) {
+  return (
+    <nav className="tabs" aria-label="View">
+      {items.map(({ text, href, on }) => (
+        <a key={href} href={href} aria-current={on ? 'page' : undefined}>
+          {text}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** blue: it waits for the user. violet: an agent works on it. amber: it failed. grey: anything else. */
+export type Tone = 'blue' | 'violet' | 'amber' | 'grey';
+
+/** A state that is not the usual one. The usual one has no badge. */
+export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className={`badge ${tone}`}>
+      {tone === 'amber' && <Icon name="warn" size={13} />}
+      {children}
+    </span>
+  );
+}
+
+/** The main cell of a row: what it is, and one line about it, which is cut where the cell ends. */
+export function Two({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+  return (
+    <span className="two">
+      <span>{title}</span>
+      {sub && <span className="sub">{sub}</span>}
+    </span>
+  );
+}
+
+/**
+ * A switch with its title and one short line. What follows from it is put in `children`: a warning
+ * in the open, and the long sentences in a `More`.
+ */
+export function Switch({
+  label,
+  title,
+  words,
+  on,
+  locked = false,
+  turn,
+  children,
+}: {
+  /** What the switch does, for a reader who does not see the screen. */
+  label: string;
+  title: string;
+  words: string;
+  on: boolean;
+  /** True while it cannot be turned. */
+  locked?: boolean;
+  turn: (on: boolean) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="choice">
+      <button
+        type="button"
+        role="switch"
+        className="switch"
+        aria-checked={on}
+        aria-label={label}
+        disabled={locked}
+        onClick={() => turn(!on)}
+      />
+      <span className="about" aria-hidden="true">
+        {on ? 'On' : 'Off'}
+      </span>
+      <div>
+        <h3>{title}</h3>
+        <p className="hint">{words}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Words that the user can open. They are on the page while it is closed too. */
+export function More({
+  title = 'What this switch does',
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="shut">
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
+/** What the page says of what goes on, or of what the user asked for. It is drawn also while there is nothing to say. */
+export function Said({ line }: { line: Line | readonly Line[] | null | undefined }) {
+  return (
+    <div className="told" aria-live="polite">
+      {[line ?? []].flat().map(({ text, problem }, n) => (
+        <p key={n} className={problem ? 'note problem' : 'note'}>
+          {text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Two columns that stand under each other in a narrow window. `ratio` is that of their widths. */
+export function Columns({
+  wide,
+  side,
+  ratio = [3, 2],
+}: {
+  wide: ReactNode;
+  side: ReactNode;
+  ratio?: readonly [number, number];
+}) {
+  return (
+    <div className="columns">
+      <div style={{ flexGrow: ratio[0] }}>{wide}</div>
+      <div style={{ flexGrow: ratio[1] }}>{side}</div>
+    </div>
+  );
+}

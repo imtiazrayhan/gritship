@@ -1,10 +1,14 @@
 // Where the user is in the app, as one value, and its form in the address: `location.hash`. So a
 // reload keeps the place, and a row that opens something is a plain link. Pure, so it can be
 // tested without a window.
+import type { Doer } from '../../shared/activity';
 
 export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 /** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
 export type Who = (typeof FIVE)[number] | number;
+
+/** What the address calls the agent that a line of the log names. */
+export const whoIs = (doer: Doer): Who => (typeof doer === 'object' ? doer.id : doer);
 
 export const TASKS = ['open', 'waiting', 'closed'] as const;
 export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
