@@ -212,7 +212,7 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button below commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
@@ -222,7 +222,7 @@ describe('the push', () => {
 
   it('says where the change is after a push, and what the button opens', () => {
     expect(shipped(sent, 'UTC')).toEqual({
-      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45. Nothing reached the main branch. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.',
+      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45. Nothing reached the main branch. The button at the top opens the page of GitHub on which you make the pull request, with the words of the task filled in.',
       problem: false,
       sent: true,
     });
@@ -238,7 +238,7 @@ describe('the push', () => {
       sent: true,
     });
     expect(pulled(did, 'UTC')).toEqual({
-      said: 'Pull request 12 for this change was open on GitHub on 25 December 2026 at 09:46. The button below opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.',
+      said: 'Pull request 12 for this change was open on GitHub on 25 December 2026 at 09:46. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.',
       problem: false,
     });
     expect(way(did)).toBe('Open pull request 12');
@@ -249,7 +249,7 @@ describe('the push', () => {
       change({ pushed, opened: { ok: false, at: then, why, detail } });
     const said = (why: string, detail: string | null = null) => pulled(not(why, detail), 'UTC');
     const hand =
-      ' GritShip does not try again by itself. The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
+      ' GritShip does not try again by itself. The button at the top opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
 
     expect(said('tool')).toEqual({
       said: `GritShip made no pull request on 25 December 2026 at 09:46: gh, the command-line tool of GitHub, is not on this Mac. To have GritShip make the next one, install gh from cli.github.com, and run gh auth login in Terminal.${hand}`,

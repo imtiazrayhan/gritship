@@ -386,11 +386,19 @@ describe('unsent', () => {
 
   it('says what usually ended an app password, and what may be wrong with a key', () => {
     expect(unsent('gmail', 'signin', null)).toBe(
-      'The email was not sent. Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go back to the AI tools, and connect Gmail again.',
+      'The email was not sent. Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go to Settings, and connect Gmail again.',
     );
     expect(unsent('resend', 'signin', null)).toBe(
-      'The email was not sent. Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again on the screen of the AI tools.',
+      'The email was not sent. Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again in Settings.',
     );
+  });
+
+  it('sends the user to Settings for a connection, and not to the AI tools', () => {
+    for (const service of ['gmail', 'resend'] as const) {
+      expect(unsent(service, 'none', null)).toContain('Go to Settings and connect it.');
+      expect(unsent(service, 'locked', null)).toContain('go to Settings and connect');
+      for (const why of whys) expect(unsent(service, why, null)).not.toContain('AI tools');
+    }
   });
 
   it('tells the user where to look before a new try, when nobody can tell whether it went out', () => {

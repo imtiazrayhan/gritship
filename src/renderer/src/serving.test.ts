@@ -58,9 +58,7 @@ describe('what the screen says of the switch of Gmail', () => {
 
   it('says where Gmail is connected while it is not, whether the switch is on or off', () => {
     for (const on of [true, false]) {
-      expect(unconnected(on)).toContain(
-        'Go back to the AI tools and connect it in the part "Mail"',
-      );
+      expect(unconnected(on)).toContain('Connect it in the part "Mail" in Settings');
     }
   });
 });
@@ -90,7 +88,7 @@ describe('what the screen says of the switch of page speed', () => {
   });
 
   it('says of the address of a repo that the release has the same one, and where to change it', () => {
-    const same = 'The part "Release" uses the same address.';
+    const same = 'The part "Release" on the screen of Forge uses the same address.';
 
     expect(sameAddress(false, false)).toBe(same);
     expect(sameAddress(true, false)).toBe(`${same} To change it, turn this switch off first.`);
@@ -189,6 +187,11 @@ describe('lookedUp', () => {
     for (const [why, words] of Object.entries(said)) {
       expect(line(why as Unfetched)).toContain(`This agent got no mail. ${words}`);
       expect(line(why as Unfetched)).not.toMatch(/\bgh\b/);
+      // Gmail is connected in Settings, and not where the AI tools are.
+      expect(line(why as Unfetched)).not.toContain('AI tools');
+    }
+    for (const why of ['none', 'locked', 'signin'] as const) {
+      expect(line(why)).toMatch(/go to Settings/i);
     }
     // A reason of a tool can only be in a file that was changed by hand.
     expect(line('tools')).toBe(`This agent got no mail. ${said.failed}`);
@@ -231,7 +234,7 @@ describe('lookedUp', () => {
       timed(why === 'status' ? { ok: false, why, status: 500 } : { ok: false, why });
 
     expect(said('status')).toBe(start + 'The page answered with an error: the status 500.');
-    expect(said('none')).toContain('Name it again in the part "Page speed".');
+    expect(said('none')).toContain('Name it again in the part "Page speed" in Settings.');
     expect(said('offline')).toBe(start + 'GritShip got no connection to the site, or lost it.');
     expect(said('certificate')).toContain('did not prove that it is the right one');
     expect(said('late')).toBe(start + 'The page was not loaded and measured within 30 seconds.');

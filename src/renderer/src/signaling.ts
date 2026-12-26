@@ -205,10 +205,10 @@ export function unsent(service: Service, why: Unsent, detail: string | null): st
     case 'failed':
       return not(refusal(why, detail));
     case 'none':
-      return not(`${name} is not connected any more. Go back to the AI tools and connect it.`);
+      return not(`${name} is not connected any more. Go to Settings and connect it.`);
     case 'locked':
       return not(
-        `GritShip could not read the ${secret}. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go back to the AI tools and connect ${name} again.`,
+        `GritShip could not read the ${secret}. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go to Settings and connect ${name} again.`,
       );
     case 'draft':
       return not(
@@ -217,8 +217,8 @@ export function unsent(service: Service, why: Unsent, detail: string | null): st
     case 'signin':
       return not(
         gmail
-          ? 'Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go back to the AI tools, and connect Gmail again.'
-          : 'Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again on the screen of the AI tools.',
+          ? 'Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go to Settings, and connect Gmail again.'
+          : 'Resend did not take the API key. Look at resend.com/api-keys whether the key is there and may send. You can connect Resend again in Settings.',
       );
     case 'sender':
       return not(

@@ -313,7 +313,7 @@ export function second(
 
 /** How the user makes a pull request when GritShip has none. */
 const BY_HAND =
-  'The button below opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
+  'The button at the top opens the page of GitHub on which you make the pull request, with the words of the task filled in.';
 
 /**
  * What the screen says of the way of a change to GitHub, or null for work that left no change.
@@ -327,7 +327,7 @@ export function shipped(
   const push = did.pushed;
   if (!push) {
     return {
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button below commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     };
@@ -371,7 +371,7 @@ export function pulled(
   const when = moment(pull.at, zone);
   if (pull.ok) {
     return {
-      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button below opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
+      said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
       problem: false,
     };
   }

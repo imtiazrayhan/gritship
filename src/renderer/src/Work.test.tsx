@@ -69,6 +69,7 @@ describe('Work', () => {
     expect(html).toContain('GritShip now makes the pull request there');
     // The page that is offered after this is not offered yet, and Forge is past its own work.
     expect(html).not.toContain('The button below');
+    expect(html).not.toContain('The button at the top');
     expect(html).not.toContain('Forge is at work on this task');
     expect(html).toContain('src/Footer.tsx');
     expect(buttons(html)).toEqual(['Forge is at work…']);

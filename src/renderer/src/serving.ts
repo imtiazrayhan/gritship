@@ -28,8 +28,8 @@ export const ABOUT: Record<Source, readonly string[]> = {
 /** Said at the switch of Gmail while Gmail is not connected. `on` is how the switch stands. */
 export const unconnected = (on: boolean): string =>
   on
-    ? 'Gmail is not connected any more, so your agents get no mail. Go back to the AI tools and connect it in the part "Mail", or turn this switch off.'
-    : 'Gmail is not connected, so you cannot turn this switch on yet. Go back to the AI tools and connect it in the part "Mail". That part also says where the app password comes from.';
+    ? 'Gmail is not connected any more, so your agents get no mail. Connect it in the part "Mail" in Settings, or turn this switch off.'
+    : 'Gmail is not connected, so you cannot turn this switch on yet. Connect it in the part "Mail" in Settings. That part also says where the app password comes from.';
 
 /** What the switch of page speed does. Only Radar gets the numbers, so no agent has a choice for it. */
 export const SPEED: readonly string[] = [
@@ -48,7 +48,7 @@ export const measures = (site: string): string =>
  * `released` how the one of the release does.
  */
 export function sameAddress(on: boolean, released: boolean): string {
-  const one = 'The part "Release" uses the same address.';
+  const one = 'The part "Release" on the screen of Forge uses the same address.';
   if (released) return `${one} The release is on, so you change the address there.`;
   return on ? `${one} To change it, turn this switch off first.` : one;
 }
@@ -129,13 +129,13 @@ function given(words: Words, list: Listed, who: string): string {
 
 /** Why GritShip read no mail. The run went on without it. */
 const UNREAD: Record<Unfetched, string> = {
-  none: 'Gmail is not connected any more. Go back to the AI tools and connect it.',
+  none: 'Gmail is not connected any more. Go to Settings and connect it.',
   terms:
     'GritShip had no word to look for: the name of the project needs two letters or more, and has to begin with a letter or a number.',
   locked:
-    'GritShip could not read the app password. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go back to the AI tools and connect Gmail again.',
+    'GritShip could not read the app password. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go to Settings and connect Gmail again.',
   signin:
-    'Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go back to the AI tools, and connect Gmail again.',
+    'Gmail did not take the app password. Google ends all app passwords when you change the password of your account. Make a new one, go to Settings, and connect Gmail again.',
   imap: 'Google says that IMAP is switched off for this account. Without it no program can read the inbox. For an account of a company, the person who looks after it can switch it on.',
   limit:
     'Google gives no mail to GritShip now. Your account may have reached a limit. The next run tries again.',
@@ -170,7 +170,7 @@ function size(bytes: number): string {
 
 /** Why GritShip has no numbers of the live page. A page that answered with an error is named by its status. */
 const UNTIMED: Record<Unmeasured | 'none', string> = {
-  none: 'GritShip knows no live page of this project any more. Name it again in the part "Page speed".',
+  none: 'GritShip knows no live page of this project any more. Name it again in the part "Page speed" in Settings.',
   offline: 'GritShip got no connection to the site, or lost it.',
   certificate:
     'The site did not prove that it is the right one, so GritShip loaded nothing from it. Its certificate is not in order, or something in your network stands in between.',

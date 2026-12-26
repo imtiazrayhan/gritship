@@ -20,9 +20,9 @@ export function promise(project: Project, again: boolean): string {
   return again ? `${what} A new reading replaces what is here, and your own words with it.` : what;
 }
 
-/** Said under the suggested agents: which of them work now, and where on the screen. */
+/** Said under the suggested agents: which of them work now, and what starts each. */
 export const BUILT =
-  'Of these four, Radar works, and Forge changes code for a task below, when you ask it to or when you let Helm give it tasks. Helm, which leads them, is below too. Beacon finds search improvements, under the tasks. Signal finds people and drafts an email for each, in a part of its own after the tasks. Both work when you ask them to or when you let Helm start them.';
+  'Of these four, Radar works, and Forge changes code for a task when you ask it to or when you let Helm give it tasks. Helm leads them. Beacon finds search improvements. Signal finds people and drafts an email for each. Both work when you ask them to or when you let Helm start them.';
 
 /** Why a project was not read, or the user's words not saved. */
 export function trouble(why: Unread, detail: string | null): string {
