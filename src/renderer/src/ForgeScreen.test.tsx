@@ -1,0 +1,169 @@
+// The screen of Forge, as text without a window. What the sentences say is tested in
+// steering.test.ts, forging.test.ts and running.test.ts.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entry } from '../../shared/activity';
+import type { Checks, Forged } from '../../shared/board';
+import {
+  at,
+  filled,
+  helm,
+  NOW,
+  numbers,
+  screen,
+  seen,
+  switches,
+  task,
+  unknown,
+  website,
+  whole,
+} from './agentsFixture';
+import { ForgeScreen } from './ForgeScreen';
+import { refusal, unturned } from './forging';
+import { caution } from './steering';
+
+beforeEach(() => vi.useFakeTimers({ now: NOW }));
+afterEach(() => vi.useRealTimers());
+
+const drawn = (...what: Parameters<typeof screen>) =>
+  renderToStaticMarkup(<ForgeScreen {...screen(...what)} />);
+
+const checks = (...ends: [string, boolean][]): Checks => ({
+  ran: true,
+  at: at('12:00'),
+  steps: ends.map(([name, ok]) => ({ name, ok, secs: 1, out: null })),
+  left: [],
+});
+const change = (clock: string, more: object = {}) =>
+  ({
+    ok: true,
+    at: at(clock),
+    by: 'claude',
+    branch: 'b',
+    folder: 'f',
+    files: [],
+    more: 0,
+    checks: checks(['lint', true], ['test', true]),
+    ...more,
+  }) as Forged;
+const pushed = { ok: true, at: at('12:30'), commit: 'c', base: 'main' };
+const tasks = [
+  task(7, { forged: change('11:00', { checks: checks(['lint', true], ['test', false]) }) }),
+  task(8, { forged: { ok: false, at: at('10:00'), why: 'blocked', detail: null } }),
+  task(9, {
+    forged: change('12:00', { pushed, opened: { ok: true, at: at('12:31'), number: 12 } }),
+  }),
+  task(14),
+];
+const board = { ...screen().state.facts.board!, tasks };
+const log: Entry[] = [
+  {
+    did: 'ended',
+    who: 'forge',
+    at: at('12:00', 22),
+    task: 3,
+    end: 'pushed',
+    failed: null,
+    pull: 11,
+  },
+  {
+    did: 'ended',
+    who: 'forge',
+    at: at('12:00', 18),
+    task: 2,
+    end: 'pushed',
+    failed: null,
+    pull: 10,
+  },
+];
+const known = { board, log };
+/** The rows of the list, each as its address and its text. */
+const rows = (html: string) =>
+  [...html.matchAll(/<a class="line" href="([^"]*)".*?<\/a>/g)].map(([row, to]) => [
+    to,
+    seen(row).replace(/\s+/g, ' ').trim(),
+  ]);
+
+describe('the screen of Forge', () => {
+  it('has the four numbers of Forge', () => {
+    expect(numbers(drawn(known))).toEqual([
+      ['Working on', 'Nothing', 'Forge is at rest'],
+      ['Tasks from Helm today', '2 of 3', 'Helm gives one more'],
+      // Task 9 today and task 3 on Tuesday. The one of last week does not count.
+      ['Pushed this week', '2', 'Since Monday'],
+      ['Stopped', '2', 'Tasks 7 and 8'],
+    ]);
+    expect(numbers(drawn({ ...known, forge: { task: 14, step: 'checks' } }))[0]).toEqual([
+      'Working on',
+      'Task 14',
+      'The checks of the project run on the change',
+    ]);
+  });
+
+  it('lists the latest changes with the one that it works on first, and links each to its task', () => {
+    expect(rows(drawn({ ...known, forge: { task: 14, step: 'code' } }))).toEqual([
+      ['#/p/thing/tasks/14', 'The title of 14 Task 14 Running ›'],
+      ['#/p/thing/tasks/9', 'The title of 9 Task 9 2 passed 12 ›'],
+      ['#/p/thing/tasks/7', 'The title of 7 Task 7 Test failed ›'],
+    ]);
+    expect(drawn(known)).toContain('href="#/p/thing/changes"');
+  });
+
+  it('says in a line that there is no change', () => {
+    expect(seen(drawn())).toContain('Forge has changed nothing in this project yet.');
+    expect(drawn()).not.toContain('href="#/p/thing/changes"');
+  });
+
+  it('has the switch for tasks of Helm and the one for the release, and no filled button', () => {
+    const html = drawn(known);
+
+    expect(switches(html)).toEqual([
+      ['Helm gives Forge tasks of this project by itself', true],
+      ['Forge releases by itself for this project', false],
+    ]);
+    expect(seen(html)).toContain(
+      'The most important task that Forge can do alone, 3 a day at most.',
+    );
+    expect(seen(html)).toContain('A change that passed every check also goes to the main branch.');
+    expect(html).toContain('id="live"');
+    expect(html).toContain('id="proof"');
+    expect(html).toContain('href="#/p/thing/settings"');
+    expect(filled(html)).toEqual([]);
+  });
+
+  it('keeps the warning in the open while a change can go live by itself', () => {
+    const url = 'https://thing.example/';
+
+    expect(seen(drawn({ release: { on: true, url } }))).toContain(caution(url).text);
+    expect(seen(drawn())).not.toContain(caution(null).text);
+    expect(whole(drawn())).toContain(caution(null).text);
+  });
+
+  it('says in the open why Forge gets no task while its switch is on', () => {
+    expect(seen(drawn())).not.toContain('Next, Helm gives Forge');
+    const none = drawn({ helm: { ...helm, forge: { ...helm.forge, next: null } } });
+    expect(seen(none)).toContain('No open task fits now. Helm gives Forge only');
+  });
+
+  it('has no switch and no number for a project without a repo, and says why', () => {
+    const html = drawn(known, { project: website });
+
+    expect(seen(html)).toContain(refusal('repo', null));
+    expect(switches(html)).toEqual([]);
+    expect(numbers(html)).toEqual([]);
+  });
+
+  it('says why a switch was not turned, and why nothing is known', () => {
+    const said = {
+      helm: { text: 'It broke.', problem: true },
+      release: unturned('down'),
+      script: unturned('script'),
+    };
+    for (const text of ['It broke.', said.release, said.script]) {
+      expect(whole(drawn({}, { said }))).toContain(`<p class="note problem">${text}</p>`);
+    }
+    const html = drawn(unknown, { said: { radar: 'No board.', log: 'No log.' } });
+    expect(seen(html)).toContain('No board.');
+    expect(seen(html)).toContain('No log.');
+  });
+});
