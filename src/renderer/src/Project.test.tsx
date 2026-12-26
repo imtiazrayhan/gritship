@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
-import { helm } from './agentsFixture';
+import { filled, helm } from './agentsFixture';
 import { after, type Desk, type Facts, type Said, type State } from './desk';
 import { BROKEN } from './owning';
 import { View } from './Project';
@@ -215,5 +215,59 @@ describe('View', () => {
         expect(shows, `${JSON.stringify(said)} on ${name}`).toBe(goes);
       }
     }
+  });
+
+  // The owner answers here that code is changed, so the dialog must be over whatever is open.
+  describe('while the owner is asked whether Forge starts the work', () => {
+    const release = { on: false, url: null };
+    const asked = { release, helm: { ...helm, asks: true } };
+    const dialog = (html: string) => /<dialog.*<\/dialog>/.exec(html)?.[0] ?? '';
+
+    it('has one dialog on each screen of the project, with a button for each answer', () => {
+      for (const [place, name] of places) {
+        const html = drawn(place, asked);
+        expect(html.match(/<dialog/g), name).toHaveLength(1);
+        expect(title(html), name).toEqual([name]);
+        const box = dialog(html);
+        expect(filled(box), name).toEqual([['Start Forge now', true]]);
+        expect(
+          [...box.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, words]) => words),
+        ).toEqual(['Start Forge now', 'Leave Forge off']);
+      }
+    });
+
+    it('names the dialog by its title, and has it described by what follows from a yes', () => {
+      const box = dialog(drawn({ on: 'overview' }, asked));
+      const [, name, words] = /^<dialog aria-labelledby="(.*?)" aria-describedby="(.*?)"/.exec(
+        box,
+      )!;
+      expect(box).toContain(`<h2 id="${name}" tabindex="-1">Start the work?</h2>`);
+      expect(box).toContain(`<div id="${words}"><p>Your agents found one task.`);
+      // The browser opens it as a modal. An attribute would have it open without one.
+      expect(box).not.toMatch(/<dialog[^>]* open/);
+    });
+
+    it('takes no second answer while the first one is on its way', () => {
+      const box = dialog(drawn({ on: 'overview' }, asked, {}, project, { answer: true }));
+      expect(box.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    });
+
+    it('says in the dialog why an answer did not reach the app', () => {
+      const text = 'It was not done.';
+      expect(dialog(drawn({ on: 'changes' }, asked, { answer: text }))).toContain(
+        `<p class="note problem">${text}</p>`,
+      );
+    });
+
+    it('has none before the question, after the answer, and until the app said how far a change goes', () => {
+      for (const known of [
+        { release, helm },
+        { release, helm: { ...helm, asks: false } },
+        { ...asked, release: null },
+        { ...asked, board: null },
+      ]) {
+        expect(drawn({ on: 'overview' }, known)).not.toContain('<dialog');
+      }
+    });
   });
 });

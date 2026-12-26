@@ -31,6 +31,7 @@ const helm = {
   waits: [],
   rounds: [],
   agents: [],
+  radar: { on: true },
   beacon: { on: false },
   signal: { on: false },
   forge: { on: false },
@@ -632,6 +633,59 @@ describe('openDesk', () => {
       desk.leave(place);
       expect(desk.now().said[spot], spot).toBeUndefined();
     }
+  });
+
+  it('sends the first answer about Forge alone, and none while nobody is asked', async () => {
+    const wait = later<object>();
+    const answer = vi.fn(() => wait.promise);
+    const known = vi.fn(() => Promise.resolve(helm as object));
+    const desk = openDesk(project, app({ helm: { known, answer } }));
+    desk.listen(() => {});
+    desk.acts.answer(true);
+    await settle();
+    desk.acts.answer(true);
+    expect(answer).not.toHaveBeenCalled();
+
+    known.mockResolvedValue({ ...helm, asks: true });
+    await vi.advanceTimersByTimeAsync(LOOK);
+    // A look is on its way when the user answers, and the app hears it before the answer.
+    const old = later<object>();
+    known.mockReturnValueOnce(old.promise);
+    await vi.advanceTimersByTimeAsync(LOOK);
+    // Escape right after the button.
+    desk.acts.answer(true);
+    desk.acts.answer(false);
+    expect(desk.now().doing.answer).toBe(true);
+    const after = { ...helm, forge: { on: true } };
+    known.mockResolvedValue(after);
+    wait.give(after);
+    await settle();
+    old.give({ ...helm, asks: true });
+    await settle();
+    desk.acts.answer(false);
+
+    expect(answer.mock.calls).toEqual([['thing', true]]);
+    expect(desk.now().doing.answer).toBeUndefined();
+    expect(desk.now().facts.helm).toEqual(after);
+  });
+
+  it('keeps the question open when the answer did not reach the app, and says why', async () => {
+    const answer = vi.fn(() => Promise.reject(new Error('boom')));
+    const asked = { ...helm, asks: true };
+    const desk = openDesk(project, app({ helm: { known: () => Promise.resolve(asked), answer } }));
+    desk.listen(() => {});
+    await settle();
+    desk.acts.answer(false);
+    await settle();
+
+    expect(desk.now().said.answer).toContain('boom');
+    expect(desk.now().facts.helm?.asks).toBe(true);
+    // It is said in the dialog, and that is over every screen.
+    desk.leave({ on: 'overview' });
+    expect(desk.now().said.answer).toContain('boom');
+    desk.acts.answer(false);
+    expect(desk.now().said.answer).toBeUndefined();
+    expect(answer).toHaveBeenCalledTimes(2);
   });
 
   it('shows Forge at work from the press on, and says at the task why it did not begin', async () => {

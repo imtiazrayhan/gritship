@@ -7,7 +7,8 @@ import type { Line } from './beaconing';
 import type { Run } from './counting';
 import type { Facts, State } from './desk';
 import type { Place } from './route';
-import { goes } from './steering';
+import { count } from './planning';
+import { caution, goes, TAKES } from './steering';
 import { brief, joined } from './surveying';
 import { found, line } from './telling';
 
@@ -28,7 +29,7 @@ export interface Step {
   who: 'reading' | 'radar' | 'beacon' | 'signal' | 'forge';
   /** What the step came to, what goes on in it, or what it is for. */
   text: string;
-  state: 'Done' | 'Failed' | 'Working' | 'Next' | 'Skipped';
+  state: 'Done' | 'Failed' | 'Working' | 'Next' | 'Skipped' | 'Waits for you';
   /** What its row opens. Null while GritShip did not read the project: no other screen shows anything then. */
   place: Place | null;
 }
@@ -65,9 +66,11 @@ export function leftOut(facts: Facts): Line | null {
 
 /** The steps of the first run in their order. An agent that does not start has none. */
 export function steps(first: First, facts: Facts, project: Project): Step[] {
-  const { forge, profile } = facts;
+  const { forge, helm, profile } = facts;
   const out = unsuggested(facts).map(({ id }) => IDS[id]);
   const { read, radar, beacon, signal } = first;
+  // The user is asked before Forge starts. Until the project was read, nobody knows of any other case.
+  const owed = helm?.asks !== undefined || !read;
   const at = (who: Step['who']) => (first.now === who ? 'Working' : 'Next');
   /** `run` is null for an agent that Helm had no reason to start, and is not there before its turn is over. */
   const step = (who: 'radar' | 'beacon' | 'signal', run: Run | null | undefined): Step => {
@@ -94,16 +97,22 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
     step('radar', radar && { did: 'ran', who: 'radar', at: radar.at, ran: radar }),
     step('beacon', beacon && { did: 'ran', who: 'beacon', at: beacon.at, ran: beacon }),
     step('signal', signal && { did: 'sought', who: 'signal', at: signal.at, ran: signal }),
-    ...(project.repo
+    ...(project.repo && (owed || forge.task !== null || helm?.forge.on)
       ? [
           {
             who: 'forge',
-            text:
-              forge.task === null
-                ? DOES.forge
-                : `Works on task ${forge.task}. ${goes(forge.step)}.`,
-            // The user can have it work on a task before its turn.
-            state: forge.task === null ? at('forge') : 'Working',
+            ...(forge.task !== null
+              ? // The user can have it work on a task before its turn.
+                {
+                  text: `Works on task ${forge.task}. ${goes(forge.step)}.`,
+                  state: 'Working',
+                }
+              : owed
+                ? {
+                    text: 'Changes the code for one task at a time. It waits for your answer.',
+                    state: first.over ? 'Waits for you' : 'Next',
+                  }
+                : { text: DOES.forge, state: at('forge') }),
             place: read ? { on: 'agent', who: 'forge' } : null,
           } satisfies Step,
         ]
@@ -113,10 +122,46 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
 }
 
 /** Said above the steps: what goes on, and that nobody has to wait for it. */
-export function meanwhile({ now }: First, project: Project): Line {
-  const text =
-    now === null
+export function meanwhile({ now, over }: First): Line {
+  const text = over
+    ? 'The agents that find work are done. Forge waits for your answer.'
+    : now === null
       ? 'This project waits for its turn. GritShip does one job at a time, and it works for another project now.'
-      : `One step begins when the one before it ended. Each can take a few minutes${project.repo ? ', and Forge can take longer' : ''}. You can leave this screen, and the work goes on.`;
+      : 'One step begins when the one before it ended. Each can take a few minutes. You can leave this screen, and the work goes on.';
   return { text, problem: false };
+}
+
+/**
+ * The question whether Forge starts the work of a new project: a title, what follows from a yes, and
+ * where to change it later. Null while nobody is asked, and until the page knows how far a change goes.
+ */
+export function question({
+  board,
+  helm,
+  release,
+}: Facts): { title: string; lines: Line[]; later: string } | null {
+  if (!helm?.asks || !board || !release) return null;
+  const { forge, pace } = helm;
+  const plain = (text: string): Line => ({ text, problem: false });
+  const found = board.tasks.filter(({ by }) => by !== 'you').length;
+  const open = board.tasks.filter(({ closed }) => !closed).length;
+  const have = found
+    ? `Your agents found ${count(found)}.`
+    : `The list has ${open === 1 ? 'one open task' : `${open} open tasks`}.`;
+  const takes =
+    forge.next === null
+      ? `There is no task that Forge can do alone now. It takes the next one that it can, up to ${pace.day} a day.`
+      : `Forge takes the most important task that it can do alone now, and then up to ${pace.day} a day.`;
+  const pushes = 'When a change passes every check, Forge pushes a branch to GitHub';
+  return {
+    title: 'Start the work?',
+    lines: [
+      plain(`${have} ${takes} This is on your AI plan.`),
+      // The user can have switched the release on already. Then a change does not stop there.
+      ...(release.on
+        ? [plain(`${pushes}.`), caution(release.url, release.script)]
+        : [plain(`${pushes} and opens a pull request. Nothing is merged.`)]),
+    ],
+    later: `You can change this later with the switch "${TAKES}" on the screen of Forge.`,
+  };
 }

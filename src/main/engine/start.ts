@@ -1,12 +1,13 @@
 // The start of a new project, which needs no press: GritShip reads the project, switches Helm on
-// with its switches, and has Helm do the first round at once. Until that happened, the folder of
+// with its switches for the agents that find work, and has Helm do the first round at once. Whether
+// Forge then does the work, the owner is asked first. Until that happened, the folder of
 // the project says that it is owed. So after a reading that failed, or that the app was closed in,
 // the next reading that ends well does the rest. A project that was added before there was such a
 // start is owed none, and is only read here.
 import path from 'node:path';
 import type { Known, Read } from '../../shared/profile';
 import type { Added, Project } from '../../shared/project';
-import { begin, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
+import { begin, finish, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
 import { find, known as readingOf, read as readProject, type Io as ReadIo } from './profile';
 import { add as addProject, projectsRoot, type Io as AddIo } from './project';
 
@@ -23,11 +24,12 @@ export interface Io {
 const starting = new Map<string, Promise<Read>>();
 
 /** Switches Helm on for a project that was read, and has it do the first round. Nobody waits for the round. */
-function goOn({ name }: Project, folder: string, root: string, io: Partial<Io>): void {
+function goOn(added: Project, folder: string, root: string, io: Partial<Io>): void {
+  const { name } = added;
   try {
     // Looked for again: the folder can be gone by now.
     const project = find(name, root);
-    if (!project || !begin(folder)) return mark(folder, null);
+    if (!project || !begin(project, folder)) return mark(folder, null);
   } catch (error) {
     // The project was read, and that is what was asked for. Its start is still owed.
     console.error(`start: ${name}: ${String(error)}`);
@@ -35,8 +37,8 @@ function goOn({ name }: Project, folder: string, root: string, io: Partial<Io>):
   }
   mark(folder, { now: null, read: true });
   void round(name, { ...io.helm, root }, false)
-    .catch((error: unknown) => console.error(`start: ${name}: ${String(error)}`))
-    .finally(() => mark(folder, null));
+    .finally(() => finish(added, folder, root))
+    .catch((error: unknown) => console.error(`start: ${name}: ${String(error)}`));
 }
 
 /** Reads a project whose start is owed, when `turn` lets it, and starts it when that ended well. */

@@ -112,6 +112,18 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  // The engine takes a plain yes or no for a project that owes the question, and nothing else.
+  it('gives the answer of the user about Forge to the engine as the page sent it', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toContain("answer('helm:answer', (name, start) => agree(name, start));");
+    // The import and that one use: nothing else in the app can agree for the user.
+    expect(main.match(/\bagree\b/g)).toHaveLength(2);
+    expect(read('preload/index.ts')).toContain(
+      "answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),",
+    );
+  });
+
   it('lets the page ask what is known of Beacon, and have it run', () => {
     expect(asked).toContain('beacon:known');
     expect(asked).toContain('beacon:run');

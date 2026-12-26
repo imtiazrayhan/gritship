@@ -146,7 +146,8 @@ export interface Timed {
 
 /**
  * The first run of a project that was just added: GritShip reads the project, switches Helm on, and
- * Helm does its first round. All of it begins without a press of the owner.
+ * Helm does its first round, in which the agents look for work. All of it begins without a press of
+ * the owner.
  */
 export interface First {
   /**
@@ -158,9 +159,14 @@ export interface First {
   /** True once the project was read. */
   read: boolean;
   /**
+   * True once the first round ended. The rest stays until the owner said whether Forge starts the
+   * work, and goes away at once where nobody is asked.
+   */
+  over?: true;
+  /**
    * How the run of Radar ended, or why it did not begin. Null when Helm had no reason to start it.
    * Not there before its turn is over. The next two are the same for the other agents. Forge has
-   * none: its turn is the last one, and the first run ends with it.
+   * none: it does not start before the owner said so.
    */
   radar?: Ran | null;
   beacon?: Ran | null;
@@ -192,6 +198,11 @@ export interface Helm {
   agents: { id: number; next: Due }[];
   forge: Giving;
   pace: Pace;
-  /** There only while the first run of a new project goes on, or waits for its turn. */
+  /** There only while the first run of a new project goes on, waits for its turn, or is asked about. */
   first?: First;
+  /**
+   * There only for a new project whose owner did not say yet whether Forge starts the work. True
+   * while the owner is to be asked: the first round is over, and a task is open.
+   */
+  asks?: boolean;
 }

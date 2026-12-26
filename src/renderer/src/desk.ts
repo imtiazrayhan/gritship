@@ -60,6 +60,8 @@ export interface Doing {
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
   helm: 'turn' | 'give' | Timer | 'look';
+  /** The answer to the question whether Forge starts the work. */
+  answer: true;
   /** The number of the task that is changed, or null for a new one. */
   task: number | null;
   /** The number of the agent of the user that is changed, or null for a new one. */
@@ -85,6 +87,7 @@ export interface Said {
   /** Why the page cannot show what the agents did. */
   log: string;
   helm: Line;
+  answer: string;
   /** `at` is the number of the task, or null for a new one. */
   task: { at: number | null; text: string };
   /** `at` is the number of the agent, or null for a new one. */
@@ -131,6 +134,8 @@ export interface Acts {
   /** Turns a switch of Helm: its own, or one with which it has another agent work. */
   turn(which: 'turn' | 'give' | Timer, on: boolean): void;
   look(): void;
+  /** Says whether Forge starts the work of a new project. It does nothing while nobody is asked. */
+  answer(start: boolean): void;
   close(id: number, as: Closed['as']): void;
   reopen(id: number): void;
   comment(id: number, words: string): Promise<boolean>;
@@ -187,10 +192,10 @@ export interface Screen {
 }
 
 /**
- * What is said of a run, which can end while the user is on another screen, and of a part that the
- * app could not be asked for. It stays until the next try.
+ * What is said of a run, which can end while the user is on another screen, of a part that the app
+ * could not be asked for, and in the dialog over every screen. It stays until the next try.
  */
-type Stays = 'read' | 'radar' | 'beacon' | 'signal' | 'agent' | 'log';
+type Stays = 'read' | 'radar' | 'beacon' | 'signal' | 'agent' | 'log' | 'answer';
 
 /**
  * True for a place whose screen shows what is said at a spot. An answer can come after the user
@@ -508,6 +513,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           }
         },
       ),
+    answer: (start) => {
+      // The first answer counts. Escape can come right after a press, and the other way round.
+      if (state.doing.answer || state.facts.helm?.asks !== true) return;
+      void act(['answer', true], ['answer', text], async () =>
+        take({ helm: await app.helm.answer(name, start) }),
+      );
+    },
     close: (id, as) => void change(id, () => app.board.close(name, id, as)),
     reopen: (id) => void change(id, () => app.board.reopen(name, id)),
     comment: async (id, words) =>

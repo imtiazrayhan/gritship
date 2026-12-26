@@ -92,6 +92,12 @@ export interface Bridge {
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
     /**
+     * Says whether Forge starts the work of a new project, where `asks` says that the owner is to be
+     * asked. A yes switches on that Helm gives Forge tasks, and Helm gives it one at once. The first
+     * answer settles the question. Any other changes nothing.
+     */
+    answer(name: string, start: boolean): Promise<Helm>;
+    /**
      * Has Helm do one round now, on the user's plan. This can take minutes, and longer when
      * Helm has other agents work: the round ends when the last of them is done.
      */

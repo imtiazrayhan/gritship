@@ -12,7 +12,7 @@ import type { Sought } from '../../shared/signal';
 import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
-import { known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
+import { agree, known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf } from './release';
@@ -148,11 +148,12 @@ function world() {
       JSON.parse(fs.readFileSync(path.join(root, name, file), 'utf8')) as Record<string, unknown>,
     has: (name: string, file: string) => fs.existsSync(path.join(root, name, file)),
     first: (name: string) => helmOf(name, root).first,
-    /** Waits until the first run of a project is over. */
+    /** Waits until the first round of a project is over. What it came to can stay for the question. */
     over: (name: string) =>
       vi.waitFor(() => {
         expect(known(name, root).reading).toBe(false);
-        expect(helmOf(name, root).first).toBeUndefined();
+        const { first } = helmOf(name, root);
+        expect(!first || first.over).toBe(true);
       }),
   };
   worlds.push(world);
@@ -175,10 +176,16 @@ function origin(): string {
   return source;
 }
 
+/** A run of Radar that ends now. */
+const ranNow = (): Ran => ({
+  ...{ ok: true, at: new Date().toISOString(), by: 'claude', added: 2, summary: 'Seen.' },
+});
+
 const REPO = 'github.com/owner/thing';
 const SITE = 'example.com';
+/** The switches after the start: each agent that finds work, and not the one that does it. */
 const all = {
-  ...{ on: true, forge: { on: true }, radar: { on: true } },
+  ...{ on: true, forge: { on: false }, radar: { on: true } },
   ...{ beacon: { on: true }, signal: { on: true } },
 };
 const none = { on: false, forge: { on: false }, beacon: { on: false }, signal: { on: false } };
@@ -204,13 +211,7 @@ describe('a project that is added', () => {
     await end('read thing');
     await over('thing');
 
-    expect(order).toEqual([
-      'read thing',
-      'radar thing',
-      'beacon thing',
-      'signal thing',
-      'forge thing',
-    ]);
+    expect(order).toEqual(['read thing', 'radar thing', 'beacon thing', 'signal thing']);
     const helm = helmOf('thing', root);
     expect(helm).toMatchObject(all);
     expect(helm.rounds).toHaveLength(1);
@@ -218,14 +219,14 @@ describe('a project that is added', () => {
       radar: { ok: true, added: 2 },
       beacon: { ok: true },
       signal: { ok: true },
-      forge: { ok: true, task: 1, end: 'waits' },
+      forge: null,
     });
-    expect(first('thing')).toBeUndefined();
+    expect(first('thing')).toMatchObject({ now: null, over: true });
   });
 
   it('is told apart at each step: what goes on, and how each agent before it ended', async () => {
     const { io, first, over, hold, end } = world();
-    const steps = ['radar', 'beacon', 'signal', 'forge'] as const;
+    const steps = ['radar', 'beacon', 'signal'] as const;
     for (const step of ['read', ...steps]) hold.add(`${step} thing`);
     const at = (now: First['now']) =>
       vi.waitFor(() => {
@@ -248,14 +249,17 @@ describe('a project that is added', () => {
     await end('beacon thing');
     expect(Object.keys((await at('signal')) ?? {})).toEqual(['now', 'read', 'radar', 'beacon']);
     await end('signal thing');
-    await at('forge');
-    await end('forge thing');
     await over('thing');
+    // What each came to stays there until the owner said whether Forge starts.
+    expect(await at(null)).toEqual({
+      ...{ ...third, now: null, over: true },
+      beacon: expect.objectContaining({ ok: true }) as unknown,
+      signal: expect.objectContaining({ ok: true }) as unknown,
+    });
   });
 
   it('says of an agent that could not begin why, though no record keeps it', async () => {
-    const { root, io, first, over, hold, end } = world();
-    hold.add('forge thing');
+    const { root, io, first, over } = world();
     const no: Sought = { ok: false, at: new Date().toISOString(), why: 'web', detail: null };
 
     await add(REPO, {
@@ -263,16 +267,13 @@ describe('a project that is added', () => {
       helm: { ...io.helm, signal: () => Promise.resolve({ ...signalOf('thing', root), last: no }) },
     });
 
-    await vi.waitFor(() => expect(first('thing')?.now).toBe('forge'));
-    expect(first('thing')?.signal).toEqual(no);
-    await end('forge thing');
     await over('thing');
+    expect(first('thing')?.signal).toEqual(no);
     expect(helmOf('thing', root).rounds[0]?.signal).toBeNull();
   });
 
   it('goes on to the next agent when the run of one failed', async () => {
-    const { root, io, first, over, hold, end } = world();
-    hold.add('forge thing');
+    const { root, io, first, over } = world();
     const no: Ran = { ok: false, at: new Date().toISOString(), why: 'later', detail: 'quota' };
 
     await add(REPO, {
@@ -283,10 +284,8 @@ describe('a project that is added', () => {
       },
     });
 
-    await vi.waitFor(() => expect(first('thing')?.now).toBe('forge'));
-    expect(first('thing')).toMatchObject({ beacon: no, signal: { ok: true } });
-    await end('forge thing');
     await over('thing');
+    expect(first('thing')).toMatchObject({ beacon: no, signal: { ok: true } });
     expect(helmOf('thing', root)).toMatchObject(all);
   });
 });
@@ -316,13 +315,7 @@ describe('the start that is owed', () => {
     expect(await read('thing', io)).toMatchObject({ ok: true });
     expect(helmOf('thing', root)).toMatchObject(all);
     await over('thing');
-    expect(order.slice(1)).toEqual([
-      'read thing',
-      'radar thing',
-      'beacon thing',
-      'signal thing',
-      'forge thing',
-    ]);
+    expect(order.slice(1)).toEqual(['read thing', 'radar thing', 'beacon thing', 'signal thing']);
     expect(known('thing', root)).toEqual({
       profile: profileOf(path.join(root, 'thing')),
       reading: false,
@@ -347,8 +340,8 @@ describe('the start that is owed', () => {
 
     await again.read('thing', io);
     expect(helm.known('thing', root)).toMatchObject(all);
-    await vi.waitFor(() => expect(helm.known('thing', root).first).toBeUndefined());
-    expect(order).toHaveLength(6);
+    await vi.waitFor(() => expect(helm.known('thing', root).first?.over).toBe(true));
+    expect(order).toHaveLength(5);
   });
 
   it('happens once: a later reading switches on nothing that the owner switched off', async () => {
@@ -442,7 +435,8 @@ describe('an agent that the reading does not suggest', () => {
     await add(REPO, io);
     await over('thing');
 
-    const others = four.map(([, one]) => one).filter((one) => one !== who);
+    // Forge does not start by itself, whatever the reading says of it.
+    const others = four.map(([, one]) => one).filter((one) => one !== who && one !== 'forge');
     expect(helmOf('thing', root).on).toBe(true);
     expect(on(root)).toEqual(others);
     expect(order).not.toContain(`${who} thing`);
@@ -474,8 +468,7 @@ describe('an agent that the reading does not suggest', () => {
     turnRadar('thing', true, root);
     await tick({ ...io.helm, root });
 
-    expect(order.at(-1)).toBe('forge thing');
-    expect(order).toContain('radar thing');
+    expect(order.at(-1)).toBe('radar thing');
   });
 
   // The start settles once.
@@ -485,13 +478,13 @@ describe('an agent that the reading does not suggest', () => {
     verdicts.outreach.fits = false;
     await add(REPO, io);
     await over('thing');
-    expect(on(root)).toEqual(['forge', 'beacon']);
+    expect(on(root)).toEqual(['beacon']);
 
     for (const [id] of four) verdicts[id].fits = !verdicts[id].fits;
     expect(await read('thing', io)).toMatchObject({ ok: true });
     await over('thing');
 
-    expect(on(root)).toEqual(['forge', 'beacon']);
+    expect(on(root)).toEqual(['beacon']);
   });
 
   it('is off before the start as the others are, also when the owner settles that by a switch', async () => {
@@ -508,6 +501,320 @@ describe('an agent that the reading does not suggest', () => {
 
     expect(on(root)).toEqual([]);
     expect(order).toEqual(['read thing', 'read thing']);
+  });
+});
+
+// This is the one place where the owner agrees that code is changed and a pull request is opened.
+describe('the question whether Forge starts the work', () => {
+  const days = (many: number) => () => new Date(Date.now() + many * 24 * 3_600_000);
+  /** What helm.json says of the question. */
+  const owed = (place: ReturnType<typeof world>) => place.file('thing', 'helm.json')['asks'];
+  /** A new project whose first round is over. */
+  const found = async (link = REPO) => {
+    const place = world();
+    await add(link, place.io);
+    await place.over(link === REPO ? 'thing' : SITE);
+    const io = { ...place.io.helm, root: place.root };
+    return {
+      ...place,
+      helm: io,
+      /** How often Forge got a task. */
+      worked: () => place.order.filter((what) => what.startsWith('forge')).length,
+      say: (start: unknown) => agree('thing', start, io),
+      now: () => helmOf('thing', place.root),
+      /** Helm looks on each of the next days. */
+      looks: async () => {
+        for (let day = 0; day < 4; day++) await tick({ ...io, now: days(day) });
+      },
+    };
+  };
+
+  it('is asked when the agents that find work ended, and Forge does nothing before the answer', async () => {
+    const { root, io, order, over, hold, end } = world();
+    const asks = () => helmOf('thing', root).asks;
+    hold.add('read thing').add('signal thing');
+    await add(REPO, io);
+    expect(asks()).toBeUndefined();
+    await end('read thing');
+    // Radar added tasks already, and Signal is still at work.
+    await vi.waitFor(() => expect(order).toContain('signal thing'));
+    expect(asks()).toBe(false);
+    await end('signal thing');
+    await over('thing');
+
+    expect(asks()).toBe(true);
+    for (let day = 0; day < 9; day++) await tick({ ...io.helm, root, now: days(day) });
+    expect(order.filter((what) => what === 'signal thing').length).toBeGreaterThan(5);
+    expect(order).not.toContain('forge thing');
+    expect(helmOf('thing', root)).toMatchObject({ asks: true, forge: { on: false, today: 0 } });
+  });
+
+  it('has Forge start at once after a yes, with the most important task that it can do alone', async () => {
+    const { say, now, worked, order } = await found();
+
+    const helm = say(true);
+
+    // The answer of the app does not wait for the work.
+    expect(helm.forge.on).toBe(true);
+    expect(helm).not.toHaveProperty('asks');
+    expect(helm.first).toBeUndefined();
+    await vi.waitFor(() => expect(now().rounds).toHaveLength(2));
+    expect(order.at(-1)).toBe('forge thing');
+    expect(worked()).toBe(1);
+    expect(now().rounds[0]).toMatchObject({ radar: null, forge: { ok: true, task: 1 } });
+  });
+
+  it('leaves Forge off after a no, at every later look and after a later reading', async () => {
+    const place = await found();
+    const { say, now, worked, looks, io } = place;
+
+    expect(say(false)).toMatchObject({ on: true, forge: { on: false } });
+    expect(owed(place)).toBeUndefined();
+    await looks();
+    await read('thing', io);
+    await looks();
+
+    expect(now()).not.toHaveProperty('asks');
+    expect(now().first).toBeUndefined();
+    expect(now().forge.on).toBe(false);
+    expect(worked()).toBe(0);
+  });
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])('takes the first answer alone when two come: %s, then %s', async (one, two) => {
+    const { say, now, worked, looks, helm } = await found();
+
+    say(one);
+    say(two);
+    await vi.waitFor(() => expect(worked()).toBe(one ? 1 : 0));
+    say(two);
+
+    expect(now().forge.on).toBe(one);
+    expect(worked()).toBe(one ? 1 : 0);
+    // The one other task on the board is none that Forge can do alone.
+    if (one) for (let times = 0; times < 3; times++) await tick(helm);
+    else await looks();
+    expect(worked()).toBe(one ? 1 : 0);
+  });
+
+  it('takes a plain yes or no only, and stays open after anything else', async () => {
+    const place = await found();
+    const { say, now, worked, looks, root, helm } = place;
+    const before = JSON.stringify(place.file('thing', 'helm.json'));
+
+    for (const to of ['true', 'false', 1, 0, '', {}, [true], { start: true }, null, undefined]) {
+      expect(say(to).asks, String(to)).toBe(true);
+    }
+    for (const name of ['../projects/thing', 'thing/', './thing', 'THING', 7, ['thing'], null]) {
+      expect(agree(name, true, helm), String(name)).toMatchObject({ forge: { on: false } });
+    }
+    expect(JSON.stringify(place.file('thing', 'helm.json'))).toBe(before);
+    await looks();
+    expect(worked()).toBe(0);
+    expect(fs.readdirSync(root)).toEqual(['thing']);
+    expect(now().asks).toBe(true);
+  });
+
+  it('hears no answer before it was asked: while the project is read, and in the first round', async () => {
+    const place = world();
+    const { root, io, order, over, hold, end } = place;
+    const say = (start: boolean) => agree('thing', start, { ...io.helm, root });
+    for (const what of ['read thing', 'radar thing', 'signal thing']) hold.add(what);
+    await add(REPO, io);
+
+    for (const what of ['read thing', 'radar thing', 'signal thing']) {
+      await vi.waitFor(() => expect(order.at(-1)).toBe(what));
+      for (const start of [true, false]) expect(say(start).forge.on, what).toBe(false);
+      await end(what);
+    }
+    await over('thing');
+
+    expect(order).not.toContain('forge thing');
+    expect(helmOf('thing', root)).toMatchObject({ asks: true, forge: { on: false } });
+  });
+
+  it('is never owed by a project from before this, by a website, or where the reading advises against Forge', async () => {
+    const place = world();
+    const { root, io, over, verdicts, has, file } = place;
+    const helm = { ...io.helm, root };
+    await addOnly('github.com/owner/older', { ...io.add, root });
+    await read('older', io);
+    await addOnly('github.com/owner/led', { ...io.add, root });
+    await read('led', io);
+    turn('led', true, root);
+    await add(SITE, io);
+    await over(SITE);
+    verdicts.coder.fits = false;
+    await add(REPO, io);
+    await over('thing');
+    await tick(helm);
+
+    // Each of the last three has open tasks.
+    for (const name of ['led', SITE, 'thing']) {
+      expect(boardOf(name, root).tasks.length, name).toBeGreaterThan(0);
+    }
+    for (const name of ['older', 'led', SITE, 'thing']) {
+      const before = has(name, 'helm.json') && file(name, 'helm.json');
+      expect(helmOf(name, root), name).not.toHaveProperty('asks');
+      for (const start of [true, false]) agree(name, start, helm);
+      expect(has(name, 'helm.json') && file(name, 'helm.json'), name).toEqual(before);
+    }
+    await tick({ ...helm, now: days(2) });
+    expect(place.order.some((what) => what.startsWith('forge'))).toBe(false);
+  });
+
+  // Helm looks again at its pace while nobody answers.
+  it('has Forge start right after the job that goes on, when the yes comes during a later round', async () => {
+    const { say, now, helm, hold, end, order, count } = await found();
+    hold.add('beacon thing');
+    const look = tick({ ...helm, now: days(8) });
+    await vi.waitFor(() => expect(order.at(-1)).toBe('beacon thing'));
+    const before = order.length;
+
+    expect(say(true).forge.on).toBe(true);
+    await new Promise((done) => setTimeout(done, 10));
+    expect(order).toHaveLength(before);
+    await end('beacon thing');
+    await look;
+
+    expect(order.slice(before)).toEqual(['forge thing', 'signal thing']);
+    expect(count.most).toBe(1);
+    await vi.waitFor(() => expect(now().rounds).toHaveLength(3));
+  });
+
+  it('has no Forge start when the no comes during a later round', async () => {
+    const { say, now, worked, helm, hold, end, order } = await found();
+    hold.add('beacon thing');
+    const look = tick({ ...helm, now: days(8) });
+    await vi.waitFor(() => expect(order.at(-1)).toBe('beacon thing'));
+
+    say(false);
+    await end('beacon thing');
+    await look;
+
+    expect(worked()).toBe(0);
+    expect(now().forge.on).toBe(false);
+  });
+
+  it.each([true, false])(
+    'is still asked after the app quit before the answer, and then takes it: %s',
+    async (start) => {
+      const place = await found();
+      const { root, helm, worked } = place;
+      vi.resetModules();
+      const next = await import('./helm');
+
+      expect(next.known('thing', root)).toMatchObject({ asks: true, forge: { on: false } });
+      // The steps are not on the disk. The question is.
+      expect(next.known('thing', root).first).toBeUndefined();
+      await next.tick({ ...helm, now: days(1) });
+      expect(worked()).toBe(0);
+
+      expect(next.agree('thing', start, helm).forge.on).toBe(start);
+      await vi.waitFor(() => expect(worked()).toBe(start ? 1 : 0));
+      vi.resetModules();
+      const last = await import('./helm');
+      expect(last.known('thing', root)).not.toHaveProperty('asks');
+      expect(last.known('thing', root).forge.on).toBe(start);
+      expect(last.agree('thing', !start, helm).forge.on).toBe(start);
+    },
+  );
+
+  it('is asked after the app quit in the first round, and a yes that no work followed is kept', async () => {
+    const { root, io, order, hold } = world();
+    // The first app is gone before Beacon ends.
+    hold.add('beacon thing');
+    await add(REPO, io);
+    await vi.waitFor(() => expect(order.at(-1)).toBe('beacon thing'));
+    hold.clear();
+    vi.resetModules();
+    const second = await import('./helm');
+    expect(second.known('thing', root).asks).toBe(true);
+    // This app quits too, in the moment after the answer.
+    second.agree('thing', true, { root, forge: () => new Promise(() => {}) });
+    vi.resetModules();
+    const third = await import('./helm');
+
+    expect(third.known('thing', root).forge.on).toBe(true);
+    await third.tick({ ...io.helm, root });
+
+    expect(order.filter((what) => what === 'forge thing')).toHaveLength(1);
+  });
+
+  it('waits until a task is open, and does not keep the first run on the screen for that', async () => {
+    const place = world();
+    const { root, io, put, over, first, order } = place;
+    const radar = (name: string) => {
+      put(name, 'board.json', { tasks: [], last: { ...ranNow(), added: 0 } });
+      return Promise.resolve(boardOf(name, root));
+    };
+    const asks = () => helmOf('thing', root).asks;
+    await add(REPO, { ...io, helm: { ...io.helm, radar } });
+    await over('thing');
+
+    expect(asks()).toBe(false);
+    expect(owed(place)).toBe(true);
+    expect(first('thing')).toBeUndefined();
+    // Radar finds some on the next day.
+    await tick({ ...io.helm, root, now: days(1) });
+    expect(asks()).toBe(true);
+    expect(first('thing')).toBeUndefined();
+    // The owner closes them all, and opens one again.
+    const { tasks, last } = boardOf('thing', root);
+    const closed = { at: new Date().toISOString(), as: 'unwanted' } as const;
+    put('thing', 'board.json', { tasks: tasks.map((one) => ({ ...one, closed })), last });
+    expect(asks()).toBe(false);
+    put('thing', 'board.json', { tasks, last });
+    expect(asks()).toBe(true);
+    expect(order).not.toContain('forge thing');
+  });
+
+  it('is settled by the owner who turns the switch of Forge, and by no other switch', async () => {
+    for (const on of [true, false]) {
+      const { now, root } = await found();
+      turnBeacon('thing', false, root);
+      expect(now().asks).toBe(true);
+      // While Helm is off a yes would start nothing, so it is not asked then.
+      turn('thing', false, root);
+      expect(now()).toMatchObject({ asks: false });
+      expect(now().first).toBeUndefined();
+      turn('thing', true, root);
+      expect(now().asks).toBe(true);
+
+      turnForge('thing', on, root);
+      expect(now()).not.toHaveProperty('asks');
+      expect(now().first).toBeUndefined();
+      expect(now().forge.on).toBe(on);
+    }
+  });
+
+  it('is not asked while the newest reading does not suggest Forge', async () => {
+    const { now, io, verdicts } = await found();
+    verdicts.coder.fits = false;
+    await read('thing', io);
+    expect(now().asks).toBe(false);
+
+    verdicts.coder.fits = true;
+    await read('thing', io);
+    expect(now().asks).toBe(true);
+  });
+
+  it('is read from a file that was changed by hand like the answer of a model', async () => {
+    const { now, put, file, say } = await found();
+    const saved = file('thing', 'helm.json');
+    for (const asks of ['true', 1, {}, [true], null, false]) {
+      put('thing', 'helm.json', { ...saved, asks });
+      expect(say(true), JSON.stringify(asks)).toMatchObject({ forge: { on: false } });
+      expect(now()).not.toHaveProperty('asks');
+    }
+    // Where Forge has tasks already there is nothing to ask.
+    put('thing', 'helm.json', { ...saved, forge: true });
+    expect(now()).not.toHaveProperty('asks');
+    expect(say(false).forge.on).toBe(true);
   });
 });
 
@@ -549,6 +856,7 @@ describe('a project from before this', () => {
     expect(file('thing', 'helm.json')).toEqual(saved);
     expect(helmOf('thing', root)).toMatchObject({ on: true, forge: { on: false } });
     expect(helmOf('thing', root).first).toBeUndefined();
+    expect(helmOf('thing', root)).not.toHaveProperty('asks');
   });
 
   it('never looks as if its start were owed, whatever its files hold', async () => {
@@ -601,10 +909,14 @@ describe('what the start does not touch', () => {
     ]);
   });
 
-  it('gives Forge one task in the first round, and never more than the 3 of a day', async () => {
+  it('gives Forge no task in the first round, and after a yes never more than the 3 of a day', async () => {
     const { root, io, order, over, put } = world();
     await add(REPO, io);
     await over('thing');
+    expect(order).not.toContain('forge thing');
+    expect(helmOf('thing', root).forge.today).toBe(0);
+    agree('thing', true, { ...io.helm, root });
+    await vi.waitFor(() => expect(helmOf('thing', root).rounds).toHaveLength(2));
     expect(order.filter((what) => what === 'forge thing')).toHaveLength(1);
     expect(helmOf('thing', root).forge.today).toBe(1);
 
@@ -631,7 +943,7 @@ describe('what the start does not touch', () => {
     await over('thing');
 
     expect(order).toEqual(['read thing', 'radar thing']);
-    expect(helmOf('thing', root)).toMatchObject({ on: false, forge: { on: true } });
+    expect(helmOf('thing', root)).toMatchObject({ on: false, forge: { on: false } });
   });
 });
 
@@ -653,7 +965,7 @@ describe('one job at a time', () => {
     expect(count.most).toBe(1);
     // The second one waits for one job of the first, and not for all of its agents.
     expect(order.slice(0, 3)).toEqual(['read thing', 'read example.com', 'radar thing']);
-    expect(order).toHaveLength(9);
+    expect(order).toHaveLength(8);
     expect(helmOf(SITE, root)).toMatchObject({ on: true });
   });
 

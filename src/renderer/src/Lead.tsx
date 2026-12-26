@@ -25,6 +25,7 @@ import {
   routine,
   runs,
   share,
+  TAKES,
   timed,
   told,
   touched,
@@ -172,7 +173,7 @@ export function Give({
 
   return (
     <Extra
-      title="Take tasks from Helm"
+      title={TAKES}
       words={share(helm.pace)}
       label="Helm gives Forge tasks of this project by itself"
       on={gives(told)}

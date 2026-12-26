@@ -21,6 +21,7 @@ import { SettingsScreen } from './SettingsScreen';
 import { Shell } from './Shell';
 import { Inside } from './Sidebar';
 import { SignalScreen } from './SignalScreen';
+import { StartForge } from './StartForge';
 import { TaskScreen } from './TaskScreen';
 import { TasksScreen } from './TasksScreen';
 
@@ -121,36 +122,39 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
     facts.profile?.found === null && place.on !== 'overview' && place.on !== 'settings';
 
   return (
-    <Shell side={<Inside project={project} place={place} state={screen.state} />}>
-      {unread ? (
-        <Instead
-          title={called(place, facts)}
-          why="GritShip has not read this project yet."
-          href={to(project.name, { on: 'overview' })}
-          // The first reading of a project begins by itself, and then there is nothing to press.
-          link={screen.state.doing.read ? 'Show the overview' : 'Read it on the overview'}
-        />
-      ) : land.on !== place.on ? (
-        <Instead
-          title={called(place, facts)}
-          why={
-            place.on === 'task'
-              ? refusal('gone', null)
-              : broken
-                ? BROKEN
-                : 'This agent is not in the project any more.'
-          }
-          problem={broken}
-          href={to(project.name, land)}
-          link={place.on === 'task' ? 'Show the tasks' : 'Show the overview'}
-        />
-      ) : (
-        // Another screen begins with nothing that was typed, or opened, on the last one.
-        <Fragment key={screenOf({ at: 'project', name: project.name, place })}>
-          {drawn(land, screen)}
-        </Fragment>
-      )}
-    </Shell>
+    <>
+      <Shell side={<Inside project={project} place={place} state={screen.state} />}>
+        {unread ? (
+          <Instead
+            title={called(place, facts)}
+            why="GritShip has not read this project yet."
+            href={to(project.name, { on: 'overview' })}
+            // The first reading of a project begins by itself, and then there is nothing to press.
+            link={screen.state.doing.read ? 'Show the overview' : 'Read it on the overview'}
+          />
+        ) : land.on !== place.on ? (
+          <Instead
+            title={called(place, facts)}
+            why={
+              place.on === 'task'
+                ? refusal('gone', null)
+                : broken
+                  ? BROKEN
+                  : 'This agent is not in the project any more.'
+            }
+            problem={broken}
+            href={to(project.name, land)}
+            link={place.on === 'task' ? 'Show the tasks' : 'Show the overview'}
+          />
+        ) : (
+          // Another screen begins with nothing that was typed, or opened, on the last one.
+          <Fragment key={screenOf({ at: 'project', name: project.name, place })}>
+            {drawn(land, screen)}
+          </Fragment>
+        )}
+      </Shell>
+      <StartForge desk={screen.desk} state={screen.state} />
+    </>
   );
 }
 

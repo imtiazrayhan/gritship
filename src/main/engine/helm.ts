@@ -403,6 +403,11 @@ interface Saved {
    * was such a start never has it.
    */
   owed?: true;
+  /**
+   * There from the start of a new project until the owner said whether Forge starts the work, and
+   * only where the reading suggests Forge. One write takes it away and turns the switch.
+   */
+  asks?: true;
 }
 
 const count = (value: unknown): value is number =>
@@ -539,6 +544,8 @@ function load(folder: string): Saved {
       .map(triesOf)
       .filter((one) => one !== null),
     ...(saved['owed'] === true ? { owed: true } : {}),
+    // Where Forge has tasks already there is nothing to ask.
+    ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
   };
 }
 
@@ -564,22 +571,27 @@ export const owe = (folder: string): void =>
 /** True while a project was not started yet that has to start by itself. */
 export const owes = (folder: string): boolean => load(folder).owed === true;
 
+/** True when the reading suggests an agent for a project. */
+const fits = (profile: Profile | null, id: AgentId): boolean =>
+  profile?.agents.some((agent) => agent.id === id && agent.fits) === true;
+
 /**
- * Switches Helm on for a new project that was read, with its switch for each agent that the reading
- * suggests. False when no start is owed, and then nothing is written.
+ * Switches Helm on for a new project that was read, with its switch for each agent that finds work
+ * and that the reading suggests. Forge changes code and opens pull requests, so it stays off, and
+ * the owner is to be asked first. False when no start is owed, and then nothing is written.
  */
-export function begin(folder: string): boolean {
+export function begin(project: Project, folder: string): boolean {
   const { owed, ...saved } = load(folder);
   const profile = profileOf(folder);
   if (!owed || !profile) return false;
-  const fits = (id: AgentId) => profile.agents.some((agent) => agent.id === id && agent.fits);
   save(folder, {
     ...saved,
     on: true,
-    forge: fits('coder'),
-    radar: fits('board'),
-    beacon: fits('growth'),
-    signal: fits('outreach'),
+    forge: false,
+    radar: fits(profile, 'board'),
+    beacon: fits(profile, 'growth'),
+    signal: fits(profile, 'outreach'),
+    ...(project.repo && fits(profile, 'coder') ? { asks: true } : {}),
   });
   return true;
 }
@@ -591,6 +603,34 @@ const firsts = new Map<string, First>();
 export function mark(folder: string, to: Partial<First> | null): void {
   if (to) firsts.set(folder, { now: null, read: false, ...firsts.get(folder), ...to });
   else firsts.delete(folder);
+}
+
+/** True while the first round of a new project goes on, or waits for its turn. */
+const early = (folder: string): boolean => firsts.has(folder) && !firsts.get(folder)?.over;
+
+/**
+ * True while the owner is to be asked whether Forge starts the work: the first round is over, and
+ * there is a task. While Helm is off a yes would start nothing, so nobody is asked then.
+ */
+function asked(project: Project, folder: string, root: string): boolean {
+  const { on, asks } = load(folder);
+  return (
+    on &&
+    asks === true &&
+    project.repo !== null &&
+    !early(folder) &&
+    fits(profileOf(folder), 'coder') &&
+    boardOf(project.name, root).tasks.some((task) => !task.closed)
+  );
+}
+
+/**
+ * Notes that the first round of a new project is over. What it came to stays there while the owner
+ * is asked about it.
+ */
+export function finish(project: Project, folder: string, root: string): void {
+  mark(folder, { now: null, over: true });
+  if (!asked(project, folder, root)) mark(folder, null);
 }
 
 /** The end of the last job in the line. */
@@ -856,6 +896,15 @@ async function lead(project: Project, folder: string, io: Io, step: Step): Promi
 const begun = <T extends { at: string }>(ran: T | null, kept: { at: string } | null) =>
   ran && kept?.at === ran.at ? ran : null;
 
+/** Keeps what Helm did in a round. */
+function keep(folder: string, now: Date, did: Partial<Round>): void {
+  const none = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
+  const round: Round = { at: now.toISOString(), ...none, ...did };
+  // Read again: the owner may have turned a switch while the round went on.
+  const saved = load(folder);
+  save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
+}
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
@@ -866,7 +915,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const { on } = load(folder);
   /** Notes how far the round is, where it is the first one of a new project. */
   const tell = (did: Partial<First>) => {
-    if (firsts.has(folder)) mark(folder, did);
+    if (early(folder)) mark(folder, did);
   };
   // One run after the other: two at the same time would both draw on the plan of the owner. A round
   // that the owner asked for does not wait for what goes on in the other projects.
@@ -879,8 +928,11 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       return job().finally(() => tell({ now: null }));
     });
   };
+  /** An agent whose switch is off takes no turn: it would wait in the line to do nothing. */
+  const takes = <T>(who: Timer | 'forge', job: () => Promise<T | null>) =>
+    load(folder)[who] ? step(who, job) : null;
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
-  const scouted = await step('radar', async () => {
+  const scouted = await takes('radar', async () => {
     const board = boardOf(name, io.root);
     const { radar, tries } = load(folder);
     return radar && !board.running && due(board, io.now(), tries)
@@ -894,14 +946,14 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     const saved = load(folder);
     return saved[which] ? NEXT[which](name, io.root, saved.tries) : null;
   };
-  const looked = await step('beacon', async () =>
+  const looked = await takes('beacon', async () =>
     timely(next('beacon'), project, folder, io)
       ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
       : null,
   );
   tell({ beacon: looked });
   const beacon = begun(looked, beaconOf(name, io.root).last);
-  const sought = await step('signal', async () =>
+  const sought = await takes('signal', async () =>
     timely(next('signal'), project, folder, io)
       ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
       : null,
@@ -910,13 +962,9 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const signal = begun(sought, signalOf(name, io.root).last);
   const agents = await lead(project, folder, io, step);
   // Last, so that Forge gets the board as Helm and the agents that file tasks left it.
-  const forge = await step('forge', () => give(project, folder, io, force));
+  const forge = await takes('forge', () => give(project, folder, io, force));
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge) return;
-  // Read again: the owner may have turned a switch while the round went on.
-  const saved = load(folder);
-  const at = io.now().toISOString();
-  const round: Round = { at, heard, radar, beacon, signal, agents, forge };
-  save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
+  keep(folder, io.now(), { heard, radar, beacon, signal, agents, forge });
 }
 
 /** When Helm looks next by itself, in milliseconds, or null while nothing has it look. */
@@ -926,7 +974,7 @@ let upcoming: number | null = null;
 const going = new Map<string, Promise<void>>();
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
-  const { on, forge, radar, beacon, signal, rounds, starts, tries } = load(folder);
+  const { on, forge, radar, beacon, signal, rounds, starts, tries, asks } = load(folder);
   const { tasks } = boardOf(project.name, root);
   // Forge works on this one already, and until its change is there the task looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -937,6 +985,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       )
     : null;
   const first = firsts.get(folder);
+  const open = asked(project, folder, root);
   return {
     on,
     busy: going.has(folder),
@@ -954,7 +1003,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       again: pause(rounds, now),
     },
     pace: PACE,
-    ...(first ? { first } : {}),
+    ...(first && (early(folder) || open) ? { first } : {}),
+    ...(asks ? { asks: open } : {}),
   };
 }
 
@@ -974,14 +1024,10 @@ const nothing = (): Helm => ({
   pace: PACE,
 });
 
-/**
- * Has Helm do one round for a project, and returns what is known of Helm after it. A round
- * works on the user's plan and can take minutes, so a second request for the same project gets
- * the round that is going on. `force` is true when the owner asked for the round.
- */
-export async function round(name: unknown, io: Partial<Io> = {}, force = true): Promise<Helm> {
+/** What a round works with: the real thing for each part that a test does not stand in for. */
+function whole(io: Partial<Io>): Io {
   const root = io.root ?? projectsRoot;
-  const at: Io = {
+  return {
     root,
     models: readers,
     ask: live('helm'),
@@ -993,6 +1039,16 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
     now: () => new Date(),
     ...io,
   };
+}
+
+/**
+ * Has Helm do one round for a project, and returns what is known of Helm after it. A round
+ * works on the user's plan and can take minutes, so a second request for the same project gets
+ * the round that is going on. `force` is true when the owner asked for the round.
+ */
+export async function round(name: unknown, io: Partial<Io> = {}, force = true): Promise<Helm> {
+  const at = whole(io);
+  const { root } = at;
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
@@ -1019,6 +1075,7 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
   // An owner who turns a switch has chosen, and no start turns it another way later.
   const saved = { ...load(folder), [what]: to === true };
   delete saved.owed;
+  if (what === 'forge') delete saved.asks;
   save(folder, saved);
   return helmOf(folder, project, root, new Date());
 }
@@ -1042,6 +1099,32 @@ export const turnBeacon = (name: unknown, on: unknown, root = projectsRoot): Hel
 /** Switches on or off that Helm has Signal run for a project. */
 export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'signal', on, root);
+
+/**
+ * Takes the answer of the owner to the question whether Forge starts the work of a new project, and
+ * returns what is known of Helm after it. Only a plain yes or no is one, and only the first one
+ * while the question is there. After a yes Helm gives Forge a task as soon as the job that goes on
+ * has ended, and nobody waits for that.
+ */
+export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm {
+  const at = whole(io);
+  const project = find(name, at.root);
+  if (!project) return nothing();
+  const folder = path.join(at.root, project.name);
+  const saved = load(folder);
+  if (typeof start === 'boolean' && saved.asks && !early(folder)) {
+    delete saved.asks;
+    save(folder, { ...saved, forge: start });
+    mark(folder, null);
+    if (start) {
+      void inTurn(async () => {
+        const forge = await give(project, folder, at, false);
+        if (forge) keep(folder, at.now(), { forge });
+      }).catch((error: unknown) => console.error(`helm: ${project.name}: ${reason(error)}`));
+    }
+  }
+  return helmOf(folder, project, at.root, at.now());
+}
 
 let ticking = false;
 

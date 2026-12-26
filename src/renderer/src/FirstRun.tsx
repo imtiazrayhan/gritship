@@ -1,8 +1,15 @@
 import type { First } from '../../shared/helm';
 import type { Screen } from './desk';
-import { Badge, By, Panel, Rows, Said } from './Parts';
+import { Badge, By, Panel, Rows, Said, type Tone } from './Parts';
 import { to } from './route';
-import { leftOut, meanwhile, steps } from './starting';
+import { leftOut, meanwhile, steps, type Step } from './starting';
+
+/** The states that need a look have a badge. Any other is said in plain words. */
+const TONES: Partial<Record<Step['state'], Tone>> = {
+  Working: 'violet',
+  Failed: 'amber',
+  'Waits for you': 'blue',
+};
 
 /** The first run of a new project: each step with what it came to, or that it is at work or next. */
 export function FirstRun({ first, desk, state }: Screen & { first: First }) {
@@ -12,7 +19,7 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
 
   return (
     <Panel title="First run">
-      <Said line={[meanwhile(first, project), ...(without ? [without] : [])]} />
+      <Said line={[meanwhile(first), ...(without ? [without] : [])]} />
       <Rows
         cols="80px minmax(0, 1fr) auto"
         first={all.length}
@@ -24,8 +31,8 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
             <span key="text" className="about">
               {text}
             </span>,
-            is === 'Working' || is === 'Failed' ? (
-              <Badge key="state" tone={is === 'Working' ? 'violet' : 'amber'}>
+            TONES[is] ? (
+              <Badge key="state" tone={TONES[is]}>
                 {is}
               </Badge>
             ) : (

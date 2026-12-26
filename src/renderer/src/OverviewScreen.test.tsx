@@ -205,7 +205,10 @@ describe('OverviewScreen in the first run of a new project', () => {
         ...[null, 'Signal', 'Finds people who are worth an email and writes a draft for each.'],
         'Next',
       ],
-      [null, 'Forge', 'Changes the code for one task on a branch of its own.', 'Next'],
+      [
+        ...[null, 'Forge', 'Changes the code for one task at a time. It waits for your answer.'],
+        'Next',
+      ],
     ]);
     expect(html).not.toContain('<button');
     // Also in the moment before the app was asked again.
@@ -255,6 +258,28 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(panel).toContain('The reading does not suggest Signal, so it does not start.');
     expect(rows(panel).map(([, who]) => who)).toEqual(['Reading', 'Radar', 'Beacon', 'Forge']);
     expect(drawn(run({ now: 'radar', read: true }))).not.toContain('does not suggest');
+  });
+
+  it('stays while the owner is asked about Forge, with what each came to', () => {
+    const { helm } = run({
+      ...{ now: null, read: true, over: true, beacon: null, signal: null },
+      radar: { ok: true, at: at(25, '13:30'), by: 'claude', added: 1, summary: '' },
+    });
+    const html = drawn({
+      forge: { task: null, step: null },
+      helm: { ...helm, asks: true, forge: { ...helm.forge, on: false } },
+    });
+
+    const panel = part(html, 'First run');
+    expect(panel).toContain('The agents that find work are done. Forge waits for your answer.');
+    expect(panel).toContain('class="badge blue">Waits for you<');
+    expect(rows(panel).map(([, who, , state]) => [who, state])).toEqual([
+      ['Reading', 'Done'],
+      ['Radar', 'Done'],
+      ['Beacon', 'Skipped'],
+      ['Signal', 'Skipped'],
+      ['Forge', 'Waits for you'],
+    ]);
   });
 
   it('goes away when the round ended', () => {

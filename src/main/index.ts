@@ -17,6 +17,7 @@ import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
 import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
 import {
+  agree,
   known as helmOf,
   round,
   tick,
@@ -231,6 +232,7 @@ function start(): void {
   answer('helm:radar', (name, on) => turnRadar(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
+  answer('helm:answer', (name, start) => agree(name, start));
   answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));

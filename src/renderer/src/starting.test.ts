@@ -5,7 +5,8 @@ import { at, helm, ran, screen, task, website } from './agentsFixture';
 import type { Facts, State } from './desk';
 import { reason as beacons } from './beaconing';
 import { reason as signals } from './signaling';
-import { firstRun, leftOut, meanwhile, steps } from './starting';
+import { firstRun, leftOut, meanwhile, question, steps } from './starting';
+import { caution } from './steering';
 
 const { desk, state } = screen();
 const { project } = desk;
@@ -89,6 +90,27 @@ describe('the steps of a first run', () => {
     ]);
   });
 
+  it('say of Forge that it waits for the answer of the user, until there is one', () => {
+    const forge = (first: First, more: Partial<typeof helm>) =>
+      told(first, { helm: { ...helm, forge: { ...helm.forge, on: false }, ...more } }).find(
+        ({ who }) => who === 'forge',
+      );
+    const text = 'Changes the code for one task at a time. It waits for your answer.';
+
+    expect(forge({ now: 'reading', read: false }, {})).toMatchObject({ text, state: 'Next' });
+    expect(forge({ now: 'radar', read: true }, { asks: false })).toMatchObject({
+      ...{ text, state: 'Next' },
+    });
+    expect(forge({ now: null, read: true, over: true }, { asks: true })).toEqual({
+      ...{ who: 'forge', text, state: 'Waits for you' },
+      place: { on: 'agent', who: 'forge' },
+    });
+    // The user switched it on before anybody asked, or off again.
+    const on = { forge: { ...helm.forge, on: true } };
+    expect(forge({ now: 'radar', read: true }, on)?.text).not.toContain('waits');
+    expect(forge({ now: 'radar', read: true }, {})).toBeUndefined();
+  });
+
   // Every other screen only says then that the project was not read.
   it('lead nowhere before the project was read', () => {
     expect(told({ now: 'reading', read: false }).map(({ place }) => place)).toEqual(
@@ -168,12 +190,74 @@ describe('whether a first run goes on', () => {
   });
 });
 
+describe('the question whether Forge starts the work', () => {
+  const release = { on: false, url: null };
+  const mine = task(1, { by: 'you' });
+  const asked = (tasks = [task(2), task(3), mine], more: Partial<Facts> = {}) =>
+    question({
+      ...state.facts,
+      ...{ release, helm: { ...helm, asks: true } },
+      board: { ...state.facts.board!, tasks },
+      ...more,
+    });
+
+  it('says what the agents found, what follows from a yes, and where to change it later', () => {
+    expect(asked()).toEqual({
+      title: 'Start the work?',
+      lines: [
+        {
+          text: 'Your agents found 2 tasks. Forge takes the most important task that it can do alone now, and then up to 3 a day. This is on your AI plan.',
+          problem: false,
+        },
+        {
+          text: 'When a change passes every check, Forge pushes a branch to GitHub and opens a pull request. Nothing is merged.',
+          problem: false,
+        },
+      ],
+      later:
+        'You can change this later with the switch "Take tasks from Helm" on the screen of Forge.',
+    });
+  });
+
+  it('says nothing untrue when Forge can do none of the tasks, or the user added the only one', () => {
+    const none = { ...helm, asks: true, forge: { ...helm.forge, next: null } };
+    expect(asked(undefined, { helm: none })?.lines[0]?.text).toBe(
+      'Your agents found 2 tasks. There is no task that Forge can do alone now. It takes the next one that it can, up to 3 a day. This is on your AI plan.',
+    );
+    expect(asked([mine])?.lines[0]?.text).toContain('The list has one open task. Forge takes');
+    expect(asked([task(2)])?.lines[0]?.text).toContain('Your agents found one task.');
+  });
+
+  it('warns that a change goes live where the user switched the release on already', () => {
+    const on = { on: true, url: 'https://thing.example/' };
+    const lines = asked(undefined, { release: on })?.lines;
+    expect(lines?.map(({ text }) => text).join(' ')).not.toContain('Nothing is merged');
+    expect(lines?.at(-1)).toEqual(caution(on.url));
+    expect(lines?.at(-1)?.problem).toBe(true);
+  });
+
+  it('is there only while the app says so, and once it is known how far a change goes', () => {
+    for (const asks of [false, undefined]) {
+      expect(asked(undefined, { helm: { ...helm, asks } })).toBeNull();
+    }
+    expect(asked(undefined, { helm: null })).toBeNull();
+    expect(asked(undefined, { board: null })).toBeNull();
+    expect(asked(undefined, { release: null })).toBeNull();
+  });
+});
+
 describe('what is said above the steps', () => {
   it('says that they go on alone, or that another project is first', () => {
-    const { text } = meanwhile({ now: 'radar', read: true }, project);
-    expect(text).toContain('Forge can take longer');
+    const { text } = meanwhile({ now: 'radar', read: true });
+    // Forge does nothing in the first round.
+    expect(text).not.toContain('Forge');
     expect(text).toContain('You can leave this screen, and the work goes on.');
-    expect(meanwhile({ now: 'radar', read: true }, website).text).not.toContain('Forge');
-    expect(meanwhile({ now: null, read: false }, project).text).toContain('waits for its turn');
+    expect(meanwhile({ now: null, read: false }).text).toContain('waits for its turn');
+  });
+
+  it('says that Forge waits for the user once the agents that find work are done', () => {
+    expect(meanwhile({ now: null, read: true, over: true }).text).toBe(
+      'The agents that find work are done. Forge waits for your answer.',
+    );
   });
 });

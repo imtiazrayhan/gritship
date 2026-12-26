@@ -389,6 +389,9 @@ export function wait(
 export const habit = (pace: Pace): string =>
   `Helm looks at the project every ${pace.every} minutes while GritShip runs.`;
 
+/** The title of the switch for Forge. */
+export const TAKES = 'Take tasks from Helm';
+
 /** What Helm does while the switch for Forge is on. */
 export const share = (pace: Pace): string =>
   `The most important task that Forge can do alone, ${pace.day} a day at most.`;
