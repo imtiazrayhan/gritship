@@ -1,0 +1,331 @@
+import { describe, expect, it } from 'vitest';
+import type { Entry } from '../../shared/activity';
+import type { AiState } from '../../shared/ai';
+import type { Task } from '../../shared/board';
+import type { Helm } from '../../shared/helm';
+import type { Project } from '../../shared/project';
+import type { Standing } from './counting';
+import type { State } from './desk';
+import {
+  about,
+  adds,
+  brief,
+  charted,
+  faults,
+  gives,
+  landing,
+  lately,
+  narrowed,
+  numbered,
+  rests,
+  span,
+  summed,
+  today,
+  unread,
+} from './surveying';
+
+/** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
+const at = (day: number, clock = '12:00') =>
+  new Date(2026, 11, day, ...(clock.split(':').map(Number) as [number, number])).toISOString();
+const midnight = (day: number, month = 11) => new Date(2026, month, day).getTime();
+const now = new Date(at(25, '13:41'));
+
+const task = (id: number, more: object = {}) =>
+  ({ id, title: `Title ${id}`, added: at(1), by: 'claude', ...more }) as Task;
+const stands = (kind: Standing['kind']) => ({ kind }) as Standing;
+const ended = (day: number, id: number, end: string, more: object = {}) =>
+  ({
+    did: 'ended',
+    who: 'forge',
+    at: at(day),
+    task: id,
+    end,
+    failed: null,
+    pull: null,
+    ...more,
+  }) as Entry;
+const ran = (when: string, who: unknown, more: object = {}) =>
+  ({ did: 'ran', who, at: when, ran: { ok: true, added: 0, summary: '', ...more } }) as Entry;
+const sought = (when: string, added: number) =>
+  ({ did: 'sought', who: 'signal', at: when, ran: { ok: true, added } }) as Entry;
+
+const project: Project = {
+  name: 'thing',
+  folder: '~/thing',
+  repo: 'https://github.com/o/thing',
+  site: null,
+};
+const ai = { models: {}, claude: { ready: true } } as unknown as AiState;
+const state = (facts: object = {}, more: object = {}) =>
+  ({
+    facts: {
+      board: { tasks: [] },
+      helm: null,
+      forge: { task: null, step: null },
+      log: [],
+      ...facts,
+    },
+    doing: {},
+    said: {},
+    posted: {},
+    ...more,
+  }) as unknown as State;
+
+describe('the words of a day and of days', () => {
+  it('names today', () => {
+    expect(today(now)).toBe('Friday, 25 December');
+  });
+
+  it('names a month once when both days are in it', () => {
+    expect(span(midnight(12), midnight(25))).toBe('12 to 25 December');
+    expect(span(midnight(28, 10), midnight(11))).toBe('28 November to 11 December');
+  });
+
+  it('says the chart to a user who does not see it', () => {
+    const days = [
+      { day: midnight(23), count: 2 },
+      { day: midnight(24), count: 0 },
+      { day: midnight(25), count: 1 },
+    ];
+    expect(charted(days)).toBe(
+      '3 changes pushed from 23 to 25 December: 2 on 23 December, 1 on 25 December',
+    );
+  });
+});
+
+describe('the words under the numbers', () => {
+  it('says what waits, each kind once and always in the same order', () => {
+    expect(summed([])).toBe('Nothing now');
+    expect(summed((['check', 'question', 'change'] as const).map(stands))).toBe(
+      'A change, a question and a failed check',
+    );
+    expect(summed([stands('stopped'), stands('change'), stands('change')])).toBe(
+      '2 changes and a stopped task',
+    );
+    expect(summed([stands('release'), stands('release')])).toBe('2 failed releases');
+    const four = ['change', 'change', 'question', 'check', 'stopped'] as const;
+    expect(summed(four.map(stands))).toBe('2 changes, a question and 2 more');
+  });
+
+  it('counts the open tasks that were added today', () => {
+    const closed = { closed: { at: at(25), as: 'done' } };
+    const tasks = [
+      task(1),
+      task(2, { added: at(25, '00:01') }),
+      task(3, { added: at(25), ...closed }),
+    ];
+    expect(adds(tasks, now)).toBe('1 added today');
+    expect(adds([task(1), task(2, { added: at(24, '23:59') })], now)).toBe('None added today');
+  });
+
+  it('says how the pushed changes got on, from the log and from the tasks', () => {
+    const push = (id: number, day: number) => ({ task: id, day: midnight(day) });
+    const log = [
+      ended(25, 9, 'pushed', { pull: 12 }),
+      ended(24, 10, 'released'),
+      ended(23, 8, 'pushed'),
+    ];
+    const byHand = task(7, { forged: { ok: true, opened: { ok: true, number: 13 } } });
+
+    expect(landing([], [], log)).toBe('None since Monday');
+    expect(landing([push(9, 25)], [], log)).toBe('With a pull request');
+    expect(landing([push(9, 25), push(7, 25)], [byHand], log)).toBe('Each with a pull request');
+    expect(landing([push(9, 25), push(10, 24), push(8, 23)], [], log)).toBe(
+      '1 with a pull request, 1 released',
+    );
+    expect(landing([push(10, 24)], [], log)).toBe('1 released');
+    expect(landing([push(8, 23)], [], log)).toBe('No pull request');
+    // The pull request of another day is that of another change.
+    expect(landing([push(9, 24)], [], log)).toBe('No pull request');
+  });
+
+  it('says what Helm does next with Forge', () => {
+    const helm = (more: object = {}, on = true) =>
+      ({
+        on,
+        pace: { day: 3 },
+        forge: { on: true, next: 14, today: 2, again: null, ...more },
+      }) as Helm;
+
+    expect(gives(helm())).toBe('Helm gives one more');
+    expect(gives(helm({ today: 0 }))).toBe('Helm gives 3 more');
+    expect(gives(helm({ today: 3 }))).toBe('No more today');
+    expect(gives(helm({ next: null }))).toBe('No open task fits now');
+    expect(gives(helm({ again: at(25, '14:20') }))).toBe('Helm waits until 14:20');
+    expect(gives(helm({ on: false }))).toBe('Helm gives Forge no tasks');
+    expect(gives(helm({}, false))).toBe('Helm is off');
+  });
+
+  it('names one change by what it waits for, and more by their tasks', () => {
+    const pulled = task(9, { forged: { ok: true, opened: { ok: true, number: 12 } } });
+    expect(rests([])).toBe('Nothing now');
+    expect(rests([{ task: pulled, stands: stands('change') }])).toBe('Pull request 12');
+    expect(rests([{ task: task(9), stands: stands('change') }])).toBe('Task 9');
+    expect(rests([{ task: task(7), stands: stands('check') }])).toBe('A check failed on task 7');
+    expect(rests([{ task: task(7), stands: stands('release') }])).toBe(
+      'The release failed on task 7',
+    );
+    expect(rests([{ task: task(7), stands: stands('question') }])).toBe('A question on task 7');
+    expect(rests([9, 5, 7].map((id) => ({ task: task(id), stands: stands('change') })))).toBe(
+      'Tasks 5, 7 and 9',
+    );
+  });
+
+  it('names a few tasks, and counts the rest', () => {
+    expect(numbered([9])).toBe('task 9');
+    expect(numbered([12, 9])).toBe('tasks 9 and 12');
+    expect(numbered([1, 2, 3, 4, 5])).toBe('tasks 1, 2, 3 and 2 more');
+  });
+});
+
+describe('the second line of a task that waits', () => {
+  it('has the number, and the one thing that the badge does not say', () => {
+    const check = {
+      ran: true,
+      steps: [
+        { name: 'lint', ok: true },
+        { name: 'test', ok: false },
+      ],
+    };
+    expect(about(task(12))).toBe('Task 12');
+    expect(about(task(9, { forged: { ok: true, opened: { ok: true, number: 12 } } }))).toBe(
+      'Task 9, pull request 12',
+    );
+    expect(about(task(7, { forged: { ok: true, checks: check } }))).toBe(
+      'Task 7, the check "test"',
+    );
+  });
+});
+
+describe('what an agent did last', () => {
+  const of = (who: Parameters<typeof lately>[0], facts: object, more: object = {}, at = project) =>
+    lately(who, state(facts, more), at, now);
+
+  it('says when Helm looks again', () => {
+    const helm = (more: object = {}) => ({
+      on: true,
+      busy: false,
+      looks: at(25, '13:47'),
+      ...more,
+    });
+    expect(of('helm', { helm: helm() })).toBe('Looks again in 6 minutes');
+    expect(of('helm', { helm: helm({ looks: at(25, '13:00') }) })).toBe('Looks again soon');
+    expect(of('helm', { helm: helm({ busy: true }) })).toBe('Looks at the tasks now');
+    expect(of('helm', { helm: helm({ on: false, looks: null }) })).toBe('Off');
+    expect(of('helm', { helm: helm({ looks: null }) })).toBe('On');
+    expect(of('helm', { helm: null })).toBe('');
+  });
+
+  it('says what the newest run of an agent came to, and when', () => {
+    const log = [
+      ran(at(25, '10:05'), 'radar', { added: 2 }),
+      ran(at(24), { id: 2, name: 'Issue reader' }, { added: 1 }),
+      sought(at(23), 0),
+      ran(at(16), 'beacon'),
+      ran(at(15), 'radar', { added: 5 }),
+    ];
+    expect(of('radar', { log })).toBe('Added 2 tasks at 10:05');
+    expect(of(2, { log })).toBe('Added 1 task yesterday');
+    expect(of('signal', { log })).toBe('Found nobody on Wednesday');
+    expect(of('signal', { log: [sought(at(25, '09:12'), 3)] })).toBe('Wrote 3 drafts at 09:12');
+    expect(of('beacon', { log })).toBe('Found nothing on 16 December');
+    expect(of('radar', { log: [ran(at(25, '10:05'), 'radar', { ok: false })] })).toBe(
+      'Failed at 10:05',
+    );
+    expect(of(3, { log })).toBe('Did not run yet');
+    expect(of('radar', { log: null })).toBe('');
+  });
+
+  it('says what Forge works on, or worked on last', () => {
+    const log = [ended(25, 9, 'pushed')];
+    expect(of('forge', { log, forge: { task: 14, step: 'code' } })).toBe('Task 14');
+    expect(of('forge', { log })).toBe('Worked on task 9 at 12:00');
+    expect(of('forge', { log: [] })).toBe('Did no work yet');
+    expect(of('forge', { log: [] }, {}, { ...project, repo: null })).toBe('No repo to work on');
+  });
+});
+
+describe('a line of the log in short', () => {
+  const tasks = [15, 16].map((id) => task(id, { added: at(25) }));
+  const short = (entry: object, facts: object = {}) =>
+    brief(entry as Entry, state({ board: { tasks }, ...facts }).facts);
+
+  it('names the tasks that a run added', () => {
+    expect(short(ran(at(25), 'radar', { added: 2 }))).toBe('Added tasks 15 and 16.');
+    // One of them is not on the board any more.
+    expect(short(ran(at(25), 'radar', { added: 3 }))).toBe('Added 3 tasks.');
+    expect(short(ran(at(25), 'radar'))).toBe('Found nothing new.');
+    expect(short(ran(at(25), 'radar', { ok: false }))).toBe('The run failed.');
+    expect(short(sought(at(25), 3))).toBe('Wrote 3 drafts.');
+    expect(short(sought(at(25), 0))).toBe('Found nobody new.');
+  });
+
+  it('names the task that Forge or Helm did something with', () => {
+    expect(short({ did: 'began', task: 14 })).toBe('Started task 14.');
+    expect(short({ did: 'gave', task: 14 })).toBe('Gave Forge task 14.');
+    expect(short({ did: 'answered', task: 12, asks: true })).toBe('Asked you about task 12.');
+    expect(short({ did: 'answered', task: 9, asks: false })).toBe('Answered you on task 9.');
+  });
+
+  it('says how each work of Forge ended', () => {
+    const ends = {
+      pushed: 'Pushed task 9.',
+      unreleased: 'Pushed task 9 and did not release it.',
+      released: 'Released task 9.',
+      broke: 'Released task 9, and the live page stopped answering.',
+      failing: 'Released task 9, and your script failed.',
+      waits: 'Changed the code for task 9.',
+      blocked: 'Left the code as it is for task 9.',
+      empty: 'Changed no file for task 9.',
+      unsafe: 'Made an unsafe change for task 9, which was removed.',
+      later: 'Found no AI for task 9.',
+      failed: 'Could not finish task 9.',
+    };
+    for (const [end, text] of Object.entries(ends))
+      expect(short(ended(25, 9, end)), end).toBe(text);
+    expect(short(ended(25, 9, 'pushed', { pull: 12 }))).toBe('Opened pull request 12.');
+    expect(short(ended(25, 7, 'waits', { failed: 'test' }))).toBe('Stopped on task 7.');
+  });
+});
+
+describe('what a project that was not read says', () => {
+  const texts = (more: object = {}, there = ai) =>
+    unread(project, there, state({}, more)).map(({ text }) => text);
+
+  it('says what a reading does', () => {
+    expect(texts()).toEqual([expect.stringContaining('an AI reads its files')]);
+  });
+
+  it('says what stands in the way instead', () => {
+    expect(texts({}, { ...ai, models: null } as unknown as AiState)[0]).toContain(
+      'No AI tool is ready.',
+    );
+  });
+
+  it('says that a reading goes on, and why the last one failed', () => {
+    expect(texts({ doing: { read: 'read' } })).toEqual([
+      'Reading the project. This can take a few minutes. You can leave this screen, and the reading goes on.',
+    ]);
+    const lines = unread(
+      project,
+      ai,
+      state({ profile: { found: null } }, { said: { read: 'No.' } }),
+    );
+    expect(lines).toContainEqual({ text: 'No.', problem: true });
+  });
+});
+
+describe('the rest', () => {
+  it('says each fault of a look once, and none for a part that is there', () => {
+    const said = { radar: 'Broken.', log: 'Broken.', signal: 'Other.' };
+    expect(
+      faults(state({ board: null, log: null, signal: null }, { said }), ['radar', 'log']),
+    ).toEqual([{ text: 'Broken.', problem: true }]);
+    expect(faults(state({}, { said }), ['radar', 'log'])).toEqual([]);
+  });
+
+  it('says that the log is empty, for everyone or for one agent', () => {
+    expect(narrowed(null)).toBe('The agents did nothing in this project yet.');
+    expect(narrowed('Beacon')).toBe('Beacon did nothing in this project yet.');
+  });
+});
