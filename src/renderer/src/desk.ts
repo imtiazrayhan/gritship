@@ -31,8 +31,11 @@ export const LOOK = 10_000;
 
 /** What the app said of a project. A part is null until the app answered for it. */
 export interface Facts {
-  /** What an AI understood of the project: `found` is null when none read it yet. */
-  profile: { found: Profile | null } | null;
+  /**
+   * What an AI understood of the project: `found` is null when none read it yet. `starts` is there
+   * for a new project whose agents start by themselves once it was read.
+   */
+  profile: { found: Profile | null; starts?: true } | null;
   board: Board | null;
   helm: Helm | null;
   /** At rest until the app said otherwise. */
@@ -336,10 +339,15 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     if (!state.facts.profile) {
       void see(['read', text], async () => {
         const known = await app.projects.known(name);
-        // A reading that was started before this project was opened goes on. To ask again is to wait
-        // for the same one. Only its answer says why it failed, so no look can follow it.
-        if (known.reading && !state.doing.read && listeners.size) acts.read();
-        return { profile: { found: known.profile } };
+        if (!state.doing.read && listeners.size) {
+          // A reading that was started before this project was opened goes on, and the page waits
+          // for it. It asks for no new one: this one can end before the app hears the question.
+          if (known.reading) reading('read', () => app.projects.read(name, true));
+          // It ended before that, and nobody was told why.
+          else if (known.failed) say('read', trouble(known.failed.why, known.failed.detail));
+        }
+        const { profile: found, starts } = known;
+        return { profile: starts ? { found, starts } : { found } };
       });
     }
     // These three belong together: Helm and Forge name tasks of the board.
@@ -407,8 +415,12 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
   const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
     void act(['read', what], ['read', text], async () => {
       const did = await ask();
-      if (did.ok) take({ profile: { found: did.profile } });
-      else say('read', trouble(did.why, did.detail));
+      if (!did.ok) return say('read', trouble(did.why, did.detail));
+      // The agents of a new project begin now. Asked before the page says that the project was
+      // read: else it would show for a moment that none of them does anything.
+      const { profile, helm } = state.facts;
+      const begun = profile?.starts && (await app.helm.known(name).catch(() => null));
+      take({ profile: { found: did.profile }, helm: begun || helm });
     });
 
   /** Makes a change to the board. Null when it was not made. */

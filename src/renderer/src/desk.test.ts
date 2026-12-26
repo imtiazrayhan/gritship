@@ -249,6 +249,69 @@ describe('openDesk', () => {
     expect(desk.now().said.read).toContain('No AI tool is ready');
   });
 
+  // The page asks what is known, and only then waits for the reading. That can have ended by then.
+  it('waits for a reading without asking for one, and asks for one at a press', async () => {
+    const answer = later();
+    const read = vi.fn(() => answer.promise);
+    const known = () => Promise.resolve({ profile: null, reading: true });
+    const desk = openDesk(project, app({ projects: { known, read } }));
+    desk.listen(() => {});
+    await settle();
+    expect(read.mock.calls).toEqual([['thing', true]]);
+    answer.give({ ok: false, why: 'later', detail: null });
+    await settle();
+
+    desk.acts.read();
+    expect(read.mock.calls.slice(1)).toEqual([['thing']]);
+  });
+
+  it('says why a reading failed that ended before the project was opened, until the next one', async () => {
+    const read = vi.fn(() => new Promise(() => {}));
+    const failed = { why: 'later', detail: 'out of quota' };
+    const known = () => Promise.resolve({ profile: null, reading: false, starts: true, failed });
+    const desk = openDesk(project, app({ projects: { known, read } }));
+    desk.listen(() => {});
+    await settle();
+    expect(desk.now().said.read).toBe(
+      'No AI could read the project now: "out of quota". Try again later.',
+    );
+    expect(desk.now().facts.profile).toEqual({ found: null, starts: true });
+    expect(read).not.toHaveBeenCalled();
+
+    desk.acts.read();
+    expect(desk.now().said.read).toBeUndefined();
+  });
+
+  it('knows that the first run of a new project goes on in the moment when it was read', async () => {
+    const found = { about: 'A tool.' };
+    const answer = later();
+    const known = vi.fn(() => Promise.resolve({ ...helm, on: false } as object));
+    const desk = openDesk(
+      project,
+      app({
+        projects: {
+          known: () => Promise.resolve({ profile: null, reading: true, starts: true }),
+          read: () => answer.promise,
+        },
+        helm: { known },
+      }),
+    );
+    const seen: unknown[] = [];
+    desk.listen(() => {
+      const { profile, helm: now } = desk.now().facts;
+      if (profile?.found) seen.push(now?.first);
+    });
+    await settle();
+    const first = { now: 'radar', read: true };
+    known.mockResolvedValue({ ...helm, first });
+    answer.give({ ok: true, profile: found });
+    await settle();
+
+    expect(desk.now().facts.profile).toEqual({ found });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([first]));
+  });
+
   describe('the buttons that start a run', () => {
     const at = '2026-12-25T09:00:00.000Z';
     const found = { about: '', audience: '', stack: [], agents: [], read: at, by: 'claude' };
