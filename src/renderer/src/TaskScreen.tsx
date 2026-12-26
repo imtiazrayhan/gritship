@@ -336,6 +336,19 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               check={() => acts.forge(id, 'checks')}
               discard={() => acts.discard(id)}
               patch={(path) => acts.patch(id, path)}
+              reveal={typeof acts?.reveal === 'function' ? () => acts.reveal(id) : undefined}
+              openFolder={
+                typeof acts?.openFolder === 'function' ? () => acts.openFolder(id) : undefined
+              }
+              revise={
+                typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
+                  ? async (note) => {
+                      const ok = await acts.comment(id, note);
+                      if (ok) acts.forge(id, 'code');
+                      return ok;
+                    }
+                  : undefined
+              }
             />
           </>
         }

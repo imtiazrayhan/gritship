@@ -153,4 +153,15 @@ describe('ChangesScreen', () => {
     );
     expect(numbers(html)).toEqual([]);
   });
+
+  it('renders clickable PR buttons when acts.pull is wired', () => {
+    const html = renderToStaticMarkup(
+      <ChangesScreen
+        desk={{ project: repo, acts: { pull: () => {} } } as unknown as Desk}
+        state={{ facts, doing: {}, said: {}, posted: {} } as unknown as State}
+        ai={{} as AiState}
+      />,
+    );
+    expect(html).toContain('>PR #11 ↗</button>');
+  });
 });

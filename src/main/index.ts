@@ -73,6 +73,7 @@ import {
 import { menuItems } from './menu';
 import { deliverNotice, summarizeNote } from './notify';
 import { readPrefs, setNotifications } from './prefs';
+import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
 import { takePath } from './terminal';
 import { summarizeProjects } from './trayState';
@@ -305,6 +306,8 @@ function start(): void {
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  answer('forge:reveal', (name, id) => revealWorktree(name, id));
+  answer('forge:folder', (name, id) => launchWorktree(name, id));
   answer('activity:known', (name) => activityOf(name));
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));

@@ -150,6 +150,10 @@ export interface Acts {
   patch(id: number, file: string): Promise<Patch>;
   /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
   pull(id: number): void;
+  /** Reveals the Forge worktree folder of a task in Finder. */
+  reveal(id: number): void;
+  /** Opens the Forge worktree folder of a task on this Mac. */
+  openFolder(id: number): void;
   release(on: boolean, url: string): void;
   script(name: string): void;
   /** Updates the single Live Website URL shared by Page Speed and Auto-deploy. */
@@ -598,6 +602,28 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
               ? null
               : { at: id, text: 'This task has no pushed change to make a pull request for.' },
           ),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
+    reveal: (id) =>
+      void app.forge.reveal(name, id).then(
+        (found) =>
+          found
+            ? null
+            : say('task', {
+                at: id,
+                text: 'The change folder for this task is no longer on disk.',
+              }),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
+    openFolder: (id) =>
+      void app.forge.folder(name, id).then(
+        (found) =>
+          found
+            ? null
+            : say('task', {
+                at: id,
+                text: 'The change folder for this task is no longer on disk.',
+              }),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
     release: (on, url) =>

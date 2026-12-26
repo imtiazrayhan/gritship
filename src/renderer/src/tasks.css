@@ -416,3 +416,30 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+.work-tools {
+  margin: 4px 0 10px;
+}
+
+.revise-box {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--over);
+}
+
+.change-row-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.change-row-wrap > a.line {
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-btn {
+  margin-right: 14px;
+  white-space: nowrap;
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Filed, Task } from '../../shared/board';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Project } from '../../shared/project';
@@ -150,6 +150,9 @@ export function Work({
   check,
   discard,
   patch,
+  reveal,
+  openFolder,
+  revise,
 }: Smith & {
   /** What goes on for that task: an AI changes the code, the checks run, and so on. */
   step: Forge['step'];
@@ -161,9 +164,18 @@ export function Work({
   discard: () => void;
   /** Gives the changes to one file of this task. */
   patch: (path: string) => Promise<Patch>;
+  /** Reveals the worktree folder in Finder. */
+  reveal?: () => void;
+  /** Opens the worktree folder on this Mac. */
+  openFolder?: () => void;
+  /** Adds a revision note and restarts Forge with that note. */
+  revise?: (note: string) => Promise<boolean>;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
   const [sure, setSure] = useState(false);
+  const [copiedBranch, setCopiedBranch] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [note, setNote] = useState('');
   const did = task.forged;
   const can = able(task, project);
   const here = at === task.id;
@@ -246,6 +258,83 @@ export function Work({
             {can && !here && stop && <p className="note">{stop}</p>}
             {at !== null && !here && <p className="note">{refusal('busy', String(at))}</p>}
           </div>
+          {change && !here && (reveal || openFolder || revise) && (
+            <div className="row work-tools">
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(change.branch).then(
+                    () => setCopiedBranch(true),
+                    () => setCopiedBranch(false),
+                  );
+                }}
+              >
+                {copiedBranch ? 'Branch copied' : 'Copy branch'}
+              </button>
+              {reveal && (
+                <button type="button" className="button" onClick={reveal}>
+                  Reveal in Finder
+                </button>
+              )}
+              {openFolder && (
+                <button type="button" className="button" onClick={openFolder}>
+                  Open folder
+                </button>
+              )}
+              {revise && can && !stop && !revising && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => setRevising(true)}
+                >
+                  Revise with Forge
+                </button>
+              )}
+            </div>
+          )}
+          {revising && revise && (
+            <form
+              className="words revise-box"
+              onSubmit={(event: FormEvent) => {
+                event.preventDefault();
+                if (!note.trim()) return;
+                void revise(note).then((ok) => {
+                  if (ok) {
+                    setNote('');
+                    setRevising(false);
+                  }
+                });
+              }}
+            >
+              <label htmlFor={`revise-${task.id}`}>What should Forge change?</label>
+              <textarea
+                id={`revise-${task.id}`}
+                rows={2}
+                maxLength={1200}
+                value={note}
+                placeholder="e.g. Keep the existing padding and add a test for empty input."
+                onChange={(event) => setNote(event.target.value)}
+                disabled={busy}
+              />
+              <div className="row">
+                <button type="submit" className="button primary" disabled={busy || !note.trim()}>
+                  Send note &amp; re-run Forge
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    setRevising(false);
+                    setNote('');
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
           {change && (
             <ul className="files" aria-label="Changed files">
               {change.files.map((file) => (

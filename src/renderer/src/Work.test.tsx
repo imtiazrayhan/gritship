@@ -152,4 +152,30 @@ describe('Work', () => {
       expect(html).toContain('"com.example.sync" is now marked as switched off.');
     });
   });
+
+  it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {
+    const html = renderToStaticMarkup(
+      <Work
+        task={{ id: 4, auto: true, forged: change() } as Task}
+        project={project}
+        at={null}
+        step={null}
+        stop={null}
+        live={null}
+        script={undefined}
+        locked={false}
+        start={() => {}}
+        check={() => {}}
+        discard={() => {}}
+        patch={async () => ({ ok: true, text: '', cut: false })}
+        reveal={() => {}}
+        openFolder={() => {}}
+        revise={async () => true}
+      />,
+    );
+    expect(buttons(html)).toContain('Copy branch');
+    expect(buttons(html)).toContain('Reveal in Finder');
+    expect(buttons(html)).toContain('Open folder');
+    expect(buttons(html)).toContain('Revise with Forge');
+  });
 });

@@ -131,6 +131,10 @@ export interface Bridge {
      * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+    /** Reveals the Forge worktree folder of a task in Finder. */
+    reveal(name: string, id: number): Promise<boolean>;
+    /** Opens the Forge worktree folder of a task on this Mac. */
+    folder(name: string, id: number): Promise<boolean>;
   };
   activity: {
     /**
