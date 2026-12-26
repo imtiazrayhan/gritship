@@ -41,6 +41,10 @@ export interface Bridge {
     stop(name: string): Promise<boolean>;
     /** Removes a project folder from GritShip. Never touches the user's repo or own folder. */
     remove(name: string): Promise<{ ok: true } | { ok: false; why: string }>;
+    /** Opens a folder picker on this Mac and detects its GitHub origin remote URL. */
+    pickFolder(): Promise<
+      { ok: true; url: string } | { ok: false; cancelled?: true; why?: string }
+    >;
   };
   board: {
     /** The tasks of a project, how the last run of Radar ended, and whether one goes on. No AI is asked. */

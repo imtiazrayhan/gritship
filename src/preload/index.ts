@@ -16,6 +16,7 @@ const bridge: Bridge = {
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
     stop: (name) => ipcRenderer.invoke('projects:stop', name),
     remove: (name) => ipcRenderer.invoke('projects:remove', name),
+    pickFolder: () => ipcRenderer.invoke('projects:pick-folder'),
   },
   board: {
     known: (name) => ipcRenderer.invoke('board:known', name),

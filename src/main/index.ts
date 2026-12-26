@@ -73,6 +73,7 @@ import {
 } from './login';
 import { menuItems } from './menu';
 import { deliverNotice, summarizeNote } from './notify';
+import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
@@ -262,6 +263,7 @@ function start(): void {
     freshMenu();
     return res;
   });
+  answer('projects:pick-folder', () => pickGitFolder());
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the

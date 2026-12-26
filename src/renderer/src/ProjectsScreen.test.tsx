@@ -51,6 +51,8 @@ describe('ProjectsScreen', () => {
 
     expect(html).toContain('<label for="link">Link to the repo or the website</label>');
     expect(html).toMatch(/<input[^>]*id="link"[^>]*placeholder="github.com\/you\/your-repo"/);
+    expect(html).toContain('>Pick folder…</button>');
+    expect(html).toContain('id="add-live-url"');
     expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add<\/button>/);
     expect(html).toContain(LEAD);
   });

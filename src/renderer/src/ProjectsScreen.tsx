@@ -168,6 +168,7 @@ export function Listed({
 /** The form for a new project. */
 function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
   const [link, setLink] = useState('');
+  const [liveUrl, setLiveUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<Problem | null>(null);
   // To clone a repo can take minutes, and the user can be on another screen by then.
@@ -179,14 +180,40 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
     };
   }, []);
 
+  const pickFolder = async () => {
+    setTrouble(null);
+    try {
+      const picked = await window.gritship.projects.pickFolder();
+      if (picked.ok) setLink(picked.url);
+      else if (picked.why) setTrouble({ text: picked.why, command: null });
+    } catch (error) {
+      setTrouble(problem('failed', words(error)));
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setTrouble(null);
-    const why = await enter(link, window.gritship.projects.add, load, (name) => {
-      if (here.current) window.location.hash = to(name, { on: 'overview' });
-    });
-    if (!why) setLink('');
+    const trimmedLive = liveUrl.trim();
+    const why = await enter(
+      link,
+      async (given) => {
+        const added = await window.gritship.projects.add(given);
+        if (added.ok && added.project.repo && trimmedLive) {
+          await window.gritship.release.url(added.project.name, trimmedLive).catch(() => {});
+        }
+        return added;
+      },
+      load,
+      (name) => {
+        if (here.current) window.location.hash = to(name, { on: 'overview' });
+      },
+    );
+    if (!why) {
+      setLink('');
+      setLiveUrl('');
+    }
     setTrouble(why);
     setBusy(false);
   };
@@ -210,10 +237,32 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
               autoFocus
               disabled={busy}
             />
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void pickFolder()}
+            >
+              Pick folder…
+            </button>
             <button type="submit" className="button primary" disabled={busy || !link.trim()}>
               {busy ? 'Adding…' : 'Add'}
             </button>
           </div>
+          <label htmlFor="add-live-url">
+            Live website URL (optional, for Page speed &amp; checks)
+          </label>
+          <input
+            id="add-live-url"
+            type="text"
+            value={liveUrl}
+            onChange={(event) => setLiveUrl(event.target.value)}
+            placeholder="https://your-product.com"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            disabled={busy}
+          />
         </form>
         <p className="about">{STARTS}</p>
         <Said
