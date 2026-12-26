@@ -1900,7 +1900,7 @@ describe('round with Beacon and Signal', () => {
     expect(await starts({ signal: false })).toEqual(['beacon']);
   });
 
-  it('keeps a run that failed too, and does not try it again before the next one is due', async () => {
+  it('keeps a run that failed too, and does not try it again before 30 minutes are over', async () => {
     const root = projects();
     putBoard(root, [old(1)]);
     set(root);
@@ -1921,13 +1921,14 @@ describe('round with Beacon and Signal', () => {
     });
 
     const helm = await round('thing', io, false);
-    // Radar ran an hour before the second look, so that look has no reason of its own to start it.
-    putBoard(root, [old(1)], ranAt(-22));
-    await round('thing', { ...io, now: later(23) }, false);
+    await round('thing', { ...io, now: later(0.49) }, false);
 
     expect(helm.rounds).toEqual([{ ...quiet, at: noon.toISOString(), beacon, signal }]);
     expect(known('thing', root, noon).rounds).toEqual(helm.rounds);
     expect(runs).toBe(2);
+
+    await round('thing', { ...io, now: later(0.5) }, false);
+    expect(runs).toBe(4);
   });
 
   it('keeps no round for a run that could not begin, and tries again at the next look', async () => {
@@ -2340,13 +2341,15 @@ describe('round with the agents of the owner', () => {
     // Nothing is known of that run, so Helm tries again at its next look.
     const first = crew(root, {}, { ends });
     const helm = await round('thing', first.io, false);
-    const next = crew(root, {}, { at: later(23) });
-    putBoard(root, [old(1)], ranAt(-22));
+    const early = crew(root, {}, { at: later(0.49) });
+    await round('thing', early.io, false);
+    const next = crew(root, {}, { at: later(0.5) });
     await round('thing', next.io, false);
 
     expect(none.order).toEqual([1]);
     expect(first.order).toEqual([1]);
-    expect(next.order).toEqual([]);
+    expect(early.order).toEqual([]);
+    expect(next.order).toEqual([1]);
     expect(helm.rounds).toEqual([
       { ...quiet, at: noon.toISOString(), agents: [{ name: 'Agent 1', ran: ends }] },
     ]);
@@ -2420,6 +2423,240 @@ describe('round with the agents of the owner', () => {
       { agents: [{ name: 'Price watch', ran: { ok: true, added: 0, summary: 'All is well.' } }] },
     ]);
     expect(known('thing', root).rounds).toEqual([]);
+  });
+});
+
+describe('a run that Helm started and that failed', () => {
+  type Who = 'radar' | 'beacon' | 'signal' | 'own';
+  const all: Who[] = ['radar', 'beacon', 'signal', 'own'];
+  /** The hours from one run to the next, with 5 open tasks and an agent of the owner that runs daily. */
+  const PACES: Record<Who, number> = { radar: 24, beacon: 7 * 24, signal: 24, own: 24 };
+  const at = (minutes: number) => new Date(noon.getTime() + minutes * 60_000);
+
+  /**
+   * A project whose agents are all due at noon, and only `who` of them can run. `ends` says how a
+   * run ends: well, or not, or with null that it never begins.
+   */
+  function world(who: readonly Who[], ends: (agent: Who, run: number) => boolean | null) {
+    const root = projects();
+    const put = (what: string, value: object) =>
+      fs.writeFileSync(path.join(root, 'thing', `${what}.json`), JSON.stringify(value));
+    /** Far in the future for an agent that this is not about, so that it is never due. */
+    const before = (agent: Who) => (who.includes(agent) ? null : ranAt(-9999));
+    const tasks = [1, 2, 3, 4, 5].map((id) => old(id));
+    const kept: Record<Who, (last: object | null) => void> = {
+      radar: (last) => put('board', { tasks, last }),
+      beacon: (last) => put('growth', { last }),
+      signal: (last) => put('signal', { drafts: [], last: last && { left: 0, ...last } }),
+      own: (last) => put('agents', { next: 2, agents: [{ ...agent, last }] }),
+    };
+    const agent = {
+      id: 1,
+      name: 'Price watch',
+      assignment: 'Check that each price in the docs is right.',
+      added: ago(9),
+      often: 'day',
+    };
+    for (const one of all) kept[one](before(one));
+    put('helm', { on: true, beacon: true, signal: true, rounds: [] });
+
+    /** The minutes at which Helm started a run of each agent. */
+    const runs: Record<Who, number[]> = { radar: [], beacon: [], signal: [], own: [] };
+    const run = (which: Who, minutes: number, well: boolean | null) => {
+      const when = at(minutes).toISOString();
+      const bad = { ok: false, at: when, why: well === null ? 'ai' : 'later', detail: null };
+      const last = well ? { ...ranAt(0), at: when } : bad;
+      if (well !== null) kept[which](last);
+      return last;
+    };
+    /** One look of Helm by itself, or one that the owner asks for. */
+    const look = async (minutes: number, helm = { round }, force = false) => {
+      const start = (which: Who) => {
+        runs[which].push(minutes);
+        return run(which, minutes, ends(which, runs[which].length));
+      };
+      const io = {
+        root,
+        models: both,
+        ask: tools({ tasks: [] }).ask,
+        radar: (name: string) => {
+          const last = start('radar') as Ran;
+          return Promise.resolve({ ...boardOf(name, root), last });
+        },
+        beacon: () => Promise.resolve({ last: start('beacon') as Ran, running: false }),
+        signal: (name: string) => {
+          const last = start('signal') as Sought;
+          return Promise.resolve({ ...signalOf(name, root), last });
+        },
+        agent: (name: string) => {
+          const last = start('own') as Ran;
+          const known = agentsOf(name, root);
+          return Promise.resolve({
+            ...known,
+            agents: known.agents.map((one) => ({ ...one, last })),
+          });
+        },
+        forge: () => Promise.reject(new Error('Forge is off.')),
+        now: () => at(minutes),
+      };
+      return helm.round('thing', io, force);
+    };
+    /** The looks that Helm has every 10 minutes, `from` and `to` a minute after noon. */
+    const looks = async (from: number, to: number) => {
+      for (let minutes = from; minutes <= to; minutes += PACE.every) await look(minutes);
+    };
+    /** When the next run is due, in minutes after noon, as the screens say it. */
+    const next = (which: Exclude<Who, 'radar'>) => {
+      const helm = known('thing', root, noon);
+      const due = which === 'own' ? helm.agents[0]?.next : helm[which].next;
+      return due?.ok && due.at ? (Date.parse(due.at) - noon.getTime()) / 60_000 : null;
+    };
+    return { root, runs, run, look, looks, next };
+  }
+
+  it.each(all)(
+    'is tried 3 times for one run that is due, and then waits as usual: %s',
+    async (who) => {
+      const { runs, looks, next } = world([who], () => false);
+      const pace = PACES[who] * 60;
+      expect(PACE).toMatchObject({ retry: 30, tries: 3 });
+      const due = (minutes: number) => who !== 'radar' && expect(next(who)).toBe(minutes);
+
+      // It fails for ever. A second look in the same minute starts nothing.
+      await looks(0, 0);
+      await looks(0, 20);
+      expect(runs[who]).toEqual([0]);
+      due(30);
+      await looks(30, 50);
+      due(60);
+      await looks(60, 24 * 60);
+      await looks(pace, pace + 50);
+      expect(runs[who]).toEqual([0, 30, 60]);
+      due(60 + pace);
+      // The next run that is due gets its own three.
+      await looks(60 + pace, 60 + pace + 24 * 60 - 10);
+      expect(runs[who].slice(3)).toEqual([pace + 60, pace + 90, pace + 120]);
+    },
+  );
+
+  it('counts for each agent alone, and leaves the others at their pace', async () => {
+    // Beacon fails for ever, Signal once, and the two others never.
+    const { runs, looks } = world(
+      all,
+      (who, run) => who !== 'beacon' && (who !== 'signal' || run > 1),
+    );
+
+    await looks(0, 24 * 60 + 50);
+
+    expect(runs).toEqual({
+      radar: [0, 1440],
+      beacon: [0, 30, 60],
+      signal: [0, 30, 1470],
+      own: [0, 1440],
+    });
+  });
+
+  it('is over with a run that went well, and the next one that fails gets three tries again', async () => {
+    const { runs, looks } = world(['signal'], (_, run) => run === 2);
+
+    await looks(0, 30 + 1440 + 200);
+
+    expect(runs.signal).toEqual([0, 30, 1470, 1500, 1530]);
+  });
+
+  it.each(all)('counts on after the app was closed in between: %s', async (who) => {
+    const { runs, look } = world([who], () => false);
+
+    for (let minutes = 0; minutes <= 240; minutes += 10) {
+      // Nothing that the app holds in memory is left.
+      vi.resetModules();
+      await look(minutes, await import('./helm'));
+    }
+
+    expect(runs[who]).toEqual([0, 30, 60]);
+  });
+
+  it('is not tried sooner when the owner has Helm look', async () => {
+    const { runs, look } = world(all, () => false);
+
+    for (const minutes of [0, 5, 29, 30, 31, 60, 61, 90, 120]) await look(minutes, undefined, true);
+
+    expect(runs).toEqual({
+      radar: [0, 30, 60],
+      beacon: [0, 30, 60],
+      signal: [0, 30, 60],
+      own: [0, 30, 60],
+    });
+  });
+
+  it('waits after a run that the owner started meanwhile, and gets no more tries through it', async () => {
+    const { runs, run, looks, next } = world(['beacon'], () => false);
+    await looks(0, 0);
+
+    // The owner tries it too, and it fails again.
+    run('beacon', 5, false);
+    expect(next('beacon')).toBe(35);
+    await looks(10, 24 * 60);
+    expect(runs.beacon).toEqual([0, 40, 70]);
+    // After the last try a run of the owner that fails counts as it did before.
+    run('beacon', 24 * 60, false);
+    expect(next('beacon')).toBe(8 * 24 * 60);
+  });
+
+  it('is settled by a run of the owner that went well, and not brought back by one that fails later', async () => {
+    const { runs, run, looks, next } = world(['beacon'], () => false);
+    await looks(0, 0);
+
+    run('beacon', 5, true);
+    expect(next('beacon')).toBe(5 + 7 * 24 * 60);
+    await looks(10, 60);
+    run('beacon', 65, false);
+
+    expect(next('beacon')).toBe(65 + 7 * 24 * 60);
+    await looks(70, 24 * 60);
+    expect(runs.beacon).toEqual([0]);
+  });
+
+  it('does not count a run that could not begin, which is tried at each look as before', async () => {
+    // The tools are missing for the first three looks.
+    const { runs, looks } = world(all, (_, run) => (run <= 3 ? null : false));
+
+    await looks(0, 240);
+
+    for (const who of all) expect(runs[who], who).toEqual([0, 10, 20, 30, 60, 90]);
+  });
+
+  it('is counted from a file that was changed by hand like the answer of a model', () => {
+    const { root, next } = world(['beacon'], () => false);
+    const put = (what: string, value: object) =>
+      fs.writeFileSync(path.join(root, 'thing', `${what}.json`), JSON.stringify(value));
+    put('growth', { last: { ok: false, at: noon.toISOString(), why: 'later', detail: null } });
+    const after = (tries: unknown) => {
+      put('helm', { on: true, beacon: true, rounds: [], tries });
+      return next('beacon');
+    };
+    const week = 7 * 24 * 60;
+
+    expect(after([{ who: 'beacon', failed: 1 }])).toBe(30);
+    expect(after([{ who: 'beacon', failed: 2, more: 1 }])).toBe(30);
+    // A file from before Helm tried a run again, and all that is no such number.
+    for (const tries of [
+      undefined,
+      null,
+      'beacon',
+      [],
+      ['beacon'],
+      [{ who: 'beacon' }],
+      [{ who: 'beacon', failed: '1' }],
+      [{ who: 'beacon', failed: -1 }],
+      [{ who: 'beacon', failed: 1.5 }],
+      [{ who: 'beacon', failed: 3 }],
+      [{ who: 'beacon', failed: 99 }],
+      [{ who: 'signal', failed: 1 }],
+      [{ who: 'forge', failed: 1 }],
+    ]) {
+      expect(after(tries), JSON.stringify(tries)).toBe(week);
+    }
   });
 });
 
@@ -2626,6 +2863,7 @@ describe('turn', () => {
       signal: false,
       rounds: [{ ...quiet, ...rounds[0] }],
       starts: [],
+      tries: [],
     });
   });
 
@@ -2652,6 +2890,7 @@ describe('turn', () => {
       signal: false,
       rounds: [],
       starts: [],
+      tries: [],
     });
   });
 });

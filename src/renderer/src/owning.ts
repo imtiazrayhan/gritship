@@ -68,7 +68,7 @@ export function tasked(ids: readonly number[]): string {
 /** By which rule Helm starts these agents. `gives` is true when Helm gives Forge tasks. */
 export function rule(gives: boolean): string {
   const said =
-    'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. A run that failed counts as a run too.';
+    'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. When a run that Helm started fails, Helm starts it again a few times before the run counts.';
   return gives
     ? `${said} Helm gives Forge tasks too, so Forge can begin on a task of such an agent before you read it.`
     : said;

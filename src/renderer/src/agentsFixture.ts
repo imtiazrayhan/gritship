@@ -53,6 +53,7 @@ export const helm: Helm = {
     signal: 24,
     drafts: 5,
     retry: 30,
+    tries: 3,
     once: 5,
     day: 3,
   },

@@ -35,9 +35,13 @@ export const timed = (helm: Pick<Helm, Timer | 'agents'>): string[] => [
 const runners = (others: readonly string[]) =>
   ['Radar', ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
 
+/** What follows when a run fails that Helm started. */
+const retried = (pace: Pace): string =>
+  `When a run that Helm started fails, Helm starts it again after ${pace.retry} minutes. After ${pace.tries} tries the run counts, and the next one is due as usual.`;
+
 /** What Helm does, said under its name. */
 export function duty(pace: Pace): string {
-  return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is ${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open. Helm changes only the board, and nothing of your product.`;
+  return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is ${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open. ${retried(pace)} Helm changes only the board, and nothing of your product.`;
 }
 
 /**
@@ -75,7 +79,7 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
     ? 'While Helm is on, it has'
     : 'With this switch on, and while Helm is on, Helm has';
   const rule = (name: string, age: string, only = '') =>
-    `${has} ${name} run when its last run is ${age} old, and when it never ran.${only} A run that failed counts as a run too.`;
+    `${has} ${name} run when its last run is ${age} old, and when it never ran.${only} ${retried(pace)}`;
   if (which === 'beacon') {
     return [
       rule('Beacon', `${pace.beacon} days`),

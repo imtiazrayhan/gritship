@@ -3,6 +3,7 @@ import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
+import { nextOf } from './running';
 import {
   ahead,
   asked,
@@ -42,6 +43,7 @@ const pace: Pace = {
   signal: 24,
   drafts: 5,
   retry: 30,
+  tries: 3,
   once: 5,
   day: 3,
 };
@@ -50,7 +52,7 @@ const at = '2026-12-25T12:00:00.000Z';
 describe('duty', () => {
   it('says what Helm does, with the numbers that it works by', () => {
     expect(duty(pace)).toBe(
-      'Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. Helm changes only the board, and nothing of your product.',
+      'Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual. Helm changes only the board, and nothing of your product.',
     );
     expect(duty({ ...pace, stale: 48, quiet: 12, few: 3 })).toContain(
       'when the last run is 48 hours old, or 12 hours old while fewer than 3 tasks are open',
@@ -142,11 +144,14 @@ describe('rhythm, busy and idle with Beacon and Signal', () => {
 describe('routine', () => {
   it('says all that follows from the switch for Beacon, before the user turns it on', () => {
     expect(routine('beacon', false, pace)).toEqual([
-      'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. A run that failed counts as a run too.',
+      'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
       'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
     expect(routine('beacon', false, { ...pace, beacon: 14 })[0]).toContain('is 14 days old');
+    expect(routine('beacon', false, { ...pace, retry: 45, tries: 4 })[0]).toContain(
+      'after 45 minutes. After 4 tries',
+    );
   });
 
   it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
@@ -162,7 +167,7 @@ describe('routine', () => {
 
   it('says that Signal searches the whole web by itself, and that no email is sent', () => {
     expect(routine('signal', false, pace)).toEqual([
-      'With this switch on, and while Helm is on, Helm has Signal run when its last run is 24 hours old, and when it never ran. It does so only while fewer than 5 drafts wait for you. A run that failed counts as a run too.',
+      'With this switch on, and while Helm is on, Helm has Signal run when its last run is 24 hours old, and when it never ran. It does so only while fewer than 5 drafts wait for you. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
       'Signal then works as it does after a press on its button. Claude Code searches the whole web and reads pages of any site, and Signal adds a draft for each person who is worth one email. With this switch on, such a search begins without you.',
       'No email is sent by this. You still read each draft, and you send each one yourself.',
       'Each run works on your Claude plan and can take a few minutes.',
@@ -206,6 +211,16 @@ describe('upcoming', () => {
       'The next run of Beacon is due on 26 December 2026 at 09:30. Helm starts it at its first look after that.',
     );
     expect(upcoming('signal', later, rest, now, 'UTC')).toContain('The next run of Signal is due');
+  });
+
+  it('says after a run that failed that Helm starts it again in half an hour, and not in a week', () => {
+    // As the engine says it 5 minutes after a run of Beacon that Helm started and that failed.
+    const again = helm(due('2026-12-25T12:25:00.000Z'));
+
+    expect(upcoming('beacon', again, rest, now, 'UTC')).toBe(
+      'The next run of Beacon is due on 25 December 2026 at 12:25. Helm starts it at its first look after that.',
+    );
+    expect(nextOf(again, now)).toBe('The next one is today');
   });
 
   it('says that a run is due now, and when Helm starts it', () => {

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents, Often } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Forged, Task } from '../../shared/board';
+import type { Board, Forged, Ran, Task } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type {
   Due,
@@ -25,7 +25,7 @@ import type {
 } from '../../shared/helm';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import type { Signal } from '../../shared/signal';
+import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
@@ -67,6 +67,7 @@ export const PACE: Pace = {
   signal: 24,
   drafts: 5,
   retry: 30,
+  tries: 3,
   once: AT_ONCE,
   day: 3,
 };
@@ -236,35 +237,67 @@ export function brief(
   ].join('\n\n');
 }
 
-/** True when Radar should run now: its last run is old, or not so new while few tasks are open. */
-export function due(board: Pick<Board, 'tasks' | 'last' | 'room'>, now: Date): boolean {
-  if (board.room === 0) return false;
-  if (!board.last) return true;
-  const hours = (now.getTime() - Date.parse(board.last.at)) / 3_600_000;
-  const open = board.tasks.filter((task) => !task.closed).length;
-  return hours >= PACE.stale || (open < PACE.few && hours >= PACE.quiet);
-}
-
-/** When a run is due that comes `hours` after the last one, however that one ended. */
-const after = (last: { at: string } | null, hours: number): Due => ({
-  ok: true,
-  at: last && new Date(Date.parse(last.at) + hours * 3_600_000).toISOString(),
-});
-
 /** The agents of GritShip that Helm has run by the clock, each behind a switch of its own. */
 type Timer = 'beacon' | 'signal';
 
+/** An agent whose runs Helm starts. One of the owner is named by its number. */
+type Runner = 'radar' | Timer | number;
+
+/** How many times in a row Helm had an agent run for one run that was due, and it failed. */
+interface Tries {
+  who: Runner;
+  failed: number;
+}
+
+/** The same number for an agent whose last run is `last`. A run that went well settles it, whoever started that. */
+const failedOf = (who: Runner, last: Ran | Sought | null, tries: readonly Tries[]): number =>
+  last?.ok === false ? (tries.find((one) => one.who === who)?.failed ?? 0) : 0;
+
+/**
+ * When a run is due that comes `hours` after the last one. A run that Helm started and that failed
+ * does not count yet: Helm tries it again after the wait that it keeps after any job that failed.
+ * The last try counts, or a fault that stays would work on the plan of the owner all day.
+ */
+function after(
+  who: Runner,
+  last: Ran | Sought | null,
+  hours: number,
+  tries: readonly Tries[],
+): Due {
+  const failed = failedOf(who, last, tries);
+  const wait = failed > 0 && failed < PACE.tries ? PACE.retry * 60_000 : hours * 3_600_000;
+  return { ok: true, at: last && new Date(Date.parse(last.at) + wait).toISOString() };
+}
+
+/** True when a run is due now. */
+const isDue = (next: Due, now: Date): boolean =>
+  next.ok && (!next.at || Date.parse(next.at) <= now.getTime());
+
+/** True when Radar should run now: its last run is old, or not so new while few tasks are open. */
+export function due(
+  { tasks, last, room }: Pick<Board, 'tasks' | 'last' | 'room'>,
+  now: Date,
+  tries: readonly Tries[] = [],
+): boolean {
+  const open = tasks.filter((task) => !task.closed).length;
+  return (
+    room > 0 && isDue(after('radar', last, open < PACE.few ? PACE.quiet : PACE.stale, tries), now)
+  );
+}
+
 /** When the next run of such an agent is due, as the records on the disk say now. */
-const NEXT: Record<Timer, (name: string, root: string) => Due> = {
-  beacon: (name, root) =>
+const NEXT: Record<Timer, (name: string, root: string, tries: readonly Tries[]) => Due> = {
+  beacon: (name, root, tries) =>
     boardOf(name, root).room === 0
       ? { ok: false, why: 'full' }
-      : after(beaconOf(name, root).last, PACE.beacon * 24),
-  signal: (name, root) => {
+      : after('beacon', beaconOf(name, root).last, PACE.beacon * 24, tries),
+  signal: (name, root, tries) => {
     const { drafts, last, readable } = signalOf(name, root);
     if (!readable) return { ok: false, why: 'unreadable' };
     const waits = drafts.filter((draft) => !draft.closed).length;
-    return waits >= PACE.drafts ? { ok: false, why: 'drafts' } : after(last, PACE.signal);
+    return waits >= PACE.drafts
+      ? { ok: false, why: 'drafts' }
+      : after('signal', last, PACE.signal, tries);
   },
 };
 
@@ -272,12 +305,12 @@ const NEXT: Record<Timer, (name: string, root: string) => Due> = {
 const HOURS: Record<Exclude<Often, 'never'>, number> = { day: 24, week: 7 * 24 };
 
 /** When the next run of each agent of the owner is due that Helm starts, as the records say now. */
-function duesOf(name: string, root: string): Helm['agents'] {
+function duesOf(name: string, root: string, tries: readonly Tries[]): Helm['agents'] {
   const full = boardOf(name, root).room === 0;
   return agentsOf(name, root).agents.flatMap(({ id, often, last }) =>
     often === 'never'
       ? []
-      : [{ id, next: full ? { ok: false, why: 'full' } : after(last, HOURS[often]) }],
+      : [{ id, next: full ? { ok: false, why: 'full' } : after(id, last, HOURS[often], tries) }],
   );
 }
 
@@ -353,6 +386,11 @@ interface Saved {
    * Forge worked on it.
    */
   starts: Start[];
+  /**
+   * The runs that Helm started and that failed, by their agents. Kept here and not only in the
+   * rounds: those are cut, and name an agent of the owner without its number.
+   */
+  tries: Tries[];
   /**
    * There from the moment when the project is added until it started by itself. It stands beside
    * the switches, so that one write turns them on and takes it away. A project from before there
@@ -450,6 +488,14 @@ function startOf(value: unknown): Start | null {
   return { task, at, ...(value['ended'] === true ? { ended: true } : {}) };
 }
 
+function triesOf(value: unknown): Tries | null {
+  if (!isRecord(value) || !count(value['failed'])) return null;
+  const { who, failed } = value;
+  return who === 'radar' || who === 'beacon' || who === 'signal' || count(who)
+    ? { who, failed }
+    : null;
+}
+
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
 
 /**
@@ -465,7 +511,10 @@ function load(folder: string): Saved {
     saved = null;
   }
   if (!isRecord(saved)) {
-    return { on: false, forge: false, beacon: false, signal: false, rounds: [], starts: [] };
+    return {
+      ...{ on: false, forge: false, beacon: false, signal: false },
+      ...{ rounds: [], starts: [], tries: [] },
+    };
   }
   return {
     on: saved['on'] === true,
@@ -479,6 +528,9 @@ function load(folder: string): Saved {
     starts: listOf(saved['starts'])
       .map(startOf)
       .filter((start) => start !== null),
+    tries: listOf(saved['tries'])
+      .map(triesOf)
+      .filter((one) => one !== null),
     ...(saved['owed'] === true ? { owed: true } : {}),
   };
 }
@@ -706,7 +758,47 @@ function timely(next: Due | null, project: Project, folder: string, io: Io): boo
   // One run at a time spares the plan of the owner. The buttons on the screen wait in this way too.
   if ([boardOf, beaconOf, signalOf].some((known) => known(name, io.root).running)) return false;
   if (agentsOf(name, io.root).agents.some((agent) => agent.running)) return false;
-  return !next.at || Date.parse(next.at) <= io.now().getTime();
+  return isDue(next, io.now());
+}
+
+/** How the last run of an agent ended, as its record says now. */
+function lastOf(who: Runner, name: string, root: string): Ran | Sought | null {
+  if (who === 'radar') return boardOf(name, root).last;
+  if (who === 'beacon') return beaconOf(name, root).last;
+  if (who === 'signal') return signalOf(name, root).last;
+  return agentsOf(name, root).agents.find(({ id }) => id === who)?.last ?? null;
+}
+
+/**
+ * Has an agent run, and returns how that went, or why it did not begin. A run that failed is
+ * written down when it ends, and not with the round: Forge can work for an hour after it, and the
+ * app can be closed meanwhile.
+ */
+async function attempt<T extends Ran | Sought>(
+  who: Runner,
+  { name }: Project,
+  folder: string,
+  { root }: Io,
+  run: () => Promise<T | null>,
+): Promise<T | null> {
+  const before = lastOf(who, name, root);
+  const ran = await run();
+  if (begun(ran, lastOf(who, name, root))?.ok === false) {
+    const saved = load(folder);
+    const failed = failedOf(who, before, saved.tries);
+    const others = saved.tries.filter((one) => one.who !== who);
+    // After the last try the run counted. So this one is the first try for the next that was due.
+    const tries = [...others, { who, failed: failed < PACE.tries ? failed + 1 : 1 }];
+    save(folder, { ...saved, tries });
+  }
+  return ran;
+}
+
+/** Forgets the tries of each agent that ran well since then, or that is gone. */
+function forget({ name }: Project, folder: string, root: string): void {
+  const saved = load(folder);
+  const tries = saved.tries.filter(({ who }) => lastOf(who, name, root)?.ok === false);
+  if (tries.length < saved.tries.length) save(folder, { ...saved, tries });
 }
 
 /** Has a part of a round done when it is its turn. Null when it is not done at all. */
@@ -717,14 +809,20 @@ async function lead(project: Project, folder: string, io: Io, step: Step): Promi
   const { name } = project;
   const one = (known: Agents, id: number) => known.agents.find((agent) => agent.id === id);
   const all: Started[] = [];
-  for (const { id } of duesOf(name, io.root)) {
+  const dues = () => duesOf(name, io.root, load(folder).tries);
+  for (const { id } of dues()) {
     const started = await step('own', async () => {
       // Asked again for each: the owner may have changed or removed it while the one before it ran.
-      const due = duesOf(name, io.root).find((agent) => agent.id === id);
+      const due = dues().find((agent) => agent.id === id);
       if (!timely(due?.next ?? null, project, folder, io)) return null;
-      const agent = one(await io.agent(name, id), id);
-      const ran = begun(agent?.last ?? null, one(agentsOf(name, io.root), id)?.last ?? null);
-      return agent && ran ? { name: agent.name, ran } : null;
+      let called = '';
+      const last = await attempt(id, project, folder, io, async () => {
+        const agent = one(await io.agent(name, id), id);
+        called = agent?.name ?? '';
+        return agent?.last ?? null;
+      });
+      const ran = begun(last, one(agentsOf(name, io.root), id)?.last ?? null);
+      return ran && { name: called, ran };
     });
     if (started) all.push(started);
   }
@@ -745,6 +843,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const profile = profileOf(folder);
   const { name } = project;
   if (!profile || readingOf(name, io.root).reading) return;
+  forget(project, folder, io.root);
   const { on } = load(folder);
   /** Notes how far the round is, where it is the first one of a new project. */
   const tell = (did: Partial<First>) => {
@@ -764,19 +863,28 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
   const scouted = await step('radar', async () => {
     const board = boardOf(name, io.root);
-    return !board.running && due(board, io.now()) ? (await io.radar(name)).last : null;
+    return !board.running && due(board, io.now(), load(folder).tries)
+      ? attempt('radar', project, folder, io, async () => (await io.radar(name)).last)
+      : null;
   });
   tell({ radar: scouted });
   const radar = begun(scouted, boardOf(name, io.root).last);
   /** When a run of Beacon or Signal is due, where its switch is on. */
-  const next = (which: Timer) => (load(folder)[which] ? NEXT[which](name, io.root) : null);
+  const next = (which: Timer) => {
+    const saved = load(folder);
+    return saved[which] ? NEXT[which](name, io.root, saved.tries) : null;
+  };
   const looked = await step('beacon', async () =>
-    timely(next('beacon'), project, folder, io) ? (await io.beacon(name)).last : null,
+    timely(next('beacon'), project, folder, io)
+      ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
+      : null,
   );
   tell({ beacon: looked });
   const beacon = begun(looked, beaconOf(name, io.root).last);
   const sought = await step('signal', async () =>
-    timely(next('signal'), project, folder, io) ? (await io.signal(name)).last : null,
+    timely(next('signal'), project, folder, io)
+      ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
+      : null,
   );
   tell({ signal: sought });
   const signal = begun(sought, signalOf(name, io.root).last);
@@ -798,7 +906,7 @@ let upcoming: number | null = null;
 const going = new Map<string, Promise<void>>();
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
-  const { on, forge, beacon, signal, rounds, starts } = load(folder);
+  const { on, forge, beacon, signal, rounds, starts, tries } = load(folder);
   const { tasks } = boardOf(project.name, root);
   // Forge works on this one already, and until its change is there the task looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -815,9 +923,9 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     waits: waiting(tasks).map((task) => task.id),
     rounds,
-    beacon: { on: beacon, next: NEXT.beacon(project.name, root) },
-    signal: { on: signal, next: NEXT.signal(project.name, root) },
-    agents: duesOf(project.name, root),
+    beacon: { on: beacon, next: NEXT.beacon(project.name, root, tries) },
+    signal: { on: signal, next: NEXT.signal(project.name, root, tries) },
+    agents: duesOf(project.name, root, tries),
     forge: {
       on: forge,
       next: next?.id ?? null,

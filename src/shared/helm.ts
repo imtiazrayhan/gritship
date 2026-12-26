@@ -94,6 +94,11 @@ export interface Pace {
    * do the work.
    */
   retry: number;
+  /**
+   * How many times Helm has an agent run for one run that is due, when each of them fails. After
+   * the last one the run counts, and the next one is due at the usual pace.
+   */
+  tries: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
   once: number;
   /** How many times Helm may give Forge a task of one project on one day of the calendar. */

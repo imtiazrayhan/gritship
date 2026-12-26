@@ -125,7 +125,7 @@ describe('intro', () => {
 describe('rule', () => {
   it('says when Helm starts these agents', () => {
     expect(rule(false)).toBe(
-      'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. A run that failed counts as a run too.',
+      'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. When a run that Helm started fails, Helm starts it again a few times before the run counts.',
     );
   });
 
