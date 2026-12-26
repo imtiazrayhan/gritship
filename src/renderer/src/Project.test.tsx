@@ -6,6 +6,7 @@ import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
 import { helm } from './agentsFixture';
 import { after, type Desk, type Facts, type Said, type State } from './desk';
+import { BROKEN } from './owning';
 import { View } from './Project';
 import type { Place } from './route';
 
@@ -142,6 +143,14 @@ describe('View', () => {
     expect(title(agent)).toHaveLength(1);
     expect(agent).toContain('This agent is not in the project any more.');
     expect(agent).toMatch(/<main>.*href="#\/p\/thing".*<\/main>/);
+  });
+
+  it('does not say that an agent is gone when the record of the agents cannot be read', () => {
+    const agents = { ...facts.agents, agents: [], readable: false };
+    const html = drawn({ on: 'agent', who: 2 }, { agents });
+    expect(title(html)).toEqual(['Agent 2']);
+    expect(html).not.toContain('This agent is not in the project any more.');
+    expect(html).toContain(`<p class="note problem">${BROKEN} <a href="#/p/thing">`);
   });
 
   it('does not say so before the app said what is there', () => {

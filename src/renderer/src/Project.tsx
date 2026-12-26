@@ -12,6 +12,7 @@ import { NewAgentScreen } from './NewAgentScreen';
 import { NewTaskScreen } from './NewTaskScreen';
 import { OverviewScreen } from './OverviewScreen';
 import { OwnScreen } from './OwnScreen';
+import { BROKEN } from './owning';
 import { Head, nameOf } from './Parts';
 import { refusal } from './planning';
 import { RadarScreen } from './RadarScreen';
@@ -80,11 +81,20 @@ function called(place: Place, { board, agents }: Facts): string {
 }
 
 /** A place whose screen has nothing to show: why, and the way on. */
-function Instead({ title, why, href, link }: Record<'title' | 'why' | 'href' | 'link', string>) {
+function Instead({
+  title,
+  why,
+  problem = false,
+  href,
+  link,
+}: Record<'title' | 'why' | 'href' | 'link', string> & {
+  /** True when something is broken, and not only gone. */
+  problem?: boolean;
+}) {
   return (
     <>
       <Head title={title} />
-      <p className="note">
+      <p className={problem ? 'note problem' : 'note'}>
         {why} <a href={href}>{link}</a>
       </p>
     </>
@@ -102,6 +112,8 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
     agents: ids(facts.agents?.agents),
   };
   const land = landed(place, there);
+  // Then the list of the agents is empty, and that does not tell whether this one is gone.
+  const broken = place.on === 'agent' && facts.agents?.readable === false;
   // Only a reading fills the other screens, and it is started on the overview. The connections of
   // mail and the services in Settings need none.
   const unread =
@@ -122,8 +134,11 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
           why={
             place.on === 'task'
               ? refusal('gone', null)
-              : 'This agent is not in the project any more.'
+              : broken
+                ? BROKEN
+                : 'This agent is not in the project any more.'
           }
+          problem={broken}
           href={to(project.name, land)}
           link={place.on === 'task' ? 'Show the tasks' : 'Show the overview'}
         />
