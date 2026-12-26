@@ -4,7 +4,7 @@ import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { stopped } from './forging';
 import { Icon } from './Icon';
-import { By, Columns, Head, nameOf, Panel, Said, Two } from './Parts';
+import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Two } from './Parts';
 import { clock, doer, ending, filer, headed, paragraphs, rank, refused, verdict } from './planning';
 import { to } from './route';
 import { Standing } from './Standing';
@@ -196,9 +196,12 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
           </div>
         )}
         {forge.task === id && typeof acts?.stop === 'function' && (
-          <button type="button" className="button" onClick={acts.stop}>
-            Stop
-          </button>
+          <>
+            <Elapsed />
+            <button type="button" className="button" onClick={acts.stop}>
+              Stop
+            </button>
+          </>
         )}
         <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />
       </Head>

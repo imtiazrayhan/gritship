@@ -98,6 +98,15 @@ const bridge: Bridge = {
   usage: {
     known: () => ipcRenderer.invoke('usage:known'),
   },
+  events: {
+    onChanged: (listener) => {
+      const handle = (_event: Electron.IpcRendererEvent, project: unknown) => {
+        listener(typeof project === 'string' ? project : null);
+      };
+      ipcRenderer.on('gritship:changed', handle);
+      return () => ipcRenderer.removeListener('gritship:changed', handle);
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

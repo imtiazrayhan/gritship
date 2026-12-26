@@ -304,6 +304,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
    */
   let stamp = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let stopPush: (() => void) | undefined;
 
   const set = (next: Partial<State>) => {
     state = { ...state, ...next };
@@ -743,10 +744,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         first();
         glance();
         timer = setInterval(glance, LOOK);
+        stopPush = app.events?.onChanged((changed) => {
+          if (!changed || changed === name) glance();
+        });
       }
       return () => {
         listeners.delete(heard);
-        if (!listeners.size) clearInterval(timer);
+        if (!listeners.size) {
+          clearInterval(timer);
+          stopPush?.();
+          stopPush = undefined;
+        }
       };
     },
     leave: (place) => {

@@ -7,6 +7,8 @@ import {
   By,
   Columns,
   Dot,
+  Elapsed,
+  formatElapsed,
   Head,
   More,
   Panel,
@@ -271,5 +273,12 @@ describe('the small pieces', () => {
     expect(renderToStaticMarkup(<Columns wide="One" side="Two" ratio={[2, 1]} />)).toBe(
       '<div class="columns"><div style="flex-grow:2">One</div><div style="flex-grow:1">Two</div></div>',
     );
+  });
+
+  it('formats and renders an elapsed live run clock', () => {
+    expect(formatElapsed(0)).toBe('0s');
+    expect(formatElapsed(45_000)).toBe('45s');
+    expect(formatElapsed(135_000)).toBe('2m 15s');
+    expect(renderToStaticMarkup(<Elapsed since={1000} />)).toContain('Running · 0s');
   });
 });

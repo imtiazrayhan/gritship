@@ -1,6 +1,6 @@
 // The pieces that more than one screen draws. None of them asks the app for anything. How they
 // look is in app.css.
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doer } from '../../shared/activity';
 import type { Line } from './beaconing';
@@ -298,6 +298,29 @@ export function Switch({
         {children}
       </div>
     </div>
+  );
+}
+
+/** Formats an elapsed duration in ms as a compact live clock like "42s" or "2m 15s". */
+export function formatElapsed(ms: number): string {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+}
+
+/** Live elapsed clock shown beside a Stop button while an agent job is running. */
+export function Elapsed({ since }: { since?: number }) {
+  const [started] = useState(() => since ?? Date.now());
+  const [now, setNow] = useState(() => since ?? Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="elapsed" aria-live="off">
+      {`Running · ${formatElapsed(now - started)}`}
+    </span>
   );
 }
 

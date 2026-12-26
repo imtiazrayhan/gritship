@@ -63,6 +63,7 @@ import {
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
 import { usageSummary } from './engine/usage';
+import { notifyChanged } from './events';
 import {
   correct as correctLogin,
   lasts,
@@ -251,7 +252,11 @@ function start(): void {
   // The page also asks this to hear how a reading ends that goes on. Only a plain yes says so.
   answer('projects:read', (name, going) => read(name, alone, going === true));
   answer('projects:correct', (name, words) => correct(name, words));
-  answer('projects:stop', (name) => stopScope(name));
+  answer('projects:stop', (name) => {
+    const stopped = stopScope(name);
+    if (stopped) notifyChanged(typeof name === 'string' ? name : undefined);
+    return stopped;
+  });
   answer('projects:remove', (name) => {
     const res = removeProject(name);
     freshMenu();
@@ -347,13 +352,16 @@ function start(): void {
   });
   answer('usage:known', () => usageSummary());
 
-  // Deliver opt-in native macOS notifications when agents finish key milestones.
+  // Deliver opt-in native macOS notifications when agents finish key milestones,
+  // and push an immediate refresh signal to open windows.
   onNote((folder, entries) => {
-    if (!readPrefs().notifications) return;
     const projectName = basename(folder);
-    for (const entry of entries) {
-      const notice = summarizeNote(projectName, entry);
-      if (notice) deliverNotice(notice, (hash) => showWindow(hash));
+    notifyChanged(projectName);
+    if (readPrefs().notifications) {
+      for (const entry of entries) {
+        const notice = summarizeNote(projectName, entry);
+        if (notice) deliverNotice(notice, (hash) => showWindow(hash));
+      }
     }
     freshMenu();
   });

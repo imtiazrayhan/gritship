@@ -3,7 +3,7 @@ import type { Line } from './beaconing';
 import { runsOf } from './counting';
 import type { Screen } from './desk';
 import { Folded } from './Folded';
-import { Columns, Head, Panel, Rows, Said, Stats, type Stat } from './Parts';
+import { Columns, Elapsed, Head, Panel, Rows, Said, Stats, type Stat } from './Parts';
 import { to, type Who } from './route';
 import { atWork } from './surveying';
 import { found, line, result, when } from './telling';
@@ -84,9 +84,12 @@ export function AgentScreen({
     <>
       <Head title={name} dot={who} sub={sub}>
         {running && stop && (
-          <button type="button" className="button" onClick={stop}>
-            Stop
-          </button>
+          <>
+            <Elapsed />
+            <button type="button" className="button" onClick={stop}>
+              Stop
+            </button>
+          </>
         )}
         {action}
       </Head>

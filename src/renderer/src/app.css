@@ -930,6 +930,13 @@ dialog > .row {
   list-style: disc;
 }
 
+.elapsed {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- Forms */
 
 .words {

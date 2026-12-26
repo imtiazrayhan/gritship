@@ -222,4 +222,8 @@ export interface Bridge {
     /** Aggregate local AI plan usage over today and the last 7 days. */
     known(): Promise<UsageSummary>;
   };
+  /** Optional main-to-renderer push notifications for instant UI updates. */
+  events?: {
+    onChanged(listener: (project: string | null) => void): () => void;
+  };
 }
