@@ -479,12 +479,12 @@
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
-            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project. Where Helm has Beacon run, it then starts a run at its next look.</td></tr>
+            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project. Where Helm has Beacon run, it then starts a run at its next look. The screen of Beacon still lists its past runs from <code>activity.json</code>, until you delete that file too.</td></tr>
             <tr><td>Remove all your own agents of a project</td><td><code>agents.json</code> in the folder of the project. Their tasks stay in <code>board.json</code>. To remove one agent, press “Remove” on its screen.</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>
             <tr><td>Switch the release off for a project, and forget its live page and your script</td><td><code>release.json</code> in the folder of the project</td></tr>
-            <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look.</td></tr>
+            <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look. The words about its past runs stay in <code>activity.json</code> and can name a person, so delete that file too.</td></tr>
             <tr><td>Forget the past runs of the agents, and what else they did</td><td><code>activity.json</code> in the folder of the project. The tasks and the drafts stay.</td></tr>
             <tr><td>Remove a mail connection</td><td>Nothing by hand: press “Remove” in the part “Mail” of the settings of any project.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
