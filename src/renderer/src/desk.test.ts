@@ -4,8 +4,9 @@ import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Connection, Form } from '../../shared/mail';
 import type { Project } from '../../shared/project';
-import { LOOK, openDesk, working } from './desk';
+import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
+import type { Place } from './route';
 
 const project: Project = {
   name: 'thing',
@@ -99,7 +100,7 @@ describe('openDesk', () => {
     expect(said.agent).toContain('no agents');
     expect(said.log).toContain('no log');
     // The user can go to another screen and find it there.
-    desk.leave();
+    desk.leave({ on: 'agent', who: 'beacon' });
     expect(desk.now().said.beacon).toContain('no beacon');
 
     known.mockResolvedValue(board(['One']) as never);
@@ -182,7 +183,7 @@ describe('openDesk', () => {
     expect(there.board?.known).toHaveBeenCalledTimes(1);
     expect(desk.now().facts.board?.tasks).toHaveLength(1);
     // A change of the screen asks nothing, and loses nothing.
-    desk.leave();
+    desk.leave({ on: 'overview' });
     first();
     await vi.advanceTimersByTimeAsync(LOOK);
     expect(there.board?.known).toHaveBeenCalledTimes(2);
@@ -257,11 +258,58 @@ describe('openDesk', () => {
     desk.acts.send(3, 'gmail');
     await settle();
     expect(desk.now().said.task?.at).toBe(1);
-    desk.leave();
+    desk.leave({ on: 'task', id: 1 });
     expect(desk.now().said.task).toBeUndefined();
     expect(desk.now().said.radar).toContain('boom');
     expect(desk.now().posted[3]).toMatchObject({ problem: true });
     expect(desk.now().doing).toEqual({});
+  });
+
+  // On the one long screen of before, a refusal was always in sight.
+  it('keeps a refusal that comes after its screen was left, until the user saw it', async () => {
+    const presses: [keyof Said, Place, (desk: Desk) => void][] = [
+      ['task', { on: 'task', id: 1 }, ({ acts }) => acts.forge(1, 'code')],
+      ['task', { on: 'task', id: 1 }, ({ acts }) => acts.pull(1)],
+      ['helm', { on: 'agent', who: 'helm' }, ({ acts }) => acts.look()],
+      ['helm', { on: 'agent', who: 'beacon' }, ({ acts }) => acts.turn('beacon', true)],
+      ['release', { on: 'agent', who: 'forge' }, ({ acts }) => acts.release(true, 'a.example')],
+      ['script', { on: 'agent', who: 'forge' }, ({ acts }) => acts.script('test:live')],
+      ['services', { on: 'settings' }, ({ acts }) => acts.speed(true, 'a.example')],
+      ['mail', { on: 'settings' }, ({ acts }) => acts.connect({ service: 'gmail' } as Form)],
+      ['tend', { on: 'agent', who: 2 }, ({ acts }) => acts.pace(2, 'day')],
+      ['tend', { on: 'new-agent' }, ({ acts }) => void acts.addAgent({} as never)],
+      [
+        'draft',
+        { on: 'drafts', tab: 'waiting', id: null },
+        ({ acts }) => acts.mark(3, 'dismissed'),
+      ],
+    ];
+    for (const [spot, place, press] of presses) {
+      const answer = later<never>();
+      const ask = () => answer.promise;
+      const desk = openDesk(
+        project,
+        app({
+          forge: { work: ask, page: ask },
+          helm: { round: ask, beacon: ask },
+          release: { turn: ask, script: ask },
+          services: { speed: ask },
+          mail: { connect: ask },
+          agents: { pace: ask, add: ask },
+          signal: { mark: ask },
+        }),
+      );
+      desk.listen(() => {});
+      press(desk);
+      desk.leave(place);
+      answer.fail(new Error('boom'));
+      await settle();
+      desk.leave({ on: 'changes' });
+      expect(desk.now().said[spot], spot).toBeDefined();
+      // The user came back, and it stood there.
+      desk.leave(place);
+      expect(desk.now().said[spot], spot).toBeUndefined();
+    }
   });
 
   it('shows Forge at work from the press on, and says at the task why it did not begin', async () => {

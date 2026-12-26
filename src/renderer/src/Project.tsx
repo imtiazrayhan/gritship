@@ -142,7 +142,8 @@ export function Project({ project, ai, place }: { project: Shared; ai: AiState; 
   const [desk] = useState(() => openDesk(project, window.gritship));
   const state = useSyncExternalStore(desk.listen, desk.now);
   const screen = screenOf({ at: 'project', name: project.name, place });
-  useEffect(() => () => desk.leave(), [desk, screen]);
+  // A tab is the same screen, so it does not matter with which one the user came or left.
+  useEffect(() => () => desk.leave(place), [desk, screen]);
 
   return <View desk={desk} state={state} ai={ai} place={place} />;
 }

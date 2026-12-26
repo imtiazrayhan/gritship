@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Project } from '../../shared/project';
-import type { Desk, Facts, State } from './desk';
+import { helm } from './agentsFixture';
+import { after, type Desk, type Facts, type Said, type State } from './desk';
 import { View } from './Project';
 import type { Place } from './route';
 
@@ -87,16 +88,15 @@ const facts: Facts = {
   services: null,
   mail: [],
 };
-const drawn = (place: Place, known: object = {}) => {
-  const state: State = {
-    facts: { ...facts, ...known } as Facts,
-    doing: {},
-    said: {},
-    posted: {},
-  };
-  return renderToStaticMarkup(
-    <View desk={{ project, acts: {} } as unknown as Desk} state={state} ai={ai} place={place} />,
-  );
+const drawn = (
+  place: Place,
+  known: object = {},
+  said: Partial<Said> = {},
+  of: Project = project,
+) => {
+  const state: State = { facts: { ...facts, ...known } as Facts, doing: {}, said, posted: {} };
+  const desk = { project: of, acts: {} } as unknown as Desk;
+  return renderToStaticMarkup(<View desk={desk} state={state} ai={ai} place={place} />);
 };
 /** The title of a screen, without the dot of an agent. */
 const title = (html: string) =>
@@ -163,5 +163,38 @@ describe('View', () => {
     }
     // Until the app answered, nobody knows whether it was read.
     expect(drawn({ on: 'changes' }, { profile: null })).not.toContain(words);
+  });
+
+  // A refusal goes away when a screen that shows it is left. If the two did not agree on what a
+  // screen shows, one would be lost before anybody read it.
+  it('shows what was said of a press on each screen that takes it away, and on no other', () => {
+    const known = {
+      helm,
+      release: { on: false, url: null },
+      services: { github: false, gmail: false, speed: false },
+    };
+    const text = 'It was not done.';
+    const website = { ...project, repo: null, site: 'https://www.example.com/' };
+    const all: [Partial<Said>, Project][] = [
+      [{ helm: { text, problem: true } }, project],
+      [{ helm: { text, problem: false } }, project],
+      [{ helm: { text, problem: true } }, website],
+      [{ task: { at: 9, text } }, project],
+      [{ task: { at: null, text } }, project],
+      [{ tend: { at: 2, text } }, project],
+      [{ tend: { at: null, text } }, project],
+      [{ release: text }, project],
+      [{ script: text }, project],
+      [{ services: { at: 'speed', text } }, project],
+      [{ draft: { at: 3, text } }, project],
+      [{ mail: { at: 'gmail', text } }, project],
+    ];
+    for (const [said, of] of all) {
+      for (const [place, name] of places) {
+        const goes = Object.keys(after(said, place, of)).length === 0;
+        const shows = drawn(place, known, said, of).includes(text);
+        expect(shows, `${JSON.stringify(said)} on ${name}`).toBe(goes);
+      }
+    }
   });
 });

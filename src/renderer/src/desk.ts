@@ -22,6 +22,7 @@ import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
 import { refusal } from './planning';
 import { trouble } from './reading';
+import type { Place } from './route';
 import { refusal as unmarked, unopened, unsent } from './signaling';
 import { idle, timed, type Timer } from './steering';
 
@@ -149,10 +150,11 @@ export interface Desk {
    */
   listen(heard: () => void): () => void;
   /**
-   * Called when the screen changes. What was said of a press on the screen that is left goes away.
-   * How a run ended stays, and so does every word about the sending of a draft.
+   * Called when the user leaves the screen of a place. What was said of a press goes away once it
+   * stood there to be read. How a run ended stays, and so does every word about the sending of a
+   * draft.
    */
-  leave(): void;
+  leave(place: Place): void;
   acts: Acts;
 }
 
@@ -165,17 +167,44 @@ export interface Screen {
 
 /**
  * What is said of a run, which can end while the user is on another screen, and of a part that the
- * app could not be asked for.
+ * app could not be asked for. It stays until the next try.
  */
-const STAYS = [
-  'read',
-  'radar',
-  'beacon',
-  'signal',
-  'agent',
-  'log',
-] as const satisfies (keyof Said)[];
-type Stays = (typeof STAYS)[number];
+type Stays = 'read' | 'radar' | 'beacon' | 'signal' | 'agent' | 'log';
+
+/**
+ * True for a place whose screen shows what is said at a spot. An answer can come after the user
+ * left the screen of the press, so nothing goes away before the user saw it. Project.test.tsx draws
+ * each screen and holds it to this.
+ */
+const STANDS: {
+  [K in Exclude<keyof Said, Stays>]: (said: Said[K], place: Place, project: Project) => boolean;
+} = {
+  // The screens with a switch of Helm say why it was not turned, and no other word of Helm.
+  helm: ({ problem }, place, { repo }) =>
+    place.on === 'agent' &&
+    (place.who === 'helm' ||
+      (problem && (place.who === 'beacon' || place.who === 'signal')) ||
+      (problem && place.who === 'forge' && repo !== null)),
+  task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task',
+  tend: ({ at }, place) =>
+    at === null ? place.on === 'new-agent' : place.on === 'agent' && place.who === at,
+  release: (_, place) => place.on === 'agent' && place.who === 'forge',
+  script: (_, place) => place.on === 'agent' && place.who === 'forge',
+  services: (_, { on }) => on === 'settings',
+  draft: (_, { on }) => on === 'drafts',
+  mail: (_, { on }) => on === 'settings',
+};
+
+/** What is still said after the user left a place. */
+export function after(said: Partial<Said>, place: Place, project: Project): Partial<Said> {
+  const left = { ...said };
+  const leave = <K extends keyof typeof STANDS>(spot: K) => {
+    const what = said[spot];
+    if (what !== undefined && STANDS[spot](what, place, project)) delete left[spot];
+  };
+  for (const spot of Object.keys(STANDS) as (keyof typeof STANDS)[]) leave(spot);
+  return left;
+}
 
 const failed = (error: unknown) =>
   trouble('failed', error instanceof Error ? error.message : String(error));
@@ -541,11 +570,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         if (!listeners.size) clearInterval(timer);
       };
     },
-    leave: () => {
-      const said: Partial<Said> = {};
-      for (const spot of STAYS) if (state.said[spot]) said[spot] = state.said[spot];
-      set({ said });
-    },
+    leave: (place) => set({ said: after(state.said, place, project) }),
     acts,
   };
 }
