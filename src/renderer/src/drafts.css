@@ -20,14 +20,27 @@
   border-radius: 10px;
 }
 
-/* Under a list the draft would be out of sight, so in a narrow window it stays beside it too. */
-@media (max-width: 1100px) {
+/* Keep a readable list width side-by-side on desktop; stack cleanly on narrow windows (900-1040px)
+   so neither the draft list nor the email body gets crushed into an unreadable strip. */
+.drafts > .columns > div:first-child {
+  min-width: 260px;
+}
+
+@media (max-width: 1040px) {
   .drafts > .columns {
-    flex-wrap: nowrap;
+    flex-direction: column;
+    flex-wrap: wrap;
   }
 
   .drafts > .columns > div {
-    flex-basis: 0;
+    flex-basis: auto;
+    min-width: 0;
+  }
+
+  .drafts > .columns > div:last-child {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
   }
 }
 
