@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- A link for the people who are invited. An invitation holds one address of `www.gritship.com` that cannot be guessed, and that stays the same for every version. It leads to the newest `.dmg`, which is in a Blob store of Vercel. The README says how a release gets there.
+
 ## 0.1.0 - 2026-12-26
 
 ### Added

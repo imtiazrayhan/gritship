@@ -62,7 +62,7 @@ Releasing to a live product without a person watching is the risky part. Each ch
 
 You need a Mac with Apple silicon and macOS 13 or newer. Open the `.dmg`, and drag GritShip onto the folder Applications.
 
-The [releases page](https://github.com/imtiazrayhan/gritship/releases) of this repo holds the `.dmg`. It is private, as the repo is, so an invited person cannot download from it. The website says that the invitation holds the link to the file. A place for that file, which an invited person can reach, is not set up yet.
+The [releases page](https://github.com/imtiazrayhan/gritship/releases) of this repo holds the `.dmg` of each version. It is private, as the repo is, so an invited person cannot download from it. An invitation holds a link instead: an address of `www.gritship.com` that cannot be guessed, and that stays the same for every version. It sends the browser on to the newest `.dmg`, which is in a Blob store of Vercel.
 
 macOS does not open the app at first, because the project has no Apple Developer ID and Apple has not checked the app. [Download the app](https://www.gritship.com/docs/download) in the docs says how to open it, and what you trust when you do. You can also make the app yourself, with `npm run dist`.
 
@@ -82,3 +82,15 @@ npm run dist     # the build, packed into a .dmg in dist/; publishes nothing
 The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.
 
 A pushed version tag makes a release. The tag is the version in `package.json` with a `v` in front, such as `v1.2.0`. `.github/workflows/release.yml` runs the checks, makes the `.dmg`, and puts it on the releases page.
+
+An invited person does not get the file from there. After a release, put the `.dmg` into the Blob store `gritship-downloads` of Vercel, in a new folder with a name that cannot be guessed. Then point the link of the invitations at it. That link is a redirect of the Vercel project of the website. It is kept on Vercel and not in `vercel.json`, so the repo does not hold the address.
+
+```sh
+gh release download v1.2.0 --pattern '*.dmg'
+vercel blob put GritShip-1.2.0-arm64.dmg --access public --pathname "$(openssl rand -hex 12)/GritShip-1.2.0-arm64.dmg"
+vercel redirects list    # shows the link: its address begins with /get/
+vercel redirects add /get/<the rest of the link> <the address that the upload printed> --status 307 --yes
+vercel redirects promote <the id that the last command printed> --yes
+```
+
+Run these in a folder that `vercel link` connected to the project of the website. `vercel env pull` writes the token of the store into `.env.local` there, as `BLOB_READ_WRITE_TOKEN`. Version 56 of the tool uploaded only after the line `VERCEL_OIDC_TOKEN` was taken out of that file. The redirect answers with 307, so no browser keeps the address of an old file.
