@@ -124,6 +124,29 @@ describe('OverviewScreen', () => {
     ]);
   });
 
+  it('includes waiting Signal drafts, proposals, and the 24-hour digest on Overview', () => {
+    const html = drawn({
+      board: {
+        tasks: [
+          task(20, { agent: 'growth', auto: false, outside: { able: true } }),
+          task(21, { priority: 'p1', auto: false }),
+        ],
+        limits: { open: 40, run: 5 },
+      },
+      signal: {
+        drafts: [
+          { id: 1, name: 'Maya', site: 'maya.example' },
+          { id: 2, name: '', site: 'blog.example' },
+        ],
+      },
+    });
+    expect(part(html, 'Waiting for you')).toContain('Needs approval');
+    expect(part(html, 'Waiting for you')).toContain('Needs you');
+    expect(part(html, 'Waiting for you')).toContain('2 outreach drafts ready to review');
+    expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/drafts"');
+    expect(html).toContain('Last 24 hours: 1 pull request opened.');
+  });
+
   it('has a row for each of the five and for each agent of the user', () => {
     expect(rows(part(drawn(), 'Agents'))).toEqual([
       ['#/p/thing/agents/helm', 'Helm', 'Looks again in 6 minutes'],

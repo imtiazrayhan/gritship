@@ -5,7 +5,7 @@ import type { Bridge } from '../../shared/bridge';
 import type { Added, Project } from '../../shared/project';
 import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './adding';
 import { Command } from './Command';
-import { waitsForYou } from './counting';
+import { totalWaiting } from './counting';
 import { LOOK, working, type Facts } from './desk';
 import { Badge, By, Head, More, Panel, Rows, Said, Two } from './Parts';
 import { FIVE, to } from './route';
@@ -129,7 +129,7 @@ export function Listed({
   });
   const row = (project: Project) => {
     const facts = seen.get(project.name)?.facts;
-    const waiting = facts ? waitsForYou(facts).length : 0;
+    const waiting = facts ? totalWaiting(facts) : 0;
     return {
       key: project.name,
       href: to(project.name, { on: 'overview' }),

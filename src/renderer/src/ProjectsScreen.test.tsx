@@ -141,6 +141,18 @@ describe('Listed', () => {
       ['example.com', 'A website without a repo', '1'],
     ]);
     expect(html.match(/class="badge blue"/g)).toHaveLength(1);
+
+    const withDrafts = {
+      ...calm,
+      signal: { running: false, drafts: [{ id: 1, name: 'A', site: 'a.example' }] },
+      helm: { waits: [], busy: false, asks: true },
+    };
+    expect(rows([['thing', seen(withDrafts)]]).words[0]).toEqual([
+      'thing',
+      'github.com/o/thing',
+      '2',
+      '1',
+    ]);
   });
 
   it('names each agent that works now, also one of the user', () => {

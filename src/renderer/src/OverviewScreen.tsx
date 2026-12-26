@@ -1,18 +1,29 @@
-import { chart, pushes, standing, waitsForYou, week } from './counting';
+import {
+  chart,
+  pushes,
+  standing,
+  totalWaiting,
+  waitingDrafts,
+  waitsForYou,
+  week,
+} from './counting';
 import type { Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
 import { FirstRun } from './FirstRun';
 import './overview.css';
 import { Badge, By, Columns, Dot, Head, nameOf, Panel, Rows, Said, Stats, Two } from './Parts';
+import { filer } from './planning';
 import { blocked } from './reading';
 import { FIVE, to, type Who } from './route';
+import { whom } from './signaling';
 import { firstRun } from './starting';
 import {
   about,
   adds,
   atWork,
   brief,
+  digest,
   faults,
   gives,
   landing,
@@ -69,6 +80,56 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
     const stands = standing(task, state.facts);
     return stands ? [{ task, stands }] : [];
   });
+  const openDrafts = waitingDrafts(state.facts);
+  const waitingTotal = totalWaiting(state.facts);
+  const recentDigest = !first ? digest(log) : null;
+  const waitingRows = [
+    ...waits.map(({ task, stands }) => {
+      const who =
+        stands.kind === 'question'
+          ? ('helm' as const)
+          : stands.kind === 'approval' || stands.kind === 'owner'
+            ? filer(task, tasks)
+            : ('forge' as const);
+      return {
+        key: `task-${task.id}`,
+        href: to(project.name, { on: 'task', id: task.id }),
+        cells: [
+          <Two key="task" title={task.title} sub={about(task)} />,
+          <Badge key="stands" tone={stands.tone}>
+            {stands.text}
+          </Badge>,
+          <By key="who" who={who} />,
+        ],
+      };
+    }),
+    ...(openDrafts.length > 0
+      ? [
+          {
+            key: 'signal-drafts',
+            href: to(project.name, { on: 'drafts', tab: 'waiting', id: null }),
+            cells: [
+              <Two
+                key="drafts"
+                title={
+                  openDrafts.length === 1
+                    ? `Outreach draft for ${whom(openDrafts[0]!)}`
+                    : `${openDrafts.length} outreach drafts ready to review`
+                }
+                sub={openDrafts
+                  .slice(0, 3)
+                  .map((draft) => whom(draft))
+                  .join(', ')}
+              />,
+              <Badge key="stands" tone="blue">
+                {openDrafts.length === 1 ? 'Draft to review' : `${openDrafts.length} drafts`}
+              </Badge>,
+              <By key="who" who="signal" />,
+            ],
+          },
+        ]
+      : []),
+  ];
   const pushed = pushes(tasks, log);
   const days = chart(pushed);
   const lines = log?.slice(0, 3) ?? [];
@@ -94,13 +155,21 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
       ) : (
         <>
           <Said line={faults(state, ['radar', 'log'])} />
+          {recentDigest && (
+            <Panel label="Recent progress">
+              <p className="body note">{recentDigest}</p>
+            </Panel>
+          )}
           {board && helm && (
             <Stats
               items={[
                 {
                   name: 'Waiting for you',
-                  value: waits.length,
-                  words: summed(waits.map(({ stands }) => stands)),
+                  value: waitingTotal,
+                  words: summed(
+                    waits.map(({ stands }) => stands),
+                    { drafts: openDrafts.length, asks: helm.asks === true },
+                  ),
                 },
                 {
                   name: 'Open tasks',
@@ -131,22 +200,8 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
             wide={
               <>
                 <Panel title="Waiting for you">
-                  {waits.length > 0 ? (
-                    <Rows
-                      cols="minmax(0, 1fr) 150px 84px"
-                      first={5}
-                      items={waits.map(({ task, stands }) => ({
-                        key: task.id,
-                        href: to(project.name, { on: 'task', id: task.id }),
-                        cells: [
-                          <Two key="task" title={task.title} sub={about(task)} />,
-                          <Badge key="stands" tone={stands.tone}>
-                            {stands.text}
-                          </Badge>,
-                          <By key="who" who={stands.kind === 'question' ? 'helm' : 'forge'} />,
-                        ],
-                      }))}
-                    />
+                  {waitingRows.length > 0 ? (
+                    <Rows cols="minmax(0, 1fr) 150px 84px" first={6} items={waitingRows} />
                   ) : (
                     board && <p className="body note">Nothing waits for you.</p>
                   )}

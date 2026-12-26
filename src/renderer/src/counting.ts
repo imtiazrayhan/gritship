@@ -16,7 +16,7 @@ import { wait } from './steering';
 /** What is out of the usual with a task: the badge that its row has. */
 export interface Standing {
   /** works: an agent is on it. The others wait for the user. */
-  kind: 'works' | 'question' | 'check' | 'release' | 'change' | 'stopped';
+  kind: 'works' | 'question' | 'check' | 'release' | 'change' | 'stopped' | 'approval' | 'owner';
   text: string;
   tone: Tone;
 }
@@ -40,7 +40,15 @@ export function standing(
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
   }
   const did = task.forged;
-  if (!did) return null;
+  if (!did) {
+    // Proposals (such as Beacon pages or tasks from GitHub issues / Gmail) wait for the user's click.
+    if (task.outside?.able) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+    // High-priority findings that Forge cannot fix alone also need the user's attention.
+    if (task.priority === 'p1' && task.auto === false && task.by !== 'you') {
+      return { kind: 'owner', text: 'Needs you', tone: 'blue' };
+    }
+    return null;
+  }
   if (!did.ok) {
     // Helm gives a task again for which no AI was there. So it does not wait for the user.
     return did.why === 'later' ? null : { kind: 'stopped', text: 'Forge stopped', tone: 'amber' };
@@ -57,6 +65,18 @@ export function waitsForYou(facts: Pick<Facts, 'board' | 'helm' | 'forge'>): Tas
       const stands = standing(task, facts);
       return stands !== null && stands.kind !== 'works';
     }),
+  );
+}
+
+/** The outreach drafts from Signal that still wait for the user to review and send or dismiss. */
+export function waitingDrafts(facts: Pick<Facts, 'signal'>): Draft[] {
+  return (facts.signal?.drafts ?? []).filter((draft) => !draft.closed);
+}
+
+/** Every open item across a project that waits for a decision from the user. */
+export function totalWaiting(facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'>): number {
+  return (
+    waitsForYou(facts).length + waitingDrafts(facts).length + (facts.helm?.asks === true ? 1 : 0)
   );
 }
 

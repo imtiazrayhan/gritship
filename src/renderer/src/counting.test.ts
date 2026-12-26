@@ -9,6 +9,8 @@ import {
   runsOf,
   standing,
   steps,
+  totalWaiting,
+  waitingDrafts,
   waitsForYou,
   week,
   written,
@@ -97,6 +99,18 @@ describe('standing', () => {
       text: 'Forge stopped',
       tone: 'amber',
     });
+    expect(of({ outside: { able: true }, auto: false })).toEqual({
+      kind: 'approval',
+      text: 'Needs approval',
+      tone: 'blue',
+    });
+    expect(of({ priority: 'p1', auto: false })).toEqual({
+      kind: 'owner',
+      text: 'Needs you',
+      tone: 'blue',
+    });
+    // User-added tasks wait for Helm, not the "Needs you" agent badge.
+    expect(of({ priority: 'p1', auto: false, by: 'you' })).toBeNull();
   });
 
   it('names what goes on before all that was, and a question before a change', () => {
@@ -134,6 +148,20 @@ describe('waitsForYou', () => {
 
     expect(waitsForYou(known).map(({ id }) => id)).toEqual([2, 1]);
     expect(waitsForYou({ ...known, board: null })).toEqual([]);
+  });
+
+  it('counts waiting drafts and pending Forge setup in totalWaiting', () => {
+    const known = facts([task(1, { outside: { able: true }, auto: false })], {
+      helm: { waits: [], asks: true } as never,
+      signal: {
+        drafts: [
+          { id: 1, name: 'Maya', site: 'a.example' },
+          { id: 2, name: 'Bob', site: 'b.example', closed: { at: at(24), as: 'sent' } },
+        ],
+      } as never,
+    });
+    expect(waitingDrafts(known)).toHaveLength(1);
+    expect(totalWaiting(known)).toBe(3);
   });
 });
 

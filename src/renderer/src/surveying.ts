@@ -46,6 +46,8 @@ export const joined = (all: readonly string[]) =>
 const KINDS = [
   ['change', 'a change', 'changes'],
   ['question', 'a question', 'questions'],
+  ['approval', 'a proposal', 'proposals'],
+  ['owner', 'a P1 for you', 'P1s for you'],
   ['check', 'a failed check', 'failed checks'],
   ['release', 'a failed release', 'failed releases'],
   ['stopped', 'a stopped task', 'stopped tasks'],
@@ -54,16 +56,66 @@ const KINDS = [
 const NONE = 'Nothing now';
 
 /** What waits for the user, under its number: "A change, 2 questions and a failed check". */
-export function summed(all: readonly Pick<Standing, 'kind'>[]): string {
-  const some = KINDS.map(([kind, one, more]) => {
-    const count = all.filter((stands) => stands.kind === kind).length;
-    return { count, text: count === 1 ? one : `${count} ${more}` };
-  }).filter(({ count }) => count);
+export function summed(
+  all: readonly Pick<Standing, 'kind'>[],
+  extra: { drafts?: number; asks?: boolean } = {},
+): string {
+  const some = [
+    ...KINDS.map(([kind, one, more]) => {
+      const count = all.filter((stands) => stands.kind === kind).length;
+      return { count, text: count === 1 ? one : `${count} ${more}` };
+    }),
+    ...(extra.drafts
+      ? [
+          {
+            count: extra.drafts,
+            text: extra.drafts === 1 ? 'a draft' : `${extra.drafts} drafts`,
+          },
+        ]
+      : []),
+    ...(extra.asks ? [{ count: 1, text: 'Forge setup' }] : []),
+  ].filter(({ count }) => count);
+  const total = all.length + (extra.drafts ?? 0) + (extra.asks ? 1 : 0);
   // More than three do not fit on one line.
   const said = some.length > 3 ? some.slice(0, 2) : some;
-  const left = all.length - said.reduce((sum, { count }) => sum + count, 0);
+  const left = total - said.reduce((sum, { count }) => sum + count, 0);
   const text = joined([...said.map((one) => one.text), ...(left ? [`${left} more`] : [])]);
   return text ? text[0]?.toUpperCase() + text.slice(1) : NONE;
+}
+
+/** A short summary of what the team accomplished in the last 24 hours, or null when quiet. */
+export function digest(log: readonly Entry[] | null, now = new Date()): string | null {
+  if (!log?.length) return null;
+  const since = now.getTime() - 24 * 60 * 60 * 1000;
+  const recent = log.filter((entry) => Date.parse(entry.at) >= since);
+  if (!recent.length) return null;
+  let prs = 0;
+  let pushed = 0;
+  let tasks = 0;
+  let drafts = 0;
+  let answers = 0;
+  for (const entry of recent) {
+    if (entry.did === 'ended') {
+      if (entry.pull) prs++;
+      else if (entry.end === 'pushed' || entry.end === 'released') pushed++;
+    } else if (entry.did === 'ran' && entry.ran.ok) {
+      tasks += entry.ran.added;
+    } else if (entry.did === 'sought' && entry.ran.ok) {
+      drafts += entry.ran.added;
+    } else if (entry.did === 'answered') {
+      answers++;
+    }
+  }
+  const parts = [
+    ...(prs ? [prs === 1 ? '1 pull request opened' : `${prs} pull requests opened`] : []),
+    ...(pushed ? [pushed === 1 ? '1 change pushed' : `${pushed} changes pushed`] : []),
+    ...(tasks ? [tasks === 1 ? '1 task found' : `${tasks} tasks found`] : []),
+    ...(drafts
+      ? [drafts === 1 ? '1 outreach draft written' : `${drafts} outreach drafts written`]
+      : []),
+    ...(answers ? [answers === 1 ? '1 comment answered' : `${answers} comments answered`] : []),
+  ];
+  return parts.length ? `Last 24 hours: ${joined(parts)}.` : null;
 }
 
 /** How many of the open tasks are from today. */
