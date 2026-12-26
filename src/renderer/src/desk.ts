@@ -8,7 +8,7 @@ import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Closed, Own } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
-import type { Forge } from '../../shared/forge';
+import type { Forge, Patch } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
 import type { Connection, Form, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
@@ -123,6 +123,8 @@ export interface Acts {
   /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
   forge(id: number, step: 'code' | 'checks' | 'push'): void;
   discard(id: number): void;
+  /** What git shows of the change to one file of a task, or why it shows none. It never fails. */
+  patch(id: number, file: string): Promise<Patch>;
   /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
   pull(id: number): void;
   release(on: boolean, url: string): void;
@@ -209,8 +211,8 @@ export function after(said: Partial<Said>, place: Place, project: Project): Part
   return left;
 }
 
-const failed = (error: unknown) =>
-  trouble('failed', error instanceof Error ? error.message : String(error));
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const failed = (error: unknown) => trouble('failed', words(error));
 
 /** Opens a project. `app` is what the page asks: `window.gritship`, or a stand-in in a test. */
 export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
@@ -452,6 +454,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       (await change(null, () => app.board.add(name, own)))?.tasks.findLast(({ by }) => by === 'you')
         ?.id ?? null,
     discard: (id) => void change(id, () => app.forge.discard(name, id)),
+    patch: (id, file) =>
+      app.forge
+        .patch(name, id, file)
+        .catch((error: unknown) => ({ ok: false, why: 'failed', detail: words(error) })),
     forge: (id, step) => {
       const ask = { code: app.forge.work, checks: app.forge.check, push: app.forge.push }[step];
       // Shown at once. What the page asked before this moment is older than that.

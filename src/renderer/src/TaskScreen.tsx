@@ -172,6 +172,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               script={release?.script}
               check={() => acts.forge(id, 'checks')}
               discard={() => acts.discard(id)}
+              patch={(path) => acts.patch(id, path)}
             />
           </>
         }

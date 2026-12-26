@@ -37,6 +37,7 @@ const drawn = (forged: Forged, step: Forge['step'] = null) => {
         script={undefined}
         check={() => {}}
         discard={() => {}}
+        patch={async () => ({ ok: true, text: '', cut: false })}
       />
     </>,
   ).replaceAll('&quot;', '"');

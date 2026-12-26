@@ -38,13 +38,12 @@ const toEnd = (box: HTMLPreElement | null) => {
 /** One changed file. Its changes are asked for when the row is opened, and not before. */
 function File({
   file,
-  project,
-  task,
+  ask,
   alone,
 }: {
   file: Filed;
-  project: Project;
-  task: Task;
+  /** Gives the changes to a file, or why there are none to show. It never fails. */
+  ask: (path: string) => Promise<Patch>;
   /** True for the only file of a change. Its row is open from the start. */
   alone: boolean;
 }) {
@@ -52,12 +51,7 @@ function File({
 
   const open = async () => {
     setPatch('asked');
-    try {
-      setPatch(await window.gritship.forge.patch(project.name, task.id, file.path));
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      setPatch({ ok: false, why: 'failed', detail });
-    }
+    setPatch(await ask(file.path));
   };
   const said = patch && patch !== 'asked' ? shown(patch) : null;
 
@@ -155,6 +149,7 @@ export function Work({
   start,
   check,
   discard,
+  patch,
 }: Smith & {
   /** What goes on for that task: an AI changes the code, the checks run, and so on. */
   step: Forge['step'];
@@ -164,6 +159,8 @@ export function Work({
   script: string | undefined;
   check: () => void;
   discard: () => void;
+  /** Gives the changes to one file of this task. */
+  patch: (path: string) => Promise<Patch>;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
   const [sure, setSure] = useState(false);
@@ -256,8 +253,7 @@ export function Work({
                 <File
                   key={`${change.at} ${file.path}`}
                   file={file}
-                  project={project}
-                  task={task}
+                  ask={patch}
                   alone={change.files.length === 1}
                 />
               ))}

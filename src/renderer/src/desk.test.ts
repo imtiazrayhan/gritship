@@ -347,6 +347,19 @@ describe('openDesk', () => {
     expect(desk.now().said.task).toMatchObject({ at: 1 });
   });
 
+  it('gives what git shows of one file of a change, and says why when nobody could ask', async () => {
+    const asked = vi.fn(() => Promise.resolve({ ok: true, text: '+one', cut: false } as object));
+    const desk = openDesk(project, app({ forge: { patch: asked } }));
+    expect(await desk.acts.patch(9, 'src/a.ts')).toEqual({ ok: true, text: '+one', cut: false });
+    expect(asked).toHaveBeenCalledWith('thing', 9, 'src/a.ts');
+    asked.mockRejectedValue(new Error('boom'));
+    expect(await desk.acts.patch(9, 'src/a.ts')).toEqual({
+      ok: false,
+      why: 'failed',
+      detail: 'boom',
+    });
+  });
+
   it('gives the number of a task that was added, and none when it was not', async () => {
     const add = vi.fn(() => Promise.resolve({ ok: true, board: board(['One', 'Two']) } as object));
     const desk = openDesk(project, app({ board: { add } }));
