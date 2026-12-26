@@ -323,10 +323,10 @@ describe('what a project that was not read says', () => {
     const facts = { profile: { found: null, starts: true } };
     const said = (of: Project) => unread(of, ai, state(facts)).map(({ text }) => text);
     expect(said(project)[1]).toBe(
-      'Then its agents start by themselves, and work every day on your AI plan. Forge can open a pull request on your repo, and nothing is merged.',
+      'Then the agents that the reading suggests start by themselves, and work every day on your AI plan. GritShip asks you once before Forge changes code and opens pull requests on your repo, and nothing is merged.',
     );
     expect(said({ ...project, repo: null, site: 'https://thing.example/' })[1]).toBe(
-      'Then its agents start by themselves, and work every day on your AI plan.',
+      'Then the agents that the reading suggests start by themselves, and work every day on your AI plan.',
     );
     expect(unread(project, ai, state({ profile: { found: null } }))).toHaveLength(1);
   });

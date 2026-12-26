@@ -295,7 +295,7 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(titles(html)).toEqual(['GritShip has not read this project yet']);
     expect(html).toContain('<p class="note problem">GitHub said no.</p>');
     expect(html).toContain('>Read the project<');
-    expect(html).toContain('Then its agents start by themselves');
+    expect(html).toContain('Then the agents that the reading suggests start by themselves');
   });
 });
 
