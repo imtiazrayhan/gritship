@@ -16,6 +16,11 @@
       ],
       "destination": "https://www.gritship.com/$1",
       "permanent": false
+    },
+    {
+      "source": "/docs/run-from-source",
+      "destination": "/docs/download",
+      "permanent": false
     }
   ]
 }

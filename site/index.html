@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GritShip: AI agents that keep shipping your project</title>
-<meta name="description" content="GritShip is an open-source Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. In development.">
+<meta name="description" content="GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. By invitation only.">
 <link rel="canonical" href="https://www.gritship.com/">
 <meta property="og:url" content="https://www.gritship.com/">
 <meta property="og:title" content="GritShip">
@@ -136,8 +136,8 @@
   .top nav { display: flex; align-items: center; gap: 30px; font-size: 0.86rem; font-weight: 500; }
   .top nav a { text-decoration: none; }
   .top nav a:hover { color: var(--accent); }
-  .top nav a.gh { color: var(--on-button); background: var(--button); box-shadow: var(--press); padding: 7px 13px; }
-  .top nav a.gh:hover { filter: brightness(1.15); }
+  .top nav a.invite { color: var(--on-button); background: var(--button); box-shadow: var(--press); padding: 7px 13px; }
+  .top nav a.invite:hover { filter: brightness(1.15); }
 
   /* Hero: the headline and the way in, and then the app */
   .hero { padding: 56px 0 0; }
@@ -330,7 +330,7 @@
   .flow > li:hover h3 a { color: var(--accent); }
   .flow p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
 
-  /* Where it stands: the list at the left, and the four commands that open the app at the right */
+  /* Where it stands: the list at the left, and the way to the app at the right */
   .stand { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
   .status { padding: 6px 26px 8px; }
   .status li { display: grid; grid-template-columns: 26px minmax(0, 1fr); padding: 15px 0 16px; font-size: 0.98rem; }
@@ -339,17 +339,10 @@
   .status li::before { content: ""; width: 9px; height: 9px; margin-top: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
   .status li.done::before { background: var(--ok); box-shadow: none; }
   .status a { color: var(--accent); text-underline-offset: 3px; }
-  /* The window of a terminal. It is dark in both modes. */
-  .cells > .term { display: flex; flex-direction: column; background: #0b0c0e; color: #f4f5f7; }
-  .term header { display: flex; justify-content: space-between; padding: 13px 20px; border-bottom: 1px solid #2d3036; font-size: 0.8rem; font-weight: 500; }
-  .term header span:last-child { color: #a0a5ae; }
-  .term pre { flex: 1; padding: 22px 20px; font: 0.82rem/1.9 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .term pre span { display: block; }
-  /* The sign of the prompt is drawn, so that a copy of the lines holds the commands only. */
-  .term pre span::before { content: "$ "; color: #a0a5ae; }
-  .term p { padding: 16px 20px 20px; border-top: 1px solid #2d3036; font-size: 0.86rem; color: #a0a5ae; }
-  .term .link { display: block; margin-top: 8px; font-size: 0.86rem; color: #5cabff; }
-  .stand + .cta { margin-top: 36px; }
+  /* The heading stands on the line of the first entry of the list. */
+  .get { padding: 21px 26px 30px; }
+  .get p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
+  .get .cta { margin-top: 24px; }
 
   footer { margin-top: 128px; border-top: 1px solid var(--line); }
   footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 22px; padding-bottom: 40px; font-size: 0.86rem; color: var(--muted); }
@@ -378,7 +371,7 @@
     footer { margin-top: 88px; }
   }
   @media (max-width: 620px) {
-    .top nav a:not(.gh) { display: none; }
+    .top nav a:not(.invite) { display: none; }
     .points, .feats, .agents, .flow { grid-template-columns: 1fr; }
     .agents .wide { grid-column: auto; }
     .flow > li + li::after { display: none; }
@@ -414,7 +407,7 @@
       <a href="#today">What it does</a>
       <a href="#agents">The agents</a>
       <a href="/docs">Docs</a>
-      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a class="invite" href="mailto:hello@gritship.com?subject=An%20invitation%20to%20GritShip">Request an invitation</a>
     </nav>
   </div>
 </header>
@@ -422,17 +415,17 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="now">In development. Runs from source on a Mac.</p>
+      <p class="now">By invitation only.</p>
       <h1>AI agents that keep shipping your project.</h1>
       <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
       <p class="cta">
-        <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
+        <a class="btn" href="mailto:hello@gritship.com?subject=An%20invitation%20to%20GritShip">Request an invitation</a>
         <a class="link down" href="#today">See what it does today</a>
       </p>
       <ul class="facts">
         <li>Runs on your own Mac</li>
         <li>Uses the AI plan you already have</li>
-        <li>Open source, MIT license</li>
+        <li>For Macs with Apple silicon</li>
       </ul>
 
       <div class="window" role="img" aria-label="Illustration of the work in a project. Helm is switched on. It answered under two tasks and had Radar run, and Radar added three tasks. Four tasks are open. The first one is opened: Forge changed two files for it, and all four checks of the project passed.">
@@ -612,22 +605,20 @@
         <ul class="status">
           <li class="done"><span>The engine behind GritShip already runs several live sites from one Mac.</span></li>
           <li class="done"><span>The app does the six steps above: it connects an AI, adds and reads a project, and Radar, Helm, Forge and Beacon work in it. Signal and the agents that you set up yourself work in it too. <a href="/docs">The docs</a> go through it screen by screen.</span></li>
-          <li class="done"><span>GritShip stays at work in the menu bar when you close its window, and the downloaded app can start when you log in. After you quit it, and while the Mac sleeps, nothing runs.</span></li>
+          <li class="done"><span>GritShip stays at work in the menu bar when you close its window, and it can start when you log in. After you quit it, and while the Mac sleeps, nothing runs.</span></li>
           <li><span>Forge merges no pull request, and it releases only where you switched that on.</span></li>
-          <li class="done"><span>Each release on GitHub holds the app for Macs with Apple silicon. <a href="/docs/download">The docs</a> say how to open it. Before the first release, and on an Intel Mac, the app runs from its source code.</span></li>
-          <li><span>The first version is for the Mac only.</span></li>
-          <li class="done"><span>The code is open source under the MIT license.</span></li>
+          <li class="done"><span>The app is one file for Macs with Apple silicon. <a href="/docs/download">The docs</a> say how to open it.</span></li>
+          <li><span>The first version is for the Mac only. There is no app for an Intel Mac.</span></li>
         </ul>
-        <div class="term">
-          <header><span>Run it from source</span><span>Terminal</span></header>
-          <pre><span>git clone https://github.com/imtiazrayhan/gritship.git</span><span>cd gritship</span><span>npm install</span><span>npm run dev</span></pre>
-          <p>You need a Mac, Node.js 22.12 or newer, git, and one AI tool that is installed and signed in.<a class="link" href="/docs/run-from-source">The steps, in the docs</a></p>
+        <div class="get">
+          <h3>Get the app</h3>
+          <p>You get GritShip with an invitation, which holds the link to the app.</p>
+          <p class="cta">
+            <a class="btn" href="mailto:hello@gritship.com?subject=An%20invitation%20to%20GritShip">Request an invitation</a>
+            <a class="link" href="/docs">Read the docs</a>
+          </p>
         </div>
       </div>
-      <p class="cta">
-        <a class="btn" href="https://github.com/imtiazrayhan/gritship">Follow on GitHub</a>
-        <a class="link" href="/docs">Read the docs</a>
-      </p>
     </div>
   </section>
 </main>
@@ -635,7 +626,7 @@
 <footer>
   <div class="wrap">
     <span><b>GritShip.</b> Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
   </div>
 </footer>
 </body>

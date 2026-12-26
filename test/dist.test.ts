@@ -141,10 +141,11 @@ describe('the page "Download the app"', () => {
     expect(read('README.md')).toContain(`macOS ${oldest} or newer`);
   });
 
-  it('names the file, the command and the id as they are', () => {
+  it('names the file and the id as they are, and the README the command', () => {
     // electron-builder names the file after the product, the version and the kind of Mac.
     expect(page).toContain(`${productName}-1.2.0-${valuesOf('arch')[0]}.dmg`);
-    expect(page).toContain('npm run dist');
+    // The code is closed, so the page names no command. Who has the code reads the README.
+    expect(read('README.md')).toContain('npm run dist');
     expect(page).toContain(`~/Library/Preferences/${valuesOf('appId')[0]}.plist`);
     expect(page).toContain(`~/Library/Application Support/${productName}`);
   });

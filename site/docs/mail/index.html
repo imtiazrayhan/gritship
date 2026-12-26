@@ -39,7 +39,7 @@
     </a>
     <nav aria-label="Main">
       <a class="on" href="/docs">Docs</a>
-      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a class="invite" href="mailto:hello@gritship.com?subject=An%20invitation%20to%20GritShip">Request an invitation</a>
     </nav>
   </div>
 </header>
@@ -51,7 +51,6 @@
     <ul>
       <li><a href="/docs">Overview</a></li>
       <li><a href="/docs/download">Download the app</a></li>
-      <li><a href="/docs/run-from-source">Run it from source</a></li>
     </ul>
     <p class="side-h">The app</p>
     <ul>
@@ -174,7 +173,7 @@
 
       <h2 id="keychain">When macOS asks about the keychain</h2>
       <p>The entry in the keychain names the app that made it. macOS can ask you when another app wants to read it.</p>
-      <p>The app is not signed with an ID of a developer that Apple gave out: see <a href="/docs/download#why">Why macOS asks</a>. So macOS knows one version of it by its exact content, and a new version can count as another app. After <a href="/docs/download#update">an update</a>, macOS can therefore ask whether GritShip may use “GritShip Safe Storage”, and want the password of your keychain. That is normally the password of your Mac. The same can happen when you use both the downloaded app and the app from the source code.</p>
+      <p>The app is not signed with an ID of a developer that Apple gave out: see <a href="/docs/download#why">Why macOS asks</a>. So macOS knows one version of it by its exact content, and a new version can count as another app. After <a href="/docs/download#update">an update</a>, macOS can therefore ask whether GritShip may use “GritShip Safe Storage”, and want the password of your keychain. That is normally the password of your Mac.</p>
       <p>GritShip needs that entry when you connect, when you send, and before a run of an agent that <a href="#read">reads Gmail</a>. So a question that comes at such a moment, right after an update, is to be expected. Helm can start a run of such an agent, so the question can also come while you do something else. When you refuse it, GritShip cannot read the secret. No email goes out then, and the draft waits. A run goes on without the mails, and it does so too when nobody answers the question within two minutes.</p>
 
       <h2 id="connecting">If a connection does not work</h2>
@@ -281,7 +280,7 @@
         <a class="prev" href="/docs/signal"><span>Before</span>Signal</a>
         <a class="next" href="/docs/your-agents"><span>Next</span>Your agents</a>
       </nav>
-      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+      <p class="fix">Is something on this page wrong? Write to <a href="mailto:hello@gritship.com">hello@gritship.com</a>.</p>
     </article>
   </main>
 </div>
@@ -289,7 +288,7 @@
 <footer>
   <div class="wrap">
     <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
   </div>
 </footer>
 </body>

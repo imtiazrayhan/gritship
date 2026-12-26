@@ -39,7 +39,7 @@
     </a>
     <nav aria-label="Main">
       <a class="on" href="/docs">Docs</a>
-      <a class="gh" href="https://github.com/imtiazrayhan/gritship">GitHub</a>
+      <a class="invite" href="mailto:hello@gritship.com?subject=An%20invitation%20to%20GritShip">Request an invitation</a>
     </nav>
   </div>
 </header>
@@ -51,7 +51,6 @@
     <ul>
       <li><a href="/docs">Overview</a></li>
       <li><a href="/docs/download" aria-current="page">Download the app</a></li>
-      <li><a href="/docs/run-from-source">Run it from source</a></li>
     </ul>
     <p class="side-h">The app</p>
     <ul>
@@ -75,7 +74,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · Start</p>
       <h1>Download the app</h1>
-      <p class="lede">Each release of GritShip on GitHub holds the app as one file, for Macs with Apple silicon. macOS does not know who made it, so it does not open the app at first. This page says how you open it, and what you trust when you do.</p>
+      <p class="lede">GritShip is one file to download, for Macs with Apple silicon. Your invitation holds the link to it. macOS does not know who made the app, so it does not open it at first. This page says how you open it, and what you trust when you do.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#need">What you need</a>
@@ -83,14 +82,13 @@
         <a href="#open">Open it the first time</a>
         <a href="#why">Why macOS asks</a>
         <a href="#work">Keep it at work</a>
-        <a href="#make">Make the app yourself</a>
         <a href="#update">Update it</a>
         <a href="#remove">Remove it</a>
       </nav>
 
       <h2 id="need">What you need</h2>
       <ul>
-        <li><strong>A Mac with Apple silicon.</strong> “About This Mac” in the Apple menu names the chip. The name of such a chip begins with “Apple”, as in Apple M1. On a Mac with an Intel chip, <a href="/docs/run-from-source">run GritShip from its source code</a>.</li>
+        <li><strong>A Mac with Apple silicon.</strong> “About This Mac” in the Apple menu names the chip. The name of such a chip begins with “Apple”, as in Apple M1. GritShip does not run on a Mac with an Intel chip.</li>
         <li><strong>macOS 13 or newer.</strong></li>
         <li><strong>git.</strong> A Mac offers to install it the first time that you use the command in Terminal.</li>
         <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing but the screen “AI tools” works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
@@ -99,8 +97,8 @@
 
       <h2 id="get">Get the app</h2>
       <ol class="steps">
-        <li><p>Open <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page of GritShip on GitHub</a>. The newest release is at the top. When the page shows no release, there is no file to download yet: <a href="/docs/run-from-source">run GritShip from its source code</a>.</p></li>
-        <li><p>Under “Assets”, click the file whose name ends in <code>-arm64.dmg</code>. It has about 120 MB, and the app in it takes about 270 MB on the disk.</p></li>
+        <li><p>Open the link in your invitation. Without an invitation there is no file to download. To ask for one, write to <a href="mailto:hello@gritship.com">hello@gritship.com</a>.</p></li>
+        <li><p>Download the file. Its name holds the version: version 1.2.0 is <code>GritShip-1.2.0-arm64.dmg</code>. It has about 120 MB, and the app in it takes about 270 MB on the disk.</p></li>
         <li><p>Open the file. A window shows GritShip and the folder Applications. Drag GritShip onto that folder.</p></li>
         <li><p>Close the window. In the Finder, eject the disk whose name begins with “GritShip”.</p></li>
       </ol>
@@ -114,15 +112,13 @@
         <li><p>macOS asks once more. Confirm that you want to open the app, and type the password of your Mac when macOS asks for it.</p></li>
       </ol>
       <p>macOS remembers this. From then on, GritShip opens like any other app. While no AI tool is ready, it shows <a href="/docs/connect-an-ai">the screen “AI tools”</a>.</p>
-      <p>When macOS says that the app is damaged, do not open it. The file was changed or did not arrive whole. Delete it, and download it again from the releases page.</p>
+      <p>When macOS says that the app is damaged, do not open it. The file was changed or did not arrive whole. Delete it, and download it again from the link in your invitation.</p>
 
       <h2 id="why">Why macOS asks</h2>
-      <p>Apple gives an ID to developers who pay a yearly fee. They sign their apps with it, and Apple checks such an app for known malware. Apple calls that check notarization. GritShip is an open source project and does not buy that ID. So the app has a signature that names nobody, and Apple has not checked it. This is what that means for you:</p>
+      <p>Apple gives an ID to developers who pay a yearly fee. They sign their apps with it, and Apple checks such an app for known malware. Apple calls that check notarization. GritShip does not have that ID. So the app has a signature that names nobody, and Apple has not checked it. This is what that means for you:</p>
       <ul>
-        <li><strong>macOS cannot tell you who made the file.</strong> The signature shows damage, and nothing more. Someone else could change the app and sign it in the same way. So take the file only from the releases page of the project.</li>
-        <li><strong>Nobody at Apple has looked for malware in it.</strong> Apple warns that <a href="https://support.apple.com/en-us/102445">an app without that check can harm your Mac</a>. Open it only when you trust this project.</li>
-        <li><strong>You can look at what is in it.</strong> The code is public. A computer of GitHub makes the file of a release from the code at the tag of that release, with the steps in <a href="https://github.com/imtiazrayhan/gritship/blob/main/.github/workflows/release.yml">release.yml</a>. The page “Actions” of the repo shows each run.</li>
-        <li><strong>You can make the app yourself.</strong> Then you need no file from anyone.</li>
+        <li><strong>macOS cannot tell you who made the file.</strong> The signature shows damage, and nothing more. Someone else could change the app and sign it in the same way. So take the file only from the link in your invitation.</li>
+        <li><strong>Nobody at Apple has looked for malware in it.</strong> Apple warns that <a href="https://support.apple.com/en-us/102445">an app without that check can harm your Mac</a>. Open it only when you trust GritShip.</li>
       </ul>
 
       <h2 id="work">Keep it at work</h2>
@@ -135,20 +131,14 @@
       </ul>
       <p>While the Mac sleeps, nothing runs either. GritShip does not keep it awake. The work goes on after the Mac wakes. A job has a time limit, and the sleep counts for it. So a job that the sleep interrupted can be stopped after it, as one that took too long.</p>
 
-      <h2 id="make">Make the app yourself</h2>
-      <p>You need Node.js 22.12 or newer. Get the code and install the packages, as <a href="/docs/run-from-source#open">Run it from source</a> says. Then type:</p>
-<pre tabindex="0"><code>npm run dist</code></pre>
-      <p>This builds the app and packs it. The first time, it downloads Electron and a tool that makes the file. The result is in the folder <code>dist</code>, with the version from <code>package.json</code> in its name: version 1.2.0 makes <code>GritShip-1.2.0-arm64.dmg</code>. Nothing is published. The app is for Apple silicon only, also when you make it on another Mac.</p>
-      <p>Your Mac opens an app that you made on it without <a href="#open">the steps of the first time</a>. They are for an app that carries the mark of a download.</p>
-
       <h2 id="update">Update it</h2>
-      <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have. The <a href="https://github.com/imtiazrayhan/gritship/blob/main/CHANGELOG.md">changelog</a> says what is new.</p>
+      <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have.</p>
       <ol class="steps">
         <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped.</p></li>
-        <li><p>Download the new file from <a href="https://github.com/imtiazrayhan/gritship/releases">the releases page</a>, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
+        <li><p>Download the new file from the link in your invitation, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
         <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again. When you connected mail, it can also <a href="/docs/mail#keychain">ask about the keychain</a>.</p></li>
       </ol>
-      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>. The app from the source code uses the same folders, so only one of the two runs at a time. When you start the second one, the first one opens its window, and the second one ends.</p>
+      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>.</p>
 
       <h2 id="remove">Remove it</h2>
       <p>When “Start GritShip when I log in” has a tick in the menu of the icon in the menu bar, take it away first. Then quit GritShip, and drag it from the folder Applications to the Trash. What the app wrote stays on your Mac. To remove that too, delete these:</p>
@@ -171,9 +161,9 @@
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs"><span>Before</span>Overview</a>
-        <a class="next" href="/docs/run-from-source"><span>Next</span>Run it from source</a>
+        <a class="next" href="/docs/connect-an-ai"><span>Next</span>Connect an AI</a>
       </nav>
-      <p class="fix">Is something on this page wrong? <a href="https://github.com/imtiazrayhan/gritship/issues">Open an issue on GitHub</a>.</p>
+      <p class="fix">Is something on this page wrong? Write to <a href="mailto:hello@gritship.com">hello@gritship.com</a>.</p>
     </article>
   </main>
 </div>
@@ -181,7 +171,7 @@
 <footer>
   <div class="wrap">
     <span>GritShip. Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship">GitHub</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/LICENSE">MIT license</a></span>
+    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
   </div>
 </footer>
 </body>

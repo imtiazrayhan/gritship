@@ -44,6 +44,19 @@ const one = (text: string, pattern: RegExp) => text.match(pattern)?.[1] ?? null;
 const linksOf = (html: string) =>
   all(html, /\s(?:href|src)="([^"]*)"/g).filter((link) => !link.startsWith('data:'));
 
+/** The one address that the site writes to. A visitor asks for an invitation there. */
+const MAIL = 'mailto:hello@gritship.com';
+
+/** A link that opens a mail leads to no page. */
+const isMail = (link: string) => link.startsWith('mailto:');
+
+/** The addresses that vercel.json sends on to another one, but for the rule that names a host. */
+const moved = (
+  JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as {
+    redirects: { source: string; destination: string; has?: unknown }[];
+  }
+).redirects.filter((rule) => !rule.has);
+
 const pages = pagesIn();
 const docs = pages.filter((page) => page.startsWith('docs/'));
 
@@ -90,8 +103,8 @@ describe('the website', () => {
     const dead: string[] = [];
     for (const page of pages) {
       for (const link of linksOf(read(page))) {
-        // Another website. It is not fetched here.
-        if (link.startsWith('https://')) continue;
+        // Another website, or a mail. Neither is fetched here.
+        if (link.startsWith('https://') || isMail(link)) continue;
         const [address = '', heading] = link.split('#');
         const target = address ? fileAt(address) : page;
         if (!target) dead.push(`${page}: ${link} is no page of the site`);
@@ -105,13 +118,36 @@ describe('the website', () => {
 
   // A page is served at /docs and at /docs/ alike. A link that starts from the folder of its
   // page leads to two different places from those two addresses.
-  it('starts every link at the root, at a heading of the same page, or at https', () => {
+  it('starts every link at the root, at a heading of the same page, at https, or at a mail', () => {
     const loose = pages.flatMap((page) =>
       linksOf(read(page))
-        .filter((link) => !/^(?:\/|#|https:\/\/)/.test(link))
+        .filter((link) => !/^(?:\/|#|https:\/\/|mailto:)/.test(link))
         .map((link) => `${page}: ${link}`),
     );
     expect(loose).toEqual([]);
+  });
+
+  // The repo is private. A link to it shows a visitor a page that is not found.
+  it('links to no page of the repo', () => {
+    expect(pages.filter((page) => read(page).includes('github.com/imtiazrayhan'))).toEqual([]);
+  });
+
+  // GritShip is by invitation only, and a visitor asks for an invitation by mail.
+  it('asks for an invitation on every page, and writes every mail to one address', () => {
+    for (const page of pages) {
+      const html = read(page);
+      expect(one(html, /href="([^"?]*)[^"]*">Request an invitation<\/a>/), page).toBe(MAIL);
+      for (const mail of linksOf(html).filter(isMail)) expect(mail.split('?')[0], page).toBe(MAIL);
+    }
+  });
+
+  // A page that was removed may still be linked to from elsewhere.
+  it('sends the address of a removed page on to a page that is there', () => {
+    expect(moved.map((rule) => rule.source)).toContain('/docs/run-from-source');
+    for (const { source, destination } of moved) {
+      expect(fileAt(source), source).toBeNull();
+      expect(fileAt(destination), destination).not.toBeNull();
+    }
   });
 
   it('gives every page its own address, title and description', () => {

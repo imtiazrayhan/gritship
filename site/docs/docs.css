@@ -107,8 +107,8 @@ a:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 2px solid v
 .top nav { display: flex; align-items: center; gap: 30px; font-size: 0.86rem; font-weight: 500; }
 .top nav a { text-decoration: none; }
 .top nav a:hover, .top nav a.on { color: var(--accent); }
-.top nav a.gh { color: var(--on-button); background: var(--button); box-shadow: var(--press); padding: 7px 13px; }
-.top nav a.gh:hover { filter: brightness(1.15); }
+.top nav a.invite { color: var(--on-button); background: var(--button); box-shadow: var(--press); padding: 7px 13px; }
+.top nav a.invite:hover { filter: brightness(1.15); }
 
 /* The list of pages on the left, the page on the right */
 .docs { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 64px; align-items: start; padding-top: 48px; }
@@ -270,6 +270,8 @@ footer a:hover { color: var(--ink); }
   .wrap { padding: 0 24px; }
 }
 @media (max-width: 520px) {
+  /* The button for an invitation needs the room. The list of the docs leads to every page. */
+  .top nav a:not(.invite) { display: none; }
   .tiles, .pager { grid-template-columns: 1fr; }
   .pager .next { grid-column: 1; text-align: left; }
   .note, .says, .built, .scroll { padding-left: 16px; padding-right: 16px; }
