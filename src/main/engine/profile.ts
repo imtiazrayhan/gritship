@@ -19,7 +19,7 @@ import {
   type Schema,
 } from './ask';
 import { claude } from './claude';
-import { aiState } from './connect';
+import { aiState, noteWeek } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
@@ -235,6 +235,10 @@ export const live =
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
       onUsage: (engine, usage) => recordUsage({ engine, project: currentScope() ?? null, usage }),
+      // Only Claude Code says it with a job. agy is asked at each look at the tools.
+      onWeek: (engine, week) => {
+        if (engine === 'claude') noteWeek(week);
+      },
       skill,
     });
 

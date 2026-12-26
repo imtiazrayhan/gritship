@@ -4,7 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Later } from './ask';
-import { agyState, aiState, claudeState, modelsFor, testAgy } from './connect';
+import {
+  agyState,
+  aiState,
+  claudeState,
+  geminiWeek,
+  modelsFor,
+  noteWeek,
+  testAgy,
+  weekSeen,
+} from './connect';
 
 type Run = NonNullable<Parameters<typeof testAgy>[2]>;
 
@@ -87,6 +96,7 @@ describe('claudeState', () => {
       plan: null,
       said: null,
       ready: false,
+      week: null,
     });
   });
 
@@ -98,7 +108,18 @@ describe('claudeState', () => {
       plan: 'max',
       said: null,
       ready: true,
+      week: null,
     });
+  });
+
+  it('adds what a job got about the weekly limit, for an account that is signed in', async () => {
+    const week = { used: 55, resets: '2026-12-27T02:00:00.000Z' };
+    const out = claude({ auth: JSON.stringify({ loggedIn: false }) });
+
+    expect((await claudeState(claude().bin, week)).week).toEqual(week);
+    // Whose limit that was is not known any more.
+    expect((await claudeState(out.bin, week)).week).toBeNull();
+    expect((await claudeState('/no/such/claude', week)).week).toBeNull();
   });
 
   it('takes nothing about the account but the plan', async () => {
@@ -151,6 +172,7 @@ describe('agyState', () => {
       limits: null,
       limitsWhy: null,
       ready: false,
+      week: null,
     });
   });
 
@@ -162,7 +184,28 @@ describe('agyState', () => {
       limits: null,
       limitsWhy: null,
       ready: false,
+      week: { used: 0, resets: '2026-12-27T09:30:41.000Z' },
     });
+  });
+
+  it('reads the weekly limit for Gemini from the quota list, and no other line', async () => {
+    const usage = [
+      'Gemini Models\tFive Hour Limit Remaining\t94%\t2026-12-27T01:25:31Z',
+      'Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-29T06:05:24Z',
+      'Gemini Models\tWeekly Limit Remaining\t82%\t2026-12-27T09:30:41Z',
+      'Claude and GPT models\tFive Hour Limit Remaining\t100%',
+      '',
+    ].join('\n');
+
+    const state = await agyState(agy({ usage }).bin, temp('gritship-state-'));
+
+    expect(state.week).toEqual({ used: 18, resets: '2026-12-27T09:30:41.000Z' });
+  });
+
+  it('says nothing of a limit when nobody is signed in', async () => {
+    const out = agy({ usage: 'You are not signed in. Run agy login.\n', code: 1 });
+
+    expect((await agyState(out.bin, temp('gritship-state-'))).week).toBeNull();
   });
 
   it('says that nobody is signed in, in the words of agy', async () => {
@@ -183,6 +226,78 @@ describe('agyState', () => {
 
     expect(down).toMatchObject({ signedIn: null, said: 'connection reset', ready: false });
     expect(empty).toMatchObject({ signedIn: null, said: 'No quota data.', ready: false });
+  });
+});
+
+describe('geminiWeek', () => {
+  const line = (...parts: string[]) => parts.join('\t');
+
+  it('turns what is left into what is used', () => {
+    expect(
+      geminiWeek(line('Gemini Models', 'Weekly Limit Remaining', '82%', '2026-12-27T09:30:41Z')),
+    ).toEqual({
+      used: 18,
+      resets: '2026-12-27T09:30:41.000Z',
+    });
+    expect(geminiWeek(line('Gemini Models', 'Weekly Limit Remaining', '0%'))).toEqual({
+      used: 100,
+      resets: null,
+    });
+  });
+
+  it('reads a list that is set in columns with spaces', () => {
+    expect(
+      geminiWeek('Gemini Models   Weekly Limit Remaining   100%   2026-12-27T09:30:41Z\n'),
+    ).toEqual({ used: 0, resets: '2026-12-27T09:30:41.000Z' });
+  });
+
+  it('names no time for a time that is none', () => {
+    expect(geminiWeek(line('Gemini Models', 'Weekly Limit Remaining', '40%', 'soon'))).toEqual({
+      used: 60,
+      resets: null,
+    });
+  });
+
+  it('takes nothing from a list in a form that it does not know', () => {
+    for (const list of [
+      '',
+      'No quota data.',
+      line('Gemini Models', 'Five Hour Limit Remaining', '94%'),
+      line('Claude and GPT models', 'Weekly Limit Remaining', '50%'),
+      line('Gemini Models', 'Weekly Limit Remaining', '182%'),
+      line('Gemini Models', 'Weekly Limit Remaining', 'most'),
+      line('Gemini Models', 'Weekly Limit Remaining', '-5%'),
+      'Gemini Models Weekly Limit Remaining 82%',
+    ]) {
+      expect(geminiWeek(list)).toBeNull();
+    }
+  });
+});
+
+describe('the weekly limit that a job of Claude Code got', () => {
+  // A week of long ago, so that no test after these finds a limit that still counts.
+  const week = { used: 55, resets: '2020-01-08T00:00:00.000Z' };
+  const day = (text: string) => Date.parse(text);
+
+  it('is kept until that limit starts again', () => {
+    noteWeek(week, day('2020-01-02T00:00:00Z'));
+
+    expect(weekSeen(day('2020-01-07T23:59:59Z'))).toEqual(week);
+    expect(weekSeen(day('2020-01-08T00:00:00Z'))).toBeNull();
+  });
+
+  it('is replaced by what a later job got', () => {
+    noteWeek({ used: 10, resets: '2020-01-08T00:00:00.000Z' }, day('2020-01-02T00:00:00Z'));
+    noteWeek({ used: 12, resets: '2020-01-08T00:00:00.000Z' }, day('2020-01-02T01:00:00Z'));
+
+    expect(weekSeen(day('2020-01-02T02:00:00Z'))?.used).toBe(12);
+  });
+
+  it('counts for seven days when it names no time', () => {
+    noteWeek({ used: 30, resets: null }, day('2020-01-02T00:00:00Z'));
+
+    expect(weekSeen(day('2020-01-08T23:00:00Z'))).toEqual({ used: 30, resets: null });
+    expect(weekSeen(day('2020-01-09T00:00:00Z'))).toBeNull();
   });
 });
 

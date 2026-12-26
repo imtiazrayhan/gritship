@@ -1,8 +1,8 @@
 // Which AI tools on this Mac can be given jobs. The app asks each tool about itself. It never
-// reads a sign-in, and it keeps none of what a tool says about the account.
+// reads a sign-in, and it writes none of what a tool says about the account to a file.
 import fs from 'node:fs';
 import os from 'node:os';
-import type { AgyState, AiState, ClaudeState, Models } from '../../shared/ai';
+import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
 import { agyBin, agyState as agyStateDir, proven, tested } from './agy';
 import { isRecord } from './ask';
 import { claudeBin } from './claude';
@@ -26,10 +26,63 @@ function said({ out, err }: ExecResult): string | null {
   return line.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]').slice(0, 200) || null;
 }
 
-/** Claude Code: installed, new enough, and signed in. */
-export async function claudeState(bin = claudeBin): Promise<ClaudeState> {
+const DAY = 86_400_000;
+
+// What a job of Claude Code last got about the weekly limit, and when. Claude Code has no
+// question for it, so the app knows of that limit only what a job brings along. It is kept
+// here and in no file: the app says of an account only what it saw while it ran.
+let seen: { week: Week; at: number } | null = null;
+
+/** Notes what a job of Claude Code got about the weekly limit of the plan. */
+export function noteWeek(week: Week, now = Date.now()): void {
+  seen = { week, at: now };
+}
+
+/**
+ * What is known of the weekly limit of the Claude plan. Nothing once that limit has started
+ * again: the share was of the week before. A limit without a time counts for seven days.
+ */
+export function weekSeen(now = Date.now()): Week | null {
+  if (!seen) return null;
+  const until = seen.week.resets === null ? seen.at + 7 * DAY : Date.parse(seen.week.resets);
+  return now < until ? seen.week : null;
+}
+
+/**
+ * How much of the weekly limit for Gemini is used, from the quota list of agy. The list is
+ * the tool's own text, with one line for each limit: whose it is, which it is, the share that
+ * is left, and when it starts again. A line counts only in that form.
+ */
+export function geminiWeek(list: string): Week | null {
+  for (const line of list.split('\n')) {
+    const [whose = '', which = '', share = '', at = ''] = line.trim().split(/\t| {2,}/);
+    if (!/^gemini\b/i.test(whose) || !/^weekly limit remaining$/i.test(which.trim())) continue;
+    const left = /^(\d{1,3})%$/.exec(share.trim());
+    if (!left || Number(left[1]) > 100) return null;
+    const time = Date.parse(at.trim());
+    return {
+      used: 100 - Number(left[1]),
+      resets: Number.isNaN(time) ? null : new Date(time).toISOString(),
+    };
+  }
+  return null;
+}
+
+/**
+ * Claude Code: installed, new enough, and signed in. `week` is what a job got about the weekly
+ * limit, and it is passed on only for an account that is signed in.
+ */
+export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<ClaudeState> {
   if (!fs.existsSync(bin)) {
-    return { version: null, current: false, signedIn: null, plan: null, said: null, ready: false };
+    return {
+      version: null,
+      current: false,
+      signedIn: null,
+      plan: null,
+      said: null,
+      ready: false,
+      week: null,
+    };
   }
   const [version, help, auth] = await Promise.all([
     question(bin, ['--version']),
@@ -55,6 +108,7 @@ export async function claudeState(bin = claudeBin): Promise<ClaudeState> {
     plan: signedIn && typeof plan === 'string' && plan ? plan : null,
     said: signedIn === null ? said(auth) : null,
     ready: current && signedIn === true,
+    week: signedIn === true ? week : null,
   };
 }
 
@@ -68,6 +122,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
       limits: null,
       limitsWhy: null,
       ready: false,
+      week: null,
     };
   }
   const [version, usage] = await Promise.all([
@@ -90,6 +145,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
     limits: limits ? limits.ok : null,
     limitsWhy: limits?.why ?? null,
     ready: signedIn === true && limits?.ok === true,
+    week: signedIn === true ? geminiWeek(usage.out) : null,
   };
 }
 
