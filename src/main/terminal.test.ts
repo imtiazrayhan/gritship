@@ -92,10 +92,13 @@ describe('takePath', () => {
     const link = path.join(home, 'of-this-terminal');
     fs.mkdirSync(real, { recursive: true });
     fs.symlinkSync(path.dirname(real), link);
+    // A folder that is no link. /bin is one on a Mac, and a link on Linux, where GitHub checks.
+    const plain = path.join(home, 'plain');
+    fs.mkdirSync(plain);
 
-    await takePath(shell(`printf '<gritship-path>${link}/bin:/no/such:/bin</gritship-path>'`));
+    await takePath(shell(`printf '<gritship-path>${link}/bin:/no/such:${plain}</gritship-path>'`));
 
-    expect(dirs().slice(0, 4)).toEqual([real, `${link}/bin`, '/no/such', '/bin']);
+    expect(dirs().slice(0, 4)).toEqual([real, `${link}/bin`, '/no/such', plain]);
   });
 
   it('starts an interactive login shell, and gives it the command as one argument', async () => {

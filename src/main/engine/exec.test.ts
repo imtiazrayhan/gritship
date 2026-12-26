@@ -142,7 +142,8 @@ describe('exec', () => {
       const { out } = await sh('command -v ls; echo "$PATH"');
 
       const [ls, dirs = ''] = out.trim().split('\n');
-      expect(ls).toBe('/bin/ls');
+      // The first of the folders that has it: /bin on a Mac, /usr/bin on Linux, where GitHub checks.
+      expect(ls).toBe(['/usr/bin/ls', '/bin/ls'].find((file) => fs.existsSync(file)));
       expect(dirs.split(':')).toEqual(
         expect.arrayContaining(['/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin']),
       );

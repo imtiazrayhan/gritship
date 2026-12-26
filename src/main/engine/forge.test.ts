@@ -3551,17 +3551,26 @@ describe('unsound', () => {
     }
   });
 
-  it('finds a .git in a folder below, as a folder, as a file and under another spelling', () => {
+  it('finds a .git in a folder below, as a folder, as a file and as a link', () => {
     for (const plant of [
       (file: string) => fs.mkdirSync(file),
       (file: string) => fs.writeFileSync(file, 'gitdir: /elsewhere\n'),
       (file: string) => fs.symlinkSync('/somewhere/else', file),
-      (file: string) => fs.mkdirSync(file.replace(/\.git$/, '.GIT')),
     ]) {
       const { dir, mark } = folder();
       plant(path.join(dir, 'src', 'deep', '.git'));
       expect(unsound(dir, mark)).toBe('src/deep/.git');
     }
+  });
+
+  // The disk of a Mac does not tell `.GIT` from `.git`, and git reads either there. A disk that
+  // tells the two apart, as on Linux where GitHub checks, holds no `.git` in that case.
+  const blind = fs.existsSync(path.join(folder().dir, 'SRC'));
+
+  it.skipIf(!blind)('finds a .git in a folder below under another spelling', () => {
+    const { dir, mark } = folder();
+    fs.mkdirSync(path.join(dir, 'src', 'deep', '.GIT'));
+    expect(unsound(dir, mark)).toBe('src/deep/.git');
   });
 
   it('does not follow a link out of the folder', () => {
