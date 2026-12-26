@@ -144,6 +144,7 @@ describe('Reach', () => {
     }
     expect(buttons(html)).toEqual([
       'Open the page',
+      'Copy',
       'Open in your mail program',
       'I sent it',
       'Dismiss',
@@ -160,7 +161,7 @@ describe('Reach', () => {
     expect(html).not.toContain(CAUTION);
     // The user dealt with it, so it is not shown as new.
     expect(html).not.toContain('>New<');
-    expect(buttons(html)).toEqual(['Open the page', 'Run Signal now']);
+    expect(buttons(html)).toEqual(['Open the page', 'Copy', 'Run Signal now']);
   });
 
   it('shows the words of a draft as words, and never as a page or a link', () => {
@@ -179,10 +180,12 @@ describe('Reach', () => {
 
     expect(buttons(html)).toEqual([
       '(off) Open the page',
+      '(off) Copy',
       '(off) Open in your mail program',
       '(off) I sent it',
       '(off) Dismiss',
       'Open the page',
+      'Copy',
       'Open in your mail program',
       'I sent it',
       'Dismiss',
@@ -214,8 +217,8 @@ describe('Reach', () => {
 
   it('gives a draft that waits one more button for each connection, and no draft that ended', () => {
     const drafts = [draft(1), draft(2, { closed })];
-    const own = ['Open the page', 'Open in your mail program'];
-    const rest = ['I sent it', 'Dismiss', 'Open the page', 'Run Signal now'];
+    const own = ['Open the page', 'Copy', 'Open in your mail program'];
+    const rest = ['I sent it', 'Dismiss', 'Open the page', 'Copy', 'Run Signal now'];
 
     expect(buttons(drawn(signal(drafts), { connections: [gmail] }))).toEqual([
       ...own,
@@ -245,6 +248,27 @@ describe('Reach', () => {
     expect(html.indexOf('It may be out.')).toBeGreaterThan(html.indexOf('Person 1'));
     expect(html.indexOf('Person 1')).toBeGreaterThan(html.indexOf('Person 2'));
   });
+  it('offers Edit on waiting drafts when editable and Next draft link when provided', () => {
+    const html = renderToStaticMarkup(
+      <Letter
+        draft={draft(1)}
+        last={null}
+        locked={false}
+        connections={[gmail]}
+        posted={undefined}
+        nextHref="#/p/thing/drafts/2"
+        mail={() => {}}
+        page={() => {}}
+        mark={() => {}}
+        edit={async () => true}
+        send={() => {}}
+      />,
+    );
+    expect(buttons(html)).toContain('Edit');
+    expect(buttons(html)).toContain('Copy');
+    expect(html).toContain('href="#/p/thing/drafts/2"');
+    expect(html).toContain('Next draft →');
+  });
 });
 
 describe('Confirm', () => {
@@ -258,7 +282,7 @@ describe('Confirm', () => {
     expect(html).toContain('<dd>A tool for your list</dd>');
     expect(html).toContain(LAST);
     expect(LAST).toContain('A sent email cannot be taken back.');
-    expect(LAST).toContain('not even your name at the end');
+    expect(LAST).toContain('Edit the draft or add your sign-off first if needed.');
     expect(buttons(html)).toEqual(['Send now', 'Do not send']);
   });
 });

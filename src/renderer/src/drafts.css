@@ -66,6 +66,14 @@
   background: var(--over);
 }
 
+.letter .mail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .letter .mail h3 {
   font-weight: 500;
   overflow-wrap: anywhere;

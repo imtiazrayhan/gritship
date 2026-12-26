@@ -179,6 +179,7 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
               said={said.mail ?? null}
               connect={acts.connect}
               remove={acts.disconnect}
+              signature={acts.signature}
             />
             {/* Without the connections the switch of Gmail would say that there is none. */}
             {services && mail && (

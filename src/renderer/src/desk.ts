@@ -160,11 +160,15 @@ export interface Acts {
   pace(id: number, often: Often): void;
   reads(id: number, what: Source, on: boolean): void;
   mark(id: number, as: 'sent' | 'dismissed'): void;
+  /** Saves inline edits to a waiting Signal draft. Returns true when saved. */
+  editDraft(id: number, words: { subject: string; body: string }): Promise<boolean>;
   /** Opens a draft in the mail program of the user, or the page of its address in the browser. */
   open(id: number, what: 'mail' | 'page'): void;
   send(id: number, service: Service): void;
   connect(form: Form): void;
   disconnect(service: Service): void;
+  /** Saves or clears the optional default signature of a connected mail account. */
+  signature(service: Service, text: string): void;
 }
 
 export interface Desk {
@@ -607,6 +611,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ signal: did.signal });
         return null;
       }),
+    editDraft: async (id, words) => {
+      let saved = false;
+      await draft(id, async () => {
+        const did = await app.signal.edit(name, id, words);
+        if (!did.ok) return unmarked(did.why, did.detail);
+        take({ signal: did.signal });
+        saved = true;
+        return null;
+      });
+      return saved;
+    },
     open: (id, what) =>
       void draft(id, async () => ((await app.signal[what](name, id)) ? null : unopened(what))),
     send: (id, service) => {
@@ -639,6 +654,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     disconnect: (service) => {
       say('mail', null);
       void app.mail.remove(service).then(
+        (mail) => take({ mail }),
+        () => say('mail', { at: service, text: BROKEN }),
+      );
+    },
+    signature: (service, text) => {
+      say('mail', null);
+      void app.mail.signature(service, text).then(
         (mail) => take({ mail }),
         () => say('mail', { at: service, text: BROKEN }),
       );

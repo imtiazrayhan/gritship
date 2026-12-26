@@ -22,6 +22,7 @@ import {
   read,
   remove,
   RESEND,
+  setSignature,
   type Io,
   type Mail,
 } from './mail';
@@ -663,6 +664,28 @@ describe('remove', () => {
     for (const name of ['gmail', 'constructor', undefined, 7]) {
       expect(remove(name, io.root)).toHaveLength(1);
     }
+  });
+});
+
+describe('setSignature', () => {
+  it('saves, clears, and preserves a signature across reconnects', async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+
+    const withSig = setSignature('gmail', 'Best,\nOlive', io.root);
+    expect(withSig).toEqual([
+      expect.objectContaining({ service: 'gmail', signature: 'Best,\nOlive' }),
+    ]);
+    expect(known(io.root)[0]?.signature).toBe('Best,\nOlive');
+
+    // Reconnecting preserves an existing signature when the form leaves it omitted.
+    await connect(google, { ...io, smtp });
+    expect(known(io.root)[0]?.signature).toBe('Best,\nOlive');
+
+    // Clearing the signature removes the field.
+    const cleared = setSignature('gmail', '   ', io.root);
+    expect(cleared[0]?.signature).toBeUndefined();
+    expect(known(io.root)[0]?.signature).toBeUndefined();
   });
 });
 

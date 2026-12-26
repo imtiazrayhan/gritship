@@ -14,6 +14,8 @@ export interface Connection {
   name: string;
   /** When the owner connected it, as an ISO date. */
   added: string;
+  /** Optional plain-text sign-off that can be appended to Signal drafts before sending. */
+  signature?: string;
 }
 
 /** What the owner types to connect. Only this holds a secret, and it goes one way: to the app. */
@@ -23,6 +25,7 @@ export interface Form {
   name: string;
   /** Gmail: an app password. Resend: an API key. */
   secret: string;
+  signature?: string;
 }
 
 /** Why a server did not do what it was asked. */

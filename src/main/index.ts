@@ -34,6 +34,7 @@ import {
   post,
   read as readMail,
   remove as removeMail,
+  setSignature,
   type Vault,
 } from './engine/mail';
 import { correct } from './engine/profile';
@@ -41,7 +42,15 @@ import { list } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
-import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
+import {
+  edit as editDraft,
+  known as signalOf,
+  letter,
+  mark,
+  run as runSignal,
+  send,
+  source,
+} from './engine/signal';
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
 import {
@@ -266,6 +275,7 @@ function start(): void {
   // The number of a draft is only compared with the numbers on the record, and only the two
   // things that an owner can do with a draft are taken.
   answer('signal:mark', (name, id, as) => mark(name, id, as));
+  answer('signal:edit', (name, id, words) => editDraft(name, id, words));
   // The engine makes both addresses, from the draft as it is on the disk.
   answer('signal:mail', (name, id) => open(letter(name, id)));
   answer('signal:page', (name, id) => open(source(name, id)));
@@ -277,6 +287,7 @@ function start(): void {
   // What the owner typed is checked where it is read. It holds a secret, and no answer does.
   answer('mail:connect', (form) => connectMail(form, vault));
   answer('mail:remove', (service) => removeMail(service));
+  answer('mail:signature', (service, text) => setSignature(service, text));
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run

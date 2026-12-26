@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Connection, Service } from '../../shared/mail';
 import type { Closed, Draft, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
@@ -26,6 +26,8 @@ interface Acts {
   page: (id: number) => void;
   /** Writes down that the user sent a draft, or dismissed it. */
   mark: (id: number, as: Closed['as']) => void;
+  /** Saves edits to a waiting draft's subject and body. */
+  edit?: (id: number, words: { subject: string; body: string }) => Promise<boolean>;
   /** Sends a draft through a connection of the user. */
   send: (id: number, service: Service) => void;
 }
@@ -85,9 +87,11 @@ export function Letter({
   locked,
   connections,
   posted,
+  nextHref,
   mail,
   page,
   mark,
+  edit,
   send,
 }: Acts & {
   draft: Draft;
@@ -98,16 +102,47 @@ export function Letter({
   connections: Connection[];
   /** What is said of the sending of this draft, if anything is. */
   posted: Line | undefined;
+  /** Optional link to the next waiting draft for quick triage. */
+  nextHref?: string;
 }) {
   // The connection of the first press. The second press is in the part that this opens.
   const [asked, setAsked] = useState<Service | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [subject, setSubject] = useState(draft.subject);
+  const [body, setBody] = useState(draft.body);
+  const [copied, setCopied] = useState(false);
   const connection = connections.find(({ service }) => service === asked);
   const asking = !draft.closed && connection && !locked;
+  const savedSignature = connections.find(({ signature }) => signature)?.signature ?? null;
+  const hasSignature = savedSignature !== null && body.trimEnd().endsWith(savedSignature.trim());
+
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!edit) return;
+    if (await edit(draft.id, { subject, body })) setEditing(false);
+  };
+
+  const copy = () => {
+    const text = `Subject: ${draft.subject}\n\n${draft.body}`;
+    void navigator.clipboard?.writeText(text).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
 
   return (
     <Panel
       title={titled(draft)}
-      right={!draft.closed && fresh(draft, last) && <Badge tone="blue">New</Badge>}
+      right={
+        <>
+          {!draft.closed && fresh(draft, last) && <Badge tone="blue">New</Badge>}
+          {nextHref && (
+            <a className="button" href={nextHref}>
+              Next draft →
+            </a>
+          )}
+        </>
+      }
     >
       <div className="body letter">
         <dl>
@@ -140,11 +175,86 @@ export function Letter({
             </dd>
           </div>
         </dl>
-        <div className="mail" role="group" aria-label="Email">
-          <h3>{draft.subject}</h3>
-          <p>{draft.body}</p>
-        </div>
-        {!draft.closed && (
+        {editing && !draft.closed ? (
+          <form className="mail words" aria-label="Edit email" onSubmit={(e) => void saveEdit(e)}>
+            <label htmlFor={`draft-subject-${draft.id}`}>Subject</label>
+            <input
+              id={`draft-subject-${draft.id}`}
+              type="text"
+              maxLength={90}
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              disabled={locked}
+            />
+            <label htmlFor={`draft-body-${draft.id}`}>Message</label>
+            <textarea
+              id={`draft-body-${draft.id}`}
+              rows={8}
+              maxLength={1000}
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              disabled={locked}
+            />
+            <div className="row">
+              <button
+                type="submit"
+                className="button primary"
+                disabled={locked || !subject.trim() || !body.trim()}
+              >
+                Save draft
+              </button>
+              {savedSignature && !hasSignature && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={locked}
+                  onClick={() => setBody((prev) => `${prev.trimEnd()}\n\n${savedSignature}`)}
+                >
+                  Add signature
+                </button>
+              )}
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setSubject(draft.subject);
+                  setBody(draft.body);
+                  setEditing(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mail" role="group" aria-label="Email">
+            <div className="mail-head">
+              <h3>{draft.subject}</h3>
+              <div className="row">
+                {!draft.closed && edit && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={locked}
+                    onClick={() => {
+                      setSubject(draft.subject);
+                      setBody(draft.body);
+                      setAsked(null);
+                      setEditing(true);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+                <button type="button" className="button" disabled={locked} onClick={copy}>
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+            <p>{draft.body}</p>
+          </div>
+        )}
+        {!draft.closed && !editing && (
           <div className="row">
             <button
               type="button"

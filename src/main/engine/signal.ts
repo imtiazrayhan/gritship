@@ -771,6 +771,45 @@ function close(project: Project, root: string, id: unknown, closed: Closed): Mar
 }
 
 /**
+ * Updates the subject and body of a waiting draft so the owner can personalize wording or add a
+ * sign-off before sending. Validates length and plain-text constraints without touching closed or
+ * outgoing drafts.
+ */
+export function edit(
+  name: unknown,
+  id: unknown,
+  words: unknown,
+  root = projectsRoot,
+  now = new Date(),
+): Marked {
+  const project = find(name, root);
+  if (!project) return not('unknown');
+  if (!isRecord(words)) return not('failed', 'Write a subject and a message first.');
+  const rawSubject = typeof words['subject'] === 'string' ? words['subject'] : '';
+  const rawBody = typeof words['body'] === 'string' ? words['body'] : '';
+  if (/(?:[^\P{Cc}\n\r\t]|\p{Cf})/u.test(`${rawSubject}\n${rawBody}`)) {
+    return not('failed', 'Remove hidden or control characters before saving.');
+  }
+  const subject = line(rawSubject, SUBJECT);
+  const body = lines(rawBody, BODY);
+  if (!subject || !body) return not('failed', 'Write both a subject and a message.');
+  const folder = path.join(root, project.name);
+  try {
+    const record = load(folder);
+    if (!record) return not('unreadable');
+    const at = record.drafts.findIndex((draft) => draft.id === id);
+    const draft = record.drafts[at];
+    if (!draft) return not('gone');
+    if (draft.closed) return not('closed', draft.closed.as);
+    if (outgoing.get(nameOf(project, draft)) === 'busy') return not('busy');
+    save(folder, { ...record, drafts: record.drafts.with(at, { ...draft, subject, body }) });
+    return { ok: true, signal: signalOf(folder, now) };
+  } catch (error) {
+    return not('failed', short(reason(error)));
+  }
+}
+
+/**
  * Writes down what the owner did with a draft that waits: sent it from their own mail program,
  * or dismissed it. That it was sent is the word of the owner. Either way the draft stays on the
  * record, and its person is never proposed again. Neither can be taken back: a draft that was

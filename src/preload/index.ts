@@ -73,6 +73,7 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('signal:known', name),
     run: (name) => ipcRenderer.invoke('signal:run', name),
     mark: (name, id, as) => ipcRenderer.invoke('signal:mark', name, id, as),
+    edit: (name, id, words) => ipcRenderer.invoke('signal:edit', name, id, words),
     mail: (name, id) => ipcRenderer.invoke('signal:mail', name, id),
     page: (name, id) => ipcRenderer.invoke('signal:page', name, id),
     send: (name, id, service) => ipcRenderer.invoke('signal:send', name, id, service),
@@ -81,6 +82,7 @@ const bridge: Bridge = {
     known: () => ipcRenderer.invoke('mail:known'),
     connect: (form) => ipcRenderer.invoke('mail:connect', form),
     remove: (service) => ipcRenderer.invoke('mail:remove', service),
+    signature: (service, text) => ipcRenderer.invoke('mail:signature', service, text),
   },
 };
 

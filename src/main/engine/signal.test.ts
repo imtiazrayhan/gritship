@@ -13,6 +13,7 @@ import {
   BODY,
   brief,
   choose,
+  edit,
   known,
   letter,
   mark,
@@ -1194,6 +1195,53 @@ describe('mark', () => {
       'project.json',
       'signal.json',
     ]);
+  });
+});
+
+describe('edit', () => {
+  it('saves subject and body edits on a waiting draft', () => {
+    const root = projects();
+    put(root, { drafts: olds(2), last: null });
+
+    const saved = after(
+      edit(
+        'thing',
+        1,
+        { subject: 'Quick note on your tools list', body: 'Hi Sam,\n\nBest,\nAlex' },
+        root,
+        noon,
+      ),
+    );
+    expect(saved.drafts[0]?.subject).toBe('Quick note on your tools list');
+    expect(saved.drafts[0]?.body).toBe('Hi Sam,\n\nBest,\nAlex');
+    expect(known('thing', root, noon).drafts[0]?.subject).toBe('Quick note on your tools list');
+    expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
+  });
+
+  it('refuses edits on closed, missing, invalid, or empty drafts', () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { closed: sent }), old(2)], last: null });
+    const before = fs.readFileSync(file(root), 'utf8');
+
+    expect(edit('thing', 1, { subject: 'Hi', body: 'Hello' }, root, noon)).toEqual({
+      ok: false,
+      why: 'closed',
+      detail: 'sent',
+    });
+    expect(edit('thing', 9, { subject: 'Hi', body: 'Hello' }, root, noon)).toEqual({
+      ok: false,
+      why: 'gone',
+      detail: null,
+    });
+    expect(edit('thing', 2, { subject: '   ', body: 'Hello' }, root, noon)).toMatchObject({
+      ok: false,
+      why: 'failed',
+    });
+    expect(edit('thing', 2, { subject: 'Hi', body: 'Hello\u0007' }, root, noon)).toMatchObject({
+      ok: false,
+      why: 'failed',
+    });
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
   });
 });
 

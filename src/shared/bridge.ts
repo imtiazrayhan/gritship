@@ -168,6 +168,8 @@ export interface Bridge {
     run(name: string): Promise<Signal>;
     /** Writes down that the user sent a draft, or dismissed it. Neither can be taken back. */
     mark(name: string, id: number, as: 'sent' | 'dismissed'): Promise<Marked>;
+    /** Updates the subject and body of a waiting draft before sending. */
+    edit(name: string, id: number, words: { subject: string; body: string }): Promise<Marked>;
     /** Opens a waiting draft in the mail program of the user. False when there is none to open. */
     mail(name: string, id: number): Promise<boolean>;
     /**
@@ -191,5 +193,7 @@ export interface Bridge {
     connect(form: Form): Promise<Connected>;
     /** Deletes a connection and its secret from this Mac, and returns the ones that are left. */
     remove(service: Service): Promise<Connection[]>;
+    /** Saves or clears the optional default signature of a connected mail account. */
+    signature(service: Service, text: string): Promise<Connection[]>;
   };
 }
