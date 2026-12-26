@@ -852,11 +852,11 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
  */
 export function watch(look: () => unknown = () => void tick()): () => void {
   const every = PACE.every * 60_000;
-  const start = Date.now();
-  upcoming = start + 60_000;
+  // Counted anew at each look: the timers stand still while the Mac sleeps, and the clock does not.
+  upcoming = Date.now() + 60_000;
   const first = setTimeout(() => {
-    // The pace counts from the start, and not from this look.
-    upcoming = start + every;
+    // The other timer goes on since the start, which was a minute ago.
+    upcoming = Date.now() + every - 60_000;
     look();
   }, 60_000);
   const rest = setInterval(() => {

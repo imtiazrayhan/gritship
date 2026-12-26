@@ -2842,6 +2842,28 @@ describe('watch', () => {
     expect(known('thing', root).looks).toBeNull();
   });
 
+  it('counts from each look, so that it is right again after the Mac slept', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(noon);
+    const root = projects();
+    turn('thing', true, root);
+    const stop = watch(() => {});
+    const looks = () => (Date.parse(known('thing', root).looks ?? '') - Date.now()) / 60_000;
+    // While the Mac sleeps the clock goes on, and no timer does.
+    const sleep = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
+
+    sleep(2);
+    vi.advanceTimersByTime(60_000);
+    expect(looks()).toBe(PACE.every - 1);
+    vi.advanceTimersByTime(60_000);
+    sleep(8);
+    // The time is past until the timer has Helm look.
+    expect(looks()).toBeLessThan(0);
+    vi.advanceTimersByTime((PACE.every - 2) * 60_000);
+    expect(looks()).toBe(PACE.every);
+    stop();
+  });
+
   it('does not look at all when it is stopped in the first minute', () => {
     vi.useFakeTimers();
     const look = vi.fn();
