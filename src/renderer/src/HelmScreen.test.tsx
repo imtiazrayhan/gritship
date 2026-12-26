@@ -110,11 +110,11 @@ describe('the screen of Helm', () => {
   });
 
   it('has a filled button that is off while something is in its way, and says what', () => {
-    expect(filled(drawn())).toEqual([['Have Helm look now', true]]);
-    expect(filled(drawn({}, { doing: { read: 'read' } }))).toEqual([['Have Helm look now', false]]);
+    expect(filled(drawn())).toEqual([['Run Helm check-in', true]]);
+    expect(filled(drawn({}, { doing: { read: 'read' } }))).toEqual([['Run Helm check-in', false]]);
 
     const none = drawn({}, { ai: { models: null } });
-    expect(filled(none)).toEqual([['Have Helm look now', false]]);
+    expect(filled(none)).toEqual([['Run Helm check-in', false]]);
     expect(seen(none)).toContain('No AI tool is ready.');
 
     const busy = drawn({}, { doing: { helm: 'look' } });

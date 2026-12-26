@@ -301,6 +301,22 @@ export function Switch({
   );
 }
 
+/** Breaks a multi-sentence disclosure paragraph into scannable bullet points while keeping every word. */
+export function Bullets({ text }: { text: string }) {
+  const sentences = text
+    .split(/(?<=\.)\s+(?=[A-Z])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) return <p className="about">{text}</p>;
+  return (
+    <ul className="bullets">
+      {sentences.map((sentence, n) => (
+        <li key={n}>{sentence}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** Words that the user can open. They are on the page while it is closed too. */
 export function More({
   title = 'What this switch does',

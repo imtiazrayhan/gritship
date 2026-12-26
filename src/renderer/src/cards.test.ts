@@ -176,7 +176,7 @@ describe('turns', () => {
     expect(turns({ board: ['a', 'b'], coder: ['c'], reviewer: ['d', 'e', 'f'] })).toEqual([
       { work: 'Finding work', first: 'a', then: 'b' },
       { work: 'Writing changes', first: 'c', then: '' },
-      { work: 'Second reading', first: 'd', then: 'e, then f' },
+      { work: 'Code review', first: 'd', then: 'e, then f' },
     ]);
   });
 });
@@ -192,7 +192,7 @@ describe('who', () => {
     expect(lines).toEqual([
       { work: 'Finding work', models: 'gemini-4-neon-medium, then claude-sonnet-5-6' },
       { work: 'Writing changes', models: 'gemini-4-neon-high' },
-      { work: 'Second reading', models: 'claude-opus-5-6, then gemini-4-neon-high' },
+      { work: 'Code review', models: 'claude-opus-5-6, then gemini-4-neon-high' },
     ]);
   });
 });

@@ -258,7 +258,7 @@ export function steps(task: Task, forge: Forge, release: Release | null): Stage[
           : YET),
     },
     { name: 'Checks', ...checked(did?.checks) },
-    { name: 'Second reading', ...read(did?.review) },
+    { name: 'Code review', ...read(did?.review) },
     { name: 'Pull request', ...(did ? pulled(did) : YET) },
     { name: 'Release', ...shipped(did?.released, release?.on === true) },
   ];

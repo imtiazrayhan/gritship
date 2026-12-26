@@ -48,7 +48,7 @@ describe('Next and Work', () => {
   it('never draw the same button twice, and fill only the one of the head', () => {
     const filled = (html: string) =>
       [...html.matchAll(/<button[^>]*class="button primary"[^>]*>([^<]*)</g)].map(([, on]) => on);
-    const again = ['Discard the change', 'Have Forge start again', 'Run the checks'];
+    const again = ['Discard the change', 'Re-run Forge', 'Run the checks'];
     const pull = drawn(change({ opened: { ok: true, at, number: 12 } }));
     const push = drawn(change({ pushed: undefined }));
 
@@ -60,15 +60,11 @@ describe('Next and Work', () => {
     const url = 'https://thing.example/';
     const released = { ok: true, at, commit: 'a'.repeat(40), base: 'main', url, test: 'held' };
     const out = drawn(change({ released }));
-    expect(buttons(out)).toEqual([
-      'Have Forge start again',
-      'Discard the change',
-      'Run the checks',
-    ]);
-    expect(filled(out)).toEqual(['Have Forge start again']);
+    expect(buttons(out)).toEqual(['Re-run Forge', 'Discard the change', 'Run the checks']);
+    expect(filled(out)).toEqual(['Re-run Forge']);
     // Without a change there is one thing to do, and it is in the head.
     const none = drawn({ ok: false, at, why: 'empty', detail: null });
-    expect(buttons(none)).toEqual(['Have Forge do this']);
+    expect(buttons(none)).toEqual(['Run Forge on this']);
   });
 });
 

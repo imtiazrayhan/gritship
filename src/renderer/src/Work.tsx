@@ -28,7 +28,7 @@ import {
   UNMADE,
   verdict,
 } from './forging';
-import { More, Panel } from './Parts';
+import { Bullets, More, Panel } from './Parts';
 
 /** Shows the end of what a check printed first: the end says how it went. */
 const toEnd = (box: HTMLPreElement | null) => {
@@ -262,7 +262,7 @@ export function Work({
           {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
           {can && !here && !stop && (
             <More title="What Forge does">
-              <p className="about">{pledge(did?.ok === true, live, script)}</p>
+              <Bullets text={pledge(did?.ok === true, live, script)} />
             </More>
           )}
         </div>
@@ -325,7 +325,7 @@ export function Work({
         </Panel>
       )}
       {change && (reading || read) && (
-        <Panel title="Second reading">
+        <Panel title="Code review">
           <div className="body" aria-live="polite">
             {reading ? (
               <p className="note">

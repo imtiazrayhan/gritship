@@ -71,12 +71,12 @@ describe('able', () => {
 
 describe('offer', () => {
   it('names the button by what a press does', () => {
-    expect(offer({ id: 4 }, null)).toBe('Have Forge do this');
-    expect(offer({ id: 4, forged: change() }, null)).toBe('Have Forge start again');
+    expect(offer({ id: 4 }, null)).toBe('Run Forge on this');
+    expect(offer({ id: 4, forged: change() }, null)).toBe('Re-run Forge');
     // After work that left no change there is nothing to start again from.
-    expect(offer({ id: 4, forged: left('empty') }, null)).toBe('Have Forge do this');
+    expect(offer({ id: 4, forged: left('empty') }, null)).toBe('Run Forge on this');
     expect(offer({ id: 4, forged: change() }, 4)).toBe('Forge is at work…');
-    expect(offer({ id: 4 }, 7)).toBe('Have Forge do this');
+    expect(offer({ id: 4 }, 7)).toBe('Run Forge on this');
   });
 });
 
@@ -1068,8 +1068,8 @@ describe('next', () => {
       'Open pull request 12',
     );
     expect(step(change())).toEqual({ act: 'push', text: 'Commit and push the branch' });
-    expect(step()).toEqual({ act: 'code', text: 'Have Forge do this' });
-    expect(step(left('blocked'))).toEqual({ act: 'code', text: 'Have Forge do this' });
+    expect(step()).toEqual({ act: 'code', text: 'Run Forge on this' });
+    expect(step(left('blocked'))).toEqual({ act: 'code', text: 'Run Forge on this' });
   });
 
   it('has Forge work again when the change is on the main branch', () => {
@@ -1083,7 +1083,7 @@ describe('next', () => {
     };
     expect(step(change({ pushed: push, released }))).toEqual({
       act: 'code',
-      text: 'Have Forge start again',
+      text: 'Re-run Forge',
     });
   });
 

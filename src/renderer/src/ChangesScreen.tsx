@@ -107,7 +107,7 @@ export function ChangesScreen({ desk, state }: Screen) {
         <Panel label="Changes">
           {all.length > 0 ? (
             <Rows
-              head={['Change', 'Files', 'Checks', 'Second reading', 'Pull request', 'When']}
+              head={['Change', 'Files', 'Checks', 'Code review', 'Pull request', 'When']}
               cols="minmax(0, 1fr) 76px 140px 130px 130px 90px"
               narrow={{ cols: 'minmax(0, 1fr) 140px 130px 90px', hide: [1, 3] }}
               items={all.map((task) => ({

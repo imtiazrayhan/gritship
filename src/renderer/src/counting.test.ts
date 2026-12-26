@@ -300,7 +300,7 @@ describe('steps', () => {
     expect(steps(task(1), rest, null).map(({ name }) => name)).toEqual([
       'Change',
       'Checks',
-      'Second reading',
+      'Code review',
       'Pull request',
       'Release',
     ]);

@@ -171,7 +171,7 @@ describe('one task', () => {
 
     expect(headings(html)).toEqual(['Task', 'Change', 'Comments']);
     expect(html).not.toContain('How far the change got');
-    press('Have Forge do this');
+    press('Run Forge on this');
     expect(acts.forge).toHaveBeenCalledWith(9, 'code');
     // What Forge does is said before it is asked.
     expect(html).toContain('has an AI change the code for this task');
@@ -186,7 +186,7 @@ describe('one task', () => {
     expect(steps).toEqual([
       ['done', 'Change', '1 file'],
       ['done', 'Checks', 'Passed'],
-      ['open', 'Second reading', 'Not yet'],
+      ['open', 'Code review', 'Not yet'],
       ['open', 'Pull request', 'Not yet'],
       ['open', 'Release', 'Off'],
     ]);
@@ -194,7 +194,7 @@ describe('one task', () => {
     expect(html).toContain('passed in 41 s');
     press('Commit and push the branch');
     press('Run the checks again');
-    press('Have Forge start again');
+    press('Re-run Forge');
     expect(acts.forge?.mock.calls).toEqual([
       [9, 'push'],
       [9, 'checks'],
@@ -258,7 +258,7 @@ describe('one task', () => {
   });
 
   it('says why Forge cannot begin', () => {
-    const off = () => pressed.find(({ children }) => children === 'Have Forge do this')?.disabled;
+    const off = () => pressed.find(({ children }) => children === 'Run Forge on this')?.disabled;
 
     expect(drawn({}, { forge: { task: 7, step: 'code' } })).toContain(
       'Forge works on task 7 of this project now.',

@@ -105,7 +105,7 @@ describe('ToolsScreen', () => {
       'claude-b',
       'Writing changes',
       'gemini-c',
-      'Second reading',
+      'Code review',
       'claude-d',
     ]);
   });

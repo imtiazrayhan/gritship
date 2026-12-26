@@ -917,6 +917,19 @@ dialog > .row {
   margin-top: 8px;
 }
 
+.bullets {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.bullets li {
+  list-style: disc;
+}
+
 /* ---- Forms */
 
 .words {
