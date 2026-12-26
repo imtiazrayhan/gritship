@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat · GritShip docs</title>
+<meta name="description" content="You can write to each agent of a project in GritShip. It answers from your code or your site, and a message can also start work: a run, a task, a comment or a direction for later.">
+<link rel="canonical" href="https://www.gritship.com/docs/chat">
+<meta property="og:url" content="https://www.gritship.com/docs/chat">
+<meta property="og:title" content="Chat · GritShip docs">
+<meta property="og:description" content="You can write to each agent of a project in GritShip. It answers from your code or your site, and a message can also start work: a run, a task, a comment or a direction for later.">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='c' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23dde0e5'/%3E%3Cstop offset='1' stop-color='%23b4b8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='.5' y='.5' width='31' height='31' rx='7' fill='url(%23c)' stroke='%2316181c' stroke-opacity='.18'/%3E%3Cpath d='M17 6v14H8z' fill='%2316181c'/%3E%3Cpath d='M19 11v9h6z' fill='%2316181c' opacity='.7'/%3E%3Cpath d='M6 22h20l-3 4H9z' fill='%2316181c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="GritShip, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset=".55" stop-color="#dde0e5"/>
+            <stop offset="1" stop-color="#b4b8c0"/>
+          </linearGradient>
+        </defs>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#chrome)" stroke="#16181c" stroke-opacity=".18"/>
+        <path d="M17 6v14H8z" fill="#16181c"/>
+        <path d="M19 11v9h6z" fill="#16181c" opacity=".7"/>
+        <path d="M6 22h20l-3 4H9z" fill="#16181c"/>
+      </svg>
+      <span>GritShip</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="on" href="/docs">Docs</a>
+      <a class="invite" href="/invite">Request an invitation</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <!-- The same list on every docs page. test/site.test.ts fails when one page differs. -->
+  <nav class="side" aria-label="Docs">
+    <p class="side-h">Start</p>
+    <ul>
+      <li><a href="/docs">Overview</a></li>
+      <li><a href="/docs/download">Download the app</a></li>
+    </ul>
+    <p class="side-h">The app</p>
+    <ul>
+      <li><a href="/docs/connect-an-ai">Connect an AI</a></li>
+      <li><a href="/docs/add-a-project">Add a project</a></li>
+      <li><a href="/docs/read-a-project">Read a project</a></li>
+      <li><a href="/docs/tasks">Tasks</a></li>
+      <li><a href="/docs/signal">Signal</a></li>
+      <li><a href="/docs/mail">Mail</a></li>
+      <li><a href="/docs/your-agents">Your agents</a></li>
+      <li><a href="/docs/chat" aria-current="page">Chat</a></li>
+      <li><a href="/docs/services">Services</a></li>
+    </ul>
+    <p class="side-h">On your Mac</p>
+    <ul>
+      <li><a href="/docs/files-on-your-mac">Files on your Mac</a></li>
+      <li><a href="/docs/what-a-job-can-touch">What a job can touch</a></li>
+    </ul>
+  </nav>
+
+  <main id="main">
+    <article class="doc">
+      <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
+      <h1>Chat</h1>
+      <p class="lede">You can write to each agent of a project: to Helm, Radar, Forge, Beacon and Signal, and to each <a href="/docs/your-agents">agent of your own</a>. The agent answers from your code or your site, and from the list of tasks. A message can also start work: a run, a new task, a comment under a task, or a direction that the agent keeps for all its later work.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <a href="#write">Write a message</a>
+        <a href="#answers">What the agent answers from</a>
+        <a href="#leads">What a message can lead to</a>
+        <a href="#button">When GritShip asks you first</a>
+        <a href="#directions">Directions</a>
+        <a href="#chats">Your older chats</a>
+        <a href="#limits">The limits</a>
+        <a href="#messages">What the screen can say</a>
+        <a href="#not-built">What is not built</a>
+      </nav>
+
+      <p>The chat is at the top of the overview of a project. It is there once the project <a href="/docs/read-a-project">has been read</a>.</p>
+
+      <h2 id="write">Write a message</h2>
+      <p>Choose the agent with the button under the field. It names Helm until you choose another one. Write your message, and press “Send” or the Enter key. Shift and Enter begin a new line.</p>
+      <ul>
+        <li><strong>The chat stays on the overview.</strong> Your message and the answer stand above the field, the newest next to it. You can go on in the same chat.</li>
+        <li><strong>A chat is with one agent.</strong> It keeps that agent. For another agent, or for another subject, press “New chat” under the field.</li>
+        <li><strong>You can leave the screen.</strong> The answer is written when it is there. Until then the chat says “Answers…”, and it takes no second message.</li>
+        <li><strong>An answer works on your AI plan.</strong> It is one <a href="/docs/what-a-job-can-touch">job</a> of an AI, and it ends after 5 minutes at most.</li>
+      </ul>
+
+      <h2 id="answers">What the agent answers from</h2>
+      <p>The agent of a chat is an AI that GritShip starts for each message, with the name and the work of that agent. It gets your message and these things:</p>
+      <ul>
+        <li><strong>The product.</strong> For a project with a repo, the AI can open the files of the repo, list them and search in them. GritShip fetches the newest state of the repo first. When that fails, the AI answers from the state that was fetched last. For a website, Claude Code can fetch pages of your site, and of no other site. It is told to fetch five at most.</li>
+        <li><strong>What GritShip understood of the product</strong> in <a href="/docs/read-a-project">the reading</a>.</li>
+        <li><strong>The list of tasks.</strong> One line for each open task, and for the 15 tasks that were closed last. The AI gets the whole of a task when one of your messages in the chat names its number, for 3 tasks at most.</li>
+        <li><strong>Its own work.</strong> How its last run ended, or for Forge the task that it works on now. An agent of your own also gets its assignment.</li>
+        <li><strong>Its <a href="#directions">directions</a>.</strong></li>
+        <li><strong>The chat so far.</strong> The 20 messages before your newest one.</li>
+      </ul>
+      <p>The AI changes nothing. It has no tool that writes a file, runs a command or sends anything. It does no search on the web. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</p>
+      <p>The AI is told to say only what it saw, to name the file or the page that an answer comes from, and to say so when it does not know. An AI can still be wrong.</p>
+      <p>For a project with a repo, the answer comes from the models that find the work: Gemini through agy first, and Claude Code when agy is not ready or gives no answer. <a href="/docs/connect-an-ai#models">Connect an AI</a> has the list. For a website, only Claude Code answers, because agy cannot fetch a page when it runs by itself.</p>
+
+      <h2 id="leads">What a message can lead to</h2>
+      <p>Beside the answer, a message can lead to one of five things. The AI names the one that your message asks for, and GritShip does it. A line under the answer says what GritShip did.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="What a message can lead to">
+        <table>
+          <thead>
+            <tr><th scope="col">You write</th><th scope="col">What GritShip does</th><th scope="col">In a chat with</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>How the agent is to work from now on</td><td>It keeps your message as a <a href="#directions">direction</a> for that agent.</td><td>Every agent</td></tr>
+            <tr><td>That the agent is to do its work now</td><td>It starts a run of the agent. The run gets your message and is told to do first what it asks for. No run starts while that agent runs already.</td><td>Radar, Beacon, Signal and your own agents</td></tr>
+            <tr><td>What is to happen with one task</td><td>It writes your message under the task as your comment. <a href="/docs/tasks#helm">Helm reads it there</a>, and Forge reads it when it works on the task.</td><td>Every agent</td></tr>
+            <tr><td>A new piece of work</td><td>It adds your message as a task of your own, with the middle priority, the one that “Add task” begins with. The title is the message as one line, up to 120 letters, and the whole message is what is to do.</td><td>Every agent</td></tr>
+            <tr><td>That Forge is to begin on one task now</td><td>It has <a href="/docs/tasks#forge">Forge begin on the task</a>, as the button on the task does.</td><td>Forge and Helm, in a project with a repo</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Three things hold for all five.</p>
+      <ul>
+        <li><strong>GritShip keeps your words, and not those of the AI.</strong> A direction, a comment and a new task are your message, word for word. The AI chooses one of the five things and, for a task, gives its number. It writes nothing that GritShip keeps or acts on.</li>
+        <li><strong>A message leads to one thing.</strong> Write a second message for a second thing.</li>
+        <li><strong>The AI can choose wrong.</strong> It can take a question for a piece of work, or the other way round. The line under the answer says what was done, so you see it at once. You can <a href="#directions">remove a direction</a>, and you can close a task or answer under it on its own screen.</li>
+      </ul>
+      <p>A run that a message started is a run like any other. It has the same tools and the same limits, and what it adds is on the list of tasks, or with the drafts for Signal. When the run has ended, the chat lists what it added.</p>
+      <p>Helm does no round for a message. It does its rounds by the clock, and by the button on its own screen.</p>
+
+      <h2 id="button">When GritShip asks you first</h2>
+      <p>The AI reads your repo or your site before it answers, and a text there can be written to mislead an AI. So GritShip does not take the number of a task from the AI alone.</p>
+      <ul>
+        <li><strong>You named the task.</strong> When your message holds the number after “#” or after the word “task”, such as “#14” or “task 14”, GritShip writes the comment or has Forge begin at once.</li>
+        <li><strong>Only the AI named the task.</strong> The answer then has a button, such as “Have Forge begin on task 14” or “Write it under task 14”, and a link to the task. Nothing happens before you press the button.</li>
+        <li><strong>The task holds words from outside.</strong> <a href="/docs/services#waits">A task from a run that got issues or mails</a>, or from the look of Beacon for new pages, always gets the button before Forge begins, also when you named its number. It is the same rule as on the screen of the task.</li>
+      </ul>
+
+      <h2 id="directions">Directions</h2>
+      <p>A direction is a message that says how an agent is to work from now on, such as “Never propose a redesign” or “Use pnpm in this repo”. GritShip keeps it for that agent of this project, and gives it to the agent with each later piece of work:</p>
+      <ul>
+        <li>Radar, Beacon, Signal and an agent of your own get their directions in every run, in both parts of a run of Beacon.</li>
+        <li>Helm gets them when it <a href="/docs/tasks#helm">reads what you wrote on the board</a>.</li>
+        <li>Forge gets them when it changes code for a task. The <a href="/docs/tasks#second">second model that reads the change</a> does not get them.</li>
+        <li>The agent also gets them with each message in a chat.</li>
+      </ul>
+      <p>The directions stand after the rules of the job, and the AI is told that they cannot change those rules. They give an agent no tool and lift no limit. A run of Signal and the look of Beacon for new pages search the web, and they get your directions too. So write nothing into a direction that no stranger may learn.</p>
+      <p>The directions of an agent are listed beside each chat with that agent, on the screen of the chat. “Remove” takes one away, and the agent does not get it again. An agent keeps 10 directions at most, of 800 letters each. A message that is longer is not kept: half a direction can say the opposite of the whole one.</p>
+
+      <h2 id="chats">Your older chats</h2>
+      <p>GritShip keeps every chat. The row “Chats” in the sidebar lists them, the one with the newest message first. Each row shows the first message of the chat, its agent, and the newest words. A row opens the chat on a screen of its own, with the field for the next message at its foot and the directions of the agent beside it. “New chat” leads to the field on the overview.</p>
+      <p>The chats of a project are in <a href="/docs/files-on-your-mac#chat">the file <code>chat.json</code></a> on your Mac, and the directions in <a href="/docs/files-on-your-mac#directions"><code>directions.json</code></a>.</p>
+
+      <h2 id="limits">The limits</h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="The limits of a chat">
+        <table>
+          <thead>
+            <tr><th scope="col">What</th><th scope="col">Limit</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>A message of yours</td><td>2,000 letters</td></tr>
+            <tr><td>An answer, as it is kept</td><td>4,000 letters</td></tr>
+            <tr><td>The messages of one chat</td><td>100. Start a new chat after that.</td></tr>
+            <tr><td>The time for an answer</td><td>5 minutes</td></tr>
+            <tr><td>The directions of one agent</td><td>10, of 800 letters each</td></tr>
+            <tr><td>A message that becomes a comment or a task</td><td>1,200 letters</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="messages">What the screen can say</h2>
+      <dl class="says">
+        <div>
+          <dt>“Write a few words first.”</dt>
+          <dd>The message was empty.</dd>
+        </div>
+        <div>
+          <dt>“The agent still answers your last message.”</dt>
+          <dd>A chat takes one message at a time. Send the next one when the answer is there.</dd>
+        </div>
+        <div>
+          <dt>“This chat has 100 messages, and it takes no more. Start a new chat.”</dt>
+          <dd>Press “New chat”. The old chat stays in the list.</dd>
+        </div>
+        <div>
+          <dt>“This chat, or its agent, is not in the project any more. Start a new chat.”</dt>
+          <dd>You removed the agent of your own that the chat was with, or the chat was taken out of its file.</dd>
+        </div>
+        <div>
+          <dt>“No AI tool is ready. Open the AI tools in Settings and connect one.”</dt>
+          <dd>The answer needs Claude Code or agy. See <a href="/docs/connect-an-ai">Connect an AI</a>.</dd>
+        </div>
+        <div>
+          <dt>“Only Claude Code can read a website, and Claude Code is not ready.”</dt>
+          <dd>The project is a website, and agy cannot fetch a page when it runs by itself.</dd>
+        </div>
+        <div>
+          <dt>“No AI could answer now … Send the message again later.”</dt>
+          <dd>Each model was out of quota or gave no answer that could be used. Your message stays in the chat.</dd>
+        </div>
+        <div>
+          <dt>“No new run: Radar runs already. Send this again when that run has ended.”</dt>
+          <dd>The run that goes on does not have your message, and an agent does one run at a time.</dd>
+        </div>
+        <div>
+          <dt>“Not kept: Radar has 10 directions, and takes no more. Remove one first.”</dt>
+          <dd>Open a chat with that agent from “Chats”, and remove a direction beside it.</dd>
+        </div>
+        <div>
+          <dt>“Not kept: a direction has at most 800 letters.”</dt>
+          <dd>Write it shorter, and send it again.</dd>
+        </div>
+        <div>
+          <dt>“Forge did not begin on task 14. …”</dt>
+          <dd>The words after it are those of <a href="/docs/tasks#messages">the button of Forge</a>: Forge works on another task, the task is closed, or no AI tool is ready.</dd>
+        </div>
+        <div>
+          <dt>“The file chat.json in the folder of this project cannot be read, so no message can be sent.”</dt>
+          <dd>GritShip does not write over the file. See <a href="/docs/files-on-your-mac#by-hand">If you change a file by hand</a>.</dd>
+        </div>
+      </dl>
+
+      <h2 id="not-built">What is not built</h2>
+      <div class="note todo">
+        <p class="label">Not built yet</p>
+        <p>You cannot remove a chat, rename one or search in the chats from the app. An answer shows when it is complete, and not word by word. You cannot stop an answer that is being written. An agent cannot write to you first: it answers a message. A chat has one agent, so two agents cannot answer in one chat. Helm does no round for a message. A message cannot hold a file or a picture.</p>
+      </div>
+
+      <nav class="pager" aria-label="The page before and the page after">
+        <a class="prev" href="/docs/your-agents"><span>Before</span>Your agents</a>
+        <a class="next" href="/docs/services"><span>Next</span>Services</a>
+      </nav>
+      <p class="fix">Is something on this page wrong? Write to <a href="mailto:hello@gritship.com">hello@gritship.com</a>.</p>
+    </article>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>GritShip. Grit is staying power, and to ship is to release.</span>
+    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Desk, State } from './desk';
 import { OverviewScreen } from './OverviewScreen';
+import type { Who } from './route';
 
 /** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
 const at = (day: number, clock = '12:00') =>
@@ -64,7 +65,13 @@ const facts = {
 };
 const repo = { name: 'thing', folder: '~/thing', repo: 'https://github.com/o/thing', site: null };
 
-const drawn = (known: object = {}, more: object = {}, project: object = repo, ai: object = {}) =>
+const drawn = (
+  known: object = {},
+  more: object = {},
+  project: object = repo,
+  ai: object = {},
+  card: { chat?: number; agent?: Who } = {},
+) =>
   renderToStaticMarkup(
     <OverviewScreen
       desk={{ project, acts: {} } as Desk}
@@ -78,8 +85,21 @@ const drawn = (known: object = {}, more: object = {}, project: object = repo, ai
         } as unknown as State
       }
       ai={{ models: {}, claude: { ready: true }, ...ai } as unknown as AiState}
+      {...card}
     />,
   );
+/** The card of the chat. */
+const card = (html: string) => /<section class="ask".*?<\/section>/.exec(html)?.[0] ?? '';
+const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+const chats = (list: object[] = [], more: object = {}) => ({
+  chats: { chats: list, directions: [], readable: true, limits, ...more },
+});
+const talk = (id: number, who: unknown, messages: object[], answering = false) => ({
+  id,
+  who,
+  answering,
+  messages,
+});
 const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
 /** The part of the page under one title. */
 const part = (html: string, title: string) =>
@@ -91,11 +111,106 @@ const rows = (html: string) =>
   ]);
 
 describe('OverviewScreen', () => {
-  it('has the day under its title, and the way to a new task as its one filled button', () => {
+  // The filled button was the way to a new task until the chat came. A screen has one at most.
+  it('has the day under its title, and the button that sends a message as its one filled button', () => {
     const html = drawn();
     expect(html).toContain('<p>Friday, 25 December</p>');
     expect(html.match(/button primary/g)).toHaveLength(1);
-    expect(html).toContain('<a class="button primary" href="#/p/thing/tasks/new">Add task</a>');
+    expect(html).toContain(
+      '<button type="submit" class="button primary" disabled="">Send</button>',
+    );
+    expect(html).toContain('<a class="button" href="#/p/thing/tasks/new">Add task</a>');
+  });
+
+  describe('the chat', () => {
+    it('is the first thing under the title, and begins a chat with Helm', () => {
+      const html = drawn(chats());
+      expect(html).toMatch(/<\/header><section class="ask" aria-label="Chat">/);
+      expect(card(html)).toContain(
+        '<textarea rows="3" aria-label="Message to Helm" placeholder="Ask Helm, or tell it what to do" maxLength="2000"></textarea>',
+      );
+      expect(card(html)).not.toContain('class="talk"');
+    });
+
+    it('names every agent of the project as an address, and marks the one that is chosen', () => {
+      const picker = (html: string) =>
+        [...card(html).matchAll(/<a href="([^"]*)"( aria-current="true")?>.*?<\/a>/g)].map(
+          ([link, href, on]) => [words(link).join(''), href, Boolean(on)],
+        );
+      expect(picker(drawn(chats()))).toEqual([
+        ['Helm', '#/p/thing', true],
+        ['Radar', '#/p/thing?agent=radar', false],
+        ['Forge', '#/p/thing?agent=forge', false],
+        ['Beacon', '#/p/thing?agent=beacon', false],
+        ['Signal', '#/p/thing?agent=signal', false],
+        ['Issue &lt;reader&gt;', '#/p/thing?agent=2', false],
+      ]);
+      const own = drawn(chats(), {}, repo, {}, { agent: 2 });
+      expect(card(own)).toContain('aria-label="The message goes to: Issue &lt;reader&gt;"');
+      expect(card(own)).toContain('aria-label="Message to Issue &lt;reader&gt;"');
+      expect(picker(own).filter(([, , on]) => on)).toEqual([
+        ['Issue &lt;reader&gt;', '#/p/thing?agent=2', true],
+      ]);
+      // An agent that is gone gets no new chat.
+      expect(card(drawn(chats(), {}, repo, {}, { agent: 9 }))).toContain(
+        'aria-label="The message goes to: Helm"',
+      );
+    });
+
+    it('keeps the chat that is open above the field, with its agent and the way to a new chat', () => {
+      const open = talk(4, 'radar', [
+        { by: 'you', at: at(25, '13:02'), text: 'How is the login made?' },
+        { by: 'agent', at: at(25, '13:03'), text: 'With a link by mail.\n\nNo password.' },
+      ]);
+      const html = card(drawn(chats([open]), {}, repo, {}, { chat: 4 }));
+      expect(html.indexOf('class="past"')).toBeLessThan(html.indexOf('<textarea'));
+      expect(words(/<ol class="talk">.*?<\/ol>/.exec(html)?.[0] ?? '')).toEqual([
+        ...['You', '13:02', 'How is the login made?'],
+        ...['Radar', '13:03', 'With a link by mail.', 'No password.'],
+      ]);
+      expect(html).toContain('aria-label="Message to Radar"');
+      // The agent of a chat stays, so there is no list to choose from.
+      expect(html).not.toContain('<details');
+      expect(html).toContain('<a href="#/p/thing">New chat</a>');
+    });
+
+    it('says that the agent answers, and takes no message meanwhile', () => {
+      const open = talk(4, 'radar', [{ by: 'you', at: at(25), text: 'How?' }], true);
+      const html = card(drawn(chats([open]), {}, repo, {}, { chat: 4 }));
+      expect(html).toContain('<p class="hint">Answers…</p>');
+      expect(html).toContain('disabled="">Send</button>');
+    });
+
+    it('says under the field why a message was not taken, in the chat that it was written in', () => {
+      const open = talk(4, 'radar', [{ by: 'you', at: at(25), text: 'How?' }]);
+      const said = { said: { chat: { at: 4, text: 'It did not go.' } } };
+      expect(card(drawn(chats([open]), said, repo, {}, { chat: 4 }))).toContain(
+        '<p class="note problem" role="alert">It did not go.</p>',
+      );
+      expect(card(drawn(chats([open]), said))).not.toContain('It did not go.');
+    });
+
+    it('says so when the chats cannot be read, and when a chat is full', () => {
+      expect(card(drawn(chats([], { readable: false })))).toContain(
+        'The file chat.json in the folder of this project cannot be read',
+      );
+      const full = talk(
+        4,
+        'radar',
+        Array.from({ length: 100 }, (_, n) => ({
+          by: 'you',
+          at: at(1, `10:${10 + (n % 50)}`),
+          text: `${n}`,
+        })),
+      );
+      expect(card(drawn(chats([full]), {}, repo, {}, { chat: 4 }))).toContain(
+        'This chat has 100 messages, and it takes no more. Start a new chat.',
+      );
+    });
+
+    it('is not there before the project was read', () => {
+      expect(drawn({ profile: null, ...chats() })).not.toContain('class="ask"');
+    });
   });
 
   it('counts what waits, what is open, what was pushed and what Forge got', () => {

@@ -67,7 +67,7 @@ async function look(app: App, name: string): Promise<Facts> {
   ]);
   return {
     ...{ board, helm, forge, beacon, signal, agents },
-    ...{ profile: null, log: null, release: null, services: null, mail: null },
+    ...{ profile: null, log: null, chats: null, release: null, services: null, mail: null },
   };
 }
 

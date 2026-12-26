@@ -26,6 +26,7 @@ import type {
 } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { data, isDate, lines, object, text } from './board';
+import { told } from './direct';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot } from './project';
@@ -563,7 +564,14 @@ async function work(
   if (!before) return no(io.now(), 'unreadable');
   const start = io.now();
   const answer = await io.ask({
-    prompt: brief(project, profile, sitesOf(before.drafts), roomOf(before.drafts, start), start),
+    prompt: [
+      brief(project, profile, sitesOf(before.drafts), roomOf(before.drafts, start), start),
+      // After the rules, which these words of the owner cannot change. The job reads the open
+      // web, and the owner wrote them for an agent that does.
+      told(folder, 'signal'),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
     schema: SHAPE,
     check: unsearched,
     model: able,

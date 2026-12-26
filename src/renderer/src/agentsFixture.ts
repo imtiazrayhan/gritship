@@ -80,6 +80,12 @@ const facts: Facts = {
   signal: null,
   agents: null,
   log: [] as Entry[],
+  chats: {
+    chats: [],
+    directions: [],
+    readable: true,
+    limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+  },
   release: { on: false, url: 'https://thing.example/' },
   services: null,
   mail: null,

@@ -77,6 +77,13 @@ const bridge: Bridge = {
     page: (name, id) => ipcRenderer.invoke('signal:page', name, id),
     send: (name, id, service) => ipcRenderer.invoke('signal:send', name, id, service),
   },
+  chat: {
+    known: (name) => ipcRenderer.invoke('chat:known', name),
+    send: (name, to, text) => ipcRenderer.invoke('chat:send', name, to, text),
+    answered: (name, chat) => ipcRenderer.invoke('chat:answered', name, chat),
+    allow: (name, chat, at) => ipcRenderer.invoke('chat:allow', name, chat, at),
+    forget: (name, direction) => ipcRenderer.invoke('chat:forget', name, direction),
+  },
   mail: {
     known: () => ipcRenderer.invoke('mail:known'),
     connect: (form) => ipcRenderer.invoke('mail:connect', form),

@@ -63,6 +63,7 @@
       <li><a href="/docs/signal">Signal</a></li>
       <li><a href="/docs/mail">Mail</a></li>
       <li><a href="/docs/your-agents">Your agents</a></li>
+      <li><a href="/docs/chat">Chat</a></li>
       <li><a href="/docs/services">Services</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
@@ -101,11 +102,12 @@
       <h2 id="screens">Where things are in the app</h2>
       <p>The sidebar on the left leads to each screen. Outside a project it has two rows: “Projects”, with your projects and the field for a new one, and “AI tools”. In a project, the name of the project at the top leads back to “Projects”. The rows below it are these:</p>
       <ul>
-        <li><strong>Overview.</strong> What waits for you, how many tasks are open, how each agent stands, and what was done last. For a new project it shows <a href="/docs/read-a-project#first-run">the first run</a>.</li>
+        <li><strong>Overview.</strong> <a href="/docs/chat">The chat with the agents</a>, what waits for you, how many tasks are open, how each agent stands, and what was done last. For a new project it shows <a href="/docs/read-a-project#first-run">the first run</a>.</li>
         <li><strong>Tasks.</strong> <a href="/docs/tasks#task">The list of tasks</a>. Each task opens on a screen of its own, with your comments and with what Forge did for it.</li>
         <li><strong>Changes.</strong> The changes that <a href="/docs/tasks#forge">Forge</a> made, with how the checks ended and the number of the pull request. A project without a repo does not have this row.</li>
         <li><strong>Drafts.</strong> <a href="/docs/signal#draft">The emails that Signal wrote</a>, for you to read and to send.</li>
         <li><strong>Activity.</strong> What the agents did, the newest first. You can choose one agent. <a href="/docs/files-on-your-mac#activity">The file behind it</a> is on your Mac.</li>
+        <li><strong>Chats.</strong> <a href="/docs/chat#chats">Every chat</a> that you had with an agent of the project. Each one opens on a screen of its own.</li>
         <li><strong>Agents.</strong> A screen for Helm, Radar, Forge, Beacon and Signal, and for each <a href="/docs/your-agents">agent of your own</a>. It shows what the agent did lately. The switches for what an agent does by itself are there too.</li>
         <li><strong>Settings.</strong> What GritShip understood of the product, <a href="/docs/mail">your mail connections</a>, and the switches of <a href="/docs/services">the services</a>.</li>
       </ul>
@@ -123,6 +125,7 @@
         <li class="done"><span><strong>Signal.</strong> The agent that finds people who are worth one email about the product, in its first version. You press its button, or Helm starts it, and Claude Code <a href="/docs/signal">searches the web for them</a>: people whose site could link to the product, or whose own product fits together with it. Signal writes a draft for each, 5 a day at most, and proposes nobody twice. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app.</span></li>
         <li class="done"><span><strong>Mail.</strong> You can <a href="/docs/mail">connect Gmail or Resend</a>, with an app password or an API key that GritShip keeps encrypted on your Mac. Then you send a draft of Signal from the app, one at a time and with two presses. Through Gmail, GritShip can also <a href="/docs/mail#read">read mails</a> for an agent of your own. And <a href="/docs/mail#mailbox">the Mailbox</a> of a project shows you the conversations in your Gmail that name its product, and those in <a href="/docs/mail#mailbox-resend">your inboxes of Resend</a>, and you can <a href="/docs/mail#answer">answer</a> them there.</span></li>
         <li class="done"><span><strong>Your own agents.</strong> The first version. You <a href="/docs/your-agents">give an agent a name and an assignment</a>, in your own words. It reads the product as Beacon does, and adds what it finds to the tasks under its name. You press its button, or let Helm start it once a day or once a week. It changes nothing, sends nothing, and looks nothing up outside the product.</span></li>
+        <li class="done"><span><strong>Chat.</strong> You can <a href="/docs/chat">write to each agent</a> on the overview of a project. It answers from your code or your site, with tools that only read. A message can also start a run, add a task, write a comment under a task, have Forge begin on a task, or become a direction that the agent keeps for its later work. What GritShip keeps is your message, word for word.</span></li>
         <li class="done"><span><strong>Services: GitHub and Gmail.</strong> Each is off until you switch it on for a project. Before a run, GritShip <a href="/docs/services">has <code>gh</code> read on GitHub</a>: the failed runs of GitHub Actions and the open Dependabot alerts for Radar, and for an agent of your own the open issues too, when you choose that. An agent of your own can also get <a href="/docs/services#mails">the newest mails in your Gmail that name the product</a>. The agent gets all of this as text to judge. A task from a run that got issues or mails always waits for you.</span></li>
         <li class="done"><span><strong>Page speed.</strong> Off until you switch it on for a project. Before a run of Radar, GritShip then <a href="/docs/services#speed">loads your live page once</a>, in a window that never shows, and gives Radar the numbers. They are those of one load on your Mac, and not what your visitors get.</span></li>
         <li class="done"><span><strong>Work with the window closed.</strong> GritShip <a href="/docs/download#work">stays at work in the menu bar</a>, and Helm goes on with its looks. It can also start when you log in. After you quit GritShip, and while the Mac sleeps, nothing runs.</span></li>

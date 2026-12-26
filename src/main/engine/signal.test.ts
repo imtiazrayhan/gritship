@@ -8,6 +8,7 @@ import type { Draft, Marked, Sent, Sought } from '../../shared/signal';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
 import { claude } from './claude';
+import { aim, keep as tell } from './direct';
 import {
   addressOf,
   BODY,
@@ -629,6 +630,21 @@ describe('run', () => {
     );
     // But no address of a person goes into a job that can reach the whole web.
     expect(prompt).not.toContain('someone@');
+  });
+
+  it('is told what the owner told Signal in the chat, and what the owner started the run for', async () => {
+    const root = projects();
+    const ai = tools();
+    tell(path.join(root, 'thing'), 'signal', 'Write to no agency.');
+    const over = aim(path.join(root, 'thing'), 'signal', 'Look for blogs about analytics.');
+
+    await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+    over();
+
+    expect(ai.jobs[0]?.prompt).toMatch(
+      /<directions>\nOn \d{4}-\d\d-\d\d:\nWrite to no agency\.\n<\/directions>/,
+    );
+    expect(ai.jobs[0]?.prompt).toMatch(/<focus>\nLook for blogs about analytics\.\n<\/focus>$/);
   });
 
   it('proposes nobody again after the draft was sent or dismissed', async () => {

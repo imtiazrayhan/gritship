@@ -69,6 +69,7 @@ function app(more: Record<string, Record<string, unknown>> = {}) {
     signal: { known: of(null) },
     agents: { known: of(null) },
     activity: { known: of([]) },
+    chat: { known: of(null) },
     release: { known: of({ on: false, url: null }) },
     services: { known: of(null) },
     mail: { known: of([]) },
@@ -891,6 +892,140 @@ describe('openDesk', () => {
       ok: false,
       why: 'failed',
       detail: 'boom',
+    });
+  });
+
+  describe('a message to an agent', () => {
+    const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+    const chats = (answering: boolean, text = 'Soon.') => ({
+      chats: [
+        {
+          id: 7,
+          who: 'radar',
+          answering,
+          messages: [
+            { by: 'you', at: '2026-12-25T12:00:00.000Z', text: 'How?' },
+            ...(answering ? [] : [{ by: 'agent', at: '2026-12-25T12:01:00.000Z', text }]),
+          ],
+        },
+      ],
+      directions: [],
+      readable: true,
+      limits,
+    });
+
+    it('is taken at once with the number of its chat, and its answer comes later', async () => {
+      const answer = later<object>();
+      const known = vi.fn(() => Promise.resolve(chats(true)));
+      const send = vi.fn(() => Promise.resolve({ ok: true, chat: 7, chats: chats(true) }));
+      const answered = vi.fn(() => answer.promise);
+      const desk = openDesk(project, app({ chat: { known, send, answered } }));
+      desk.listen(() => {});
+      await settle();
+
+      const taken = desk.acts.tell({ who: 'radar' }, 'How?');
+      // A new chat has no number yet.
+      expect(desk.now().doing).toEqual({ chat: null });
+      expect(await taken).toBe(7);
+      expect(send).toHaveBeenCalledWith('thing', { who: 'radar' }, 'How?');
+      expect(answered).toHaveBeenCalledWith('thing', 7);
+      expect(desk.now().doing).toEqual({});
+      expect(desk.now().facts.chats?.chats[0]?.answering).toBe(true);
+
+      known.mockResolvedValue(chats(false));
+      answer.give(chats(false));
+      await settle();
+      expect(desk.now().facts.chats?.chats[0]?.messages.at(-1)?.text).toBe('Soon.');
+    });
+
+    it('says why it was not taken, at the chat that it was written in, and waits for no answer', async () => {
+      const send = vi.fn(() => Promise.resolve({ ok: false, why: 'busy', detail: null }));
+      const answered = vi.fn();
+      const desk = openDesk(project, app({ chat: { send, answered } }));
+      desk.listen(() => {});
+
+      expect(await desk.acts.tell({ chat: 7 }, 'And?')).toBeNull();
+      expect(desk.now().said.chat).toEqual({
+        at: 7,
+        text: 'The agent still answers your last message.',
+      });
+      expect(answered).not.toHaveBeenCalled();
+      // The next message begins without the old refusal.
+      send.mockReturnValue(Promise.reject(new Error('no bridge')));
+      expect(await desk.acts.tell({ who: 'helm' }, 'And?')).toBeNull();
+      expect(desk.now().said.chat?.at).toBeNull();
+      expect(desk.now().said.chat?.text).toContain('no bridge');
+    });
+
+    it('stands under the field of its chat alone, and is forgotten when that is left', async () => {
+      const send = () => Promise.resolve({ ok: false, why: 'full', detail: '100' });
+      const desk = openDesk(project, app({ chat: { send } }));
+      desk.listen(() => {});
+      await desk.acts.tell({ chat: 7 }, 'And?');
+      // It did not stand on these, so nobody read it there.
+      desk.leave({ on: 'tasks', tab: 'open' });
+      desk.leave({ on: 'overview' });
+      desk.leave({ on: 'overview', chat: 3 });
+      desk.leave({ on: 'chat', id: 3 });
+      expect(desk.now().said.chat?.at).toBe(7);
+      desk.leave({ on: 'overview', chat: 7 });
+      expect(desk.now().said.chat).toBeUndefined();
+
+      await desk.acts.tell({ chat: 7 }, 'And?');
+      desk.leave({ on: 'chat', id: 7 });
+      expect(desk.now().said.chat).toBeUndefined();
+    });
+
+    it('shows the answer by a later look when the wait for it broke', async () => {
+      const known = vi.fn(() => Promise.resolve(chats(true)));
+      const desk = openDesk(
+        project,
+        app({
+          chat: {
+            known,
+            send: () => Promise.resolve({ ok: true, chat: 7, chats: chats(true) }),
+            answered: () => Promise.reject(new Error('gone')),
+          },
+        }),
+      );
+      desk.listen(() => {});
+      await desk.acts.tell({ chat: 7 }, 'And?');
+      known.mockResolvedValue(chats(false, 'Late.'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(desk.now().facts.chats?.chats[0]?.messages.at(-1)?.text).toBe('Late.');
+    });
+
+    it('does what an answer waits for at the press of its button, or says why not', async () => {
+      const allow = vi.fn(() =>
+        Promise.resolve({ ok: true, chat: 7, chats: chats(false, 'Did.') }),
+      );
+      const known = () => Promise.resolve(chats(false, 'Did.'));
+      const desk = openDesk(project, app({ chat: { known, allow } }));
+      desk.listen(() => {});
+      await settle();
+
+      desk.acts.allow(7, '2026-12-25T12:01:00.000Z');
+      expect(desk.now().doing).toEqual({ chat: 7 });
+      await settle();
+      expect(allow).toHaveBeenCalledWith('thing', 7, '2026-12-25T12:01:00.000Z');
+      expect(desk.now().facts.chats?.chats[0]?.messages.at(-1)?.text).toBe('Did.');
+      expect(desk.now().doing).toEqual({});
+
+      allow.mockResolvedValue({ ok: false, why: 'gone', detail: null } as never);
+      desk.acts.allow(7, '2026-12-25T12:01:00.000Z');
+      await settle();
+      expect(desk.now().said.chat?.at).toBe(7);
+    });
+
+    it('takes a direction away', async () => {
+      const left = { ...chats(false), directions: [] };
+      const forget = vi.fn(() => Promise.resolve(left));
+      const desk = openDesk(project, app({ chat: { forget } }));
+      desk.listen(() => {});
+      desk.acts.forget(3);
+      await settle();
+      expect(forget).toHaveBeenCalledWith('thing', 3);
+      expect(desk.now().facts.chats).toEqual(left);
     });
   });
 
