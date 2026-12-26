@@ -340,3 +340,79 @@
   height: 15px;
   margin: 0;
 }
+
+/* ---- Task search, filter chips & inline quick actions */
+
+.task-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-filters input[type='search'] {
+  flex: 1 1 220px;
+  max-width: 340px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.chip:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.chip.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--card);
+}
+
+.task-row-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.task-row-wrap > a.line {
+  flex: 1;
+  min-width: 0;
+}
+
+.quick-acts {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 0 4px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.task-row-wrap:hover .quick-acts,
+.task-row-wrap:focus-within .quick-acts {
+  opacity: 1;
+}
+
+.quick-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 18px;
+}

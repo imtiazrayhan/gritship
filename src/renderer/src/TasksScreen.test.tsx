@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Forged, Task } from '../../shared/board';
 import type { Screen } from './desk';
-import { TasksScreen } from './TasksScreen';
+import { filterTasks, TasksScreen } from './TasksScreen';
 
 const at = '2026-12-20T08:00:00.000Z';
 const ran = { ok: true, at, by: 'claude', added: 1, summary: '' };
@@ -106,10 +106,55 @@ describe('the tasks', () => {
     expect(html).toContain('6 open tasks. The board takes 40.');
   });
 
-  it('shows eight rows, and then how many more there are', () => {
-    const many = Array.from({ length: 11 }, (_, n) => task(n + 1));
-    expect(rows(drawn('open', many))).toHaveLength(8);
+  it('shows twenty rows, and then how many more there are', () => {
+    const many = Array.from({ length: 23 }, (_, n) => task(n + 1));
+    expect(rows(drawn('open', many))).toHaveLength(20);
     expect(drawn('open', many)).toContain('Show 3 more');
+  });
+
+  it('renders search box, filter chips, and inline quick Done/Dismiss buttons on open tasks', () => {
+    const html = renderToStaticMarkup(
+      <TasksScreen
+        {...({
+          desk: {
+            project: { name: 'thing', repo: 'https://github.com/o/thing' },
+            acts: { close: () => {} },
+          },
+          state: {
+            facts: {
+              board: board(tasks),
+              helm: { waits: [3] },
+              forge: { task: 5, step: 'code' },
+              beacon: { last: ran },
+              agents: { agents: [] },
+            },
+            doing: {},
+            said: {},
+          },
+        } as unknown as Screen)}
+        tab="open"
+      />,
+    );
+    expect(html).toContain('aria-label="Filter tasks"');
+    expect(html).toContain('>P1</button>');
+    expect(html).toContain('>Forge-ready</button>');
+    expect(html).toContain('>Needs you</button>');
+    expect(html).toContain('Quick actions for task 2');
+  });
+
+  it('filters tasks by search query, priority, Forge-ready, needs-you, and agent', () => {
+    const facts = {
+      board: board(tasks),
+      helm: { waits: [3] },
+      forge: { task: 5, step: 'code' },
+      beacon: { last: ran },
+      agents: { agents: [] },
+    } as unknown as Screen['state']['facts'];
+    const open = tasks.filter((t) => !t.closed);
+    expect(filterTasks(open, tasks, facts, 'Title 4', 'all').map((t) => t.id)).toEqual([4]);
+    expect(filterTasks(open, tasks, facts, '', 'p1').map((t) => t.id)).toEqual([1]);
+    expect(filterTasks(open, tasks, facts, '', 'needs-you').map((t) => t.id)).toEqual([2]);
+    expect(filterTasks(open, tasks, facts, '', 'from:Beacon').map((t) => t.id)).toEqual([4]);
   });
 
   it('says in one line that a view is empty, and not before the board is there', () => {
