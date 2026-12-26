@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a>, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app. Or you <a href="/docs/mail">connect Gmail or Resend</a>, and send it from the app with two presses.</p>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app. Or you <a href="/docs/mail">connect Gmail or Resend</a>, and send it from the app with two presses.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -98,7 +98,7 @@
         <li><p>GritShip checks the answer of the AI and adds the drafts to the list.</p></li>
       </ol>
       <ul>
-        <li>A run can start without a press. Helm has Signal run when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you. It does so while Helm is on, and the switch “Run every day” on the screen of Signal too. GritShip turns both on for a new project, <a href="/docs/add-a-project#starts">after the first reading</a>. Turn the switch off, and Signal runs only when you press the button.</li>
+        <li>A run can start without a press. Helm has Signal run when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you. It does so while Helm is on, and the switch “Run every day” on the screen of Signal too. For a new project, GritShip turns Helm on <a href="/docs/add-a-project#starts">after the first reading</a>, and this switch only when the reading suggests Signal. Turn the switch off, and Signal runs only when you press the button. When a run that Helm started fails, <a href="/docs/tasks#failed">Helm tries it again</a>.</li>
         <li>A run needs Claude Code, also for a project with a repo. agy cannot use the web when it runs by itself.</li>
         <li>A run works on your Claude plan, with the Claude model for <a href="/docs/connect-an-ai#models">“Finding work”</a>. It can take a few minutes. The AI gets 15 minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
