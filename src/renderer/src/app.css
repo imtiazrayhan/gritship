@@ -229,10 +229,10 @@ h1:focus {
   gap: 2px;
 }
 
-/* It stays in sight while the rows above it scroll. */
+/* It stays in sight while the rows above it scroll, and covers the padding under them too. */
 .side > .last {
   position: sticky;
-  bottom: 0;
+  bottom: -20px;
   margin: auto 0 -20px;
   padding-bottom: 20px;
   background: var(--card);
@@ -705,11 +705,12 @@ a.line:focus-visible,
 }
 
 .choice > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  gap: 4px;
   min-width: 0;
+}
+
+.choice > div > .hint ~ * {
+  margin-top: 6px;
 }
 
 .choice h3 {
