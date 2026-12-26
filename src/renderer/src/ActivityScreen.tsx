@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
-import { dayOf } from './counting';
+import { dayOf, linesOf } from './counting';
 import type { Screen } from './desk';
 import './overview.css';
 import { By, Dot, Head, nameOf, Panel, Rows, Said } from './Parts';
@@ -123,13 +123,13 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
 
 /** What the agents did, day by day. `who` is the one whose lines are shown, or null for all. */
 export function ActivityScreen({ desk, state, who }: Screen & { who: Who | null }) {
-  const { log } = state.facts;
+  const { log, agents } = state.facts;
   const all: { who: Who | null; name: string }[] = [
     { who: null, name: 'Everyone' },
     ...FIVE.map((one) => ({ who: one, name: nameOf(one) })),
     ...owns(state.facts).map(({ id, name }) => ({ who: id, name })),
   ];
-  const lines = (log ?? []).filter((entry) => who === null || whoIs(entry.who) === who);
+  const lines = who === null ? (log ?? []) : linesOf(log, who, agents);
 
   return (
     <>

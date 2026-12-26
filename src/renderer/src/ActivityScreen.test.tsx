@@ -91,6 +91,18 @@ describe('ActivityScreen', () => {
     ]);
   });
 
+  it('keeps the line of an agent that is gone, and does not give it to the one with its number', () => {
+    const agents = { agents: [{ id: 2, name: 'Price watch', added: at(24, '11:00') }] };
+    const its = ran(at(25, '09:00'), { id: 2, name: 'Price watch' }, 0);
+    const known = { agents, log: [its, ...log.slice(4)] };
+    const lines = (who: Who | null) =>
+      days(drawn(who, known)).flatMap(([, ...rows]) => rows.map((row) => row?.[2]));
+    expect(lines(null)).toEqual(['Price watch', 'Old name', 'Gone &lt;one&gt;']);
+    expect(lines(2)).toEqual(['Price watch']);
+    // Nobody has the number of this one now.
+    expect(lines(5)).toEqual(['Gone &lt;one&gt;']);
+  });
+
   it('has a closed list of links as its filter, with every agent that the log can name', () => {
     const html = drawn('forge');
     const filter = /<details[^>]*>.*?<\/details>/.exec(html)?.[0] ?? '';

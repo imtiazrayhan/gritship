@@ -233,6 +233,10 @@ describe('what an agent did last', () => {
       'Failed at 10:05',
     );
     expect(of(3, { log })).toBe('Did not run yet');
+    // The number was given again after that run.
+    const agents = (added: string) => ({ agents: [{ id: 2, name: 'Price watch', added }] });
+    expect(of(2, { log, agents: agents(at(24, '12:01')) })).toBe('Did not run yet');
+    expect(of(2, { log, agents: agents(at(24)) })).toBe('Added 1 task yesterday');
     expect(of('radar', { log: null })).toBe('');
   });
 

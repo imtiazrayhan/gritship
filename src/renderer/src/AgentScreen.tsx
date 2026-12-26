@@ -41,9 +41,9 @@ export function AgentScreen({
   /** What the agent does by itself: each one a `Switch`, or a part that draws one. */
   switches?: ReactNode;
 }) {
-  const { log } = state.facts;
+  const { log, agents } = state.facts;
   const unread = state.said.log;
-  const runs = runsOf(log, who);
+  const runs = runsOf(log, who, agents);
   const wide = (
     <>
       <Panel title="Latest runs">

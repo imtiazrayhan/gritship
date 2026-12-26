@@ -169,6 +169,23 @@ describe('the screen of an agent of the user', () => {
     expect(works).toContain('The log has no run of Plain words yet.');
   });
 
+  // Without agents.json the numbers begin anew, and the log keeps the lines of the agents before it.
+  it('shows no run that an older agent with its number did', () => {
+    const its = { ok: true, at: '2020-03-01T10:00:00', by: 'claude', added: 0, summary: 'New.' };
+    const old = { ...its, at: '2020-02-29T10:00:00', summary: 'Old.' };
+    const log = [
+      { did: 'ran', who: mine, at: its.at, ran: its },
+      { did: 'ran', who: { id: 1, name: 'Older one' }, at: old.at, ran: old },
+    ];
+    const html = drawn(1, { log });
+    // One that ended in the moment in which the agent was added is its own.
+    expect(html).toContain('New.');
+    expect(html).not.toContain('Old.');
+
+    const none = { agents: [{ ...one, last: null }], readable: true, limits: { agents: 5 } };
+    expect(drawn(1, { agents: none, log: log.slice(1) })).toContain('This agent has not run yet.');
+  });
+
   it('says why the log could not be read', () => {
     expect(top(drawn(1, { log: null }, { said: { log: 'No log.' } }))).toBe(
       '<p class="note problem">No log.</p>',

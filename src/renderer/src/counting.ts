@@ -1,6 +1,7 @@
 // What the page counts and picks out of what the app said. Nothing here is a sentence, and nothing
 // asks the app, so all of it can be tested without a window. The days are those of this Mac.
 import type { Ended, Entry, Ranged, Searched } from '../../shared/activity';
+import type { Agents } from '../../shared/agents';
 import type { Checks, Forged, Released, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { End } from '../../shared/helm';
@@ -121,13 +122,28 @@ export function chart(all: readonly Push[], now = new Date()): { day: number; co
   });
 }
 
+/**
+ * The lines of one agent, the newest first. One of the user's own is found by its number, and
+ * needs `agents`: the numbers begin anew when the user deletes agents.json. What is older than the
+ * agent that has the number now was done by another one.
+ */
+export function linesOf(
+  log: readonly Entry[] | null,
+  who: Who,
+  agents: Agents | null = null,
+): Entry[] {
+  const added = agents?.agents.find(({ id }) => id === who)?.added;
+  const since = added ? Date.parse(added) : 0;
+  return (log ?? []).filter((one) => whoIs(one.who) === who && Date.parse(one.at) >= since);
+}
+
 /** A run of an agent that adds something, as the log has it. */
 export type Run = Ranged | Searched;
 
-/** The runs of one agent, the newest first. One of the user's own is found by its number. */
-export function runsOf(log: readonly Entry[] | null, who: Who): Run[] {
-  return (log ?? []).filter(
-    (one): one is Run => (one.did === 'ran' || one.did === 'sought') && whoIs(one.who) === who,
+/** The runs of one agent, as `linesOf` finds them. */
+export function runsOf(log: readonly Entry[] | null, who: Who, agents?: Agents | null): Run[] {
+  return linesOf(log, who, agents).filter(
+    (one): one is Run => one.did === 'ran' || one.did === 'sought',
   );
 }
 

@@ -156,7 +156,7 @@ export function lately(
   { repo }: Project,
   now = new Date(),
 ): string {
-  const { helm, forge, log } = facts;
+  const { helm, forge, agents, log } = facts;
   if (who === 'helm') {
     if (!helm) return '';
     if (helm.busy || doing.helm === 'look') return 'Looks at the tasks now';
@@ -174,7 +174,7 @@ export function lately(
       : 'Did no work yet';
   }
   if (!log) return '';
-  const [run] = runsOf(log, who);
+  const [run] = runsOf(log, who, agents);
   if (!run) return 'Did not run yet';
   const did = !run.ran.ok
     ? 'Failed'
