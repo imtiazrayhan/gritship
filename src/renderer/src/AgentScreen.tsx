@@ -1,0 +1,90 @@
+import type { ReactNode } from 'react';
+import type { Line } from './beaconing';
+import { runsOf } from './counting';
+import type { Screen } from './desk';
+import { Columns, Head, Panel, Rows, Said, Stats, type Stat } from './Parts';
+import { to, type Who } from './route';
+import { found, line, result, when } from './telling';
+
+/**
+ * The screen of an agent that runs and adds something: Radar, Beacon, Signal, and each one of the
+ * user's own. The screen of each agent gives it the words, the numbers and the switches.
+ */
+export function AgentScreen({
+  desk,
+  state,
+  who,
+  name,
+  sub,
+  numbers,
+  said,
+  action,
+  switches,
+  children,
+}: Pick<Screen, 'desk' | 'state'> & {
+  who: Who;
+  name: string;
+  /** What the agent does, in one line. */
+  sub?: string;
+  /** Empty until the app said them. */
+  numbers: readonly Stat[];
+  /** What goes on, why the agent cannot run, or what a run that the user asked for came to. */
+  said?: Line | readonly Line[] | null;
+  /** The button that has it run. */
+  action?: ReactNode;
+  /** What the agent does by itself: each one a `Switch`, or a part that draws one. */
+  switches?: ReactNode;
+  /** More parts of the screen, under the runs. */
+  children?: ReactNode;
+}) {
+  const { log } = state.facts;
+  const runs = runsOf(log, who);
+  const wide = (
+    <>
+      <Panel title="Latest runs">
+        {runs.length > 0 ? (
+          <Rows
+            head={['When', 'Result', 'What it found']}
+            cols="96px 110px minmax(0, 1fr)"
+            items={runs.map((run) => {
+              const { place } = line(run, state.facts);
+              return {
+                key: run.at,
+                href: place ? to(desk.project.name, place) : undefined,
+                cells: [
+                  <span key="when" className="about">
+                    {when(run.at)}
+                  </span>,
+                  result(run),
+                  found(run),
+                ],
+              };
+            })}
+          />
+        ) : (
+          log && <p className="body note">{`The log has no run of ${name} yet.`}</p>
+        )}
+      </Panel>
+      {children}
+    </>
+  );
+
+  return (
+    <>
+      <Head title={name} dot={who} sub={sub}>
+        {action}
+      </Head>
+      <Said line={said} />
+      {numbers.length > 0 && <Stats items={numbers} />}
+      {switches ? (
+        <Columns
+          ratio={[2, 1]}
+          wide={wide}
+          side={<Panel title={`What ${name} does by itself`}>{switches}</Panel>}
+        />
+      ) : (
+        wide
+      )}
+    </>
+  );
+}
