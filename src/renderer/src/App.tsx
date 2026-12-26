@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
+import type { UsageSummary } from '../../shared/usage';
 import { GONE, problem } from './adding';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
@@ -44,6 +45,7 @@ export function App() {
   const [fault, setFault] = useState<string | null>(null);
   const [projects, setProjects] = useState<Shared[] | null>(null);
   const [unlisted, setUnlisted] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
 
   const ask = useCallback(async (what: 'check' | 'test') => {
     setAsking(what);
@@ -80,6 +82,13 @@ export function App() {
   useEffect(() => {
     if (known) void load();
   }, [known, load, route?.at]);
+  useEffect(() => {
+    if (!known || route?.at !== 'tools') return;
+    void window.gritship.usage
+      .known()
+      .then(setUsage)
+      .catch(() => {});
+  }, [known, route?.at]);
   useArrival(route && screenOf(route));
 
   const lastFocus = useRef(0);
@@ -114,6 +123,7 @@ export function App() {
           said={fault}
           ask={(what) => void ask(what)}
           hasProjects={projects === null ? true : projects.length > 0}
+          usage={usage}
         />
       </Shell>
     );

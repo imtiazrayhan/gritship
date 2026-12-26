@@ -164,4 +164,34 @@ describe('ToolsScreen', () => {
     expect(waiting).not.toContain('href="#/projects"');
     expect(waiting).toContain('automatically when you switch back to this window');
   });
+
+  it('displays local AI plan usage when runs have occurred in the last 7 days', () => {
+    const html = drawn({
+      usage: {
+        today: { runs: 2, input: 1500, cached: 4500, output: 500, byEngine: { claude: 1, agy: 1 } },
+        week: {
+          runs: 5,
+          input: 12500,
+          cached: 37500,
+          output: 2400,
+          byEngine: { claude: 3, agy: 2 },
+        },
+        byProject: {
+          thing: {
+            runs: 5,
+            input: 12500,
+            cached: 37500,
+            output: 2400,
+            byEngine: { claude: 3, agy: 2 },
+          },
+        },
+        days: [],
+      },
+    });
+    expect(html).toContain('AI plan usage');
+    expect(html).toContain('12.5k in · 2.4k out');
+    expect(html).toContain('75% cached');
+    expect(html).toContain('3 Claude · 2 agy');
+    expect(html).toContain('thing');
+  });
 });

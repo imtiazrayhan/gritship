@@ -53,6 +53,11 @@ export function withScope<T>(scope: string, fn: () => T): T {
   return scopeStore.run(scope, fn);
 }
 
+/** Returns the active project scope for the current async execution context, if any. */
+export function currentScope(): string | undefined {
+  return scopeStore.getStore();
+}
+
 /**
  * Stops every running child process started inside `scope` without affecting other scopes
  * or putting the app into quitting mode. Returns true if any process was stopped.

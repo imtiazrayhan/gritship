@@ -20,10 +20,11 @@ import {
 } from './ask';
 import { claude } from './claude';
 import { aiState } from './connect';
-import { withScope } from './exec';
+import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
 import { skill } from './skill';
+import { recordUsage } from './usage';
 
 interface Agent {
   id: AgentId;
@@ -233,6 +234,7 @@ export const live =
       down: {},
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
+      onUsage: (engine, usage) => recordUsage({ engine, project: currentScope() ?? null, usage }),
       skill,
     });
 

@@ -1,10 +1,72 @@
 import type { AiState } from '../../shared/ai';
+import type { UsageBucket, UsageSummary } from '../../shared/usage';
 import { agyCard, claudeCard, LEAD, outlook, turns, type Card } from './cards';
 import { Command } from './Command';
 import { Icon } from './Icon';
-import { Badge, Head, More, Panel, Rows, Said } from './Parts';
+import { Badge, Head, More, Panel, Rows, Said, Stats } from './Parts';
 import { hashOf } from './route';
 import './settings.css';
+
+const compactTokens = (n: number): string => {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+};
+
+const cachePct = ({ input, cached }: UsageBucket): string => {
+  const total = input + cached;
+  if (total === 0) return '0% cached';
+  return `${Math.round((cached / total) * 100)}% cached`;
+};
+
+const engineSplit = ({ byEngine }: UsageBucket): string => {
+  const parts: string[] = [];
+  if (byEngine.claude > 0) parts.push(`${byEngine.claude} Claude`);
+  if (byEngine.agy > 0) parts.push(`${byEngine.agy} agy`);
+  return parts.length > 0 ? parts.join(' · ') : 'No runs yet';
+};
+
+/** Calm AI plan usage summary showing runs, tokens, and cache efficiency. */
+export function PlanUsage({ usage }: { usage: UsageSummary }) {
+  const projects = Object.entries(usage.byProject).sort((a, b) => b[1].runs - a[1].runs);
+  return (
+    <Panel title="AI plan usage">
+      <Stats
+        items={[
+          {
+            name: 'Runs today',
+            value: usage.today.runs,
+            words: engineSplit(usage.today),
+          },
+          {
+            name: 'Runs (7 days)',
+            value: usage.week.runs,
+            words: engineSplit(usage.week),
+          },
+          {
+            name: 'Tokens (7 days)',
+            value: `${compactTokens(usage.week.input)} in · ${compactTokens(usage.week.output)} out`,
+            words: `${compactTokens(usage.week.cached)} cached (${cachePct(usage.week)})`,
+          },
+        ]}
+      />
+      {projects.length > 0 && (
+        <Rows
+          head={['Project (7d)', 'Runs', 'Tokens']}
+          cols="minmax(0, 1fr) 80px 190px"
+          items={projects.map(([project, bucket]) => ({
+            key: project,
+            cells: [
+              project,
+              String(bucket.runs),
+              `${compactTokens(bucket.input)} in · ${compactTokens(bucket.output)} out`,
+            ],
+          }))}
+        />
+      )}
+    </Panel>
+  );
+}
 
 /** What App.tsx knows of the AI tools, and how to ask again. */
 export interface Tools {
@@ -18,6 +80,8 @@ export interface Tools {
   ask: (what: 'check' | 'test') => void;
   /** False on first run before the user has added any project. */
   hasProjects?: boolean;
+  /** Aggregate local AI plan usage across today and the last 7 days. */
+  usage?: UsageSummary | null;
 }
 
 /** Whether a tool can be given jobs. */
@@ -97,7 +161,7 @@ function Work({
 }
 
 /** The AI tools on this Mac, and which of them does what. */
-export function ToolsScreen({ ai, asking, said, ask, hasProjects = true }: Tools) {
+export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage = null }: Tools) {
   const next = ai ? outlook(ai) : null;
   const ready = next?.canContinue === true;
   const go = hasProjects ? 'Open projects' : 'Continue to add a project';
@@ -145,6 +209,7 @@ export function ToolsScreen({ ai, asking, said, ask, hasProjects = true }: Tools
             <Tool card={agyCard(ai.agy)} asking={asking} test={() => ask('test')} />
           </div>
           {ai.models && <Work models={ai.models} open={hasProjects} />}
+          {usage && usage.week.runs > 0 && <PlanUsage usage={usage} />}
           {!ready && (
             <Said
               line={[

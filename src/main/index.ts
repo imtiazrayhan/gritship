@@ -62,6 +62,7 @@ import {
 } from './engine/signal';
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
+import { usageSummary } from './engine/usage';
 import {
   correct as correctLogin,
   lasts,
@@ -335,6 +336,7 @@ function start(): void {
     freshMenu();
     return next;
   });
+  answer('usage:known', () => usageSummary());
 
   // Deliver opt-in native macOS notifications when agents finish key milestones.
   onNote((folder, entries) => {

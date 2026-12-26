@@ -12,6 +12,7 @@ import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
 import type { Services, Timed } from './services';
 import type { Marked, Sent, Signal } from './signal';
+import type { UsageSummary } from './usage';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
@@ -208,5 +209,9 @@ export interface Bridge {
     known(): Promise<Prefs>;
     /** Enables or disables native macOS desktop notifications. */
     notifications(on: boolean): Promise<Prefs>;
+  };
+  usage: {
+    /** Aggregate local AI plan usage over today and the last 7 days. */
+    known(): Promise<UsageSummary>;
   };
 }

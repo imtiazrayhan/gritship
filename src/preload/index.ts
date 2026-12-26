@@ -91,6 +91,9 @@ const bridge: Bridge = {
     known: () => ipcRenderer.invoke('prefs:known'),
     notifications: (on) => ipcRenderer.invoke('prefs:notifications', on),
   },
+  usage: {
+    known: () => ipcRenderer.invoke('usage:known'),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);
