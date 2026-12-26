@@ -1,7 +1,14 @@
-import type { FC } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Doer } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
-import type { Project } from '../../shared/project';
-import { Head } from './Parts';
+import type { Bridge } from '../../shared/bridge';
+import type { Added, Project } from '../../shared/project';
+import { LEAD, next, problem, unseen, where, type Problem } from './adding';
+import { Command } from './Command';
+import { waitsForYou } from './counting';
+import { LOOK, working, type Facts } from './desk';
+import { Badge, By, Head, More, Panel, Rows, Said, Two } from './Parts';
+import { FIVE, to } from './route';
 import './settings.css';
 
 /** What App.tsx knows of the projects on this Mac. */
@@ -15,5 +22,242 @@ export interface Projects {
   load: () => Promise<void>;
 }
 
+/** What the list knows of one project. */
+export interface Seen {
+  /** What the app said at the last look that worked. Null before the first one. */
+  facts: Facts | null;
+  /** Why the last look did not work, when it did not. */
+  fault: string | null;
+}
+
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Makes a project from a link and opens it. The list is read before that, because App.tsx finds
+ * the new project there. The answer is why there is no project, or null.
+ */
+export async function enter(
+  link: string,
+  add: (link: string) => Promise<Added>,
+  load: () => Promise<void>,
+  open: (name: string) => void,
+): Promise<Problem | null> {
+  try {
+    const added = await add(link);
+    if (!added.ok) return problem(added.why, added.detail);
+    await load();
+    open(added.project.name);
+    return null;
+  } catch (error) {
+    return problem('failed', words(error));
+  }
+}
+
+type App = Pick<Bridge, 'board' | 'helm' | 'forge' | 'beacon' | 'signal' | 'agents'>;
+
+/** Asks the app what the list shows of a project. No AI is asked. */
+async function look(app: App, name: string): Promise<Facts> {
+  const [board, helm, forge, beacon, signal, agents] = await Promise.all([
+    app.board.known(name),
+    app.helm.known(name),
+    app.forge.known(name),
+    app.beacon.known(name),
+    app.signal.known(name),
+    app.agents.known(name),
+  ]);
+  return {
+    ...{ board, helm, forge, beacon, signal, agents },
+    ...{ profile: null, log: null, release: null, services: null, mail: null },
+  };
+}
+
+/**
+ * Looks at each project now and then every 10 seconds, until the returned function is called.
+ * Each one is heard of by itself, so a slow project or a broken one does not hide the others.
+ */
+export function watch(
+  app: App,
+  names: readonly string[],
+  heard: (name: string, now: Partial<Seen>) => void,
+): () => void {
+  let stopped = false;
+  const asked = new Set<string>();
+  const tell = (name: string, now: Partial<Seen>) => {
+    asked.delete(name);
+    if (!stopped) heard(name, now);
+  };
+  const glance = () => {
+    for (const name of names) {
+      if (asked.has(name)) continue;
+      asked.add(name);
+      void look(app, name).then(
+        (facts) => tell(name, { facts, fault: null }),
+        (error: unknown) => tell(name, { fault: words(error) }),
+      );
+    }
+  };
+  glance();
+  const timer = setInterval(glance, LOOK);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
+/** The agents that work in a project now, in the order of the sidebar. */
+function atWork(facts: Facts): Doer[] {
+  const works = working({ facts, doing: {}, said: {}, posted: {} });
+  return [
+    ...FIVE.filter((who) => (who === 'forge' ? works.forge !== null : works[who])),
+    ...(works.own ? [works.own] : []),
+  ];
+}
+
+/** The projects on this Mac, each a link to its overview. */
+export function Listed({
+  projects,
+  ai,
+  seen,
+}: {
+  projects: readonly Project[];
+  ai: AiState;
+  seen: ReadonlyMap<string, Seen>;
+}) {
+  const unknown = projects.flatMap(({ name }) => {
+    const { facts, fault } = seen.get(name) ?? { facts: null, fault: null };
+    return !facts && fault ? [{ text: unseen(name, fault), problem: true }] : [];
+  });
+  const row = (project: Project) => {
+    const facts = seen.get(project.name)?.facts;
+    const waiting = facts ? waitsForYou(facts).length : 0;
+    return {
+      key: project.name,
+      href: to(project.name, { on: 'overview' }),
+      cells: [
+        <Two title={project.name} sub={where(project)} />,
+        waiting > 0 && <Badge tone="blue">{waiting}</Badge>,
+        facts?.board?.tasks.filter(({ closed }) => !closed).length,
+        facts &&
+          atWork(facts).map((who) => (
+            <span className="works" key={typeof who === 'object' ? who.id : who}>
+              <By who={who} />
+              <span> is working</span>
+            </span>
+          )),
+      ],
+    };
+  };
+
+  return (
+    <>
+      <Panel title="Your projects">
+        <Rows
+          cols="minmax(0, 1fr) 140px 110px 160px"
+          narrow={{ cols: 'minmax(0, 1fr) 100px 80px 140px', hide: [] }}
+          head={['Project', 'Waiting for you', 'Open tasks', 'Agents']}
+          items={projects.map(row)}
+        />
+      </Panel>
+      <Said
+        line={[...unknown, ...next([...projects], ai).map((text) => ({ text, problem: false }))]}
+      />
+    </>
+  );
+}
+
+/** The form for a new project. */
+function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState<Problem | null>(null);
+  // To clone a repo can take minutes, and the user can be on another screen by then.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setTrouble(null);
+    const why = await enter(link, window.gritship.projects.add, load, (name) => {
+      if (here.current) window.location.hash = to(name, { on: 'overview' });
+    });
+    if (!why) setLink('');
+    setTrouble(why);
+    setBusy(false);
+  };
+
+  return (
+    <Panel title="Add a project">
+      <div className="body">
+        {first && <p className="about">{LEAD}</p>}
+        <form className="words" onSubmit={(event) => void submit(event)}>
+          <label htmlFor="link">Link to the repo or the website</label>
+          <div className="beside">
+            <input
+              id="link"
+              type="text"
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+              placeholder="github.com/you/your-repo"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoFocus
+              disabled={busy}
+            />
+            <button type="submit" className="button primary" disabled={busy || !link.trim()}>
+              {busy ? 'Adding…' : 'Add'}
+            </button>
+          </div>
+        </form>
+        <Said
+          line={[
+            ...(busy
+              ? [
+                  {
+                    text: 'Checking the link. To clone a repo can take a few minutes.',
+                    problem: false,
+                  },
+                ]
+              : []),
+            ...(trouble ? [{ text: trouble.text, problem: true }] : []),
+          ]}
+        />
+        {trouble?.command && <Command text={trouble.command} />}
+        {!first && (
+          <More title="What GritShip does with the link">
+            <p className="about">{LEAD}</p>
+          </More>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 /** The projects on this Mac, and the form for a new one. */
-export const ProjectsScreen: FC<Projects> = () => <Head title="Projects" />;
+export function ProjectsScreen({ ai, projects, said, load }: Projects) {
+  const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(new Map());
+  useEffect(
+    () =>
+      watch(window.gritship, projects?.map(({ name }) => name) ?? [], (name, now) =>
+        setSeen((was) =>
+          new Map(was).set(name, { facts: null, fault: null, ...was.get(name), ...now }),
+        ),
+      ),
+    [projects],
+  );
+
+  return (
+    <>
+      <Head title="Projects" sub="Each project is a folder on this Mac." />
+      <Said line={said ? { text: said, problem: true } : null} />
+      <Add first={projects?.length === 0} load={load} />
+      {projects && projects.length > 0 && <Listed projects={projects} ai={ai} seen={seen} />}
+    </>
+  );
+}

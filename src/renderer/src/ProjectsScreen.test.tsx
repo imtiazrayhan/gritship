@@ -1,0 +1,268 @@
+// The list of the projects and the form for a new one: drawn as text without a window, and what
+// they ask the app for.
+import type { ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AiState } from '../../shared/ai';
+import type { Added, Project } from '../../shared/project';
+import { LEAD } from './adding';
+import { LOOK } from './desk';
+import { enter, Listed, ProjectsScreen, watch, type Seen } from './ProjectsScreen';
+
+const code: Project = {
+  name: 'thing',
+  folder: '~/.gritship/projects/thing',
+  repo: 'https://github.com/o/thing',
+  site: null,
+};
+const site: Project = {
+  name: 'example.com',
+  folder: '~/.gritship/projects/example.com',
+  repo: null,
+  site: 'https://example.com/',
+};
+const ai = { claude: { ready: true } } as AiState;
+
+/** What the app knows of a project in which nobody works and nothing waits. */
+const calm = {
+  board: { tasks: [{ id: 1, priority: 'p1' }], running: false },
+  helm: { waits: [], busy: false },
+  forge: { task: null, step: null },
+  beacon: { running: false },
+  signal: { running: false },
+  agents: { agents: [{ id: 2, name: 'Issue reader', running: false }] },
+};
+const seen = (facts: object) => ({ facts, fault: null }) as unknown as Seen;
+
+describe('ProjectsScreen', () => {
+  const drawn = (more: Partial<ComponentProps<typeof ProjectsScreen>> = {}) =>
+    renderToStaticMarkup(
+      <ProjectsScreen
+        ai={ai}
+        projects={[code, site]}
+        said={null}
+        load={async () => {}}
+        {...more}
+      />,
+    ).replaceAll('&#x27;', "'");
+
+  it('has a field for a link, and a button that waits for one', () => {
+    const html = drawn();
+
+    expect(html).toContain('<label for="link">Link to the repo or the website</label>');
+    expect(html).toMatch(/<input[^>]*id="link"[^>]*placeholder="github.com\/you\/your-repo"/);
+    expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add<\/button>/);
+    expect(html).toContain(LEAD);
+  });
+
+  it('says in the open what a link is for while there is no project, and shows no list', () => {
+    const html = drawn({ projects: [] });
+
+    expect(html).toContain(`<p class="about">${LEAD}</p>`);
+    expect(html).not.toContain('<details');
+    expect(html).not.toContain('Your projects');
+    // With a project the user knows it, so it is closed.
+    expect(drawn()).toMatch(/<details class="shut">.*Your own working folder is not touched/);
+  });
+
+  it('lists each project as a link to its overview', () => {
+    const html = drawn();
+
+    expect([...html.matchAll(/<a class="line" href="([^"]*)"/g)].map(([, to]) => to)).toEqual([
+      '#/p/thing',
+      '#/p/example.com',
+    ]);
+    expect(html).toContain('github.com/o/thing');
+    expect(html).toContain('A website without a repo');
+    expect(html).toContain('Open a project to have GritShip read it and suggest agents for it.');
+  });
+
+  it('warns that a website cannot be read while Claude Code is not ready', () => {
+    const warning = 'GritShip can read a website only when Claude Code is connected.';
+
+    expect(drawn()).not.toContain(warning);
+    expect(drawn({ ai: { claude: { ready: false } } as AiState })).toContain(warning);
+  });
+
+  it('says why the list is not there, and shows no empty list instead', () => {
+    const html = drawn({ projects: null, said: 'It broke.' });
+
+    expect(html).toContain('<p class="note problem">It broke.</p>');
+    expect(html).not.toContain('Your projects');
+  });
+});
+
+describe('Listed', () => {
+  /** The words of each row: the name, the line under it, and what is in the columns. */
+  const rows = (known: [string, Seen][]) => {
+    const html = renderToStaticMarkup(
+      <Listed projects={[code, site]} ai={ai} seen={new Map(known)} />,
+    );
+    return {
+      html,
+      words: [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) =>
+        row
+          .replace(/<span class="go".*?<\/span>/, '')
+          .split(/<[^>]*>/)
+          .filter(Boolean),
+      ),
+    };
+  };
+
+  it('counts the open tasks, and has a badge only when some of them wait for the user', () => {
+    const waits = {
+      ...calm,
+      board: {
+        running: false,
+        tasks: [
+          { id: 1, priority: 'p1' },
+          { id: 2, priority: 'p2', forged: { ok: false, why: 'blocked' } },
+          { id: 3, priority: 'p2', closed: { as: 'done', at: '2026-12-20T10:00:00.000Z' } },
+        ],
+      },
+    };
+    const { html, words } = rows([
+      ['thing', seen(waits)],
+      ['example.com', seen(calm)],
+    ]);
+
+    expect(words).toEqual([
+      ['thing', 'github.com/o/thing', '1', '2'],
+      ['example.com', 'A website without a repo', '1'],
+    ]);
+    expect(html.match(/class="badge blue"/g)).toHaveLength(1);
+  });
+
+  it('names each agent that works now, also one of the user', () => {
+    const { words } = rows([
+      [
+        'thing',
+        seen({ ...calm, helm: { waits: [], busy: true }, forge: { task: 1, step: 'code' } }),
+      ],
+      [
+        'example.com',
+        seen({ ...calm, agents: { agents: [{ id: 2, name: 'Issue reader', running: true }] } }),
+      ],
+    ]);
+
+    expect(words[0]?.slice(-4)).toEqual(['Helm', ' is working', 'Forge', ' is working']);
+    expect(words[1]?.slice(-2)).toEqual(['Issue reader', ' is working']);
+  });
+
+  it('shows no number of a project before the app gave one, and says why when it cannot', () => {
+    const { html, words } = rows([['thing', { facts: null, fault: 'It broke.' }]]);
+
+    expect(words).toEqual([
+      ['thing', 'github.com/o/thing'],
+      ['example.com', 'A website without a repo'],
+    ]);
+    expect(html).toContain(
+      '<p class="note problem">GritShip could not look at the project &quot;thing&quot;: It broke.</p>',
+    );
+    // What was seen before says more than that one look failed.
+    const later = { ...seen(calm), fault: 'It broke.' };
+    expect(rows([['thing', later]]).html).not.toContain('It broke.');
+  });
+});
+
+describe('enter', () => {
+  const asked = (answer: () => Promise<Added>) => {
+    const did: string[] = [];
+    const run = enter(
+      ' github.com/o/thing',
+      async (link) => {
+        did.push(`add ${link}`);
+        return answer();
+      },
+      async () => void did.push('load'),
+      (name) => void did.push(`open ${name}`),
+    );
+    return run.then((trouble) => ({ did, trouble }));
+  };
+
+  it('has the list read again before it opens the new project, so that the project is in it', async () => {
+    expect(await asked(async () => ({ ok: true, project: code }))).toEqual({
+      did: ['add  github.com/o/thing', 'load', 'open thing'],
+      trouble: null,
+    });
+  });
+
+  it('opens nothing when the link did not become a project, and says why', async () => {
+    const { did, trouble } = await asked(async () => ({ ok: false, why: 'access', detail: null }));
+
+    expect(did).toHaveLength(1);
+    expect(trouble?.command).toBe('gh auth login');
+  });
+
+  it('passes on what the app threw', async () => {
+    const { did, trouble } = await asked(() => Promise.reject(new Error('It broke.')));
+
+    expect(did).toHaveLength(1);
+    expect(trouble?.text).toBe('That did not work: "It broke.". Try again.');
+  });
+});
+
+describe('watch', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A stand-in for the app: each part answers for a project, and nothing else can be asked. */
+  const standIn = (known: (name: string, part: string) => Promise<unknown>) => {
+    const parts = ['board', 'helm', 'forge', 'beacon', 'signal', 'agents'];
+    return Object.fromEntries(
+      parts.map((part) => [part, { known: (name: string) => known(name, part) }]),
+    ) as unknown as Parameters<typeof watch>[0];
+  };
+
+  it('asks for the six parts of each project at once and then every 10 seconds, until it is stopped', async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    const heard: string[] = [];
+    const app = standIn(async (name, part) => {
+      asked.push(`${name} ${part}`);
+      return part;
+    });
+    const stop = watch(app, ['a', 'b'], (name, { facts }) => {
+      heard.push(name);
+      expect(facts).toMatchObject({ board: 'board', agents: 'agents' });
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toHaveLength(12);
+    expect(heard).toEqual(['a', 'b']);
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(heard).toHaveLength(4);
+
+    stop();
+    await vi.advanceTimersByTimeAsync(LOOK * 3);
+    expect(asked).toHaveLength(24);
+  });
+
+  it('tells of a fault in one project, and still shows the others', async () => {
+    vi.useFakeTimers();
+    const heard: [string, unknown][] = [];
+    const app = standIn(async (name, part) => {
+      if (name === 'a' && part === 'helm') throw new Error('It broke.');
+      return part;
+    });
+    const stop = watch(app, ['a', 'b'], (name, now) => heard.push([name, now.fault]));
+
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(Object.fromEntries(heard)).toEqual({ a: 'It broke.', b: null });
+  });
+
+  it('asks for nothing twice at once, and tells nothing after it was stopped', async () => {
+    vi.useFakeTimers();
+    const answers: (() => void)[] = [];
+    const heard: string[] = [];
+    const app = standIn(() => new Promise((resolve) => answers.push(() => resolve({}))));
+    const stop = watch(app, ['a'], (name) => heard.push(name));
+
+    await vi.advanceTimersByTimeAsync(LOOK * 2);
+    expect(answers).toHaveLength(6);
+    stop();
+    for (const answer of answers) answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toEqual([]);
+  });
+});
