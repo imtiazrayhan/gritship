@@ -9,7 +9,7 @@ import { held, outcome, pledge } from './planning';
 import { lookedUp } from './serving';
 
 /** What the screen knows at the moment when it speaks of Radar. */
-export interface Now extends Omit<Beacons, 'last' | 'radar'> {
+export interface Now extends Omit<Beacons, 'last' | 'topics' | 'limits' | 'radar'> {
   /** True while Beacon runs. */
   beacon: boolean;
   /** True when gh reads GitHub for a run. */

@@ -76,10 +76,12 @@ describe('AGENTS', () => {
   });
 
   // The screen shows these words on the card of the agent, and the reading AI decides by them.
-  it('says of Beacon what its first version does, and no more', () => {
+  it('says of Beacon what it does, and no more', () => {
     const beacon = AGENTS.find(({ id }) => id === 'growth');
 
-    expect(beacon?.does).toBe('Finds search improvements for pages that already exist.');
+    expect(beacon?.does).toBe(
+      'Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.',
+    );
     expect(beacon?.when).toBe(
       'It fits when the product has public pages that people could find through a search engine.',
     );
@@ -108,6 +110,7 @@ describe('read', () => {
     const job = ai.jobs[0];
     expect(job?.cwd).toBe(path.join(root, 'thing', 'repo'));
     expect(job?.tools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(job?.names).toBe(true);
     expect(job?.edit).toBeUndefined();
     expect(job?.sites).toBeUndefined();
     expect(job?.model).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);

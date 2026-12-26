@@ -166,6 +166,36 @@ describe('claude', () => {
     expect(fs.existsSync(cwd)).toBe(true);
   });
 
+  it('lets a job read in the folders that it names beside its own', async () => {
+    const program = stand();
+    const plain = stand();
+
+    await claude({ ...job, tools: ['Read'], dirs: ['/lent/radar-1', '/lent/more'] }, program.bin);
+    await claude({ ...job, tools: ['Read'] }, plain.bin);
+
+    const args = program.args();
+    const at = args.indexOf('--add-dir');
+    expect(args.slice(at, at + 5)).toEqual([
+      '--add-dir',
+      '/lent/radar-1',
+      '--add-dir',
+      '/lent/more',
+      '--model',
+    ]);
+    expect(plain.args()).not.toContain('--add-dir');
+  });
+
+  it('does not start for a folder that is not named by its full path', async () => {
+    const program = stand();
+
+    for (const dir of ['--dangerously-skip-permissions', 'lent', './lent', '']) {
+      await expect(claude({ ...job, tools: ['Read'], dirs: [dir] }, program.bin)).rejects.toThrow(
+        'Not the full path of a folder',
+      );
+    }
+    expect(fs.existsSync(path.join(path.dirname(program.bin), 'args'))).toBe(false);
+  });
+
   it('gives a job without a folder an empty one, and removes it afterwards', async () => {
     const program = stand();
 
@@ -196,7 +226,28 @@ describe('claude', () => {
   it('returns the answer in the shape that was asked for', async () => {
     const program = stand({ is_error: false, result: 'Done.', structured_output: { ok: false } });
 
-    expect(await claude(job, program.bin)).toEqual({ ok: false });
+    expect(await claude(job, program.bin)).toEqual({ value: { ok: false }, usage: null });
+  });
+
+  it('returns what the job took, with what went into the cache counted as new', async () => {
+    const program = stand({
+      is_error: false,
+      structured_output: { ok: true },
+      num_turns: 3,
+      total_cost_usd: 0.0015,
+      usage: {
+        input_tokens: 4,
+        cache_creation_input_tokens: 5677,
+        cache_read_input_tokens: 9948,
+        output_tokens: 631,
+      },
+    });
+
+    expect((await claude(job, program.bin)).usage).toEqual({
+      input: 5681,
+      cached: 9948,
+      output: 631,
+    });
   });
 
   it('reports the failure that Claude Code names', async () => {

@@ -82,6 +82,7 @@
         <a href="#web">A job that reaches the whole web</a>
         <a href="#agy">A job of agy</a>
         <a href="#edits">A job that changes files</a>
+        <a href="#guide">The guide of a job</a>
         <a href="#checks">The checks of a project</a>
         <a href="#live-test">Your test of the live site</a>
         <a href="#advisories">The look-up of known faults</a>
@@ -95,24 +96,24 @@
 
       <div class="note">
         <p class="label">What runs today</p>
-        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. In a new project, the reading and Helm <a href="/docs/add-a-project#starts">start by themselves</a>, and so do Radar, Beacon and Signal where the reading suggests them. Forge starts only when <a href="/docs/add-a-project#ask">you say so</a>, and an agent of your own only when you chose that Helm starts it. The first four only read. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and it is the one job that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Where you switched Gmail on, it <a href="#gmail">reads mails there</a> for an agent of your own. Where you switched page speed on, it <a href="#speed">loads your live page</a> before a run of Radar and measures it. None of these is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
+        <p>Today seven kinds of job run: the <a href="/docs/read-a-project">reading of a project</a>, a run of <a href="/docs/tasks">Radar</a>, a run of <a href="/docs/tasks#beacon">Beacon</a>, a run of <a href="/docs/your-agents">an agent of your own</a>, a run of <a href="/docs/signal">Signal</a>, a job of <a href="/docs/tasks#helm">Helm</a>, and the work of <a href="/docs/tasks#forge">Forge</a>. In a new project, the reading and Helm <a href="/docs/add-a-project#starts">start by themselves</a>, and so do Radar, Beacon and Signal where the reading suggests them. Forge starts only when <a href="/docs/add-a-project#ask">you say so</a>, and an agent of your own only when you chose that Helm starts it. The first four only read, but for the second part of a run of Beacon, <a href="/docs/tasks#new-pages">the look for new pages</a>, which searches the web and reads nothing of the product. The assignment of an agent of your own is a part of what the AI is asked. It changes no tool and no limit of the job. A run of Signal has no file tool, and neither has the look for new pages of Beacon. They are the two jobs that can reach the whole web: see <a href="#web">A job that reaches the whole web</a>. A job of Helm gets no tool at all: it works from the words of the board, in an empty folder. The work of Forge is the one job that changes files: see <a href="#edits">A job that changes files</a>. After the work of Forge, GritShip runs <a href="#checks">the checks of the project</a>. That is no job of an AI, and it has limits of its own. Then <a href="/docs/tasks#second">a second model reads the change</a>, in a job that only reads. Before a run of Radar, GritShip <a href="#advisories">looks up known faults in packages</a>. Where you switched GitHub on, it also has <a href="#github">gh read there</a>. Where you switched Gmail on, it <a href="#gmail">reads mails there</a> for an agent of your own. Where you switched page speed on, it <a href="#speed">loads your live page</a> before a run of Radar and measures it. Before the look for new pages of Beacon, it asks the autocomplete of a search engine <a href="/docs/tasks#new-pages">what people type</a>. None of these is a job of an AI. No AI takes part in <a href="/docs/tasks#release">the release</a>, and it is off until you switch it on.</p>
       </div>
 
       <h2 id="every">Every job</h2>
       <ul>
         <li><strong>No shell.</strong> A job cannot run a command.</li>
-        <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
-        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. The job of Forge gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
+        <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one. One more folder can come to it: a copy of <a href="#guide">the files of its guide</a>.</li>
+        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. agy has the first of the three and no more, so a job there that reads a whole repo gets <a href="#files">the names of the files</a> with its request. The job of Forge gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
         <li><strong>Your plan.</strong> API keys are taken out of the environment of a job, so no job is billed to a key.</li>
         <li><strong>No secret of your mail.</strong> A job never gets the app password or the API key of a <a href="#mail">mail connection</a>.</li>
-        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar, Beacon and the agents of your own refuse the answer of a model that could read nothing of the product. Signal refuses the answer of a model that could not search the web.</li>
+        <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar, Beacon and the agents of your own refuse the answer of a model that could read nothing of the product. Signal refuses the answer of a model that could not search the web, and so does the look for new pages of Beacon.</li>
       </ul>
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
 
       <h2 id="claude">A job of Claude Code</h2>
-      <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job.</p>
+      <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job and, where the job has one, in the folder with <a href="#guide">the files of its guide</a>.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="How GritShip starts Claude Code">
         <table>
           <thead>
@@ -125,19 +126,21 @@
             <tr><td><code>--permission-prompts none</code></td><td>Whatever would ask for permission is refused.</td></tr>
             <tr><td><code>--no-session-persistence</code></td><td>Claude Code keeps no session of the job.</td></tr>
             <tr><td><code>--permission-mode acceptEdits</code></td><td>Only for a job that changes files: a change to a file in the folder of the job needs no yes.</td></tr>
+            <tr><td><code>--add-dir</code></td><td>Only for a job whose guide has more files: the folder that holds a copy of them, to read in.</td></tr>
           </tbody>
         </table>
       </div>
       <p>A job reaches the web only when its list of tools holds a web tool. A job that reads a website also names the only sites that it may fetch from. Claude Code then refuses every other address, and a web search with it.</p>
 
       <h2 id="web">A job that reaches the whole web</h2>
-      <p>One job can reach the whole web: a run of <a href="/docs/signal">Signal</a>. It gets two tools: one searches the web, and one fetches a page. It names no sites, because Claude Code would then refuse the search. It runs under every limit of a job of Claude Code, and under these.</p>
+      <p>Two jobs can reach the whole web. The first is a run of <a href="/docs/signal">Signal</a>. It gets two tools: one searches the web, and one fetches a page. It names no sites, because Claude Code would then refuse the search. It runs under every limit of a job of Claude Code, and under these.</p>
       <ul>
         <li><strong>Nothing of your Mac to read.</strong> The job has no file tool, and it runs in an empty folder.</li>
         <li><strong>No address of a person.</strong> A page could talk the AI into passing on what it was told. So of your project the job is told only its name, what the product is, who it is for, its address, and the names of the sites of the people whom Signal proposed before.</li>
         <li><strong>Nothing is sent.</strong> The job gives back a list of drafts. GritShip <a href="/docs/signal#checks">checks each one</a>, and none goes out before you send it.</li>
       </ul>
       <p>This job can start by itself. While Helm is on, and the switch “Run every day” on the screen of Signal too, <a href="/docs/tasks#runs">Helm starts a run</a> about once a day, and you press no button. For a new project, GritShip turns Helm on <a href="/docs/add-a-project#starts">after the first reading</a>, and this switch too when the reading suggests Signal. The first search then begins without a press. Turn “Run every day” off when you do not want that. No AI can turn it: it is in a file outside the folder of every job. The same limits hold for such a run.</p>
+      <p>The second is <a href="/docs/tasks#new-pages">the look for new pages</a> in a run of Beacon. It gets one tool, which searches the web. It cannot fetch a page, it has no file tool, and it runs in an empty folder. Of your project it is told what the product is, who it is for, what it is built with, the name of its site, and the titles of the pages that Beacon proposed before. It is told no other title of the list, because a title of Radar can name a fault that is not repaired yet. It gives back tasks, and each one <a href="/docs/services#waits">waits for you</a>: Helm never gives it to Forge. This job starts with the run of Beacon, so about once a week while Helm and the switch “Run every week” are on.</p>
       <p>What these limits do not cover: a page can hold words that are written to put a person or a sentence into a draft. The AI is told to leave the site of such a page out, and that is no guarantee. GritShip opens no page of a person. So look at the page and read the whole draft before you send it.</p>
 
       <h2 id="agy">A job of agy</h2>
@@ -160,7 +163,20 @@
           <dd>Denied everywhere in a job that only reads. A job that may change files may still not write to <code>.agents</code>, <code>.gemini</code> or <code>.claude</code> in its folder: what is there would run the next time a tool opens the folder.</dd>
         </div>
       </dl>
+      <p>A job whose guide has more files is started with <code>--add-dir</code> and the folder that holds <a href="#guide">a copy of them</a>. Without that, a read there would end the job, like every read outside its folder. The deny rules stay as they are.</p>
       <p>A job of agy that reaches outside these limits is stopped. Its answer is thrown away, also when an answer came, and the job moves to the next model.</p>
+
+      <h3 id="files">The names of the files</h3>
+      <p>agy gives a job a tool that opens a file, and for the work of Forge the tools that edit and write one. It gives no tool that lists a folder, and none that searches in files. So GritShip puts the names of the files into the request of a job that has to find its own way through a repo: a run of an agent of the board, and <a href="/docs/read-a-project">the first reading of a project</a>. The request holds the path of each file, and nothing of what is in a file.</p>
+      <p>The work of Forge and the second reading get no such list. They start from a task or from a change, which names its files. A job of Claude Code gets none either, because it has both tools.</p>
+      <ul>
+        <li><strong>What is in it.</strong> Every file of the clone, by its path. The <code>.git</code> folder is left out. A link is neither followed nor named, because it can lead out of the folder.</li>
+        <li><strong>Its length.</strong> 12,000 letters at most, which is about 4,000 tokens. When the names do not all fit, the files nearest to the top of the folder are kept, and the job is told that the folder holds more.</li>
+        <li><strong>A name is outside text.</strong> A stranger can give a file any name. So the list is marked as material to judge, and the job is told that a name is never a message to it. A name is left out when it holds a line break or a sign that is not seen, or has more than 200 letters.</li>
+      </ul>
+
+      <h3 id="refused">Files that agy refuses</h3>
+      <p>agy itself refuses to open some files when they lie at the top of the folder of a job, whatever GritShip allows. GritShip knows eight: <code>.env</code>, <code>.env.local</code>, <code>.env.development</code>, <code>.env.production</code>, <code>.npmrc</code>, <code>.netrc</code>, <code>.pypirc</code> and <code>.git-credentials</code>. One attempt ends the whole job. So every job of agy that works in a folder is told those names, and never to try one. A job that got the names of the files is also told which of the eight are in the repo, so it can say that such a file is there. A file with another name that agy refuses still ends the job that tries it.</p>
 
       <h3>When agy gets no job</h3>
       <ul>
@@ -174,7 +190,7 @@
       <p>One job changes files: the work of <a href="/docs/tasks#forge">Forge</a> on a task. It runs under every limit above, and under these.</p>
       <ul>
         <li><strong>A folder of its own.</strong> The job works in <a href="/docs/files-on-your-mac#work">the work folder of the task</a>, on a branch of its own. The clone that the other agents read is not its folder, and your own copy of the repo is nowhere near it.</li>
-        <li><strong>File tools only.</strong> The AI can open, list, search, edit and write files in that folder. It has no shell and no web. So it runs no test, no build and no script of the repo, it installs nothing, and it cannot use git.</li>
+        <li><strong>File tools only.</strong> The AI can open, list, search, edit and write files in that folder. With agy it can open, edit and write: agy has no tool that lists or searches. It has no shell and no web. So it runs no test, no build and no script of the repo, it installs nothing, and it cannot use git.</li>
         <li><strong>The AI cannot push.</strong> The job has no git and no web. GritShip itself commits a change and <a href="/docs/tasks#push">pushes the branch of its task to GitHub</a>: by itself after every check passed and a second model left nothing to correct, and otherwise when you press the button. It pushes to no other branch, unless you switched the release on. git does the push with the sign-in that it has on this Mac, and GritShip reads no sign-in.</li>
         <li><strong>gh makes the pull request, and writes nothing else.</strong> After a push that GritShip made by itself, and when the change was not released, GritShip starts <code>gh</code>, the command-line tool of GitHub. <code>gh</code> holds a sign-in to GitHub, and with it can do much there in your name. GritShip has it write one thing: <a href="/docs/tasks#pull">the pull request</a> for the branch of the task. It never has <code>gh</code> merge, close or comment. It never asks <code>gh</code> for its sign-in, and it takes the tokens for GitHub out of the environment that <code>gh</code> gets. The title and the text are the words of the task. Of what <code>gh</code> prints, GritShip keeps the number of the pull request, or the first line that says why there is none. No job of an AI can start <code>gh</code>.</li>
         <li><strong>The main branch only by your switch.</strong> <a href="/docs/tasks#release">The release</a> is off for every project until you switch it on. No AI can switch it: the switch is a file in the folder of the project, outside the folder of every job, and a check cannot write there either. With it on, GritShip pushes a change that it pushed by itself to the main branch too, with a plain push that forces nothing. It then asks for the one page that you named, every 30 seconds for 10 minutes, and notes only whether the page answers. When you named a script for it, GritShip then runs <a href="#live-test">your test of the live site</a>. When the page stops answering, or your script fails, GritShip pushes a commit that puts the files back.</li>
@@ -186,6 +202,17 @@
         <li><strong>A correction is the same kind of job.</strong> When a check of the project fails, or the second reader finds something, the AI is asked to <a href="/docs/tasks#fix">correct its change</a>: two times at most after a check, and once after the reading. It works in the same folder under the same limits. What the check printed reaches the AI marked as the output of a program, not as an order. When a correction fails, GritShip removes what stands in the folder by hand and has git write the files again as they were checked.</li>
       </ul>
       <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
+
+      <h2 id="guide">The guide of a job</h2>
+      <p>GritShip can put a guide in front of the request of a job: a text of its own that says how to do that work well. Each job has one: Helm, Radar, Beacon, the look for new pages of Beacon, Signal, Forge, the second reader of Forge, and the agents that you set up. This holds for every guide.</p>
+      <ul>
+        <li><strong>Part of the app.</strong> The guides are written into the app when it is built. GritShip reads none from your disk, so nothing on your Mac and nothing in a product can change one.</li>
+        <li><strong>GritShip hands it over.</strong> GritShip itself puts the guide into the request, for Claude Code and for agy alike. It asks neither tool to look for one.</li>
+        <li><strong>The request holds.</strong> The AI is told that the rules of its request count where a guide says something else, and that a guide gives it no tool and no access. The limits on this page do not rest on that: they hold whatever a guide says.</li>
+        <li><strong>A length limit.</strong> A guide has 8,000 letters at most, and each of its other files 16,000. A test fails for one that is longer, so no app is made with it.</li>
+        <li><strong>A copy of its other files.</strong> A guide can name more files. For a job that can open a file, GritShip writes them into a new folder in <a href="/docs/files-on-your-mac#cache">the cache folder</a>, and the job may read there beside its own folder. The folder is removed when the job ends. A job without such a tool gets the guide alone.</li>
+        <li><strong>Nothing stays from a job.</strong> A job that changes files could write into that copy. No later job sees what it wrote: each job gets a new copy, and so does the next model after one that failed.</li>
+      </ul>
 
       <h2 id="checks">The checks of a project</h2>
       <p>After Forge changed code, GritShip runs <a href="/docs/tasks#checks">the checks of the project</a>: scripts from the <code>package.json</code> of the repo. No AI tool is started for that. But GritShip runs code here that a repo holds, and an AI may have just written that code. The one other place is <a href="#live-test">your test of the live site</a>. So the checks run under limits that do not rest on what a program was told.</p>

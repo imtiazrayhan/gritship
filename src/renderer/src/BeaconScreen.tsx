@@ -8,7 +8,7 @@ import { listed, nextOf, parted } from './running';
 import { when } from './telling';
 import './agents.css';
 
-/** The agent that finds search improvements: its runs, its switch, and the button that has it run. */
+/** The agent that finds search improvements and proposes new pages: its runs, its switch, and the button that has it run. */
 export function BeaconScreen({ desk, state, ai }: Screen) {
   const { facts, doing, said } = state;
   const { board, helm, beacon } = facts;
@@ -20,6 +20,8 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       ai,
       board,
       last: beacon.last,
+      topics: beacon.topics,
+      limits: beacon.limits,
       atWork: works.beacon,
       radar: works.radar,
       signal: works.signal,
@@ -38,6 +40,9 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
     : { open: [], more: [] };
 
   const last = beacon?.last;
+  const topics = beacon?.topics;
+  // A look for new pages belongs to the last run when it came after the check of that run.
+  const pages = last?.ok && topics?.ok && topics.at >= last.at ? topics.added : 0;
   const theirs = (board?.tasks ?? []).filter(({ agent, closed }) => agent === 'growth' && !closed);
   const numbers: Stat[] = now
     ? [
@@ -48,7 +53,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
         },
         {
           name: 'Tasks added',
-          value: last?.ok ? last.added : 0,
+          value: last?.ok ? last.added + pages : 0,
           words: !last ? 'It has not run yet' : last.ok ? 'In its last run' : 'Its last run failed',
         },
         {
@@ -65,7 +70,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       state={state}
       who="beacon"
       name="Beacon"
-      sub="Finds search improvements for pages that already exist and adds them as tasks."
+      sub="Finds search improvements for pages that already exist, proposes pages that the product lacks, and adds both as tasks."
       numbers={numbers}
       said={[...open, ...faults]}
       more={more}

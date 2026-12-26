@@ -37,6 +37,8 @@ const helm = {
   signal: { on: false },
   forge: { on: false },
 };
+/** What is known of Beacon before it ran. */
+const beacon = { last: null, topics: null, running: false, limits: { run: 3, waiting: 3 } };
 
 /** An answer that the test gives when it wants to. */
 function later<T>() {
@@ -63,7 +65,7 @@ function app(more: Record<string, Record<string, unknown>> = {}) {
     },
     helm: { known: of(helm), round: of(helm) },
     forge: { known: of({ task: null, step: null }) },
-    beacon: { known: of({ last: null, running: false }), run: of({ last: null, running: false }) },
+    beacon: { known: of(beacon), run: of(beacon) },
     signal: { known: of(null) },
     agents: { known: of(null) },
     activity: { known: of([]) },
@@ -633,7 +635,7 @@ describe('openDesk', () => {
     type Runner = [Who, string, (last: object | null) => object, (desk: Desk) => void];
     const runners: Runner[] = [
       ['radar', 'board', (last) => board([], { last } as never), ({ acts }) => acts.radar()],
-      ['beacon', 'beacon', (last) => ({ last, running: false }), ({ acts }) => acts.beacon()],
+      ['beacon', 'beacon', (last) => ({ ...beacon, last }), ({ acts }) => acts.beacon()],
       [
         'signal',
         'signal',

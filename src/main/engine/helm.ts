@@ -728,6 +728,7 @@ async function hear(
       check: (value) => unanswered(value, asked),
       model: models,
       minutes: 5,
+      skill: 'helm',
     });
     const { changed, settled, added } = settle(
       project.name,

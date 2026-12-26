@@ -56,6 +56,7 @@ import { choose, known as releaseOf, turn as turnRelease } from './engine/releas
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
 import { add, known, read } from './engine/start';
+import { suggest } from './engine/suggest';
 import {
   correct as correctLogin,
   lasts,
@@ -205,8 +206,11 @@ const startAgent = (name: unknown, id: unknown) =>
 /** Has Radar run, for the page or for Helm, with what measures the live page for it. */
 const startRadar = (name: unknown) => radar(name, { measure });
 
+/** Has Beacon run, for the page or for Helm, with what asks a search engine what people type. */
+const startBeacon = (name: unknown) => runBeacon(name, { suggest });
+
 /** What the first round of a new project gets, which begins without the page. */
-const alone = { helm: { agent: startAgent, radar: startRadar } };
+const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
 
 function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
@@ -239,7 +243,7 @@ function start(): void {
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
   answer('beacon:known', (name) => beaconOf(name));
-  answer('beacon:run', (name) => runBeacon(name));
+  answer('beacon:run', (name) => startBeacon(name));
   answer('agents:known', (name) => agentsOf(name));
   // The name and the assignment of an agent are checked where they are read. Its number is only
   // compared with the numbers on the record, and only the words for how often, the names of the
@@ -261,7 +265,9 @@ function start(): void {
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   answer('helm:answer', (name, start) => agree(name, start));
-  answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));
+  answer('helm:round', (name) =>
+    round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),
+  );
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
@@ -313,7 +319,7 @@ function start(): void {
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
-  watch(() => void tick({ agent: startAgent, radar: startRadar }));
+  watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));
 
   try {
     if (canLogin()) correctLogin();

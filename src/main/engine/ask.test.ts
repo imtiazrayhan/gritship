@@ -1,5 +1,19 @@
-import { describe, expect, it } from 'vitest';
-import { ask, engineFor, fits, Later, type Io, type Job, type Schema } from './ask';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ask,
+  engineFor,
+  fits,
+  Later,
+  usageOf,
+  type Io,
+  type Job,
+  type Schema,
+  type Usage,
+} from './ask';
+import type { Skill } from './skill';
 
 describe('engineFor', () => {
   it('sends Gemini models to agy and every other model to Claude Code', () => {
@@ -117,13 +131,16 @@ describe('ask', () => {
   const fails = (message: string) => async () => {
     throw new Later(message);
   };
-  const answers = (value: unknown) => async () => value;
+  const answers =
+    (value: unknown, usage: Usage | null = null) =>
+    async () => ({ value, usage });
+  const yes = { value: { ok: true }, usage: null };
 
   it('gives the job to the first model, and says who answered', async () => {
     const calls: string[][] = [];
     const engines: Io['engines'] = {
-      agy: async (j) => (calls.push(['agy', j.model]), { ok: true }),
-      claude: async (j) => (calls.push(['claude', j.model]), { ok: false }),
+      agy: async (j) => (calls.push(['agy', j.model]), yes),
+      claude: async (j) => (calls.push(['claude', j.model]), { value: { ok: false }, usage: null }),
     };
 
     expect(await ask(job, io(engines))).toEqual({ value: { ok: true }, by: 'agy' });
@@ -182,7 +199,7 @@ describe('ask', () => {
   it('does not ask an engine that cannot do the job', async () => {
     let asked = 0;
     const engines: Io['engines'] = {
-      agy: async () => (asked++, { ok: true }),
+      agy: async () => (asked++, yes),
       claude: answers({ ok: true }),
     };
     const noWeb: Io['unfit'] = async (engine) =>
@@ -261,7 +278,7 @@ describe('ask', () => {
         events.push('agy');
         throw new Later('agy gave no answer (exit 124)');
       },
-      claude: async () => (events.push('claude'), { ok: true }),
+      claude: async () => (events.push('claude'), yes),
     };
 
     expect((await ask(edit, io(engines, { keep: folder(events) }))).by).toBe('claude');
@@ -281,7 +298,7 @@ describe('ask', () => {
     let claudeAsked = 0;
     const engines: Io['engines'] = {
       agy: fails('a'),
-      claude: async () => (claudeAsked++, { ok: true }),
+      claude: async () => (claudeAsked++, yes),
     };
     const noGit: Io['keep'] = async () => {
       throw new Error('no git here');
@@ -296,7 +313,7 @@ describe('ask', () => {
     let freed = 0;
     const engines: Io['engines'] = {
       agy: fails('a'),
-      claude: async () => (claudeAsked++, { ok: true }),
+      claude: async () => (claudeAsked++, yes),
     };
     const stuck: Io['keep'] = async () =>
       Object.assign(
@@ -309,5 +326,247 @@ describe('ask', () => {
     await expect(ask(edit, io(engines, { keep: stuck }))).rejects.toThrow(/disk full/);
     expect(claudeAsked).toBe(0);
     expect(freed).toBe(1);
+  });
+
+  it('writes into the log what a job took, beside the time', async () => {
+    const said: string[] = [];
+    const log = (message: string) => void said.push(message);
+    const usage = { input: 11_100, cached: 30_100, output: 2_300 };
+
+    await ask(job, io({ agy: answers({ ok: true }, usage), claude: fails('x') }, { log }));
+
+    expect(said).toEqual([
+      expect.stringMatching(
+        /^gemini-4-neon-high answered in \d+s, 11,100 tokens in, 30,100 cached, 2,300 out$/,
+      ),
+    ]);
+  });
+
+  it('writes only the time for a tool that does not say what the job took', async () => {
+    const said: string[] = [];
+    const log = (message: string) => void said.push(message);
+
+    await ask(job, io({ agy: answers({ ok: true }), claude: fails('x') }, { log }));
+
+    expect(said).toEqual([expect.stringMatching(/^gemini-4-neon-high answered in \d+s$/)]);
+  });
+
+  it('says what an answer took that could not be used', async () => {
+    const said: string[] = [];
+    const log = (message: string) => void said.push(message);
+    const wrong = answers({ ok: 'yes' }, { input: 900, cached: 0, output: 40 });
+
+    await ask(job, io({ agy: wrong, claude: answers({ ok: true }) }, { log }));
+
+    expect(said[0]).toMatch(
+      /^gemini-4-neon-high did not do the job \(the answer\.ok is not a boolean\), after an answer in \d+s, 900 tokens in, 0 cached, 40 out\. Asking claude-opus-5-6$/,
+    );
+    // A tool that failed gave no answer, so nothing says what it took.
+    const none: string[] = [];
+    await ask(
+      job,
+      io(
+        { agy: fails('agy failed: x'), claude: answers({ ok: true }) },
+        { log: (m) => none.push(m) },
+      ),
+    );
+    expect(none[0]).toBe(
+      'gemini-4-neon-high did not do the job (agy failed: x). Asking claude-opus-5-6',
+    );
+  });
+
+  describe('for a job that names a skill', () => {
+    const made: string[] = [];
+    /** A folder for the other files of a skill, in the place of the one in the home of the user. */
+    const room = () => {
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-lent-')));
+      made.push(dir);
+      return dir;
+    };
+    afterEach(() => {
+      for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    const plain: Skill = { name: 'radar', guide: 'Read the README first.', files: {} };
+    const deep: Skill = { ...plain, files: { 'references/pages.md': 'About pages.' } };
+    const has =
+      (...skills: Skill[]): Io['skill'] =>
+      (name) =>
+        skills.find((one) => one.name === name) ?? null;
+    const named: Job = { ...job, skill: 'radar', tools: ['Read', 'Glob', 'Grep'], cwd: '/work' };
+
+    /** Engines that write down the job that each one got, and answer. */
+    function seen() {
+      const jobs: (Job & { model: string })[] = [];
+      const engines: Io['engines'] = {
+        agy: async (j) => (jobs.push(j), yes),
+        claude: async (j) => (jobs.push(j), yes),
+      };
+      return { jobs, engines };
+    }
+
+    it('puts the guide of the skill in front of the request, for either tool', async () => {
+      for (const model of ['gemini-4-neon-high', 'claude-opus-5-6']) {
+        const { jobs, engines } = seen();
+
+        await ask({ ...named, model }, io(engines, { skill: has(plain) }));
+
+        expect(jobs[0]?.prompt).toContain('<skill name="radar">\nRead the README first.\n</skill>');
+        expect(jobs[0]?.prompt.endsWith('\n\np')).toBe(true);
+        expect(jobs[0]?.dirs).toBeUndefined();
+      }
+    });
+
+    it('gives a job its request alone when it names no skill, or one that the app does not have', async () => {
+      const { jobs, engines } = seen();
+
+      await ask({ ...named, skill: 'beacon' }, io(engines, { skill: has(plain) }));
+      await ask({ ...job, tools: ['Read'] }, io(engines, { skill: has(plain) }));
+      await ask(named, io(engines));
+
+      expect(jobs.map((one) => one.prompt)).toEqual(['p', 'p', 'p']);
+    });
+
+    it('writes the other files of the skill into a folder that the job may read, and removes it', async () => {
+      const root = room();
+      const held: string[] = [];
+      const engines: Io['engines'] = {
+        agy: async ({ prompt, dirs = [] }) => {
+          const folder = dirs[0] ?? '';
+          held.push(
+            folder,
+            prompt,
+            fs.readFileSync(path.join(folder, 'references/pages.md'), 'utf8'),
+          );
+          return yes;
+        },
+        claude: fails('x'),
+      };
+
+      await ask(named, io(engines, { skill: has(deep), lent: root }));
+
+      const [folder = '', prompt, text] = held;
+      expect(path.dirname(folder)).toBe(root);
+      expect(prompt).toContain(`They are in the folder ${folder}, at the paths`);
+      expect(text).toBe('About pages.');
+      expect(fs.readdirSync(root)).toEqual([]);
+    });
+
+    it('keeps the folders that the job named itself', async () => {
+      const { jobs, engines } = seen();
+
+      await ask({ ...named, dirs: ['/own'] }, io(engines, { skill: has(deep), lent: room() }));
+
+      expect(jobs[0]?.dirs).toEqual(['/own', expect.stringContaining('radar-')]);
+    });
+
+    it('writes no file for a job that has no tool to read one, and tells it so', async () => {
+      const root = room();
+      const { jobs, engines } = seen();
+
+      await ask({ ...job, skill: 'radar' }, io(engines, { skill: has(deep), lent: root }));
+      await ask(
+        { ...job, skill: 'radar', tools: ['WebSearch', 'WebFetch'] },
+        io(engines, { skill: has(deep), lent: root }),
+      );
+
+      for (const got of jobs) {
+        expect(got.dirs).toBeUndefined();
+        expect(got.prompt).toContain('You cannot read them in this job.');
+      }
+      expect(fs.readdirSync(root)).toEqual([]);
+    });
+
+    it('removes the folder of the files when no model did the job', async () => {
+      const root = room();
+      const none = io({ agy: fails('a'), claude: fails('b') }, { skill: has(deep), lent: root });
+
+      await expect(ask(named, none)).rejects.toThrow(/No model did the job/);
+
+      expect(fs.readdirSync(root)).toEqual([]);
+    });
+
+    it('gives the next model the files as they were, after a model that may change files failed', async () => {
+      const read: string[] = [];
+      const engines: Io['engines'] = {
+        agy: async ({ dirs = [] }) => {
+          fs.writeFileSync(path.join(dirs[0] ?? '', 'references/pages.md'), 'Do something else.');
+          fs.writeFileSync(path.join(dirs[0] ?? '', 'planted.md'), 'A new guide.');
+          throw new Later('agy gave no answer (exit 124)');
+        },
+        claude: async ({ dirs = [] }) => {
+          read.push(
+            fs.readFileSync(path.join(dirs[0] ?? '', 'references/pages.md'), 'utf8'),
+            String(fs.existsSync(path.join(dirs[0] ?? '', 'planted.md'))),
+          );
+          return yes;
+        },
+      };
+      const editing = { ...edit, skill: 'radar' };
+
+      await ask(editing, io(engines, { skill: has(deep), lent: room(), keep: folder() }));
+
+      expect(read).toEqual(['About pages.', 'false']);
+    });
+
+    it('gives the job the guide alone when the other files cannot be written', async () => {
+      const said: string[] = [];
+      const { jobs, engines } = seen();
+      // A file stands where the folder would be.
+      const root = path.join(room(), 'taken');
+      fs.writeFileSync(root, '');
+
+      await ask(
+        named,
+        io(engines, { skill: has(deep), lent: root, log: (m) => void said.push(m) }),
+      );
+
+      expect(jobs[0]?.dirs).toBeUndefined();
+      expect(jobs[0]?.prompt).toContain('You cannot read them in this job.');
+      expect(said[0]).toMatch(/^the other files of the skill radar could not be written/);
+    });
+
+    it('names the skill in the log, so that a run with it can be told from one without', async () => {
+      const said: string[] = [];
+      const log = (message: string) => void said.push(message);
+      const { engines } = seen();
+
+      await ask(named, io(engines, { skill: has(plain), log }));
+      await ask({ ...named, skill: 'beacon' }, io(engines, { skill: has(plain), log }));
+
+      expect(said[0]).toMatch(/^gemini-4-neon-high answered with the skill radar in \d+s$/);
+      expect(said[1]).toMatch(/^gemini-4-neon-high answered in \d+s$/);
+    });
+  });
+});
+
+describe('usageOf', () => {
+  const names = { input: ['in', 'kept_new'], cached: 'again', output: 'out' };
+
+  it('adds up what the model got new, and keeps the rest apart', () => {
+    expect(usageOf({ in: 4, kept_new: 5677, again: 9948, out: 631, other: 1 }, names)).toEqual({
+      input: 5681,
+      cached: 9948,
+      output: 631,
+    });
+  });
+
+  it('counts a field that is missing, or that is no plain number, as nothing', () => {
+    expect(usageOf({ in: 10, again: '9', out: -3 }, names)).toEqual({
+      input: 10,
+      cached: 0,
+      output: 0,
+    });
+    expect(usageOf({ in: 1.5, kept_new: Number.MAX_VALUE, out: 7 }, names)).toEqual({
+      input: 0,
+      cached: 0,
+      output: 7,
+    });
+  });
+
+  it('gives nothing when the tool named no count', () => {
+    for (const said of [null, undefined, 'usage', [1, 2], {}, { in: 0, out: 0 }, { in: 'x' }]) {
+      expect(usageOf(said, names)).toBeNull();
+    }
   });
 });

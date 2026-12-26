@@ -441,6 +441,7 @@ describe('run', () => {
 
     const job = ai.jobs[0];
     expect(job?.tools).toEqual(['WebSearch', 'WebFetch']);
+    expect(job?.skill).toBe('signal');
     // No folder, so the job gets an empty one. And no list of sites: with one, a search is refused.
     expect(job?.cwd).toBeUndefined();
     expect(job?.sites).toBeUndefined();
@@ -488,7 +489,7 @@ describe('run', () => {
     );
     const seen = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
     const ask = async (job: Job) => ({
-      value: await claude({ ...job, model: 'claude-sonnet-5-6' }, bin),
+      value: (await claude({ ...job, model: 'claude-sonnet-5-6' }, bin)).value,
       by: 'claude' as const,
     });
 

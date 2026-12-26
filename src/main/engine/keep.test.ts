@@ -169,7 +169,7 @@ describe('ask, with a real folder', () => {
         claude: async () => {
           seen = [work.read('a.txt'), work.read('b.txt'), work.has('stray.txt')];
           work.write('fix.txt', 'done\n');
-          return { ok: true };
+          return { value: { ok: true }, usage: null };
         },
       }),
     );

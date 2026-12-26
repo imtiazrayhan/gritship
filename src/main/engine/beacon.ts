@@ -1,20 +1,24 @@
-// Beacon, the agent that helps the product to be found through search engines. In one run an
-// AI looks at the pages that the product has now, and says what would help a search engine to
-// find them and to understand them. It reads and does nothing else, and it looks nothing up
-// outside the product. It proposes no new page. A run of Beacon is a run of Radar with another
-// assignment: what it finds lands as tasks on the same board, under the same limits, and each
-// task says that Beacon filed it.
+// Beacon, the agent that helps the product to be found through search engines. A run has two
+// parts. In the first an AI looks at the pages that the product has now, and says what would
+// help a search engine to find them and to understand them. It reads and does nothing else, it
+// looks nothing up outside the product, and it proposes no new page. In the second, which
+// topics.ts holds, another job looks up what people search for and proposes pages that the
+// product lacks. That job sees the web and nothing of the product but what GritShip understood
+// of it. Each part is a run of Radar with another assignment: what it finds lands as tasks on the
+// same board, under the same limits, and each task says that Beacon filed it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Beacon } from '../../shared/beacon';
+import type { Beacon, TopicLimits } from '../../shared/beacon';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
-import { material, once, ranOf, type Filer } from './board';
+import { known as boardOf, material, once, ranOf, type Filer } from './board';
 import { find, live, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import type { Suggest } from './suggest';
+import { brief as seeking, PER_RUN, phrases, WAITING } from './topics';
 
 /**
  * What Beacon is asked. It gets what Radar's `brief` gets: `room` is the number of tasks that
@@ -79,49 +83,115 @@ export function brief(
 // Named after the id of the agent, which stays when the name on the screen changes.
 const fileOf = (folder: string) => path.join(folder, 'growth.json');
 
+/** What growth.json holds: how each part of the last run ended. Null for a part that never ran. */
+type Saved = Pick<Beacon, 'last' | 'topics'>;
+
 /**
- * How the last run of Beacon ended, as growth.json holds it, or null when Beacon never ran.
- * The file can be changed by hand, so it is read like the answer of a model. One that cannot
- * be used counts as no run: it holds nothing that would be lost.
+ * How the parts of the last run of Beacon ended, as growth.json holds them. The file can be
+ * changed by hand, so it is read like the answer of a model. One that cannot be used counts as
+ * no run: it holds nothing that would be lost.
  */
-function load(folder: string): Ran | null {
+function load(folder: string): Saved {
   let saved: unknown;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
   } catch {
     // No run yet.
-    return null;
+    saved = null;
   }
-  return isRecord(saved) ? ranOf(saved['last']) : null;
+  const part = (name: keyof Saved) => (isRecord(saved) ? ranOf(saved[name]) : null);
+  return { last: part('last'), topics: part('topics') };
 }
 
-function save(folder: string, last: Ran): void {
-  // Written whole or not at all: the page may ask for it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify({ last }, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
-}
+/** Keeps how one part of a run ended, beside what the file says of the other part. */
+const save =
+  (part: keyof Saved) =>
+  (folder: string, ran: Ran): void => {
+    // Written whole or not at all: the page may ask for it in the same moment.
+    const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(draft, JSON.stringify({ ...load(folder), [part]: ran }, null, 2) + '\n');
+      fs.renameSync(draft, fileOf(folder));
+    } finally {
+      // Gone already when the file got its name.
+      fs.rmSync(draft, { force: true });
+    }
+  };
 
 /** Beacon as the run of Radar needs it: its mark, its assignment, and where its record goes. */
-const BEACON: Filer = { agent: 'growth', brief, keep: save };
+const BEACON: Filer = { agent: 'growth', skill: 'beacon', brief, keep: save('last') };
+
+/** The same for the look for new pages: a job on the web, which adds fewer tasks. */
+const TOPICS: Filer = {
+  agent: 'growth',
+  skill: 'topics',
+  brief: seeking,
+  keep: save('topics'),
+  web: true,
+  most: PER_RUN,
+};
+
+const LIMITS: TopicLimits = { run: PER_RUN, waiting: WAITING };
+
+/** What a run of Beacon can get beside what every run gets. */
+interface Given {
+  /**
+   * What asks a search engine what people type. The app hands it in, so that nothing else here
+   * reaches a search engine. Without it a run is the check of the pages alone.
+   */
+  suggest: Suggest;
+}
+
+/** How the two parts of one run ended. `topics` is null when the look for new pages did not begin. */
+type Ended = { last: Ran; topics: Ran | null };
 
 /** The runs that are going on, by project folder. Radar has its own, and can run meanwhile. */
-const running = new Map<string, Promise<Ran>>();
+const running = new Map<string, Promise<Ended>>();
 
-const nothing = (last: Ran | null): Beacon => ({ last, running: false });
+const nothing = (last: Ran | null): Beacon => ({
+  last,
+  topics: null,
+  running: false,
+  limits: LIMITS,
+});
+
+/**
+ * The pages that Beacon proposed and that are open on the board. Only its job on the web files a
+ * task that waits for the owner in this way.
+ */
+const proposed = (name: string, root: string) =>
+  boardOf(name, root).tasks.filter(
+    ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
+  ).length;
+
+/** One run: the check of the pages, and after one that went well the look for new pages. */
+async function both(
+  project: Project,
+  folder: string,
+  { suggest, ...at }: Io & Partial<Given>,
+): Promise<Ended> {
+  const last = await once(project, folder, at, BEACON);
+  // What stopped the check would stop the look as well, or the owner is busy with what it found.
+  if (!last.ok || !suggest) return { last, topics: null };
+  if (proposed(project.name, at.root) >= WAITING) return { last, topics: null };
+  const looks = [phrases({ models: at.models, ask: at.ask, suggest })];
+  return { last, topics: await once(project, folder, { ...at, looks }, TOPICS) };
+}
 
 /**
  * Has Beacon run once for a project, and returns what is known of Beacon after the run. Its
  * tasks are on the board. A run works on the user's plan and takes minutes, so a second request
- * for the same project gets the run that is going on.
+ * for the same project gets the run that is going on. With `suggest`, the look for new pages
+ * follows the check of the pages.
  */
-export async function run(name: unknown, io: Partial<Io> = {}): Promise<Beacon> {
-  const at: Io = { root: projectsRoot, models: readers, ask: live('beacon'), refresh, ...io };
+export async function run(name: unknown, io: Partial<Io & Given> = {}): Promise<Beacon> {
+  const at: Io & Partial<Given> = {
+    root: projectsRoot,
+    models: readers,
+    ask: live('beacon'),
+    refresh,
+    ...io,
+  };
   const project = find(name, at.root);
   if (!project) {
     return nothing({ ok: false, at: new Date().toISOString(), why: 'unknown', detail: null });
@@ -129,12 +199,18 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Beacon> 
   const folder = path.join(at.root, project.name);
   let going = running.get(folder);
   if (!going) {
-    going = once(project, folder, at, BEACON).finally(() => running.delete(folder));
+    going = both(project, folder, at).finally(() => running.delete(folder));
     running.set(folder, going);
   }
-  // What stood in the way before a run began is said here, and is not in the file.
-  const last = await going;
-  return { last, running: running.has(folder) };
+  // What stood in the way before a part began is said here, and is not in the file. A look that
+  // did not begin at all says nothing new: the file has how the last one ended.
+  const { last, topics } = await going;
+  return {
+    last,
+    topics: topics ?? load(folder).topics,
+    running: running.has(folder),
+    limits: LIMITS,
+  };
 }
 
 /** What is known of Beacon for a project now. It asks no AI. */
@@ -142,5 +218,5 @@ export function known(name: unknown, root = projectsRoot): Beacon {
   const project = find(name, root);
   if (!project) return nothing(null);
   const folder = path.join(root, project.name);
-  return { last: load(folder), running: running.has(folder) };
+  return { ...load(folder), running: running.has(folder), limits: LIMITS };
 }

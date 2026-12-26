@@ -97,12 +97,15 @@ const SHAPE = object({
 
 /**
  * A model that could read nothing still answers, with an empty list. That is no finding, so
- * the job goes to the next model.
+ * the job goes to the next model. `what` is what its job was to do.
  */
-function unread(value: unknown): string | null {
+function unread(value: unknown, what = 'read the product'): string | null {
   const why = isRecord(value) ? line(value['blocked'], 240) : '';
-  return why ? `It could not read the product: ${why}` : null;
+  return why ? `It could not ${what}: ${why}` : null;
 }
+
+/** The same for an agent whose job is on the web. */
+const unsearched = (value: unknown) => unread(value, 'search the web');
 
 /** The shape of a task in board.json. An open task without comments lacks the last two fields. */
 const SAVED: Schema = {
@@ -310,6 +313,7 @@ const SUBJECTS: Record<Subject, (value: unknown) => Listed | Measured | null> = 
   issues: listedOf,
   mails: listedOf,
   speed: measuredOf,
+  phrases: listedOf,
 };
 
 /** The records of look-ups under their names, as a run keeps them. */
@@ -895,10 +899,21 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 export interface Filer {
   /** The mark on its tasks. */
   agent: NonNullable<Task['agent']>;
+  /** The name of its skill, which skill.ts finds. */
+  skill: string;
   /** What the agent is asked. It gets what `brief` gets. */
   brief: typeof brief;
   /** Keeps how a run ended that got to its work. How a run of Radar ended is kept on the board. */
   keep: (folder: string, ran: Ran) => void;
+  /**
+   * True for an agent that works on the open web and not in the product: its job gets a tool
+   * that searches, and no file, no folder and no page of the product. Only Claude Code can do
+   * that. What strangers wrote can have a part in every word of such a job, so none of its tasks
+   * is `auto`, and of the board it is told its own tasks of this kind and no other.
+   */
+  web?: boolean;
+  /** The tasks that one run of it may add, when that is fewer than a run of Radar may add. */
+  most?: number;
 }
 
 /** What a run can get beside what every agent that files tasks gets. */
@@ -916,8 +931,10 @@ async function work(
   { ask, refresh, looks = [] }: Io & Extra,
   as?: Filer,
 ): Promise<Ran> {
+  const web = as?.web === true;
   const clone = path.join(folder, 'repo');
-  if (project.repo) {
+  // A job on the web reads nothing of the repo, so it needs no newer state of it.
+  if (project.repo && !web) {
     const refused = await refresh(clone);
     if (refused) return no('fetch', short(refused));
   }
@@ -927,28 +944,48 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  const strangers = found.some((one) => one.strangers && one.text);
-  const hosts = !project.repo && project.site ? hostsOf(project.site) : [];
+  // On the web a stranger can have a part in every word, whatever was looked up for the job.
+  const strangers = web || found.some((one) => one.strangers && one.text);
+  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
+  const room = (tasks: readonly Task[]) => Math.min(roomOf(tasks), as?.most ?? PER_RUN);
+  const mark = as?.agent;
+  const told = web
+    ? // A page could talk a job on the web into passing on what it was told, and a title of
+      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
+      // web and of no other. Nothing is filed twice all the same: that is looked at below.
+      before.tasks.filter(
+        ({ agent, outside }) =>
+          outside &&
+          (typeof mark === 'object' && typeof agent === 'object'
+            ? agent.id === mark.id
+            : agent === mark),
+      )
+    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
+      // task is still not filed twice: that is looked at below, without an AI.
+      before.tasks.filter((task) => strangers || !task.outside);
   const answer = await ask({
     prompt: (as?.brief ?? brief)(
       project,
       profile,
-      // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
-      // task is still not filed twice: that is looked at below, without an AI.
-      before.tasks.filter((task) => strangers || !task.outside),
-      roomOf(before.tasks),
+      told,
+      room(before.tasks),
       hosts,
       new Date(),
       found,
     ),
     schema: SHAPE,
-    check: unread,
+    check: web ? unsearched : unread,
     model: able,
     minutes: 12,
-    ...(project.repo
-      ? // Reading tools only: no file is changed, and no command of the repo is run.
-        { tools: ['Read', 'Glob', 'Grep'], cwd: clone }
-      : { tools: ['WebFetch'], sites: hosts }),
+    skill: as?.skill ?? 'radar',
+    ...(web
+      ? // The open web and nothing of this Mac: a search, no file and no folder. And no tool that
+        // opens a page: what a search shows is enough to judge by, and it costs one call.
+        { tools: ['WebSearch'] }
+      : project.repo
+        ? // Reading tools only: no file is changed, and no command of the repo is run.
+          { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
+        : { tools: ['WebFetch'], sites: hosts }),
   });
   const value = isRecord(answer.value) ? answer.value : {};
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
@@ -966,7 +1003,7 @@ async function work(
   // What the owner called done can be found again: then it is not done. What the owner does
   // not want stays away, like what is open.
   const held = board.tasks.filter((task) => task.closed?.as !== 'done');
-  const added = choose(wanted, held, roomOf(board.tasks)).map((task): Task => ({
+  const added = choose(wanted, held, room(board.tasks)).map((task): Task => ({
     id: next++,
     ...task,
     ...could(task.auto, strangers),
@@ -1003,8 +1040,9 @@ export async function once(
   try {
     const all = await io.models();
     if (!all?.length) return no('ai');
-    // agy cannot fetch a page when it runs unattended, so a website is read by Claude Code.
-    able = project.repo ? all : all.filter((model) => engineFor(model) === 'claude');
+    // agy cannot use the web when it runs unattended. So Claude Code reads a website, and Claude
+    // Code does the job of an agent that searches the web.
+    able = project.repo && !as?.web ? all : all.filter((model) => engineFor(model) === 'claude');
     if (!able.length) return no('web');
     const read = profileOf(folder);
     if (!read) return no('unread');
@@ -1013,7 +1051,7 @@ export async function once(
     // Before an AI is asked: a run whose tasks cannot be kept would spend the plan for nothing.
     if (!board) return no('failed', 'The file board.json of this project cannot be read.');
     if (roomOf(board.tasks) === 0) return no('full', String(OPEN));
-    if (project.repo && !fs.existsSync(path.join(folder, 'repo'))) {
+    if (project.repo && !as?.web && !fs.existsSync(path.join(folder, 'repo'))) {
       return no('failed', 'The clone of the repo is not in the folder.');
     }
   } catch (error) {

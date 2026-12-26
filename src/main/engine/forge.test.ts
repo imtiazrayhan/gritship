@@ -542,6 +542,7 @@ describe('work', () => {
       edit: true,
       model: ['gemini-4-neon-high', 'claude-opus-5-6'],
       minutes: 20,
+      skill: 'forge',
     });
     expect(ai.jobs[0]?.sites).toBeUndefined();
     expect(ai.jobs[0]?.prompt).toContain('Title: Fix the link number 2');
@@ -947,6 +948,7 @@ describe('a change whose check failed', () => {
       edit: true,
       tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
       model: ['gemini-4-neon-high', 'claude-opus-5-6'],
+      skill: 'forge',
     });
     expect(ai.jobs[1]?.prompt).toContain(
       '<data name="failed check">\nScript: test\nThe end of what it printed:\nFAIL  src/link.test.ts\n  expected /docs to be /help\n</data>',
@@ -1303,6 +1305,8 @@ describe('the second reading', () => {
       tools: ['Read', 'Glob', 'Grep'],
       // Gemini wrote the change, so Claude is asked first.
       model: ['claude-opus-5-6', 'gemini-4-neon-high'],
+      // The guide for reading a change, and not the one for writing it.
+      skill: 'review',
     });
     expect(job?.edit).toBeFalsy();
     expect(job?.prompt).toContain('You are the second reader of GritShip');
@@ -1424,6 +1428,7 @@ describe('the second reading', () => {
       edit: true,
       tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
       model: ['gemini-4-neon-high', 'claude-opus-5-6'],
+      skill: 'forge',
     });
     expect(ai.jobs[2]?.prompt).toContain(
       '<data name="what the second reader found">\n1. README.md: the link must be /help, not /docs.\n2. old.txt: nothing uses it any more.\n</data>',

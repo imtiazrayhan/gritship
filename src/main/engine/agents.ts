@@ -380,6 +380,9 @@ export function reads(
 /** An agent of the owner as the run of Radar needs it: its mark, its request, and where its record goes. */
 const filer = ({ id, name, assignment }: Held): Filer => ({
   agent: { id, name },
+  // One skill for all of them: how to read a product and write a task. What an agent is for is
+  // in its assignment, and only the owner writes that.
+  skill: 'agents',
   brief: (...given) => brief({ name, assignment }, ...given),
   keep: (folder, last) => {
     // Read again: the owner may have added an agent, or chosen something for this one, meanwhile.

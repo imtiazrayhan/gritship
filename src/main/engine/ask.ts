@@ -1,3 +1,5 @@
+import { guided, lend, type Lent, type Skill } from './skill';
+
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
 export class Later extends Error {}
 
@@ -30,6 +32,20 @@ export interface Job {
   sites?: readonly string[];
   /** The folder that the model works in. */
   cwd?: string;
+  /** More folders that the model may read in with its file tools. */
+  dirs?: readonly string[];
+  /**
+   * True for a job that has to find its own way through its folder. Where the tool of the model
+   * can neither list files nor search in them, the job gets the names of the files with its
+   * request.
+   */
+  names?: boolean;
+  /**
+   * The name of the skill of GritShip for this job. Its guide goes in front of the request. A
+   * job that names none gets its request alone, and so does one that names a skill that the
+   * app does not have.
+   */
+  skill?: string;
   minutes?: number;
   /** True when the model may change files in the folder. */
   edit?: boolean;
@@ -47,6 +63,27 @@ export interface Answer {
   by: EngineName;
 }
 
+/** The tokens that one job took, as its tool counted them. */
+export interface Usage {
+  /** What the model got new: its request, and what it read with its tools. */
+  input: number;
+  /**
+   * What it got again: text that the vendor had kept from an earlier turn of the job, or from a
+   * job shortly before it. Vendors price that far below new text.
+   */
+  cached: number;
+  /** What it wrote. */
+  output: number;
+}
+
+/** What a tool gives for one job. */
+export interface Reply {
+  /** What the model answered. Nothing in it was checked. */
+  value: unknown;
+  /** Null when the tool did not say what the job took. */
+  usage: Usage | null;
+}
+
 /** Puts a folder back as it was when it was remembered. `done` frees what that took. */
 export interface Restore {
   (): Promise<void>;
@@ -55,7 +92,7 @@ export interface Restore {
 
 /** What `ask` gets from outside, so that a test can stand in for the real tools. */
 export interface Io {
-  engines: Record<EngineName, (job: Job & { model: string }) => Promise<unknown>>;
+  engines: Record<EngineName, (job: Job & { model: string }) => Promise<Reply>>;
   /** Why a job cannot go to an engine now, or null. */
   unfit(engine: EngineName, job: Job): Promise<string | null>;
   /** Why an engine is not asked again. One object lives for one run, so the next run asks again. */
@@ -63,6 +100,10 @@ export interface Io {
   /** Remembers a folder, and returns the way to put it back. */
   keep(cwd: string): Promise<Restore>;
   log(message: string): void;
+  /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
+  skill?: (name: string) => Skill | null;
+  /** Where the other files of a skill are written for a job. Without this, where skill.ts has it. */
+  lent?: string;
 }
 
 /** An error like this means that the service is out of quota, down or signed out. */
@@ -121,6 +162,41 @@ export function fits(schema: Schema, value: unknown, at = 'the answer'): string 
   return null;
 }
 
+/** The names that a tool gives its counts of tokens. */
+interface Counted {
+  /** The counts that add up to what the model got new. */
+  input: readonly string[];
+  cached: string;
+  output: string;
+}
+
+/**
+ * What a job took, from what its tool printed about that. It is outside text like the answer,
+ * and it goes into the log and nowhere else. A count that is no plain number counts as nothing.
+ * Null when the tool named no count at all.
+ */
+export function usageOf(said: unknown, names: Counted): Usage | null {
+  if (!isRecord(said)) return null;
+  const count = (name: string) => {
+    const value = said[name];
+    return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 0;
+  };
+  const usage: Usage = {
+    input: names.input.reduce((sum, name) => sum + count(name), 0),
+    cached: count(names.cached),
+    output: count(names.output),
+  };
+  return usage.input || usage.cached || usage.output ? usage : null;
+}
+
+const plain = (count: number) => count.toLocaleString('en-US');
+
+/** What a job took, as the log says it. Empty when its tool did not say. */
+const spent = (usage: Usage | null) =>
+  usage
+    ? `, ${plain(usage.input)} tokens in, ${plain(usage.cached)} cached, ${plain(usage.output)} out`
+    : '';
+
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -132,12 +208,35 @@ function reason(error: unknown): string {
  * the wrong shape, or gives an answer that the job cannot use. When the job may change files, the folder is put back first, so the next
  * model starts from the folder as it was. With one model there is nothing to put back to, and
  * what a failed attempt changed stays in the folder.
+ *
+ * A job that names a skill gets the guide of that skill in front of its request. The other files
+ * of the skill are written into a folder for this job, when it has a tool that reads a file.
  */
 export async function ask(job: Job, io: Io): Promise<Answer> {
   const models = typeof job.model === 'string' ? [job.model] : job.model;
   const tried: string[] = [];
+  const skill = job.skill ? (io.skill?.(job.skill) ?? null) : null;
   let back: Restore | null = null;
+  let lent: Lent | null = null;
   try {
+    if (skill && Object.keys(skill.files).length && job.tools?.includes('Read')) {
+      try {
+        lent = lend(skill, io.lent);
+      } catch (error) {
+        io.log(
+          `the other files of the skill ${skill.name} could not be written, so the job gets the guide alone: ${reason(error)}`,
+        );
+      }
+    }
+    // What a tool gets: the request with the guide, and the folder of the other files to read in.
+    const given: Job = skill
+      ? {
+          ...job,
+          prompt: guided(job.prompt, skill, lent?.folder ?? null),
+          ...(lent ? { dirs: [...(job.dirs ?? []), lent.folder] } : {}),
+        }
+      : job;
+    const guide = skill ? ` with the skill ${skill.name}` : '';
     if (job.edit && job.cwd && models.length > 1) {
       back = await io.keep(job.cwd).catch((error: unknown) => {
         io.log(
@@ -148,6 +247,8 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
     }
     for (const [n, model] of models.entries()) {
       const engine = engineFor(model);
+      // How long an answer took and what it took. Empty while the tool gave none.
+      let took = '';
       try {
         const why = io.down[engine] ?? (await io.unfit(engine, job));
         if (why) {
@@ -155,10 +256,12 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
           continue;
         }
         const start = Date.now();
-        const value = await io.engines[engine]({ ...job, model });
+        const { value, usage } = await io.engines[engine]({ ...given, model });
+        // Noted before the answer is judged: one that cannot be used took as much of the plan.
+        took = `${Math.round((Date.now() - start) / 1000)}s${spent(usage)}`;
         const bad = fits(job.schema, value) ?? job.check?.(value);
         if (bad) throw new Later(bad);
-        io.log(`${model} answered in ${Math.round((Date.now() - start) / 1000)}s`);
+        io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };
       } catch (error) {
         const message = reason(error);
@@ -169,17 +272,21 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         const next = models[n + 1];
         io.log(
           `${model} did not do the job (${message.replace(/\s+/g, ' ').slice(0, 240)})` +
+            (took ? `, after an answer in ${took}` : '') +
             (next ? `. Asking ${next}` : ''),
         );
         if (job.edit) {
           // A second model is never let loose on a folder that a failed attempt left half edited.
           if (!back) break;
           await back();
+          // The failed attempt could write into the files of the skill as well.
+          lent?.again();
         }
       }
     }
   } finally {
     back?.done();
+    lent?.done();
   }
   throw new Later(`No model did the job. ${tried.join(' | ').slice(0, 1200)}`);
 }

@@ -360,7 +360,10 @@ export type Unrun =
   | 'unknown'
   /** No AI tool is ready. */
   | 'ai'
-  /** The project is a website, which only Claude Code can read, and Claude Code is not ready. */
+  /**
+   * The project is a website, which only Claude Code can read, or the run searches the web, which
+   * only Claude Code can do, and Claude Code is not ready.
+   */
   | 'web'
   /** The project was not read yet. Radar works from what GritShip understood of it. */
   | 'unread'
@@ -379,9 +382,10 @@ export type Unrun =
  * the lockfile. The others come from GitHub. `runs`: the failed runs of GitHub Actions on the
  * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues. `mails` comes
  * from Gmail: the newest mails that name the product. `speed` comes from no service: GritShip
- * loads the live page once and measures it.
+ * loads the live page once and measures it. `phrases` comes from the autocomplete of a search
+ * engine: what people type after a few words about the product.
  */
-export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed';
+export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed' | 'phrases';
 
 /** Why a tool on this Mac gave no list of something that GritShip looks up. */
 export type Unanswered =

@@ -22,6 +22,7 @@ import { claude } from './claude';
 import { aiState } from './connect';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
+import { skill } from './skill';
 
 interface Agent {
   id: AgentId;
@@ -52,7 +53,7 @@ export const AGENTS: readonly Agent[] = [
   {
     id: 'growth',
     name: 'Beacon',
-    does: 'Finds search improvements for pages that already exist.',
+    does: 'Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.',
     when: 'It fits when the product has public pages that people could find through a search engine.',
   },
   {
@@ -231,6 +232,7 @@ export const live =
       down: {},
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
+      skill,
     });
 
 const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });
@@ -271,7 +273,7 @@ async function once(project: Project, folder: string, { models, ask, refresh }: 
       minutes: 10,
       ...(project.repo
         ? // Reading tools only: no file is changed, and no command of the repo is run.
-          { tools: ['Read', 'Glob', 'Grep'], cwd: clone }
+          { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
         : { tools: ['WebFetch'], sites: hosts }),
     });
     const said = words(answer.value);

@@ -1,0 +1,65 @@
+# Faults that let a stranger in
+
+Use this for a product with accounts, payments, uploads or an API that others call. Take only the parts that the product has.
+
+For each part: find the place first, with a search when you have one, then read it, then confirm. A fault counts only when a stranger can reach it. In the evidence, say the way in: "A request to POST /api/notes/:id with the id of another user's note reaches line 40, which loads the note without the user."
+
+Your request forbids a task that proposes a new package or service. So the cure in a task uses what the product has already: its own check, its own helper, a setting of a library that it uses.
+
+## Sign-in and sessions
+
+- **A door without the lock that its neighbours have.** Find how the product checks who is signed in: a middleware, a guard, a wrapper. List the handlers that change or show private data. Look for the one that lacks the check.
+- **A record loaded by an id from the request alone.** The handler takes an id and loads the record, and nothing ties the record to the signed-in user. Search for the calls that load by id, and read each.
+- **A field that the user should not set.** The body of a request is spread into an update, so a stranger can send a role, a price or an owner.
+- **Passwords.** Stored as they are, or with a fast hash such as md5 or sha1. Compared with ==.
+- **A reset or invitation token.** Made with a random function that is not for secrets, or from the time. Without an end, or usable twice.
+- **The session.** A cookie without HttpOnly, Secure or SameSite. A signed token that is read without its signature being checked, or signed with a secret that is written in the code.
+
+False alarms: a route that is meant to be public, such as a sign-up or a webhook. A check that one shared wrapper does for every route of a folder: read the wrapper before you call a route open.
+
+## Input that becomes a query, a command, a path or HTML
+
+- **A query built from text.** Input is put into a query with + or inside a template. In a document database, an object from the body is used as the filter.
+- **A command.** Input reaches exec, system, spawn with a shell, or eval.
+- **A path.** Input is joined to a folder and nothing stops "..".
+- **HTML.** Text of a user is written with innerHTML, dangerouslySetInnerHTML, v-html, or a "safe" or "raw" filter.
+- **An address.** The server fetches an address that a user gave. A redirect goes to an address from the request.
+
+False alarms: a query method that binds its values. A template that escapes by default. A value that looks like input and is a constant. Trace the value back to where it comes from before you file.
+
+## Files from users
+
+- No limit on the size.
+- The kind is judged by the name of the file alone.
+- The file is kept, under the name that the user gave, in a folder that the web server shows.
+- An archive is unpacked and the paths in it are not checked.
+
+## Payments and webhooks
+
+- A webhook that does not check the signature of its sender.
+- An amount, a price or a plan that is taken from what the browser sent.
+- Access that is given on the page that the buyer returns to, and not when the payment service confirms.
+- The same confirmation handled twice gives twice.
+
+## Secrets and settings
+
+- A key, a token or a password written in a file of code or of settings. Search the code for it.
+- An env file or a key file that is in the repository. Find it by its name: with a search for names, or in what your request says of the files of the product. Never open it and do not search inside it: its name is the evidence, and a try to open it can end your job with nothing.
+- A secret in a variable that the build puts into the browser, such as one that begins with NEXT_PUBLIC_ or VITE_.
+- Access from every origin together with cookies.
+- An error that is sent to the browser with its stack, or a debug setting in what runs live.
+- A log line that writes a body with a password or a token in it.
+
+False alarms: an example file with made-up values, such as one whose name ends in .example. A key that is public by design, such as the publishable key of a payment service.
+
+## An API that others call
+
+- A route that writes and checks nobody.
+- A list without an upper limit on how much one request can ask for.
+- A limit on tries that the sign-in and the password reset lack. File this only when the product has such a limit somewhere, or a setting for one: otherwise it is a new service.
+
+## How bad
+
+- p1: a stranger can read or change what belongs to another, run something, or cause a payment or an access that was not paid for. A live secret is in the repository.
+- p2: the same, for someone who is signed in and should not be able to. A missing limit. A cookie or an error setting.
+- Not a task: a way in that needs access that the attacker has anyway, or a fault in code that nothing reaches.

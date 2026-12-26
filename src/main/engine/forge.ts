@@ -508,6 +508,7 @@ async function attempt(
       cwd: work,
       edit: true,
       minutes: 20,
+      skill: 'forge',
     },
     async () => {
       mark = await make(clone, work, id, commit);
@@ -575,6 +576,7 @@ async function correct(
         cwd: work,
         edit: true,
         minutes: 20,
+        skill: 'forge',
       },
       // The next model starts from the change as it was checked, not from half a correction.
       back,
@@ -654,6 +656,8 @@ async function reread(
         tools: ['Read', 'Glob', 'Grep'],
         cwd: work,
         minutes: 10,
+        // A skill of its own: the one who reads a change does not get the guide for writing one.
+        skill: 'review',
       },
       // The job changes no file, so the next model needs no new folder.
       async () => {},

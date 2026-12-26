@@ -280,7 +280,13 @@ describe('a project that is added', () => {
       ...io,
       helm: {
         ...io.helm,
-        beacon: () => Promise.resolve({ last: no, running: false }),
+        beacon: () =>
+          Promise.resolve({
+            last: no,
+            topics: null,
+            running: false,
+            limits: { run: 3, waiting: 3 },
+          }),
       },
     });
 
