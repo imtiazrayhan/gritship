@@ -90,7 +90,7 @@
         <a href="#not-built">What is not built</a>
       </nav>
 
-      <p>The tasks are on the screen of a project, below the suggested agents. They show once the project <a href="/docs/read-a-project">has been read</a>. Radar works from what GritShip understood of the product, and that includes <a href="/docs/read-a-project#correct">your own words</a>.</p>
+      <p>The tasks of a project are on its screen “Tasks”, and each task opens on a screen of its own. Each agent has a screen too, in the sidebar under “Agents”, and the button “Run Radar now” is on the one of Radar. They work once the project <a href="/docs/read-a-project">has been read</a>. Radar works from what GritShip understood of the product, and that includes <a href="/docs/read-a-project#correct">your own words</a>.</p>
 
       <h2 id="run">What a run does</h2>
       <h3>A project with a repo</h3>
@@ -108,7 +108,7 @@
 
       <h3>For both</h3>
       <ul>
-        <li>A run works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the first screen shows</a>.</li>
+        <li>A run works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the screen “AI tools” shows</a>.</li>
         <li>It can take a few minutes. Each model gets twelve minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
@@ -163,7 +163,8 @@
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h2 id="task">What a task holds</h2>
-      <p>The list shows the most important tasks first, and the newest first among equals. A task that the last run added has the label “New”. A task that <a href="#beacon">Beacon</a> filed has the label “Beacon”, and it is new after the last run of Beacon. A task that <a href="/docs/your-agents">an agent of your own</a> filed has the name of that agent as its label, and it is new after the last run of that agent. Each task has one of three more labels:</p>
+      <p>The screen “Tasks” has three views: “Open”, “Waiting for you” and “Closed”. Among the open tasks, the ones that wait for you come first, then the one that Forge works on, and then the others. Each of these groups shows the most important tasks first, and the newest first among equals. A long list shows its first 8 rows, and a button below them shows the rest.</p>
+      <p>Each row says who the task is from: Radar, <a href="#beacon">Beacon</a>, <a href="/docs/your-agents">an agent of your own</a> by its name, Helm for a part of a task that Helm split, or you. A task that the last run of its agent added has the word “New”. A task that waits for you has a label that says why, such as “Question for you”, “Change to review” or “Check failed”. The priority of a task is one of these three:</p>
       <dl class="says">
         <div>
           <dt>Broken or unsafe</dt>
@@ -197,7 +198,7 @@
           <dd>How to tell that the task is done.</dd>
         </div>
       </dl>
-      <p>A title has 120 letters at most, and each part 1,200. The last line of a task says who it waits for:</p>
+      <p>A title has 120 letters at most, and each part 1,200. The line below the parts says who the task waits for:</p>
       <dl class="says">
         <div>
           <dt>“Forge could do this alone.”</dt>
@@ -218,7 +219,7 @@
       </dl>
 
       <h2 id="act">What you can do with a task</h2>
-      <p>Open a task. Below its parts are a field for a comment and two buttons. All of this works while an agent runs, and a run keeps what you did meanwhile.</p>
+      <p>Open a task. The buttons “Done” and “Not wanted” are at the top of its screen. The comments have a part of their own, with a field for a new one. All of this works while an agent runs, and a run keeps what you did meanwhile.</p>
       <dl class="says">
         <div>
           <dt>“Done”</dt>
@@ -230,26 +231,26 @@
         </div>
         <div>
           <dt>“Open again”</dt>
-          <dd>Closed tasks stand below the open ones, in a row that opens: “2 closed tasks”. Each says how and when it was closed. This button puts a closed task back on the list.</dd>
+          <dd>Closed tasks are in the view “Closed” of the screen “Tasks”. Open one, and its screen says how and when it was closed. This button at the top puts it back on the list of open tasks.</dd>
         </div>
         <div>
           <dt>“Add the comment”</dt>
           <dd>Your words are kept under the task with their date. A comment has 1,200 letters at most, and a task takes 50 comments of yours. <a href="#helm">Helm</a> reads a comment in its next round, and answers under the task.</dd>
         </div>
         <div>
-          <dt>“Add a task of your own”</dt>
-          <dd>A row below the open tasks. It takes what is to be done, more about it if you like, and a priority. The task gets the label “Yours”. It can be added to a full list too.</dd>
+          <dt>“Add task”</dt>
+          <dd>This button is at the top of the overview and of the screen “Tasks”. It opens a form that takes what is to be done, more about it if you like, and a priority. “Add the task” puts the task on the list, as one from you, and opens it. It can be added to a full list too.</dd>
         </div>
       </dl>
 
       <h2 id="helm">Helm</h2>
-      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board, and it decides when Radar runs. Where you switched that on, it also has Beacon and Signal run, and gives Forge tasks. Its section stands above the tasks. It has a switch, others for <a href="#give">the tasks of Forge</a> and for <a href="#runs">the runs of Beacon and of Signal</a>, the button “Have Helm look now”, and what Helm did lately.</p>
+      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board, and it decides when Radar runs. Where you switched that on, it also has Beacon and Signal run, and gives Forge tasks. Its screen has the button “Have Helm look now”, the switch “Work by itself”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Beacon and of Signal</a> are on the screens of those two.</p>
       <h3>What a round does</h3>
       <ol class="steps">
-        <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the label “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
+        <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the words “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
         <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues or mails are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
-        <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Helm asks you”, and your next comment is the answer.</p></li>
+        <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Question for you”, and your next comment is the answer.</p></li>
         <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open. Radar is not started for a full list.</p></li>
         <li><p>After Radar, Helm <a href="#runs">has Beacon run, and then Signal</a>, where you switched that on and when a run is due. A rule decides that too.</p></li>
         <li><p>Then Helm has <a href="/docs/your-agents#starts">your own agents</a> run, the ones for which you chose that and whose run is due.</p></li>
@@ -259,10 +260,10 @@
 
       <h3>On and off</h3>
       <p>Helm is off for a new project. While it is off, it looks only when you press “Have Helm look now”. Switched on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch, and Helm takes the projects one after the other.</p>
-      <p>The jobs of Helm run on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
+      <p>The jobs of Helm run on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
 
       <h3 id="give">Helm gives Forge tasks</h3>
-      <p>For a project with a repo, the section of Helm has a second switch, “Tasks for Forge”. It is off at first. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Take tasks from Helm”. It is off at first. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button.</p>
       <ul>
         <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
         <li><strong>Never a task from a run that got issues or mails.</strong> Strangers can write both. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
@@ -278,7 +279,7 @@
       <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. When you quit GritShip while Forge works, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again.</p>
 
       <h3 id="runs">Helm starts Beacon and Signal</h3>
-      <p>The section of Helm has two more switches, “Runs of Beacon” and “Runs of Signal”. Both are off at first. Each does something only while Helm is on too. With one of them on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. The buttons still work.</p>
+      <p>The screen of Beacon has the switch “Run every week”, and the screen of Signal has the switch “Run every day”. Both are off at first. Each does something only while Helm is on too. With one of them on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. The buttons still work.</p>
       <ul>
         <li><strong>Beacon about once a week.</strong> Helm has <a href="#beacon">Beacon</a> run when its last run is 7 days old, or when it never ran. It does not start Beacon for a full list.</li>
         <li><strong>Signal about once a day.</strong> Helm has <a href="/docs/signal">Signal</a> run when its last run is 24 hours old, or when it never ran. It does so only while fewer than 5 drafts wait for you.</li>
@@ -291,6 +292,7 @@
       <p>Each run works on your AI plan. A run of Signal works on your Claude plan.</p>
 
       <h3>What Helm can say</h3>
+      <p>What Helm did, and what waits for it, is on its own screen. What comes next with Beacon, Signal or Forge stands on the screen of that agent, at its switch. While the switch works as it should, these words are folded under “What this switch does”.</p>
       <dl class="says">
         <div>
           <dt>“One task waits for Helm.”</dt>
@@ -302,7 +304,7 @@
         </div>
         <div>
           <dt>“Helm answered under 2 tasks, with Claude Code.”</dt>
-          <dd>The last round, with its time. The screen names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way, and so does the name of each agent of your own that Helm had run. Earlier rounds are in a row that opens.</dd>
+          <dd>A round. On the screen of Helm, each round is one short line with its time, and opens to this text when you press it. It names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way, and so does the name of each agent of your own that Helm had run. A round in which something failed has the label “Something failed”.</dd>
         </div>
         <div>
           <dt>“No AI could do the work of Helm now.”</dt>
@@ -342,7 +344,7 @@
         </div>
         <div>
           <dt>“Forge works on the task … now”</dt>
-          <dd>The screen names the step that goes on, and the task has the label “Forge is at work”. You see this within about 10 seconds, also when Helm started the work.</dd>
+          <dd>The screen names the step that goes on, and the task has the label “Forge is working”. You see this within about 10 seconds, also when Helm started the work.</dd>
         </div>
         <div>
           <dt>“Helm gave Forge the task …”</dt>
@@ -373,10 +375,11 @@
         <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering. When you named <a href="#live-test">a script of your own</a>, it tests the live site after that.</p></li>
         <li><p>When GritShip pushed the change by itself and did not release it, <a href="#pull">it makes the pull request</a>.</p></li>
       </ol>
-      <p>The work is on your AI plan, with the models that the first screen lists for <a href="/docs/connect-an-ai">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
+      <p>The work is on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
       <h3>What you see</h3>
-      <p>The task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
+      <p>The screen of the task shows how far the change got, in five steps: the change, the checks, the second reading, the pull request and the release. The filled button at its top is for what comes next, such as “Commit and push the branch” or “Open pull request 12”.</p>
+      <p>Under “Change”, the task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
@@ -437,7 +440,7 @@
       <h3 id="second">The second reading</h3>
       <p>A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what was written under it, how the checks ended, and the change as git shows it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
       <ul>
-        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the first screen lists for <a href="/docs/connect-an-ai">“Second reading”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
+        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Second reading”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
         <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
         <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Nobody reads the corrected change, and Forge corrects nothing more, also when a check fails then.</li>
         <li><strong>Not while a check fails.</strong> A change whose check still fails is not read.</li>
@@ -472,9 +475,9 @@
       </ul>
 
       <h3 id="release">The release</h3>
-      <p>The screen of a project that has a repo has the part “Release”, with a switch that is off. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Release changes by itself”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
       <ul>
-        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first. The part “Page speed” uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
+        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
         <li><strong>Only what GritShip pushed by itself.</strong> Every check passed, a second model read the change and left nothing open, and the change touches nothing in <code>.github</code>. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
         <li><strong>A look before.</strong> GritShip asks for the live page before the release. When the page gives no answer then, nothing is released: a look afterwards would prove nothing.</li>
         <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change gets <a href="#pull">a pull request</a> in place of a release.</li>
@@ -487,7 +490,7 @@
       </ul>
 
       <h3 id="live-test">Your own test of the live site</h3>
-      <p>The look at the live page shows only that the page is up. A script of your repo can test more, such as a word on a page. Type its name in the part “Release”, under “Your script that tests the live site”, as it stands in the <code>scripts</code> of <code>package.json</code>, and press “Save”. You can do that while the release is on or off. “Use no script” takes the name away. GritShip runs no test of yours before you name one.</p>
+      <p>The look at the live page shows only that the page is up. A script of your repo can test more, such as a word on a page. Type its name on the screen of Forge, under “Your script that tests the live site”, as it stands in the <code>scripts</code> of <code>package.json</code>, and press “Save”. You can do that while the release is on or off. “Use no script” takes the name away. GritShip runs no test of yours before you name one.</p>
       <p>A short test needs two things. This is the line in <code>package.json</code>:</p>
 <pre tabindex="0"><code>"scripts": {
   "test:live": "node live-test.mjs"
@@ -528,7 +531,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“Pull request 12 for this change was open on GitHub on 25 December 2026 at 10:09.”</dt>
-          <dd>GritShip made it, or found it open for the branch. “Open pull request 12” is below. Read the change on GitHub, and merge it when you want it.</dd>
+          <dd>GritShip made it, or found it open for the branch. “Open pull request 12” is at the top of the task. Read the change on GitHub, and merge it when you want it.</dd>
         </div>
         <div>
           <dt>“GritShip made no pull request on 25 December 2026 at 10:09: gh, the command-line tool of GitHub, is not on this Mac.”</dt>
@@ -770,7 +773,7 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>After work that left no change, no folder and no branch are kept.</p>
 
       <h2 id="beacon">Beacon</h2>
-      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Press “Run Beacon now”, below the tasks and beside the button of Radar, or <a href="#runs">let Helm start the runs</a>. Like Radar, Beacon reads and does nothing else.</p>
+      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Press “Run Beacon now” on its screen, or <a href="#runs">let Helm start the runs</a>. Like Radar, Beacon reads and does nothing else.</p>
 
       <h3>What a run of Beacon does</h3>
       <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
@@ -797,14 +800,14 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>It proposes no new page.</strong> It proposes no new post and no new section either. Every task is a change to a page that exists now, to the sitemap or to the robots file.</li>
         <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button or <a href="#give">let Helm give Forge tasks</a>.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
-        <li><strong>It does not start by itself, unless you switch that on.</strong> A run begins when you press the button. <a href="#runs">Helm starts one</a> only while its switch “Runs of Beacon” is on.</li>
+        <li><strong>It does not start by itself, unless you switch that on.</strong> A run begins when you press the button. <a href="#runs">Helm starts one</a> only while the switch “Run every week” on the screen of Beacon is on.</li>
         <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work, and the buttons of those wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
       </ul>
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h3>The tasks of Beacon</h3>
-      <p>A task of Beacon stands on the same list as the others, with the label “Beacon”. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever agent found it first.</p>
-      <p>How the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>. The tasks themselves are in <code>board.json</code>.</p>
+      <p>A task of Beacon stands on the same list as the others, and its row says that it is from Beacon. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever agent found it first.</p>
+      <p>How the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>, and the runs before it are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>. The tasks themselves are in <code>board.json</code>.</p>
 
       <h3>What Beacon can say</h3>
       <dl class="says">
@@ -845,9 +848,10 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>A list takes 40 open tasks.</strong> Closed tasks do not count, and your own tasks do. When 40 are open, these agents add no more until you close some.</li>
         <li><strong>No task is added twice.</strong> The AI gives each problem a short name. A task is left out when an open task has that name already, or when its title shares most of its words with the title of an open task. The same holds for a task that you closed as not wanted. A task that you closed as done holds nothing back.</li>
       </ul>
-      <p>The tasks, and how the last run of Radar ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. To start a list again, delete that file.</p>
+      <p>The tasks, and how the last run of Radar ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. The runs before it are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>. To start a list again, delete <code>board.json</code>.</p>
 
       <h2 id="messages">What the screen can say</h2>
+      <p>The screen of Radar lists its latest runs: when each one was, how many tasks it added, and what it found or why it failed. The whole of what is said about the last run is in a part below them that you open. What you need to know now, for example why no run can begin, stands at the top.</p>
       <dl class="says">
         <div>
           <dt>“Radar has not run for this project yet.”</dt>
@@ -899,11 +903,11 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“This task is not on the board any more.”</dt>
-          <dd>The task was taken out of <code>board.json</code> while the screen showed it. Leave the screen and open it again.</dd>
+          <dd>The task was taken out of <code>board.json</code>. “Show the tasks” leads to the ones that are there.</dd>
         </div>
         <div>
           <dt>“No AI tool is ready.”</dt>
-          <dd>Go back to the AI tools and <a href="/docs/connect-an-ai">connect one</a>.</dd>
+          <dd>Open the screen “AI tools” and <a href="/docs/connect-an-ai">connect one</a>.</dd>
         </div>
         <div>
           <dt>“Only Claude Code can read a website, and Claude Code is not ready.”</dt>
