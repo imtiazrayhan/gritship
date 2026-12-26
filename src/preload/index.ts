@@ -87,6 +87,10 @@ const bridge: Bridge = {
     remove: (service) => ipcRenderer.invoke('mail:remove', service),
     signature: (service, text) => ipcRenderer.invoke('mail:signature', service, text),
   },
+  prefs: {
+    known: () => ipcRenderer.invoke('prefs:known'),
+    notifications: (on) => ipcRenderer.invoke('prefs:notifications', on),
+  },
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);

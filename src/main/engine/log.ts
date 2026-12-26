@@ -56,6 +56,14 @@ export function load(folder: string): { at: string; who: unknown }[] {
   }
 }
 
+const listeners = new Set<(folder: string, lines: readonly Logged[]) => void>();
+
+/** Subscribes to newly written activity log entries. Returns an unsubscribe function. */
+export function onNote(listener: (folder: string, lines: readonly Logged[]) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /**
  * Adds lines to the log. It is read and written in one step, so two agents that end in the same
  * moment lose nothing of each other. It never throws: the work is done and kept, and a line that
@@ -73,6 +81,13 @@ export function note(folder: string, ...lines: readonly Logged[]): void {
     } finally {
       // Gone already when the file got its name. In a folder that cannot be reached this fails too.
       fs.rmSync(draft, { force: true });
+    }
+    for (const listener of listeners) {
+      try {
+        listener(folder, lines);
+      } catch {
+        // A listener failure must never break logging.
+      }
     }
   } catch (error) {
     console.error(`activity: ${error instanceof Error ? error.message : String(error)}`);

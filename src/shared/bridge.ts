@@ -6,6 +6,7 @@ import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Connected, Connection, Form, Service } from './mail';
+import type { Prefs } from './prefs';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
@@ -201,5 +202,11 @@ export interface Bridge {
     remove(service: Service): Promise<Connection[]>;
     /** Saves or clears the optional default signature of a connected mail account. */
     signature(service: Service, text: string): Promise<Connection[]>;
+  };
+  prefs: {
+    /** App-wide preferences (such as desktop notifications). */
+    known(): Promise<Prefs>;
+    /** Enables or disables native macOS desktop notifications. */
+    notifications(on: boolean): Promise<Prefs>;
   };
 }

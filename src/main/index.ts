@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { known as activityOf } from './engine/activity';
 import {
   add as addAgent,
@@ -36,6 +36,7 @@ import {
   turnSignal,
   watch,
 } from './engine/helm';
+import { onNote } from './engine/log';
 import {
   connect as connectMail,
   known as mailOf,
@@ -69,8 +70,11 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
+import { deliverNotice, summarizeNote } from './notify';
+import { readPrefs, setNotifications } from './prefs';
 import { measure } from './speed';
 import { takePath } from './terminal';
+import { summarizeProjects } from './trayState';
 import { isAppPage, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -79,7 +83,7 @@ const pageFile = join(__dirname, '../renderer/index.html');
 // macOS starts the app this way at login: it works, and no window opens.
 const hidden = startsHidden(process.argv);
 
-function createWindow(): void {
+function createWindow(hash?: string): BrowserWindow {
   const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
 
   // The page is the app's own code. It must not open other windows or load another address.
@@ -89,18 +93,25 @@ function createWindow(): void {
   });
 
   if (devServerUrl) {
-    void mainWindow.loadURL(devServerUrl);
+    void mainWindow.loadURL(hash ? `${devServerUrl}${hash}` : devServerUrl);
   } else {
-    void mainWindow.loadFile(pageFile);
+    void mainWindow.loadFile(pageFile, hash ? { hash: hash.replace(/^#/, '') } : undefined);
   }
+  return mainWindow;
 }
 
-/** Opens the window of the app, or brings the one that is open to the front. */
-function showWindow(): void {
-  const [there] = BrowserWindow.getAllWindows();
-  if (!there) createWindow();
-  if (there?.isMinimized()) there.restore();
-  there?.show();
+/** Opens the window of the app, or brings the one that is open to the front. Optionally jumps to a hash route. */
+function showWindow(hash?: string): void {
+  const [existing] = BrowserWindow.getAllWindows();
+  const win = existing ?? createWindow(hash);
+  if (existing && hash) {
+    const clean = hash.replace(/^#/, '');
+    void win.webContents
+      .executeJavaScript(`location.hash = ${JSON.stringify(`#${clean}`)}`)
+      .catch(() => {});
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
   // A click in the menu bar, or a second start of the app, does not bring the app to the front.
   void app.dock?.show().then(() => app.focus({ steal: true }));
 }
@@ -124,13 +135,28 @@ const canLogin = () => app.isPackaged && lasts();
 
 /** Gives the icon in the menu bar its menu, as things are now. */
 function freshMenu(): void {
+  const summary = summarizeProjects();
+  const prefs = readPrefs();
   const items = menuItems(
     {
-      helm: list().filter((project) => helmOf(project.name).on).length,
+      helm: summary.helm,
+      waiting: summary.waiting,
+      working: summary.working,
+      projects: summary.projects,
+      notifications: prefs.notifications,
       login: canLogin() ? startsAtLogin() : null,
     },
     {
-      show: showWindow,
+      show: () => showWindow(),
+      openProject: (projectName) => showWindow(`#/p/${encodeURIComponent(projectName)}`),
+      pauseAll: () => {
+        pauseAll();
+        freshMenu();
+      },
+      notifications: (on) => {
+        setNotifications(on);
+        freshMenu();
+      },
       login: (on) => {
         try {
           turnLogin(on);
@@ -303,6 +329,23 @@ function start(): void {
   answer('mail:connect', (form) => connectMail(form, vault));
   answer('mail:remove', (service) => removeMail(service));
   answer('mail:signature', (service, text) => setSignature(service, text));
+  answer('prefs:known', () => readPrefs());
+  answer('prefs:notifications', (on) => {
+    const next = setNotifications(on);
+    freshMenu();
+    return next;
+  });
+
+  // Deliver opt-in native macOS notifications when agents finish key milestones.
+  onNote((folder, entries) => {
+    if (!readPrefs().notifications) return;
+    const projectName = basename(folder);
+    for (const entry of entries) {
+      const notice = summarizeNote(projectName, entry);
+      if (notice) deliverNotice(notice, (hash) => showWindow(hash));
+    }
+    freshMenu();
+  });
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
