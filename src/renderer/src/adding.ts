@@ -1,6 +1,7 @@
 // What the screen of the projects says. Words only, so they can be tested without a window.
 import type { AiState } from '../../shared/ai';
 import type { Project, Refusal } from '../../shared/project';
+import { currentLocale } from './locale';
 
 export interface Problem {
   text: string;
@@ -57,7 +58,7 @@ export const STARTS =
 
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
 export const dated = (at: string, zone?: string): string =>
-  new Intl.DateTimeFormat('en-GB', {
+  new Intl.DateTimeFormat(currentLocale(), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

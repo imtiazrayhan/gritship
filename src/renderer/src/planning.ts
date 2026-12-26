@@ -18,6 +18,7 @@ import type {
   Unrun,
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
+import { currentLocale, useSystemClock } from './locale';
 import { blocked, trouble } from './reading';
 import type { TASKS } from './route';
 
@@ -78,17 +79,17 @@ export function reason(why: Unrun, detail: string | null): string {
 
 /** The time of the day of a moment. `zone` is its time zone: the Mac's own without it. */
 export function clock(at: string, zone?: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
+  return new Intl.DateTimeFormat(currentLocale(), {
+    hour: useSystemClock() ? 'numeric' : '2-digit',
     minute: '2-digit',
-    hourCycle: 'h23',
+    ...(useSystemClock() ? {} : { hourCycle: 'h23' }),
     timeZone: zone,
   }).format(new Date(at));
 }
 
 /** A moment as the screen shows it. `zone` is its time zone: the Mac's own without it. */
 export function moment(at: string, zone?: string): string {
-  const day = new Intl.DateTimeFormat('en-GB', {
+  const day = new Intl.DateTimeFormat(currentLocale(), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

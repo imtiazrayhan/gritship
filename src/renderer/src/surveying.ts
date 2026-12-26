@@ -8,13 +8,14 @@ import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { dayOf, failing, filed, runsOf, type Push, type Standing } from './counting';
 import { working, type Facts, type Said, type State } from './desk';
+import { currentLocale } from './locale';
 import { clock } from './planning';
 import { blocked, follows, promise } from './reading';
 import { whoIs, type Who } from './route';
 import { numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('en-GB', how).format(day);
+  new Intl.DateTimeFormat(currentLocale(), how).format(day);
 const dated = (day: Date | number) => form(day, { day: 'numeric', month: 'long' });
 
 /** The day under the title of the overview. */
