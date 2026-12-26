@@ -1,0 +1,166 @@
+// Where the user is in the app, as one value, and its form in the address: `location.hash`. So a
+// reload keeps the place, and a row that opens something is a plain link. Pure, so it can be
+// tested without a window.
+
+export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
+/** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
+export type Who = (typeof FIVE)[number] | number;
+
+export const TASKS = ['open', 'waiting', 'closed'] as const;
+export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
+
+/** A screen of one project. */
+export type Place =
+  | { on: 'overview' }
+  | { on: 'tasks'; tab: (typeof TASKS)[number] }
+  | { on: 'task'; id: number }
+  | { on: 'new-task' }
+  | { on: 'changes' }
+  /** `id` is the draft that is open beside the list. Null opens the first one of the tab. */
+  | { on: 'drafts'; tab: (typeof DRAFTS)[number]; id: number | null }
+  /** `who` is the agent whose lines are shown. Null shows those of everyone. */
+  | { on: 'activity'; who: Who | null }
+  | { on: 'agent'; who: Who }
+  | { on: 'new-agent' }
+  | { on: 'settings' };
+
+export type Route =
+  | { at: 'projects' }
+  | { at: 'tools' }
+  /** `name` is what the address says. The app compares it with the projects on this Mac. */
+  | { at: 'project'; name: string; place: Place };
+
+const OVERVIEW: Place = { on: 'overview' };
+
+/** A number as the app gives them to tasks, drafts and agents, or null. */
+const numbered = (text: string | undefined | null): number | null =>
+  text && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+
+const oneOf = <T extends string>(all: readonly T[], text: string | null): T | null =>
+  all.find((one) => one === text) ?? null;
+
+const whoOf = (text: string | undefined | null): Who | null =>
+  oneOf(FIVE, text ?? null) ?? numbered(text);
+
+/** The place that a project address names. What it does not name in full falls back to the nearest whole screen. */
+function placeOf([first, second]: readonly string[], asked: URLSearchParams): Place {
+  switch (first) {
+    case 'tasks': {
+      if (second === 'new') return { on: 'new-task' };
+      const id = numbered(second);
+      if (id) return { on: 'task', id };
+      return { on: 'tasks', tab: oneOf(TASKS, asked.get('tab')) ?? 'open' };
+    }
+    case 'changes':
+    case 'settings':
+      return { on: first };
+    case 'drafts': {
+      const tab = oneOf(DRAFTS, asked.get('tab')) ?? 'waiting';
+      return { on: 'drafts', tab, id: numbered(second) };
+    }
+    case 'activity':
+      return { on: 'activity', who: whoOf(asked.get('who')) };
+    case 'agents': {
+      if (second === 'new') return { on: 'new-agent' };
+      const who = whoOf(second);
+      return who ? { on: 'agent', who } : OVERVIEW;
+    }
+    default:
+      return OVERVIEW;
+  }
+}
+
+/** The text of a part of an address, or null when it is no such text: decodeURIComponent throws then. */
+function plain(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads an address. It never fails: the user can type one, and an older app can have written it. */
+export function routeOf(hash: string): Route {
+  const [path = '', query = ''] = hash.replace(/^#\/?/, '').split('?', 2);
+  const [first, name = '', ...rest] = path.split('/');
+  if (first === 'tools') return { at: 'tools' };
+  const called = first === 'p' ? plain(name) : null;
+  if (!called) return { at: 'projects' };
+  return { at: 'project', name: called, place: placeOf(rest, new URLSearchParams(query)) };
+}
+
+/** What stands in the address after the name of the project. The first tab and "everyone" are not named. */
+function pathOf(place: Place): string {
+  switch (place.on) {
+    case 'overview':
+      return '';
+    case 'tasks':
+      return place.tab === 'open' ? '/tasks' : `/tasks?tab=${place.tab}`;
+    case 'task':
+      return `/tasks/${place.id}`;
+    case 'new-task':
+      return '/tasks/new';
+    case 'drafts': {
+      const path = place.id ? `/drafts/${place.id}` : '/drafts';
+      return place.tab === 'waiting' ? path : `${path}?tab=${place.tab}`;
+    }
+    case 'activity':
+      return place.who ? `/activity?who=${place.who}` : '/activity';
+    case 'agent':
+      return `/agents/${place.who}`;
+    case 'new-agent':
+      return '/agents/new';
+    case 'changes':
+    case 'settings':
+      return `/${place.on}`;
+  }
+}
+
+/** The address of a route, for `href`. Reading it gives the same route again. */
+export function hashOf(route: Route): string {
+  if (route.at !== 'project') return `#/${route.at}`;
+  return `#/p/${encodeURIComponent(route.name)}${pathOf(route.place)}`;
+}
+
+/** The address of a place in a project. */
+export const to = (name: string, place: Place): string => hashOf({ at: 'project', name, place });
+
+/**
+ * The address of a screen without its view. A tab, a filter and the draft that is open change
+ * only the view, so the page stays where the user scrolled it to.
+ */
+export function screenOf(route: Route): string {
+  if (route.at !== 'project') return hashOf(route);
+  const { name, place } = route;
+  if (place.on === 'tasks') return to(name, { on: 'tasks', tab: 'open' });
+  if (place.on === 'drafts') return to(name, { on: 'drafts', tab: 'waiting', id: null });
+  if (place.on === 'activity') return to(name, { on: 'activity', who: null });
+  return to(name, place);
+}
+
+/**
+ * The numbers that are in a project now: of its tasks, of its drafts and of the agents of the
+ * user's own. Each is null until the app said what is there.
+ */
+export interface There {
+  tasks: readonly number[] | null;
+  drafts: readonly number[] | null;
+  agents: readonly number[] | null;
+}
+
+/**
+ * The place that an address leads to in the project as it is. For a task or an agent that is gone
+ * it is the screen that listed it, and for a draft that is gone it is the first one of its tab.
+ * Until the app said what is there, the place stays: a reload must not lose it.
+ */
+export function landed(place: Place, there: There): Place {
+  const gone = (all: readonly number[] | null, id: number) => all !== null && !all.includes(id);
+  if (place.on === 'task' && gone(there.tasks, place.id)) return { on: 'tasks', tab: 'open' };
+  if (place.on === 'agent' && typeof place.who === 'number' && gone(there.agents, place.who)) {
+    return { on: 'overview' };
+  }
+  if (place.on === 'drafts' && place.id !== null && gone(there.drafts, place.id)) {
+    return { ...place, id: null };
+  }
+  return place;
+}

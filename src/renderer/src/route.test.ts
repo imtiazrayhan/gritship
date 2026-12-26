@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { hashOf, landed, routeOf, screenOf, to, type Place, type Route, type There } from './route';
+
+const places: [Place, string][] = [
+  [{ on: 'overview' }, ''],
+  [{ on: 'tasks', tab: 'open' }, '/tasks'],
+  [{ on: 'tasks', tab: 'closed' }, '/tasks?tab=closed'],
+  [{ on: 'task', id: 9 }, '/tasks/9'],
+  [{ on: 'new-task' }, '/tasks/new'],
+  [{ on: 'changes' }, '/changes'],
+  [{ on: 'drafts', tab: 'waiting', id: null }, '/drafts'],
+  [{ on: 'drafts', tab: 'sent', id: 3 }, '/drafts/3?tab=sent'],
+  [{ on: 'activity', who: null }, '/activity'],
+  [{ on: 'activity', who: 'forge' }, '/activity?who=forge'],
+  [{ on: 'activity', who: 2 }, '/activity?who=2'],
+  [{ on: 'agent', who: 'radar' }, '/agents/radar'],
+  [{ on: 'agent', who: 4 }, '/agents/4'],
+  [{ on: 'new-agent' }, '/agents/new'],
+  [{ on: 'settings' }, '/settings'],
+];
+
+describe('the address of a screen', () => {
+  it('names each screen, and leads back to it', () => {
+    for (const [place, path] of places) {
+      const hash = to('example.com-8080', place);
+      expect(hash).toBe(`#/p/example.com-8080${path}`);
+      expect(routeOf(hash)).toEqual({ at: 'project', name: 'example.com-8080', place });
+    }
+    for (const route of [{ at: 'projects' }, { at: 'tools' }] satisfies Route[]) {
+      expect(routeOf(hashOf(route))).toEqual(route);
+    }
+  });
+
+  it('keeps every name of a project apart from the rest of the address', () => {
+    for (const name of ['a b', 'a/b?tab=closed', '100%', 'ä#1']) {
+      expect(routeOf(to(name, { on: 'task', id: 1 }))).toEqual({
+        at: 'project',
+        name,
+        place: { on: 'task', id: 1 },
+      });
+    }
+  });
+
+  it('falls back to the nearest whole screen when it cannot be read', () => {
+    for (const hash of ['', '#', '#/', '#/nothing', '#/p', '#/p/', '#/p/%E0%A4%A']) {
+      expect(routeOf(hash), hash).toEqual({ at: 'projects' });
+    }
+    const place = (rest: string) => {
+      const route = routeOf(`#/p/x/${rest}`);
+      return route.at === 'project' ? route.place : null;
+    };
+    for (const rest of ['', 'nothing', 'agents', 'agents/nobody', 'agents/0', 'agents/-1']) {
+      expect(place(rest), rest).toEqual({ on: 'overview' });
+    }
+    for (const rest of [
+      'tasks',
+      'tasks/0',
+      'tasks/1e3',
+      'tasks?tab=nothing',
+      'tasks/99999999999',
+    ]) {
+      expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
+    }
+    expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+  });
+});
+
+describe('what an address leads to in the project as it is', () => {
+  const there: There = { tasks: [1, 2], drafts: [3], agents: [4] };
+  const none: There = { tasks: null, drafts: null, agents: null };
+
+  it('is the place itself while the thing is there', () => {
+    for (const [place] of places) {
+      const here = { tasks: [9], drafts: [3], agents: [4] };
+      expect(landed(place, here), place.on).toEqual(place);
+    }
+  });
+
+  it('is the list that held a task or an agent that is gone', () => {
+    expect(landed({ on: 'task', id: 9 }, there)).toEqual({ on: 'tasks', tab: 'open' });
+    expect(landed({ on: 'agent', who: 9 }, there)).toEqual({ on: 'overview' });
+  });
+
+  it('is the first draft of the tab when the draft is gone', () => {
+    expect(landed({ on: 'drafts', tab: 'sent', id: 9 }, there)).toEqual({
+      on: 'drafts',
+      tab: 'sent',
+      id: null,
+    });
+  });
+
+  it('is the place itself until the app said what is there, so a reload keeps it', () => {
+    for (const place of [
+      { on: 'task', id: 9 },
+      { on: 'agent', who: 9 },
+      { on: 'drafts', tab: 'sent', id: 9 },
+    ] satisfies Place[]) {
+      expect(landed(place, none)).toEqual(place);
+    }
+  });
+});
+
+describe('screenOf', () => {
+  const of = (place: Place) => screenOf({ at: 'project', name: 'thing', place });
+
+  it('is the same for every view of one screen', () => {
+    expect(of({ on: 'tasks', tab: 'closed' })).toBe(of({ on: 'tasks', tab: 'open' }));
+    expect(of({ on: 'drafts', tab: 'sent', id: 3 })).toBe(
+      of({ on: 'drafts', tab: 'waiting', id: null }),
+    );
+    expect(of({ on: 'activity', who: 'forge' })).toBe(of({ on: 'activity', who: null }));
+  });
+
+  it('is another one for each screen, each task, each agent and each project', () => {
+    const all = [
+      of({ on: 'overview' }),
+      of({ on: 'tasks', tab: 'open' }),
+      of({ on: 'task', id: 1 }),
+      of({ on: 'task', id: 2 }),
+      of({ on: 'agent', who: 'radar' }),
+      of({ on: 'agent', who: 1 }),
+      screenOf({ at: 'project', name: 'other', place: { on: 'overview' } }),
+      screenOf({ at: 'projects' }),
+      screenOf({ at: 'tools' }),
+    ];
+    expect(new Set(all).size).toBe(all.length);
+  });
+});
