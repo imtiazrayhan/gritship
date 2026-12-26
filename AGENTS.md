@@ -1,5 +1,6 @@
 # Project
 GritShip is a Mac desktop app for founders and small teams who run a web product. It gives a project a team of AI agents that find their own work, do it, and report on a board.
+It is closed source, and the repo is private. People get the app by invitation: the website tells them to write to hello@gritship.com.
 It does not do these things:
 - It does not run a server of its own. The agents run on the user's Mac.
 - It does not ask for, read, or store an AI plan sign-in. It starts the AI vendor's own installed tool.
@@ -41,7 +42,7 @@ Layout: `src/main` is the app's main process, `src/preload` is the bridge to the
 
 # Dependencies and license
 - Ask before you add a dependency.
-- Make sure that its license is compatible with MIT.
+- Make sure that its license allows its use in a closed-source app that is sold.
 - Do not copy code from a source with an unknown license.
 
 # Security

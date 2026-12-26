@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "description": "AI agents that look after your project and keep shipping it, on your own Mac.",
   "private": true,
-  "license": "MIT",
+  "license": "UNLICENSED",
   "homepage": "https://www.gritship.com",
   "repository": {
     "type": "git",
