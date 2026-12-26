@@ -707,6 +707,8 @@ async function examine(
 interface Going {
   id: number;
   step: NonNullable<Forge['step']>;
+  /** True from the moment when the log says that Forge began. */
+  began?: true;
 }
 
 async function once(
@@ -737,6 +739,7 @@ async function once(
 
   // From here the work takes minutes, and the user may have left the screen. How it ends is
   // kept on the task.
+  now.began = true;
   note(folder, { did: 'began', who: 'forge', at: new Date().toISOString(), task: id });
   let did: Forged;
   let words = '';
@@ -1183,8 +1186,8 @@ export function endOf(did: Forged | undefined): End {
 }
 
 /** The work of Forge on a task as the log says it: `at` is when it ended. */
-export function ended(task: number, did: Forged, at: string): Ended {
-  const checks = did.ok && did.checks?.ran ? did.checks.steps : [];
+export function ended(task: number, did: Forged | undefined, at: string): Ended {
+  const checks = did?.ok && did.checks?.ran ? did.checks.steps : [];
   return {
     did: 'ended',
     who: 'forge',
@@ -1192,7 +1195,7 @@ export function ended(task: number, did: Forged, at: string): Ended {
     task,
     end: endOf(did),
     failed: checks.find((step) => !step.ok)?.name ?? null,
-    pull: did.ok && did.opened?.ok ? did.opened.number : null,
+    pull: did?.ok && did.opened?.ok ? did.opened.number : null,
   };
 }
 
@@ -1241,13 +1244,15 @@ export function work(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
           : null;
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   const begun: Going = { id: task.id, step: 'code' };
-  const done = once(project, folder, task.id, at, begun)
-    .then((did) => {
-      const how = did.ok ? did.board.tasks.find((one) => one.id === task.id)?.forged : undefined;
-      if (how) note(folder, ended(task.id, how, new Date().toISOString()));
-      return did;
-    })
-    .finally(() => going.delete(folder));
+  const done = once(project, folder, task.id, at, begun).finally(() => {
+    going.delete(folder);
+    if (!begun.began) return;
+    // Whatever stopped it: work that began has an end in the log, unless the app was closed.
+    const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
+    // A board that could not take this work still says how the work before it ended.
+    const own = did?.at === task.forged?.at ? undefined : did;
+    note(folder, ended(task.id, own, new Date().toISOString()));
+  });
   going.set(folder, Object.assign(begun, { done }));
   return done;
 }

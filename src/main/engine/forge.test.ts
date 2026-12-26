@@ -4,8 +4,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Task } from '../../shared/board';
+import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { comment, FILES, FOUND, known as boardOf } from './board';
@@ -14,6 +16,7 @@ import {
   branchOf,
   brief,
   discard,
+  ended,
   FIXES,
   known,
   page,
@@ -28,6 +31,7 @@ import {
   work as begin,
   type Io,
 } from './forge';
+import { ENDS } from './helm';
 import type { Form } from './pull';
 import { LOOKS, PACE, STRIKES } from './release';
 
@@ -55,6 +59,7 @@ const temp = (name: string) => {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   delete process.env['GIT_CONFIG_GLOBAL'];
 });
@@ -121,6 +126,12 @@ function projects(tasks: Task[] = [old(1), old(2)]) {
     clone,
     folder: (id: number) => path.join(root, 'thing', 'work', `task-${id}`),
     board: () => fs.readFileSync(path.join(root, 'thing', 'board.json'), 'utf8'),
+    /** The lines of activity.json as they stand there, the newest first. Empty without the file. */
+    log: () => {
+      const file = path.join(root, 'thing', 'activity.json');
+      if (!fs.existsSync(file)) return [];
+      return (JSON.parse(fs.readFileSync(file, 'utf8')) as { entries: Logged[] }).entries;
+    },
     task: (id: number) => boardOf('thing', root).tasks.find((one) => one.id === id),
     branches: () => gitIn(clone, 'branch', '--format=%(refname:short)').split('\n'),
   };
@@ -260,6 +271,80 @@ describe('work', () => {
     // The owner takes the change away. What was done stays in the log.
     await discard('thing', 1, at.root);
     expect(log()).toHaveLength(4);
+  });
+
+  it('writes in the log before the first job that it began, and after the board how it ended', async () => {
+    const at = projects();
+    const rename = fs.renameSync;
+    const board: unknown[] = [];
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (path.basename(String(to)) === 'activity.json') board.push(at.task(1)?.forged);
+      rename(from, to);
+    });
+    const ai = tools((dir) => {
+      expect(at.log()).toMatchObject([{ did: 'began', who: 'forge', at: date, task: 1 }]);
+      fixLink(dir);
+    });
+    const io = { root: at.root, models, ask: ai.ask, check: checks(failed).check };
+
+    await Promise.all([work('thing', 1, io), work('thing', 1, io), work('thing', 2, io)]);
+
+    expect(board).toEqual([undefined, at.task(1)?.forged]);
+    // Asked for twice it is one work, and the other task got none.
+    expect(at.log()).toHaveLength(2);
+    const [end, start] = at.log();
+    expect(end).toMatchObject({ did: 'ended', task: 1, end: 'waits', failed: 'test' });
+    expect(Date.parse(end?.at ?? '')).toBeGreaterThanOrEqual(Date.parse(start?.at ?? ''));
+  });
+
+  it('writes nothing in the log for what the owner has done with a change', async () => {
+    const at = projects();
+    const io = { root: at.root, models, check: checks(passed).check };
+    await work('thing', 1, { ...io, ask: tools().ask });
+    const log = at.log();
+    expect(log).toHaveLength(2);
+
+    expect((await recheck('thing', 1, { ...io, check: checks(failed).check })).ok).toBe(true);
+    signed();
+    expect((await publish('thing', 1, at.root)).ok).toBe(true);
+    // The page is told the same: how the work ended, and not what the owner did since.
+    expect(activityOf('thing', at.root)).toEqual(log);
+    expect((await discard('thing', 1, at.root)).ok).toBe(true);
+    expect(at.log()).toEqual(log);
+    expect(activityOf('thing', at.root)).toEqual(log);
+  });
+
+  it('writes in the log that work ended also when the board could not take it', async () => {
+    const older: Forged = { ok: false, at: '2026-12-21T08:00:00.000Z', why: 'empty', detail: null };
+    const ways: Record<string, (file: string) => void> = {
+      'the task left the board': (file) =>
+        fs.writeFileSync(file, JSON.stringify({ tasks: [old(2)], last: null })),
+      'the board cannot be read': (file) => fs.writeFileSync(file, '{ "tasks": ['),
+      // The task still says how its older work ended. This work did not end that way.
+      'the board cannot be written': (file) => {
+        const rename = fs.renameSync;
+        vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (to === file) throw new Error('No space is left on the disk.');
+          rename(from, to);
+        });
+      },
+    };
+    for (const [way, spoil] of Object.entries(ways)) {
+      const at = projects([old(1, { forged: older })]);
+      const ai = tools((dir) => {
+        fixLink(dir);
+        spoil(path.join(at.root, 'thing', 'board.json'));
+      });
+
+      const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
+
+      vi.restoreAllMocks();
+      expect(did.ok, way).toBe(false);
+      expect(at.log(), way).toMatchObject([
+        { did: 'ended', task: 1, end: 'failed', failed: null, pull: null },
+        { did: 'began', task: 1 },
+      ]);
+    }
   });
 
   it('changes the code for a task in a folder and on a branch of its own, and notes what changed', async () => {
@@ -532,8 +617,14 @@ describe('work', () => {
       await work('thing', 1, { ...io, models: () => Promise.resolve({ coder: [], reviewer: [] }) }),
     ).toEqual(refused('ai'));
 
+    expect(
+      await work('thing', 1, { ...io, models: () => Promise.reject(new Error('boom')) }),
+    ).toEqual(refused('failed', 'boom'));
+
     expect(ai.jobs).toEqual([]);
     expect(at.board()).toBe(file);
+    // Nor in the log: Forge did not begin.
+    expect(at.log()).toEqual([]);
     expect(fs.existsSync(path.join(at.root, 'thing', 'work'))).toBe(false);
     expect(at.branches()).toHaveLength(1);
   });
@@ -557,6 +648,7 @@ describe('work', () => {
       why: 'failed',
       detail: 'The clone of the repo is not in the folder.',
     });
+    expect(at.log()).toEqual([]);
   });
 
   it('does one task of a project at a time, and gives a second request for it the same work', async () => {
@@ -2110,6 +2202,20 @@ describe('the push', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
+  it('writes in the log how work ended that a program broke off', async () => {
+    const at = projects();
+    signed();
+
+    const run = sound(at, fixLink, () => Promise.reject(new Error('gh broke.')));
+
+    await expect(run).rejects.toThrow('gh broke.');
+    expect(at.log()).toMatchObject([
+      { did: 'ended', task: 1, end: 'pushed', failed: null, pull: null },
+      { did: 'began', task: 1 },
+    ]);
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
   it('keeps why there is no pull request, and the push with it', async () => {
     const at = projects();
     signed();
@@ -2238,6 +2344,35 @@ describe('the push', () => {
         online,
         open,
       });
+
+    it('writes in the log how the release ended, when all of it is on the task', async () => {
+      const ends = [
+        // The page does not answer, so there is no release, and gh makes a pull request.
+        [live(false), { end: 'unreleased', pull: 12 }],
+        [live(true, true, false), { end: 'broke', pull: null }],
+        [live(true), { end: 'released', pull: null }],
+      ] as const;
+      for (const [page, ended] of ends) {
+        const at = projects();
+        signed();
+        on(at);
+        const rename = fs.renameSync;
+        const board: unknown[] = [];
+        vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (path.basename(String(to)) === 'activity.json') board.push(at.task(1)?.forged);
+          rename(from, to);
+        });
+
+        await releasing(at, page);
+
+        vi.restoreAllMocks();
+        expect(at.log()).toMatchObject([
+          { did: 'ended', task: 1, failed: null, ...ended },
+          { did: 'began', task: 1 },
+        ]);
+        expect(board).toEqual([undefined, at.task(1)?.forged]);
+      }
+    });
 
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
       const at = projects();
@@ -2672,6 +2807,7 @@ describe('the push', () => {
 
         await tried(at, ending(bad));
 
+        expect(at.log()[0]).toMatchObject({ did: 'ended', end: 'failing', pull: null });
         const commit = there(at);
         const back = tip(at);
         expect(at.task(1)?.forged).toMatchObject({
@@ -2886,6 +3022,73 @@ describe('the push', () => {
       expect(at.task(1)?.forged).toMatchObject({ released: { ok: false, why: 'down' } });
       expect(page('thing', 1, at.root)).toContain('/compare/');
     });
+  });
+});
+
+describe('ended', () => {
+  const at = '2026-12-25T10:30:00.000Z';
+  const change: Extract<Forged, { ok: true }> = {
+    ok: true,
+    at: passed.at,
+    by: 'claude',
+    branch: 'gritship/task-1',
+    folder: '~/work',
+    files: [],
+    more: 0,
+  };
+  const pushed = { ok: true, at: passed.at, commit: 'a'.repeat(40), base: 'main' } as const;
+  const out = {
+    ok: true,
+    at: passed.at,
+    commit: pushed.commit,
+    base: 'main',
+    url: 'https://thing.example/',
+    test: 'held',
+  } as const;
+  const none = (why: Extract<Forged, { ok: false }>['why']) =>
+    ({ ok: false, at: passed.at, why, detail: null }) as const;
+  const line = (did: Forged | undefined) => {
+    const { end, failed: name, pull, ...rest } = ended(1, did, at);
+    expect(rest).toEqual({ did: 'ended', who: 'forge', at, task: 1 });
+    return [end, name, pull];
+  };
+
+  it('has one word for each way in which the work of Forge can end', () => {
+    const down = { ok: false, at, why: 'down', detail: null, url: out.url } as const;
+    const said: Record<End, Forged | undefined> = {
+      later: none('later'),
+      blocked: none('blocked'),
+      empty: none('empty'),
+      unsafe: none('unsafe'),
+      failed: none('failed'),
+      waits: change,
+      pushed: { ...change, pushed },
+      unreleased: { ...change, pushed, released: down },
+      released: { ...change, pushed, released: out },
+      broke: { ...change, pushed, released: { ...out, test: 'broke' } },
+      failing: { ...change, pushed, released: { ...out, trial: { script: 'live', end: failed } } },
+    };
+    for (const [end, did] of Object.entries(said))
+      expect(line(did), end).toEqual([end, null, null]);
+    expect(Object.keys(said).sort()).toEqual([...ENDS].sort());
+    // Nothing on the task says how it went.
+    expect(line(undefined)).toEqual(['failed', null, null]);
+    // The script passed, or it could not run.
+    for (const end of [passed, null, { ran: false, at, why: 'none', detail: null } as const])
+      expect(
+        line({ ...change, pushed, released: { ...out, trial: { script: 'live', end } } }),
+      ).toEqual(['released', null, null]);
+  });
+
+  it('names the check that failed, and the pull request that was opened', () => {
+    expect(line({ ...change, checks: failed })).toEqual(['waits', 'test', null]);
+    expect(line({ ...change, checks: passed })).toEqual(['waits', null, null]);
+    // GitHub did not take the push, so the change waits.
+    const kept = { ok: false, at, why: 'offline', detail: null, commit: null } as const;
+    expect(line({ ...change, checks: passed, pushed: kept })).toEqual(['waits', null, null]);
+    expect(line({ ...change, pushed, opened: there12 })).toEqual(['pushed', null, 12]);
+    const unopened = { ok: false, at, why: 'tool', detail: null } as const;
+    expect(line({ ...change, pushed, opened: unopened })).toEqual(['pushed', null, null]);
   });
 });
 
