@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Tasks</h1>
-      <p class="lede">Radar is the agent that finds the work, and the first agent that works. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm starts its runs, and so does the button “Run Radar now”. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when Helm gives it one, or when you press its button. Beacon, the agent that helps the product to be found, adds search improvements to the same list when Helm starts it, or when you press its button. <a href="/docs/your-agents">Agents of your own</a> add tasks there too. For a new project, all of this <a href="#switch">starts without a press</a>.</p>
+      <p class="lede">Radar is the agent that finds the work, and the first agent that works. An AI looks at the product as it is now and writes down what is worth doing next, as tasks. It reads, and it does nothing else. Helm starts its runs, and so does the button “Run Radar now”. Helm, the agent that leads the others, reads what you write under a task and keeps the list in order. Forge, the agent that changes code, works on a task when Helm gives it one, or when you press its button. Beacon, the agent that helps the product to be found, adds search improvements to the same list when Helm starts it, or when you press its button. <a href="/docs/your-agents">Agents of your own</a> add tasks there too. For a new project, Helm <a href="#switch">starts without a press</a>, and so do Radar and Beacon where the reading suggests them. Forge starts only when <a href="/docs/add-a-project#ask">you say so</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -202,7 +202,7 @@
       <dl class="says">
         <div>
           <dt>“Forge could do this alone.”</dt>
-          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it, or until Helm gives it to Forge: Helm does that while the switch <a href="#give">“Take tasks from Helm”</a> is on, and it is on for a new project.</dd>
+          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it, or until Helm gives it to Forge: Helm does that while the switch <a href="#give">“Take tasks from Helm”</a> is on. In a new project, that switch is off until <a href="/docs/add-a-project#ask">you say that Forge starts</a>.</dd>
         </div>
         <div>
           <dt>“This one needs you.”</dt>
@@ -244,14 +244,14 @@
       </dl>
 
       <h2 id="helm">Helm</h2>
-      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board, and it decides when Radar runs. While their switches are on, it also has Beacon and Signal run, and gives Forge tasks. Its screen has the button “Have Helm look now”, the switch “Work by itself”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Beacon and of Signal</a> are on the screens of those two.</p>
+      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Have Helm look now”, the switch “Work by itself”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
       <h3>What a round does</h3>
       <ol class="steps">
         <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the words “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
         <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues or mails are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Question for you”, and your next comment is the answer.</p></li>
-        <li><p>Then Helm has Radar run when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list.</p></li>
+        <li><p>Then Helm <a href="#runs">has Radar run</a>, while the switch of Radar is on and when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list.</p></li>
         <li><p>After Radar, Helm <a href="#runs">has Beacon run, and then Signal</a>, while the switch of each is on and when a run is due. A rule decides that too.</p></li>
         <li><p>Then Helm has <a href="/docs/your-agents#starts">your own agents</a> run, the ones for which you chose that and whose run is due.</p></li>
         <li><p>Last, Helm <a href="#give">gives Forge one task</a>, while the switch for that is on.</p></li>
@@ -259,13 +259,16 @@
       <p>Helm itself changes only the board. It does not change your product: Forge does that. A comment that you write while Helm works is not lost: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
 
       <h3 id="switch">On and off</h3>
-      <p>For a new project, GritShip switches Helm on by itself when <a href="/docs/read-a-project">the first reading</a> has ended well. It also turns on “Run every week” for Beacon, “Run every day” for Signal and, for a project with a repo, “Take tasks from Helm” for Forge. Helm does its first round at once. So the agents work on your AI plan every day, and Forge can open a pull request, without a press of yours. A project that you added with an older GritShip keeps its switches as you left them.</p>
-      <p>To stop this, turn “Work by itself” off on the screen of Helm. No agent then starts by itself any more: not Radar, Beacon, Signal or Forge, and none of your own. The job that is at work goes on to its end, and the work of Forge can still end with a pull request. Radar has no switch of its own. The switches of the others stay as they are, and they count again when you switch Helm on. While Helm is off, it looks only when you press “Have Helm look now”.</p>
+      <p>For a new project, GritShip switches Helm on by itself when <a href="/docs/read-a-project">the first reading</a> has ended well. It also turns on “Run every day” for Radar, “Run every week” for Beacon and “Run every day” for Signal, each only when the reading suggests that agent. Helm does its first round at once. So these agents work on your AI plan every day without a press of yours.</p>
+      <p>The switch “Take tasks from Helm” of Forge stays off. GritShip <a href="/docs/add-a-project#ask">asks you once</a> whether Forge starts. After a yes, Forge can open a pull request without another press.</p>
+      <p>A project that you added with an older GritShip keeps its switches as you left them. The switch of Radar is on there, because Helm always had Radar run in such a project.</p>
+      <p>To stop all of this, turn “Work by itself” off on the screen of Helm. No agent then starts by itself any more: not Radar, Beacon, Signal or Forge, and none of your own. The job that is at work goes on to its end, and the work of Forge can still end with a pull request. The switches of the others stay as they are, and they count again when you switch Helm on. While Helm is off, it looks only when you press “Have Helm look now”. In such a look it answers you, and it has Radar run when the switch of Radar is on and a run is due.</p>
+      <p>To stop one agent, turn off the switch on its own screen.</p>
       <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch. GritShip does one job at a time of those that it begins by itself, for all your projects together.</p>
       <p>The jobs of Helm run on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
 
       <h3 id="give">Helm gives Forge tasks</h3>
-      <p>For a project with a repo, the screen of Forge has the switch “Take tasks from Helm”. GritShip turns it on for a new project, <a href="#switch">together with Helm</a>. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button. Turn it off, and Forge works only on a task on which you press the button.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Take tasks from Helm”. It is off at first. For a new project GritShip <a href="/docs/add-a-project#ask">asks you once</a>, and “Start Forge now” turns it on. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button. Turn it off, and Forge works only on a task on which you press the button.</p>
       <ul>
         <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
         <li><strong>Never a task from a run that got issues or mails.</strong> Strangers can write both. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
@@ -280,21 +283,23 @@
       </ul>
       <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. When you quit GritShip while Forge works, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again.</p>
 
-      <h3 id="runs">Helm starts Beacon and Signal</h3>
-      <p>The screen of Beacon has the switch “Run every week”, and the screen of Signal has the switch “Run every day”. GritShip turns both on for a new project, <a href="#switch">together with Helm</a>. Each does something only while Helm is on too. With one of them on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. The buttons still work.</p>
+      <h3 id="runs">Helm starts Radar, Beacon and Signal</h3>
+      <p>The screens of Radar and of Signal have the switch “Run every day”, and the screen of Beacon has the switch “Run every week”. For a new project, GritShip turns on the ones of the agents that the reading suggests, <a href="#switch">together with Helm</a>. While Helm and one of these switches are on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. With the switch of an agent off, Helm starts no run of it, also when you press “Have Helm look now”. The buttons of the agents still work.</p>
       <ul>
+        <li><strong>Radar about once a day, or more often.</strong> Helm has Radar run when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open, or when it never ran. It does not start Radar for a full list.</li>
         <li><strong>Beacon about once a week.</strong> Helm has <a href="#beacon">Beacon</a> run when its last run is 7 days old, or when it never ran. It does not start Beacon for a full list.</li>
         <li><strong>Signal about once a day.</strong> Helm has <a href="/docs/signal">Signal</a> run when its last run is 24 hours old, or when it never ran. It does so only while fewer than 5 drafts wait for you.</li>
         <li><strong>A search of the whole web starts by itself.</strong> With the switch for Signal on, a job that <a href="/docs/what-a-job-can-touch#web">can reach the whole web</a> starts with no step of yours. No email is sent: you still read each draft, and you send each one yourself.</li>
-        <li><strong>A run that failed counts too.</strong> When no AI could do the run, for example, Helm has Beacon run again after 7 days, and Signal after 24 hours. You can have them run sooner with their buttons.</li>
-        <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not in the list of rounds.</li>
+        <li id="failed"><strong>A run that failed is tried again.</strong> When a run that Helm started fails, for example because no AI could do it, Helm starts it again at its first look after 30 minutes. It makes 3 tries in all, and each one works on your AI plan. When the third one fails too, Helm stops trying, and the next run is due at the usual time: for Beacon 7 days later, for example. All of this holds for <a href="/docs/your-agents#starts">your own agents</a> too, and for every project.</li>
+        <li><strong>A run that you started gets no such tries.</strong> When it fails, the next one is due at the usual time, or you press the button again. When Helm still had tries left for that agent, it goes on with them 30 minutes after your run.</li>
+        <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not one of the 3, and it is not in the list of rounds.</li>
         <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon, Signal or one of your agents runs because you pressed a button, or while the project is read. It looks again in its next round.</li>
-        <li><strong>Forge can get a task of Beacon before you read it.</strong> That is so while <a href="#give">Helm gives Forge tasks</a>.</li>
+        <li><strong>Forge can get a task of Radar or of Beacon before you read it.</strong> That is so while <a href="#give">Helm gives Forge tasks</a>.</li>
       </ul>
       <p>Each run works on your AI plan. A run of Signal works on your Claude plan.</p>
 
       <h3>What Helm can say</h3>
-      <p>What Helm did, and what waits for it, is on its own screen. What comes next with Beacon, Signal or Forge stands on the screen of that agent, at its switch. While the switch works as it should, these words are folded under “What this switch does”.</p>
+      <p>What Helm did, and what waits for it, is on its own screen. What comes next with Radar, Beacon, Signal or Forge stands on the screen of that agent, at its switch. While the switch works as it should, these words are folded under “What this switch does”.</p>
       <dl class="says">
         <div>
           <dt>“One task waits for Helm.”</dt>
@@ -318,15 +323,15 @@
         </div>
         <div>
           <dt>“Helm looked. No task waits for it, and it started no run of Radar.”</dt>
-          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. With the switch for Forge on, the screen also says that Helm gave Forge no task. Where Helm has Beacon, Signal or your own agents run, it names them beside Radar.</dd>
+          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. The screen names each agent that Helm has run for this project: Radar, Beacon, Signal and your own. With the switch for Forge on, it also says that Helm gave Forge no task.</dd>
         </div>
         <div>
           <dt>“The next run of Beacon is due on 1 January 2027 at 10:02.”</dt>
-          <dd>The switch for Beacon is on. Helm starts the run at its first look after that time, while GritShip runs. The screen says the same of Signal. When a run is due now, it says that Helm starts it at its next look.</dd>
+          <dd>The switch for Beacon is on. Helm starts the run at its first look after that time, while GritShip runs. After a run that failed, it can be the time of <a href="#failed">the next try</a>. The screens of Radar and of Signal say the same of those two. When a run is due now, the screen says that Helm starts it at its next look.</dd>
         </div>
         <div>
           <dt>“Helm starts no run of Signal now, because 5 drafts or more wait for you.”</dt>
-          <dd>Send or dismiss some, and Helm has Signal run when the next run is due. The screen also says so when <code>signal.json</code> cannot be read. For Beacon, it says when the board is full.</dd>
+          <dd>Send or dismiss some, and Helm has Signal run when the next run is due. The screen also says so when <code>signal.json</code> cannot be read. For Radar and for Beacon, it says when the board is full.</dd>
         </div>
         <div>
           <dt>“Next, Helm gives Forge the task …”</dt>
@@ -775,7 +780,7 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>After work that left no change, no folder and no branch are kept.</p>
 
       <h2 id="beacon">Beacon</h2>
-      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Helm starts a run <a href="#runs">about once a week</a> while the switch “Run every week” on the screen of Beacon is on, and it is on for a new project. “Run Beacon now” on the same screen starts a run at once. Like Radar, Beacon reads and does nothing else.</p>
+      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Helm starts a run <a href="#runs">about once a week</a> while the switch “Run every week” on the screen of Beacon is on. In a new project it is on when the reading suggests Beacon. “Run Beacon now” on the same screen starts a run at once. Like Radar, Beacon reads and does nothing else.</p>
 
       <h3>What a run of Beacon does</h3>
       <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
@@ -826,7 +831,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“The run of Beacon of 25 December 2026 at 10:02 added no task.”</dt>
-          <dd>The run could not do its work. The reason follows, in the words that <a href="#messages">a run of Radar</a> has for it.</dd>
+          <dd>The run could not do its work. The reason follows, in the words that <a href="#messages">a run of Radar</a> has for it. When Helm started the run, <a href="#failed">Helm tries it again</a>.</dd>
         </div>
         <div>
           <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>
@@ -884,7 +889,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“The run of 24 December 2026 at 18:20 added no task.”</dt>
-          <dd>The run could not do its work. The reason follows, in one of the messages below.</dd>
+          <dd>The run could not do its work. The reason follows, in one of the messages below. When Helm started the run, <a href="#failed">Helm tries it again</a>.</dd>
         </div>
         <div>
           <dt>“The newest state of the repo could not be fetched.”</dt>
