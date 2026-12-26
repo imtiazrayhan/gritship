@@ -119,7 +119,7 @@ describe('whether a first run goes on', () => {
   });
 });
 
-describe('what is said under the steps', () => {
+describe('what is said above the steps', () => {
   it('says that they go on alone, or that another project is first', () => {
     const { text } = meanwhile({ now: 'radar', read: true }, project);
     expect(text).toContain('Forge can take longer');

@@ -233,6 +233,8 @@ describe('OverviewScreen in the first run of a new project', () => {
       ['Signal', 'Finds people who are worth an email and writes a draft for each.', 'Working'],
       ['Forge', 'Works on task 14. An AI changes the code.', 'Working'],
     ]);
+    // The words about all of them come before the first step, or they would seem to be of the last.
+    expect(html.indexOf('One step begins')).toBeLessThan(html.indexOf('>Reading<'));
     expect(html).toContain('class="badge violet">Working<');
     expect(html).toContain('class="badge amber">');
   });

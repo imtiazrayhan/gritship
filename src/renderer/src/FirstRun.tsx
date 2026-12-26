@@ -11,6 +11,7 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
 
   return (
     <Panel title="First run">
+      <Said line={meanwhile(first, project)} />
       <Rows
         cols="80px minmax(0, 1fr) auto"
         first={all.length}
@@ -34,7 +35,6 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
           ],
         }))}
       />
-      <Said line={meanwhile(first, project)} />
     </Panel>
   );
 }

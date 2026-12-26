@@ -87,7 +87,7 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
   ];
 }
 
-/** Said under the steps: what goes on, and that nobody has to wait for it. */
+/** Said above the steps: what goes on, and that nobody has to wait for it. */
 export function meanwhile({ now }: First, project: Project): Line {
   const text =
     now === null
