@@ -4,8 +4,9 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   // `out` and `dist` are build output. `site` is the hand-written landing page, with no scripts
-  // to lint.
-  globalIgnores(['out/', 'dist/', 'site/']),
+  // to lint. `.claude` can hold a worktree: a second copy of the repo with a tsconfig of its own.
+  // The parser then cannot tell which root is meant, and fails on every file.
+  globalIgnores(['out/', 'dist/', 'site/', '.claude/']),
   js.configs.recommended,
   tseslint.configs.recommended,
 );
