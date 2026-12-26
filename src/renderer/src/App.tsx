@@ -123,6 +123,12 @@ export function App() {
       .known()
       .then(setUsage)
       .catch(() => {});
+    // What a tool says of its weekly limit changes with each job, so each look at the screen
+    // asks again. Without an answer, the screen keeps what it had.
+    void window.gritship.ai
+      .state()
+      .then(setAi)
+      .catch(() => {});
   }, [known, route?.at]);
   useArrival(route && screenOf(route));
 
