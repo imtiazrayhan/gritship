@@ -6,7 +6,7 @@ import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Connection, Form } from '../../shared/mail';
 import type { Project } from '../../shared/project';
-import { helm as lead, ran, screen, task } from './agentsFixture';
+import { filled, helm as lead, ran, screen, task } from './agentsFixture';
 import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
 import { View } from './Project';
@@ -247,6 +247,83 @@ describe('openDesk', () => {
     await settle();
     expect(working(desk.now()).reading).toBe(false);
     expect(desk.now().said.read).toContain('No AI tool is ready');
+  });
+
+  describe('the buttons that start a run', () => {
+    const at = '2026-12-25T09:00:00.000Z';
+    const found = { about: '', audience: '', stack: [], agents: [], read: at, by: 'claude' };
+    const own = { id: 2, name: 'Issue reader', assignment: 'Read the issues.', added: at };
+    const limits = { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 900 } };
+    /** A project in which nothing but a reading can hold a run. */
+    const ready = (known: () => Promise<unknown>) =>
+      app({
+        projects: { known },
+        board: { known: () => Promise.resolve(board([], { tasks: [task(1)] })) },
+        helm: { known: () => Promise.resolve(lead) },
+        signal: {
+          known: () =>
+            Promise.resolve({
+              ...{ drafts: [], last: null, running: false, room: 5, readable: true },
+              limits: { day: 5, waiting: 10 },
+            }),
+        },
+        agents: {
+          known: () =>
+            Promise.resolve({
+              agents: [
+                { ...own, often: 'never', github: false, gmail: false, last: null, running: false },
+              ],
+              ...{ readable: true, limits },
+            }),
+        },
+      });
+    const places: Place[] = [
+      ...(['radar', 'beacon', 'signal', 'helm', 2] as const).map((who): Place => ({
+        on: 'agent',
+        who,
+      })),
+      // Forge is started at a task.
+      { on: 'task', id: 1 },
+    ];
+    /** Whether each of them can be pressed. */
+    const on = (desk: Desk) =>
+      places.map((place) => filled(page(desk, place)).map(([, able]) => able));
+
+    // A reading can go on since before the page was opened, and it replaces what a run works from.
+    it('wait until the app said whether a reading goes on', async () => {
+      const answer = later<object>();
+      const desk = openDesk(
+        project,
+        ready(() => answer.promise),
+      );
+      desk.listen(() => {});
+      await settle();
+      expect(desk.now().facts.board?.tasks).toHaveLength(1);
+      expect(on(desk)).toEqual(places.map(() => [false]));
+      answer.give({ profile: found, reading: false });
+      await settle();
+      expect(on(desk)).toEqual(places.map(() => [true]));
+    });
+
+    it('never wait for a reading of which nobody knows', async () => {
+      const there = ready(() => Promise.resolve({ profile: found, reading: false }));
+      // The app gives its answers one after the other, in the order in which it was asked.
+      let asked = 0;
+      for (const part of Object.values(there)) {
+        const known = part.known as unknown as () => Promise<unknown>;
+        part.known = vi.fn(async () => {
+          const turn = ++asked;
+          const answer = await known();
+          return new Promise((done) => setTimeout(() => done(answer), turn));
+        });
+      }
+      const desk = openDesk(project, there);
+      const seen: string[] = [];
+      desk.listen(() => void seen.push(...places.map((place) => page(desk, place))));
+      await vi.advanceTimersByTimeAsync(LOOK - 1);
+      expect(on(desk)).toEqual(places.map(() => [true]));
+      expect(seen.filter((html) => html.includes('while GritShip reads the project'))).toEqual([]);
+    });
   });
 
   it('forgets a refusal when the screen changes, and keeps how a run ended and what may be sent', async () => {

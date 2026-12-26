@@ -331,6 +331,17 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
   /** Asks the app for all that changes by itself, and for what an AI understood until that is known. */
   const glance = () => {
     if (!listeners.size) return;
+    // First, because the app answers in the order in which it is asked: every run waits for this
+    // answer, and else the screens would say for a moment that GritShip reads the project.
+    if (!state.facts.profile) {
+      void see(['read', text], async () => {
+        const known = await app.projects.known(name);
+        // A reading that was started before this project was opened goes on. To ask again is to wait
+        // for the same one. Only its answer says why it failed, so no look can follow it.
+        if (known.reading && !state.doing.read && listeners.size) acts.read();
+        return { profile: { found: known.profile } };
+      });
+    }
     // These three belong together: Helm and Forge name tasks of the board.
     void see(['radar', text], async () => {
       const [board, helm, forge] = await Promise.all([
@@ -346,14 +357,6 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       agents: await app.agents.known(name),
     }));
     void see(['log', text], async () => ({ log: await app.activity.known(name) }));
-    if (state.facts.profile) return;
-    void see(['read', text], async () => {
-      const known = await app.projects.known(name);
-      // A reading that was started before this project was opened goes on. To ask again is to wait
-      // for the same one. Only its answer says why it failed, so no look can follow it.
-      if (known.reading && !state.doing.read && listeners.size) acts.read();
-      return { profile: { found: known.profile } };
-    });
   };
 
   /** Asks once for what only the user changes, here. */
@@ -651,7 +654,10 @@ export interface Works {
   forge: number | null;
   /** The agent of the user that runs, or null. */
   own: Agent | null;
-  /** True while GritShip reads the project or saves words about it. A run waits for that. */
+  /**
+   * True while GritShip reads the project or saves words about it, and until the app said whether
+   * it does. A run waits for that.
+   */
   reading: boolean;
 }
 
@@ -664,6 +670,6 @@ export function working({ facts, doing }: State): Works {
     signal: facts.signal?.running === true || doing.signal === true,
     forge: facts.forge.task,
     own: facts.agents?.agents.find((one) => one.running || one.id === doing.agent) ?? null,
-    reading: doing.read !== undefined,
+    reading: doing.read !== undefined || facts.profile === null,
   };
 }

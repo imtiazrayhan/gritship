@@ -59,7 +59,12 @@ export const helm: Helm = {
 };
 
 const facts: Facts = {
-  profile: null,
+  profile: {
+    found: {
+      ...{ about: '', audience: '', stack: [], agents: [], corrected: false },
+      ...{ read: at('09:00', 1), by: 'claude' },
+    },
+  },
   board: {
     tasks: [],
     last: null,
