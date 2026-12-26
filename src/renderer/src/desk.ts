@@ -17,7 +17,7 @@ import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
 import type { Signal, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
-import { keyOf, UNSHOWN } from './conversing';
+import { keyOf, sending, sent as went, unanswered, UNSHOWN } from './conversing';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
@@ -79,6 +79,8 @@ export interface Doing {
   mailbox: true;
   /** The conversation of the Mailbox that is read, by `keyOf`. */
   talk: string;
+  /** The conversation of the Mailbox in which an answer of the user is on its way, by `keyOf`. */
+  reply: string;
 }
 
 /** What the page says about something that the user asked for: why it was not done, in most cases. */
@@ -133,6 +135,12 @@ export interface State {
   mailbox?: Mailbox;
   talks?: Partial<Record<string, Opened>>;
   /**
+   * What is said of the sending of an answer, by the `keyOf` of its conversation. It stays until
+   * the next sending there: after an answer of which nobody knows whether it went out, the user
+   * has to read that before a second try.
+   */
+  replies?: Partial<Record<string, Line>>;
+  /**
    * How the runs ended that the user started here. The app says only once why a run did not begin,
    * and has it on no record, so the facts forget it at the next look.
    */
@@ -184,6 +192,11 @@ export interface Acts {
   mailbox(): void;
   /** Reads one conversation of the Mailbox now. */
   talk(service: Service, id: string): void;
+  /**
+   * Sends the answer of the user in a conversation. `to` is the address that the screen shows for
+   * it. True when the service took the answer.
+   */
+  reply(service: Service, id: string, to: string, text: string): Promise<boolean>;
   /** Opens a conversation at its service, in the browser of the user. */
   show(service: Service, id: string): void;
 }
@@ -443,7 +456,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
   const joined = (mail: Connection[]) => {
     take({ mail });
     // What was read is the mail of an account that may not be connected any more.
-    set({ mailbox: undefined, talks: undefined });
+    set({ mailbox: undefined, talks: undefined, replies: undefined });
   };
 
   const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
@@ -686,6 +699,31 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         const opened = await app.mailbox.read(name, service, id);
         set({ talks: { ...state.talks, [key]: opened } });
       });
+    },
+    reply: async (service, id, to, text) => {
+      const key = keyOf(service, id);
+      const tell = (line: Line) => set({ replies: { ...state.replies, [key]: line } });
+      set({ doing: { ...state.doing, reply: key } });
+      tell({ text: sending(service), problem: false });
+      // Without an answer of the app nobody knows what came of it.
+      const did = await app.mailbox
+        .answer(name, service, id, to, text)
+        .catch(() => ({ ok: false, why: 'unsure' }) as const);
+      // An answer in another conversation can be on its way by now.
+      if (state.doing.reply === key) {
+        const left = { ...state.doing };
+        delete left.reply;
+        set({ doing: left });
+      }
+      tell(
+        did.ok
+          ? { text: went(to), problem: false }
+          : { text: unanswered(service, did.why), problem: true },
+      );
+      // The answer is a mail of the conversation now. And where a newer mail stopped it, the
+      // user has to see that mail.
+      if (did.ok || did.why === 'changed') acts.talk(service, id);
+      return did.ok;
     },
     show: (service, id) => {
       say('mailbox', null);

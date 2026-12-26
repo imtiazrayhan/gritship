@@ -11,8 +11,9 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Fetched } from '../../shared/mail';
+import { ANSWER, type Fetched } from '../../shared/mail';
 import {
+  answer,
   connect,
   conversation,
   conversations,
@@ -1771,6 +1772,289 @@ describe('conversation', () => {
     expect(answers.map(({ ok }) => ok)).toEqual([true, true]);
     for (const spy of [...spies, ...written]) expect(spy).not.toHaveBeenCalled();
     for (const form of forms(PASS)) expect(JSON.stringify(answers)).not.toContain(form);
+    expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
+  });
+});
+
+describe('answer', () => {
+  const first = '<a1@mail.example.org>';
+  const second = '<b2@mail.gmail.com>';
+  const third = '<c3@mail.example.org>';
+  const talk: Mailed[] = [
+    {
+      date: ago(50),
+      subject: 'GritShip is slow',
+      thread: '77',
+      from: kim,
+      id: first,
+      parts: [plain('GritShip takes a minute to open.')],
+    },
+    { date: ago(40), subject: 'Rent', thread: '78', parts: lunch },
+    {
+      date: ago(30),
+      subject: 'Re: GritShip is slow',
+      thread: '77',
+      from: olive,
+      sent: true,
+      id: second,
+      before: first,
+      parts: [plain('We look at it.')],
+    },
+    {
+      date: ago(20),
+      subject: 'Re: GritShip is slow',
+      thread: '77',
+      from: kim,
+      id: third,
+      // A head can be folded over several lines.
+      before: `${first}\r\n ${second}`,
+      parts: [plain('Thanks. When?')],
+    },
+  ];
+  const words = 'Hi Kim,\n\nNext week.\n\tOlive';
+  /** The servers of a test: the one that gives out the mails, and the one that takes a letter. */
+  const servers = async (mails: Mailed[] = talk, more: SMTPServerOptions = {}) => {
+    const taking = await gmail(more);
+    const giving = await inbox(mails);
+    const at = { ...io, smtp: taking.smtp, imap: giving.imap };
+    return { ...taking, asked: giving.said, at };
+  };
+  const answered = async (
+    at: Io,
+    more: { id?: unknown; to?: unknown; text?: unknown; terms?: string[] } = {},
+  ) => {
+    const { id = '77', to = 'kim@example.org', text = words } = more;
+    const got = await answer(id, to, text, more.terms ?? terms, at);
+    return got.ok ? true : got.why;
+  };
+  const headOf = (letter = '') => letter.split('\r\n\r\n')[0]?.replace(/\r\n[ \t]+/g, ' ') ?? '';
+
+  beforeEach(async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+  });
+  afterEach(untouched);
+
+  it('gives Gmail one letter with the words of the owner, as an answer to the newest mail of the other person', async () => {
+    const { at, letters, said, asked } = await servers();
+
+    expect(await answer('77', 'kim@example.org', words, terms, at)).toEqual({ ok: true });
+
+    expect(letters).toHaveLength(1);
+    const head = headOf(letters[0]);
+    expect(head).toMatch(/^From: Olive Owner <owner@example\.com>$/m);
+    expect(head).toMatch(/^To: kim@example\.org$/m);
+    // The subject of the conversation, and no second "Re:".
+    expect(head).toMatch(/^Subject: Re: GritShip is slow$/m);
+    // These two lines put it into the conversation, in the mail program of each side.
+    expect(head).toMatch(new RegExp(`^In-Reply-To: ${third}$`, 'm'));
+    expect(head).toMatch(new RegExp(`^References: ${first} ${second} ${third}$`, 'm'));
+    expect(head).not.toMatch(/^(?:cc|bcc|reply-to|x-mailer):/im);
+    const [, ...rest] = (letters[0] ?? '').split('\r\n\r\n');
+    expect(rest.join('\r\n\r\n').trimEnd()).toBe(words.replaceAll('\n', '\r\n'));
+    expect(said.at(-1)).toMatchObject({ user: 'owner@example.com', pass: PASS });
+    expect(letters[0]).not.toContain(PASS);
+    // It looked at the conversation in the mailbox that holds the answers of the owner too, and
+    // asked for no text of a mail.
+    expect(asked.filter((command) => /^EXAMINE|SEARCH/.test(command))).toEqual([
+      `EXAMINE "${ALL}"`,
+      'UID SEARCH X-GM-THRID 77 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
+      'UID SEARCH X-GM-THRID 77',
+    ]);
+    expect(asked.filter((command) => command.includes('FETCH'))).toEqual([
+      'UID FETCH 1,3,4 (FLAGS ENVELOPE INTERNALDATE X-GM-MSGID UID BODY.PEEK[HEADER.FIELDS (references)])',
+    ]);
+  });
+
+  it('goes where the mail asks for an answer, and adds "Re:" to a subject without one', async () => {
+    const asks: Mailed = {
+      date: ago(5),
+      subject: 'GritShip for our team',
+      thread: '80',
+      from: ['A form', 'no-reply', 'forms.example.net'],
+      answers: ['Kim Reader', 'kim', 'example.org'],
+      id: '<f9@forms.example.net>',
+    };
+    const { at, letters } = await servers([asks]);
+
+    // The address that the owner saw is the one of the form: nothing goes out.
+    expect(await answered(at, { id: '80', to: 'no-reply@forms.example.net' })).toBe('changed');
+    expect(letters).toEqual([]);
+    expect(await answered(at, { id: '80' })).toBe(true);
+    const head = headOf(letters[0]);
+    expect(head).toMatch(/^To: kim@example\.org$/m);
+    expect(head).toMatch(/^Subject: Re: GritShip for our team$/m);
+    expect(head).toMatch(/^References: <f9@forms\.example\.net>$/m);
+  });
+
+  it('sends nothing when a newer mail made the answer one to another person', async () => {
+    const newer: Mailed = {
+      date: ago(1),
+      subject: 'Re: GritShip is slow',
+      thread: '77',
+      from: ['Sam Other', 'sam', 'example.net'],
+      id: '<d4@mail.example.net>',
+    };
+    const { at, letters, said } = await servers([...talk, newer]);
+
+    expect(await answered(at)).toBe('changed');
+    expect(await answered(at, { to: undefined })).toBe('changed');
+    expect(letters).toEqual([]);
+    // Nobody signed in to the server that sends.
+    expect(said).toEqual([]);
+    expect(await answered(at, { to: 'sam@example.net' })).toBe(true);
+  });
+
+  it('answers in no conversation that does not name the product, and in none without another person', async () => {
+    const alone: Mailed = {
+      date: ago(3),
+      subject: 'GritShip notes',
+      thread: '81',
+      from: olive,
+      sent: true,
+    };
+    const nameless: Mailed = {
+      date: ago(2),
+      subject: 'GritShip',
+      thread: '82',
+      from: ['Nobody', 'no body', 'example.org'],
+    };
+    const { at, letters, said, asked } = await servers([...talk, alone, nameless]);
+
+    expect(await answered(at, { id: '78' })).toBe('gone');
+    expect(await answered(at, { id: '99' })).toBe('gone');
+    expect(await answered(at, { id: '81', to: 'owner@example.com' })).toBe('nobody');
+    expect(await answered(at, { id: '82', to: null })).toBe('nobody');
+    expect(letters).toEqual([]);
+    expect(said).toEqual([]);
+
+    const before = asked.length;
+    for (const id of ['', '077', '77 OR ALL', '7'.repeat(21), 77, null, ['77']]) {
+      expect(await answered(at, { id }), JSON.stringify(id)).toBe('gone');
+    }
+    // What does not have the form of a number of Gmail opens no connection.
+    expect(asked).toHaveLength(before);
+  });
+
+  it('takes the words of the owner as they are, or not at all', async () => {
+    const { at, letters, said, asked } = await servers();
+    const long = 'a'.repeat(ANSWER);
+
+    for (const text of [
+      '',
+      ' \n\t ',
+      'Hi\u0000',
+      'Hi\rthere',
+      'Hi \u001b[2J',
+      '\ud800',
+      `${long}a`,
+      7,
+      null,
+    ]) {
+      expect(await answered(at, { text }), JSON.stringify(text).slice(0, 30)).toBe('draft');
+    }
+    // No server heard of an answer that cannot go out.
+    expect(asked).toEqual([]);
+    expect(said).toEqual([]);
+
+    expect(await answered(at, { text: long })).toBe(true);
+    expect(await answered(at, { text: 'Grüße, Zoë!\n\n.\nBis bald 👋' })).toBe(true);
+    expect(letters).toHaveLength(2);
+    // nodemailer writes such a letter in a form that every server takes, and the same words arrive.
+    const letter = letters[1] ?? '';
+    expect(letter).toMatch(/^Content-Transfer-Encoding: quoted-printable$/m);
+    const bytes = letter
+      .slice(letter.indexOf('\r\n\r\n') + 4)
+      .trimEnd()
+      .replace(/=\r\n/g, '')
+      .replace(/=([\dA-F]{2})/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+    expect(Buffer.from(bytes, 'latin1').toString('utf8')).toBe(
+      'Grüße, Zoë!\r\n\r\n.\r\nBis bald 👋',
+    );
+  });
+
+  it('lets no word of a stranger add a line to the head of the answer', async () => {
+    const odd: Mailed = {
+      date: ago(2),
+      subject: 'GritShip\r\nBcc: thief@example.net',
+      thread: '83',
+      from: kim,
+      // A name with a space cannot stand in the head, and the mail is answered without it.
+      id: '<x y@mail.example.org>',
+      before: `<ok@mail.example.org> <${'n'.repeat(300)}@example.org> <bad"\u0001@example.org>`,
+    };
+    const { at, letters } = await servers([odd]);
+
+    expect(await answered(at, { id: '83' })).toBe(true);
+    const head = headOf(letters[0]);
+    expect(head).toMatch(/^Subject: Re: GritShip Bcc: thief@example\.net$/m);
+    expect(head).not.toMatch(/^bcc:/im);
+    expect(head).not.toMatch(/^(?:in-reply-to|references):/im);
+  });
+
+  it('carries the names of the last 20 mails before it, and no more', async () => {
+    const many = Array.from({ length: 30 }, (_, n) => `<m${n}@mail.example.org>`);
+    const long: Mailed = {
+      date: ago(2),
+      subject: 'GritShip',
+      thread: '84',
+      from: kim,
+      id: third,
+      before: `<n o@example.org> ${many.join(' ')}`,
+    };
+    const { at, letters } = await servers([long]);
+
+    expect(await answered(at, { id: '84' })).toBe(true);
+    expect(headOf(letters[0])).toMatch(
+      new RegExp(`^References: ${[...many.slice(-20), third].join(' ')}$`, 'm'),
+    );
+  });
+
+  it('says why Gmail did not take the answer, and when nobody can tell', async () => {
+    const refusing = await servers(talk, {
+      onData: (stream, _, done) => {
+        stream.resume().on('end', () => done(reply(550, `5.7.1 Not this one. ${PASS}`)));
+      },
+    });
+    const refused = await answer('77', 'kim@example.org', words, terms, refusing.at);
+    expect(refused).toEqual({ ok: false, why: 'refused' });
+    expect(JSON.stringify(refused)).not.toContain(PASS);
+
+    let cut = () => {};
+    const silent = await servers(talk, {
+      // The whole letter is there, and the answer never comes.
+      onData: (stream) => void stream.resume().on('end', () => cut()),
+    });
+    cut = silent.cut;
+    expect(await answered(silent.at)).toBe('unsure');
+  });
+
+  it('says why it could not look at the conversation, and sends nothing then', async () => {
+    const taking = await gmail();
+    for (const command of ['LIST "" "*"', 'EXAMINE', 'UID SEARCH', 'UID FETCH']) {
+      const { imap } = await inbox(talk, { [command]: `NO what ${PASS} may hold` });
+      expect(await answered({ ...io, smtp: taking.smtp, imap }), command).toBe('failed');
+    }
+    const { at, asked } = await servers();
+    expect(await answered(at, { terms: [] })).toBe('terms');
+    remove('gmail', io.root);
+    expect(await answered(at)).toBe('none');
+    expect(asked).toEqual([]);
+    expect(taking.letters).toEqual([]);
+    expect(taking.said).toEqual([]);
+  });
+
+  it('writes no word about an answer, and keeps nothing of it', async () => {
+    const { at } = await servers();
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => {}),
+    );
+    const written = [vi.spyOn(fs, 'write'), vi.spyOn(fs, 'writeSync')];
+    for (const spy of written) spy.mockClear();
+
+    expect(await answered(at)).toBe(true);
+
+    for (const spy of [...spies, ...written]) expect(spy).not.toHaveBeenCalled();
     expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
   });
 });

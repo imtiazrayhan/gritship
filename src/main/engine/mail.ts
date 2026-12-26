@@ -14,6 +14,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
   ImapFlow,
+  type FetchQueryObject,
   type ImapFlowError,
   type MessageEnvelopeObject,
   type MessageStructureObject,
@@ -21,19 +22,22 @@ import {
 } from 'imapflow';
 import MailComposer from 'nodemailer/lib/mail-composer';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
-import type {
-  Connected,
-  Connection,
-  Conversation,
-  Fetched,
-  Listed,
-  Message,
-  Opened,
-  Received,
-  Refusal,
-  Service,
-  Unfetched,
-  Unposted,
+import {
+  ANSWER,
+  type Answered,
+  type Connected,
+  type Connection,
+  type Conversation,
+  type Fetched,
+  type Listed,
+  type Message,
+  type Opened,
+  type Received,
+  type Refusal,
+  type Service,
+  type Unanswered,
+  type Unfetched,
+  type Unposted,
 } from '../../shared/mail';
 import { isRecord } from './ask';
 import { isDate } from './board';
@@ -363,6 +367,35 @@ export interface Mail {
   body: string;
 }
 
+/** The mail that an email answers: its name among all mails, and the names of those before it. */
+interface Answers {
+  id: string;
+  before: readonly string[];
+}
+
+/**
+ * Writes one email as Gmail takes it, and gives it to Gmail. With `answers`, the mail programs of
+ * both sides show it in the conversation of that mail.
+ */
+async function written(
+  smtp: Io['smtp'],
+  { address, name }: Kept,
+  pass: string,
+  mail: Mail,
+  answers?: Answers,
+): Promise<Refusal | null> {
+  const text = await new MailComposer({
+    from: { name, address },
+    to: mail.to,
+    subject: mail.subject,
+    text: mail.body,
+    ...(answers && { inReplyTo: answers.id, references: [...answers.before, answers.id] }),
+  })
+    .compile()
+    .build();
+  return throughGmail(smtp, address, pass, { to: mail.to, text });
+}
+
 /**
  * True when an email can go out as it is. An AI wrote it from pages of strangers. So it is
  * looked at once more here, where nothing stands between it and the server. Nothing in it is
@@ -398,16 +431,7 @@ export async function post(
     return 'locked';
   }
   if (service === 'resend') return throughResend(at.api, kept, secret, mail, once);
-  const { address, name } = kept;
-  const text = await new MailComposer({
-    from: { name, address },
-    to: mail.to,
-    subject: mail.subject,
-    text: mail.body,
-  })
-    .compile()
-    .build();
-  return throughGmail(at.smtp, address, secret, { to: mail.to, text });
+  return written(at.smtp, kept, secret, mail);
 }
 
 /** The days that a look into the inbox goes back, and the mails that it brings. */
@@ -449,6 +473,14 @@ const WHOLE = 20_000;
 const WHOLE_BYTES = 128 * 1024;
 /** The form of the number that Gmail gives a conversation. It becomes part of a command. */
 const THREAD = /^[1-9]\d{0,19}$/;
+/**
+ * The form of the name that a mail has among all mails. It goes into the head of an answer, so
+ * it is a word of a stranger that must not break a line there.
+ */
+const NAMED = /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/;
+/** How many names of older mails an answer carries, and the most letters of its subject. */
+const BEFORE = 20;
+const ABOUT = 250;
 
 /**
  * The form of a word to look for: the name of a project, or a host. It becomes part of a command,
@@ -666,6 +698,48 @@ async function talks(
   });
 }
 
+/**
+ * The newest mails of one conversation, the oldest of them first, each with what `more` asks of
+ * it, or null when none of its mails names a term: then it is no conversation of this project,
+ * whoever asks for it. It leaves open the mailbox that holds them.
+ */
+async function mailsOf(
+  client: ImapFlow,
+  id: string,
+  terms: readonly string[],
+  more: FetchQueryObject,
+) {
+  // The inbox holds what came in. What the owner sent is in another mailbox, and Gmail has one
+  // that holds both. Its name is in the language of the account, so Gmail is asked which it is.
+  const boxes = await client.list();
+  const all = boxes.find((box) => box.specialUse === '\\All' && !box.flags.has('\\Noselect'));
+  // An owner can hide that mailbox from programs. Then the conversation is what came in.
+  await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
+  if (!(await named(client, terms, { threadId: id })).length) return null;
+  const found = await client.search({ threadId: id }, { uid: true });
+  if (!found) throw new Error('refused');
+  const heads = await client.fetchAll(
+    found.slice(-TALK),
+    { internalDate: true, flags: true, envelope: true, ...more },
+    { uid: true },
+  );
+  return (
+    heads
+      // A draft is no mail yet: nobody got it.
+      .filter(({ flags }) => !flags?.has('\\Draft'))
+      .map((head) => ({ ...head, date: new Date(head.internalDate ?? NaN) }))
+      .filter(({ date }) => !Number.isNaN(date.getTime()))
+      .sort((one, other) => one.date.getTime() - other.date.getTime())
+  );
+}
+
+/**
+ * Where an answer to a mail of another person goes: where that mail asks for it, and else to its
+ * sender. Null when neither has the form of an address.
+ */
+const backTo = (envelope: MessageEnvelopeObject | undefined): string | null =>
+  addressOf(envelope?.replyTo?.[0]?.address) ?? (sender(envelope).address || null);
+
 /** One conversation as Gmail holds it: what the Mailbox shows of it. */
 interface Whole {
   subject: string;
@@ -685,26 +759,8 @@ async function whole(
   terms: readonly string[],
   own: string,
 ): Promise<Whole | null> {
-  // The inbox holds what came in. What the owner sent is in another mailbox, and Gmail has one
-  // that holds both. Its name is in the language of the account, so Gmail is asked which it is.
-  const boxes = await client.list();
-  const all = boxes.find((box) => box.specialUse === '\\All' && !box.flags.has('\\Noselect'));
-  // An owner can hide that mailbox from programs. Then the conversation is what came in.
-  await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
-  if (!(await named(client, terms, { threadId: id })).length) return null;
-  const found = await client.search({ threadId: id }, { uid: true });
-  if (!found) throw new Error('refused');
-  const heads = await client.fetchAll(
-    found.slice(-TALK),
-    { internalDate: true, flags: true, envelope: true, bodyStructure: true },
-    { uid: true },
-  );
-  const mails = heads
-    // A draft is no mail yet: nobody got it.
-    .filter(({ flags }) => !flags?.has('\\Draft'))
-    .map((head) => ({ ...head, date: new Date(head.internalDate ?? NaN) }))
-    .filter(({ date }) => !Number.isNaN(date.getTime()))
-    .sort((one, other) => one.date.getTime() - other.date.getTime());
+  const mails = await mailsOf(client, id, terms, { bodyStructure: true });
+  if (!mails) return null;
   const messages: Message[] = [];
   let to: string | null = null;
   for (const { uid, date, envelope, bodyStructure } of mails) {
@@ -717,15 +773,64 @@ async function whole(
       date: date.toISOString(),
       text: (text !== null && passage(text, WHOLE)) || NO_TEXT,
     });
-    // An answer goes where the newest mail of another person asks for it.
-    if (!mine) to = addressOf(envelope?.replyTo?.[0]?.address) ?? (from.address || null);
+    if (!mine) to = backTo(envelope);
   }
   if (!messages.length) return null;
   return { subject: outside(mails.at(-1)?.envelope?.subject, TITLE), messages, to };
 }
 
-/** What a look into Gmail gives: what was read, or why nothing was. */
-type Looked<T> = { ok: true; got: T } | { ok: false; why: Unfetched };
+/** What an answer in a conversation needs: where it goes, its subject, and the mail it answers. */
+interface Asked {
+  /** Null when no mail of another person gives an address. */
+  to: string | null;
+  subject: string;
+  /** Null when that mail has no name that can go into the head of an answer. */
+  answers: Answers | null;
+}
+
+/**
+ * What an answer in one conversation would be an answer to: the newest mail of another person.
+ * Null when the conversation is none of this project. `own` is the address of the owner.
+ */
+async function askedIn(
+  client: ImapFlow,
+  id: string,
+  terms: readonly string[],
+  own: string,
+): Promise<Asked | null> {
+  const mails = await mailsOf(client, id, terms, { headers: ['references'] });
+  if (!mails?.length) return null;
+  const last = mails.findLast(({ envelope }) => sender(envelope).address !== own);
+  // The subject is the one of the conversation, whoever wrote last.
+  const about = outside((last ?? mails.at(-1))?.envelope?.subject, ABOUT).replace(/\p{Cs}/gu, '');
+  const subject = /^re:/i.test(about) ? about : `Re: ${about}`.trim();
+  const named = last?.envelope?.messageId?.trim() ?? '';
+  // A head can be folded over several lines. The names in it have no space, so the folds do not
+  // matter here.
+  const before = (last?.headers?.toString('latin1').match(/<[^<>\s]+>/g) ?? [])
+    .filter((one) => NAMED.test(one) && one !== named)
+    .slice(-BEFORE);
+  return {
+    to: last ? backTo(last.envelope) : null,
+    subject,
+    answers: NAMED.test(named) ? { id: named, before } : null,
+  };
+}
+
+/**
+ * True when the owner's own words can go out as the text of an email. Nothing in them is
+ * corrected: what goes out is what the owner wrote.
+ */
+const writable = (text: string) =>
+  text.trim() !== '' && !/[^\P{Cc}\n\t]|\p{Cs}/u.test(text) && [...text].length <= ANSWER;
+
+/**
+ * What a look into Gmail gives: what was read, or why nothing was. `send` gives an email to the
+ * same account. The app password stays in it, so that no caller holds one.
+ */
+type Looked<T> =
+  | { ok: true; got: T; send: (mail: Mail, answers?: Answers) => Promise<Refusal | null> }
+  | { ok: false; why: Unfetched };
 
 /**
  * Signs in to the connected Gmail for one piece of reading, and closes the connection after it.
@@ -785,7 +890,8 @@ async function look<T>(
   }, TIME);
   try {
     await client.connect();
-    return { ok: true, got: await work(client, sought, kept.address, at.now()) };
+    const got = await work(client, sought, kept.address, at.now());
+    return { ok: true, got, send: (mail, answers) => written(at.smtp, kept, pass, mail, answers) };
   } catch (error) {
     // What Gmail or the package says can hold anything, so only the reason leaves this file.
     return no(late ? 'late' : unfetched(error as ImapFlowError));
@@ -839,4 +945,32 @@ export async function conversation(
   });
   if (!looked.ok) return looked;
   return looked.got ? { ok: true, ...looked.got, from } : { ok: false, why: 'gone' };
+}
+
+/**
+ * Sends the answer of the owner in one conversation of the connected Gmail, from the address of
+ * the connection, to the person whom the newest mail of another person names. `id` is what
+ * `conversations` gave, and `to` is the address that the owner saw for the answer: when a newer
+ * mail made it another one, nothing is sent. A conversation of which no mail names a term gets no
+ * answer. For every reason but `unsure`, the email did not go out.
+ */
+export async function answer(
+  id: unknown,
+  to: unknown,
+  text: unknown,
+  terms: readonly string[],
+  io: Vault & Partial<Io>,
+): Promise<Answered> {
+  const no = (why: Unanswered): Answered => ({ ok: false, why });
+  if (typeof id !== 'string' || !THREAD.test(id)) return no('gone');
+  if (typeof text !== 'string' || !writable(text)) return no('draft');
+  const looked = await look(terms, io, (client, sought, own) => askedIn(client, id, sought, own));
+  if (!looked.ok) return looked;
+  const asked = looked.got;
+  if (!asked) return no('gone');
+  if (!asked.to) return no('nobody');
+  if (asked.to !== to) return no('changed');
+  const mail = { to: asked.to, subject: asked.subject, body: text };
+  const why = await looked.send(mail, asked.answers ?? undefined);
+  return why ? no(why) : { ok: true };
 }

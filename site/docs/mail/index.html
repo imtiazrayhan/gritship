@@ -74,7 +74,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Mail</h1>
-      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product: for <a href="/docs/your-agents#gmail">an agent of your own</a>, and for you, in <a href="#mailbox">the Mailbox</a> of a project. All of this is optional. Without a connection you send a draft from your own mail program, no agent gets a mail, and the Mailbox shows none.</p>
+      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product: for <a href="/docs/your-agents#gmail">an agent of your own</a>, and for you, in <a href="#mailbox">the Mailbox</a> of a project, where you can also answer them. All of this is optional. Without a connection you send a draft from your own mail program, no agent gets a mail, and the Mailbox shows none.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#connection">What a connection is</a>
@@ -110,7 +110,7 @@
         <li><p>Press “Connect”. GritShip signs in once to the server of Gmail that sends, to test the app password. It sends nothing and reads nothing. It stores the connection only when that worked.</p></li>
       </ol>
       <p>Google does not offer app passwords for every account. Google names these cases: the account belongs to a company or a school, its 2-Step Verification uses security keys only, or it has Advanced Protection.</p>
-      <p>An app password opens your whole mailbox. A program that has it can send, and it can read and delete every mail. GritShip uses it for three things: to send a draft when you press the buttons for that, to <a href="#read">read the mails that name a product</a> for an agent, where you switched that on, and to show you <a href="#mailbox">the Mailbox</a> of a project when you open it.</p>
+      <p>An app password opens your whole mailbox. A program that has it can send, and it can read and delete every mail. GritShip uses it for four things: to send a draft when you press the buttons for that, to <a href="#read">read the mails that name a product</a> for an agent, where you switched that on, to show you <a href="#mailbox">the Mailbox</a> of a project when you open it, and to send an answer that you wrote there.</p>
 
       <h2 id="resend">Connect Resend</h2>
       <p><a href="https://resend.com">Resend</a> is a service that sends email from an address of your own domain.</p>
@@ -167,7 +167,7 @@
       <p>To end it, turn off “Reads Gmail” for the agent or the switch of the project. The connection stays, and you can still send. What the screen says when GritShip could not read the mails is on the page <a href="/docs/services#messages">Services</a>.</p>
 
       <h2 id="mailbox">The Mailbox</h2>
-      <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product, and you read them there. It needs no switch: it works while Gmail is connected. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
+      <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product. You read them there, and you can answer. It needs no switch: it works while Gmail is connected. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
       <ul>
         <li><strong>It reads when you open the screen,</strong> and again when you press “Check for new mail”. Nothing reads your mail for the Mailbox at another time.</li>
         <li><strong>The list is from the inbox.</strong> It has the conversations with a mail of the last 30 days that <a href="/docs/services#mails">names the product</a>, the newest first, 30 at most. A mail that you archived, or that is in Spam, is not found.</li>
@@ -176,7 +176,17 @@
         <li><strong>It changes nothing in Gmail.</strong> It opens a folder to read only. It marks no mail as read, moves none and deletes none. So a mail that you read here stays unread in Gmail.</li>
         <li><strong>GritShip keeps no mail.</strong> What you see is in the memory of the app while the project is open. It is written to no file, and no agent and no AI gets it.</li>
       </ul>
-      <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>. You cannot answer a mail from the Mailbox yet, and it shows no mail of Resend.</p>
+      <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>. The Mailbox shows no mail of Resend.</p>
+      <h3 id="answer">Answer a mail</h3>
+      <p>Under the mails of an open conversation is the box “Your answer”. Write there, and press “Send answer”. One press sends it, and it cannot be taken back.</p>
+      <ul>
+        <li><strong>You write it.</strong> No AI writes an answer or changes one, and no agent, no job and no timer sends one.</li>
+        <li><strong>The line under the box says where it goes.</strong> It goes from your Gmail address to the person who wrote the newest mail of the conversation that is not yours, or to the address that this mail names for answers. GritShip reads that from Gmail again right before it sends. When a newer mail made it another address, nothing is sent, and the screen shows that mail first.</li>
+        <li><strong>It goes into the same conversation.</strong> The subject is the one of the conversation, with “Re:” in front. Gmail and the mail program of the other person show the answer under the mail that it answers.</li>
+        <li><strong>It is plain text,</strong> 10,000 letters at most, to one person. There is no attachment, no copy to somebody else, and no text of the older mails under it.</li>
+        <li><strong>Gmail keeps it</strong> with your sent mail. GritShip keeps no copy, and writes nowhere that you answered.</li>
+      </ul>
+      <p>The box empties when Gmail took the answer, and the screen says “Your answer went to” with the address. When it says “GritShip cannot tell whether your answer went out.”, the line broke after the answer was given to Gmail. Look in the Sent folder of Gmail before you send it again, so that nobody gets it twice. For every other message, nothing went out, and your words are still in the box.</p>
 
       <h2 id="remove">Remove a connection</h2>
       <p>Open the settings of any project, and press “Remove” in the part “Mail”. GritShip deletes the connection, with its secret, from your Mac. With the last one it deletes the file too. The drafts stay as they are. No agent gets a mail from then on, also where Gmail is still switched on for a project.</p>
@@ -286,7 +296,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail only in Gmail, for an agent of your own and for the Mailbox. You cannot answer a mail from the app. It sends only drafts of Signal, and only to one person at a time. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
+        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail only in Gmail, for an agent of your own and for the Mailbox. An answer from the Mailbox is plain text to one person: you cannot begin a new conversation there, add an attachment, or have an AI write it. It sends only drafts of Signal and your own answers in the Mailbox, each to one person. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

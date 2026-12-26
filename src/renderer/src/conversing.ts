@@ -1,7 +1,14 @@
 // What the screens say about the Mailbox of a project: the conversations in the mail of the user
 // that name it, and why none shows. Words only, so they can be tested without a window. Which
 // mail belongs to a project is decided in the engine, in mailbox.ts.
-import type { Message, Service, Unlisted, Unopened } from '../../shared/mail';
+import {
+  ANSWER,
+  type Message,
+  type Service,
+  type Unanswered,
+  type Unlisted,
+  type Unopened,
+} from '../../shared/mail';
 import { KINDS } from './mailing';
 import { UNREAD } from './serving';
 
@@ -10,7 +17,7 @@ export const keyOf = (service: Service, id: string): string => `${service}/${id}
 
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
 export const ABOUT =
-  'The Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. GritShip reads it when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. It shows a mail as plain text, without its attachments.';
+  'The Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. GritShip reads it when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. It shows a mail as plain text, without its attachments. Your answer goes out from your Gmail address, as plain text, when you press “Send answer”. No AI writes it, and Gmail keeps it with your sent mail.';
 
 /** Said while the mail is read, when there is nothing to show yet. */
 export const READING = 'GritShip reads your mail…';
@@ -50,3 +57,53 @@ export const whom = ({ name, address }: Pick<Message, 'name' | 'address'>): stri
 
 /** What a conversation is about, as its title says it. */
 export const about = (subject: string): string => subject || 'No subject';
+
+/** Said while an answer is on its way. */
+export const sending = (service: Service): string =>
+  `GritShip gives your answer to ${KINDS[service].name}…`;
+
+/** Said when the service took an answer. `to` is the address that it went to. */
+export const sent = (to: string): string => `Your answer went to ${to}.`;
+
+/** Said in place of the form, in a conversation without a person to answer. */
+export const NOBODY = 'No mail in this conversation has an address that an answer can go to.';
+
+/** Why GritShip did not send an answer, or why nobody can tell. */
+export function unanswered(service: Service, why: Unanswered): string {
+  const not = (text: string) => `The answer was not sent. ${text}`;
+  const { name } = KINDS[service];
+  switch (why) {
+    case 'busy':
+      return 'An answer in this conversation is on its way.';
+    case 'unsure':
+      return `GritShip cannot tell whether your answer went out. No clear answer came from ${name}. Look ${service === 'gmail' ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you send it again.`;
+    case 'changed':
+      return not(
+        'A newer mail came into this conversation, and an answer would now go to another address. Read it, then send your answer.',
+      );
+    case 'nobody':
+      return not(NOBODY);
+    case 'draft':
+      return not(
+        `Its text cannot go into an email as it is. It is empty, it has more than ${ANSWER.toLocaleString('en-US')} letters, or it holds a sign that no mail can carry.`,
+      );
+    case 'refused':
+      return not(`${name} refused it. Look at the words, or answer from your own mail program.`);
+    case 'sender':
+      return not(
+        `${name} does not let you send from your address. Look at resend.com/domains whether the domain of the address is verified.`,
+      );
+    case 'limit':
+      return not(
+        `${name} takes no email from you now. Your account may have reached a limit. Try again later.`,
+      );
+    case 'offline':
+      return not(
+        `GritShip got no connection to ${name}. Check your internet connection, then try again.`,
+      );
+    case 'failed':
+      return not('GritShip cannot tell why.');
+    default:
+      return not(unopened(service, why));
+  }
+}

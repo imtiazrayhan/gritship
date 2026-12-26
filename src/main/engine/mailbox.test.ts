@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Connection, Conversation, Listed, Opened } from '../../shared/mail';
-import { known, page, talk, type Doors } from './mailbox';
+import type { Answered, Connection, Conversation, Listed, Opened } from '../../shared/mail';
+import { known, page, reply, talk, type Doors } from './mailbox';
 
 const made: string[] = [];
 afterEach(() => {
@@ -39,7 +39,11 @@ const whole: Opened = {
 };
 
 /** Doors that write down what they were asked, and answer with what a test gives them. */
-function doors(listed: Listed | Error = { ok: true, conversations: [row] }, opened = whole) {
+function doors(
+  listed: Listed | Error = { ok: true, conversations: [row] },
+  opened = whole,
+  sent: () => Promise<Answered> = () => Promise.resolve({ ok: true }),
+) {
   const asked: unknown[][] = [];
   const all: Doors = {
     gmail: {
@@ -50,6 +54,10 @@ function doors(listed: Listed | Error = { ok: true, conversations: [row] }, open
       read: (id, terms) => {
         asked.push(['read', id, terms]);
         return listed instanceof Error ? Promise.reject(listed) : Promise.resolve(opened);
+      },
+      answer: (id, to, text, terms) => {
+        asked.push(['answer', id, to, text, terms]);
+        return sent();
       },
     },
   };
@@ -116,6 +124,69 @@ describe('talk', () => {
     expect(await talk('thing', 'list', '77', all, root)).toEqual(gone);
     expect(await talk('thing', null, '77', all, root)).toEqual(gone);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('reply', () => {
+  const send = (all: Doors, root: string, more: unknown[] = ['example.com', 'gmail', '77']) =>
+    reply(more[0], more[1], more[2], 'kim@example.org', 'Hello Kim.', all, root);
+
+  it('gives the words of the owner to the door, with what a mail of the project names', async () => {
+    const root = projects();
+    const { asked, all } = doors();
+
+    expect(await send(all, root)).toEqual({ ok: true });
+    expect(asked).toEqual([['answer', '77', 'kim@example.org', 'Hello Kim.', ['example.com']]]);
+  });
+
+  it('sends nothing for a project that is not there, for another service, or without a conversation', async () => {
+    const root = projects();
+    const { asked, all } = doors();
+
+    for (const more of [
+      ['nothing', 'gmail', '77'],
+      ['../thing', 'gmail', '77'],
+      ['example.com', 'resend', '77'],
+      ['example.com', 'smtp', '77'],
+      ['example.com', 'gmail', 77],
+      ['example.com', 'gmail', null],
+    ]) {
+      expect(await send(all, root, more), JSON.stringify(more)).toEqual({ ok: false, why: 'gone' });
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('sends one answer at a time in a conversation, and the next one after it', async () => {
+    const root = projects();
+    const give: ((answered: Answered) => void)[] = [];
+    const waiting = () => new Promise<Answered>((done) => give.push(done));
+    const { asked, all } = doors(undefined, undefined, waiting);
+
+    const first = send(all, root);
+    // A second press while the first is on its way.
+    expect(await send(all, root)).toEqual({ ok: false, why: 'busy' });
+    // Another conversation does not wait for this one.
+    const other = send(all, root, ['example.com', 'gmail', '78']);
+    expect(asked.map(([, id]) => id)).toEqual(['77', '78']);
+    give[1]?.({ ok: false, why: 'refused' });
+    expect(await other).toEqual({ ok: false, why: 'refused' });
+    give[0]?.({ ok: true });
+    expect(await first).toEqual({ ok: true });
+
+    const again = send(all, root);
+    give[2]?.({ ok: true });
+    expect(await again).toEqual({ ok: true });
+    expect(asked).toHaveLength(3);
+  });
+
+  // A failure without a reason can come after the email went out as well as before.
+  it('cannot tell whether an answer went out when the door breaks', async () => {
+    const root = projects();
+    const { all } = doors(undefined, undefined, () => Promise.reject(new Error('boom')));
+
+    expect(await send(all, root)).toEqual({ ok: false, why: 'unsure' });
+    // The conversation is free again.
+    expect(await send(all, root)).toEqual({ ok: false, why: 'unsure' });
   });
 });
 

@@ -5,7 +5,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
-import type { Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
+import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
@@ -200,6 +200,11 @@ export interface Bridge {
     known(name: string): Promise<Mailbox>;
     /** One conversation of the Mailbox of a project with its mails, read now. */
     read(name: string, service: Service, id: string): Promise<Opened>;
+    /**
+     * Sends the answer of the user in one conversation. `to` is the address that the screen showed
+     * for it: the app sends only when the answer still goes there.
+     */
+    answer(name: string, service: Service, id: string, to: string, text: string): Promise<Answered>;
     /**
      * Opens a conversation at its service, in the browser of the user. False when there is none
      * to open.

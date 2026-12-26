@@ -167,3 +167,20 @@ export type Opened =
       to: string | null;
     }
   | { ok: false; why: Unopened };
+
+/** The most letters of an answer that the owner writes in the Mailbox. */
+export const ANSWER = 10_000;
+
+/** Why an answer was not sent, or, for `unsure`, why nobody can tell. */
+export type Unanswered =
+  | Unopened
+  | Unposted
+  /** The conversation holds no mail of another person with an address to answer to. */
+  | 'nobody'
+  /** An answer would now go to another address than the one that the owner saw. */
+  | 'changed'
+  /** An answer in this conversation is on its way. */
+  | 'busy';
+
+/** What came of the sending of an answer. */
+export type Answered = { ok: true } | { ok: false; why: Unanswered };

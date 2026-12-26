@@ -1,9 +1,10 @@
-// The Mailbox of a project: the conversations in the mail of the owner that belong to it, and one
-// of them with its mails. mail.ts talks to Gmail, with the app password that the owner gave to
-// connect it. Here is which mail belongs to a project: the mail that names it. The owner opens
-// the Mailbox, and GritShip reads then and at no other time. No agent gets anything from here,
+// The Mailbox of a project: the conversations in the mail of the owner that belong to it, one of
+// them with its mails, and the answer of the owner in it. mail.ts talks to Gmail, with the app
+// password that the owner gave to connect it. Here is which mail belongs to a project: the mail
+// that names it. The owner opens the Mailbox, and GritShip reads then and at no other time. It
+// sends what the owner wrote, at a press. No agent gets anything from here, none writes an answer,
 // and nothing of a mail is kept.
-import type { Connection, Listed, Mailbox, Opened } from '../../shared/mail';
+import type { Answered, Connection, Listed, Mailbox, Opened } from '../../shared/mail';
 import { termsOf } from './gmail';
 import { find } from './profile';
 import { projectsRoot } from './project';
@@ -15,6 +16,13 @@ export interface Doors {
     list: (terms: readonly string[]) => Promise<Listed>;
     /** `conversation` of mail.ts. */
     read: (id: unknown, terms: readonly string[]) => Promise<Opened>;
+    /** `answer` of mail.ts. */
+    answer: (
+      id: unknown,
+      to: unknown,
+      text: unknown,
+      terms: readonly string[],
+    ) => Promise<Answered>;
   };
 }
 
@@ -50,6 +58,39 @@ export async function talk(
 
 /** The form of the number that Gmail gives a conversation. */
 const THREAD = /^[1-9]\d{0,19}$/;
+
+/** The conversations in which an answer is on its way. A second press must not send it twice. */
+const outgoing = new Set<string>();
+
+/**
+ * Sends the answer of the owner in one conversation of the Mailbox of a project. The page names
+ * the conversation and gives the words, and the address that the owner saw for them. Where the
+ * answer goes is decided in mail.ts, from the conversation itself. For every reason but `unsure`,
+ * nothing went out.
+ */
+export async function reply(
+  name: unknown,
+  service: unknown,
+  id: unknown,
+  to: unknown,
+  text: unknown,
+  doors: Doors,
+  root = projectsRoot,
+): Promise<Answered> {
+  const project = find(name, root);
+  if (!project || service !== 'gmail' || typeof id !== 'string') return { ok: false, why: 'gone' };
+  const key = `${service}/${id}`;
+  if (outgoing.has(key)) return { ok: false, why: 'busy' };
+  outgoing.add(key);
+  try {
+    // A failure without a reason can come after the email went out as well as before.
+    return await doors.gmail
+      .answer(id, to, text, termsOf(project))
+      .catch(() => ({ ok: false, why: 'unsure' }) as const);
+  } finally {
+    outgoing.delete(key);
+  }
+}
 
 /**
  * The address at which the service of a conversation shows it, for the browser of the owner, or

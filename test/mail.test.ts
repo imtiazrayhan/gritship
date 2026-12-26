@@ -92,6 +92,27 @@ describe('the secrets of the mail connections', () => {
     expect(drafts).toContain('onClick={() => setAsked(service)}');
   });
 
+  // An answer of the Mailbox goes out at one press, so the press must be the one of the owner, on
+  // the form that shows from which address it goes and to which one. No job and no timer sends one.
+  it('are used for an answer only at the press on its form', () => {
+    expect(holding(/\bmailbox\s*\.answer\(/)).toEqual(['renderer/src/desk.ts']);
+    expect(holding(/\bacts\s*\.reply\(/)).toEqual(['renderer/src/MailboxScreen.tsx']);
+    const screen = code.get('renderer/src/MailboxScreen.tsx') ?? '';
+    expect(screen.match(/\bsend\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /event\.preventDefault\(\);\s+if \(await send\(words\)\) setWords\(''\);/,
+    );
+    expect(screen).toContain("send={(text) => send(opened.to ?? '', text)}");
+    expect(screen).toMatch(
+      /<form className="body words" onSubmit=\{\(event\) => void go\(event\)\}>/,
+    );
+    // The engine takes the words from the page and from nothing else.
+    const engine = [...code.keys()].filter((file) => file.startsWith('main/engine/'));
+    expect(
+      engine.filter((file) => /\breply\(|from '\.\/mailbox'/.test(code.get(file) ?? '')),
+    ).toEqual(['main/engine/mailbox.ts']);
+  });
+
   // The engine runs in the tests without a window, and the keychain is Electron's to ask.
   it('leave the engine without Electron', () => {
     expect(holding(/from 'electron'/).filter((file) => file.includes('engine'))).toEqual([]);

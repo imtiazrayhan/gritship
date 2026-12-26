@@ -171,8 +171,8 @@ describe('the channels between the page and the app', () => {
     }
   });
 
-  it('lets the page ask for the Mailbox of a project, read a conversation, and open it at its service', () => {
-    for (const channel of ['mailbox:known', 'mailbox:read', 'mailbox:page']) {
+  it('lets the page ask for the Mailbox of a project, read a conversation, answer in it, and open it at its service', () => {
+    for (const channel of ['mailbox:known', 'mailbox:read', 'mailbox:answer', 'mailbox:page']) {
       expect(asked).toContain(channel);
       expect(answered).toContain(channel);
     }
@@ -181,7 +181,7 @@ describe('the channels between the page and the app', () => {
   // The page gives a secret once, to connect. What reads one again is handed to the function that
   // gives an email to a server and to the ones that read the mail of the owner, and to nothing
   // else, so no answer to the page can hold one.
-  it('can read a secret of the owner for three uses only: to give an email to a server, to read the inbox for an agent, and to read the Mailbox', () => {
+  it('can read a secret of the owner for four uses only: to send a draft, to read the inbox for an agent, to read the Mailbox, and to send an answer from it', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     // The import, and the three calls inside `vault`.
@@ -195,7 +195,7 @@ describe('the channels between the page and the app', () => {
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
     // `vault` is named where it is written, in these two channels, in the run of an agent of the
-    // owner, and in the two doors of the Mailbox, and nowhere else.
+    // owner, and in the three doors of the Mailbox, and nowhere else.
     expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
     expect(main).toMatch(
       /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
@@ -204,9 +204,15 @@ describe('the channels between the page and the app', () => {
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
     );
     expect(main).toMatch(
-      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+\},\s+\};/,
+      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+\};/,
     );
-    expect(main.match(/\bvault\b/g)).toHaveLength(6);
+    expect(main.match(/\bvault\b/g)).toHaveLength(7);
+    // The door that sends an answer is used in one channel, with what the page gave and no more.
+    expect(main).toMatch(
+      /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\),?\s+\);/,
+    );
+    expect(main.match(/\banswerTalk\b/g)).toHaveLength(2);
+    expect(main.match(/\banswerMail\b/g)).toHaveLength(2);
     expect(main.match(/\breadMail\b/g)).toHaveLength(2);
     expect(main).toMatch(
       /import \{[^}]*\bpost,\s+read as readMail\b[^}]*\} from '\.\/engine\/mail';/,

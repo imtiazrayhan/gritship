@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
-import type { Listed, Opened, Service } from '../../shared/mail';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { ANSWER, type Listed, type Opened, type Service } from '../../shared/mail';
+import type { Line } from './beaconing';
 import {
   about,
   ABOUT,
   keyOf,
+  NOBODY,
   NONE,
   READING,
   UNCONNECTED,
@@ -60,19 +62,73 @@ function Listing({
 }
 
 /**
- * One conversation: its mails, the oldest first. Whoever wrote a mail chose its words, so each is
- * shown as text only, and nothing in it is a link.
+ * The form for an answer. The user reads above the button from which address it goes and to
+ * which one, and one press sends it. It empties when the answer went out.
+ */
+function Answer({
+  from,
+  to,
+  busy,
+  said,
+  send,
+}: {
+  from: string;
+  to: string;
+  /** An answer in this conversation is on its way. */
+  busy: boolean;
+  said: Line | undefined;
+  send: (text: string) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [words, setWords] = useState('');
+  const go = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await send(words)) setWords('');
+  };
+  return (
+    <form className="body words" onSubmit={(event) => void go(event)}>
+      <label htmlFor={id}>Your answer</label>
+      <textarea
+        id={id}
+        rows={5}
+        maxLength={ANSWER}
+        value={words}
+        onChange={(event) => setWords(event.target.value)}
+      />
+      <p className="hint">{`It goes from ${from} to ${to}, as plain text.`}</p>
+      <Said line={said} />
+      <div className="row">
+        <button type="submit" className="button primary" disabled={busy || !words.trim()}>
+          Send answer
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * One conversation: its mails, the oldest first, and the form for an answer. Whoever wrote a mail
+ * chose its words, so each is shown as text only, and nothing in it is a link.
  */
 export function Talk({
   service,
   opened,
   show,
+  busy,
+  said,
+  send,
 }: {
   service: Service;
   /** Not there until the app answered. */
   opened: Opened | undefined;
   /** Opens the conversation at its service. */
   show: () => void;
+  /** An answer in this conversation is on its way. */
+  busy: boolean;
+  /** What came of the last answer here. */
+  said: Line | undefined;
+  /** Sends an answer to the address that is given, which is the one that this screen shows. */
+  send: (to: string, text: string) => Promise<boolean>;
 }) {
   const there = (
     <button type="button" className="button" onClick={show}>
@@ -109,6 +165,17 @@ export function Talk({
           </li>
         ))}
       </ol>
+      {opened.to === null ? (
+        <p className="body note">{NOBODY}</p>
+      ) : (
+        <Answer
+          from={opened.from}
+          to={opened.to}
+          busy={busy}
+          said={said}
+          send={(text) => send(opened.to ?? '', text)}
+        />
+      )}
     </Panel>
   );
 }
@@ -188,6 +255,9 @@ export function MailboxScreen({
                   service={talk.service}
                   opened={state.talks?.[key]}
                   show={() => acts.show(talk.service, talk.id)}
+                  busy={state.doing.reply === key}
+                  said={state.replies?.[key]}
+                  send={(to, text) => acts.reply(talk.service, talk.id, to, text)}
                 />
               }
             />

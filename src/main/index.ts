@@ -30,6 +30,7 @@ import {
 } from './engine/helm';
 import {
   connect as connectMail,
+  answer as answerMail,
   conversation,
   conversations,
   known as mailOf,
@@ -38,7 +39,13 @@ import {
   remove as removeMail,
   type Vault,
 } from './engine/mail';
-import { known as mailboxOf, page as talkAt, talk, type Doors } from './engine/mailbox';
+import {
+  known as mailboxOf,
+  page as talkAt,
+  reply as answerTalk,
+  talk,
+  type Doors,
+} from './engine/mailbox';
 import { correct } from './engine/profile';
 import { list } from './engine/project';
 import { radar } from './engine/radar';
@@ -163,7 +170,8 @@ async function open(address: string | null): Promise<boolean> {
  * Encrypts a secret of the owner with a key that Electron keeps in the keychain of the Mac, and
  * reads it again. The engine does not know Electron, so it gets these two from here. What reads
  * a secret is handed on for these uses only: to give an email to a server, to read the inbox for
- * an agent of the owner, and to read the conversations of a project for its Mailbox.
+ * an agent of the owner, to read the conversations of a project for its Mailbox, and to send the
+ * answer of the owner in one of them.
  */
 const vault: Vault = {
   seal: async (secret) =>
@@ -178,6 +186,7 @@ const doors: Doors = {
   gmail: {
     list: (terms) => conversations(terms, vault),
     read: (id, terms) => conversation(id, terms, vault),
+    answer: (id, to, text, terms) => answerMail(id, to, text, terms, vault),
   },
 };
 
@@ -286,6 +295,10 @@ function start(): void {
   // is checked where it is read, and a conversation that does not name the project is not opened.
   answer('mailbox:known', (name) => mailboxOf(name, doors));
   answer('mailbox:read', (name, service, id) => talk(name, service, id, doors));
+  // The page gives the words of the owner. To whom they go is read from the conversation.
+  answer('mailbox:answer', (name, service, id, to, text) =>
+    answerTalk(name, service, id, to, text, doors),
+  );
   // The engine makes the address, from the number of the conversation.
   answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));
 

@@ -85,6 +85,8 @@ const bridge: Bridge = {
   mailbox: {
     known: (name) => ipcRenderer.invoke('mailbox:known', name),
     read: (name, service, id) => ipcRenderer.invoke('mailbox:read', name, service, id),
+    answer: (name, service, id, to, text) =>
+      ipcRenderer.invoke('mailbox:answer', name, service, id, to, text),
     page: (service, id) => ipcRenderer.invoke('mailbox:page', service, id),
   },
 };

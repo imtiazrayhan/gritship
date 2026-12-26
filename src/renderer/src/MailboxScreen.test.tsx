@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Conversation, Mailbox, Message, Opened } from '../../shared/mail';
-import { ABOUT, NONE, READING, UNCONNECTED, unlisted, unopened } from './conversing';
+import { ABOUT, NOBODY, NONE, READING, UNCONNECTED, unlisted, unopened } from './conversing';
 import type { Desk, State } from './desk';
 import { MailboxScreen } from './MailboxScreen';
 import { moment } from './planning';
@@ -214,12 +214,57 @@ describe('the conversation that is open', () => {
     expect(html).toContain('&lt;b&gt;Hi&lt;/b&gt;');
   });
 
-  it('has a button that opens it at its service', () => {
+  it('has a button that opens it at its service, and one filled button, which sends the answer', () => {
     const html = drawn(box, open, kept(opened([mail()])));
     expect(buttons(html)).toEqual([
       ['Check for new mail', 'button', false],
       ['Open in Gmail', 'button', false],
+      // Nothing is written yet, so there is nothing to send.
+      ['Send answer', 'button primary', true],
     ]);
+  });
+
+  it('has a form for the answer that says from which address it goes, and to which one', () => {
+    const html = drawn(box, open, kept(opened([mail()])));
+    const form = /<form.*<\/form>/s.exec(html)?.[0] ?? '';
+
+    expect(form).toMatch(/<label for="([^"]+)">Your answer<\/label><textarea id="\1"/);
+    expect(form).toContain('maxLength="10000"');
+    expect(form).toContain(
+      '<p class="hint">It goes from me@example.com to kim@example.org, as plain text.</p>',
+    );
+    // The form stands after the mails that it answers.
+    expect(html.indexOf('<form')).toBeGreaterThan(html.indexOf('</ol>'));
+  });
+
+  it('says what came of an answer at the form, and has no second press while one is on its way', () => {
+    const talk = kept(opened([mail()]));
+    const went = { text: 'Your answer went to kim@example.org.', problem: false };
+    const not = { text: 'The answer was not sent. Gmail refused it.', problem: true };
+
+    expect(drawn(box, open, { ...talk, replies: { 'gmail/77': went } })).toContain(
+      `<p class="note">${went.text}</p>`,
+    );
+    expect(drawn(box, open, { ...talk, replies: { 'gmail/77': not } })).toContain(
+      `<p class="note problem">${not.text}</p>`,
+    );
+    // What was said in another conversation is not said here.
+    expect(drawn(box, open, { ...talk, replies: { 'gmail/5': not } })).not.toContain(not.text);
+    const busy = drawn(box, open, { ...talk, doing: { reply: 'gmail/77' } } as Partial<State>);
+    expect(buttons(busy).at(-1)).toEqual(['Send answer', 'button primary', true]);
+  });
+
+  it('has no form where nobody can be answered, and says so', () => {
+    const talk: Opened = { ...opened([mail({ own: true })]), to: null } as Opened;
+    const html = drawn(box, open, kept(talk));
+    expect(html).toContain(`<p class="body note">${NOBODY}</p>`);
+    expect(html).not.toContain('<form');
+    expect(buttons(html).map(([words]) => words)).not.toContain('Send answer');
+  });
+
+  it('has no form for a conversation that does not show', () => {
+    expect(drawn(box, open, {})).not.toContain('<form');
+    expect(drawn(box, open, kept({ ok: false, why: 'gone' }))).not.toContain('<form');
   });
 
   it('says that it reads until the app answered, and is of that conversation alone', () => {

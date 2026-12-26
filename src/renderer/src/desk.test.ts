@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
-import type { Connection, Form, Mailbox, Opened } from '../../shared/mail';
+import type { Answered, Connection, Form, Mailbox, Opened, Unanswered } from '../../shared/mail';
 import type { Project } from '../../shared/project';
 import { filled, helm as lead, ran, screen, task } from './agentsFixture';
 import { UNSHOWN } from './conversing';
@@ -270,6 +270,68 @@ describe('openDesk', () => {
       desk.acts.show('gmail', '78');
       await settle();
       expect(desk.now().said.mailbox).toBe(UNSHOWN);
+    });
+
+    it('sends an answer, says what came of it, and reads the conversation again', async () => {
+      const sending = later<Answered>();
+      const answer = vi.fn(() => sending.promise);
+      const read = vi.fn(() => Promise.resolve(talk));
+      const desk = openDesk(project, app({ mailbox: { answer, read } }));
+      desk.listen(() => {});
+
+      const sent = desk.acts.reply('gmail', '77', 'kim@example.org', 'Hello Kim.');
+      expect(answer.mock.calls).toEqual([
+        ['thing', 'gmail', '77', 'kim@example.org', 'Hello Kim.'],
+      ]);
+      expect(desk.now().doing.reply).toBe('gmail/77');
+      expect(desk.now().replies).toEqual({
+        'gmail/77': { text: 'GritShip gives your answer to Gmail…', problem: false },
+      });
+      sending.give({ ok: true });
+      expect(await sent).toBe(true);
+      await settle();
+      expect(desk.now().doing.reply).toBeUndefined();
+      expect(desk.now().replies).toEqual({
+        'gmail/77': { text: 'Your answer went to kim@example.org.', problem: false },
+      });
+      // The answer is a mail of the conversation now.
+      expect(read.mock.calls).toEqual([['thing', 'gmail', '77']]);
+      // What was said of it stays when the user looks at another screen.
+      desk.leave({ on: 'mailbox', talk: null });
+      expect(desk.now().replies?.['gmail/77']).toMatchObject({ problem: false });
+    });
+
+    it('says why an answer was not sent, and shows the newer mail that stopped one', async () => {
+      const whys: Unanswered[] = ['refused', 'changed'];
+      const answer = vi.fn(() => Promise.resolve({ ok: false, why: whys.shift() }));
+      const read = vi.fn(() => Promise.resolve(talk));
+      const desk = openDesk(project, app({ mailbox: { answer, read } }));
+      desk.listen(() => {});
+
+      expect(await desk.acts.reply('gmail', '77', 'kim@example.org', 'Hello.')).toBe(false);
+      expect(desk.now().replies?.['gmail/77']).toEqual({
+        text: 'The answer was not sent. Gmail refused it. Look at the words, or answer from your own mail program.',
+        problem: true,
+      });
+      expect(read).not.toHaveBeenCalled();
+
+      expect(await desk.acts.reply('gmail', '77', 'kim@example.org', 'Hello.')).toBe(false);
+      expect(desk.now().replies?.['gmail/77']?.text).toContain('A newer mail came into this');
+      expect(read.mock.calls).toEqual([['thing', 'gmail', '77']]);
+      expect(desk.now().doing.reply).toBeUndefined();
+    });
+
+    // Without an answer of the app nobody knows what came of it.
+    it('cannot tell whether an answer went out when the app does not say', async () => {
+      const answer = () => Promise.reject(new Error('no answer'));
+      const desk = openDesk(project, app({ mailbox: { answer } }));
+      desk.listen(() => {});
+
+      expect(await desk.acts.reply('gmail', '77', 'kim@example.org', 'Hello.')).toBe(false);
+      expect(desk.now().replies?.['gmail/77']).toMatchObject({
+        text: expect.stringContaining('GritShip cannot tell whether your answer went out.'),
+        problem: true,
+      });
     });
 
     // The mail that was read is that of the account that was connected then.
