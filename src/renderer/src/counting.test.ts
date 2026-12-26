@@ -1,0 +1,358 @@
+import { describe, expect, it } from 'vitest';
+import type { Ended, Entry, Ranged } from '../../shared/activity';
+import type { Checks, Forged, Ran, Released, Review, Task } from '../../shared/board';
+import {
+  changes,
+  chart,
+  filed,
+  pushes,
+  runsOf,
+  standing,
+  steps,
+  waitsForYou,
+  week,
+  written,
+} from './counting';
+import type { Facts } from './desk';
+
+/** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
+const at = (day: number, clock = '12:00') =>
+  new Date(2026, 11, day, ...(clock.split(':').map(Number) as [number, number])).toISOString();
+const now = new Date(at(25, '13:41'));
+
+const task = (id: number, more: Partial<Task> = {}) =>
+  ({ id, title: `Task ${id}`, priority: 'p2', by: 'claude', added: at(1), ...more }) as Task;
+const passed = { ran: true, at: at(20), steps: [{ name: 'test', ok: true }], left: [] } as never;
+const broken = { ran: true, at: at(20), steps: [{ name: 'test', ok: false }], left: [] } as never;
+const made = (more: Partial<Extract<Forged, { ok: true }>> = {}): Forged => ({
+  ok: true,
+  at: at(20),
+  by: 'claude',
+  branch: 'b',
+  folder: 'f',
+  files: [{ path: 'a.ts', added: 1, removed: 0 }],
+  more: 0,
+  checks: passed,
+  ...more,
+});
+const stopped = (why: 'later' | 'blocked'): Forged => ({
+  ok: false,
+  at: at(20),
+  why,
+  detail: null,
+});
+const live = (more: Partial<Extract<Released, { ok: true }>> = {}): Released => ({
+  ok: true,
+  at: at(20),
+  commit: 'c',
+  base: 'main',
+  url: 'https://thing.example/',
+  test: 'held',
+  ...more,
+});
+const facts = (tasks: Task[], more: Partial<Facts> = {}) =>
+  ({
+    board: { tasks },
+    helm: { waits: [] },
+    forge: { task: null, step: null },
+    log: [],
+    ...more,
+  }) as unknown as Facts;
+
+describe('standing', () => {
+  const none = facts([]);
+
+  it('is nothing for a task on which nothing is out of the usual', () => {
+    expect(standing(task(1), none)).toBeNull();
+    // No AI was there for it, and Helm gives it again.
+    expect(standing(task(1, { forged: stopped('later') }), none)).toBeNull();
+    expect(standing(task(1, { forged: made({ released: live() }) }), none)).toBeNull();
+  });
+
+  it('says what a task waits for, or what failed', () => {
+    const asks = [{ at: at(20), text: 'Which?', by: 'helm' as const, asks: true as const }];
+    const of = (more: Partial<Task>) => standing(task(1, more), none);
+
+    expect(of({ notes: asks })).toEqual({
+      kind: 'question',
+      text: 'Question for you',
+      tone: 'blue',
+    });
+    expect(of({ forged: made({ checks: broken }) })).toEqual({
+      kind: 'check',
+      text: 'Check failed',
+      tone: 'amber',
+    });
+    const undone = { kind: 'release', text: 'Release failed', tone: 'amber' };
+    expect(of({ forged: made({ released: live({ test: 'broke' }) }) })).toEqual(undone);
+    const trial = { script: 'test:live', end: broken as Checks };
+    expect(of({ forged: made({ released: live({ trial }) }) })).toEqual(undone);
+    expect(of({ forged: made() })).toEqual({
+      kind: 'change',
+      text: 'Change to review',
+      tone: 'blue',
+    });
+    expect(of({ forged: stopped('blocked') })).toEqual({
+      kind: 'stopped',
+      text: 'Forge stopped',
+      tone: 'amber',
+    });
+  });
+
+  it('names what goes on before all that was, and a question before a change', () => {
+    const one = task(1, {
+      forged: made(),
+      notes: [{ at: at(20), text: 'Which?', by: 'helm', asks: true }],
+    });
+
+    expect(standing(one, facts([], { forge: { task: 1, step: 'code' } }))).toEqual({
+      kind: 'works',
+      text: 'Forge is working',
+      tone: 'violet',
+    });
+    expect(standing(one, facts([], { forge: { task: 2, step: 'code' } }))?.kind).toBe('question');
+    // The user answered, and Helm did not read it yet.
+    expect(standing(one, facts([], { helm: { waits: [1] } as never }))?.kind).toBe('change');
+  });
+
+  it('is nothing for a closed task', () => {
+    const closed = { at: at(21), as: 'done' } as const;
+    expect(standing(task(1, { forged: made(), closed }), none)).toBeNull();
+  });
+});
+
+describe('waitsForYou', () => {
+  it('has the open tasks that wait for the user, the most important first', () => {
+    const tasks = [
+      task(1, { forged: made() }),
+      task(2, { forged: made(), priority: 'p1' }),
+      task(3),
+      task(4, { forged: made() }),
+      task(5, { forged: made(), closed: { at: at(21), as: 'done' } }),
+    ];
+    const known = facts(tasks, { forge: { task: 4, step: 'push' } });
+
+    expect(waitsForYou(known).map(({ id }) => id)).toEqual([2, 1]);
+    expect(waitsForYou({ ...known, board: null })).toEqual([]);
+  });
+});
+
+describe('changes', () => {
+  it('has each task with a change, the newest change first, also of a closed task', () => {
+    const tasks = [
+      task(1, { forged: made({ at: at(20) }), closed: { at: at(21), as: 'done' } }),
+      task(2, { forged: made({ at: at(22) }) }),
+      task(3, { forged: stopped('blocked') }),
+      task(4),
+    ];
+    expect(changes(tasks).map(({ id }) => id)).toEqual([2, 1]);
+  });
+});
+
+describe('the pushes', () => {
+  const ended = (id: number, end: Ended['end'], when: string): Ended => ({
+    did: 'ended',
+    who: 'forge',
+    at: when,
+    task: id,
+    end,
+    failed: null,
+    pull: null,
+  });
+  const push = (when: string) =>
+    made({ pushed: { ok: true, at: when, commit: 'c', base: 'main' } });
+  const midnight = (day: number) => new Date(2026, 11, day).getTime();
+
+  it('are the ends of Forge that left a branch on GitHub', () => {
+    const log = [
+      ended(1, 'pushed', at(20)),
+      ended(2, 'unreleased', at(20)),
+      ended(3, 'released', at(20)),
+      ended(4, 'broke', at(20)),
+      ended(5, 'failing', at(20)),
+      ended(6, 'waits', at(20)),
+      ended(7, 'blocked', at(20)),
+    ];
+    expect(pushes([], log)).toEqual([1, 2, 3, 4, 5].map((id) => ({ task: id, day: midnight(20) })));
+  });
+
+  it('count one push once, also when its release ended after midnight', () => {
+    const tasks = [task(1, { forged: push(at(20, '23:55')) }), task(2, { forged: push(at(21)) })];
+    const log = [
+      ended(1, 'released', at(21, '00:06')),
+      ended(3, 'pushed', at(22, '09:00')),
+      ended(3, 'pushed', at(22, '18:00')),
+      // The user pushed this one with the button, after the work had ended.
+      ended(2, 'waits', at(20)),
+    ];
+    expect(pushes(tasks, log)).toEqual([
+      { task: 1, day: midnight(21) },
+      { task: 3, day: midnight(22) },
+      { task: 2, day: midnight(21) },
+    ]);
+  });
+
+  it('are counted since Monday, and by the day for two weeks', () => {
+    const all = [11, 12, 20, 21, 25, 25].map((day, n) => ({ task: n, day: midnight(day) }));
+
+    expect(week(all, now)).toHaveLength(3);
+    // A Sunday is the last day of its week.
+    expect(week(all, new Date(at(20, '23:59')))).toHaveLength(1);
+
+    const days = chart(all, now);
+    expect(days).toHaveLength(14);
+    expect(days[0]).toEqual({ day: midnight(12), count: 1 });
+    expect(days.at(-1)).toEqual({ day: midnight(25), count: 2 });
+    expect(days.reduce((sum, { count }) => sum + count, 0)).toBe(5);
+  });
+});
+
+describe('the runs', () => {
+  const ran = (who: Ranged['who'], when: string): Ranged => ({
+    did: 'ran',
+    who,
+    at: when,
+    ran: { ok: true, at: when, by: 'claude', added: 1, summary: '' } as Ran,
+  });
+  const log: Entry[] = [
+    ran({ id: 2, name: 'New name' }, at(24)),
+    ran('radar', at(23)),
+    { did: 'sought', who: 'signal', at: at(22), ran: { ok: false } as never },
+    ran({ id: 2, name: 'Old name' }, at(21)),
+    ran({ id: 1, name: 'Other' }, at(20)),
+    { did: 'began', who: 'forge', at: at(19), task: 1 },
+  ];
+
+  it('are found by the agent, one of the user by its number', () => {
+    expect(runsOf(log, 'radar').map((one) => one.at)).toEqual([at(23)]);
+    expect(runsOf(log, 'signal').map((one) => one.at)).toEqual([at(22)]);
+    expect(runsOf(log, 2).map((one) => one.at)).toEqual([at(24), at(21)]);
+    expect(runsOf(log, 'forge')).toEqual([]);
+    expect(runsOf(null, 'radar')).toEqual([]);
+  });
+
+  it('know the tasks that they added, and no task of the user or of another agent', () => {
+    const added = at(23);
+    const tasks = [
+      task(1, { added }),
+      task(2, { added, by: 'you' }),
+      task(3, { added, agent: 'growth' }),
+      task(4, { added, agent: { id: 2, name: 'Old name' } }),
+      task(5, { added: at(24) }),
+    ];
+    const of = (who: Ranged['who']) => filed(tasks, ran(who, added)).map(({ id }) => id);
+
+    expect(of('radar')).toEqual([1]);
+    expect(of('beacon')).toEqual([3]);
+    expect(of({ id: 2, name: 'New name' })).toEqual([4]);
+  });
+
+  it('know the drafts that they wrote', () => {
+    const drafts = [
+      { id: 1, added: at(22) },
+      { id: 2, added: at(21) },
+    ] as never;
+    expect(written(drafts, { did: 'sought', who: 'signal', at: at(22), ran: {} as never })).toEqual(
+      [{ id: 1, added: at(22) }],
+    );
+  });
+});
+
+describe('steps', () => {
+  const rest = { task: null, step: null };
+  const on = { on: true, url: 'https://thing.example/' };
+  const off = { on: false, url: null };
+  const of = (
+    forged: Forged | undefined,
+    forge: Facts['forge'] = rest,
+    release: Facts['release'] = off,
+  ) => steps(task(1, { forged }), forge, release).map(({ text, state }) => `${text}: ${state}`);
+
+  it('has the five of the way of a change, always in the same order', () => {
+    expect(steps(task(1), rest, null).map(({ name }) => name)).toEqual([
+      'Change',
+      'Checks',
+      'Second reading',
+      'Pull request',
+      'Release',
+    ]);
+  });
+
+  it('says how far a change got', () => {
+    const review: Review = {
+      read: true,
+      at: at(20),
+      by: 'agy',
+      found: [],
+      then: null,
+      detail: null,
+    };
+    const pushed = { ok: true, at: at(20), commit: 'c', base: 'main' } as const;
+    const opened = { ok: true, at: at(20), number: 12 } as const;
+
+    expect(of(made({ review, pushed, opened }))).toEqual([
+      '1 file: done',
+      'Passed: done',
+      'Nothing found: done',
+      'Opened: done',
+      'Off: open',
+    ]);
+    expect(of(made({ checks: broken, more: 2 }), rest, on)).toEqual([
+      '3 files: done',
+      'Failed: bad',
+      'Not yet: open',
+      'Not yet: open',
+      'Not yet: open',
+    ]);
+    expect(of(made({ review: { ...review, found: ['x'], then: 'fixed' }, pushed }))).toEqual([
+      '1 file: done',
+      'Passed: done',
+      '1 corrected: done',
+      'Not made: open',
+      'Off: open',
+    ]);
+    expect(of(made({ review: { ...review, found: ['x', 'y'], then: 'same' } }))[2]).toBe(
+      '2 found: bad',
+    );
+  });
+
+  it('says how a release ended', () => {
+    const pushed = { ok: true, at: at(20), commit: 'c', base: 'main' } as const;
+    const end = (released: Released) => of(made({ pushed, released }), rest, on).slice(3);
+
+    expect(end(live())).toEqual(['Not needed: open', 'Released: done']);
+    expect(end(live({ test: 'broke' }))[1]).toBe('Failed: bad');
+    expect(end(live({ test: 'broke', undo: { ok: true, at: at(20), commit: 'd' } }))[1]).toBe(
+      'Undone: bad',
+    );
+    const no = { ok: false, at: at(20), why: 'down', detail: null, url: on.url } as const;
+    expect(end(no)).toEqual(['Not made: open', 'Not released: bad']);
+  });
+
+  it('shows what Forge does now, and nothing of the change that new work replaces', () => {
+    const old = made({ pushed: { ok: true, at: at(20), commit: 'c', base: 'main' } });
+
+    expect(of(old, { task: 1, step: 'code' })).toEqual([
+      'Running: now',
+      'Not yet: open',
+      'Not yet: open',
+      'Not yet: open',
+      'Off: open',
+    ]);
+    expect(of(made({ checks: undefined }), { task: 1, step: 'checks' })[1]).toBe('Running: now');
+    expect(of(made(), { task: 1, step: 'read' })[2]).toBe('Running: now');
+    expect(of(made(), { task: 1, step: 'open' })[3]).toBe('Running: now');
+    expect(of(made(), { task: 1, step: 'trial' }, on)[4]).toBe('Running: now');
+    // Forge corrects the change: the check that failed is why.
+    expect(of(made({ checks: broken }), { task: 1, step: 'fix' }).slice(0, 2)).toEqual([
+      'Running: now',
+      'Failed: bad',
+    ]);
+    // It works on another task.
+    expect(of(made(), { task: 2, step: 'code' })[0]).toBe('1 file: done');
+  });
+
+  it('says that there is no change when Forge left none', () => {
+    expect(of(stopped('blocked')).slice(0, 2)).toEqual(['Stopped: bad', 'Not yet: open']);
+  });
+});

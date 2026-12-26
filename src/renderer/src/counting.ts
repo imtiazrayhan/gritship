@@ -1,0 +1,232 @@
+// What the page counts and picks out of what the app said. Nothing here is a sentence, and nothing
+// asks the app, so all of it can be tested without a window. The days are those of this Mac.
+import type { Ended, Entry, Ranged, Searched } from '../../shared/activity';
+import type { Checks, Forged, Released, Task } from '../../shared/board';
+import type { Forge } from '../../shared/forge';
+import type { End } from '../../shared/helm';
+import type { Release } from '../../shared/release';
+import type { Draft } from '../../shared/signal';
+import type { Facts } from './desk';
+import type { Tone } from './Parts';
+import { ordered } from './planning';
+import { whoIs, type Who } from './route';
+import { wait } from './steering';
+
+/** What is out of the usual with a task: the badge that its row has. */
+export interface Standing {
+  /** works: an agent is on it. The others wait for the user. */
+  kind: 'works' | 'question' | 'check' | 'release' | 'change' | 'stopped';
+  text: string;
+  tone: Tone;
+}
+
+/** True when a check of the project ran on a change and failed. */
+export const failing = (checks: Checks | null | undefined): boolean =>
+  checks?.ran === true && checks.steps.some((step) => !step.ok);
+
+/** True when the live page or the script of the owner failed after a release. */
+const broke = (out: Extract<Released, { ok: true }>): boolean =>
+  out.test === 'broke' || failing(out.trial?.end);
+
+/** The badge of a task, or null when nothing is out of the usual with it. */
+export function standing(
+  task: Task,
+  { helm, forge }: Pick<Facts, 'helm' | 'forge'>,
+): Standing | null {
+  if (task.closed) return null;
+  if (forge.task === task.id) return { kind: 'works', text: 'Forge is working', tone: 'violet' };
+  if (wait(task, helm?.waits ?? []) === 'you') {
+    return { kind: 'question', text: 'Question for you', tone: 'blue' };
+  }
+  const did = task.forged;
+  if (!did) return null;
+  if (!did.ok) {
+    // Helm gives a task again for which no AI was there. So it does not wait for the user.
+    return did.why === 'later' ? null : { kind: 'stopped', text: 'Forge stopped', tone: 'amber' };
+  }
+  if (failing(did.checks)) return { kind: 'check', text: 'Check failed', tone: 'amber' };
+  if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
+  return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
+}
+
+/** The open tasks that wait for the user, the most important first. */
+export function waitsForYou(facts: Pick<Facts, 'board' | 'helm' | 'forge'>): Task[] {
+  return ordered(
+    (facts.board?.tasks ?? []).filter((task) => {
+      const stands = standing(task, facts);
+      return stands !== null && stands.kind !== 'works';
+    }),
+  );
+}
+
+/** A task with the change that Forge made for it. */
+export type ChangedTask = Task & { forged: Extract<Forged, { ok: true }> };
+
+/** The tasks with a change of Forge, open and closed, the newest change first. */
+export function changes(tasks: readonly Task[]): ChangedTask[] {
+  return tasks
+    .filter((task): task is ChangedTask => task.forged?.ok === true)
+    .sort((a, b) => b.forged.at.localeCompare(a.forged.at));
+}
+
+/** The midnight at which the day of a moment began on this Mac. `back` counts days before it. */
+export function dayOf(at: string | Date, back = 0): number {
+  const date = new Date(at);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - back).getTime();
+}
+
+/** One change that got to GitHub, on the day that began at `day`. */
+export interface Push {
+  task: number;
+  day: number;
+}
+
+/** The ends of the work of Forge that left a branch on GitHub. */
+const PUSHED: readonly End[] = ['pushed', 'unreleased', 'released', 'broke', 'failing'];
+
+/**
+ * The changes that got to GitHub, each task once a day. The log has the ones that Forge pushed by
+ * itself. A push with the button is only on its task, until Forge works on that task again.
+ */
+export function pushes(tasks: readonly Task[], log: readonly Entry[] | null): Push[] {
+  const ends = (log ?? []).filter(
+    (one): one is Ended => one.did === 'ended' && PUSHED.includes(one.end),
+  );
+  const all = [
+    ...ends.map(({ task, at }) => ({ task, day: dayOf(at) })),
+    ...tasks.flatMap(({ id, forged }) => {
+      const push = forged?.ok ? forged.pushed : undefined;
+      if (!push?.ok) return [];
+      // The end of that work is in the log already, perhaps on the next day.
+      const there = ends.some(({ task, at }) => task === id && at >= push.at);
+      return there ? [] : [{ task: id, day: dayOf(push.at) }];
+    }),
+  ];
+  return all.filter(
+    (one, n) => all.findIndex((other) => other.task === one.task && other.day === one.day) === n,
+  );
+}
+
+/** The pushes since Monday. */
+export function week(all: readonly Push[], now = new Date()): Push[] {
+  const monday = dayOf(now, (now.getDay() + 6) % 7);
+  return all.filter(({ day }) => day >= monday && day <= now.getTime());
+}
+
+/** How many changes were pushed on each of the last 14 days, today last. */
+export function chart(all: readonly Push[], now = new Date()): { day: number; count: number }[] {
+  return Array.from({ length: 14 }, (_, n) => {
+    const day = dayOf(now, 13 - n);
+    return { day, count: all.filter((one) => one.day === day).length };
+  });
+}
+
+/** A run of an agent that adds something, as the log has it. */
+export type Run = Ranged | Searched;
+
+/** The runs of one agent, the newest first. One of the user's own is found by its number. */
+export function runsOf(log: readonly Entry[] | null, who: Who): Run[] {
+  return (log ?? []).filter(
+    (one): one is Run => (one.did === 'ran' || one.did === 'sought') && whoIs(one.who) === who,
+  );
+}
+
+/** The tasks that a run added, as they are now. */
+export function filed(tasks: readonly Task[], { who, at }: Ranged): Task[] {
+  return tasks.filter(({ added, by, agent }) => {
+    if (added !== at || by === 'you') return false;
+    if (typeof who === 'object') return typeof agent === 'object' && agent.id === who.id;
+    return who === 'beacon' ? agent === 'growth' : !agent;
+  });
+}
+
+/** The drafts that a run of Signal wrote, as they are now. */
+export const written = (drafts: readonly Draft[], { at }: Searched): Draft[] =>
+  drafts.filter(({ added }) => added === at);
+
+/** One of the five steps on the way of a change. */
+export interface Stage {
+  name: string;
+  /** How it stands, in one or two words. */
+  text: string;
+  /** now: it goes on. bad: it failed, or left something for the user. open: it did not come yet, or does not come. */
+  state: 'done' | 'now' | 'bad' | 'open';
+}
+
+/** Where on the way Forge is at each step of its work. */
+const PLACES: Record<NonNullable<Forge['step']>, number> = {
+  code: 0,
+  fix: 0,
+  checks: 1,
+  read: 2,
+  push: 3,
+  open: 3,
+  release: 4,
+  trial: 4,
+};
+
+const YET = { text: 'Not yet', state: 'open' } as const;
+type Stands = Omit<Stage, 'name'>;
+
+function checked(checks: Checks | undefined): Stands {
+  if (!checks) return YET;
+  if (failing(checks)) return { text: 'Failed', state: 'bad' };
+  if (checks.ran) return { text: 'Passed', state: 'done' };
+  // A repo without a check is no fault. Any other reason is.
+  return checks.why === 'none'
+    ? { text: 'None', state: 'open' }
+    : { text: 'Not run', state: 'bad' };
+}
+
+function read(review: ChangedTask['forged']['review']): Stands {
+  if (!review) return YET;
+  if (!review.read) return { text: 'Failed', state: 'bad' };
+  const { found, then } = review;
+  if (!found.length) return { text: 'Nothing found', state: 'done' };
+  return then === 'fixed'
+    ? { text: `${found.length} corrected`, state: 'done' }
+    : { text: `${found.length} found`, state: 'bad' };
+}
+
+function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
+  // The main branch has the change, so GitHub has nothing to pull.
+  if (released?.ok) return { text: 'Not needed', state: 'open' };
+  // GritShip asks GitHub once. The user can have merged it since, so this does not say "Open".
+  if (opened?.ok) return { text: 'Opened', state: 'done' };
+  if (!pushed) return YET;
+  if (!pushed.ok) return { text: 'Not pushed', state: 'bad' };
+  return { text: 'Not made', state: opened ? 'bad' : 'open' };
+}
+
+function shipped(released: Released | undefined, on: boolean): Stands {
+  if (!released) return on ? YET : { text: 'Off', state: 'open' };
+  if (!released.ok) return { text: 'Not released', state: 'bad' };
+  if (!broke(released)) return { text: 'Released', state: 'done' };
+  return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
+}
+
+/** The five steps of the way of a change, and how far it got. */
+export function steps(task: Task, forge: Forge, release: Release | null): Stage[] {
+  const step = forge.task === task.id ? forge.step : null;
+  // New work begins from the newest state of the repo, so the change that is there counts no more.
+  const last = step === 'code' ? undefined : task.forged;
+  const did = last?.ok ? last : null;
+  const files = did ? did.files.length + did.more : 0;
+  const all: Stage[] = [
+    {
+      name: 'Change',
+      ...(did
+        ? { text: files === 1 ? '1 file' : `${files} files`, state: 'done' as const }
+        : last
+          ? { text: 'Stopped', state: 'bad' as const }
+          : YET),
+    },
+    { name: 'Checks', ...checked(did?.checks) },
+    { name: 'Second reading', ...read(did?.review) },
+    { name: 'Pull request', ...(did ? pulled(did) : YET) },
+    { name: 'Release', ...shipped(did?.released, release?.on === true) },
+  ];
+  return all.map((one, n) =>
+    step && PLACES[step] === n ? { ...one, text: 'Running', state: 'now' } : one,
+  );
+}
