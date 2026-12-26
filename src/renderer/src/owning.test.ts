@@ -7,15 +7,18 @@ import {
   called,
   full,
   halt,
+  halted,
   hints,
   intro,
   offer,
   outcome,
+  paced,
   pledge,
   reason,
   refusal,
   rule,
   stands,
+  tasked,
   type Now,
 } from './owning';
 
@@ -265,5 +268,47 @@ describe('called and offer', () => {
     expect(called('Check the docs')).toBe('"Check the docs"');
     expect(offer(false)).toBe('Run it now');
     expect(offer(true)).toBe('It is at work…');
+  });
+});
+
+describe('halted', () => {
+  const other = now({ other: 'Radar' });
+
+  it('says what stops a run, and before that what went wrong', () => {
+    expect(halted({ now: now(), atWork: false, fault: null })).toEqual([]);
+    expect(halted({ now: other, atWork: false, fault: 'It broke.' })).toEqual([
+      { text: 'It broke.', problem: true },
+      {
+        text: 'Your agents wait while Radar is at work: one run at a time spares your AI plan.',
+        problem: false,
+      },
+    ]);
+  });
+
+  it('says nothing of a wait to the agent that is at work, or before the board is known', () => {
+    const own = now({ own: 'Price watch' });
+    expect(halted({ now: own, atWork: true, fault: null })).toEqual([]);
+    expect(halted({ now: own, atWork: false, fault: null })).toHaveLength(1);
+    expect(halted({ now: null, atWork: false, fault: null })).toEqual([]);
+  });
+});
+
+describe('paced', () => {
+  it('says who starts the runs, and that Helm starts none while it is off', () => {
+    expect(paced('day', true)).toBe('Helm starts it once a day');
+    expect(paced('week', true)).toBe('Helm starts it once a week');
+    expect(paced('week', false)).toBe('Helm is off, so only you start it');
+    expect(paced('never', true)).toBe('Only you start it');
+    expect(paced('never', false)).toBe('Only you start it');
+  });
+});
+
+describe('tasked', () => {
+  it('names the tasks by their numbers, and counts those that do not fit', () => {
+    expect(tasked([])).toBe('No open task');
+    expect(tasked([17])).toBe('Task 17');
+    expect(tasked([16, 17])).toBe('Tasks 16 and 17');
+    expect(tasked([3, 16, 17])).toBe('Tasks 3, 16 and 17');
+    expect(tasked([3, 16, 17, 18, 20])).toBe('Tasks 3, 16 and 3 more');
   });
 });

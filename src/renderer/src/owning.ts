@@ -1,7 +1,7 @@
 // What the screen of one project says about the agents of the user's own: what such an agent can
 // do, how its last run ended, and why something that the user asked for was not done. Words only,
 // so they can be tested without a window.
-import type { Agent, Limits, Often, Unkept } from '../../shared/agents';
+import type { Agent, Limits, Often, Source, Unkept } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Board, Ran, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
@@ -33,12 +33,36 @@ export function intro(project: Project): string[] {
 export const ABOUT =
   'Each of these agents reads the product, does the assignment that you wrote, and adds tasks under its name. It changes nothing and it sends nothing.';
 
+/** The same in one line, under the name of an agent on its own screen. */
+export const DOES = 'Does your assignment and adds what it finds as tasks. It changes nothing.';
+
+/** What an agent gets of a service, in one line under its switch. READS in serving.ts says all of it. */
+export const GETS: Record<Source, string> = {
+  github: 'Before each run it gets the failed runs, the Dependabot alerts and the newest issues.',
+  gmail: 'Before each run it gets the newest mails that name the product.',
+};
+
 /** How often Helm starts an agent, as the user chooses it. */
 export const OFTEN: Record<Often, string> = {
   never: 'Never',
   day: 'Once a day',
   week: 'Once a week',
 };
+
+/** Who starts the runs of an agent, in a few words. `on` is how the switch of Helm stands. */
+export function paced(often: Often, on: boolean): string {
+  if (often === 'never') return 'Only you start it';
+  return on ? `Helm starts it ${OFTEN[often].toLowerCase()}` : 'Helm is off, so only you start it';
+}
+
+/** Tasks by their numbers, in a few words. The numbers that would not fit are counted. */
+export function tasked(ids: readonly number[]): string {
+  if (!ids.length) return 'No open task';
+  if (ids.length === 1) return `Task ${ids[0]}`;
+  const named = ids.length > 3 ? ids.slice(0, 2) : ids.slice(0, -1);
+  const rest = ids.length > 3 ? `${ids.length - 2} more` : ids.at(-1);
+  return `Tasks ${named.join(', ')} and ${rest}`;
+}
 
 /** By which rule Helm starts these agents. `gives` is true when Helm gives Forge tasks. */
 export function rule(gives: boolean): string {
@@ -120,6 +144,26 @@ export function halt({ project, ai, board, other, own, reading }: Now): string |
   if (own) return `Your other agents wait while ${called(own)} is at work: ${spares}`;
   if (other) return `Your agents wait while ${other} is at work: ${spares}`;
   return reading ? 'Your agents wait while GritShip reads the project.' : null;
+}
+
+/**
+ * What is said above everything else on the screen of an agent: what went wrong, and why no run of
+ * it can begin. The one that is at work waits for nothing.
+ */
+export function halted({
+  now,
+  atWork,
+  fault,
+}: {
+  now: Now | null;
+  atWork: boolean;
+  fault: string | null;
+}): Line[] {
+  const stop = now && !atWork ? halt(now) : null;
+  return [
+    ...(fault ? [{ text: fault, problem: true }] : []),
+    ...(stop ? [{ text: stop, problem: false }] : []),
+  ];
 }
 
 /** What a run does, said before the user starts one. `room` is the number of tasks that it may add. */
