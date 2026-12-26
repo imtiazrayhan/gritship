@@ -1,1 +1,44 @@
 /* The screens of Helm, Radar, Forge and Beacon. What every screen shares is in app.css. */
+
+/* A round of Helm is a row that opens in its place. */
+.rounds {
+  --cols: 96px minmax(0, 1fr);
+}
+
+.rounds summary {
+  list-style: none;
+}
+
+.rounds summary::-webkit-details-marker {
+  display: none;
+}
+
+.rounds summary:hover {
+  background: var(--over);
+}
+
+.rounds summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.rounds details[open] .go {
+  transform: rotate(90deg);
+  text-align: center;
+}
+
+/* The whole of a round stands under its line, after the column of the time. */
+.rounds details > div {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 0 48px 14px 132px;
+}
+
+/* Under a switch, the place for what goes on is there before it says something. */
+.choice > div > .told:empty {
+  margin-top: 0;
+}
+
+.choice form {
+  padding-top: 6px;
+}

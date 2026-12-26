@@ -5,18 +5,29 @@ import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
 import {
   ahead,
+  asked,
   busy,
+  cadence,
   caution,
   coming,
   duty,
   errand,
+  further,
+  gets,
+  goes,
+  habit,
   hint,
   idle,
+  paced,
   queue,
   rhythm,
   routine,
+  runs,
+  share,
+  spare,
   timed,
   told,
+  touched,
   upcoming,
   wait,
   wrong,
@@ -666,5 +677,116 @@ describe('wait', () => {
     expect(wait({ id: 3, notes: [mine, helms] }, [])).toBeNull();
     // The user answered the question, and Helm has not looked yet: Helm names the task then.
     expect(wait({ id: 3, notes: [{ ...helms, asks: true }, mine] }, [])).toBeNull();
+  });
+});
+
+describe('the short line under a switch', () => {
+  it('says what the switch does, with the numbers that Helm works by', () => {
+    expect(habit(pace)).toBe('Helm looks at the project every 10 minutes while GritShip runs.');
+    expect(share(pace)).toBe('The most important task that Forge can do alone, 3 a day at most.');
+    expect(cadence('beacon', pace)).toEqual({
+      title: 'Run every week',
+      words: 'Helm starts Beacon when its last run is 7 days old.',
+    });
+    expect(cadence('signal', pace)).toEqual({
+      title: 'Run every day',
+      words: 'Helm starts Signal when its last run is 24 hours old and fewer than 5 drafts wait.',
+    });
+    expect(further({ on: false, url: 'https://thing.example/' })).toBe(
+      'A change that passed every check also goes to the main branch.',
+    );
+    expect(further({ on: false, url: null })).toContain('name the live page first');
+    expect(cadence('beacon', { ...pace, beacon: 3 }).title).toBe('Run every 3 days');
+    expect(cadence('signal', { ...pace, signal: 48 }).title).toBe('Run every 48 hours');
+  });
+});
+
+describe('what stands in the open beside a switch that is on', () => {
+  const next: Due = { ok: true, at: null };
+  const helm = { on: true, beacon: { on: true, next }, signal: { on: true, next } };
+  const free = { atWork: false, stop: null };
+
+  it('is why Helm starts no run of an agent', () => {
+    expect(runs('beacon', helm, free)).toBe(true);
+    expect(runs('beacon', { ...helm, on: false }, free)).toBe(false);
+    expect(runs('beacon', helm, { ...free, stop: 'Claude Code is not ready.' })).toBe(false);
+    const full = { ...helm, beacon: { on: true, next: { ok: false, why: 'full' } as Due } };
+    expect(runs('beacon', full, free)).toBe(false);
+    // A run that goes on needs no reason.
+    expect(runs('beacon', full, { ...free, atWork: true })).toBe(true);
+  });
+
+  it('is why Forge gets no task now, and the number beside it says the same in short', () => {
+    const giving: Giving = { on: true, next: 1, today: 2, again: null };
+    const given = (more: Partial<Giving> = {}, on = true) => {
+      const lead = { on, pace, forge: { ...giving, ...more } };
+      return [gets(lead, { task: null, step: null }), spare(lead, more.on ?? true)];
+    };
+
+    expect(given()).toEqual([true, 'Helm gives one more']);
+    expect(given({ today: 0 })).toEqual([true, 'Helm gives 3 more at most']);
+    expect(given({ today: 3 })).toEqual([false, 'Helm gives the next one tomorrow']);
+    expect(given({ next: null })).toEqual([false, 'No open task fits now']);
+    expect(given({ again: at })).toEqual([false, 'Helm waits after a try that failed']);
+    expect(given({}, false)).toEqual([false, 'Helm is off']);
+    expect(given({ on: false })[1]).toBe('Helm gives Forge no task');
+    expect(gets({ on: false, pace, forge: giving }, { task: 4, step: 'code' })).toBe(true);
+  });
+});
+
+describe('asked', () => {
+  it('names the tasks that wait for Helm, and how many it deals with in a round', () => {
+    expect(asked([], pace)).toBe('No task waits for Helm');
+    expect(asked([9], pace)).toBe('On task 9');
+    expect(asked([12, 9], pace)).toBe('On tasks 9 and 12');
+    expect(asked([1, 2, 3, 4, 5, 6], pace)).toBe('Helm deals with 5 in a round');
+  });
+});
+
+describe('paced', () => {
+  it('says how often Helm looks, and nothing of that while no look comes by itself', () => {
+    expect(paced({ looks: at, pace })).toBe('Every 10 minutes');
+    expect(paced({ looks: null, pace })).toBe('Only when you have it look');
+  });
+});
+
+describe('goes', () => {
+  it('says what goes on for the task of Forge', () => {
+    expect(goes('checks')).toBe('The checks of the project run on the change');
+    expect(goes(null)).toBe('Forge is at rest');
+  });
+});
+
+describe('touched', () => {
+  const round: Round = {
+    at,
+    heard: { ok: true, by: 'claude', settled: 2, added: 0 },
+    radar: null,
+    beacon: null,
+    signal: null,
+    agents: [],
+    forge: { ok: true, task: 14, end: 'pushed' },
+  };
+  const under = (task: number, when: string) =>
+    ({ did: 'answered', who: 'helm', at: when, task, asks: false, changed: null }) as const;
+  const log = [
+    under(3, '2026-12-25T12:30:00.000Z'),
+    under(12, '2026-12-25T11:59:00.000Z'),
+    under(9, '2026-12-25T11:58:00.000Z'),
+    under(2, '2026-12-25T10:00:00.000Z'),
+  ];
+
+  it('finds the tasks that Helm answered under in a round, and the one that it gave Forge', () => {
+    expect(touched(round, log)).toEqual([9, 12, 14]);
+    expect(touched({ ...round, heard: null }, log)).toEqual([14]);
+    expect(touched({ ...round, forge: null }, log)).toEqual([9, 12]);
+  });
+
+  it('names a task once, and no wrong one when the log does not have all answers', () => {
+    expect(touched({ ...round, forge: { ok: true, task: 9, end: 'pushed' } }, log)).toEqual([
+      9, 12,
+    ]);
+    expect(touched(round, log.slice(3))).toEqual([14]);
+    expect(touched(round, null)).toEqual([14]);
   });
 });

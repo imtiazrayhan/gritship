@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Forge } from '../../shared/forge';
 import type { Giving, Helm } from '../../shared/helm';
 import type { Release } from '../../shared/release';
-import { Every, Give, Itself, LookNow, Rounds } from './Lead';
+import { Every, Give, Going, Itself, LookNow, Rounds } from './Lead';
 import { ahead, busy, caution, errand, rhythm, routine, TIMERS, upcoming } from './steering';
 
 const pace = {
@@ -58,14 +58,8 @@ const drawn = (
 ) =>
   renderToStaticMarkup(
     <>
-      <Itself
-        helm={known}
-        release={release}
-        doing={doing}
-        stop={null}
-        said={null}
-        turn={() => {}}
-      />
+      <Going helm={known} release={release} doing={doing} stop={null} said={null} />
+      <Itself helm={known} release={release} doing={doing} turn={() => {}} />
       <Give
         helm={known}
         release={release}
@@ -85,7 +79,7 @@ const drawn = (
           run={() => {}}
         />
       ))}
-      <Rounds helm={known} tasks={tasks} />
+      <Rounds helm={known} tasks={tasks} log={null} name="thing" />
       <LookNow helm={known} doing={doing} stop={null} paused={false} look={() => {}} />
     </>,
   ).replaceAll('&quot;', '"');

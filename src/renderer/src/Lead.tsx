@@ -1,81 +1,86 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import type { Entry } from '../../shared/activity';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Helm, Round } from '../../shared/helm';
+import type { Helm } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import type { Line } from './beaconing';
+import { Badge, More, Said, Switch } from './Parts';
 import { moment } from './planning';
+import { to } from './route';
 import {
   ahead,
   busy,
+  cadence,
   caution,
   duty,
   errand,
+  gets,
+  habit,
   NAMES,
+  NO_ROUND,
   queue,
   rhythm,
   routine,
+  runs,
+  share,
   timed,
   told,
+  touched,
   upcoming,
   wrong,
   type Timer,
 } from './steering';
+import { gist, when } from './telling';
 
 /**
- * One thing that Helm does behind a switch of its own: the switch, what comes next while it is
- * on, and what follows from it. That stands there before the user turns the switch on.
+ * One thing that Helm does behind a switch of its own. The long words about it are folded away
+ * and can be read before the user turns the switch on.
  */
 function Extra({
-  agent,
   title,
+  words,
   label,
   on,
   turning,
   turn,
   next,
-  words,
+  able,
+  long,
   children,
 }: {
-  /** The agent that Helm has work. */
-  agent: string;
   title: string;
+  /** What the switch does, in one line. */
+  words: string;
   /** What the switch is for, for a screen reader. */
   label: string;
   on: boolean;
   /** True while a turn of the switch is on its way. */
   turning: boolean;
   turn: (on: boolean) => void;
+  /** What comes next while the switch is on, or why nothing does. */
   next: string;
-  words: string[];
+  /** False while the switch can do nothing. Then `next` stands in the open. */
+  able: boolean;
+  long: readonly string[];
+  /** A warning, in the open. */
   children?: ReactNode;
 }) {
   return (
-    <section className="give" aria-label={`Helm and ${agent}`}>
-      <header>
-        <h3>{title}</h3>
-        <button
-          type="button"
-          role="switch"
-          className="switch"
-          aria-checked={on}
-          aria-label={label}
-          disabled={turning}
-          onClick={() => turn(!on)}
-        />
-        <span className="about" aria-hidden="true">
-          {on ? 'On' : 'Off'}
-        </span>
-      </header>
+    <Switch title={title} words={words} label={label} on={on} locked={turning} turn={turn}>
       {/* This changes while the agent works, also when nobody touches the screen. */}
-      <div aria-live="polite">{on && <p className="note">{next}</p>}</div>
-      {words.map((text) => (
-        <p className="about" key={text}>
-          {text}
-        </p>
-      ))}
+      <Said line={on && !able ? { text: next, problem: false } : null} />
       {children}
-    </section>
+      <More>
+        {on && able && <p className="note">{next}</p>}
+        {long.map((text) => (
+          <p className="about" key={text}>
+            {text}
+          </p>
+        ))}
+      </More>
+    </Switch>
   );
 }
 
@@ -97,50 +102,51 @@ const gives = ({ helm, release }: Pick<Told, 'helm' | 'release'>) =>
 /** True while a round goes on, also one that the user asked for a moment ago. */
 const atWork = ({ helm, doing }: Pick<Told, 'helm' | 'doing'>) => helm.busy || doing === 'look';
 
-/** The switch of Helm itself, and what Helm does and waits for now. On the screen of Helm. */
-export function Itself({
+/** What Helm does now, why it cannot look, and what the user's last press came to. At the top of its screen. */
+export function Going({
   stop,
   said,
-  turn,
   ...told
 }: Told & {
   /** Why Helm cannot look now, or null when it can. */
   stop: string | null;
   /** What a look or a turn of a switch came to, when there is something to say. */
   said: Line | null;
-  turn: (on: boolean) => void;
 }) {
+  const quiet = (text: string): Line => ({ text, problem: false });
+  const line = [
+    ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm)))] : []),
+    ...(stop ? [quiet(stop)] : []),
+    ...(said ? [said] : []),
+  ];
+  return <Said line={line} />;
+}
+
+/** The switch of Helm itself. On the screen of Helm. */
+export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }) {
   const { helm, doing } = told;
-  const others = timed(helm);
 
   return (
-    <section className="plan helm" aria-label="Helm">
-      <header>
-        <h2>Helm</h2>
-        <button
-          type="button"
-          role="switch"
-          className="switch"
-          aria-checked={helm.on}
-          aria-label="Helm works by itself for this project"
-          disabled={doing === 'turn'}
-          onClick={() => turn(!helm.on)}
-        />
-        <span className="about" aria-hidden="true">
-          {helm.on ? 'On' : 'Off'}
-        </span>
-      </header>
-      <p className="about">{duty(helm.pace)}</p>
-
-      <div className="told" aria-live="polite">
-        <p className="note">{rhythm(helm.on, helm.pace, gives(told), others)}</p>
-        <p className="note">
-          {atWork(told) ? busy(gives(told), others) : queue(helm.waits.length, helm.pace)}
-        </p>
-        {stop && <p className="note">{stop}</p>}
-        {said && <p className={said.problem ? 'note problem' : 'note'}>{said.text}</p>}
-      </div>
-    </section>
+    <Switch
+      title="Work by itself"
+      words={habit(helm.pace)}
+      label="Helm works by itself for this project"
+      on={helm.on}
+      locked={doing === 'turn'}
+      turn={turn}
+    >
+      <More>
+        {[
+          duty(helm.pace),
+          rhythm(helm.on, helm.pace, gives(told), timed(helm)),
+          queue(helm.waits.length, helm.pace),
+        ].map((text) => (
+          <p className="about" key={text}>
+            {text}
+          </p>
+        ))}
+      </More>
+    </Switch>
   );
 }
 
@@ -166,16 +172,17 @@ export function Give({
 
   return (
     <Extra
-      agent="Forge"
-      title="Tasks for Forge"
+      title="Take tasks from Helm"
+      words={share(helm.pace)}
       label="Helm gives Forge tasks of this project by itself"
       on={gives(told)}
       turning={doing === 'give'}
       turn={give}
       next={ahead(helm, smith, tasks)}
-      words={errand(gives(told), helm.pace)}
+      able={gets(helm, smith)}
+      long={[...errand(gives(told), helm.pace), ...(limit.problem ? [] : [limit.text])]}
     >
-      <p className={limit.problem ? 'note problem' : 'note'}>{limit.text}</p>
+      {limit.problem && <p className="note problem">{limit.text}</p>}
     </Extra>
   );
 }
@@ -196,48 +203,85 @@ export function Every({
 
   return (
     <Extra
-      agent={NAMES[which]}
-      title={`Runs of ${NAMES[which]}`}
+      {...cadence(which, helm.pace)}
       label={`Helm has ${NAMES[which]} run for this project by itself`}
       on={helm[which].on}
       turning={doing === which}
       turn={(on) => run(which, on)}
       next={upcoming(which, { ...helm, busy: atWork(told) }, works)}
-      words={routine(which, helm[which].on, helm.pace, gives(told))}
+      able={runs(which, helm, works)}
+      long={routine(which, helm[which].on, helm.pace, gives(told))}
     />
   );
 }
 
-/** What Helm did in its last rounds, the newest first. On the screen of Helm. */
+/** How many rounds show before the user asks for more. */
+const FIRST = 5;
+
+/**
+ * What Helm did in its last rounds, the newest first. On the screen of Helm. Each is one line, and
+ * opens to the whole of it with a link to each of its tasks.
+ */
 export function Rounds({
   helm,
   tasks,
-}: Pick<Told, 'helm'> & { tasks: readonly Pick<Task, 'id' | 'title'>[] }) {
-  const entry = (round: Round) => (
-    <li key={round.at} className={wrong(round) ? 'no' : ''}>
-      <span className="by">{moment(round.at)}</span>
-      <p>{told(round, tasks)}</p>
-    </li>
-  );
+  log,
+  name,
+}: Pick<Told, 'helm'> & {
+  tasks: readonly Pick<Task, 'id' | 'title'>[];
+  /** What the agents did. It names the tasks that Helm answered under. */
+  log: readonly Entry[] | null;
+  /** The name of the project, for the links. */
+  name: string;
+}) {
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const { rounds } = helm;
+  if (!rounds.length) return <p className="body note">{NO_ROUND}</p>;
+  const left = all ? 0 : rounds.length - FIRST;
+
+  const more = () => {
+    flushSync(() => setAll(true));
+    // The button is gone now. Without this the next Tab would begin at the top of the page.
+    list.current?.children[FIRST]?.querySelector('summary')?.focus();
+  };
 
   return (
-    <>
-      {helm.rounds.length > 0 && (
-        <ol className="rounds" aria-label="The last round of Helm">
-          {helm.rounds.slice(0, 1).map(entry)}
-        </ol>
+    <div className="list rounds">
+      <ul ref={list}>
+        {(all ? rounds : rounds.slice(0, FIRST)).map((round) => (
+          <li key={round.at} className={wrong(round) ? 'no' : ''}>
+            <details>
+              <summary className="line">
+                <span className="about">{when(round.at)}</span>
+                <span>
+                  {gist(round, log)} {wrong(round) && <Badge tone="amber">Something failed</Badge>}
+                </span>
+                <span className="go" aria-hidden="true">
+                  ›
+                </span>
+              </summary>
+              <div>
+                <p>{told(round, tasks)}</p>
+                <p className="hint">{moment(round.at)}</p>
+                {touched(round, log).map((id) => (
+                  <a key={id} href={to(name, { on: 'task', id })}>{`Open task ${id}`}</a>
+                ))}
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+      {left > 0 && (
+        <button type="button" className="foot" onClick={more}>
+          {`Show ${left} more`}
+        </button>
       )}
-      {helm.rounds.length > 1 && (
-        <details className="shut">
-          <summary>Earlier rounds</summary>
-          <ol className="rounds">{helm.rounds.slice(1).map(entry)}</ol>
-        </details>
-      )}
-    </>
+    </div>
   );
 }
 
-/** The button that has Helm look now. On the screen of Helm. */
+/** The button that has Helm look now. In the head of the screen of Helm. */
 export function LookNow({
   stop,
   paused,
@@ -250,15 +294,13 @@ export function LookNow({
   look: () => void;
 }) {
   return (
-    <div className="actions">
-      <button
-        type="button"
-        className="button"
-        disabled={atWork(told) || told.doing !== null || paused || stop !== null}
-        onClick={look}
-      >
-        {atWork(told) ? 'Helm is at work…' : 'Have Helm look now'}
-      </button>
-    </div>
+    <button
+      type="button"
+      className="button primary"
+      disabled={atWork(told) || told.doing !== null || paused || stop !== null}
+      onClick={look}
+    >
+      {atWork(told) ? 'Helm is at work…' : 'Have Helm look now'}
+    </button>
   );
 }

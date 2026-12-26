@@ -19,6 +19,7 @@ const drawn = (release: Release, more: { doing?: boolean; unnamed?: string } = {
       turn={() => {}}
       unnamed={more.unnamed ?? null}
       choose={() => {}}
+      settings="#/p/thing/settings"
     />,
   ).replaceAll('&quot;', '"');
 const field = (html: string) => /<input id="proof"[^>]*>/.exec(html)?.[0];

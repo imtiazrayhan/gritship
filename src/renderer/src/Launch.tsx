@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import type { Release } from '../../shared/release';
 import { mandate, proof } from './forging';
+import { More, Said, Switch } from './Parts';
 import { SAME_AS_SPEED } from './serving';
+import { further } from './steering';
 
 /** The field for the script of the owner that tests the live site after a release. */
 function Proof({
@@ -28,25 +30,27 @@ function Proof({
 
   return (
     <>
-      {proof(release).map((text) => (
-        <p className="about" key={text}>
-          {text}
-        </p>
-      ))}
-      <form className="add" onSubmit={submit}>
+      <form className="words" onSubmit={submit}>
         <label htmlFor="proof">Your script that tests the live site</label>
-        <div className="field">
-          <input
-            id="proof"
-            type="text"
-            value={script}
-            onChange={(event) => setScript(event.target.value)}
-            placeholder="test:live"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            disabled={doing}
-          />
+        <More title="What this script does">
+          {proof(release).map((text) => (
+            <p className="about" key={text}>
+              {text}
+            </p>
+          ))}
+        </More>
+        <input
+          id="proof"
+          type="text"
+          value={script}
+          onChange={(event) => setScript(event.target.value)}
+          placeholder="test:live"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          disabled={doing}
+        />
+        <div className="row">
           <button type="submit" className="button" disabled={!able}>
             Save
           </button>
@@ -65,9 +69,7 @@ function Proof({
           )}
         </div>
       </form>
-      <div className="told" aria-live="polite">
-        {said && <p className="note problem">{said}</p>}
-      </div>
+      <Said line={said ? { text: said, problem: true } : null} />
     </>
   );
 }
@@ -83,6 +85,7 @@ export function Launch({
   turn,
   unnamed,
   choose,
+  settings,
 }: {
   release: Release;
   /** True while a turn of the switch is on its way: the app looks at the page first. */
@@ -93,6 +96,8 @@ export function Launch({
   /** Why the last name of a script was not taken, when it was not. */
   unnamed: string | null;
   choose: (script: string) => void;
+  /** The address of Settings, where the part "Page speed" is. */
+  settings: string;
 }) {
   // The address as the user types it. It starts as the one that was saved.
   const [url, setUrl] = useState(release.url ?? '');
@@ -105,46 +110,41 @@ export function Launch({
   };
 
   return (
-    <section className="plan launch" aria-label="Release">
-      <header>
-        <h2>Release</h2>
-        <button
-          type="button"
-          role="switch"
-          className="switch"
-          aria-checked={release.on}
-          aria-label="Forge releases by itself for this project"
-          disabled={!able}
-          onClick={() => turn(!release.on, url)}
-        />
-        <span className="about" aria-hidden="true">
-          {release.on ? 'On' : 'Off'}
-        </span>
-      </header>
-      <p className="about">{mandate(release)}</p>
-      <form className="add" onSubmit={submit}>
+    <Switch
+      title="Release changes by itself"
+      words={further(release)}
+      label="Forge releases by itself for this project"
+      on={release.on}
+      locked={!able}
+      turn={(on) => turn(on, url)}
+    >
+      <More>
+        <p className="about">{mandate(release)}</p>
+      </More>
+      <form className="words" onSubmit={submit}>
         <label htmlFor="live">The live page of the product</label>
-        <div className="field">
-          <input
-            id="live"
-            type="text"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="www.your-product.com"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            // While the switch is on, this is the page that releases are tested on.
-            disabled={doing || release.on}
-          />
-        </div>
+        <input
+          id="live"
+          type="text"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="www.your-product.com"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          // While the switch is on, this is the page that releases are tested on.
+          disabled={doing || release.on}
+        />
         <p className="note">{SAME_AS_SPEED}</p>
+        <a href={settings}>Open Settings</a>
       </form>
-      <div className="told" aria-live="polite">
-        {doing && <p className="note">GritShip looks at the page…</p>}
-        {said && <p className="note problem">{said}</p>}
-      </div>
+      <Said
+        line={[
+          ...(doing ? [{ text: 'GritShip looks at the page…', problem: false }] : []),
+          ...(said ? [{ text: said, problem: true }] : []),
+        ]}
+      />
       <Proof release={release} doing={doing} said={unnamed} choose={choose} />
-    </section>
+    </Switch>
   );
 }

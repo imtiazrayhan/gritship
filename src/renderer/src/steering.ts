@@ -1,8 +1,10 @@
 // What the screen of one project says about Helm, the agent that leads the others. Words only,
 // so they can be tested without a window.
+import type { Entry } from '../../shared/activity';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
+import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
@@ -342,4 +344,97 @@ export function wait(
   if (waits.includes(task.id)) return 'helm';
   // Only words of Helm have the mark: the app drops it from any other when it reads the board.
   return task.notes?.findLast((note) => note.by !== 'forge')?.asks ? 'you' : null;
+}
+
+// ---- The short words of the screens: under a switch, beside a number and in a row.
+
+/** What Helm does while its own switch is on. */
+export const habit = (pace: Pace): string =>
+  `Helm looks at the project every ${pace.every} minutes while GritShip runs.`;
+
+/** What Helm does while the switch for Forge is on. */
+export const share = (pace: Pace): string =>
+  `The most important task that Forge can do alone, ${pace.day} a day at most.`;
+
+/** What Forge does with a change while the release switch is on. Without a live page it cannot be turned on. */
+export const further = ({ on, url }: Release): string =>
+  on || url
+    ? 'A change that passed every check also goes to the main branch.'
+    : 'A change that passed every check also goes to the main branch. To switch it on, name the live page first.';
+
+/** What Helm does while the switch for Beacon or Signal is on: a title, and a line under it. */
+export function cadence(which: Timer, pace: Pace): { title: string; words: string } {
+  if (which === 'beacon') {
+    return {
+      title: `Run every ${pace.beacon === 7 ? 'week' : `${pace.beacon} days`}`,
+      words: `Helm starts Beacon when its last run is ${pace.beacon} days old.`,
+    };
+  }
+  return {
+    title: `Run every ${pace.signal === 24 ? 'day' : `${pace.signal} hours`}`,
+    words: `Helm starts Signal when its last run is ${pace.signal} hours old and fewer than ${pace.drafts} drafts wait.`,
+  };
+}
+
+/** False while the switch for an agent can do nothing. `upcoming` says why, and that must be seen. */
+export const runs = (
+  which: Timer,
+  helm: Pick<Helm, 'on' | Timer>,
+  { atWork, stop }: { atWork: boolean; stop: string | null },
+): boolean => atWork || (helm.on && stop === null && helm[which].next.ok);
+
+/** False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. */
+export const gets = (
+  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  smith: Forge,
+): boolean =>
+  smith.task !== null ||
+  (on && forge.next !== null && forge.again === null && forge.today < pace.day);
+
+/** What Helm can still give Forge today. `gives` is true when it gives Forge tasks. */
+export function spare(
+  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  gives: boolean,
+): string {
+  if (!gives) return 'Helm gives Forge no task';
+  if (!on) return 'Helm is off';
+  const left = pace.day - forge.today;
+  if (left <= 0) return 'Helm gives the next one tomorrow';
+  if (forge.next === null) return 'No open task fits now';
+  if (forge.again) return 'Helm waits after a try that failed';
+  return left === 1 ? 'Helm gives one more' : `Helm gives ${left} more at most`;
+}
+
+/** How often Helm looks. It stands beside when the next look is. */
+export const paced = ({ looks, pace }: Pick<Helm, 'looks' | 'pace'>): string =>
+  looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
+
+/** The tasks that wait for Helm, by their numbers. */
+export function asked(waits: readonly number[], pace: Pace): string {
+  if (waits.length === 0) return 'No task waits for Helm';
+  if (waits.length > pace.once) return `Helm deals with ${pace.once} in a round`;
+  const all = [...waits].sort((a, b) => a - b);
+  if (all.length === 1) return `On task ${all[0]}`;
+  return `On tasks ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+}
+
+/** What goes on for the task that Forge works on. */
+export function goes(step: Forge['step']): string {
+  const text = step ? STEPS[step] : 'Forge is at rest';
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Said where the rounds stand while there is none. */
+export const NO_ROUND = 'Helm has done nothing in this project yet.';
+
+/** The tasks of a round that a row of it can open: the ones answered under, and the one that Forge got. */
+export function touched({ at, heard, forge }: Round, log: readonly Entry[] | null): number[] {
+  // A round keeps the number of its answers only. As `gist` does, this takes the newest ones when
+  // it ended, and none when the log does not have them all.
+  const settled = heard?.ok ? heard.settled : 0;
+  const under = (log ?? [])
+    .flatMap((one) => (one.did === 'answered' && one.at <= at ? [one.task] : []))
+    .slice(0, settled);
+  const ids = [...(under.length === settled ? under : []), ...(forge ? [forge.task] : [])];
+  return [...new Set(ids)].sort((a, b) => a - b);
 }
