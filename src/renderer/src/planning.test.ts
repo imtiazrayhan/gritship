@@ -4,16 +4,22 @@ import type { Board, Ran, Task, Unchanged, Unlisted, Unrun } from '../../shared/
 import type { Project } from '../../shared/project';
 import {
   advised,
+  aside,
+  bare,
   doer,
   ending,
+  filer,
   fresh,
+  headed,
   held,
+  load,
   ordered,
   outcome,
   paragraphs,
   pledge,
   rank,
   refusal,
+  refused,
   signed,
   split,
   tally,
@@ -450,5 +456,74 @@ describe('refusal', () => {
       expect(refusal(why as Unchanged, detail), why).toBe(words);
     }
     expect(refusal('many', null)).toBe('This task takes no more comments.');
+  });
+});
+
+describe('load', () => {
+  it('counts the open tasks beside what the board takes', () => {
+    expect(load(15, 40)).toBe('15 open tasks. The board takes 40.');
+    expect(load(1, 40)).toBe('One open task. The board takes 40.');
+    expect(load(0, 40)).toBe('No open task. The board takes 40.');
+  });
+});
+
+describe('bare', () => {
+  it('says of each view that it has no task', () => {
+    expect(bare('open')).toBe('No task is open.');
+    expect(bare('waiting')).toBe('No task waits for you.');
+    expect(bare('closed')).toBe('No task is closed.');
+  });
+});
+
+describe('filer', () => {
+  const at = '2026-12-25T18:27:45.073Z';
+
+  it('names who filed a task', () => {
+    const own = { id: 1, name: 'Issue reader' };
+    expect(filer(task(1, { by: 'you' }), [])).toBe('you');
+    expect(filer(task(1), [])).toBe('radar');
+    expect(filer(task(1, { agent: 'growth' }), [])).toBe('beacon');
+    expect(filer(task(1, { agent: own }), [])).toEqual(own);
+  });
+
+  it('knows a part of a task that Helm split by the answer that Helm wrote then', () => {
+    const answered = task(20, { by: 'you', notes: [{ at, text: 'I split it.', by: 'helm' }] });
+    const part = task(21, { added: at });
+
+    expect(filer(part, [answered, part])).toBe('helm');
+    // Words of the user or of Forge at that moment say nothing of Helm.
+    const other = task(20, { notes: [{ at, text: 'Split it.' }] });
+    expect(filer(part, [other, part])).toBe('radar');
+  });
+});
+
+describe('headed', () => {
+  it('says under the title which task it is, how it ranks and who it is from', () => {
+    expect(headed(task(9, { priority: 'p1' }), 'Radar')).toBe(
+      'Task 9. Broken or unsafe. From Radar.',
+    );
+    expect(headed(task(12, { priority: 'p2' }), 'you')).toBe('Task 12. Improvement. From you.');
+  });
+});
+
+describe('aside', () => {
+  it('says how a task was closed, and of an open one that it waits for Helm or is new', () => {
+    const closed = { at: '2026-12-25T09:00:00.000Z', as: 'unwanted' } as const;
+    expect(aside(task(1, { closed }), false, true)).toBe('Not wanted');
+    expect(aside(task(1), true, true)).toBe('Waits for Helm');
+    expect(aside(task(1), false, true)).toBe('New');
+    expect(aside(task(1), false, false)).toBeNull();
+  });
+});
+
+describe('refused', () => {
+  it('names the task only where another one is on the screen', () => {
+    const said = { at: 7, text: 'This task is closed.' };
+    expect(refused(said, 7)).toBe('This task is closed.');
+    expect(refused(said, 9)).toBe('Task 7. This task is closed.');
+    expect(refused(said, null)).toBe('Task 7. This task is closed.');
+    expect(refused({ at: null, text: 'Write a few words first.' }, null)).toBe(
+      'Write a few words first.',
+    );
   });
 });

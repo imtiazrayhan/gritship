@@ -1,5 +1,6 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
+import type { AiState } from '../../shared/ai';
 import type { Checks, Filed, Forged, Task } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
@@ -65,6 +66,16 @@ export function refusal(why: Unstarted, detail: string | null): string {
       return `Forge works on ${detail ? `task ${detail}` : 'another task'} of this project now. It does one task at a time.`;
   }
 }
+
+/** Why Forge cannot begin now, or null when it can. `reading` is true while GritShip reads the project. */
+export function stopped(ai: Pick<AiState, 'models'>, reading: boolean): string | null {
+  if (!ai.models) return trouble('ai', null);
+  // A reading replaces what the agents work from, so Forge waits for it like Radar.
+  return reading ? 'Forge waits while GritShip reads the project.' : null;
+}
+
+/** What is said in place of a change while there is none. */
+export const UNMADE = 'This task has no change of Forge.';
 
 const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 
@@ -565,6 +576,30 @@ export function ship(did: Forged | undefined): string | null {
   return did.pushed ? 'Try the push again' : 'Commit and push the branch';
 }
 
+/** The one thing that comes next for a task with Forge. */
+export interface Next {
+  /** wait: Forge is at work on it. pull: open the pull request. push: push the change. code: have Forge work. */
+  act: 'wait' | 'pull' | 'push' | 'code';
+  /** What its button says. */
+  text: string;
+}
+
+/**
+ * The first thing that fits a task, or null. The screen puts it in its head, and draws no second
+ * button for it. `at` is the number of the task that Forge works on, or null.
+ */
+export function next(
+  task: Pick<Task, 'id' | 'auto' | 'closed' | 'outside' | 'forged'>,
+  project: Pick<Project, 'repo'>,
+  at: number | null,
+): Next | null {
+  if (at === task.id) return { act: 'wait', text: offer(task, at) };
+  if (shipped(task.forged)?.sent) return { act: 'pull', text: way(task.forged) };
+  const push = ship(task.forged);
+  if (push) return { act: 'push', text: push };
+  return able(task, project) ? { act: 'code', text: offer(task, at) } : null;
+}
+
 /** What the button of the checks says. */
 export function recheck(checks: Checks | undefined): string {
   return checks ? 'Run the checks again' : 'Run the checks';
@@ -597,6 +632,27 @@ export function named(path: string): string {
 /** The text of a change with every letter in sight. Its tabs and its line ends stay. */
 export function plain(text: string): string {
   return text.replace(/(?![\n\t]|\r\n)[\p{Cc}\p{Cf}]/gu, seen);
+}
+
+/** One line of the text of a change. head: what git says about the file and the place in it. */
+export interface Marked {
+  text: string;
+  kind: 'head' | 'same' | 'added' | 'removed';
+}
+
+/** The text of a change line by line, with every letter in sight. */
+export function marked(text: string): Marked[] {
+  let inside = false;
+  return plain(text)
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => {
+      // Above the first place, a line with these signs names the file. Under it, it is one of the file.
+      if (line.startsWith('@@')) inside = true;
+      if (!inside || /^[@\\]/.test(line)) return { text: line, kind: 'head' };
+      const kind = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'same';
+      return { text: line, kind };
+    });
 }
 
 /** What is said under the changes to a file, or null when they are shown whole. */

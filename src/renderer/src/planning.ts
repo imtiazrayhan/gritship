@@ -1,6 +1,7 @@
 // What the screen of one project says about its tasks, about a run of Radar, the agent that
 // finds the work, and about what the user does with a task. Words only, so they can be tested
 // without a window.
+import type { Doer } from '../../shared/activity';
 import type { Agent } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type {
@@ -18,6 +19,7 @@ import type {
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { blocked, trouble } from './reading';
+import type { TASKS } from './route';
 
 /** A number of tasks in words. */
 export const count = (tasks: number) =>
@@ -240,4 +242,62 @@ export function paragraphs(text: string): string[] {
     .split('\n')
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+/** What stands under the title of the list: how many tasks are open, and how many the board takes. */
+export function load(open: number, takes: number): string {
+  const many = open === 0 ? 'No open task' : open === 1 ? 'One open task' : `${open} open tasks`;
+  return `${many}. The board takes ${takes}.`;
+}
+
+/** What a view of the list says when it has no task. */
+export function bare(tab: (typeof TASKS)[number]): string {
+  return {
+    open: 'No task is open.',
+    waiting: 'No task waits for you.',
+    closed: 'No task is closed.',
+  }[tab];
+}
+
+/**
+ * Who filed a task. `tasks` are all of the board: a part of a task that Helm split has no mark of
+ * its own, but it was added at the moment of the answer that Helm wrote under the one it split.
+ */
+export function filer(
+  { by, agent, added }: Pick<Task, 'by' | 'agent' | 'added'>,
+  tasks: readonly Pick<Task, 'notes'>[],
+): Doer | 'you' {
+  if (by === 'you') return 'you';
+  if (agent) return agent === 'growth' ? 'beacon' : agent;
+  const split = tasks.some(({ notes }) =>
+    notes?.some((note) => note.by === 'helm' && note.at === added),
+  );
+  return split ? 'helm' : 'radar';
+}
+
+/** What stands under the title of one task. `from` is the name of who filed it, or `you`. */
+export function headed({ id, priority }: Pick<Task, 'id' | 'priority'>, from: string): string {
+  return `Task ${id}. ${rank(priority)}. From ${from}.`;
+}
+
+/**
+ * What else there is to say of how a task stands, in a word or two, beside its badge: how it was
+ * closed, that it waits for a look of Helm, or that the last run added it.
+ */
+export function aside(
+  { closed }: Pick<Task, 'closed'>,
+  waits: boolean,
+  isNew: boolean,
+): string | null {
+  if (closed) return verdict(closed.as);
+  if (waits) return 'Waits for Helm';
+  return isNew ? 'New' : null;
+}
+
+/**
+ * Why something was not done with a task. Forge can fail to begin after the user left the screen of
+ * its task, so another screen names it. `on` is the task on the screen, or null.
+ */
+export function refused({ at, text }: { at: number | null; text: string }, on: number | null) {
+  return at === null || at === on ? text : `Task ${at}. ${text}`;
 }

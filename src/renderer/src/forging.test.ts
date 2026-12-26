@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { AiState } from '../../shared/ai';
 import type { Checks, Forged } from '../../shared/board';
 import {
   able,
   amiss,
   launched,
   mandate,
+  marked,
   named,
+  next,
   offer,
   outcome,
   plain,
@@ -22,6 +25,7 @@ import {
   ship,
   shipped,
   shown,
+  stopped,
   switched,
   tally,
   unturned,
@@ -1020,5 +1024,83 @@ describe('shown', () => {
     expect(shown({ ok: false, why: 'failed', detail: null })).toBe(
       'git could not show this change.',
     );
+  });
+});
+
+describe('marked', () => {
+  it('tells the lines that were added and taken out from the rest, and leaves none out', () => {
+    const text =
+      'diff --git a/x.sql b/x.sql\n--- a/x.sql\n+++ b/x.sql\n@@ -1,3 +1,3 @@\n same\n--- old\n+++ new\n';
+
+    expect(marked(text)).toEqual([
+      { text: 'diff --git a/x.sql b/x.sql', kind: 'head' },
+      { text: '--- a/x.sql', kind: 'head' },
+      { text: '+++ b/x.sql', kind: 'head' },
+      { text: '@@ -1,3 +1,3 @@', kind: 'head' },
+      { text: ' same', kind: 'same' },
+      // Under the first @@ these are lines of the file, and not its names.
+      { text: '--- old', kind: 'removed' },
+      { text: '+++ new', kind: 'added' },
+    ]);
+  });
+
+  it('shows what cannot be seen in a line', () => {
+    expect(marked('@@ -1 +1 @@\n+if (admin\u202E) {\n')[1]).toEqual({
+      text: '+if (admin\\u{202e}) {',
+      kind: 'added',
+    });
+  });
+});
+
+describe('next', () => {
+  const project = { repo: 'https://github.com/owner/thing' };
+  const push = { ok: true, at, commit: 'a'.repeat(40), base: 'main' };
+  const step = (forged?: Forged, on: number | null = null, more: object = {}) =>
+    next({ id: 4, auto: true, ...(forged && { forged }), ...more }, project, on);
+
+  it('is the first thing that fits', () => {
+    expect(step(change({ pushed: push }), 4)).toEqual({ act: 'wait', text: 'Forge is at work…' });
+    expect(step(change({ pushed: push }))).toEqual({
+      act: 'pull',
+      text: 'Open the pull request page',
+    });
+    expect(step(change({ pushed: push, opened: { ok: true, at, number: 12 } }))?.text).toBe(
+      'Open pull request 12',
+    );
+    expect(step(change())).toEqual({ act: 'push', text: 'Commit and push the branch' });
+    expect(step()).toEqual({ act: 'code', text: 'Have Forge do this' });
+    expect(step(left('blocked'))).toEqual({ act: 'code', text: 'Have Forge do this' });
+  });
+
+  it('has Forge work again when the change is on the main branch', () => {
+    const released = {
+      ok: true,
+      at,
+      commit: 'a',
+      base: 'main',
+      url: 'https://a.example',
+      test: 'held',
+    };
+    expect(step(change({ pushed: push, released }))).toEqual({
+      act: 'code',
+      text: 'Have Forge start again',
+    });
+  });
+
+  it('is nothing for a task that Forge cannot do, and still the push of a closed one', () => {
+    const closed = { at, as: 'done' };
+    expect(step(undefined, null, { auto: false })).toBeNull();
+    expect(step(undefined, null, { closed })).toBeNull();
+    expect(step(change(), null, { closed })?.act).toBe('push');
+  });
+});
+
+describe('stopped', () => {
+  it('says why Forge cannot begin: no AI is ready, or GritShip reads the project', () => {
+    const ai = (models: object | null) => ({ models }) as AiState;
+    expect(stopped(ai({}), false)).toBeNull();
+    expect(stopped(ai({}), true)).toBe('Forge waits while GritShip reads the project.');
+    expect(stopped(ai(null), true)).toContain('AI');
+    expect(stopped(ai(null), true)).not.toContain('Forge waits');
   });
 });
