@@ -253,6 +253,8 @@ describe('run', () => {
     expect(job?.edit).toBeUndefined();
     expect(job?.sites).toBeUndefined();
     expect(job?.model).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
+    // The guide of Radar goes with the request, when the app has one.
+    expect(job?.skill).toBe('radar');
     expect(board.last).toEqual({
       ok: true,
       at: date,

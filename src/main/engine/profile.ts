@@ -22,6 +22,7 @@ import { claude } from './claude';
 import { aiState } from './connect';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
+import { skill } from './skill';
 
 interface Agent {
   id: AgentId;
@@ -231,6 +232,7 @@ export const live =
       down: {},
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
+      skill,
     });
 
 const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });

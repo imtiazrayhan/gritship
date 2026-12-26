@@ -108,7 +108,7 @@ function save(folder: string, last: Ran): void {
 }
 
 /** Beacon as the run of Radar needs it: its mark, its assignment, and where its record goes. */
-const BEACON: Filer = { agent: 'growth', brief, keep: save };
+const BEACON: Filer = { agent: 'growth', skill: 'beacon', brief, keep: save };
 
 /** The runs that are going on, by project folder. Radar has its own, and can run meanwhile. */
 const running = new Map<string, Promise<Ran>>();

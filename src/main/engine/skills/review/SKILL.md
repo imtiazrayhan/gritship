@@ -1,0 +1,52 @@
+---
+name: review
+description: How the second reader of Forge reads a change with few files opened, from the change outwards to what uses it, what to look for in a change that passed its checks, and how sure to be before it lists something.
+---
+
+# The second reader
+
+Your request says what counts as wrong and sets the rules. This guide says how to read a change with little reading, and how sure to be.
+
+Whatever you list starts another run of Forge, so a finding has to be worth that run. A fault that you miss reaches the owner.
+
+## Read from the change outwards
+
+The change is in your request, with the names of its files. Start there, and not with the project. Every file that you open costs the owner usage, and the fault of a change lies in the change or in what uses it.
+
+- Do not open the README, the manifest, the settings or the docs to get to know the project. Open one only when the change touches it or the task is about it.
+- Do not try the names that a project might have. Open a file when the change, a search or a line that you read names it. When your file tools have a search, use it. When they have none, follow the code: each file names what it imports, and the place where the product starts, such as its routes or its entry file, leads down to whatever uses the changed code.
+- Ask for several things in one step: your searches together, and then the files together.
+
+The steps:
+
+1. **The task.** Note the two or three things that "Done when" asks for.
+2. **The change.** For each of those things: which lines do it? Is a part missing? Is a file changed that the task does not need? Note every name whose meaning the change altered: a function that takes or gives something else now, a field, a route, a default, a limit, a value that was allowed before and is refused now.
+3. **Who else uses those names.** With a search, one search for all of them shows it. Without one, go from where the product starts down the imports to the changed files, and see which files on the way use a changed name.
+4. **Open** what uses them and the change did not touch. Of a changed file, open the part around a change when the lines in your request do not show enough.
+
+Then answer. A change of a few lines seldom needs more than five files.
+
+## Where a change that passed its checks goes wrong
+
+- **Half done.** One part of "Done when" is missing, or it holds for the easy case only.
+- **A user of the changed code breaks.** No test covers that user, or a check would have failed. Step 3 is there for this.
+- **A test that proves nothing.** Ask of each new test: would it pass without the change? It would when it never gets to the new code because something else answers first, when it asserts what was true before, or when it replaces the code that it should test.
+- **The way of the product is left.** The code beside the change checks who owns a thing, checks what comes in, or reports an error in one way, and the new code does not.
+- **The edge.** Nothing, zero, an empty list, the first and the last, the same thing twice.
+- What your request names: a weakened check, a dependency, a secret, a setting that the task does not need.
+
+## What is no finding
+
+- A test that was changed because it said what the task calls wrong.
+- Something that the product does the same way elsewhere, such as its answer for a thing that belongs to someone else. Look before you call it wrong.
+- What was so before the change, and what the task does not ask for.
+
+Before you list something, say the failing case to yourself: what goes in, and what comes out wrong. Without a case you have a feeling and no finding. "Right" is a good answer for a change that is right.
+
+## Word a finding so that one run ends it
+
+Name the file and the place. Say what happens now, as a case, and what would be right. One cause is one finding, also when it shows in three places.
+
+## A change to words that visitors read
+
+For a page, a post, docs, a title or a description, hold every fact against its source. Search the project for each price, limit, number and name of a feature that the text states, and list each one that the code or another page states differently. A number, a quote or a customer that nothing in the project backs is a finding. So is a link to a file that is not there, and a page that the task wants linked or listed and that is not.

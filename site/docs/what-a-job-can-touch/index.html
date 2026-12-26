@@ -82,6 +82,7 @@
         <a href="#web">A job that reaches the whole web</a>
         <a href="#agy">A job of agy</a>
         <a href="#edits">A job that changes files</a>
+        <a href="#guide">The guide of a job</a>
         <a href="#checks">The checks of a project</a>
         <a href="#live-test">Your test of the live site</a>
         <a href="#advisories">The look-up of known faults</a>
@@ -101,7 +102,7 @@
       <h2 id="every">Every job</h2>
       <ul>
         <li><strong>No shell.</strong> A job cannot run a command.</li>
-        <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one.</li>
+        <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one. One more folder can come to it: a copy of <a href="#guide">the files of its guide</a>.</li>
         <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. The job of Forge gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
@@ -112,7 +113,7 @@
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
 
       <h2 id="claude">A job of Claude Code</h2>
-      <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job.</p>
+      <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job and, where the job has one, in the folder with <a href="#guide">the files of its guide</a>.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="How GritShip starts Claude Code">
         <table>
           <thead>
@@ -125,6 +126,7 @@
             <tr><td><code>--permission-prompts none</code></td><td>Whatever would ask for permission is refused.</td></tr>
             <tr><td><code>--no-session-persistence</code></td><td>Claude Code keeps no session of the job.</td></tr>
             <tr><td><code>--permission-mode acceptEdits</code></td><td>Only for a job that changes files: a change to a file in the folder of the job needs no yes.</td></tr>
+            <tr><td><code>--add-dir</code></td><td>Only for a job whose guide has more files: the folder that holds a copy of them, to read in.</td></tr>
           </tbody>
         </table>
       </div>
@@ -160,6 +162,7 @@
           <dd>Denied everywhere in a job that only reads. A job that may change files may still not write to <code>.agents</code>, <code>.gemini</code> or <code>.claude</code> in its folder: what is there would run the next time a tool opens the folder.</dd>
         </div>
       </dl>
+      <p>A job whose guide has more files is started with <code>--add-dir</code> and the folder that holds <a href="#guide">a copy of them</a>. Without that, a read there would end the job, like every read outside its folder. The deny rules stay as they are.</p>
       <p>A job of agy that reaches outside these limits is stopped. Its answer is thrown away, also when an answer came, and the job moves to the next model.</p>
 
       <h3>When agy gets no job</h3>
@@ -186,6 +189,17 @@
         <li><strong>A correction is the same kind of job.</strong> When a check of the project fails, or the second reader finds something, the AI is asked to <a href="/docs/tasks#fix">correct its change</a>: two times at most after a check, and once after the reading. It works in the same folder under the same limits. What the check printed reaches the AI marked as the output of a program, not as an order. When a correction fails, GritShip removes what stands in the folder by hand and has git write the files again as they were checked.</li>
       </ul>
       <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
+
+      <h2 id="guide">The guide of a job</h2>
+      <p>GritShip can put a guide in front of the request of a job: a text of its own that says how to do that work well. Each job has one: Helm, Radar, Beacon, Signal, Forge, the second reader of Forge, and the agents that you set up. This holds for every guide.</p>
+      <ul>
+        <li><strong>Part of the app.</strong> The guides are written into the app when it is built. GritShip reads none from your disk, so nothing on your Mac and nothing in a product can change one.</li>
+        <li><strong>GritShip hands it over.</strong> GritShip itself puts the guide into the request, for Claude Code and for agy alike. It asks neither tool to look for one.</li>
+        <li><strong>The request holds.</strong> The AI is told that the rules of its request count where a guide says something else, and that a guide gives it no tool and no access. The limits on this page do not rest on that: they hold whatever a guide says.</li>
+        <li><strong>A length limit.</strong> A guide has 8,000 letters at most, and each of its other files 16,000. A test fails for one that is longer, so no app is made with it.</li>
+        <li><strong>A copy of its other files.</strong> A guide can name more files. For a job that can open a file, GritShip writes them into a new folder in <a href="/docs/files-on-your-mac#cache">the cache folder</a>, and the job may read there beside its own folder. The folder is removed when the job ends. A job without such a tool gets the guide alone.</li>
+        <li><strong>Nothing stays from a job.</strong> A job that changes files could write into that copy. No later job sees what it wrote: each job gets a new copy, and so does the next model after one that failed.</li>
+      </ul>
 
       <h2 id="checks">The checks of a project</h2>
       <p>After Forge changed code, GritShip runs <a href="/docs/tasks#checks">the checks of the project</a>: scripts from the <code>package.json</code> of the repo. No AI tool is started for that. But GritShip runs code here that a repo holds, and an AI may have just written that code. The one other place is <a href="#live-test">your test of the live site</a>. So the checks run under limits that do not rest on what a program was told.</p>

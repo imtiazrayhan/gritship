@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agy, answer, proven, rules, tested, unfit } from './agy';
+import { agy, answer, proven, rules, tested, unfit, used } from './agy';
 import { Later, OUT, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
@@ -276,6 +276,30 @@ describe('answer', () => {
   });
 });
 
+describe('used', () => {
+  it('reads what a job took from the result of the stream', () => {
+    const out = stream({
+      status: 'SUCCESS',
+      structured_output: { a: 1 },
+      usage: {
+        input_tokens: 28670,
+        output_tokens: 488,
+        thinking_tokens: 152,
+        cache_read_tokens: 43581,
+        total_tokens: 29158,
+      },
+    });
+
+    expect(used(out)).toEqual({ input: 28670, cached: 43581, output: 488 });
+  });
+
+  it('says nothing for a stream that names no count', () => {
+    expect(used(stream({ status: 'SUCCESS', structured_output: { a: 1 } }))).toBeNull();
+    expect(used(stream({ status: 'SUCCESS', usage: 'a lot' }))).toBeNull();
+    expect(used('not json at all')).toBeNull();
+  });
+});
+
 describe('agy', () => {
   const schema: Job['schema'] = {
     type: 'object',
@@ -344,6 +368,43 @@ describe('agy', () => {
     expect(fs.existsSync(cwd)).toBe(true);
   });
 
+  it('lets a job read in the folders that it names beside its own, and tells the model', async () => {
+    const program = stand();
+    const cwd = temp('gritship-work-');
+    const reader = { ...job, tools: ['Read'], cwd, dirs: ['/lent/radar-1', '/lent/more'] };
+
+    await agy(reader, program.bin);
+
+    expect(program.args().slice(-4)).toEqual([
+      '--add-dir',
+      '/lent/radar-1',
+      '--add-dir',
+      '/lent/more',
+    ]);
+    expect(program.prompt()).toMatch(
+      new RegExp(
+        `^You work in the folder ${cwd} with your file tools only, and you can read in /lent/radar-1 and in /lent/more too\\.`,
+      ),
+    );
+    expect(program.prompt()).toContain('a file outside those folders ends the job with nothing');
+    // The limits of the job stay the ones of a job without such a folder.
+    expect(JSON.parse(program.flag('--settings') ?? '').permissions).toEqual(
+      rules({ tools: ['Read'], cwd }),
+    );
+  });
+
+  it('does not start for a folder that is not named by its full path', async () => {
+    const program = stand();
+    const cwd = temp('gritship-work-');
+
+    for (const dir of ['--dangerously-skip-permissions', 'lent', './lent', '']) {
+      await expect(agy({ ...job, tools: ['Read'], cwd, dirs: [dir] }, program.bin)).rejects.toThrow(
+        'Not the full path of a folder',
+      );
+    }
+    expect(fs.existsSync(path.join(path.dirname(program.bin), 'args'))).toBe(false);
+  });
+
   it('gives a job without tools no file at all, in a folder that it removes afterwards', async () => {
     const program = stand();
 
@@ -385,7 +446,13 @@ describe('agy', () => {
     const filtered = stand({ status: 'ERROR', error: 'blocked by content safety filters' }, 3);
     const outside = stand({ status: 'SUCCESS', denied_actions: [{ action: 'read_file' }] });
 
-    expect(await agy(job, good.bin)).toEqual({ ok: false });
+    expect(await agy(job, good.bin)).toEqual({ value: { ok: false }, usage: null });
+    const counted = stand({
+      status: 'SUCCESS',
+      structured_output: { ok: true },
+      usage: { input_tokens: 9, cache_read_tokens: 2, output_tokens: 1 },
+    });
+    expect((await agy(job, counted.bin)).usage).toEqual({ input: 9, cached: 2, output: 1 });
     await expect(agy(job, filtered.bin)).rejects.toThrow(/agy failed: blocked by content/);
     await expect(agy(job, outside.bin)).rejects.toThrow(/outside its limits/);
     await expect(agy(job, '/no/such/agy')).rejects.toThrow(/no answer \(exit 127\)/);

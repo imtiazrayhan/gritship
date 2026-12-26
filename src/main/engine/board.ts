@@ -895,6 +895,8 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 export interface Filer {
   /** The mark on its tasks. */
   agent: NonNullable<Task['agent']>;
+  /** The name of its skill, which skill.ts finds. */
+  skill: string;
   /** What the agent is asked. It gets what `brief` gets. */
   brief: typeof brief;
   /** Keeps how a run ended that got to its work. How a run of Radar ended is kept on the board. */
@@ -945,6 +947,7 @@ async function work(
     check: unread,
     model: able,
     minutes: 12,
+    skill: as?.skill ?? 'radar',
     ...(project.repo
       ? // Reading tools only: no file is changed, and no command of the repo is run.
         { tools: ['Read', 'Glob', 'Grep'], cwd: clone }

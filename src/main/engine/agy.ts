@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isRecord, Later, OUT, type Job } from './ask';
+import { isRecord, Later, OUT, usageOf, type Job, type Reply, type Usage } from './ask';
 import { exec } from './exec';
 
 /** Where agy's own installer puts the program. */
@@ -109,8 +109,8 @@ export function rules(
   return { deny };
 }
 
-/** Reads agy's stream of events. Returns the answer, or throws with the reason there is none. */
-export function answer(out: string, err = '', code = 0): unknown {
+/** The result that agy's stream of events ends in. Not a record when the stream holds none. */
+function last(out: string): unknown {
   let result: unknown;
   for (const line of out.split('\n')) {
     if (!line.includes('"result"')) continue;
@@ -121,6 +121,22 @@ export function answer(out: string, err = '', code = 0): unknown {
       // A line that was cut off.
     }
   }
+  return result;
+}
+
+/** What a job took, as agy's stream of events says it. Null when it does not. */
+export function used(out: string): Usage | null {
+  const result = last(out);
+  return usageOf(isRecord(result) ? result['usage'] : null, {
+    input: ['input_tokens'],
+    cached: 'cache_read_tokens',
+    output: 'output_tokens',
+  });
+}
+
+/** Reads agy's stream of events. Returns the answer, or throws with the reason there is none. */
+export function answer(out: string, err = '', code = 0): unknown {
+  const result = last(out);
   if (!isRecord(result)) {
     throw new Later(`agy gave no answer (exit ${code}): ${(err || out).trim().slice(-300)}`);
   }
@@ -140,8 +156,13 @@ export function answer(out: string, err = '', code = 0): unknown {
 }
 
 /** One job for agy, as it is given. */
-async function turn(job: Job & { model: string }, bin: string): Promise<unknown> {
-  const { prompt, schema, model, tools, cwd, minutes = 15, edit = false } = job;
+async function turn(job: Job & { model: string }, bin: string): Promise<Reply> {
+  const { prompt, schema, model, tools, cwd, minutes = 15, edit = false, dirs = [] } = job;
+  for (const dir of dirs) {
+    // A folder becomes a word of the command, and one that begins with a dash would be an option.
+    if (!path.isAbsolute(dir))
+      throw new Error(`Not the full path of a folder: ${dir.slice(0, 80)}`);
+  }
   const args = [
     '--no-server',
     '--input-format',
@@ -160,6 +181,8 @@ async function turn(job: Job & { model: string }, bin: string): Promise<unknown>
     JSON.stringify(schema),
     '--settings',
     JSON.stringify({ showHeadlessSessions: false, permissions: rules({ tools, cwd, edit }) }),
+    // Without this, a read in such a folder ends the job, like every read outside its own.
+    ...dirs.flatMap((dir) => ['--add-dir', dir]),
   ];
   const result = await exec(bin, args, {
     cwd,
@@ -171,15 +194,19 @@ async function turn(job: Job & { model: string }, bin: string): Promise<unknown>
     // With an API key in the environment, the job would be billed to that key.
     unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'],
   });
-  return answer(result.out, result.err, result.code);
+  return { value: answer(result.out, result.err, result.code), usage: used(result.out) };
 }
 
 /** One job for agy, on the user's own plan. The model is told what it has, so it does not try the rest. */
-export async function agy(job: Job & { model: string }, bin = agyBin): Promise<unknown> {
+export async function agy(job: Job & { model: string }, bin = agyBin): Promise<Reply> {
   // A job without a folder gets an empty one, so its file tools have nothing to read.
   const dir = job.cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-job-'));
+  const more = job.dirs ?? [];
+  const reach = more.length
+    ? `You work in the folder ${dir} with your file tools only, and you can read in ${more.join(' and in ')} too. You have no shell, no web and no other tools here: an attempt to run a command, open a URL, call another tool or touch a file outside those folders ends the job with nothing. The .git folder of ${dir} is closed to you.`
+    : `You work in the folder ${dir} with your file tools only. You have no shell, no web and no other tools here: an attempt to run a command, open a URL, call another tool or touch a file outside that folder ends the job with nothing. Its .git folder is closed to you.`;
   const frame = (job.tools ?? []).some((tool) => FILE_TOOLS.includes(tool))
-    ? `You work in the folder ${dir} with your file tools only. You have no shell, no web and no other tools here: an attempt to run a command, open a URL, call another tool or touch a file outside that folder ends the job with nothing. Its .git folder is closed to you.`
+    ? reach
     : 'Answer from the text below alone. You have no tools here: an attempt to use one ends the job with nothing.';
   try {
     return await turn({ ...job, cwd: dir, prompt: `${frame}\n\n${job.prompt}` }, bin);
@@ -220,7 +247,7 @@ export function tested(state = agyState, bin = agyBin): { ok: boolean; why: stri
 export async function proven(
   state = agyState,
   bin = agyBin,
-  run: Run = (job) => turn(job, bin),
+  run: Run = async (job) => (await turn(job, bin)).value,
 ): Promise<string | null> {
   // Noted before the test: agy may update itself while the test runs, and the result must
   // not be put down to a version that it did not test.

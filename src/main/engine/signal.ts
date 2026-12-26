@@ -572,6 +572,7 @@ async function work(
     // and no folder, so the job has nothing of this Mac to read. And no list of sites: with
     // one, every other address is refused, and a search with it.
     tools: ['WebSearch', 'WebFetch'],
+    skill: 'signal',
   });
   const value = isRecord(answer.value) ? answer.value : {};
   const named: unknown[] = Array.isArray(value['people']) ? (value['people'] as unknown[]) : [];

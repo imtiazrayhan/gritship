@@ -575,6 +575,7 @@ describe('round', () => {
     expect(job && 'tools' in job).toBe(false);
     expect(job && 'cwd' in job).toBe(false);
     expect(job && 'edit' in job).toBe(false);
+    expect(job?.skill).toBe('helm');
     expect(job?.prompt).toContain('You are Helm, an agent of GritShip');
     expect(job?.prompt).toContain('<data name="task 1">');
     expect(job?.prompt).not.toContain('<data name="task 2">');
