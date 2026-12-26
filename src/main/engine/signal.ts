@@ -26,6 +26,7 @@ import type {
 } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { data, isDate, lines, object, text } from './board';
+import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot } from './project';
 
@@ -644,11 +645,12 @@ async function once(project: Project, folder: string, io: Io): Promise<Sought> {
   }
 
   // From here a run takes minutes, and the owner may have left the screen. How it ends is kept.
+  let ran: Sought;
   try {
-    return await work(project, folder, profile, able, io);
+    ran = await work(project, folder, profile, able, io);
   } catch (error) {
     // The screen says in its own words that no model did the job. What follows is the reason.
-    const ran = no(
+    ran = no(
       io.now(),
       error instanceof Later ? 'later' : 'failed',
       short(reason(error).replace(/^No model did the job\. /, '')),
@@ -659,8 +661,9 @@ async function once(project: Project, folder: string, io: Io): Promise<Sought> {
     } catch {
       // The run failed already, and its reason goes to the screen. This one would only hide it.
     }
-    return ran;
   }
+  note(folder, { did: 'sought', who: 'signal', at: ran.at, ran });
+  return ran;
 }
 
 /** The runs that are going on, by project folder. */

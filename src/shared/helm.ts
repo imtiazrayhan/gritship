@@ -145,6 +145,11 @@ export interface Helm {
   on: boolean;
   /** True while a round goes on. */
   busy: boolean;
+  /**
+   * When Helm looks next at the boards by itself, as an ISO date. Null while Helm is off, and when
+   * nothing here has it look. The time can be past: the Mac slept, or the look before it goes on.
+   */
+  looks: string | null;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

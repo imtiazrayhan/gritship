@@ -137,7 +137,13 @@ function radar(root: string, ran: Ran = twoAdded, kept = true) {
     names.push(name);
     const tasks = boardOf(name, root).tasks;
     if (kept) fs.writeFileSync(file(root, 'board', name), JSON.stringify({ tasks, last: ran }));
-    return Promise.resolve({ tasks, last: ran, running: false, room: 5 });
+    return Promise.resolve({
+      tasks,
+      last: ran,
+      running: false,
+      room: 5,
+      limits: { open: 40, run: 5 },
+    });
   };
   return { names, start };
 }
@@ -474,6 +480,7 @@ describe('round', () => {
     expect(helm).toEqual({
       on: false,
       busy: false,
+      looks: null,
       waits: [],
       rounds: [
         {
@@ -946,7 +953,13 @@ describe('round', () => {
       // The board is no board now, so Radar would be due. What it says is not kept.
       radar: (name) => {
         scout.names.push(name);
-        return Promise.resolve({ tasks: [], last: null, running: false, room: 5 });
+        return Promise.resolve({
+          tasks: [],
+          last: null,
+          running: false,
+          room: 5,
+          limits: { open: 40, run: 5 },
+        });
       },
       now,
     });
@@ -1173,6 +1186,7 @@ describe('round', () => {
     const none = {
       on: false,
       busy: false,
+      looks: null,
       waits: [],
       rounds: [],
       beacon: clock,
@@ -2422,6 +2436,7 @@ describe('known', () => {
     expect(known('thing', root)).toEqual({
       on: false,
       busy: false,
+      looks: null,
       waits: [1, 2],
       rounds: [],
       beacon: clock,
@@ -2581,6 +2596,7 @@ describe('known', () => {
       expect(known('thing', root), text).toEqual({
         on: false,
         busy: false,
+        looks: null,
         waits: [],
         rounds: [],
         beacon: clock,
@@ -2804,6 +2820,26 @@ describe('watch', () => {
     stop();
     vi.advanceTimersByTime(10 * PACE.every * 60_000);
     expect(look).toHaveBeenCalledTimes(3);
+  });
+
+  it('says when it looks next, only for a project where Helm is on and only while it goes on', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(noon);
+    const root = projects();
+    const at = (minutes: number) => new Date(noon.getTime() + minutes * 60_000).toISOString();
+    turn('thing', true, root);
+    expect(known('thing', root).looks).toBeNull();
+
+    const stop = watch(() => {});
+
+    expect(known('thing', root).looks).toBe(at(1));
+    expect(known('example.com', root).looks).toBeNull();
+    vi.advanceTimersByTime(60_000);
+    expect(known('thing', root).looks).toBe(at(PACE.every));
+    vi.advanceTimersByTime((PACE.every - 1) * 60_000);
+    expect(known('thing', root).looks).toBe(at(2 * PACE.every));
+    stop();
+    expect(known('thing', root).looks).toBeNull();
   });
 
   it('does not look at all when it is stopped in the first minute', () => {

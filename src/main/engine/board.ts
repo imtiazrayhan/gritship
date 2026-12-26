@@ -6,12 +6,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Answered } from '../../shared/activity';
 import type {
   Board,
   Changed,
   Checks,
   Filed,
   Fixes,
+  Limits,
   Forged,
   Listed,
   Mark,
@@ -43,6 +45,7 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import { measuredOf } from './speed';
@@ -51,6 +54,7 @@ import { measuredOf } from './speed';
 export const PER_RUN = 5;
 /** The open tasks that a board takes from Radar. A closed task makes room for a new one. */
 export const OPEN = 40;
+const LIMITS: Limits = { open: OPEN, run: PER_RUN };
 /** The comments that one task takes. */
 export const NOTES = 50;
 /** The closed tasks of each kind that an agent is told of: the ones that were closed last. */
@@ -1033,9 +1037,7 @@ export async function once(
     } catch {
       // The run is over, and how it ended goes to the screen. This would only hide it.
     }
-    return ran;
-  }
-  if (!ran.ok) {
+  } else if (!ran.ok) {
     try {
       const board = load(folder);
       if (board) save(folder, { ...board, last: ran });
@@ -1043,6 +1045,10 @@ export async function once(
       // The run failed already, and its reason goes to the screen. This one would only hide it.
     }
   }
+  const who = !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent;
+  // After the record of the agent: when the app is closed between the two, the log lacks a line
+  // that activity.ts finds in that record.
+  note(folder, { did: 'ran', who, at: ran.at, ran });
   return ran;
 }
 
@@ -1056,10 +1062,17 @@ const boardOf = (folder: string, last?: Ran): Board => {
     last: last ?? saved.last,
     running: running.has(folder),
     room: roomOf(saved.tasks),
+    limits: LIMITS,
   };
 };
 
-const nothing = (last: Ran | null): Board => ({ tasks: [], last, running: false, room: PER_RUN });
+const nothing = (last: Ran | null): Board => ({
+  tasks: [],
+  last,
+  running: false,
+  room: PER_RUN,
+  limits: LIMITS,
+});
 
 /**
  * Has Radar run once for a project, and returns the board as it is after the run.
@@ -1330,6 +1343,18 @@ export interface Decision {
   split: readonly Said[];
 }
 
+/** All of a task that Helm can change, in one text: two that are equal are the same task still. */
+const wordsIn = (task: Task) =>
+  JSON.stringify([
+    task.title,
+    task.why,
+    task.todo,
+    task.done,
+    task.priority,
+    able(task),
+    task.closed?.as,
+  ]);
+
 /** The parts of one task that a split may add. */
 const PARTS = 3;
 
@@ -1348,7 +1373,10 @@ export function settle(
 ): { changed: Changed; settled: number; added: number } {
   let settled = 0;
   let added = 0;
+  let folder = '';
+  const answers: Answered[] = [];
   const changed = change(name, root, (tasks, project) => {
+    folder = path.join(root, project.name);
     const next = [...tasks];
     const at = now();
     for (const decision of decisions) {
@@ -1378,6 +1406,7 @@ export function settle(
       }
       next[index] = settledTask;
       settled++;
+      const before = added;
       // The owner asked for the split, so its parts are added also to a full board, and also
       // when their words are close to each other. Only a part that an open task names is not.
       const taken = new Set(next.filter((one) => !one.closed).map((one) => keyOf(one.title)));
@@ -1395,8 +1424,17 @@ export function settle(
         });
         added++;
       }
+      answers.push({
+        did: 'answered',
+        who: 'helm',
+        at,
+        task: task.id,
+        asks: decision.asks,
+        changed: added > before || wordsIn(settledTask) !== wordsIn(task),
+      });
     }
     return next;
   });
+  if (changed.ok) note(folder, ...answers);
   return { changed, settled, added };
 }

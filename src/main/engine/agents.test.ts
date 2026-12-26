@@ -684,6 +684,7 @@ describe('run', () => {
     await run('thing', 1, { root, models: both, ask: tools().ask, refresh });
 
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'activity.json',
       'agents.json',
       'board.json',
       'profile.json',

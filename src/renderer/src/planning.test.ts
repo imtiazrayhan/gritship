@@ -76,6 +76,7 @@ const board = (tasks: Task[], room: number): Board => ({
   last: null,
   running: false,
   room,
+  limits: { open: 40, run: 5 },
 });
 
 describe('held', () => {

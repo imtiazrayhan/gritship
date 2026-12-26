@@ -103,11 +103,13 @@ export function list(root = projectsRoot): Project[] {
     // counts only in the form that this app writes.
     const repo = repoAddress(target(saved['repo']));
     const site = target(saved['site']);
+    const added = saved['added'];
     const project: Project = {
       name,
       folder: shown(path.join(root, name)),
       repo: repo === saved['repo'] ? repo : null,
       site: site.kind === 'site' && site.url === saved['site'] ? site.url : null,
+      ...(typeof added === 'string' && !Number.isNaN(Date.parse(added)) ? { added } : {}),
     };
     if (project.repo || project.site) projects.push(project);
   }
@@ -271,7 +273,7 @@ async function save(
     const saved = { ...project, added: new Date().toISOString() };
     fs.writeFileSync(path.join(draft, 'project.json'), JSON.stringify(saved, null, 2) + '\n');
     fs.renameSync(draft, path.join(root, name));
-    return { ok: true, project: { name, folder: shown(path.join(root, name)), ...project } };
+    return { ok: true, project: { name, folder: shown(path.join(root, name)), ...saved } };
   } finally {
     // Gone already when the project got its name.
     fs.rmSync(draft, { recursive: true, force: true });

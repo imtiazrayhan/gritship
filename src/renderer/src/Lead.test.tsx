@@ -28,6 +28,7 @@ const tasks = [
 const helm = (forge: Partial<Giving> = {}, more: Partial<Helm> = {}): Helm => ({
   on: true,
   busy: false,
+  looks: null,
   waits: [],
   rounds: [],
   beacon: { on: false, next: { ok: true, at: null } },

@@ -58,6 +58,8 @@ const freshRoot = () => path.join(temp('gritship-home-'), 'GritShip');
 const drafts = (root: string) =>
   fs.existsSync(root) ? fs.readdirSync(root).filter((name) => name.startsWith('.')) : [];
 
+const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
+
 describe('projectsRoot', () => {
   it('is no folder that a clone of this repo in the home folder would be', () => {
     // A Mac does not tell capital letters apart: ~/GritShip is ~/gritship, where a
@@ -241,6 +243,7 @@ describe('add', () => {
       folder: path.join(root, 'thing'),
       repo: 'https://github.com/Owner/Thing',
       site: null,
+      added: date,
     };
     expect(added).toEqual({ ok: true, project });
     expect(fs.readFileSync(path.join(root, 'thing/repo/README.md'), 'utf8')).toBe('# A product\n');
@@ -372,6 +375,7 @@ describe('add', () => {
       folder: path.join(root, 'example.com'),
       repo: null,
       site: 'https://www.example.com/shop',
+      added: date,
     };
     expect(added).toEqual({ ok: true, project });
     expect(asked).toEqual(['https://www.example.com/shop']);

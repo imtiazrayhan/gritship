@@ -1,3 +1,4 @@
+import type { Entry } from './activity';
 import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
@@ -103,6 +104,13 @@ export interface Bridge {
      * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+  };
+  activity: {
+    /**
+     * What the agents did in a project, the newest first: their runs, the work of Forge, and what
+     * Helm answered and gave Forge. No AI is asked.
+     */
+    known(name: string): Promise<Entry[]>;
   };
   services: {
     /** The services that the user switched on for a project. */

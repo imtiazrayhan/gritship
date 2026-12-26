@@ -53,6 +53,9 @@ const bridge: Bridge = {
     push: (name, id) => ipcRenderer.invoke('forge:push', name, id),
     page: (name, id) => ipcRenderer.invoke('forge:page', name, id),
   },
+  activity: {
+    known: (name) => ipcRenderer.invoke('activity:known', name),
+  },
   services: {
     known: (name) => ipcRenderer.invoke('services:known', name),
     github: (name, on) => ipcRenderer.invoke('services:github', name, on),

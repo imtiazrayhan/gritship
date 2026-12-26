@@ -484,6 +484,7 @@ describe('run', () => {
         last: { ok: false, at: date, why: 'unknown', detail: null },
         running: false,
         room: PER_RUN,
+        limits: { open: OPEN, run: PER_RUN },
       });
     }
     expect(ai.jobs).toHaveLength(0);
@@ -908,6 +909,7 @@ describe('run', () => {
     await run('thing', { ...io, ask: tools(new Error('boom')).ask });
 
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'activity.json',
       'board.json',
       'profile.json',
       'project.json',
@@ -1021,7 +1023,13 @@ describe('a run that got texts of strangers', () => {
 describe('known', () => {
   it('knows an empty board for a project whose agent never ran, or that is not there', () => {
     const root = projects();
-    const empty = { tasks: [], last: null, running: false, room: PER_RUN };
+    const empty = {
+      tasks: [],
+      last: null,
+      running: false,
+      room: PER_RUN,
+      limits: { open: OPEN, run: PER_RUN },
+    };
 
     expect(known('thing', root)).toEqual(empty);
     expect(known('none', root)).toEqual(empty);
@@ -1214,6 +1222,7 @@ describe('close', () => {
       last,
       running: false,
       room: PER_RUN,
+      limits: { open: OPEN, run: PER_RUN },
     });
     expect(known('thing', root)).toEqual(board);
   });

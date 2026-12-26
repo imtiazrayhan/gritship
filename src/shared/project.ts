@@ -11,6 +11,8 @@ export interface Project {
   repo: string | null;
   /** The address of its website. Null when only the repo is known. */
   site: string | null;
+  /** When it was added, as an ISO date. Not there when its folder does not say that. */
+  added?: string;
 }
 
 /** Why a link did not become a project. */

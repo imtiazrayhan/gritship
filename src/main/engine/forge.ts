@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Ended } from '../../shared/activity';
 import type {
   Changed,
   Checks,
@@ -28,6 +29,7 @@ import type {
   Unreleased,
 } from '../../shared/board';
 import type { Forge, Forging, Patch, Unstarted } from '../../shared/forge';
+import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
 import {
@@ -52,6 +54,7 @@ import {
 import { check, type Live } from './check';
 import { aiState } from './connect';
 import { exec } from './exec';
+import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
@@ -734,6 +737,7 @@ async function once(
 
   // From here the work takes minutes, and the user may have left the screen. How it ends is
   // kept on the task.
+  note(folder, { did: 'began', who: 'forge', at: new Date().toISOString(), task: id });
   let did: Forged;
   let words = '';
   let mark = '';
@@ -1166,6 +1170,32 @@ async function undo(
   }
 }
 
+/** How the work of Forge on a task ended, in one word. */
+export function endOf(did: Forged | undefined): End {
+  // Forge writes how its work ended on the task. Without that nobody can tell how it did.
+  if (!did) return 'failed';
+  if (!did.ok) return did.why;
+  if (!did.pushed?.ok) return 'waits';
+  if (!did.released) return 'pushed';
+  if (!did.released.ok) return 'unreleased';
+  if (failing(did.released.trial?.end)) return 'failing';
+  return did.released.test === 'broke' ? 'broke' : 'released';
+}
+
+/** The work of Forge on a task as the log says it: `at` is when it ended. */
+export function ended(task: number, did: Forged, at: string): Ended {
+  const checks = did.ok && did.checks?.ran ? did.checks.steps : [];
+  return {
+    did: 'ended',
+    who: 'forge',
+    at,
+    task,
+    end: endOf(did),
+    failed: checks.find((step) => !step.ok)?.name ?? null,
+    pull: did.ok && did.opened?.ok ? did.opened.number : null,
+  };
+}
+
 /** The work that goes on, by project folder. */
 const going = new Map<string, Going & { done: Promise<Forging> }>();
 
@@ -1211,7 +1241,13 @@ export function work(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
           : null;
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   const begun: Going = { id: task.id, step: 'code' };
-  const done = once(project, folder, task.id, at, begun).finally(() => going.delete(folder));
+  const done = once(project, folder, task.id, at, begun)
+    .then((did) => {
+      const how = did.ok ? did.board.tasks.find((one) => one.id === task.id)?.forged : undefined;
+      if (how) note(folder, ended(task.id, how, new Date().toISOString()));
+      return did;
+    })
+    .finally(() => going.delete(folder));
   going.set(folder, Object.assign(begun, { done }));
   return done;
 }

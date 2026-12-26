@@ -60,6 +60,7 @@ const board = (tasks: Task[], room: number): Board => ({
   last: null,
   running: false,
   room,
+  limits: { open: 40, run: 5 },
 });
 
 const at = '2026-12-25T10:02:00.000Z';

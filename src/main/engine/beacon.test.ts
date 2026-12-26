@@ -946,6 +946,7 @@ describe('run', () => {
     expect(boardOf('thing', root).tasks).toHaveLength(2);
     expect(known('thing', root).last).toBe(never);
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'activity.json',
       'board.json',
       'growth.json',
       'profile.json',
@@ -964,6 +965,7 @@ describe('run', () => {
     await run('thing', { ...io, ask: tools(new Error('boom')).ask });
 
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'activity.json',
       'board.json',
       'growth.json',
       'profile.json',

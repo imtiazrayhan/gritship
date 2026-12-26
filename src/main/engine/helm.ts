@@ -21,7 +21,6 @@ import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   able,
   data,
-  failing,
   isDate,
   known as boardOf,
   lines,
@@ -34,7 +33,7 @@ import {
   waiting,
   type Decision,
 } from './board';
-import { known as forgeOf, work } from './forge';
+import { endOf, known as forgeOf, work } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
 import { radar } from './radar';
@@ -359,7 +358,8 @@ function heardOf(value: unknown): Heard | null {
   return { ok: false, why, detail: line(value['detail'], 300) || null };
 }
 
-const ENDS: readonly End[] = [
+/** Every way in which the work of Forge can end. */
+export const ENDS: readonly End[] = [
   'later',
   'blocked',
   'empty',
@@ -477,6 +477,9 @@ function save(folder: string, saved: Saved): void {
   }
 }
 
+/** What Helm gave Forge in a project folder, the oldest first. */
+export const startsOf = (folder: string): readonly Start[] => load(folder).starts;
+
 export interface Io {
   /** The folder that holds the projects. */
   root: string;
@@ -580,18 +583,6 @@ async function hear(
       detail: short(reason(error).replace(/^No model did the job\. /, '')),
     };
   }
-}
-
-/** How the work of Forge on a task ended, in one word. */
-function endOf(did: Forged | undefined): End {
-  // Forge writes how its work ended on the task. Without that nobody can tell how it did.
-  if (!did) return 'failed';
-  if (!did.ok) return did.why;
-  if (!did.pushed?.ok) return 'waits';
-  if (!did.released) return 'pushed';
-  if (!did.released.ok) return 'unreleased';
-  if (failing(did.released.trial?.end)) return 'failing';
-  return did.released.test === 'broke' ? 'broke' : 'released';
 }
 
 /**
@@ -716,6 +707,9 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
 }
 
+/** When Helm looks next by itself, in milliseconds, or null while nothing has it look. */
+let upcoming: number | null = null;
+
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
 
@@ -733,6 +727,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   return {
     on,
     busy: going.has(folder),
+    looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     waits: waiting(tasks).map((task) => task.id),
     rounds,
     beacon: { on: beacon, next: NEXT.beacon(project.name, root) },
@@ -753,6 +748,7 @@ const unset: Timed = { on: false, next: { ok: true, at: null } };
 const nothing = (): Helm => ({
   on: false,
   busy: false,
+  looks: null,
   waits: [],
   rounds: [],
   beacon: unset,
@@ -855,10 +851,21 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
  * pace. Returns the way to stop it.
  */
 export function watch(look: () => unknown = () => void tick()): () => void {
-  const first = setTimeout(look, 60_000);
-  const rest = setInterval(look, PACE.every * 60_000);
+  const every = PACE.every * 60_000;
+  const start = Date.now();
+  upcoming = start + 60_000;
+  const first = setTimeout(() => {
+    // The pace counts from the start, and not from this look.
+    upcoming = start + every;
+    look();
+  }, 60_000);
+  const rest = setInterval(() => {
+    upcoming = Date.now() + every;
+    look();
+  }, every);
   return () => {
     clearTimeout(first);
     clearInterval(rest);
+    upcoming = null;
   };
 }

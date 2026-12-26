@@ -443,6 +443,14 @@ export type Ran =
     } & Records)
   | { ok: false; at: string; why: Unrun; detail: string | null };
 
+/** The numbers that hold for a board, so that the screen can say them. */
+export interface Limits {
+  /** The open tasks that a board takes. No run begins while it holds this many. */
+  open: number;
+  /** The tasks that one run may add at most. */
+  run: number;
+}
+
 /** The board of a project as it is now. */
 export interface Board {
   /** Open and closed, in the order added, the oldest first. */
@@ -453,6 +461,7 @@ export interface Board {
   running: boolean;
   /** How many tasks the next run may add. 0 when the board holds as many open tasks as it takes. */
   room: number;
+  limits: Limits;
 }
 
 /** Why a change of the owner was not made. */

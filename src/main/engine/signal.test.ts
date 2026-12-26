@@ -1059,6 +1059,7 @@ describe('run', () => {
     await run('thing', { ...io, ask: tools(new Error('boom')).ask });
 
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
+      'activity.json',
       'profile.json',
       'project.json',
       'signal.json',

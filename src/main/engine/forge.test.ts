@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Checks, Forged, Opened, Task } from '../../shared/board';
+import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { comment, FILES, FOUND, known as boardOf } from './board';
 import { tools as nodeTools } from './check';
@@ -236,6 +237,31 @@ function inTurn(...ways: Checks[]) {
 }
 
 describe('work', () => {
+  it('writes in the log when it began and how it ended, and nothing for work that never began', async () => {
+    const at = projects([old(1), old(2)]);
+    const log = () => activityOf('thing', at.root);
+    await work('thing', 1, { root: at.root, models: () => Promise.resolve(null) });
+    expect(log()).toEqual([]);
+
+    const during: unknown[] = [];
+    const run = checks(failed, () => during.push(log().map(({ did }) => did)));
+    const how = { root: at.root, models, check: run.check };
+    await work('thing', 1, { ...how, ask: tools(fixLink).ask });
+    await work('thing', 2, { ...how, ask: tools(() => {}, said({ blocked: 'No link.' })).ask });
+
+    // The change is on the board while its checks run, and that is no end of the work.
+    expect(during[0]).toEqual(['began']);
+    expect(log()).toMatchObject([
+      { who: 'forge', did: 'ended', task: 2, end: 'blocked', failed: null, pull: null },
+      { who: 'forge', did: 'began', task: 2 },
+      { who: 'forge', did: 'ended', task: 1, end: 'waits', failed: 'test', pull: null },
+      { who: 'forge', did: 'began', task: 1 },
+    ]);
+    // The owner takes the change away. What was done stays in the log.
+    await discard('thing', 1, at.root);
+    expect(log()).toHaveLength(4);
+  });
+
   it('changes the code for a task in a folder and on a branch of its own, and notes what changed', async () => {
     const at = projects([old(1, { notes: [{ at: '2026-12-23T08:00:00.000Z', text: 'Go.' }] })]);
     const ai = tools((dir) => {

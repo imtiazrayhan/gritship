@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
 import { join } from 'node:path';
+import { known as activityOf } from './engine/activity';
 import {
   add as addAgent,
   change as changeAgent,
@@ -232,6 +233,7 @@ function start(): void {
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  answer('activity:known', (name) => activityOf(name));
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
   answer('services:gmail', (name, on) => turnGmail(name, on));

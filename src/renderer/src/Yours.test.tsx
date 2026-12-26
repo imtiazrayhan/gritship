@@ -64,6 +64,7 @@ const known = (agents: Agent[], more: Partial<Agents> = {}): Agents => ({
 const helm = (agents: Helm['agents'] = [], on = true): Helm => ({
   on,
   busy: false,
+  looks: null,
   waits: [],
   rounds: [],
   beacon: { on: false, next: { ok: true, at: null } },
@@ -86,7 +87,7 @@ const helm = (agents: Helm['agents'] = [], on = true): Helm => ({
 const rest = {
   project,
   ai,
-  board: { tasks: [], last: null, running: false, room: 5 },
+  board: { tasks: [], last: null, running: false, room: 5, limits: { open: 40, run: 5 } },
   other: null as string | null,
   own: null as string | null,
   reading: false,
