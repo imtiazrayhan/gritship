@@ -1,13 +1,16 @@
-// The screen of Signal, drawn as text without a window: which buttons a draft has, and that the
-// words of a draft stay words. What the sentences say is tested in signaling.test.ts.
+// The parts of the drafts of Signal, drawn as text without a window: which buttons a draft has, and
+// that the words of a draft stay words. What the sentences say is tested in signaling.test.ts.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Connection } from '../../shared/mail';
 import type { Draft, Signal } from '../../shared/signal';
 import type { Line } from './beaconing';
-import { Confirm, Reach } from './Reach';
-import { ABOUT, ABOUT_CONNECTED, CAUTION, FINAL, LAST } from './signaling';
+import type { Desk, State } from './desk';
+import { Said } from './Parts';
+import { Confirm, Letter, Preface } from './Reach';
+import { ABOUT, ABOUT_CONNECTED, CAUTION, FINAL, LAST, split } from './signaling';
+import { SignalScreen } from './SignalScreen';
 
 const ai: AiState = {
   claude: {
@@ -63,7 +66,7 @@ const gmail: Connection = {
 };
 const resend: Connection = { ...gmail, service: 'resend', address: 'owner@example.org', name: '' };
 
-/** The screen as HTML. */
+/** The parts of the drafts as HTML, each draft open, and then the screen of Signal. */
 const drawn = (
   known: Signal | null,
   {
@@ -81,33 +84,40 @@ const drawn = (
     fault?: string | null;
     atWork?: boolean;
   },
-) =>
-  renderToStaticMarkup(
-    <Reach
-      now={
-        known && {
-          signal: known,
-          ai,
-          atWork,
-          radar: false,
-          beacon: false,
-          own: null,
-          reading: false,
-          fault,
-        }
-      }
-      fault={fault}
-      acting={acting}
-      refused={refused}
-      connections={connections}
-      posted={posted}
-      run={() => {}}
-      mail={() => {}}
-      page={() => {}}
-      mark={() => {}}
-      send={() => {}}
-    />,
+) => {
+  const { waiting, closed } = split(known?.drafts ?? []);
+  const state = {
+    facts: { signal: known, helm: null, log: null, forge: { task: null, step: null } },
+    doing: atWork ? { signal: true } : {},
+    said: fault ? { signal: fault } : {},
+  } as unknown as State;
+
+  return renderToStaticMarkup(
+    <>
+      <Said line={refused ? { text: refused, problem: true } : null} />
+      <Preface connections={connections} />
+      {[...waiting, ...closed].map((one) => (
+        <Letter
+          key={one.id}
+          draft={one}
+          last={known?.last ?? null}
+          locked={acting === one.id}
+          connections={connections}
+          posted={posted[one.id]}
+          mail={() => {}}
+          page={() => {}}
+          mark={() => {}}
+          send={() => {}}
+        />
+      ))}
+      <SignalScreen
+        desk={{ project: { name: 'thing', repo: null }, acts: {} } as unknown as Desk}
+        state={state}
+        ai={ai}
+      />
+    </>,
   );
+};
 /** The words on each button, with a mark on the ones that are off. */
 const buttons = (html: string) =>
   [...html.matchAll(/<button type="button"([^>]*)>([^<]*)<\/button>/g)].map(

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { Connection, Service } from '../../shared/mail';
-import type { Closed, Draft } from '../../shared/signal';
+import type { Closed, Draft, Sought } from '../../shared/signal';
 import type { Line } from './beaconing';
 import { KINDS } from './mailing';
+import { Badge, More, Panel, Said } from './Parts';
 import { paragraphs } from './planning';
 import {
   ABOUT,
@@ -11,17 +12,10 @@ import {
   ending,
   FINAL,
   fresh,
-  halt,
   label,
   LAST,
-  offer,
   sender,
-  split,
-  tally,
-  told,
-  verdict,
-  whom,
-  type Now,
+  titled,
 } from './signaling';
 
 /** What the user can do with a draft. The app is told its number, and never an address. */
@@ -81,12 +75,13 @@ export function Confirm({
 }
 
 /**
- * One draft: who it is for and why, where the address was read, the mail, and what the user can
- * do with it. An AI wrote all of it from pages of strangers, so it is shown as text only.
+ * One draft that is open: who it is for and why, where the address was read, the mail, and what
+ * the user can do with it. An AI wrote all of it from pages of strangers, so it is shown as text
+ * only, and nothing in it is a link.
  */
-function Item({
+export function Letter({
   draft,
-  isNew,
+  last,
   locked,
   connections,
   posted,
@@ -96,205 +91,129 @@ function Item({
   send,
 }: Acts & {
   draft: Draft;
+  /** How the last run of Signal ended. A draft that it added and that waits is new. */
+  last: Sought | null;
+  /** True while something is done with this draft. */
+  locked: boolean;
   connections: Connection[];
   /** What is said of the sending of this draft, if anything is. */
   posted: Line | undefined;
-  /** True for a draft of the last run. */
-  isNew: boolean;
-  /** True while something is done with this draft. */
-  locked: boolean;
 }) {
   // The connection of the first press. The second press is in the part that this opens.
   const [asked, setAsked] = useState<Service | null>(null);
   const connection = connections.find(({ service }) => service === asked);
+  const asking = !draft.closed && connection && !locked;
 
   return (
-    <details className="task">
-      <summary>
-        <span className="title">{whom(draft)}</span>
-        {isNew && <span className="pill yes">New</span>}
-        <span className="pill off">{label(draft.kind)}</span>
-        {draft.closed && (
-          <span className={draft.closed.as === 'sent' ? 'pill yes' : 'pill off'}>
-            {verdict(draft.closed.as)}
-          </span>
-        )}
-      </summary>
-      <dl>
-        {draft.why && (
+    <Panel
+      title={titled(draft)}
+      right={!draft.closed && fresh(draft, last) && <Badge tone="blue">New</Badge>}
+    >
+      <div className="body letter">
+        <dl>
+          <div>
+            <dt>To</dt>
+            <dd>{draft.email}</dd>
+          </div>
+          <div>
+            <dt>Address from</dt>
+            <dd>
+              <p>{draft.page}</p>
+              {!draft.closed && <p className="hint">{CAUTION}</p>}
+              <button
+                type="button"
+                className="button"
+                disabled={locked}
+                onClick={() => page(draft.id)}
+              >
+                Open the page
+              </button>
+            </dd>
+          </div>
           <div>
             <dt>Why this person</dt>
             <dd>
+              <p>{label(draft.kind)}</p>
               {paragraphs(draft.why).map((text, n) => (
                 <p key={n}>{text}</p>
               ))}
             </dd>
           </div>
-        )}
-        <div>
-          <dt>Address</dt>
-          <dd>{draft.email}</dd>
+        </dl>
+        <div className="mail" role="group" aria-label="Email">
+          <h3>{draft.subject}</h3>
+          <p>{draft.body}</p>
         </div>
-        <div>
-          <dt>Page where the AI read the address</dt>
-          <dd>
-            <p>{draft.page}</p>
-            {!draft.closed && <p className="note">{CAUTION}</p>}
+        {!draft.closed && (
+          <div className="row">
+            <button
+              type="button"
+              // "Send now" is the filled one while it is there.
+              className={asking ? 'button' : 'button primary'}
+              disabled={locked}
+              onClick={() => mail(draft.id)}
+            >
+              Open in your mail program
+            </button>
+            {connections.map(({ service }) => (
+              <button
+                key={service}
+                type="button"
+                className="button"
+                disabled={locked}
+                onClick={() => setAsked(service)}
+              >
+                Send with {KINDS[service].name}
+              </button>
+            ))}
             <button
               type="button"
               className="button"
               disabled={locked}
-              onClick={() => page(draft.id)}
+              onClick={() => mark(draft.id, 'sent')}
             >
-              Open the page
+              I sent it
             </button>
-          </dd>
-        </div>
-        <div>
-          <dt>Subject</dt>
-          <dd>{draft.subject}</dd>
-        </div>
-        <div>
-          <dt>Email</dt>
-          <dd className="mail">{draft.body}</dd>
-        </div>
-      </dl>
-      {!draft.closed && (
-        <div className="row">
-          <button
-            type="button"
-            className="button primary"
-            disabled={locked}
-            onClick={() => mail(draft.id)}
-          >
-            Open in your mail program
-          </button>
-          {connections.map(({ service }) => (
             <button
-              key={service}
               type="button"
               className="button"
               disabled={locked}
-              onClick={() => setAsked(service)}
+              onClick={() => mark(draft.id, 'dismissed')}
             >
-              Send with {KINDS[service].name}
+              Dismiss
             </button>
-          ))}
-          <button
-            type="button"
-            className="button"
-            disabled={locked}
-            onClick={() => mark(draft.id, 'sent')}
-          >
-            I sent it
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={locked}
-            onClick={() => mark(draft.id, 'dismissed')}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      {/* Below the first button, and not in its place: the second click of a double click must
-          not land on the button that sends. */}
-      {!draft.closed && connection && !locked && (
-        <Confirm
-          draft={draft}
-          connection={connection}
-          send={() => {
-            setAsked(null);
-            send(draft.id, connection.service);
-          }}
-          cancel={() => setAsked(null)}
-        />
-      )}
-      <div className="said" aria-live="polite">
-        {!draft.closed && posted && (
-          <p className={posted.problem ? 'note problem' : 'note'}>{posted.text}</p>
+          </div>
         )}
+        {/* Below the first button, and not in its place: the second click of a double click must
+            not land on the button that sends. */}
+        {asking && (
+          <Confirm
+            draft={draft}
+            connection={connection}
+            send={() => {
+              setAsked(null);
+              send(draft.id, connection.service);
+            }}
+            cancel={() => setAsked(null)}
+          />
+        )}
+        <Said line={draft.closed ? null : posted} />
+        <p className="hint">{draft.closed ? ending(draft.closed) : FINAL}</p>
       </div>
-      <p className="about">{draft.closed ? ending(draft.closed) : FINAL}</p>
-    </details>
+    </Panel>
   );
 }
 
-/** Signal for one project: its drafts, how its last run ended, and the button that has it run. */
-export function Reach({
-  now,
-  fault,
-  acting,
-  refused,
+/** What Signal does and who sends, with the list of the drafts. */
+export function Preface({
   connections,
-  posted,
-  run,
-  ...acts
-}: Acts & {
-  /** What the screen knows of Signal and of what goes on. Null until the app said what is known. */
-  now: Now | null;
-  /** What went wrong when the app was asked about Signal, if anything did. */
-  fault: string | null;
-  /** The number of the draft that something is done with, or null. */
-  acting: number | null;
-  /** Why something was not done with a draft, when it was not. */
-  refused: string | null;
+}: {
   /** The mail connections of the user. Without one, no draft can be sent from here. */
   connections: Connection[];
-  /** What is said of the sending of a draft, by its number. */
-  posted: Partial<Record<number, Line>>;
-  run: () => void;
 }) {
-  const { waiting, closed } = split(now?.signal.drafts ?? []);
-  const said: Line[] = now ? told(now) : fault ? [{ text: fault, problem: true }] : [];
-  const item = (draft: Draft) => (
-    <Item
-      key={draft.id}
-      draft={draft}
-      // A draft that the user sent or dismissed is dealt with, so it is not shown as new.
-      isNew={!draft.closed && fresh(draft, now?.signal.last ?? null)}
-      locked={acting === draft.id}
-      connections={connections}
-      posted={posted[draft.id]}
-      {...acts}
-    />
-  );
-
   return (
-    // Among the suggested agents, the card of Signal has the name "Signal". This part has
-    // another, so that a screen reader does not name two parts alike.
-    <section className="plan reach" aria-label="The drafts of Signal">
-      <h2>Signal</h2>
+    <More title="How a draft is sent">
       <p className="about">{connections.length ? ABOUT_CONNECTED : ABOUT}</p>
-      {/* Said above the list: the draft that it is about can stand far from the end. */}
-      <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
-      {waiting.length > 0 && <div className="tasks">{waiting.map(item)}</div>}
-      {closed.length > 0 && (
-        <details className="shut">
-          <summary>{tally(closed.length)}</summary>
-          <div className="tasks">{closed.map(item)}</div>
-        </details>
-      )}
-
-      <div className="told" aria-live="polite">
-        {said.map((line, n) => (
-          <p key={n} className={line.problem ? 'note problem' : 'note'}>
-            {line.text}
-          </p>
-        ))}
-      </div>
-
-      <div className="actions">
-        <button
-          type="button"
-          className="button"
-          disabled={!now || now.atWork || halt(now) !== null}
-          onClick={run}
-        >
-          {offer(now?.atWork === true)}
-        </button>
-      </div>
-    </section>
+    </More>
   );
 }
