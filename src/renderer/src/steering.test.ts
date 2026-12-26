@@ -725,7 +725,8 @@ describe('what stands in the open beside a switch that is on', () => {
 
     expect(given()).toEqual([true, 'Helm gives one more']);
     expect(given({ today: 0 })).toEqual([true, 'Helm gives 3 more at most']);
-    expect(given({ today: 3 })).toEqual([false, 'Helm gives the next one tomorrow']);
+    // That is how a good day ends, and no fault.
+    expect(given({ today: 3, next: null })).toEqual([true, 'Helm gives the next one tomorrow']);
     expect(given({ next: null })).toEqual([false, 'No open task fits now']);
     expect(given({ again: at })).toEqual([false, 'Helm waits after a try that failed']);
     expect(given({}, false)).toEqual([false, 'Helm is off']);

@@ -383,13 +383,16 @@ export const runs = (
   { atWork, stop }: { atWork: boolean; stop: string | null },
 ): boolean => atWork || (helm.on && stop === null && helm[which].next.ok);
 
-/** False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. */
+/**
+ * False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. That
+ * the tasks of the day are given is no such reason: the switch did its work.
+ */
 export const gets = (
   { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
   smith: Forge,
 ): boolean =>
   smith.task !== null ||
-  (on && forge.next !== null && forge.again === null && forge.today < pace.day);
+  (on && (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
 
 /** What Helm can still give Forge today. `gives` is true when it gives Forge tasks. */
 export function spare(
