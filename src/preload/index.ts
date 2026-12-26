@@ -22,6 +22,7 @@ const bridge: Bridge = {
     reopen: (name, id) => ipcRenderer.invoke('board:reopen', name, id),
     comment: (name, id, words) => ipcRenderer.invoke('board:comment', name, id, words),
     add: (name, own) => ipcRenderer.invoke('board:add', name, own),
+    edit: (name, id, patch) => ipcRenderer.invoke('board:edit', name, id, patch),
   },
   beacon: {
     known: (name) => ipcRenderer.invoke('beacon:known', name),

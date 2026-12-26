@@ -6,7 +6,7 @@ import type { Entry } from '../../shared/activity';
 import type { Agent, Agents, Kept, Often, Source, Words } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Changed, Closed, Own, Ran } from '../../shared/board';
+import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Helm } from '../../shared/helm';
@@ -141,6 +141,8 @@ export interface Acts {
   comment(id: number, words: string): Promise<boolean>;
   /** Adds a task of the user. The number that it got, or null when it was not added. */
   addTask(own: Own): Promise<number | null>;
+  /** Directly updates a task's title, priority, text, or Forge-ready flag. */
+  editTask(id: number, patch: TaskEdit): Promise<boolean>;
   /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
   forge(id: number, step: 'code' | 'checks' | 'push'): void;
   discard(id: number): void;
@@ -532,6 +534,8 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     addTask: async (own) =>
       (await change(null, () => app.board.add(name, own)))?.tasks.findLast(({ by }) => by === 'you')
         ?.id ?? null,
+    editTask: async (id, patch) =>
+      (await change(id, () => app.board.edit(name, id, patch))) !== null,
     discard: (id) => void change(id, () => app.forge.discard(name, id)),
     patch: (id, file) =>
       app.forge

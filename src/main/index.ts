@@ -11,7 +11,14 @@ import {
   run as runAgent,
 } from './engine/agents';
 import { known as beaconOf, run as runBeacon } from './engine/beacon';
-import { add as addTask, close, comment, known as boardOf, reopen } from './engine/board';
+import {
+  add as addTask,
+  close,
+  comment,
+  edit as editTask,
+  known as boardOf,
+  reopen,
+} from './engine/board';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll } from './engine/exec';
@@ -223,6 +230,7 @@ function start(): void {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
+  answer('board:edit', (name, id, patch) => editTask(name, id, patch));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => startBeacon(name));
   answer('agents:known', (name) => agentsOf(name));

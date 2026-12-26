@@ -2,7 +2,7 @@ import type { Entry } from './activity';
 import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
-import type { Board, Changed, Closed, Own } from './board';
+import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Connected, Connection, Form, Service } from './mail';
@@ -49,6 +49,8 @@ export interface Bridge {
     comment(name: string, id: number, words: string): Promise<Changed>;
     /** Adds a task of the user's own. */
     add(name: string, own: Own): Promise<Changed>;
+    /** Directly updates a task's title, priority, text, or Forge-ready flag. */
+    edit(name: string, id: number, patch: TaskEdit): Promise<Changed>;
   };
   beacon: {
     /** How the last run of Beacon ended for a project, and whether one goes on. No AI is asked. */

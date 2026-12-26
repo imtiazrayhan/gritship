@@ -1236,6 +1236,34 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
 }
 
 /**
+ * Updates fields of a task directly from the owner: title, priority, text fields, or whether
+ * Forge can work on it automatically. Preserves the `outside` safety barrier on tasks that came
+ * from untrusted external inputs.
+ */
+export function edit(name: unknown, id: unknown, patch: unknown, root = projectsRoot): Changed {
+  if (!isRecord(patch)) return not('failed', 'Nothing to change.');
+  if (patch['title'] !== undefined && !line(patch['title'], 120)) return not('empty');
+  if (patch['priority'] !== undefined && !PRIORITIES.includes(patch['priority'] as Priority)) {
+    return not('failed', 'A task has the priority p1, p2 or p3.');
+  }
+  return change(name, root, (tasks, project) =>
+    one(tasks, id, (task) => {
+      const next: Task = { ...task };
+      if (patch['title'] !== undefined) next.title = line(patch['title'], 120);
+      if (patch['priority'] !== undefined) next.priority = patch['priority'] as Priority;
+      if (patch['why'] !== undefined) next.why = lines(patch['why'], 1200);
+      if (patch['todo'] !== undefined) next.todo = lines(patch['todo'], 1200);
+      if (patch['done'] !== undefined) next.done = lines(patch['done'], 1200);
+      if (typeof patch['auto'] === 'boolean') {
+        // Tasks influenced by untrusted outside content never auto-run via Helm.
+        next.auto = task.outside === undefined && project.repo !== null && patch['auto'];
+      }
+      return next;
+    }),
+  );
+}
+
+/**
  * Writes down what Forge did for a task, and puts its words under the task. Without `did` the
  * record is taken away, and without words nothing is put under the task.
  */

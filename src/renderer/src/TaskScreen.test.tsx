@@ -56,7 +56,16 @@ const forged = {
 } as Extract<Forged, { ok: true }>;
 const pushed = { ok: true, at, commit: 'a'.repeat(40), base: 'main' } as const;
 
-const names = ['close', 'reopen', 'comment', 'forge', 'discard', 'pull'] as const;
+const names = [
+  'close',
+  'reopen',
+  'comment',
+  'editTask',
+  'look',
+  'forge',
+  'discard',
+  'pull',
+] as const;
 const acts = Object.fromEntries(names.map((name) => [name, vi.fn()]));
 beforeEach(() => names.forEach((name) => acts[name]?.mockClear()));
 
@@ -202,8 +211,50 @@ describe('one task', () => {
 
     expect(html).toContain('Forge is at work on this task.');
     expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
-    expect(texts()).toEqual(['Done', 'Not wanted', 'Forge is at work…', 'Add the comment']);
-    expect(pressed[2]?.disabled).toBe(true);
+    expect(texts()).toEqual([
+      'Done',
+      'Not wanted',
+      'Edit',
+      'Forge is at work…',
+      'Add the comment',
+      'Send & Ask Helm now',
+    ]);
+    expect(pressed.find(({ children }) => children === 'Forge is at work…')?.disabled).toBe(true);
+  });
+
+  it('shows inline priority, Forge-ready toggle, Edit button, Send & Ask Helm now, and Next waiting link', () => {
+    const second: Task = { ...task, id: 10, auto: false, title: 'Another broken thing' };
+    pressed.length = 0;
+    const html = renderToStaticMarkup(
+      <TaskScreen
+        {...({
+          desk: {
+            project: { name: 'thing', repo: 'https://github.com/o/thing', site: null },
+            acts,
+          },
+          state: {
+            facts: {
+              board: { tasks: [task, second], last: null, limits: { open: 40, run: 5 } },
+              helm: { on: true, waits: [] },
+              forge: { task: null, step: null },
+              beacon: null,
+              agents: null,
+              release: null,
+            },
+            doing: {},
+            said: {},
+          },
+          ai: { models: {} },
+        } as unknown as Screen)}
+        id={9}
+      />,
+    );
+    expect(html).toContain('Next waiting →');
+    expect(html).toContain('href="#/p/thing/tasks/10"');
+    expect(html).toContain('aria-label="Priority"');
+    expect(html).toContain('Forge can do this alone');
+    expect(texts()).toContain('Edit');
+    expect(texts()).toContain('Send & Ask Helm now');
   });
 
   it('says why Forge cannot begin', () => {
