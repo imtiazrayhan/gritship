@@ -101,7 +101,7 @@
       <p>GritShip looks for each tool in the place where the tool’s own installer puts it: <code>~/.local/bin/claude</code> and <code>~/.local/bin/agy</code>. A tool that is installed somewhere else shows as not installed.</p>
 
       <h2 id="checks">What the app checks</h2>
-      <p>When the app opens, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
+      <p>When the app opens, each time you open this screen, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
 
       <h3>Claude Code</h3>
       <dl class="says">
@@ -119,7 +119,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign.</dd>
+          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, also a job that failed, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign.</dd>
         </div>
       </dl>
       <p>Claude Code is ready when it is new enough and signed in.</p>
@@ -140,7 +140,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, at each look at the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those.</dd>
+          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, each time GritShip asks the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those.</dd>
         </div>
       </dl>
       <p>agy is ready when it is signed in and the installed version has passed the limits test.</p>
