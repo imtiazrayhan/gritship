@@ -1,0 +1,224 @@
+// The overview as text without a window, by the clock of a Friday.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiState } from '../../shared/ai';
+import type { Desk, State } from './desk';
+import { OverviewScreen } from './OverviewScreen';
+
+/** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
+const at = (day: number, clock = '12:00') =>
+  new Date(2026, 11, day, ...(clock.split(':').map(Number) as [number, number])).toISOString();
+beforeEach(() => vi.useFakeTimers({ now: new Date(at(25, '13:41')) }));
+afterEach(() => vi.useRealTimers());
+
+const task = (id: number, more: object = {}) => ({
+  id,
+  title: `Title ${id}`,
+  priority: 'p2',
+  by: 'claude',
+  added: at(1),
+  ...more,
+});
+const made = (more: object = {}) => ({
+  forged: { ok: true, at: at(25), files: [], more: 0, ...more },
+});
+const failed = { ran: true, steps: [{ name: 'test', ok: false }] };
+const ended = (day: number, id: number, pull: number | null) => ({
+  did: 'ended',
+  who: 'forge',
+  at: at(day),
+  task: id,
+  end: 'pushed',
+  failed: null,
+  pull,
+});
+const tasks = [
+  task(7, { priority: 'p3', ...made({ checks: failed }) }),
+  task(9, { priority: 'p1', ...made({ opened: { ok: true, number: 12 } }) }),
+  task(12, { notes: [{ at: at(24), text: 'Which?', by: 'helm', asks: true }] }),
+  task(14, { added: at(25), ...made() }),
+  task(3, { closed: { at: at(24), as: 'done' } }),
+];
+const facts = {
+  profile: { found: { about: '' } },
+  board: { tasks, limits: { open: 40, run: 5 } },
+  helm: {
+    on: true,
+    busy: false,
+    looks: at(25, '13:47'),
+    waits: [],
+    pace: { day: 3 },
+    forge: { on: true, next: 15, today: 2, again: null },
+  },
+  forge: { task: 14, step: 'code' },
+  beacon: null,
+  signal: { drafts: [] },
+  agents: { agents: [{ id: 2, name: 'Issue <reader>' }] },
+  log: [
+    { did: 'began', who: 'forge', at: at(25, '13:40'), task: 14 },
+    ended(25, 9, 12),
+    { did: 'ran', who: 'radar', at: at(24), ran: { ok: false, why: 'later', detail: null } },
+    ended(23, 3, 11),
+    ended(16, 3, 10),
+  ],
+};
+const repo = { name: 'thing', folder: '~/thing', repo: 'https://github.com/o/thing', site: null };
+
+const drawn = (known: object = {}, more: object = {}, project: object = repo, ai: object = {}) =>
+  renderToStaticMarkup(
+    <OverviewScreen
+      desk={{ project, acts: {} } as Desk}
+      state={
+        {
+          facts: { ...facts, ...known },
+          doing: {},
+          said: {},
+          posted: {},
+          ...more,
+        } as unknown as State
+      }
+      ai={{ models: {}, claude: { ready: true }, ...ai } as unknown as AiState}
+    />,
+  );
+const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+/** The part of the page under one title. */
+const part = (html: string, title: string) =>
+  html.split('<section').find((one) => one.includes(`>${title}</h2>`)) ?? '';
+const rows = (html: string) =>
+  [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) => [
+    /href="([^"]*)"/.exec(row)?.[1] ?? null,
+    ...words(row).filter((text) => text !== '›'),
+  ]);
+
+describe('OverviewScreen', () => {
+  it('has the day under its title, and the way to a new task as its one filled button', () => {
+    const html = drawn();
+    expect(html).toContain('<p>Friday, 25 December</p>');
+    expect(html.match(/button primary/g)).toHaveLength(1);
+    expect(html).toContain('<a class="button primary" href="#/p/thing/tasks/new">Add task</a>');
+  });
+
+  it('counts what waits, what is open, what was pushed and what Forge got', () => {
+    const numbers = [...drawn().matchAll(/<dt>(.*?)<\/dt>(.*?)<\/div>/g)].map(
+      ([, name, rest = '']) => [name, ...words(rest)],
+    );
+    expect(numbers).toEqual([
+      ['Waiting for you', '3', 'A change, a question and a failed check'],
+      ['Open tasks', '4', ' of 40', '1 added today'],
+      ['Changes this week', '2', 'Each with a pull request'],
+      ['Tasks for Forge today', '2', ' of 3', 'Helm gives one more'],
+    ]);
+  });
+
+  it('lists what waits, the most important first, each row with its way to the task', () => {
+    expect(rows(part(drawn(), 'Waiting for you'))).toEqual([
+      ['#/p/thing/tasks/9', 'Title 9', 'Task 9, pull request 12', 'Change to review', 'Forge'],
+      ['#/p/thing/tasks/12', 'Title 12', 'Task 12', 'Question for you', 'Helm'],
+      [
+        '#/p/thing/tasks/7',
+        'Title 7',
+        'Task 7, the check &quot;test&quot;',
+        'Check failed',
+        'Forge',
+      ],
+    ]);
+  });
+
+  it('has a row for each of the five and for each agent of the user', () => {
+    expect(rows(part(drawn(), 'Agents'))).toEqual([
+      ['#/p/thing/agents/helm', 'Helm', 'Looks again in 6 minutes'],
+      ['#/p/thing/agents/radar', 'Radar', 'Failed yesterday'],
+      ['#/p/thing/agents/forge', 'Forge', 'Task 14', 'Working'],
+      ['#/p/thing/agents/beacon', 'Beacon', 'Did not run yet'],
+      ['#/p/thing/agents/signal', 'Signal', 'Did not run yet'],
+      ['#/p/thing/agents/2', 'Issue &lt;reader&gt;', 'Did not run yet'],
+    ]);
+  });
+
+  it('shows the three newest lines of the log, and the way to all of them', () => {
+    const html = part(drawn(), 'Latest activity');
+    expect(rows(html)).toEqual([
+      ['#/p/thing/tasks/14', '13:40', 'Forge', 'Started task 14.'],
+      ['#/p/thing/tasks/9', '12:00', 'Forge', 'Opened pull request 12.'],
+      [null, 'Yesterday', 'Radar', 'The run failed.'],
+    ]);
+    expect(html).toContain('<a class="foot" href="#/p/thing/activity">Show all activity</a>');
+  });
+
+  it('draws the pushes of the last 14 days', () => {
+    const html = part(drawn(), 'Changes pushed by Forge');
+    expect(html).toContain('12 to 25 December');
+    expect(html).toContain(
+      '3 changes pushed from 12 to 25 December: 1 on 16 December, 1 on 23 December, 1 on 25 December',
+    );
+  });
+
+  it('says in one line of each list that it is empty', () => {
+    const html = drawn({ board: { tasks: [], limits: { open: 40, run: 5 } }, log: [] });
+    expect(part(html, 'Waiting for you')).toContain('Nothing waits for you.');
+    expect(part(html, 'Changes pushed by Forge')).toContain(
+      'Forge pushed no change in the last 14 days.',
+    );
+    expect(part(html, 'Latest activity')).toContain('The agents did nothing in this project yet.');
+    expect(html).not.toContain('Show all activity');
+  });
+
+  it('shows nothing of the changes of a website without a repo', () => {
+    const html = drawn({}, {}, { ...repo, repo: null, site: 'https://thing.example/' });
+    expect(html).not.toContain('Changes this week');
+    expect(html).not.toContain('Tasks for Forge today');
+    expect(html).not.toContain('Changes pushed by Forge');
+    expect(html).toContain('No repo to work on');
+  });
+
+  it('claims nothing before the app answered, and says why it did not', () => {
+    const unknown = { board: null, helm: null, log: null, profile: null };
+    const html = drawn(unknown);
+    expect(html).toContain('Overview</h1>');
+    expect(html).not.toContain('Nothing waits');
+    expect(html).not.toContain('did nothing');
+    expect(html).not.toContain('Read the project');
+    expect(html).not.toContain('Did not run yet');
+    expect(drawn({ board: null, helm: null }, { said: { radar: 'It broke.' } })).toContain(
+      '<p class="note problem">It broke.</p>',
+    );
+  });
+});
+
+describe('OverviewScreen of a project that was not read', () => {
+  const unread = { profile: { found: null } };
+  const button = (html: string) =>
+    /<button[^>]*class="button primary".*?<\/button>/.exec(html)?.[0];
+
+  it('says what a reading does and what is read, and has the button that starts it', () => {
+    const html = drawn(unread);
+    expect(html).toContain('>GritShip has not read this project yet</h2>');
+    expect(html).toContain('an AI reads its files');
+    expect(html.replace(/<wbr\/?>/g, '')).toContain('<dd>o/thing</dd>');
+    expect(button(html)).toContain('>Read the project<');
+    expect(button(html)).not.toContain('disabled');
+    expect(html).not.toContain('Add task');
+    expect(html).not.toContain('Latest activity');
+  });
+
+  it('locks the button while the project is read, and while no AI could read it', () => {
+    const reads = drawn(unread, { doing: { read: 'read' } });
+    expect(reads).toContain('Reading the project.');
+    expect(button(reads)).toContain('disabled=""');
+    expect(button(reads)).toContain('>Reading…<');
+
+    const none = drawn(unread, {}, repo, { models: null });
+    expect(none).toContain('No AI tool is ready.');
+    expect(button(none)).toContain('disabled=""');
+  });
+
+  it('says why a reading failed, and lets the user try again', () => {
+    const html = drawn(unread, { said: { read: 'GitHub said no.' } });
+    expect(html).toContain('<p class="note problem">GitHub said no.</p>');
+    expect(button(html)).not.toContain('disabled');
+    // Also when the app could not even say whether it was read.
+    const blind = drawn({ profile: null }, { said: { read: 'No.' } });
+    expect(button(blind)).not.toContain('disabled');
+    expect(blind).not.toContain('has not read');
+  });
+});
