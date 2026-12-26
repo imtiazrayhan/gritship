@@ -1,6 +1,8 @@
 // What the screen of the AI tools says about each tool. Words only, so they can be tested
 // without a window.
-import type { AgyState, AiState, ClaudeState, Models } from '../../shared/ai';
+import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
+import { currentLocale } from './locale';
+import { clock } from './planning';
 
 export interface Row {
   label: string;
@@ -29,7 +31,26 @@ function signedInRow(signedIn: boolean | null, plan: string | null = null): Row 
   return { label: 'Signed in', value: plan ? `Yes, on the ${plan} plan` : 'Yes', ok: true };
 }
 
-export function claudeCard(state: ClaudeState): Card {
+/**
+ * How much of the weekly limit of a plan is used. The limit starts again within seven days, so
+ * the day of the week and the time say when. `from` says where a number that is not of this
+ * moment is from. `zone` is the time zone of the time: the Mac's own without it.
+ */
+function weekRow(week: Week, zone?: string, from = ''): Row {
+  const day = (at: string) =>
+    new Intl.DateTimeFormat(currentLocale(), { weekday: 'long', timeZone: zone }).format(
+      new Date(at),
+    );
+  const resets = week.resets ? `, resets ${day(week.resets)} at ${clock(week.resets, zone)}` : '';
+  return {
+    label: 'Weekly limit',
+    value: `${week.used}% used${from}${resets}`,
+    // A limit that is used up stops the jobs of this tool until it starts again.
+    ok: week.used < 100,
+  };
+}
+
+export function claudeCard(state: ClaudeState, zone?: string): Card {
   const card: Card = {
     name: 'Claude Code',
     about: 'The tool of Anthropic. It can read the web.',
@@ -46,6 +67,8 @@ export function claudeCard(state: ClaudeState): Card {
   }
   card.rows.push({ label: 'Installed', value: `Version ${state.version}`, ok: state.current });
   card.rows.push(signedInRow(state.signedIn, state.plan));
+  // Claude Code says it with a job alone, so the number is as old as its last job.
+  if (state.week) card.rows.push(weekRow(state.week, zone, ' at its last job'));
   if (!state.current) {
     card.todo =
       'This version cannot run a job in restricted mode. Update Claude Code, then check again.';
@@ -60,7 +83,7 @@ export function claudeCard(state: ClaudeState): Card {
   return card;
 }
 
-export function agyCard(state: AgyState): Card {
+export function agyCard(state: AgyState, zone?: string): Card {
   const card: Card = {
     name: 'Antigravity (agy)',
     about: 'The tool of Google, for Gemini. It cannot read the web when it runs by itself.',
@@ -80,6 +103,7 @@ export function agyCard(state: AgyState): Card {
   const limits =
     state.limits === true ? 'Passed' : state.limits === false ? 'Failed' : 'Not run yet';
   card.rows.push({ label: 'Limits test', value: limits, ok: state.limits === true });
+  if (state.week) card.rows.push(weekRow(state.week, zone));
   if (state.signedIn !== true) {
     card.todo =
       state.signedIn === false

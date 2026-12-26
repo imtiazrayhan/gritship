@@ -33,6 +33,38 @@ describe('claudeCard', () => {
     expect(card.rows.every((row) => row.ok)).toBe(true);
   });
 
+  it('says how much of the weekly limit its last job found used, and when that limit starts again', () => {
+    const week = { used: 55, resets: '2026-12-27T02:00:00.000Z' };
+
+    const card = claudeCard(claude({ week }), 'UTC');
+
+    expect(card.rows.at(-1)).toEqual({
+      label: 'Weekly limit',
+      value: '55% used at its last job, resets Sunday at 02:00',
+      ok: true,
+    });
+    expect(card).toMatchObject({ ready: true, todo: null });
+  });
+
+  it('has no row for the limit while no job has brought one', () => {
+    for (const week of [null, undefined]) {
+      expect(claudeCard(claude({ week })).rows.map((row) => row.label)).toEqual([
+        'Installed',
+        'Signed in',
+      ]);
+    }
+  });
+
+  it('marks a weekly limit that is used up', () => {
+    const card = claudeCard(claude({ week: { used: 100, resets: null } }));
+
+    expect(card.rows.at(-1)).toEqual({
+      label: 'Weekly limit',
+      value: '100% used at its last job',
+      ok: false,
+    });
+  });
+
   it('names no plan when Claude Code reported none', () => {
     expect(values(claudeCard(claude({ plan: null })))).toEqual(['Version 2.1.358', 'Yes']);
   });
@@ -81,6 +113,22 @@ describe('agyCard', () => {
 
     expect(card).toMatchObject({ ready: true, todo: null, command: null, test: false });
     expect(values(card)).toEqual(['Version 1.6.4', 'Yes', 'Passed']);
+  });
+
+  it('says how much of the weekly limit for Gemini is used now', () => {
+    const week = { used: 18, resets: '2026-12-27T09:30:41.000Z' };
+
+    expect(agyCard(agy({ week }), 'UTC').rows.at(-1)).toEqual({
+      label: 'Weekly limit',
+      value: '18% used, resets Sunday at 09:30',
+      ok: true,
+    });
+    expect(agyCard(agy({ week: { used: 100, resets: null } })).rows.at(-1)).toEqual({
+      label: 'Weekly limit',
+      value: '100% used',
+      ok: false,
+    });
+    expect(agyCard(agy({ week: null })).rows.map((row) => row.label)).not.toContain('Weekly limit');
   });
 
   it('says that agy is not installed', () => {

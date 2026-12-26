@@ -165,6 +165,21 @@ describe('ToolsScreen', () => {
     expect(waiting).toContain('automatically when you switch back to this window');
   });
 
+  it('shows how much of the weekly limit of each plan is used, and no such row without it', () => {
+    const html = drawn({
+      ai: {
+        ...both,
+        claude: { ...claude, week: { used: 55, resets: null } },
+        agy: { ...agy, week: { used: 18, resets: null } },
+      },
+    });
+
+    expect(html.match(/Weekly limit/g)).toHaveLength(2);
+    expect(html).toContain('55% used at its last job');
+    expect(html).toContain('18% used');
+    expect(drawn()).not.toContain('Weekly limit');
+  });
+
   it('displays local AI plan usage when runs have occurred in the last 7 days', () => {
     const html = drawn({
       usage: {
