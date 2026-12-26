@@ -61,6 +61,7 @@
       <li><a href="/docs/signal">Signal</a></li>
       <li><a href="/docs/mail">Mail</a></li>
       <li><a href="/docs/your-agents">Your agents</a></li>
+      <li><a href="/docs/chat">Chat</a></li>
       <li><a href="/docs/services">Services</a></li>
     </ul>
     <p class="side-h">On your Mac</p>
@@ -101,6 +102,8 @@
     services.json   <span class="say">the switches of GitHub, Gmail and page speed</span>
     signal.json     <span class="say">everyone whom Signal proposed, with the draft for each</span>
     activity.json   <span class="say">what the agents did, the newest first</span>
+    chat.json       <span class="say">your chats with the agents</span>
+    directions.json <span class="say">what you told an agent for all its later work</span>
     repo/           <span class="say">the clone of the repo</span>
     work/           <span class="say">the folders in which Forge changes code, one for each task</span>
   yoursite.com/
@@ -112,7 +115,9 @@
     helm.json
     services.json
     signal.json
-    activity.json</code></pre>
+    activity.json
+    chat.json
+    directions.json</code></pre>
       <p>Right after you add a project, its folder holds only <code>project.json</code>, <code>helm.json</code> and, for a repo, the clone in <code>repo</code>. A website project has no <code>repo</code> folder. The other files come with the work, most of them in <a href="/docs/read-a-project#first-run">the first run</a>. A <code>profile.json</code> is there only after a <a href="/docs/read-a-project">reading</a>, and a <code>board.json</code> only after a run of <a href="/docs/tasks">Radar</a> or of <a href="/docs/tasks#beacon">Beacon</a>, or after you add a task of your own. A <code>growth.json</code> is there only after a run of Beacon. An <code>agents.json</code> is there once you add <a href="/docs/your-agents">an agent of your own</a>. A run of such an agent also makes a <code>board.json</code>. A <code>helm.json</code> is there from the moment when you add the project. For a project that you added with an older GritShip, it is there once you turn a switch of <a href="/docs/tasks#helm">Helm</a>, or once Helm did something. A <code>release.json</code> is there once you turn the switch of <a href="/docs/tasks#release">the release</a>, name a script for it, or name the live page at the switch of <a href="/docs/services#speed">page speed</a>, and a <code>services.json</code> once you turn the switch of <a href="/docs/services">GitHub, Gmail or page speed</a>. A <code>signal.json</code> is there only after a run of <a href="/docs/signal">Signal</a>. An <code>activity.json</code> is there after the first run of an agent, the first work of Forge, or the first answer of Helm. A <code>work</code> folder is there once <a href="/docs/tasks#forge">Forge</a> worked on a task.</p>
 
       <h3>project.json</h3>
@@ -389,6 +394,62 @@
       <p>The words about a run of Signal can name a person. So GritShip writes this file with the mode <code>0600</code> too, and only your user account on the Mac can read it.</p>
       <p>No limit and no rule rests on this file. You can delete it at any time. Your tasks and the drafts of Signal stay as they are, and GritShip writes a new file when an agent next does something. The screen “Activity” then shows only what the other files still say, such as the last run of each agent.</p>
 
+      <h3 id="chat">chat.json</h3>
+<pre tabindex="0"><code>{
+  "next": 2,
+  "chats": [
+    {
+      "id": 1,
+      "who": "radar",
+      "messages": [
+        {
+          "by": "you",
+          "at": "2026-12-26T13:02:00.000Z",
+          "text": "Look at the booking form on a phone."
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-26T13:03:10.000Z",
+          "text": "The date picker in app/booking/page.tsx has a fixed width of 420px. I look at the rest of the form in a run.",
+          "model": "agy",
+          "led": { "did": "ran", "ended": "2026-12-26T13:09:00.000Z" }
+        }
+      ]
+    }
+  ]
+}</code></pre>
+      <p>This file holds <a href="/docs/chat">your chats with the agents</a>. It is there after your first message. <code>who</code> is the agent of a chat: one of <code>helm</code>, <code>radar</code>, <code>forge</code>, <code>beacon</code> and <code>signal</code>, or the number and the name of an agent of your own, such as <code>{ "id": 1, "name": "Price watch" }</code>. The messages are in the order written, and the first one is yours.</p>
+      <p>An answer has <code>by</code> with the word <code>agent</code>, and <code>model</code> names the tool that wrote it. <code>led</code> says what GritShip did for your message, and is left out when the message was a question and no more:</p>
+      <ul>
+        <li><code>kept</code>: your message is a direction now, in <code>directions.json</code>.</li>
+        <li><code>ran</code>: a run of the agent started. <code>ended</code> comes when the run has ended. It is the moment that the tasks or the drafts of that run carry.</li>
+        <li><code>noted</code>, <code>added</code> and <code>began</code>, each with the number of a <code>task</code>: your message was written under the task, was added as a new task, or Forge began on the task.</li>
+        <li><code>asks</code>: GritShip <a href="/docs/chat#button">waits for your press</a> on a button. <code>what</code> is <code>begin</code> or <code>note</code>.</li>
+        <li><code>not</code>: it was not done. <code>what</code> names the thing, and <code>why</code> and <code>detail</code> the reason.</li>
+      </ul>
+      <p>An answer that no AI could give has an empty <code>text</code>, and <code>failed</code> with the reason.</p>
+      <p>You can write anything into a chat, and an answer can quote your code. So GritShip writes this file with the mode <code>0600</code> too. A chat holds 100 messages at most, and the app removes none. To forget a chat, take its entry out of the file, or delete the file to forget them all. Your tasks and the directions stay.</p>
+
+      <h3 id="directions">directions.json</h3>
+<pre tabindex="0"><code>{
+  "next": 3,
+  "directions": [
+    {
+      "id": 1,
+      "who": "radar",
+      "at": "2026-12-26T13:12:00.000Z",
+      "text": "From now on, never propose a redesign. Small fixes only."
+    },
+    {
+      "id": 2,
+      "who": 1,
+      "at": "2026-12-26T14:00:00.000Z",
+      "text": "Read the changelog before the issues."
+    }
+  ]
+}</code></pre>
+      <p>This file holds <a href="/docs/chat#directions">the directions</a>: each message with which you told an agent how to work from now on, word for word. It is there after the first one. <code>who</code> is one of the five agents of GritShip, or the number of an agent of your own. An agent gets its directions with each later piece of work, the oldest first, and 10 at most. “Remove” beside a chat takes one out of this file. When you remove an agent of your own, its directions stay here, and no other agent gets them: a new agent has a new number.</p>
+
       <h3 id="work">The work folders of Forge</h3>
       <p>When <a href="/docs/tasks#forge">Forge</a> works on task 4, GritShip makes the folder <code>work/task-4</code> in the folder of the project. It holds the code of the repo at its newest commit, with what the AI changed. git knows the folder as a second working folder of the clone, on the branch <code>gritship/task-4</code>. The change is staged there. It is committed when <a href="/docs/tasks#push">the branch is pushed to GitHub</a>, as one commit, and before that the branch exists only in the clone on your Mac. The clone also keeps, under <code>refs/gritship/pushed</code>, which commit GritShip pushed last for each task.</p>
       <p>The folder stays until you press “Discard the change” on the task, or have Forge start again. Work that left no change leaves no folder and no branch.</p>
@@ -406,9 +467,11 @@
         <li>A <code>services.json</code> that does not have this shape counts as “off”.</li>
         <li>A <code>signal.json</code> that cannot be read, or that holds one draft without this shape, is not used. The screen shows no draft, and Signal adds nothing until you correct the file. GritShip does not write over such a file, because it says whom Signal proposed before. Correct it, and do not delete it. When you take a draft out of the file by hand, Signal forgets that person and could propose them again.</li>
         <li>An <code>activity.json</code> that cannot be read counts as empty, and an entry without this shape is not shown. GritShip writes a new file over one that cannot be read when an agent next does something.</li>
+        <li>A <code>chat.json</code> that cannot be read, or that holds one chat or one message without this shape, is not used. The screens show no chat and say so, and no message can be sent. GritShip does not write over such a file, because it holds what you and the agents wrote. Correct it or move it away. A <code>led</code> without this shape is left out, and the rest of the answer is shown.</li>
+        <li>A <code>directions.json</code> that cannot be read, or that holds one direction without this shape, is not used. The agents then work without any direction, and a message cannot be kept as one. GritShip does not write over such a file. Correct it or move it away.</li>
         <li>A task that you close in the app stays in <code>board.json</code>, with how and when you closed it. To take a task away for good, remove its whole entry from the file.</li>
       </ul>
-      <p>The clone in <code>repo</code> belongs to the agents. Each reading and each run of Radar, of Beacon or of an agent of your own sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
+      <p>The clone in <code>repo</code> belongs to the agents. Each reading, each run of Radar, of Beacon or of an agent of your own, and each answer in <a href="/docs/chat">a chat</a> sets it to the newest state of the repo on GitHub, so a change that you make in it is lost. Do your own work in your own copy of the repo. Forge does not change the files of the clone. It adds a branch to it for each task, and works in a folder of its own.</p>
       <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge start again” makes the folder new, so your changes in it are lost then. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
 
       <h2 id="mail">Your mail connections</h2>
@@ -491,7 +554,7 @@
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
       <p><strong>agy does keep each job.</strong> It writes a record of its own, in <code>~/.gemini/antigravity-cli</code>, and that holds the whole request: with what <code>gh</code> read, with the numbers of your live page, and with the mails that an agent of your own got. This was seen with agy 1.6.4. GritShip does not write these files and does not delete them. The folder can also hold the records of your own work with agy.</p>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon, of Signal or of an agent of your own, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. Before a run of Radar, the names and the versions of the packages in your lockfile <a href="/docs/tasks#advisories">go to the registry of npm</a>. In a run of Beacon, a few short phrases for what the product is and does <a href="/docs/tasks#new-pages">go to the autocomplete of Google</a>, or to the one of DuckDuckGo when Google gives no answer. The searches that Claude Code then makes go out as they do when you use Claude Code yourself. Where you switched <a href="/docs/services#leaves">GitHub</a> on, what <code>gh</code> reads there goes to the vendor of the AI tool too. The same is true of the mails that an agent of your own gets, where you switched <a href="/docs/services#leaves">Gmail</a> on. To read them, GritShip signs in to Gmail with your app password. Where you switched <a href="/docs/services#leaves">page speed</a> on, GritShip loads your live page from your Mac, as a visitor does. The numbers and the address of the page go to the vendor of the AI tool with the request of Radar. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon, of Signal or of an agent of your own, an answer in a chat, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. Before a run of Radar, the names and the versions of the packages in your lockfile <a href="/docs/tasks#advisories">go to the registry of npm</a>. In a run of Beacon, a few short phrases for what the product is and does <a href="/docs/tasks#new-pages">go to the autocomplete of Google</a>, or to the one of DuckDuckGo when Google gives no answer. The searches that Claude Code then makes go out as they do when you use Claude Code yourself. Where you switched <a href="/docs/services#leaves">GitHub</a> on, what <code>gh</code> reads there goes to the vendor of the AI tool too. The same is true of the mails that an agent of your own gets, where you switched <a href="/docs/services#leaves">Gmail</a> on. To read them, GritShip signs in to Gmail with your app password. Where you switched <a href="/docs/services#leaves">page speed</a> on, GritShip loads your live page from your Mac, as a visitor does. The numbers and the address of the page go to the vendor of the AI tool with the request of Radar. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -512,6 +575,8 @@
             <tr><td>Switch the release off for a project, and forget its live page and your script</td><td><code>release.json</code> in the folder of the project</td></tr>
             <tr><td>Forget everyone whom Signal proposed, and all its drafts</td><td><code>signal.json</code> in the folder of the project. Signal could then propose the same people again. Where Helm has Signal run, that can happen at its next look. The words about its past runs stay in <code>activity.json</code> and can name a person, so delete that file too.</td></tr>
             <tr><td>Forget the past runs of the agents, and what else they did</td><td><code>activity.json</code> in the folder of the project. The tasks and the drafts stay.</td></tr>
+            <tr><td>Forget your chats with the agents of a project</td><td><code>chat.json</code> in the folder of the project. The directions stay.</td></tr>
+            <tr><td>Take every direction from the agents of a project</td><td><code>directions.json</code> in the folder of the project. To take one away, press “Remove” beside a chat with that agent.</td></tr>
             <tr><td>Remove a mail connection</td><td>Nothing by hand: press “Remove” in the part “Mail” of the settings of any project.</td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
