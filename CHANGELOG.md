@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-26
+
 ### Added
 
 - The website at [www.gritship.com](https://www.gritship.com): one static page in `site/`.
