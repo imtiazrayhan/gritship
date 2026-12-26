@@ -36,6 +36,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - UI copy across screens was modernized from spec-style prose to plain English (such as "Autopilot", "Build fix with Forge", "AI Code Review", and "Product Profile"), with Forge autopilot disclosures formatted as concise bullet points.
 - What the screen says before you connect mail. It now says that the Mailbox reads through Gmail without a switch, and that a key of Resend needs full access to read, which is more than a draft of Signal needs.
 
+### Fixed
+
+- `npm test` no longer writes into the cache folder of the app. One test of Forge runs the real checks of a project, and npm kept its files and a log in `~/.cache/gritship/npm`, the folder that the app uses for your projects. That test now gives the checks a folder of its own. `npm test` also leaves out a copy of the repo under `.claude`, such as a git worktree: the tests there are not the tests of this tree, and an older copy still wrote into that folder.
+
 ## 0.1.0 - 2026-12-26
 
 ### Added
