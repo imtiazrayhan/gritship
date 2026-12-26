@@ -219,6 +219,13 @@ describe('the page of the form', () => {
 });
 
 describe('the deployment of the website', () => {
+  // Vercel builds the function into a file that keeps its `export`. Without this mark Node.js
+  // reads that file as a module of the old kind, and every request fails. No test here can run
+  // the build of Vercel, so this one holds the mark in place.
+  it('says that the function is an ES module', () => {
+    expect((JSON.parse(read('api/package.json')) as { type?: string }).type).toBe('module');
+  });
+
   it('starts when the function changes, as when a page does', () => {
     const { ignoreCommand } = JSON.parse(read('vercel.json')) as { ignoreCommand: string };
     expect(ignoreCommand).toContain('HEAD -- site api vercel.json;');

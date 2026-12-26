@@ -1,0 +1,5 @@
+{
+  "description": "Says that the files of this folder are ES modules. Vercel builds invite.ts into a file that keeps its `export`, and Node.js reads such a file only as an ES module.",
+  "private": true,
+  "type": "module"
+}
