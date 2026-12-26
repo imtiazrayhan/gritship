@@ -1,7 +1,86 @@
-import type { FC } from 'react';
-import type { Screen } from './desk';
-import { Head } from './Parts';
+import { working, type Screen } from './desk';
+import { Going, Itself, LookNow, Rounds } from './Lead';
+import { Columns, Head, Panel, Said, Stats } from './Parts';
+import { trouble } from './reading';
+import { asked, paced, spare } from './steering';
+import { soon } from './telling';
 import './agents.css';
 
 /** The agent that leads the others: its rounds and its switch. */
-export const HelmScreen: FC<Screen> = () => <Head title="Helm" dot="helm" />;
+export function HelmScreen({ desk, state, ai }: Screen) {
+  const { facts, doing, said } = state;
+  const { helm, board } = facts;
+  const { project, acts } = desk;
+  const works = working(state);
+  const told = helm && {
+    helm,
+    release: project.repo ? facts.release : null,
+    doing: doing.helm ?? null,
+    // Its work needs no tool that reads the web or the repo: any AI that is ready can do it.
+    stop: ai.models ? null : trouble('ai', null),
+  };
+
+  return (
+    <>
+      <Head
+        title="Helm"
+        dot="helm"
+        sub="Reads what you wrote, keeps the board in order, and decides who works next."
+      >
+        {told && <LookNow {...told} paused={works.reading} look={acts.look} />}
+      </Head>
+      {told ? (
+        <Going {...told} said={said.helm ?? null} />
+      ) : (
+        <Said line={said.radar ? { text: said.radar, problem: true } : null} />
+      )}
+      {told && (
+        <>
+          <Stats
+            items={[
+              {
+                name: 'Next look',
+                value: works.helm ? 'Now' : soon(told.helm.looks),
+                words: paced(told.helm),
+              },
+              // Forge changes code, so without a repo Helm can give it nothing.
+              ...(project.repo
+                ? [
+                    {
+                      name: 'Tasks for Forge today',
+                      value: told.helm.forge.today,
+                      of: told.helm.pace.day,
+                      words: spare(told.helm, told.helm.forge.on),
+                    },
+                  ]
+                : []),
+              {
+                name: 'Comments to answer',
+                value: told.helm.waits.length,
+                words: asked(told.helm.waits, told.helm.pace),
+              },
+            ]}
+          />
+          <Columns
+            ratio={[2, 1]}
+            wide={
+              <Panel title="Latest rounds">
+                <Rounds
+                  helm={told.helm}
+                  tasks={board?.tasks ?? []}
+                  log={facts.log}
+                  name={project.name}
+                />
+              </Panel>
+            }
+            side={
+              <Panel title="What Helm does by itself">
+                <Itself {...told} turn={(on) => acts.turn('turn', on)} />
+              </Panel>
+            }
+          />
+        </>
+      )}
+    </>
+  );
+}

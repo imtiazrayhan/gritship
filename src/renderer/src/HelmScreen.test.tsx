@@ -1,0 +1,133 @@
+// The screen of Helm, as text without a window. What the sentences say is tested in steering.test.ts.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entry } from '../../shared/activity';
+import type { Round } from '../../shared/helm';
+import {
+  at,
+  filled,
+  helm,
+  NOW,
+  numbers,
+  screen,
+  seen,
+  switches,
+  task,
+  unknown,
+  website,
+  whole,
+} from './agentsFixture';
+import { HelmScreen } from './HelmScreen';
+import { duty, NO_ROUND, queue, rhythm } from './steering';
+
+beforeEach(() => vi.useFakeTimers({ now: NOW }));
+afterEach(() => vi.useRealTimers());
+
+const drawn = (...what: Parameters<typeof screen>) =>
+  renderToStaticMarkup(<HelmScreen {...screen(...what)} />);
+
+const round = (when: string, more: Partial<Round> = {}): Round => ({
+  at: when,
+  heard: null,
+  radar: null,
+  beacon: null,
+  signal: null,
+  agents: [],
+  forge: null,
+  ...more,
+});
+const answer = (id: number, when: string): Entry => ({
+  did: 'answered',
+  who: 'helm',
+  at: when,
+  task: id,
+  asks: false,
+  changed: true,
+});
+const board = { ...screen().state.facts.board!, tasks: [task(9), task(12), task(14)] };
+
+describe('the screen of Helm', () => {
+  it('has the three numbers of Helm', () => {
+    expect(numbers(drawn({ helm: { ...helm, waits: [12, 9] } }))).toEqual([
+      ['Next look', 'In 6 minutes', 'Every 10 minutes'],
+      ['Tasks for Forge today', '2 of 3', 'Helm gives one more'],
+      ['Comments to answer', '2', 'On tasks 9 and 12'],
+    ]);
+  });
+
+  it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {
+    const off = { helm: { ...helm, on: false, looks: null } };
+
+    expect(numbers(drawn(off, { project: website }))).toEqual([
+      ['Next look', 'Off', 'Only when you have it look'],
+      ['Comments to answer', '0', 'No task waits for Helm'],
+    ]);
+  });
+
+  it('has one switch, with one line in the open and the long words folded away', () => {
+    const html = drawn();
+
+    expect(switches(html)).toEqual([['Helm works by itself for this project', true]]);
+    expect(seen(html)).toContain('Helm looks at the project every 10 minutes while GritShip runs.');
+    for (const text of [
+      duty(helm.pace),
+      rhythm(true, helm.pace, true, ['Beacon']),
+      queue(0, helm.pace),
+    ]) {
+      expect(whole(html)).toContain(text);
+      expect(seen(html)).not.toContain(text);
+    }
+  });
+
+  it('has each round in one line that opens to the whole of it and to its tasks', () => {
+    const rounds = [
+      round(at('13:40'), { forge: { ok: true, task: 14, end: 'later' } }),
+      round(at('13:21', 24), { heard: { ok: true, by: 'claude', settled: 2, added: 0 } }),
+    ];
+    const log = [answer(9, at('13:20', 24)), answer(12, at('13:19', 24))];
+    const html = drawn({ helm: { ...helm, rounds }, board, log });
+    const [first = '', second = ''] = html.split('<li ').slice(1);
+
+    expect(seen(first)).toMatch(/13:40\s+Gave Forge task 14\.\s+Something failed/);
+    expect(whole(first)).toContain('Helm gave Forge the task "The title of 14".');
+    expect(first).toContain('href="#/p/thing/tasks/14"');
+    expect(seen(second)).toMatch(/Yesterday\s+Answered you on tasks 9 and 12\./);
+    expect(seen(second)).not.toContain('Something failed');
+    expect(second).toContain('href="#/p/thing/tasks/9"');
+    expect(second).toContain('href="#/p/thing/tasks/12"');
+    expect(html).not.toContain(NO_ROUND);
+  });
+
+  it('shows five rounds and counts the rest, and says in a line that there is none', () => {
+    const rounds = Array.from({ length: 7 }, (_, n) =>
+      round(at(`12:0${7 - n}`), { forge: { ok: true, task: 9, end: 'pushed' } }),
+    );
+    const html = drawn({ helm: { ...helm, rounds }, board });
+
+    expect(html.split('<li ')).toHaveLength(6);
+    expect(html).toContain('>Show 2 more</button>');
+    expect(seen(drawn())).toContain(NO_ROUND);
+  });
+
+  it('has a filled button that is off while something is in its way, and says what', () => {
+    expect(filled(drawn())).toEqual([['Have Helm look now', true]]);
+    expect(filled(drawn({}, { doing: { read: 'read' } }))).toEqual([['Have Helm look now', false]]);
+
+    const none = drawn({}, { ai: { models: null } });
+    expect(filled(none)).toEqual([['Have Helm look now', false]]);
+    expect(seen(none)).toContain('No AI tool is ready.');
+
+    const busy = drawn({}, { doing: { helm: 'look' } });
+    expect(filled(busy)).toEqual([['Helm is at work…', false]]);
+    expect(seen(busy)).toContain('Helm is at work. This can take a few minutes');
+  });
+
+  it('says what a look came to, and why nothing is known', () => {
+    const helms = { text: 'Helm looked.', problem: false };
+    expect(drawn({}, { said: { helm: helms } })).toContain('<p class="note">Helm looked.</p>');
+
+    const html = drawn(unknown, { said: { radar: 'That did not work.' } });
+    expect(html).toContain('<p class="note problem">That did not work.</p>');
+    expect(html).toContain('Helm</h1>');
+  });
+});
