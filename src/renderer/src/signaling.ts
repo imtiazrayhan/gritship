@@ -17,8 +17,10 @@ import type {
 import { turns, type Line } from './beaconing';
 import { KINDS } from './mailing';
 import { called } from './owning';
+import type { Stat } from './Parts';
 import { moment, reason as radars } from './planning';
 import { trouble } from './reading';
+import type { DRAFTS } from './route';
 
 /** What the screen knows at the moment when it speaks of Signal. */
 export interface Now {
@@ -259,12 +261,31 @@ export function whom(draft: Pick<Draft, 'name' | 'site'>): string {
   return draft.name || draft.site;
 }
 
-/** Why a person is worth an email, as the pill on a draft says it. */
+/** Why a person is worth an email. */
 export function label(kind: Kind): string {
   return { link: 'Could link to the product', partner: 'Fits together with the product' }[kind];
 }
 
-/** What the user did with a draft, as its pill says it. */
+/** The same in a column of the list. */
+export function asks(kind: Kind): string {
+  return { link: 'A link', partner: 'A partner' }[kind];
+}
+
+/** The title of a draft that is open. */
+export function titled(draft: Pick<Draft, 'name' | 'site'>): string {
+  return `Draft for ${whom(draft)}`;
+}
+
+/** What a view of the drafts says when it has none. */
+export function none(tab: (typeof DRAFTS)[number]): string {
+  return {
+    waiting: 'No draft waits for you.',
+    sent: 'No draft was sent yet.',
+    dismissed: 'No draft was dismissed yet.',
+  }[tab];
+}
+
+/** What the user did with a draft. */
 export function verdict(as: Closed['as']): string {
   return as === 'sent' ? 'Sent' : 'Dismissed';
 }
@@ -284,7 +305,31 @@ export function split(drafts: readonly Draft[]): { waiting: Draft[]; closed: Dra
   };
 }
 
-/** The number of drafts that were sent or dismissed, as the row says that holds them. */
+/** The draft that is open beside the list, and the address that opened it. */
+export interface Held {
+  at: string;
+  id: number | null;
+}
+
+/**
+ * The draft that is open now. `id` is the one that the address names, or null for the first one
+ * that is `listed`. It stays open while the address does, also when the user dealt with it or a run
+ * added a newer one. If another draft took its place, the second click of a double click on
+ * "Dismiss" would dismiss that one too, for good.
+ */
+export function keep(
+  held: Held,
+  { at, id }: Held,
+  drafts: readonly Draft[],
+  listed: readonly Draft[],
+): Held {
+  const there = (one: number | null) => drafts.find((draft) => draft.id === one);
+  if (held.at === at && there(held.id)) return held;
+  const next = (there(id) ?? listed[0])?.id ?? null;
+  return held.at === at && held.id === next ? held : { at, id: next };
+}
+
+/** The number of drafts that were sent or dismissed. */
 export function tally(closed: number): string {
   return closed === 1
     ? 'One draft that was sent or dismissed'
@@ -297,8 +342,8 @@ export function fresh(draft: Pick<Draft, 'added'>, last: Sought | null): boolean
 }
 
 /**
- * What the screen says under the drafts, line by line: where Signal stands, what went wrong
- * when the app was asked, and then what a run would do or why none can begin now.
+ * What there is to say of Signal, line by line: where it stands, what went wrong when the app
+ * was asked, and then what a run would do or why none can begin now.
  */
 export function told(now: Now, zone?: string): Line[] {
   const { signal, atWork, fault } = now;
@@ -319,4 +364,48 @@ export function told(now: Now, zone?: string): Line[] {
     said.push({ text: halt(now) ?? pledge(signal.room, signal.limits), problem: false });
   }
   return said;
+}
+
+/** True for a line of `told` that the user must see at once. */
+const pressing = (now: Now, { text, problem }: Line) => problem || now.atWork || text === halt(now);
+
+/** The lines of `told` that stand in the open: what goes on, what failed, and what is in the way of a run. */
+export function aloud(now: Now, zone?: string): Line[] {
+  return told(now, zone).filter((line) => pressing(now, line));
+}
+
+/** The other lines, which the user can open: how a good run ended, and what the next one would do. */
+export function aside(now: Now, zone?: string): Line[] {
+  return told(now, zone).filter((line) => !pressing(now, line));
+}
+
+/**
+ * The numbers of Signal. There are none when its record cannot be read: a 0 would be untrue.
+ * `midnight` is the moment at which the day began.
+ */
+export function numbers({ drafts, limits, readable }: Signal, midnight: number): Stat[] {
+  if (!readable) return [];
+  const closed = drafts.filter((draft) => draft.closed);
+  // As the engine counts it: a draft that is dated later than today counts for today.
+  const today = drafts.filter((draft) => Date.parse(draft.added) >= midnight);
+  return [
+    {
+      name: 'Drafts waiting for you',
+      value: drafts.length - closed.length,
+      of: limits.waiting,
+      words: `Signal stops writing at ${limits.waiting}`,
+    },
+    {
+      name: 'Written today',
+      value: today.length,
+      of: limits.day,
+      words: `${limits.day} a day at most`,
+    },
+    {
+      name: 'Sent',
+      value: closed.filter((draft) => draft.closed?.as === 'sent').length,
+      of: closed.length || undefined,
+      words: closed.length ? tally(closed.length) : 'No draft was sent or dismissed yet',
+    },
+  ];
 }

@@ -4,13 +4,19 @@ import type { Draft, Signal, Sought, Unmarked, Unsent, Unsought } from '../../sh
 import {
   ABOUT,
   ABOUT_CONNECTED,
+  aloud,
+  aside,
+  asks,
   barred,
   CAUTION,
   ending,
   FINAL,
   fresh,
   halt,
+  keep,
   label,
+  none,
+  numbers,
   offer,
   outcome,
   pledge,
@@ -18,6 +24,7 @@ import {
   refusal,
   split,
   tally,
+  titled,
   told,
   sender,
   unopened,
@@ -508,6 +515,39 @@ describe('tally', () => {
   });
 });
 
+describe('keep', () => {
+  const at = 'waiting/null';
+  const [one, two, three] = [draft(1), draft(2), draft(3)];
+
+  it('opens the draft of the address, or the first of the view', () => {
+    const none = { at: '', id: null };
+
+    expect(keep(none, { at, id: null }, [one, two], [two, one])).toEqual({ at, id: 2 });
+    expect(keep(none, { at: 'waiting/1', id: 1 }, [one, two], [two, one]).id).toBe(1);
+    // The app did not say yet what is there. Once it did, the address counts.
+    const early = keep(none, { at: 'waiting/1', id: 1 }, [], []);
+    expect(early.id).toBeNull();
+    expect(keep(early, { at: 'waiting/1', id: 1 }, [one, two], [two, one]).id).toBe(1);
+  });
+
+  it('keeps it open when the list changes under it', () => {
+    const held = { at, id: 2 };
+    const gone = draft(2, { closed: dismissed });
+
+    // The user dismissed it, and a run added a newer one. Both would put another in its place.
+    expect(keep(held, { at, id: null }, [one, gone], [one])).toBe(held);
+    expect(keep(held, { at, id: null }, [one, two, three], [three, two, one])).toBe(held);
+  });
+
+  it('opens another one at another address, or when it is gone', () => {
+    const held = { at, id: 2 };
+
+    expect(keep(held, { at: 'sent/null', id: null }, [one, two], [one]).id).toBe(1);
+    expect(keep(held, { at, id: null }, [one], [one]).id).toBe(1);
+    expect(keep(held, { at, id: null }, [], []).id).toBeNull();
+  });
+});
+
 describe('fresh', () => {
   it('knows the drafts of the last run, and no others', () => {
     expect(fresh({ added: at }, good)).toBe(true);
@@ -568,6 +608,98 @@ describe('told', () => {
       line(outcome(good, 'UTC')),
       line(fault, true),
       line(pledge(5, limits)),
+    ]);
+  });
+});
+
+describe('aloud and aside', () => {
+  const both = (known: Now) => [aloud(known, 'UTC'), aside(known, 'UTC')];
+  const line = (text: string, problem = false) => ({ text, problem });
+
+  it('put aside how a good run ended and what the next one would do', () => {
+    expect(both(now())).toEqual([[], [line(NEVER), line(pledge(5, limits))]]);
+    expect(both(now({ signal: signal({ last: good }) }))).toEqual([
+      [],
+      [line(outcome(good, 'UTC')), line(pledge(5, limits))],
+    ]);
+  });
+
+  it('say in the open that Signal is at work, what failed, and why no run can begin', () => {
+    const fault = 'That did not work.';
+
+    expect(both(now({ atWork: true }))).toEqual([[line(AT_WORK)], []]);
+    expect(both(now({ signal: signal({ last: bad }), fault }))).toEqual([
+      [line(outcome(bad, 'UTC'), true), line(fault, true)],
+      [line(pledge(5, limits))],
+    ]);
+    expect(both(now({ signal: signal({ last: good }), radar: true }))).toEqual([
+      [line(FOR_RADAR)],
+      [line(outcome(good, 'UTC'))],
+    ]);
+  });
+});
+
+describe('numbers', () => {
+  const midnight = Date.parse('2026-12-25T00:00:00.000Z');
+  const on = (day: number, more: Partial<Draft> = {}) => ({
+    added: `2026-12-${day}T09:00:00.000Z`,
+    ...more,
+  });
+  const of = (more: Partial<Signal>) =>
+    numbers(signal(more), midnight).map(({ name, value, of, words }) => [name, value, of, words]);
+
+  it('count the drafts that wait, those of today and those that were sent', () => {
+    const all = [
+      draft(1, on(24, { closed: sent })),
+      draft(2, on(24, { closed: dismissed })),
+      draft(3, on(24)),
+      // It was dismissed since, and it still counts for the day on which it was written.
+      draft(4, on(25, { closed: dismissed })),
+      draft(5, on(25)),
+    ];
+
+    expect(of({ drafts: all })).toEqual([
+      ['Drafts waiting for you', 2, 10, 'Signal stops writing at 10'],
+      ['Written today', 2, 5, '5 a day at most'],
+      ['Sent', 1, 3, '3 drafts that were sent or dismissed'],
+    ]);
+  });
+
+  it('count a draft of a later day as one of today, as the limit does', () => {
+    expect(of({ drafts: [draft(1, on(26))] })[1]).toEqual([
+      'Written today',
+      1,
+      5,
+      '5 a day at most',
+    ]);
+  });
+
+  it('say that nothing was sent while no draft is closed', () => {
+    expect(of({ drafts: [draft(1)] })[2]).toEqual([
+      'Sent',
+      0,
+      undefined,
+      'No draft was sent or dismissed yet',
+    ]);
+  });
+
+  it('are not there when the record cannot be read', () => {
+    expect(of({ readable: false })).toEqual([]);
+  });
+});
+
+describe('the short words of a draft', () => {
+  it('say what it asks for, and who it is for', () => {
+    expect([asks('link'), asks('partner')]).toEqual(['A link', 'A partner']);
+    expect(titled(draft(1))).toBe('Draft for Sam Example');
+    expect(titled(draft(1, { name: '' }))).toBe('Draft for site1.example.org');
+  });
+
+  it('say in one line that a view is empty', () => {
+    expect([none('waiting'), none('sent'), none('dismissed')]).toEqual([
+      'No draft waits for you.',
+      'No draft was sent yet.',
+      'No draft was dismissed yet.',
     ]);
   });
 });
