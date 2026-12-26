@@ -38,7 +38,7 @@ function Service({
   children?: ReactNode;
 }) {
   return (
-    <section className="service" aria-label={name}>
+    <section aria-label={name}>
       <Switch
         label={label}
         title={name}

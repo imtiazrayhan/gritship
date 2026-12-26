@@ -33,12 +33,3 @@
   gap: 6px;
   padding: 0 48px 14px 132px;
 }
-
-/* Under a switch, the place for what goes on is there before it says something. */
-.choice > div > .told:empty {
-  margin-top: 0;
-}
-
-.choice form {
-  padding-top: 6px;
-}

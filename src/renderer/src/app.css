@@ -447,6 +447,25 @@ h1:focus {
   letter-spacing: 0;
 }
 
+/* Names and what stands for them, in rows from edge to edge of a panel. */
+.pairs > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.pairs dt {
+  color: var(--muted);
+}
+
+/* Among other words they have no lines, and the edges are those of the words. */
+.body .pairs > div {
+  padding: 2px 0;
+  border-top: 0;
+}
+
 /* ---- Lists. `--cols` holds the widths of the columns, and `--narrow` those in a narrow window. */
 
 .names,
@@ -717,6 +736,10 @@ a.line:focus-visible,
   font-weight: 500;
 }
 
+.choice form {
+  padding-top: 6px;
+}
+
 /* The place of the knob says it. The word is there for a part that has no such place. */
 .choice > .about {
   display: none;
@@ -781,9 +804,10 @@ a.line:focus-visible,
   gap: 8px;
 }
 
-/* It is there before it says something. Until then it must not make a gap. */
-.shell > main > div > .told:empty {
-  margin-bottom: -16px;
+/* It is there before it says something. Until then it must not make a gap, and in a grid no
+   negative margin takes one away. */
+.told:empty {
+  position: absolute;
 }
 
 .panel > .told:not(:empty) {
@@ -858,6 +882,18 @@ main select {
 main input,
 main textarea {
   width: 100%;
+}
+
+/* The arrow of the system stands at the border, whatever the padding is. */
+main select {
+  appearance: none;
+  padding-right: 30px;
+  background:
+    linear-gradient(to bottom left, var(--muted) 50%, transparent 50%) right 14px center / 4px 4px
+      no-repeat,
+    linear-gradient(to bottom right, var(--muted) 50%, transparent 50%) right 10px center / 4px 4px
+      no-repeat,
+    var(--card);
 }
 
 main textarea {

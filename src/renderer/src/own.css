@@ -12,15 +12,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The place for what was refused is there before it says something. It must not make a gap. */
-.tended .body > .told:empty {
-  margin-bottom: -8px;
-}
-
-.words > .told:empty {
-  margin-bottom: -6px;
-}
-
 .tended .row {
   margin-top: 4px;
 }

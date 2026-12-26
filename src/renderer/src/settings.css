@@ -1,18 +1,6 @@
 /* The screens of the settings, the projects and the AI tools. What every screen shares is in app.css. */
 
-/* ---- Names and what stands for them, in rows from edge to edge of a panel */
-
-.pairs > div {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 16px;
-  padding: 11px 20px;
-  border-top: 1px solid var(--rule);
-}
-
-.pairs dt {
-  color: var(--muted);
-}
+/* ---- Names and what stands for them */
 
 .pairs .bad {
   color: var(--no);
