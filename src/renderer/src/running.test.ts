@@ -194,6 +194,13 @@ describe('the changes of Forge', () => {
     expect(stopped([])).toBe('No work of Forge stopped');
     expect(stopped([failed])).toBe('A check failed on task 7');
     expect(stopped([gave])).toBe('Forge left no change for task 9');
-    expect(stopped([gave, failed])).toBe('Tasks 7 and 9');
+    expect(stopped([gave, failed])).toBe('Tasks 7 and 9, one without a change');
+    expect(stopped([gave, task(11, gave.forged!)])).toBe('Tasks 9 and 11, each without a change');
+    expect(stopped([gave, task(11, gave.forged!), failed])).toBe(
+      'Tasks 7, 9 and 11, 2 without a change',
+    );
+    expect(stopped([failed, task(8, failed.forged!)])).toBe('Tasks 7 and 8');
+    const broke = task(4, { ok: true, released: { ok: true, test: 'broke' } });
+    expect(stopped([broke])).toBe('The release failed on task 4');
   });
 });

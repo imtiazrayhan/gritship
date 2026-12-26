@@ -18,6 +18,7 @@ import {
   website,
   whole,
 } from './agentsFixture';
+import { ChangesScreen } from './ChangesScreen';
 import { ForgeScreen } from './ForgeScreen';
 import { refusal, unturned } from './forging';
 import { caution } from './steering';
@@ -91,12 +92,36 @@ describe('the screen of Forge', () => {
       ['Tasks from Helm today', '2 of 3', 'Helm gives one more'],
       // Task 9 today and task 3 on Tuesday. The one of last week does not count.
       ['Pushed this week', '2', 'Since Monday'],
-      ['Stopped', '2', 'Tasks 7 and 8'],
+      ['Stopped', '2', 'Tasks 7 and 8, one without a change'],
     ]);
     expect(numbers(drawn({ ...known, forge: { task: 14, step: 'checks' } }))[0]).toEqual([
       'Working on',
       'Task 14',
       'The checks of the project run on the change',
+    ]);
+  });
+
+  it('counts all that the screen of the changes counts as stopped, and says what is more here', () => {
+    const released = {
+      ok: true,
+      at: at('12:30'),
+      commit: 'c',
+      base: 'main',
+      url: '',
+      test: 'broke',
+    };
+    const broke = task(4, { forged: change('12:00', { released }) });
+    const props = screen({ ...known, board: { ...board, tasks: [broke, ...tasks] } });
+
+    expect(numbers(renderToStaticMarkup(<ChangesScreen {...props} />))).toContainEqual([
+      'Stopped',
+      '2',
+      'Tasks 4 and 7',
+    ]);
+    expect(numbers(renderToStaticMarkup(<ForgeScreen {...props} />))).toContainEqual([
+      'Stopped',
+      '3',
+      'Tasks 4, 7 and 8, one without a change',
     ]);
   });
 

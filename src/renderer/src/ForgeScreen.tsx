@@ -56,8 +56,9 @@ export function ForgeScreen({ desk, state }: Screen) {
   const pull = ({ forged }: Task) =>
     forged?.ok && forged.opened?.ok ? forged.opened.number : null;
 
+  // The screen of the changes counts the same, but for the tasks without a change.
   const halted = tasks.filter((task) =>
-    ['check', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
+    ['check', 'release', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
   );
   const numbers: Stat[] =
     board && helm

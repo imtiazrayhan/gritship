@@ -107,12 +107,17 @@ export function passed(checks: Checks | undefined): [text: string, wrong: boolea
   return [`${checks.steps.length} passed`, false];
 }
 
-/** On which tasks the work of Forge stopped. */
+/** On which tasks the work of Forge stopped, and how many of them the screen of the changes does not have. */
 export function stopped(tasks: readonly Pick<Task, 'id' | 'forged'>[]): string {
   const [one, ...rest] = tasks;
   if (!one) return 'No work of Forge stopped';
-  if (rest.length) return listed(tasks.map(({ id }) => id));
-  return one.forged?.ok && failing(one.forged.checks)
+  if (rest.length) {
+    const left = tasks.filter(({ forged }) => !forged?.ok).length;
+    const many = left === tasks.length ? 'each' : left === 1 ? 'one' : left;
+    return `${listed(tasks.map(({ id }) => id))}${left ? `, ${many} without a change` : ''}`;
+  }
+  if (!one.forged?.ok) return `Forge left no change for task ${one.id}`;
+  return failing(one.forged.checks)
     ? `A check failed on task ${one.id}`
-    : `Forge left no change for task ${one.id}`;
+    : `The release failed on task ${one.id}`;
 }
