@@ -47,7 +47,7 @@ import {
   type Vault,
 } from './engine/mail';
 import { correct } from './engine/profile';
-import { list } from './engine/project';
+import { list, remove as removeProject } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
@@ -251,6 +251,11 @@ function start(): void {
   answer('projects:read', (name, going) => read(name, alone, going === true));
   answer('projects:correct', (name, words) => correct(name, words));
   answer('projects:stop', (name) => stopScope(name));
+  answer('projects:remove', (name) => {
+    const res = removeProject(name);
+    freshMenu();
+    return res;
+  });
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the

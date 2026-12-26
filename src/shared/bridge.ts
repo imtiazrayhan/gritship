@@ -39,6 +39,8 @@ export interface Bridge {
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
     /** Stops any AI or check subprocess currently running for this project. */
     stop(name: string): Promise<boolean>;
+    /** Removes a project folder from GritShip. Never touches the user's repo or own folder. */
+    remove(name: string): Promise<{ ok: true } | { ok: false; why: string }>;
   };
   board: {
     /** The tasks of a project, how the last run of Radar ended, and whether one goes on. No AI is asked. */

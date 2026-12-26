@@ -120,6 +120,62 @@ function Suggested({ agents }: { agents: Profile['agents'] }) {
   );
 }
 
+/** Safe two-step removal of a project from GritShip without touching the user's repo. */
+function RemoveProject({
+  name,
+  remove,
+}: {
+  name: string;
+  remove: () => Promise<{ ok: true } | { ok: false; why: string }>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [fault, setFault] = useState<string | null>(null);
+
+  const confirm = async () => {
+    setBusy(true);
+    setFault(null);
+    const res = await remove();
+    if (res.ok) {
+      window.location.hash = hashOf({ at: 'projects' });
+      return;
+    }
+    setFault(res.why);
+    setBusy(false);
+  };
+
+  return (
+    <div className="body remove">
+      {confirming ? (
+        <div className="words">
+          <p className="note">
+            Remove <strong>{name}</strong> from GritShip? This deletes GritShip&apos;s local clone,
+            tasks, and logs. Your GitHub repo and your own working folder on this Mac are untouched.
+          </p>
+          <div className="row">
+            <button type="button" className="button" disabled={busy} onClick={() => void confirm()}>
+              {busy ? 'Removing…' : 'Yes, remove project'}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="button" onClick={() => setConfirming(true)}>
+          Remove project
+        </button>
+      )}
+      {fault && <p className="note problem">{fault}</p>}
+    </div>
+  );
+}
+
 /** What GritShip understood, the mail connections, the services and the project itself. */
 export function SettingsScreen({ desk, state, ai }: Screen) {
   const { project, acts } = desk;
@@ -203,6 +259,9 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
           <>
             <Panel title="Project">
               <Facts project={project} />
+              {typeof acts?.removeProject === 'function' && (
+                <RemoveProject name={project.name} remove={acts.removeProject} />
+              )}
             </Panel>
             <Panel title="AI tools">
               <dl className="pairs ends">

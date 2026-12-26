@@ -175,6 +175,8 @@ export interface Acts {
   stop(): void;
   /** Switches Helm autopilot off across every project. */
   pauseAll(): void;
+  /** Removes this project from GritShip (leaves user's own GitHub repo and working folder untouched). */
+  removeProject(): Promise<{ ok: true } | { ok: false; why: string }>;
 }
 
 export interface Desk {
@@ -525,6 +527,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       ),
     stop: () => {
       void app.projects.stop(name).finally(() => void glance());
+    },
+    removeProject: async () => {
+      try {
+        return await app.projects.remove(name);
+      } catch (error) {
+        return { ok: false, why: words(error) };
+      }
     },
     pauseAll: () =>
       void act(

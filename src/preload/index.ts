@@ -15,6 +15,7 @@ const bridge: Bridge = {
     read: (name, going) => ipcRenderer.invoke('projects:read', name, going),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
     stop: (name) => ipcRenderer.invoke('projects:stop', name),
+    remove: (name) => ipcRenderer.invoke('projects:remove', name),
   },
   board: {
     known: (name) => ipcRenderer.invoke('board:known', name),

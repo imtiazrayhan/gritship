@@ -14,6 +14,7 @@ import {
   newest,
   projectsRoot,
   refresh,
+  remove,
   shown,
   target,
 } from './project';
@@ -724,5 +725,22 @@ describe.skipIf(!online)('answers', () => {
 
     expect(await answers(gone.url, 2000)).toBe(false);
     expect(await answers('https://no-such-host.invalid/', 2000)).toBe(false);
+  });
+});
+
+describe('remove', () => {
+  it('deletes only the named project folder and refuses unknown or traversal paths', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    await add('example.org', { root, reach: async () => true });
+
+    expect(remove('../other', root).ok).toBe(false);
+    expect(remove('missing', root).ok).toBe(false);
+    expect(remove('', root).ok).toBe(false);
+
+    expect(remove('example.com', root)).toEqual({ ok: true });
+    expect(list(root).map((p) => p.name)).toEqual(['example.org']);
+    expect(fs.existsSync(path.join(root, 'example.com'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'example.org'))).toBe(true);
   });
 });

@@ -241,4 +241,20 @@ describe('SettingsScreen', () => {
     ]);
     expect(html).toContain('href="#/tools"');
   });
+
+  it('offers a Remove project button inside the Project panel when removeProject is wired', () => {
+    const html = renderToStaticMarkup(
+      <SettingsScreen
+        desk={
+          {
+            project,
+            acts: { removeProject: async () => ({ ok: true }) },
+          } as unknown as Desk
+        }
+        state={{ facts, doing: {}, said: {}, posted: {} } as unknown as State}
+        ai={ready}
+      />,
+    );
+    expect(part(html, 'Project')).toContain('>Remove project</button>');
+  });
 });
