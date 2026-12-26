@@ -166,9 +166,17 @@ describe('known', () => {
         { ...round, at: at(8), radar: ran(7), beacon: ran(6), signal: sought(5) },
         // A round names an agent of the owner without its number. So nobody can tell which one it was.
         { ...round, at: at(4), radar: ran(3), agents: [{ name: 'Scout', ran: ran(2) }] },
+        { ...round, at: at(2), beacon: ran(1), signal: sought(0) },
       ],
     });
-    const all = ['radar ran 07', 'beacon ran 06', 'signal sought 05', 'radar ran 03'];
+    const all = [
+      'radar ran 07',
+      'beacon ran 06',
+      'signal sought 05',
+      'radar ran 03',
+      'beacon ran 01',
+      'signal sought 00',
+    ];
     expect(said(known('thing', root))).toEqual(all);
     note(folder, { did: 'ran', who: 'radar', at: at(3), ran: ran(3) });
     note(folder, { did: 'ran', who: 'radar', at: at(7), ran: ran(7) });
@@ -179,7 +187,12 @@ describe('known', () => {
   it('shows an answer of Helm once, and knows from the log whether the task was changed', () => {
     const { root, folder, put } = projects();
     const answer = (minute: number) => ({ at: at(minute), text: 'Done.', by: 'helm' });
-    const notes = [answer(2), { at: at(3), text: 'Thanks.' }, answer(4)];
+    const notes = [
+      answer(2),
+      { at: at(3), text: 'Thanks.' },
+      answer(4),
+      { at: at(5), text: 'It is done.', by: 'forge' },
+    ];
     put('board', { tasks: [task(1, { notes }), task(2, { notes: [answer(4)] })], last: null });
     const line = { did: 'answered', who: 'helm', asks: false, changed: true } as const;
     note(folder, { ...line, at: at(4), task: 1 }, { ...line, at: at(4), task: 2 });
@@ -188,6 +201,20 @@ describe('known', () => {
       { ...line, at: at(4), task: 2 },
       { ...line, at: at(2), task: 1, changed: null },
     ]);
+    // The board has all four, so the reader left two of them out.
+    expect(boardOf('thing', root).tasks[0]?.notes).toHaveLength(4);
+  });
+
+  it('counts what Helm gave Forge anew on each day, as the clock of this Mac has it', () => {
+    const { root, put } = projects();
+    const local = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+    const starts = [local(20, 9), local(20, 23), local(21, 0), local(21, 9), local(21, 12)];
+    put('helm', { starts: starts.map((at) => ({ task: 1, at })) });
+    expect(known('thing', root)).toEqual(
+      [1, 2, 1, 2, 3]
+        .map((nth, n) => ({ did: 'gave', who: 'helm', at: starts[n], task: 1, nth }))
+        .reverse(),
+    );
   });
 
   it('shows no last run that the engine would not have kept', () => {
@@ -298,6 +325,13 @@ describe('known', () => {
     expect(ends(change, began(6))).toEqual([]);
     // This change is older than the work that the log saw begin.
     expect(ends(change, began(9))).toMatchObject([{ end: 'waits', at: at(8) }]);
+    // And what the log saw of another task says nothing of this one.
+    const { end, failed, pull } = { end: 'waits', failed: null, pull: null } as const;
+    const other: Logged[] = [
+      { did: 'began', who: 'forge', at: at(6), task: 2 },
+      { did: 'ended', who: 'forge', at: at(9), task: 2, end, failed, pull },
+    ];
+    expect(ends(change, ...other).map((one) => 'task' in one && one.task)).toEqual([2, 1]);
   });
 
   it('tells nothing of a task that had the number of one that is on the board now', () => {
@@ -318,6 +352,28 @@ describe('known', () => {
     const line = { did: 'ran', who: 'radar', at: at(4), ran: ran(4) };
     put('activity', { entries: [line, line] });
     expect(said(known('thing', root))).toEqual(['radar ran 04']);
+  });
+
+  it('reads a file that was changed by hand like the answer of a model', () => {
+    const { root, put } = projects();
+    put('activity', {
+      entries: [
+        { did: 'began', who: 'forge', at: at(5), task: 3 },
+        { did: 'ran', who: 'radar', at: 'yesterday', ran: ran(4) },
+        { did: 'ran', who: 'nobody', at: at(4), ran: ran(4) },
+        { did: 'ran', who: { id: 0, name: 'X' }, at: at(4), ran: ran(4) },
+        { did: 'ended', who: 'forge', at: at(4), task: 3, end: 'unheard' },
+        { did: 'began', who: 'forge', at: at(4), task: '3' },
+        'a line',
+        null,
+        { did: 'ran', who: 'beacon', at: at(1), ran: ran(2) },
+      ],
+    });
+    expect(said(known('thing', root))).toEqual(['forge began 05', 'beacon ran 02']);
+    for (const text of ['not json', '[]', '{"entries":7}']) {
+      put('activity', text);
+      expect(known('thing', root)).toEqual([]);
+    }
   });
 
   it('leaves out a line that was changed by hand, and only that one', () => {
@@ -439,7 +495,27 @@ describe('note', () => {
     expect(inFile(saved())).toEqual([forge(2)]);
   });
 
-  it('keeps the newest lines of each agent, so that a busy one pushes out no other', () => {
+  it('keeps a number of lines of each agent, so that a busy one pushes out no other', () => {
+    const { root, folder, put } = projects();
+    const lines: Logged[] = [{ did: 'ran', who: 'beacon', at: at(0), ran: ran(0) }];
+    for (let n = 1; n <= EACH + 20; n++)
+      lines.push({ did: 'began', who: 'forge', at: at(n), task: n });
+    note(folder, ...lines);
+    const entries = known('thing', root);
+    expect(entries).toHaveLength(EACH + 1);
+    expect(entries.at(-1)).toMatchObject({ who: 'beacon' });
+    put('activity', {
+      entries: Array.from({ length: 900 }, (_, n) => ({
+        did: 'ran',
+        who: { id: n + 1, name: `A${n}` },
+        at: at(n),
+        ran: ran(n),
+      })),
+    });
+    expect(known('thing', root)).toHaveLength(ALL);
+  });
+
+  it('keeps the newest lines of an agent in the file, and those of a quiet one', () => {
     const { root, folder, saved } = projects();
     note(folder, { did: 'ran', who: 'beacon', at: at(0), ran: ran(0) });
     for (let n = 1; n <= EACH + 20; n++) note(folder, forge(n));
@@ -595,9 +671,24 @@ describe('the runs', () => {
     often: 'never',
     last: null,
   };
-  const read = (folder: string, name: string): unknown =>
-    (JSON.parse(fs.readFileSync(path.join(folder, `${name}.json`), 'utf8')) as { last?: unknown })
-      .last;
+  /** What the record of an agent says of its last run in each moment when the log is written. */
+  const heldAtEachWrite = (folder: string, record: string) => {
+    const held: unknown[] = [];
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (path.basename(String(to)) === 'activity.json') {
+        const file = path.join(folder, `${record}.json`);
+        type Held = { last?: unknown; agents?: { last: unknown }[] };
+        // An error in here would be the log's own, and it goes on after that. So nobody would see it.
+        const saved = fs.existsSync(file)
+          ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Held)
+          : { last: 'no file yet' };
+        held.push(record === 'agents' ? saved.agents?.[0]?.last : saved.last);
+      }
+      rename(from, to);
+    });
+    return held;
+  };
   /** Each agent that runs: its name in the log, the file of its record, and how it is started. */
   const agents = [
     { who: 'radar', record: 'board', run: runRadar },
@@ -623,18 +714,7 @@ describe('the runs', () => {
       ] as const) {
         const { root, folder, put } = projects();
         put('agents', { next: 2, agents: [scout] });
-        const rename = fs.renameSync;
-        const before: unknown[] = [];
-        vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-          if (path.basename(String(to)) === 'activity.json') {
-            const held = read(folder, record);
-            const { agents: all } = JSON.parse(
-              fs.readFileSync(path.join(folder, 'agents.json'), 'utf8'),
-            ) as { agents: { last: unknown }[] };
-            before.push(record === 'agents' ? all[0]?.last : held);
-          }
-          rename(from, to);
-        });
+        const held = heldAtEachWrite(folder, record);
 
         await run('thing', { ...io(root), ...io2 });
 
@@ -643,7 +723,7 @@ describe('the runs', () => {
         expect(more).toEqual([]);
         expect(line).toMatchObject({ did: 'ran', who, ran: ended });
         // The record had the run already when the line was written.
-        expect(before).toEqual([line?.did === 'ran' && line.ran]);
+        expect(held).toEqual([line?.did === 'ran' && line.ran]);
       }
     }
   });
@@ -655,12 +735,7 @@ describe('the runs', () => {
       [() => Promise.reject(new Error('boom')), { ok: false, why: 'failed', detail: 'boom' }],
     ] as const) {
       const { root, folder } = projects();
-      const rename = fs.renameSync;
-      const before: unknown[] = [];
-      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-        if (path.basename(String(to)) === 'activity.json') before.push(read(folder, 'signal'));
-        rename(from, to);
-      });
+      const held = heldAtEachWrite(folder, 'signal');
 
       await runSignal('thing', {
         root,
@@ -673,7 +748,7 @@ describe('the runs', () => {
       const [line, ...more] = known('thing', root);
       expect(more).toEqual([]);
       expect(line).toMatchObject({ did: 'sought', who: 'signal', ran: ended });
-      expect(before).toEqual([line?.did === 'sought' && line.ran]);
+      expect(held).toEqual([line?.did === 'sought' && line.ran]);
     }
   });
 
@@ -749,6 +824,36 @@ describe('the runs', () => {
     });
     const beacon = await runBeacon('thing', { ...io(root), ask: found('Describe the prices') });
     expect(known('thing', root)).toMatchObject([{ who: 'beacon', ran: beacon.last }]);
+  });
+
+  it('keep whether Helm changed the task that it answered under', () => {
+    const { root, put } = projects();
+    put('board', { tasks: [task(1), task(2)], last: null });
+    const same: Decision = {
+      id: 1,
+      reply: 'I left it.',
+      asks: false,
+      status: null,
+      priority: null,
+      title: '',
+      why: '',
+      todo: '',
+      done: '',
+      auto: null,
+      split: [],
+    };
+    settle(
+      'thing',
+      [same, { ...same, id: 2, reply: 'It is urgent now.', priority: 'p1' }],
+      boardOf('thing', root).tasks,
+      'claude',
+      root,
+    );
+    const answers = known('thing', root).filter((one) => one.did === 'answered');
+    expect(answers.map(({ task: id, changed }) => [id, changed])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
   });
 
   describe('of Helm', () => {
