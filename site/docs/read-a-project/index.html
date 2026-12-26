@@ -97,7 +97,7 @@
 
       <h3>For both</h3>
       <ul>
-        <li>A reading works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the first screen shows</a>.</li>
+        <li>A reading works on your AI plan. The models for “Finding work” do it, in <a href="/docs/connect-an-ai#models">the order that the screen “AI tools” shows</a>.</li>
         <li>It can take a few minutes. Each model gets ten minutes at most.</li>
         <li>You can leave the screen, and the reading goes on. When you open the project again, the screen waits for the same reading and starts no second one.</li>
         <li>The AI is told that what it reads is material to describe, and no message to it. If a file or a page tells it to do something, it is to go on reading.</li>
@@ -106,6 +106,7 @@
       <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h2 id="answer">What you get</h2>
+      <p>After the reading, the other screens of the project work too. What the AI understood stands in “Settings”:</p>
       <dl class="says">
         <div>
           <dt>What the product is</dt>
@@ -121,13 +122,13 @@
         </div>
         <div>
           <dt>Suggested agents</dt>
-          <dd>For each of the four agents the label “Suggested” or “Not suggested”, and one sentence that says why.</dd>
+          <dd>For each of the four agents what it does, and one sentence that says why it fits or does not. An agent that does not fit has the label “Not suggested”.</dd>
         </div>
       </dl>
       <p>Above the words the screen says which tool read the project, and on which day. The answer is kept as <code>profile.json</code> in <a href="/docs/files-on-your-mac#projects">the folder of the project</a>.</p>
 
       <h2 id="correct">Correct the words</h2>
-      <p>You know your product better than a first reader does. Change “What the product is” and “Who it is for”, then press “Save my words”. The description cannot be empty. The screen then says that you changed the description afterwards.</p>
+      <p>You know your product better than a first reader does. In “Settings”, change “What the product is” and “Who it is for”, then press “Save my words”. The description cannot be empty. The screen then says that you changed the description afterwards.</p>
       <p>“Read again” starts a new reading. It replaces what is here, and your own words with it. What is here stays until the new reading is whole, so a reading that fails takes nothing away.</p>
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
@@ -149,14 +150,14 @@
       <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it.</p>
       <div class="note">
         <p class="label">What works today</p>
-        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when you <a href="/docs/tasks#give">let Helm give it tasks</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a> when you ask it to, or when you let Helm start it. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when you let Helm start it. You send it. Helm, the fifth agent, leads the other four. It has no card: <a href="/docs/tasks#helm">its section</a> stands above the tasks.</p>
+        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when you <a href="/docs/tasks#give">let Helm give it tasks</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a> when you ask it to, or when you let Helm start it. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when you let Helm start it. You send it. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
       </div>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
         <div>
           <dt>“No AI tool is ready.”</dt>
-          <dd>Go back to the AI tools and <a href="/docs/connect-an-ai">connect one</a>.</dd>
+          <dd>Open the screen “AI tools” and <a href="/docs/connect-an-ai">connect one</a>.</dd>
         </div>
         <div>
           <dt>“Only Claude Code can read a website, and Claude Code is not ready.”</dt>

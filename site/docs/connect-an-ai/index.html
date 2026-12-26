@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect an AI · GritShip docs</title>
-<meta name="description" content="The first screen of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
+<meta name="description" content="The screen “AI tools” of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
 <link rel="canonical" href="https://www.gritship.com/docs/connect-an-ai">
 <meta property="og:url" content="https://www.gritship.com/docs/connect-an-ai">
 <meta property="og:title" content="Connect an AI · GritShip docs">
-<meta property="og:description" content="The first screen of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
+<meta property="og:description" content="The screen “AI tools” of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Connect an AI</h1>
-      <p class="lede">The first screen of the app. GritShip does its work with an AI tool that is installed on your Mac, on your own plan. Nothing else opens until one tool is ready.</p>
+      <p class="lede">This is about the screen “AI tools”. GritShip does its work with an AI tool that is installed on your Mac, on your own plan. Nothing else opens until one tool is ready.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#tools">The two tools</a>
@@ -83,7 +83,6 @@
         <a href="#limits-test">The limits test of agy</a>
         <a href="#models">Who does what</a>
         <a href="#account">What GritShip sees of your account</a>
-        <a href="#mail">Mail</a>
       </nav>
 
       <h2 id="tools">The two tools</h2>
@@ -102,7 +101,7 @@
       <p>GritShip looks for each tool in the place where the tool’s own installer puts it: <code>~/.local/bin/claude</code> and <code>~/.local/bin/agy</code>. A tool that is installed somewhere else shows as not installed.</p>
 
       <h2 id="checks">What the app checks</h2>
-      <p>When the screen opens, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows a card for each tool, with the label “Ready” or “Not ready”.</p>
+      <p>When the app opens, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
 
       <h3>Claude Code</h3>
       <dl class="says">
@@ -139,9 +138,9 @@
       <p>agy is ready when it is signed in and the installed version has passed the limits test.</p>
 
       <h3>When a tool is not ready</h3>
-      <p>Below the card the screen says what to do next. When that is a command, the screen shows it with a “Copy” button. Run the command in Terminal, then press “Check again”.</p>
+      <p>Below these rows the screen says what to do next. When that is a command, the screen shows it with a “Copy” button. Run the command in Terminal, then press “Check again”.</p>
       <p>A tool can also give no clear answer about the sign-in. The row then reads “No clear answer”, and the screen quotes what the tool said. Check again. If the answer stays the same, sign in in Terminal.</p>
-      <p>“Continue” works once one tool is ready. The screen comes first each time the app opens. From the next screen, “Back to the AI tools” brings you here again.</p>
+      <p>While no tool is ready, the app shows only this screen. Once one is ready, “Projects” in the sidebar leads on, and the app starts with that screen the next time. “Open the AI tools” in the settings of a project brings you here again.</p>
 
       <h2 id="limits-test">The limits test of agy</h2>
       <p>agy gives a model more abilities than a job needs, and no way to take them away one by one. So GritShip runs every job of agy under <a href="/docs/what-a-job-can-touch#agy">deny rules</a>. Each version of agy has to show that those rules hold before it gets a job.</p>
@@ -200,9 +199,6 @@
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
         <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run. For agy it also takes out <code>GEMINI_API_KEY</code> and <code>GOOGLE_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
-
-      <h2 id="mail">Mail</h2>
-      <p>The part “Mail” of this screen is no part of the AI tools, and it is optional. There you connect Gmail or Resend, to send the drafts of <a href="/docs/signal">Signal</a> from the app. Through Gmail, GritShip can also <a href="/docs/mail#read">read mails</a> for an agent of your own, where you switch that on. The page <a href="/docs/mail">Mail</a> says how, and what GritShip stores for it.</p>
 
       <nav class="pager" aria-label="The page before and the page after">
         <a class="prev" href="/docs/run-from-source"><span>Before</span>Run it from source</a>
