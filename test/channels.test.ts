@@ -38,6 +38,15 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  it('lets the page ask what the agents did in a project', () => {
+    expect(asked).toContain('activity:known');
+    expect(answered).toContain('activity:known');
+    // By its own name: many parts of the engine have a function `known`.
+    const main = read('main/index.ts');
+    expect(main).toMatch(/import \{ known as activityOf \} from '\.\/engine\/activity';/);
+    expect(main).toMatch(/answer\('activity:known', \(name\) => activityOf\(name\)\);/);
+  });
+
   // The app opens an address outside itself in one place only: the function `open`. The engine
   // makes each address that it gets, from the name of a project and a number, and the page of
   // the app gives no part of one.

@@ -622,6 +622,39 @@ describe('list', () => {
   });
 });
 
+describe('when a project was added', () => {
+  it('is known from the moment when it is added, as project.json has it', async () => {
+    const root = freshRoot();
+    const added = await add('example.com', { root, reach: async () => true });
+    if (!added.ok) throw new Error(added.why);
+    const file = path.join(root, 'example.com', 'project.json');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect(added.project.added).toBe(saved['added']);
+    expect(list(root)).toEqual([added.project]);
+    // Nothing else of the file reaches the page.
+    expect(Object.keys(added.project).sort()).toEqual(['added', 'folder', 'name', 'repo', 'site']);
+    fs.writeFileSync(file, JSON.stringify({ ...saved, note: 'by hand', folder: '/etc' }));
+    expect(list(root)).toEqual([added.project]);
+  });
+
+  it('is left out when the folder does not say it, and the project is there all the same', () => {
+    const root = freshRoot();
+    const site = 'https://example.com/';
+    const folder = path.join(root, 'example.com');
+    fs.mkdirSync(folder, { recursive: true });
+    const project = { name: 'example.com', folder, repo: null, site };
+    for (const added of [undefined, null, '', 'last week', 7, { at: '2026-12-20T08:00:00.000Z' }]) {
+      fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify({ site, added }));
+      const [one] = list(root);
+      expect(one, String(added)).toEqual(project);
+      expect(one).not.toHaveProperty('added');
+    }
+    const added = '2026-12-20T08:00:00.000Z';
+    fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify({ site, added }));
+    expect(list(root)).toEqual([{ ...project, added }]);
+  });
+});
+
 // GritShip runs the checks of a project shut in, and its own are such checks. There no port can
 // be opened, and these tests need one.
 const online = await new Promise<boolean>((resolve) => {
