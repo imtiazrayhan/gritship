@@ -360,6 +360,25 @@ describe('ask', () => {
     expect(got).toEqual([['claude', week]]);
   });
 
+  it('passes on the weekly limit that a tool named with a job that failed', async () => {
+    const got: unknown[] = [];
+    const onWeek: Io['onWeek'] = (engine, week) => void got.push([engine, week]);
+    const week = { used: 100, resets: '2026-12-27T02:00:00.000Z' };
+    const engines: Io['engines'] = {
+      claude: async () => {
+        throw Object.assign(new Later('Claude failed: Usage limit reached'), { week });
+      },
+      agy: async () => ({ value: { ok: true }, usage: null }),
+    };
+
+    await ask(
+      { ...job, model: ['claude-opus-5-6', 'gemini-4-neon-high'] },
+      io(engines, { onWeek }),
+    );
+
+    expect(got).toEqual([['claude', week]]);
+  });
+
   it('writes only the time for a tool that does not say what the job took', async () => {
     const said: string[] = [];
     const log = (message: string) => void said.push(message);

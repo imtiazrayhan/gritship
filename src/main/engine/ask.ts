@@ -2,7 +2,10 @@ import type { Week } from '../../shared/ai';
 import { guided, lend, type Lent, type Skill } from './skill';
 
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
-export class Later extends Error {}
+export class Later extends Error {
+  /** What the tool said of the weekly limit of the plan with a job that failed. */
+  week?: Week;
+}
 
 /** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
 export type EngineName = 'agy' | 'claude';
@@ -273,6 +276,8 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };
       } catch (error) {
+        // A limit that is used up is one cause of a failure, and then the number counts most.
+        if (error instanceof Later && error.week) io.onWeek?.(engine, error.week);
         const message = reason(error);
         tried.push(`${model}: ${message}`);
         if (OUT.test(message)) {

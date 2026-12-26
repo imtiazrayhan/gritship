@@ -120,14 +120,23 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       .split('\n')
       .map(record)
       .filter((line) => line !== null);
+    // The newest word: a job of many turns gets more than one.
+    const week =
+      printed
+        .map(weekIn)
+        .filter((said) => said !== null)
+        .at(-1) ?? null;
+    // A job that failed takes its word on the limit along: a limit that is used up is one
+    // cause of a failure, and then the number counts most.
+    const failed = (message: string) => Object.assign(new Later(message), week ? { week } : {});
     const out = printed.findLast((line) => line['type'] === 'result');
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.
       const said = (result.err || (printed.length ? '' : result.out)).slice(0, 300);
-      throw new Later(`Claude gave no answer (exit ${result.code}): ${said}`);
+      throw failed(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {
-      throw new Later(`Claude failed: ${String(out['result'] ?? out['subtype']).slice(0, 300)}`);
+      throw failed(`Claude failed: ${String(out['result'] ?? out['subtype']).slice(0, 300)}`);
     }
     return {
       value: out['structured_output'],
@@ -137,12 +146,7 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
         cached: 'cache_read_input_tokens',
         output: 'output_tokens',
       }),
-      // The newest word: a job of many turns gets more than one.
-      week:
-        printed
-          .map(weekIn)
-          .filter((week) => week !== null)
-          .at(-1) ?? null,
+      week,
     };
   } finally {
     if (!job.cwd) fs.rmSync(dir, { recursive: true, force: true });

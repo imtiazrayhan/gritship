@@ -386,6 +386,35 @@ describe('claude', () => {
     await expect(claude(job, limit.bin)).rejects.toThrow(Later);
   });
 
+  it('passes on what a job that failed got about the weekly limit', async () => {
+    // A limit that is used up is why a job fails, and then the number counts most.
+    const program = stand(
+      lines(
+        limit(
+          { seven_day: { utilization: 1.02, resetsAt: 1798336800, status: 'rejected' } },
+          { status: 'rejected' },
+        ),
+        { type: 'result', is_error: true, result: 'Usage limit reached' },
+      ),
+      1,
+    );
+
+    const error = await claude(job, program.bin).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).message).toMatch(/Usage limit reached/);
+    expect((error as Later).week).toEqual({ used: 100, resets: '2026-12-27T02:00:00.000Z' });
+  });
+
+  it('names no limit with a failure of a job that got none', async () => {
+    const error = await claude(job, stand({ is_error: true, result: 'No' }).bin).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).week).toBeUndefined();
+  });
+
   it('reports output that is no answer', async () => {
     const text = stand("error: unknown option '--restricted'", 1);
 
