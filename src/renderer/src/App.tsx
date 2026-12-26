@@ -82,6 +82,20 @@ export function App() {
   }, [known, load, route?.at]);
   useArrival(route && screenOf(route));
 
+  const lastFocus = useRef(0);
+  // Automatically re-check AI tools when returning from Terminal during setup.
+  useEffect(() => {
+    if (route?.at !== 'tools' || ai?.models || asking !== null) return;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocus.current < 2_000) return;
+      lastFocus.current = now;
+      void ask('check');
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [route?.at, ai?.models, asking, ask]);
+
   if (!route) {
     return (
       <Shell side={<Side />}>
@@ -94,7 +108,13 @@ export function App() {
   if (!ai || route.at === 'tools') {
     return (
       <Shell side={<Outside at="tools" alone={!ai?.models} />}>
-        <ToolsScreen ai={ai} asking={asking} said={fault} ask={(what) => void ask(what)} />
+        <ToolsScreen
+          ai={ai}
+          asking={asking}
+          said={fault}
+          ask={(what) => void ask(what)}
+          hasProjects={projects === null ? true : projects.length > 0}
+        />
       </Shell>
     );
   }

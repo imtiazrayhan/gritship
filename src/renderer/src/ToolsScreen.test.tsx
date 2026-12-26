@@ -148,4 +148,20 @@ describe('ToolsScreen', () => {
     expect(first).not.toContain('Claude Code');
     expect(buttons(first)).toEqual(['Check again']);
   });
+
+  it('offers a Continue link once an AI tool is ready, and shows setup steps before the first project', () => {
+    const ready = drawn({ hasProjects: false });
+    expect(ready).toContain('href="#/projects">Continue to add a project</a>');
+    expect(ready).toContain('1. Connect AI');
+    expect(ready).toContain('2. Add project');
+    expect(ready).toContain('Show model routing');
+
+    const withProjects = drawn({ hasProjects: true });
+    expect(withProjects).toContain('href="#/projects">Open projects</a>');
+    expect(withProjects).not.toContain('1. Connect AI');
+
+    const waiting = drawn({ ai: none, hasProjects: false });
+    expect(waiting).not.toContain('href="#/projects"');
+    expect(waiting).toContain('automatically when you switch back to this window');
+  });
 });
