@@ -9,12 +9,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents, Often } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Forged, Ran, Task } from '../../shared/board';
+import type { Board, Forged, Task } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
-import type { Due, End, Given, Heard, Helm, Pace, Round, Started, Timed } from '../../shared/helm';
+import type {
+  Due,
+  End,
+  First,
+  Given,
+  Heard,
+  Helm,
+  Pace,
+  Round,
+  Started,
+  Timed,
+} from '../../shared/helm';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import type { Signal, Sought } from '../../shared/signal';
+import type { Signal } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
@@ -342,6 +353,12 @@ interface Saved {
    * Forge worked on it.
    */
   starts: Start[];
+  /**
+   * There from the moment when the project is added until it started by itself. It stands beside
+   * the switches, so that one write turns them on and takes it away. A project from before there
+   * was such a start never has it.
+   */
+  owed?: true;
 }
 
 const count = (value: unknown): value is number =>
@@ -462,6 +479,7 @@ function load(folder: string): Saved {
     starts: listOf(saved['starts'])
       .map(startOf)
       .filter((start) => start !== null),
+    ...(saved['owed'] === true ? { owed: true } : {}),
   };
 }
 
@@ -475,6 +493,48 @@ function save(folder: string, saved: Saved): void {
     // Gone already when the file got its name.
     fs.rmSync(draft, { force: true });
   }
+}
+
+/** Writes down in the folder of a new project that it has to start by itself once it was read. */
+export const owe = (folder: string): void => save(folder, { ...load(folder), owed: true });
+
+/** True while a project was not started yet that has to start by itself. */
+export const owes = (folder: string): boolean => load(folder).owed === true;
+
+/**
+ * Switches Helm on for a new project, with its switches for Beacon and Signal, and the one for
+ * Forge where there is code to change. False when no start is owed, and then nothing is written.
+ */
+export function begin(project: Project, folder: string): boolean {
+  const { owed, ...saved } = load(folder);
+  if (!owed) return false;
+  const forge = project.repo !== null;
+  save(folder, { ...saved, on: true, forge, beacon: true, signal: true });
+  return true;
+}
+
+/** The first runs of new projects that go on, by project folder. */
+const firsts = new Map<string, First>();
+
+/** Notes where the first run of a project stands, or with null that it is over. */
+export function mark(folder: string, to: Partial<First> | null): void {
+  if (to) firsts.set(folder, { now: null, read: false, ...firsts.get(folder), ...to });
+  else firsts.delete(folder);
+}
+
+/** The end of the last job in the line. */
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * Has a job done after all the ones that GritShip began by itself before it, whatever the project
+ * is: two at the same time would both draw on the plan of the owner. A job in the line must not
+ * wait for another one that is put there.
+ */
+export function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const mine = last.then(job);
+  // A job that fails does not hold up the next one.
+  last = mine.catch(() => {});
+  return mine;
 }
 
 /** What Helm did in a project folder: its rounds, the newest first, and what it gave Forge, the oldest first. */
@@ -649,18 +709,24 @@ function timely(next: Due | null, project: Project, folder: string, io: Io): boo
   return !next.at || Date.parse(next.at) <= io.now().getTime();
 }
 
+/** Has a part of a round done when it is its turn. Null when it is not done at all. */
+type Step = <T>(now: First['now'], job: () => Promise<T | null>) => Promise<T | null>;
+
 /** Has the agents of the owner run that are due, one after the other, in the order of their numbers. */
-async function lead(project: Project, folder: string, io: Io): Promise<Started[]> {
+async function lead(project: Project, folder: string, io: Io, step: Step): Promise<Started[]> {
   const { name } = project;
   const one = (known: Agents, id: number) => known.agents.find((agent) => agent.id === id);
   const all: Started[] = [];
   for (const { id } of duesOf(name, io.root)) {
-    // Asked again for each: the owner may have changed or removed it while the one before it ran.
-    const due = duesOf(name, io.root).find((agent) => agent.id === id);
-    if (!timely(due?.next ?? null, project, folder, io)) continue;
-    const agent = one(await io.agent(name, id), id);
-    const ran = begun(agent?.last ?? null, one(agentsOf(name, io.root), id)?.last ?? null);
-    if (agent && ran) all.push({ name: agent.name, ran });
+    const started = await step('own', async () => {
+      // Asked again for each: the owner may have changed or removed it while the one before it ran.
+      const due = duesOf(name, io.root).find((agent) => agent.id === id);
+      if (!timely(due?.next ?? null, project, folder, io)) return null;
+      const agent = one(await io.agent(name, id), id);
+      const ran = begun(agent?.last ?? null, one(agentsOf(name, io.root), id)?.last ?? null);
+      return agent && ran ? { name: agent.name, ran } : null;
+    });
+    if (started) all.push(started);
   }
   return all;
 }
@@ -679,26 +745,44 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const profile = profileOf(folder);
   const { name } = project;
   if (!profile || readingOf(name, io.root).reading) return;
-  const heard = await hear(project, folder, profile, io, force);
-  // One run after the other: two at the same time would both draw on the plan of the owner.
-  let radar: Ran | null = null;
-  const board = boardOf(name, io.root);
-  if (!board.running && due(board, io.now())) {
-    radar = begun((await io.radar(name)).last, boardOf(name, io.root).last);
-  }
+  const { on } = load(folder);
+  /** Notes how far the round is, where it is the first one of a new project. */
+  const tell = (did: Partial<First>) => {
+    if (firsts.has(folder)) mark(folder, did);
+  };
+  // One run after the other: two at the same time would both draw on the plan of the owner. A round
+  // that the owner asked for does not wait for what goes on in the other projects.
+  const step: Step = (now, job) => {
+    if (force) return job();
+    return inTurn(async () => {
+      // While this waited, the owner may have switched Helm off, or had the project read again.
+      if ((on && !load(folder).on) || readingOf(name, io.root).reading) return null;
+      tell({ now });
+      return job().finally(() => tell({ now: null }));
+    });
+  };
+  const heard = await step('helm', () => hear(project, folder, profile, io, force));
+  const scouted = await step('radar', async () => {
+    const board = boardOf(name, io.root);
+    return !board.running && due(board, io.now()) ? (await io.radar(name)).last : null;
+  });
+  tell({ radar: scouted });
+  const radar = begun(scouted, boardOf(name, io.root).last);
   /** When a run of Beacon or Signal is due, where its switch is on. */
   const next = (which: Timer) => (load(folder)[which] ? NEXT[which](name, io.root) : null);
-  let beacon: Ran | null = null;
-  if (timely(next('beacon'), project, folder, io)) {
-    beacon = begun((await io.beacon(name)).last, beaconOf(name, io.root).last);
-  }
-  let signal: Sought | null = null;
-  if (timely(next('signal'), project, folder, io)) {
-    signal = begun((await io.signal(name)).last, signalOf(name, io.root).last);
-  }
-  const agents = await lead(project, folder, io);
+  const looked = await step('beacon', async () =>
+    timely(next('beacon'), project, folder, io) ? (await io.beacon(name)).last : null,
+  );
+  tell({ beacon: looked });
+  const beacon = begun(looked, beaconOf(name, io.root).last);
+  const sought = await step('signal', async () =>
+    timely(next('signal'), project, folder, io) ? (await io.signal(name)).last : null,
+  );
+  tell({ signal: sought });
+  const signal = begun(sought, signalOf(name, io.root).last);
+  const agents = await lead(project, folder, io, step);
   // Last, so that Forge gets the board as Helm and the agents that file tasks left it.
-  const forge = await give(project, folder, io, force);
+  const forge = await step('forge', () => give(project, folder, io, force));
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge) return;
   // Read again: the owner may have turned a switch while the round went on.
   const saved = load(folder);
@@ -724,6 +808,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
         starts,
       )
     : null;
+  const first = firsts.get(folder);
   return {
     on,
     busy: going.has(folder),
@@ -740,6 +825,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       again: pause(rounds, now),
     },
     pace: PACE,
+    ...(first ? { first } : {}),
   };
 }
 
@@ -800,7 +886,10 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
-  save(folder, { ...load(folder), [what]: to === true });
+  // An owner who turns a switch has chosen, and no start turns it another way later.
+  const saved = { ...load(folder), [what]: to === true };
+  delete saved.owed;
+  save(folder, saved);
   return helmOf(folder, project, root, new Date());
 }
 

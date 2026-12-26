@@ -202,6 +202,23 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  // A project that is added starts by itself. Its first round is one of Helm like any other, so it
+  // needs the same two. `add` and `read` of the engine's other files start nothing.
+  it('starts a new project from the main process, with what each round of Helm gets', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toMatch(/import \{ add, known, read \} from '\.\/engine\/start';/);
+    expect(main).toContain('const alone = { helm: { agent: startAgent, radar: startRadar } };');
+    expect(main).toContain("answer('projects:add', (link) => add(link, alone));");
+    expect(main).toContain(
+      "answer('projects:read', (name, going) => read(name, alone, going === true));",
+    );
+    expect(main).toContain("answer('projects:known', (name) => known(name));");
+    expect(read('preload/index.ts')).toContain(
+      "read: (name, going) => ipcRenderer.invoke('projects:read', name, going),",
+    );
+  });
+
   it('gives the address of the live page to the engine as the page sent it, with the switch', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 

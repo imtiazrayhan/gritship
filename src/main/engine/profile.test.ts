@@ -445,6 +445,25 @@ describe('known', () => {
     });
   });
 
+  // Only the one who asked for a reading hears how it ended. The page can open after that.
+  it('says why the last reading failed until the next one begins, and nothing once it was read', async () => {
+    const root = projects();
+    const io = { root, models: both, refresh: fresh };
+    const why = { why: 'later', detail: 'out of quota' };
+    await read('thing', { ...io, ask: tools(new Later('out of quota')).ask });
+
+    expect(known('thing', root)).toEqual({ profile: null, reading: false, failed: why });
+    expect(known('example.com', root)).not.toHaveProperty('failed');
+
+    const next = read('thing', { ...io, ask: tools().ask });
+    expect(known('thing', root)).toEqual({ profile: null, reading: true });
+    await next;
+    // What was understood stays when a later reading fails, and the one who asked for it hears why.
+    await read('thing', { ...io, ask: tools(new Later('out of quota')).ask });
+    expect(known('thing', root).profile).not.toBeNull();
+    expect(known('thing', root)).not.toHaveProperty('failed');
+  });
+
   it('does not trust a profile that was changed into another shape', async () => {
     const root = projects();
     await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });

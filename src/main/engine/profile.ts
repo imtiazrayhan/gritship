@@ -298,6 +298,12 @@ async function once(project: Project, folder: string, { models, ask, refresh }: 
 const reading = new Map<string, Promise<Read>>();
 
 /**
+ * Why the last reading of a project failed, by its folder. The page can ask after the reading has
+ * ended, and nothing on the disk says it.
+ */
+const failed = new Map<string, NonNullable<Known['failed']>>();
+
+/**
  * Has an AI read a project, and saves what it understood. A reading works on the user's plan
  * and takes minutes, so a second request for the same project gets the reading that is going
  * on. An earlier profile stays as it is until a new one is whole.
@@ -309,7 +315,13 @@ export function read(name: unknown, io: Partial<Io> = {}): Promise<Read> {
   const folder = path.join(at.root, project.name);
   let going = reading.get(folder);
   if (!going) {
-    going = once(project, folder, at).finally(() => reading.delete(folder));
+    failed.delete(folder);
+    going = once(project, folder, at)
+      .then((did) => {
+        if (!did.ok) failed.set(folder, { why: did.why, detail: did.detail });
+        return did;
+      })
+      .finally(() => reading.delete(folder));
     reading.set(folder, going);
   }
   return going;
@@ -320,7 +332,9 @@ export function known(name: unknown, root = projectsRoot): Known {
   const project = find(name, root);
   if (!project) return { profile: null, reading: false };
   const folder = path.join(root, project.name);
-  return { profile: load(folder), reading: reading.has(folder) };
+  const profile = load(folder);
+  const why = failed.get(folder);
+  return { profile, reading: reading.has(folder), ...(!profile && why ? { failed: why } : {}) };
 }
 
 /** Saves the user's own words for what the product is and who it is for. */

@@ -622,6 +622,40 @@ describe('list', () => {
   });
 });
 
+describe('what else a new project gets', () => {
+  it('is in the folder before that has its name, so nobody sees a project without it', async () => {
+    const root = freshRoot();
+    const seen: string[][] = [];
+    const prepare = (folder: string) => {
+      seen.push(list(root).map(({ name }) => name));
+      fs.writeFileSync(path.join(folder, 'more.json'), '{}');
+    };
+
+    expect(await add('example.com', { root, reach: async () => true, prepare })).toMatchObject({
+      ok: true,
+    });
+
+    expect(seen).toEqual([[]]);
+    expect(fs.existsSync(path.join(root, 'example.com', 'more.json'))).toBe(true);
+  });
+
+  it('keeps a link from becoming a project when it cannot be written', async () => {
+    const root = freshRoot();
+    const prepare = () => {
+      throw new Error('The disk is full.');
+    };
+
+    expect(await add('example.com', { root, reach: async () => true, prepare })).toEqual({
+      ok: false,
+      why: 'failed',
+      detail: 'The disk is full.',
+    });
+
+    expect(list(root)).toEqual([]);
+    expect(drafts(root)).toEqual([]);
+  });
+});
+
 describe('when a project was added', () => {
   it('is known from the moment when it is added, as project.json has it', async () => {
     const root = freshRoot();

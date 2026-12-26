@@ -21,12 +21,18 @@ export interface Bridge {
   };
   projects: {
     list(): Promise<Project[]>;
-    /** Makes a project from a link. For a repo this clones it, which can take minutes. */
+    /**
+     * Makes a project from a link. For a repo this clones it, which can take minutes. The project
+     * then starts by itself: it is read, Helm is switched on for it, and does its first round.
+     */
     add(link: string): Promise<Added>;
     /** What is known of a project, and whether an AI reads it now. No AI is asked. */
     known(name: string): Promise<Known>;
-    /** Has an AI read the project, on the user's plan. This can take minutes. */
-    read(name: string): Promise<Read>;
+    /**
+     * Has an AI read the project, on the user's plan. This can take minutes. With `going` it only
+     * waits for the reading that goes on, and begins none: the answer is how the last one ended.
+     */
+    read(name: string, going?: boolean): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
   };

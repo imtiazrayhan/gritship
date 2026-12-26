@@ -139,6 +139,29 @@ export interface Timed {
   next: Due;
 }
 
+/**
+ * The first run of a project that was just added: GritShip reads the project, switches Helm on, and
+ * Helm does its first round. All of it begins without a press of the owner.
+ */
+export interface First {
+  /**
+   * What goes on now: the reading, something that Helm does itself, or the run of an agent. 'own'
+   * is an agent of the owner. Null while the project waits for its turn, because GritShip has a job
+   * done for another project.
+   */
+  now: 'reading' | 'helm' | 'radar' | 'beacon' | 'signal' | 'own' | 'forge' | null;
+  /** True once the project was read. */
+  read: boolean;
+  /**
+   * How the run of Radar ended, or why it did not begin. Null when Helm had no reason to start it.
+   * Not there before its turn is over. The next two are the same for the other agents. Forge has
+   * none: its turn is the last one, and the first run ends with it.
+   */
+  radar?: Ran | null;
+  beacon?: Ran | null;
+  signal?: Sought | null;
+}
+
 /** What is known of Helm for one project. */
 export interface Helm {
   /** True when Helm works by itself, a round every few minutes while the app runs. */
@@ -163,4 +186,6 @@ export interface Helm {
   agents: { id: number; next: Due }[];
   forge: Giving;
   pace: Pace;
+  /** There only while the first run of a new project goes on, or waits for its turn. */
+  first?: First;
 }

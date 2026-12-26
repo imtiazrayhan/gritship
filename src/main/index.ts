@@ -34,12 +34,13 @@ import {
   remove as removeMail,
   type Vault,
 } from './engine/mail';
-import { correct, known, read } from './engine/profile';
-import { add, list } from './engine/project';
+import { correct } from './engine/profile';
+import { list } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, turn as turnRelease } from './engine/release';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
 import { known as signalOf, letter, mark, run as runSignal, send, source } from './engine/signal';
+import { add, known, read } from './engine/start';
 import {
   correct as correctLogin,
   lasts,
@@ -174,6 +175,9 @@ const startAgent = (name: unknown, id: unknown) =>
 /** Has Radar run, for the page or for Helm, with what measures the live page for it. */
 const startRadar = (name: unknown) => radar(name, { measure });
 
+/** What the first round of a new project gets, which begins without the page. */
+const alone = { helm: { agent: startAgent, radar: startRadar } };
+
 function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
@@ -188,11 +192,13 @@ function start(): void {
   answer('ai:test-agy', () => testAgy());
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
-  answer('projects:add', (link) => add(link));
+  // The project then starts by itself, with or without a window.
+  answer('projects:add', (link) => add(link, alone));
   // A name from the page is only compared with the names of the projects on the disk, and the
   // words of the user are cut to size where they are read.
   answer('projects:known', (name) => known(name));
-  answer('projects:read', (name) => read(name));
+  // The page also asks this to hear how a reading ends that goes on. Only a plain yes says so.
+  answer('projects:read', (name, going) => read(name, alone, going === true));
   answer('projects:correct', (name, words) => correct(name, words));
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => startRadar(name));

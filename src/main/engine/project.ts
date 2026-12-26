@@ -168,6 +168,8 @@ export interface Io {
   remotes: (owner: string, repo: string, ssh: boolean) => string[];
   /** True when the website answers. */
   reach: (url: string) => Promise<boolean>;
+  /** Puts into the folder of a new project what else has to be there from its first moment. */
+  prepare: (folder: string) => void;
 }
 
 /** SSH may not ask a question either, when a program here goes to GitHub through it. */
@@ -260,7 +262,7 @@ type Fill = (draft: string) => Promise<Added | null>;
 
 /** A project is written in a folder with a dot in front and gets its name when it is whole. */
 async function save(
-  root: string,
+  { root, prepare }: Io,
   name: string,
   project: Pick<Project, 'repo' | 'site'>,
   fill?: Fill,
@@ -272,6 +274,7 @@ async function save(
     if (failed) return failed;
     const saved = { ...project, added: new Date().toISOString() };
     fs.writeFileSync(path.join(draft, 'project.json'), JSON.stringify(saved, null, 2) + '\n');
+    prepare(draft);
     fs.renameSync(draft, path.join(root, name));
     return { ok: true, project: { name, folder: shown(path.join(root, name)), ...saved } };
   } finally {
@@ -280,10 +283,8 @@ async function save(
   }
 }
 
-async function addRepo(
-  to: Extract<Target, { kind: 'repo' }>,
-  { root, remotes }: Io,
-): Promise<Added> {
+async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<Added> {
+  const { root, remotes } = io;
   const address = `https://github.com/${to.owner}/${to.repo}`;
   // GitHub does not tell capital letters apart, and neither does the Mac's disk.
   const same = list(root).find((known) => known.repo?.toLowerCase() === address.toLowerCase());
@@ -311,7 +312,7 @@ async function addRepo(
     return no(why, why === 'failed' ? lastLine(said) : null);
   }
   const from = remote;
-  return save(root, name, { repo: address, site: null }, async (draft) => {
+  return save(io, name, { repo: address, site: null }, async (draft) => {
     const cloned = await git(['clone', '--quiet', from, path.join(draft, 'repo')], 600_000);
     if (cloned.code === 0) return null;
     const why = gitRefusal(cloned.err, cloned.code === 124);
@@ -319,13 +320,14 @@ async function addRepo(
   });
 }
 
-async function addSite(to: Extract<Target, { kind: 'site' }>, { root, reach }: Io): Promise<Added> {
+async function addSite(to: Extract<Target, { kind: 'site' }>, io: Io): Promise<Added> {
+  const { root, reach } = io;
   const same = list(root).find((known) => known.site === to.url);
   if (same) return no('exists', same.name);
   const folder = path.join(root, to.name);
   if (fs.existsSync(folder)) return no('taken', shown(folder));
   if (!(await reach(to.url))) return no('silent', to.host);
-  return save(root, to.name, { repo: null, site: to.url });
+  return save(io, to.name, { repo: null, site: to.url });
 }
 
 let adding = false;
@@ -340,7 +342,13 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   // Two projects at once could want the same name.
   if (adding) return no('busy');
   adding = true;
-  const at: Io = { root: projectsRoot, remotes: githubRemotes, reach: answers, ...io };
+  const at: Io = {
+    root: projectsRoot,
+    remotes: githubRemotes,
+    reach: answers,
+    prepare: () => {},
+    ...io,
+  };
   try {
     return await (to.kind === 'repo' ? addRepo(to, at) : addSite(to, at));
   } catch (error) {

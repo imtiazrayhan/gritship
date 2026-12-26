@@ -1,0 +1,110 @@
+// The start of a new project, which needs no press: GritShip reads the project, switches Helm on
+// with its switches, and has Helm do the first round at once. Until that happened, the folder of
+// the project says that it is owed. So after a reading that failed, or that the app was closed in,
+// the next reading that ends well does the rest. A project that was added before there was such a
+// start is owed none, and is only read here.
+import path from 'node:path';
+import type { Known, Read } from '../../shared/profile';
+import type { Added, Project } from '../../shared/project';
+import { begin, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
+import { find, known as readingOf, read as readProject, type Io as ReadIo } from './profile';
+import { add as addProject, projectsRoot, type Io as AddIo } from './project';
+
+export interface Io {
+  /** The folder that holds the projects. */
+  root: string;
+  /** What each of the three parts gets beside that folder. */
+  add: Partial<AddIo>;
+  read: Partial<ReadIo>;
+  helm: Partial<HelmIo>;
+}
+
+/** The readings after which a project starts, by its folder. One that waits for its turn is here too. */
+const starting = new Map<string, Promise<Read>>();
+
+/** Switches Helm on for a project that was read, and has it do the first round. Nobody waits for the round. */
+function goOn({ name }: Project, folder: string, root: string, io: Partial<Io>): void {
+  try {
+    // Looked for again: the folder can be gone by now.
+    const project = find(name, root);
+    if (!project || !begin(project, folder)) return mark(folder, null);
+  } catch (error) {
+    // The project was read, and that is what was asked for. Its start is still owed.
+    console.error(`start: ${name}: ${String(error)}`);
+    return mark(folder, null);
+  }
+  mark(folder, { now: null, read: true });
+  void round(name, { ...io.helm, root }, false)
+    .catch((error: unknown) => console.error(`start: ${name}: ${String(error)}`))
+    .finally(() => mark(folder, null));
+}
+
+/** Reads a project whose start is owed, when `turn` lets it, and starts it when that ended well. */
+function start(
+  project: Project,
+  root: string,
+  io: Partial<Io>,
+  turn: (job: () => Promise<Read>) => Promise<Read>,
+): Promise<Read> {
+  const folder = path.join(root, project.name);
+  mark(folder, {});
+  const reading = turn(() => {
+    mark(folder, { now: 'reading' });
+    return readProject(project.name, { ...io.read, root });
+  })
+    .then((did) => {
+      if (did.ok) goOn(project, folder, root, io);
+      else mark(folder, null);
+      return did;
+    })
+    .finally(() => starting.delete(folder));
+  starting.set(folder, reading);
+  return reading;
+}
+
+/**
+ * Makes a project from a link, as `add` in project.ts does, and has it start by itself. The answer
+ * does not wait for that, and the reading waits for the other jobs that GritShip began by itself.
+ */
+export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
+  const { root = projectsRoot } = io;
+  const added = await addProject(link, { ...io.add, root, prepare: owe });
+  if (added.ok) void start(added.project, root, io, inTurn);
+  return added;
+}
+
+/**
+ * Has an AI read a project, as `read` in profile.ts does, and starts it when that is owed. A second
+ * request gets the reading that goes on or waits for its turn. With `going` that is all, and no
+ * reading begins: the page asks so to hear how one ended, and it can have ended in between.
+ */
+export function read(name: unknown, io: Partial<Io> = {}, going = false): Promise<Read> {
+  const { root = projectsRoot } = io;
+  const project = find(name, root);
+  const first = project && starting.get(path.join(root, project.name));
+  if (first) return first;
+  const { profile, reading, failed } = readingOf(name, root);
+  if (project && going && !reading) {
+    return Promise.resolve(
+      profile
+        ? { ok: true, profile }
+        : { ok: false, ...(failed ?? { why: 'failed', detail: null }) },
+    );
+  }
+  return project && owes(path.join(root, project.name))
+    ? start(project, root, io, (job) => job())
+    : readProject(name, { ...io.read, root });
+}
+
+/** What is known of a project now. It asks no AI. */
+export function known(name: unknown, root = projectsRoot): Known {
+  const now = readingOf(name, root);
+  const project = find(name, root);
+  if (!project) return now;
+  const folder = path.join(root, project.name);
+  return {
+    ...now,
+    reading: now.reading || starting.has(folder),
+    ...(owes(folder) ? { starts: true } : {}),
+  };
+}

@@ -37,8 +37,15 @@ export interface Profile {
 export interface Known {
   /** Null when the project was not read yet. */
   profile: Profile | null;
-  /** True while an AI reads the project. */
+  /** True while an AI reads the project, and while its first reading waits for its turn. */
   reading: boolean;
+  /**
+   * True for a project that was added and did not start yet: once it is read, its agents start by
+   * themselves. Not there for any other project.
+   */
+  starts?: true;
+  /** Why the last reading failed, while the project has no profile and since the app was opened. */
+  failed?: { why: Unread; detail: string | null };
 }
 
 /** Why a project was not read, or why the user's words were not saved. */
