@@ -74,7 +74,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Mail</h1>
-      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product: for <a href="/docs/your-agents#gmail">an agent of your own</a>, and for you, in <a href="#mailbox">the Mailbox</a> of a project, where you can also answer them. All of this is optional. Without a connection you send a draft from your own mail program, no agent gets a mail, and the Mailbox shows none.</p>
+      <p class="lede">Connect Gmail or Resend once, and you can send a draft of <a href="/docs/signal">Signal</a> from GritShip with two presses. Through Gmail, GritShip can also read the mails that name a product: for <a href="/docs/your-agents#gmail">an agent of your own</a>, and for you, in <a href="#mailbox">the Mailbox</a> of a project, where you can also answer them. The Mailbox shows the inboxes of your Resend account too, when its key may read them. All of this is optional. Without a connection you send a draft from your own mail program, no agent gets a mail, and the Mailbox shows none.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#connection">What a connection is</a>
@@ -96,7 +96,7 @@
       <p>A connection holds the address that sends, and a secret that the mail service gave you for it. There are two kinds, and you can have one of each:</p>
       <ul>
         <li><strong>Gmail</strong> sends from your Gmail address. GritShip can also read mail through it: <a href="#read">for an agent</a>, where you switch that on, and for <a href="#mailbox">the Mailbox</a>, when you open it. The secret is an app password of Google.</li>
-        <li><strong>Resend</strong> sends from an address of your own domain. GritShip reads nothing through it. The secret is an API key of Resend.</li>
+        <li><strong>Resend</strong> sends from an address of your own domain. With a key that may read, GritShip also shows the inboxes of your Resend account in <a href="#mailbox-resend">the Mailbox</a>. No agent gets a mail of Resend. The secret is an API key of Resend.</li>
       </ul>
       <p>A connection is for all your projects. You make it in the settings of any project: open the project, press “Settings” in the sidebar, and look for the part “Mail”. The settings of each project show the same connections.</p>
       <p>For both kinds you can also give your name. The reader of an email then sees it beside the address.</p>
@@ -116,7 +116,7 @@
       <p><a href="https://resend.com">Resend</a> is a service that sends email from an address of your own domain.</p>
       <ol class="steps">
         <li><p>Add your domain at <a href="https://resend.com/domains">resend.com/domains</a>, and have Resend verify it.</p></li>
-        <li><p>Make an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>. A key that may only send is enough, and it is the safer choice. Resend shows a key only once.</p></li>
+        <li><p>Make an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>. A key that may only send is enough to send drafts, and it is the safer choice. To see your inboxes of Resend in <a href="#mailbox-resend">the Mailbox</a>, the key needs full access. Such a key can do everything in your Resend account, also delete a domain or another key, so choose it only when you want that. Resend shows a key only once.</p></li>
         <li><p>In GritShip, open “Connect Resend”. Type the address that sends, which must be on that domain, and the API key.</p></li>
         <li><p>Press “Connect”. GritShip stores the connection.</p></li>
       </ol>
@@ -134,7 +134,7 @@
       <p>GritShip reads the secret again when you send an email, when you open <a href="#mailbox">the Mailbox</a>, and before a run of an agent that you chose to <a href="#read">read Gmail</a>. It sends it only to the service that it is for, over an encrypted connection to a server that has to prove who it is:</p>
       <ul>
         <li>An app password goes to <code>smtp.gmail.com</code>, on port 465, to send, and to <code>imap.gmail.com</code>, on port 993, to read.</li>
-        <li>An API key goes to <code>api.resend.com</code>.</li>
+        <li>An API key goes to <code>api.resend.com</code>: to send, and, for the Mailbox, to read your inboxes there.</li>
       </ul>
       <p>These names are written into the code, and no setting changes them. No AI gets the secret, and neither does any program that GritShip starts. The screen does not get it back either: the field is emptied when you press “Connect”, and after that the screen knows only the address, the name and the day.</p>
 
@@ -167,7 +167,7 @@
       <p>To end it, turn off “Reads Gmail” for the agent or the switch of the project. The connection stays, and you can still send. What the screen says when GritShip could not read the mails is on the page <a href="/docs/services#messages">Services</a>.</p>
 
       <h2 id="mailbox">The Mailbox</h2>
-      <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product. You read them there, and you can answer. It needs no switch: it works while Gmail is connected. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
+      <p>The sidebar of a project has the row “Mailbox”. The screen lists the conversations in your Gmail that name the product, and those in <a href="#mailbox-resend">your inboxes of Resend</a> that belong to it, each service in a part of its own. You read them there, and you can answer. It needs no switch: it works while Gmail or Resend is connected. What follows is about Gmail. The switch “Gmail” of a project is for agents only, and changes nothing here.</p>
       <ul>
         <li><strong>It reads when you open the screen,</strong> and again when you press “Check for new mail”. Nothing reads your mail for the Mailbox at another time.</li>
         <li><strong>The list is from the inbox.</strong> It has the conversations with a mail of the last 30 days that <a href="/docs/services#mails">names the product</a>, the newest first, 30 at most. A mail that you archived, or that is in Spam, is not found.</li>
@@ -176,17 +176,28 @@
         <li><strong>It changes nothing in Gmail.</strong> It opens a folder to read only. It marks no mail as read, moves none and deletes none. So a mail that you read here stays unread in Gmail.</li>
         <li><strong>GritShip keeps no mail.</strong> What you see is in the memory of the app while the project is open. It is written to no file, and no agent and no AI gets it.</li>
       </ul>
-      <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>. The Mailbox shows no mail of Resend.</p>
+      <p>To Google goes the app password, to sign in, and the words that GritShip looks for. When GritShip could not read the mail, the screen says why, mostly with <a href="/docs/services#messages">the words that it has for a run</a>.</p>
+      <h3 id="mailbox-resend">The inboxes of Resend</h3>
+      <p>Resend can receive mail too: an account can have inboxes, each with an address of its own. With Resend connected, the Mailbox has a part “Resend” with their conversations. GritShip reads them when you open the screen or press “Check for new mail”, as for Gmail.</p>
+      <ul>
+        <li><strong>The key must have full access.</strong> A key that may only send reads nothing at Resend. The part then says “This API key of Resend may only send”, and you can still send with it.</li>
+        <li><strong>An inbox at the site of the project shows whole.</strong> For a project with the site <code>www.example.com</code>, that is an inbox such as <code>support@example.com</code> or <code>hello@mail.example.com</code>. People write there about the product without naming it.</li>
+        <li><strong>Of another inbox, only what names the product shows.</strong> GritShip has Resend search for the name of the project and for the host of its site. Resend searches the subject, the text, the sender and the receivers of a mail, and the names of its attachments. A project with a repo has no site, so each of its conversations has to name it.</li>
+        <li><strong>The limits.</strong> The first 5 inboxes of the account, conversations of the last 30 days, 30 at most, and of an open conversation the 20 newest mails as plain text. A conversation with more than 500 mails does not open.</li>
+        <li><strong>GritShip only asks to read.</strong> It sends Resend no request that marks a conversation as read, moves one or deletes one, and it keeps nothing on your Mac. A test fails when it asks Resend for anything but to read an inbox or to take an answer. Whether Resend itself counts a conversation as read once it was fetched, its documents do not say.</li>
+      </ul>
+      <p>The connection is one for all your projects, so an inbox that is at the site of no project shows in each project only by the name of that product. No button opens a conversation at Resend: use resend.com for the form of a mail that is not plain text, and for its attachments.</p>
       <h3 id="answer">Answer a mail</h3>
       <p>Under the mails of an open conversation is the box “Your answer”. Write there, and press “Send answer”. One press sends it, and it cannot be taken back.</p>
       <ul>
         <li><strong>You write it.</strong> No AI writes an answer or changes one, and no agent, no job and no timer sends one.</li>
-        <li><strong>The line under the box says where it goes.</strong> It goes from your Gmail address to the person who wrote the newest mail of the conversation that is not yours, or to the address that this mail names for answers. GritShip reads that from Gmail again right before it sends. When a newer mail made it another address, nothing is sent, and the screen shows that mail first.</li>
+        <li><strong>The line under the box says where it goes.</strong> It goes from your Gmail address, or from the address of the inbox of Resend, to the person who wrote the newest mail of the conversation that is not yours, or to the address that this mail names for answers. GritShip reads that from the service again right before it sends. When a newer mail made it another address, nothing is sent, and the screen shows that mail first.</li>
         <li><strong>It goes into the same conversation.</strong> The subject is the one of the conversation, with “Re:” in front. Gmail and the mail program of the other person show the answer under the mail that it answers.</li>
         <li><strong>It is plain text,</strong> 10,000 letters at most, to one person. There is no attachment, no copy to somebody else, and no text of the older mails under it.</li>
-        <li><strong>Gmail keeps it</strong> with your sent mail. GritShip keeps no copy, and writes nowhere that you answered.</li>
+        <li><strong>Gmail or Resend keeps it</strong> with your sent mail. GritShip keeps no copy, and writes nowhere that you answered.</li>
+        <li><strong>At Resend, the answer goes where Resend sends it.</strong> GritShip gives Resend your words and the mail that they answer, and Resend sends them to the address that this mail names. When that mail names several addresses for answers, the Mailbox has no box for an answer: answer at resend.com.</li>
       </ul>
-      <p>The box empties when Gmail took the answer, and the screen says “Your answer went to” with the address. When it says “GritShip cannot tell whether your answer went out.”, the line broke after the answer was given to Gmail. Look in the Sent folder of Gmail before you send it again, so that nobody gets it twice. For every other message, nothing went out, and your words are still in the box.</p>
+      <p>The box empties when Gmail took the answer, and the screen says “Your answer went to” with the address. When it says “GritShip cannot tell whether your answer went out.”, the line broke after the answer was given to Gmail. Look in the Sent folder of Gmail, or at <a href="https://resend.com/emails">resend.com/emails</a>, before you send it again, so that nobody gets it twice. For 24 hours, Resend does not send the same words to the same mail a second time. For every other message, nothing went out, and your words are still in the box.</p>
 
       <h2 id="remove">Remove a connection</h2>
       <p>Open the settings of any project, and press “Remove” in the part “Mail”. GritShip deletes the connection, with its secret, from your Mac. With the last one it deletes the file too. The drafts stay as they are. No agent gets a mail from then on, also where Gmail is still switched on for a project.</p>
@@ -296,7 +307,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail only in Gmail, for an agent of your own and for the Mailbox. An answer from the Mailbox is plain text to one person: you cannot begin a new conversation there, add an attachment, or have an AI write it. It sends only drafts of Signal and your own answers in the Mailbox, each to one person. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
+        <p>GritShip does not look whether a person answered a draft: you see an answer in <a href="#mailbox">the Mailbox</a> when it names the product. GritShip reads mail in Gmail, for an agent of your own and for the Mailbox, and in the inboxes of Resend, for the Mailbox only. An answer from the Mailbox is plain text to one person: you cannot begin a new conversation there, add an attachment, or have an AI write it. It sends only drafts of Signal and your own answers in the Mailbox, each to one person. There is no way to connect another mail service. Without Gmail or Resend, use your own mail program.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

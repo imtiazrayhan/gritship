@@ -37,6 +37,9 @@ import {
   post,
   read as readMail,
   remove as removeMail,
+  respond,
+  thread,
+  threads,
   type Vault,
 } from './engine/mail';
 import {
@@ -187,6 +190,11 @@ const doors: Doors = {
     list: (terms) => conversations(terms, vault),
     read: (id, terms) => conversation(id, terms, vault),
     answer: (id, to, text, terms) => answerMail(id, to, text, terms, vault),
+  },
+  resend: {
+    list: (terms, whole) => threads(terms, whole, vault),
+    read: (id, terms, whole) => thread(id, terms, whole, vault),
+    answer: (id, to, text, terms, whole) => respond(id, to, text, terms, whole, vault),
   },
 };
 

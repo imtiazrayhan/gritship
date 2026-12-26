@@ -25,7 +25,7 @@ describe('KINDS', () => {
       'You need an app password of Google. It has 16 letters, and it is not the password of your account. Google makes one at myaccount.google.com/apppasswords. Your account must use 2-Step Verification for that.',
     );
     expect(KINDS.resend.how).toBe(
-      'You need an API key of Resend. Resend makes one at resend.com/api-keys. A key that may only send is enough. The sender address must be on a domain that you verified at resend.com/domains.',
+      'You need an API key of Resend. Resend makes one at resend.com/api-keys. A key that may only send is enough to send. To read your inboxes in the Mailbox, the key needs full access, and such a key can change everything in your Resend account. The sender address must be on a domain that you verified at resend.com/domains.',
     );
   });
 
@@ -33,7 +33,14 @@ describe('KINDS', () => {
     expect(KINDS.gmail.about).toContain(
       'GritShip can also read mail through it: for the Mailbox of a project, and for agents of your own.',
     );
-    expect(KINDS.resend.about).not.toContain('read');
+    expect(KINDS.resend.about).toBe(
+      'Sends from an address of your own domain. GritShip can also read the inboxes of your Resend account, for the Mailbox of a project.',
+    );
+    // No agent gets a mail of Resend, so nothing here says that one could.
+    expect(KINDS.resend.about).not.toContain('agent');
+    expect(ABOUT).toContain(
+      'With Resend, the Mailbox also shows the inboxes of your Resend account, when the key may read them.',
+    );
     // The Mailbox reads without a switch, so the user is told of it before the connection is made.
     expect(ABOUT).toContain(
       'It shows them to you in the Mailbox of a project, when you open that screen.',

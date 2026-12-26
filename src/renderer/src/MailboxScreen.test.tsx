@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Conversation, Mailbox, Message, Opened } from '../../shared/mail';
-import { ABOUT, NOBODY, NONE, READING, UNCONNECTED, unlisted, unopened } from './conversing';
+import { ABOUT, NOBODY, none, READING, UNCONNECTED, unlisted, unopened } from './conversing';
 import type { Desk, State } from './desk';
 import { MailboxScreen } from './MailboxScreen';
 import { moment } from './planning';
@@ -128,7 +128,7 @@ describe('the list of the Mailbox', () => {
 
   it('says that no mail names the product', () => {
     const html = drawn({ gmail: { ok: true, conversations: [] } });
-    expect(html).toContain(`<p class="body note">${NONE}</p>`);
+    expect(html).toContain(`<p class="body note">${none('gmail')}</p>`);
     expect(rows(html)).toEqual([]);
   });
 
@@ -168,8 +168,51 @@ describe('the list of the Mailbox', () => {
   it('has one button to read again, which is not a filled one, and says what it reads', () => {
     const html = drawn({ gmail: { ok: true, conversations: [row('77')] } });
     expect(buttons(html)).toEqual([['Check for new mail', 'button', false]]);
-    expect(html).toContain(`<p class="about">${ABOUT}</p>`);
+    expect(html).toContain(ABOUT.map((words) => `<p class="about">${words}</p>`).join(''));
     expect(/<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1]).toBe('Mailbox');
+  });
+});
+
+describe('the Mailbox of two services', () => {
+  const thread = 'aaaaaaaa-0000-4000-8000-000000000001:bbbbbbbb-0000-4000-8000-000000000002';
+  const both: Mailbox = {
+    gmail: { ok: true, conversations: [row('77')] },
+    resend: { ok: true, conversations: [row('9', { id: thread })] },
+  };
+  const titles = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(([, t]) => t);
+
+  it('has a part for each service that is connected, Gmail first, each row with its service in the address', () => {
+    const html = drawn(both);
+    expect(titles(html)).toEqual(['Gmail', 'Resend']);
+    expect(rows(html).map(({ to }) => to)).toEqual([
+      '#/p/thing/mailbox/gmail/77',
+      `#/p/thing/mailbox/resend/${thread}`,
+    ]);
+    expect(titles(drawn({ resend: both.resend }))).toEqual(['Resend']);
+  });
+
+  it('says for each service by itself why it shows none', () => {
+    const html = drawn({ gmail: both.gmail, resend: { ok: false, why: 'restricted' } });
+    expect(rows(html)).toHaveLength(1);
+    expect(html).toContain(`<p class="body note problem">${unlisted('resend', 'restricted')}</p>`);
+    expect(drawn({ resend: { ok: true, conversations: [] } })).toContain(
+      `<p class="body note">${none('resend')}</p>`,
+    );
+  });
+
+  it('opens a conversation of Resend beside both lists, without a button that leads to Resend', () => {
+    const talk = { ...opened([mail()]), from: 'support@mail.example.com' } as Opened;
+    const html = drawn(
+      both,
+      { service: 'resend', id: thread },
+      { talks: { [`resend/${thread}`]: talk } },
+    );
+
+    expect(rows(html).map(({ on }) => on)).toEqual([false, true]);
+    expect(buttons(html).map(([words]) => words)).toEqual(['Check for new mail', 'Send answer']);
+    expect(html).toContain(
+      '<p class="hint">It goes from support@mail.example.com to kim@example.org, as plain text.</p>',
+    );
   });
 });
 

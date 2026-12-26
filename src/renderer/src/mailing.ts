@@ -45,8 +45,9 @@ export const KINDS: Record<Service, Kind> = {
   },
   resend: {
     name: 'Resend',
-    about: 'Sends from an address of your own domain.',
-    how: `You need an API key of Resend. ${RESEND} A key that may only send is enough. The sender address must be on a domain that you verified at resend.com/domains.`,
+    about:
+      'Sends from an address of your own domain. GritShip can also read the inboxes of your Resend account, for the Mailbox of a project.',
+    how: `You need an API key of Resend. ${RESEND} A key that may only send is enough to send. To read your inboxes in the Mailbox, the key needs full access, and such a key can change everything in your Resend account. The sender address must be on a domain that you verified at resend.com/domains.`,
     address: 'Sender address',
     example: 'you@your-product.com',
     secret: 'API key',
@@ -60,7 +61,7 @@ export const KINDS: Record<Service, Kind> = {
 
 /** What a mail connection is for, said above both. */
 export const ABOUT =
-  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product. It shows them to you in the Mailbox of a project, when you open that screen. An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent. A connection is for all your projects.';
+  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product. It shows them to you in the Mailbox of a project, when you open that screen. An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent. With Resend, the Mailbox also shows the inboxes of your Resend account, when the key may read them. A connection is for all your projects.';
 
 /** What happens with a secret, said before the user gives one. */
 export const KEEPING =

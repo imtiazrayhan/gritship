@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Answered, Connection, Conversation, Listed, Opened } from '../../shared/mail';
-import { known, page, reply, talk, type Doors } from './mailbox';
+import { atSite, known, page, reply, talk, type Doors } from './mailbox';
 
 const made: string[] = [];
 afterEach(() => {
@@ -43,6 +43,7 @@ function doors(
   listed: Listed | Error = { ok: true, conversations: [row] },
   opened = whole,
   sent: () => Promise<Answered> = () => Promise.resolve({ ok: true }),
+  inboxes: Listed = { ok: false, why: 'none' },
 ) {
   const asked: unknown[][] = [];
   const all: Doors = {
@@ -60,6 +61,20 @@ function doors(
         return sent();
       },
     },
+    resend: {
+      list: (terms, whole) => {
+        asked.push(['threads', terms, whole('support@example.com')]);
+        return Promise.resolve(inboxes);
+      },
+      read: (id, terms, whole) => {
+        asked.push(['thread', id, terms, whole('support@example.com')]);
+        return Promise.resolve(opened);
+      },
+      answer: (id, to, text, terms, whole) => {
+        asked.push(['respond', id, to, text, terms, whole('support@example.com')]);
+        return sent();
+      },
+    },
   };
   return { asked, all };
 }
@@ -73,10 +88,31 @@ describe('known', () => {
       gmail: { ok: true, conversations: [row] },
     });
     expect(await known('thing', all, root)).toEqual({ gmail: { ok: true, conversations: [row] } });
+    // Resend is asked too, and says that it is not connected.
     expect(asked).toEqual([
       ['list', ['example.com']],
+      ['threads', ['example.com'], true],
       ['list', ['thing']],
+      ['threads', ['thing'], false],
     ]);
+  });
+
+  it('has the conversations of Resend beside those of Gmail, each service by itself', async () => {
+    const root = projects();
+    const thread = { ...row, id: 'a:b' };
+    const both = doors(undefined, undefined, undefined, { ok: true, conversations: [thread] });
+    expect(await known('example.com', both.all, root)).toEqual({
+      gmail: { ok: true, conversations: [row] },
+      resend: { ok: true, conversations: [thread] },
+    });
+
+    const one = doors({ ok: false, why: 'none' }, undefined, undefined, {
+      ok: false,
+      why: 'restricted',
+    });
+    expect(await known('example.com', one.all, root)).toEqual({
+      resend: { ok: false, why: 'restricted' },
+    });
   });
 
   it('leaves out a service that is not connected, and says why another shows nothing', async () => {
@@ -120,10 +156,53 @@ describe('talk', () => {
     const gone = { ok: false, why: 'gone' };
 
     expect(await talk('other', 'gmail', '77', all, root)).toEqual(gone);
-    expect(await talk('thing', 'resend', '77', all, root)).toEqual(gone);
+    expect(await talk('other', 'resend', 'a:b', all, root)).toEqual(gone);
     expect(await talk('thing', 'list', '77', all, root)).toEqual(gone);
     expect(await talk('thing', null, '77', all, root)).toEqual(gone);
     expect(asked).toEqual([]);
+  });
+
+  it('opens a conversation of Resend through its own door, with the rule for its inboxes', async () => {
+    const root = projects();
+    const { asked, all } = doors();
+
+    expect(await talk('example.com', 'resend', 'a:b', all, root)).toEqual(whole);
+    expect(await talk('thing', 'resend', 'a:b', all, root)).toEqual(whole);
+    // The project with a repo has no site, so no inbox is one of its own.
+    expect(asked).toEqual([
+      ['thread', 'a:b', ['example.com'], true],
+      ['thread', 'a:b', ['thing'], false],
+    ]);
+  });
+});
+
+describe('atSite', () => {
+  const of = (site: string | null) =>
+    atSite({ name: 'x', folder: '', repo: null, site } as Parameters<typeof atSite>[0]);
+
+  it('is true for an address at the site of the project or at a host below it', () => {
+    const whole = of('https://www.example.com/shop');
+    for (const address of ['support@example.com', 'hello@mail.example.com', 'Hi@EXAMPLE.com']) {
+      expect(whole(address), address).toBe(true);
+    }
+    for (const address of [
+      'me@gmail.com',
+      'me@notexample.com',
+      'me@example.com.evil.net',
+      'example.com@evil.net',
+      'me@com',
+      '',
+    ]) {
+      expect(whole(address), address).toBe(false);
+    }
+  });
+
+  // A company can have several products under one host, each with a site below it.
+  it('is false for an address at a host above the site, and for every address of a project without a site', () => {
+    const below = of('https://shop.example.com/');
+    expect(below('hello@shop.example.com')).toBe(true);
+    expect(below('hello@example.com')).toBe(false);
+    expect(of(null)('hello@example.com')).toBe(false);
   });
 });
 
@@ -146,7 +225,6 @@ describe('reply', () => {
     for (const more of [
       ['nothing', 'gmail', '77'],
       ['../thing', 'gmail', '77'],
-      ['example.com', 'resend', '77'],
       ['example.com', 'smtp', '77'],
       ['example.com', 'gmail', 77],
       ['example.com', 'gmail', null],
@@ -177,6 +255,18 @@ describe('reply', () => {
     give[2]?.({ ok: true });
     expect(await again).toEqual({ ok: true });
     expect(asked).toHaveLength(3);
+  });
+
+  it('gives an answer in a conversation of Resend to the door of Resend, with the rule for its inboxes', async () => {
+    const root = projects();
+    const { asked, all } = doors();
+
+    expect(await send(all, root, ['example.com', 'resend', 'a:b'])).toEqual({ ok: true });
+    expect(await send(all, root, ['thing', 'resend', 'a:b'])).toEqual({ ok: true });
+    expect(asked).toEqual([
+      ['respond', 'a:b', 'kim@example.org', 'Hello Kim.', ['example.com'], true],
+      ['respond', 'a:b', 'kim@example.org', 'Hello Kim.', ['thing'], false],
+    ]);
   });
 
   // A failure without a reason can come after the email went out as well as before.

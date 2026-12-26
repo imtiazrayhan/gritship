@@ -195,7 +195,7 @@ describe('the channels between the page and the app', () => {
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
     // `vault` is named where it is written, in these two channels, in the run of an agent of the
-    // owner, and in the three doors of the Mailbox, and nowhere else.
+    // owner, and in the doors of the Mailbox, three for each service, and nowhere else.
     expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
     expect(main).toMatch(
       /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
@@ -204,9 +204,9 @@ describe('the channels between the page and the app', () => {
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
     );
     expect(main).toMatch(
-      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+\};/,
+      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+resend: \{\s+list: \(terms, whole\) => threads\(terms, whole, vault\),\s+read: \(id, terms, whole\) => thread\(id, terms, whole, vault\),\s+answer: \(id, to, text, terms, whole\) => respond\(id, to, text, terms, whole, vault\),\s+\},\s+\};/,
     );
-    expect(main.match(/\bvault\b/g)).toHaveLength(7);
+    expect(main.match(/\bvault\b/g)).toHaveLength(10);
     // The door that sends an answer is used in one channel, with what the page gave and no more.
     expect(main).toMatch(
       /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\),?\s+\);/,

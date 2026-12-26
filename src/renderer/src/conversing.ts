@@ -16,21 +16,41 @@ import { UNREAD } from './serving';
 export const keyOf = (service: Service, id: string): string => `${service}/${id}`;
 
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
-export const ABOUT =
-  'The Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. GritShip reads it when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. It shows a mail as plain text, without its attachments. Your answer goes out from your Gmail address, as plain text, when you press “Send answer”. No AI writes it, and Gmail keeps it with your sent mail.';
+export const ABOUT: readonly string[] = [
+  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in the inboxes of your Resend account. An inbox whose address is at the site of this project shows all of them. Of another inbox, only the conversations that name the product show. For that, the API key of Resend needs full access.',
+  'GritShip reads when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. Resend it asks only to read your inboxes and to take your answer. It shows a mail as plain text, without its attachments.',
+  'Your answer goes out as plain text when you press “Send answer”: from your Gmail address, or from the address of the inbox of Resend. No AI writes it. Gmail or Resend keeps it with your sent mail.',
+];
 
 /** Said while the mail is read, when there is nothing to show yet. */
 export const READING = 'GritShip reads your mail…';
 
 /** Said to a user who connected no mail. */
 export const UNCONNECTED =
-  'Connect Gmail to see the mail that names this product here. GritShip reads it with the app password that you give.';
+  'Connect Gmail or Resend to see the mail of this product here. GritShip reads it with the app password or the API key that you give.';
 
-/** Said of a connection in which no mail names the product. */
-export const NONE = 'No mail of the last 30 days in your inbox names this product.';
+/** Said of a connection that holds no mail of the product. */
+export const none = (service: Service): string =>
+  service === 'gmail'
+    ? 'No mail of the last 30 days in your inbox names this product.'
+    : 'No conversation of the last 30 days in your inboxes of Resend belongs to this product.';
 
 /** Said when a conversation could not be opened in the browser. */
 export const UNSHOWN = 'GritShip could not open this conversation in your browser.';
+
+/** Why GritShip read nothing at Resend, where the words for Gmail do not fit. */
+const RESEND: Partial<Record<Unlisted, string>> = {
+  none: 'Resend is not connected any more. Go to Settings and connect it.',
+  locked:
+    'GritShip could not read the API key. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go to Settings and connect Resend again.',
+  signin:
+    'Resend did not take the API key. Look at resend.com/api-keys whether the key is there. You can connect Resend again in Settings.',
+  offline: 'GritShip got no connection to Resend.',
+  late: 'Resend did not finish within a minute.',
+  certificate:
+    'The connection did not prove that it leads to Resend, so GritShip did not use it. Something in your network can stand in between.',
+  failed: 'GritShip could not read the inboxes of Resend, and cannot tell why.',
+};
 
 /** Why the Mailbox shows no conversation of a service. */
 export function unlisted(service: Service, why: Unlisted): string {
@@ -39,9 +59,9 @@ export function unlisted(service: Service, why: Unlisted): string {
     case 'limit':
       return `${name} gives no mail to GritShip now. Your account may have reached a limit. Try again later.`;
     case 'restricted':
-      return `This API key of ${name} may only send, so GritShip can read no mail with it.`;
+      return 'This API key of Resend may only send, so GritShip can read no mail with it. To see your inboxes of Resend here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.';
     default:
-      return UNREAD[why];
+      return (service === 'resend' && RESEND[why]) || UNREAD[why];
   }
 }
 
@@ -76,7 +96,7 @@ export function unanswered(service: Service, why: Unanswered): string {
     case 'busy':
       return 'An answer in this conversation is on its way.';
     case 'unsure':
-      return `GritShip cannot tell whether your answer went out. No clear answer came from ${name}. Look ${service === 'gmail' ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you send it again.`;
+      return `GritShip cannot tell whether your answer went out. No clear answer came from ${name}. Look ${service === 'gmail' ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you send it again.${service === 'gmail' ? '' : ' For 24 hours, Resend does not send the same words to the same mail a second time.'}`;
     case 'changed':
       return not(
         'A newer mail came into this conversation, and an answer would now go to another address. Read it, then send your answer.',

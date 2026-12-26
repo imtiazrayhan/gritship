@@ -37,6 +37,7 @@ import {
   type Service,
   type Unanswered,
   type Unfetched,
+  type Unopened,
   type Unposted,
 } from '../../shared/mail';
 import { isRecord } from './ask';
@@ -282,6 +283,76 @@ function refusedByResend(status: number, answer: unknown): Refusal {
   return status >= 400 ? 'refused' : 'failed';
 }
 
+/** The most bytes that are read of one answer of Resend. A conversation can hold long mails. */
+const SAID = 8 * 1024 * 1024;
+
+/** What Resend answered as JSON, or null when it is none or longer than what is read. */
+async function saidBy(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > SAID) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** What Resend said to one request. `took` is true for a yes. */
+interface Said {
+  took: boolean;
+  status: number;
+  /** Null for a yes to something that was given, which needs no reading. */
+  said: unknown;
+}
+
+/**
+ * Asks Resend one thing with the key of the owner. `path` is null for the address that takes an
+ * email, and else a path beside it. `given` is what is given to Resend: without it the request
+ * only reads. It throws when no answer came.
+ */
+async function ofResend(
+  api: string,
+  key: string,
+  path: string | null,
+  given?: { body: object; once: string },
+): Promise<Said | 'certificate'> {
+  // This variable has Node.js trust every server, and `fetch` cannot be told otherwise.
+  if (process.env['NODE_TLS_REJECT_UNAUTHORIZED'] === '0') return 'certificate';
+  const response = await fetch(path === null ? api : new URL(path, api), {
+    method: given ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      // Resend refuses a request without one.
+      'User-Agent': 'GritShip',
+      ...(given && {
+        'Content-Type': 'application/json',
+        // Resend sends nothing twice under one key within 24 hours.
+        'Idempotency-Key': given.once,
+      }),
+    },
+    ...(given && { body: JSON.stringify(given.body) }),
+    // The key goes to the address in the code and to no other.
+    redirect: 'manual',
+    signal: AbortSignal.timeout(60_000),
+  });
+  const { ok: took, status } = response;
+  // After a yes to an email, a line that breaks must not read as a no.
+  const said = given && took ? null : await saidBy(response).catch(() => null);
+  return { took, status, said };
+}
+
 /** Gives Resend an email. Null when Resend took it. */
 async function throughResend(
   api: string,
@@ -290,32 +361,17 @@ async function throughResend(
   mail: Mail,
   once: string,
 ): Promise<Refusal | null> {
-  // This variable has Node.js trust every server, and `fetch` cannot be told otherwise.
-  if (process.env['NODE_TLS_REJECT_UNAUTHORIZED'] === '0') return 'certificate';
   const sender = /[^\p{L}\p{M}\p{N} '-]/u.test(name) ? `"${name}"` : name;
+  const body = {
+    from: sender ? `${sender} <${address}>` : address,
+    to: [mail.to],
+    subject: mail.subject,
+    text: mail.body,
+  };
   try {
-    const response = await fetch(api, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        // Resend sends nothing twice under one key within 24 hours.
-        'Idempotency-Key': once,
-        // Resend refuses a request without one.
-        'User-Agent': 'GritShip',
-      },
-      body: JSON.stringify({
-        from: sender ? `${sender} <${address}>` : address,
-        to: [mail.to],
-        subject: mail.subject,
-        text: mail.body,
-      }),
-      // The key goes to the address in the code and to no other.
-      redirect: 'manual',
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (response.ok) return null;
-    return refusedByResend(response.status, await response.json().catch(() => null));
+    const got = await ofResend(api, key, null, { body, once });
+    if (got === 'certificate' || got.took) return got === 'certificate' ? got : null;
+    return refusedByResend(got.status, got.said);
   } catch (error) {
     return unanswered(error);
   }
@@ -825,6 +881,26 @@ const writable = (text: string) =>
   text.trim() !== '' && !/[^\P{Cc}\n\t]|\p{Cs}/u.test(text) && [...text].length <= ANSWER;
 
 /**
+ * The secret of a connection, to read mail with, or null: the keychain refused, or nobody
+ * answered its question in time.
+ */
+async function unsealed(at: Io, { secret }: Kept): Promise<string | null> {
+  let asked: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      at.unseal(Buffer.from(secret, 'base64')),
+      new Promise<never>((_, reject) => {
+        asked = setTimeout(reject, ASK);
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(asked);
+  }
+}
+
+/**
  * What a look into Gmail gives: what was read, or why nothing was. `send` gives an email to the
  * same account. The app password stays in it, so that no caller holds one.
  */
@@ -848,20 +924,8 @@ async function look<T>(
   if (!kept) return no('none');
   const sought = terms.filter((term) => TERM.test(term));
   if (!sought.length) return no('terms');
-  let pass: string;
-  let asked: NodeJS.Timeout | undefined;
-  try {
-    pass = await Promise.race([
-      at.unseal(Buffer.from(kept.secret, 'base64')),
-      new Promise<never>((_, reject) => {
-        asked = setTimeout(reject, ASK);
-      }),
-    ]);
-  } catch {
-    return no('locked');
-  } finally {
-    clearTimeout(asked);
-  }
+  const pass = await unsealed(at, kept);
+  if (pass === null) return no('locked');
   const { host, port, ca } = at.imap;
   const client = new ImapFlow({
     host,
@@ -972,5 +1036,294 @@ export async function answer(
   if (asked.to !== to) return no('changed');
   const mail = { to: asked.to, subject: asked.subject, body: text };
   const why = await looked.send(mail, asked.answers ?? undefined);
+  return why ? no(why) : { ok: true };
+}
+
+/** The form of the name that Resend gives an inbox, a conversation and a mail. */
+const ID = '[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}';
+const UUID = new RegExp(`^${ID}$`, 'i');
+/** What names a conversation of Resend here: its inbox and itself. */
+const PAIR = new RegExp(`^(${ID}):(${ID})$`, 'i');
+/** How many inboxes of Resend one look goes through, and how many pages of one conversation. */
+const INBOXES = 5;
+const PAGES = 5;
+
+/** Ends a look into Resend, with the reason for it. */
+class Stopped extends Error {
+  constructor(readonly why: Unopened) {
+    super(why);
+  }
+}
+
+/** Why Resend gave nothing to read: https://resend.com/docs/api-reference/errors */
+function unreadByResend(status: number, answer: unknown): Unopened {
+  const field = (name: string) => String((isRecord(answer) && answer[name]) || '');
+  // A key that may only send. Resend says so with this status, and with another one for a key
+  // that is switched off.
+  if (status === 401 && field('name') === 'restricted_api_key') return 'restricted';
+  if (status === 401 || /api_key/.test(field('name')) || /API key/i.test(field('message'))) {
+    return 'signin';
+  }
+  if (status === 404) return 'gone';
+  return status === 429 ? 'limit' : 'failed';
+}
+
+/** Reads one thing at Resend, as the rows of its answer. It ends the look when Resend said no. */
+type Ask = (path: string) => Promise<{ rows: Record<string, unknown>[]; more: boolean }>;
+
+/** What a look into Resend gives: what was read, or why nothing was. `send` gives an answer. */
+type Peeked<T> =
+  | {
+      ok: true;
+      got: T;
+      send: (path: string, text: string, once: string) => Promise<Unanswered | null>;
+    }
+  | { ok: false; why: Unopened };
+
+/**
+ * Reads at Resend with the API key of the connection, for one piece of work. No key is opened
+ * without a term, as for Gmail. Whatever Resend says, only a reason leaves this file.
+ */
+async function peek<T>(
+  terms: readonly string[],
+  io: Vault & Partial<Io>,
+  work: (ask: Ask, sought: readonly string[], now: Date) => Promise<T>,
+): Promise<Peeked<T>> {
+  const at = real(io);
+  const no = (why: Unopened): Peeked<T> => ({ ok: false, why });
+  const kept = load(at.root).resend;
+  if (!kept) return no('none');
+  const sought = terms.filter((term) => TERM.test(term));
+  if (!sought.length) return no('terms');
+  const key = await unsealed(at, kept);
+  if (key === null) return no('locked');
+  const ask: Ask = async (path) => {
+    const got = await ofResend(at.api, key, path);
+    if (got === 'certificate') throw new Stopped(got);
+    if (!got.took) throw new Stopped(unreadByResend(got.status, got.said));
+    // An answer that is no list must not read as an empty inbox.
+    if (!isRecord(got.said) || !Array.isArray(got.said['data'])) throw new Stopped('failed');
+    return { rows: got.said['data'].filter(isRecord), more: got.said['has_more'] === true };
+  };
+  const send = async (path: string, text: string, once: string): Promise<Unanswered | null> => {
+    try {
+      const got = await ofResend(at.api, key, path, { body: { text }, once });
+      if (got === 'certificate' || got.took) return got === 'certificate' ? got : null;
+      return got.status === 404 ? 'gone' : refusedByResend(got.status, got.said);
+    } catch (error) {
+      return unanswered(error);
+    }
+  };
+  try {
+    return { ok: true, got: await work(ask, sought, at.now()), send };
+  } catch (error) {
+    if (error instanceof Stopped) return no(error.why);
+    if (error instanceof Error && error.name === 'TimeoutError') return no('late');
+    const why = unanswered(error);
+    // Nothing was given, so there is nothing that could have gone out.
+    return no(why === 'unsure' ? 'failed' : (why as Unopened));
+  }
+}
+
+/** What Resend gave as words, where it gave words. */
+const wordOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+/** Who a mail of Resend says that it is from: `Name <address>`, or an address alone. */
+function person(from: unknown): Pick<Received, 'name' | 'address'> {
+  const said = wordOf(from) ?? '';
+  const [, name = '', inside] = said.match(/^(.*)<([^<>]*)>\s*$/s) ?? [];
+  return {
+    name: outside(name.trim().replace(/^"(.*)"$/s, '$1'), NAME),
+    address: addressOf(inside ?? said) ?? '',
+  };
+}
+
+/** One inbox of Resend: its name there, and its address. */
+interface Box {
+  id: string;
+  address: string;
+}
+
+/** The inboxes of the account, the newest first. */
+async function boxes(ask: Ask): Promise<Box[]> {
+  const { rows } = await ask('/inboxes?limit=100');
+  return rows.flatMap((row) => {
+    const id = wordOf(row['id']) ?? '';
+    const address = addressOf(row['email_address']);
+    return UUID.test(id) && address ? [{ id, address }] : [];
+  });
+}
+
+/** The address under which Resend looks through one inbox for a term, word for word. */
+const search = (box: Box, term: string, most: number) =>
+  `/inboxes/${box.id}/threads/search?limit=${most}&query=${encodeURIComponent(`"${term}"`)}`;
+
+/**
+ * The conversations of the inboxes of Resend that belong to a product: every one of an inbox for
+ * which `whole` is true, and of another inbox those that name a term.
+ */
+async function threadsOf(
+  ask: Ask,
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+  now: Date,
+): Promise<Conversation[]> {
+  const found = new Map<string, Conversation>();
+  for (const box of (await boxes(ask)).slice(0, INBOXES)) {
+    const paths = whole(box.address)
+      ? [`/inboxes/${box.id}/threads?limit=${TALKS}`]
+      : terms.map((term) => search(box, term, TALKS));
+    for (const path of paths) {
+      for (const row of (await ask(path)).rows) {
+        const [id = '', date] = [wordOf(row['id']), row['received_at']];
+        if (!UUID.test(id) || !isDate(date)) continue;
+        if (new Date(date).getTime() < now.getTime() - BOX_DAYS * DAY) continue;
+        found.set(`${box.id}:${id}`, {
+          id: `${box.id}:${id}`,
+          ...person(row['from']),
+          subject: outside(wordOf(row['subject']), TITLE),
+          date: new Date(date).toISOString(),
+        });
+      }
+    }
+  }
+  return [...found.values()]
+    .sort((one, other) => other.date.localeCompare(one.date))
+    .slice(0, TALKS);
+}
+
+/** One conversation of Resend: what the Mailbox shows of it, and the mail that an answer answers. */
+interface Thread extends Whole {
+  /** The address of the inbox. An answer goes out from it. */
+  from: string;
+  /** The path under which Resend takes an answer, or null when no mail can be answered. */
+  answer: string | null;
+}
+
+/**
+ * One conversation of Resend with its mails, the oldest first, or null: its inbox is not there,
+ * or the conversation does not belong to the product, whoever asks for it.
+ */
+async function threadOf(
+  ask: Ask,
+  [, inbox = '', id = '']: RegExpMatchArray,
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+): Promise<Thread | null> {
+  const box = (await boxes(ask)).find((one) => one.id === inbox);
+  if (!box) return null;
+  if (!whole(box.address)) {
+    let named = false;
+    for (const term of terms) {
+      named ||= (await ask(search(box, term, 100))).rows.some((row) => row['id'] === id);
+    }
+    if (!named) return null;
+  }
+  const at = `/inboxes/${box.id}/threads/${id}/emails`;
+  const all: Record<string, unknown>[] = [];
+  for (let page = 1, path = `${at}?limit=100`; ; page++) {
+    // Resend gives the oldest mails first, a hundred at a time.
+    const { rows, more } = await ask(path);
+    all.push(...rows);
+    if (!more) break;
+    const last = wordOf(rows.at(-1)?.['id']) ?? '';
+    // Without its newest mail a conversation cannot be answered, so it is not shown in part.
+    if (page === PAGES || !UUID.test(last)) throw new Stopped('failed');
+    path = `${at}?limit=100&after=${last}`;
+  }
+  const when = (row: Record<string, unknown>) => new Date(String(row['received_at'])).getTime();
+  // The newest mail decides where an answer goes, so the order is not taken on trust.
+  const mails = all
+    .filter((row) => isDate(row['received_at']))
+    .sort((one, other) => when(one) - when(other));
+  if (!mails.length) return null;
+  const theirs = mails.findLast((row) => row['direction'] !== 'outbound');
+  // Resend sends an answer to every address that the mail names for answers. The owner is
+  // shown one address, so a mail that names several is not answered from here.
+  const asks = Array.isArray(theirs?.['reply_to']) ? theirs['reply_to'] : [];
+  const to = asks.length > 1 ? null : person(asks[0] ?? theirs?.['from']).address || null;
+  const answers = wordOf(theirs?.['id']) ?? '';
+  return {
+    from: box.address,
+    subject: outside(wordOf(mails.at(-1)?.['subject']), TITLE),
+    messages: mails.slice(-TALK).map((row) => ({
+      own: row['direction'] === 'outbound',
+      ...person(row['from']),
+      date: new Date(when(row)).toISOString(),
+      text: passage(wordOf(row['text']) ?? '', WHOLE) || NO_TEXT,
+    })),
+    to,
+    answer: to && UUID.test(answers) ? `${at}/${answers}/reply` : null,
+  };
+}
+
+/**
+ * Lists the conversations of the connected Resend that belong to a product, for the Mailbox: at
+ * most 30, of the last 30 days, from the inboxes of the account. `whole` says for the address of
+ * an inbox whether all its mail is mail of the product. Of another inbox, only the conversations
+ * that have one of the terms show. It asks Resend only to read, and keeps nothing.
+ */
+export async function threads(
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+  io: Vault & Partial<Io>,
+): Promise<Listed> {
+  const peeked = await peek(terms, io, (ask, sought, now) => threadsOf(ask, sought, whole, now));
+  if (peeked.ok) return { ok: true, conversations: peeked.got };
+  // An inbox that is gone is no conversation that is gone: nothing was listed.
+  return { ok: false, why: peeked.why === 'gone' ? 'failed' : peeked.why };
+}
+
+/**
+ * Reads one conversation of the connected Resend, for the Mailbox: its 20 newest mails, with the
+ * answers that went out from the inbox, each with its plain text. `id` is what `threads` gave.
+ * A conversation that does not belong to the product is not opened.
+ */
+export async function thread(
+  id: unknown,
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+  io: Vault & Partial<Io>,
+): Promise<Opened> {
+  const pair = typeof id === 'string' ? id.match(PAIR) : null;
+  if (!pair) return { ok: false, why: 'gone' };
+  const peeked = await peek(terms, io, (ask, sought) => threadOf(ask, pair, sought, whole));
+  if (!peeked.ok) return peeked;
+  if (!peeked.got) return { ok: false, why: 'gone' };
+  const { subject, messages, from, to } = peeked.got;
+  return { ok: true, subject, messages, from, to };
+}
+
+/**
+ * Sends the answer of the owner in one conversation of the connected Resend, from the address of
+ * its inbox, as an answer to the newest mail of another person. Resend decides from that mail to
+ * whom it goes. `to` is the address that the owner saw for it: when a newer mail made it another
+ * one, nothing is sent. For every reason but `unsure`, the email did not go out.
+ */
+export async function respond(
+  id: unknown,
+  to: unknown,
+  words: unknown,
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+  io: Vault & Partial<Io>,
+): Promise<Answered> {
+  const no = (why: Unanswered): Answered => ({ ok: false, why });
+  const pair = typeof id === 'string' ? id.match(PAIR) : null;
+  if (!pair) return no('gone');
+  if (typeof words !== 'string' || !writable(words)) return no('draft');
+  const peeked = await peek(terms, io, (ask, sought) => threadOf(ask, pair, sought, whole));
+  if (!peeked.ok) return peeked;
+  const asked = peeked.got;
+  if (!asked) return no('gone');
+  if (!asked.to || !asked.answer) return no('nobody');
+  if (asked.to !== to) return no('changed');
+  // The same words to the same mail are one answer. Resend sends it once within 24 hours,
+  // also when the owner tries again after a line that broke.
+  const once = crypto
+    .createHash('sha256')
+    .update(JSON.stringify([asked.answer, words]))
+    .digest('hex');
+  const why = await peeked.send(asked.answer, words, once);
   return why ? no(why) : { ok: true };
 }

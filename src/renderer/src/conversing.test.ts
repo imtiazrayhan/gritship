@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Unanswered, Unlisted } from '../../shared/mail';
-import { about, keyOf, sent, unanswered, unlisted, unopened, whom } from './conversing';
+import { about, keyOf, none, sent, unanswered, unlisted, unopened, whom } from './conversing';
 
 describe('unlisted', () => {
   const all: Unlisted[] = [
@@ -36,8 +36,23 @@ describe('unlisted', () => {
     );
     expect(unlisted('gmail', 'signin')).toContain('go to Settings, and connect Gmail again');
     expect(unlisted('resend', 'restricted')).toBe(
-      'This API key of Resend may only send, so GritShip can read no mail with it.',
+      'This API key of Resend may only send, so GritShip can read no mail with it. To see your inboxes of Resend here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.',
     );
+  });
+
+  it('speaks of Resend and of its key where Resend was asked, and never of Gmail', () => {
+    for (const why of all) {
+      const words = unlisted('resend', why);
+      // Google says this of its own accounts only, and Resend never does.
+      if (why === 'imap') continue;
+      expect(words, why).not.toMatch(/Gmail|Google|app password/);
+      expect(words, why).toMatch(/^[A-Z].*\.$/);
+    }
+    expect(unlisted('resend', 'signin')).toContain('Resend did not take the API key.');
+    expect(unlisted('resend', 'none')).toBe(
+      'Resend is not connected any more. Go to Settings and connect it.',
+    );
+    expect(none('resend')).not.toBe(none('gmail'));
   });
 });
 
@@ -87,6 +102,9 @@ describe('unanswered', () => {
     // After this one, a second try could be a second mail to the same person.
     expect(unanswered('gmail', 'unsure')).toBe(
       'GritShip cannot tell whether your answer went out. No clear answer came from Gmail. Look in the Sent folder of Gmail before you send it again.',
+    );
+    expect(unanswered('resend', 'unsure')).toBe(
+      'GritShip cannot tell whether your answer went out. No clear answer came from Resend. Look at your emails at resend.com/emails before you send it again. For 24 hours, Resend does not send the same words to the same mail a second time.',
     );
     expect(unanswered('gmail', 'changed')).toContain('would now go to another address');
     expect(unanswered('gmail', 'draft')).toContain('more than 10,000 letters');

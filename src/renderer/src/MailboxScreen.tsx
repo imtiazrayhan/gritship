@@ -6,7 +6,7 @@ import {
   ABOUT,
   keyOf,
   NOBODY,
-  NONE,
+  none,
   READING,
   UNCONNECTED,
   unlisted,
@@ -55,7 +55,7 @@ function Listing({
           }))}
         />
       ) : (
-        <p className="body note">{NONE}</p>
+        <p className="body note">{none(service)}</p>
       )}
     </Panel>
   );
@@ -121,8 +121,8 @@ export function Talk({
   service: Service;
   /** Not there until the app answered. */
   opened: Opened | undefined;
-  /** Opens the conversation at its service. */
-  show: () => void;
+  /** Opens the conversation at its service. Not there for a service that GritShip has no address for. */
+  show: (() => void) | undefined;
   /** An answer in this conversation is on its way. */
   busy: boolean;
   /** What came of the last answer here. */
@@ -130,7 +130,7 @@ export function Talk({
   /** Sends an answer to the address that is given, which is the one that this screen shows. */
   send: (to: string, text: string) => Promise<boolean>;
 }) {
-  const there = (
+  const there = show && (
     <button type="button" className="button" onClick={show}>
       Open in {KINDS[service].name}
     </button>
@@ -254,7 +254,10 @@ export function MailboxScreen({
                   key={key}
                   service={talk.service}
                   opened={state.talks?.[key]}
-                  show={() => acts.show(talk.service, talk.id)}
+                  // Gmail has an address for one conversation. Nobody here knows one of Resend.
+                  show={
+                    talk.service === 'gmail' ? () => acts.show(talk.service, talk.id) : undefined
+                  }
                   busy={state.doing.reply === key}
                   said={state.replies?.[key]}
                   send={(to, text) => acts.reply(talk.service, talk.id, to, text)}
@@ -267,7 +270,11 @@ export function MailboxScreen({
         </div>
       )}
       <More title="What the Mailbox reads">
-        <p className="about">{ABOUT}</p>
+        {ABOUT.map((words) => (
+          <p key={words} className="about">
+            {words}
+          </p>
+        ))}
       </More>
     </>
   );

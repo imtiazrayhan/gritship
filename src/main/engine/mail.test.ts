@@ -25,6 +25,9 @@ import {
   read,
   remove,
   RESEND,
+  respond,
+  thread,
+  threads,
   type Io,
   type Mail,
 } from './mail';
@@ -2055,6 +2058,657 @@ describe('answer', () => {
     expect(await answered(at)).toBe(true);
 
     for (const spy of [...spies, ...written]) expect(spy).not.toHaveBeenCalled();
+    expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
+  });
+});
+
+describe('the inboxes of Resend', () => {
+  const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  interface Sent {
+    id: string;
+    out?: boolean;
+    from?: string;
+    asks?: string[];
+    subject?: string | null;
+    text?: string | null;
+    at: string;
+  }
+  interface Held {
+    id: string;
+    address: string;
+    threads: { id: string; mails: Sent[] }[];
+  }
+  /** An account of Resend with two inboxes: one at the site of the product, and one elsewhere. */
+  const account = (): Held[] => [
+    {
+      id: uid(1),
+      address: 'support@mail.example.com',
+      threads: [
+        {
+          id: uid(11),
+          mails: [
+            {
+              id: uid(111),
+              from: 'Kim Reader <kim@example.org>',
+              subject: 'My card',
+              text: 'It fails.',
+              at: ago(50),
+            },
+            {
+              id: uid(112),
+              out: true,
+              from: 'support@mail.example.com',
+              subject: 'Re: My card',
+              text: 'We look.',
+              at: ago(40),
+            },
+            {
+              id: uid(113),
+              from: '"Reader, Kim" <kim@example.org>',
+              subject: 'Re: My card',
+              text: null,
+              at: ago(30),
+            },
+          ],
+        },
+        {
+          id: uid(12),
+          mails: [
+            {
+              id: uid(121),
+              from: 'old@example.org',
+              subject: 'Long ago',
+              text: 'Hi',
+              at: ago(31 * 24),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: uid(2),
+      address: 'me@other.example.net',
+      threads: [
+        {
+          id: uid(21),
+          mails: [
+            {
+              id: uid(211),
+              from: 'sam@example.net',
+              subject: 'About GritShip',
+              text: 'A question.',
+              at: ago(20),
+            },
+          ],
+        },
+        {
+          id: uid(22),
+          mails: [
+            {
+              id: uid(221),
+              from: 'pat@example.net',
+              subject: 'Lunch',
+              text: 'On Friday?',
+              at: ago(10),
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const whole = (address: string) => address.endsWith('@mail.example.com');
+  /** Stands in for the inboxes of Resend. `per` is how many mails it gives at a time. */
+  const serving = async (held: Held[] = account(), per = 100) => {
+    const replies: { path: string; body: unknown; once: unknown }[] = [];
+    const list = (response: http.ServerResponse, data: unknown[], more = false) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ object: 'list', has_more: more, data }));
+    };
+    const row = ({ id, mails }: Held['threads'][number]) => ({
+      id,
+      subject: mails.at(-1)?.subject ?? null,
+      from: mails.at(-1)?.from ?? null,
+      received_at: mails.at(-1)?.at,
+      read: false,
+    });
+    const server = await resend((asked, response) => {
+      const url = new URL(asked.path ?? '', 'http://resend');
+      const [, root, inbox, , thread, , mail, last] = url.pathname.split('/');
+      const box = held.find(({ id }) => id === inbox);
+      const talk = box?.threads.find(({ id }) => id === thread);
+      if (
+        asked.method === 'POST' &&
+        last === 'reply' &&
+        talk?.mails.some(({ id }) => id === mail)
+      ) {
+        replies.push({
+          path: url.pathname,
+          body: JSON.parse(asked.body),
+          once: asked.headers['idempotency-key'],
+        });
+        response.writeHead(200, { 'content-type': 'application/json' });
+        return response.end(`{"id":"${uid(999)}"}`);
+      }
+      if (asked.method !== 'GET' || root !== 'inboxes')
+        return no(405, 'method_not_allowed', 'No.')(asked, response);
+      if (!inbox) {
+        return list(
+          response,
+          held.map(({ id, address }) => ({ id, name: 'An inbox', email_address: address })),
+        );
+      }
+      if (!box) return no(404, 'not_found', 'Inbox not found.')(asked, response);
+      if (thread === 'search') {
+        const term = (url.searchParams.get('query') ?? '').replace(/^"|"$/g, '').toLowerCase();
+        const has = ({ mails }: Held['threads'][number]) =>
+          mails.some(({ subject, text }) => `${subject} ${text}`.toLowerCase().includes(term));
+        return list(response, box.threads.filter(has).map(row));
+      }
+      if (!thread) return list(response, box.threads.map(row).reverse());
+      if (!talk) return no(404, 'not_found', 'Thread not found.')(asked, response);
+      const after = url.searchParams.get('after');
+      const from = after ? talk.mails.findIndex(({ id }) => id === after) + 1 : 0;
+      const page = talk.mails.slice(from, from + per);
+      return list(
+        response,
+        page.map(({ id, out, from: by, asks = [], subject = null, text = null, at: when }) => ({
+          id,
+          direction: out ? 'outbound' : 'inbound',
+          from: by,
+          to: [box.address],
+          reply_to: asks,
+          subject,
+          text,
+          html: '<p>Not shown.</p>',
+          received_at: when,
+        })),
+        from + per < talk.mails.length,
+      );
+    });
+    return { ...server, replies, at: { ...io, api: server.api } };
+  };
+  const paths = (asked: Asked[]) => asked.map(({ method, path }) => `${method} ${path}`);
+
+  beforeEach(() => connect(api, io));
+
+  describe('threads', () => {
+    it('lists all of an inbox at the site of the product, and of another inbox what names a term', async () => {
+      const { at, asked } = await serving();
+
+      expect(await threads(terms, whole, at)).toEqual({
+        ok: true,
+        conversations: [
+          {
+            id: `${uid(2)}:${uid(21)}`,
+            name: '',
+            address: 'sam@example.net',
+            subject: 'About GritShip',
+            date: ago(20),
+          },
+          {
+            id: `${uid(1)}:${uid(11)}`,
+            name: 'Reader, Kim',
+            address: 'kim@example.org',
+            subject: 'Re: My card',
+            date: ago(30),
+          },
+        ],
+      });
+      // It only reads, each time with the key and with nothing in the request.
+      expect(paths(asked)).toEqual([
+        'GET /inboxes?limit=100',
+        `GET /inboxes/${uid(1)}/threads?limit=30`,
+        `GET /inboxes/${uid(2)}/threads/search?limit=30&query=%22gritship%22`,
+        `GET /inboxes/${uid(2)}/threads/search?limit=30&query=%22www.gritship.com%22`,
+      ]);
+      for (const one of asked) {
+        expect(one.headers).toMatchObject({
+          authorization: `Bearer ${KEY}`,
+          'user-agent': 'GritShip',
+        });
+        expect(one.headers['idempotency-key']).toBeUndefined();
+        expect(one.body).toBe('');
+      }
+    });
+
+    it('cuts the words of a stranger to size, and takes no row that Resend did not name well', async () => {
+      const held = account();
+      const mails = (more: Partial<Sent>): Sent[] => [
+        { id: uid(5), text: 'x', at: ago(1), ...more },
+      ];
+      held[0]!.threads = [
+        {
+          id: uid(31),
+          mails: mails({
+            from: `${'N'.repeat(200)} <a@example.org>`,
+            subject: `A\u200b\r\n${'s'.repeat(300)}`,
+          }),
+        },
+        { id: 'not-a-name', mails: mails({ from: 'b@example.org' }) },
+        { id: uid(33), mails: mails({ from: 'c@example.org', at: 'when?' }) },
+        {
+          id: uid(34),
+          mails: mails({ from: 'no address <javascript:alert(1)>', subject: null, at: ago(2) }),
+        },
+      ];
+      const { at } = await serving(held);
+
+      const got = await threads(['nothing-names-this'], whole, at);
+      expect(got.ok && got.conversations.map(({ id }) => id.slice(-2))).toEqual(['31', '34']);
+      const [first, last] = got.ok ? got.conversations : [];
+      expect(first?.name).toBe('N'.repeat(80));
+      expect(first?.subject).toBe(`A ${'s'.repeat(148)}`);
+      expect(last).toMatchObject({ name: 'no address', address: '', subject: '' });
+    });
+
+    it('goes through five inboxes at most, and gives 30 conversations at most', async () => {
+      const held: Held[] = Array.from({ length: 7 }, (_, n) => ({
+        id: uid(n + 1),
+        address: `box${n}@mail.example.com`,
+        threads: Array.from({ length: 8 }, (__, m) => ({
+          id: uid(100 * (n + 1) + m),
+          mails: [
+            {
+              id: uid(9000 + 10 * n + m),
+              from: 'x@example.org',
+              text: 'x',
+              at: ago(n * 10 + m + 1),
+            },
+          ],
+        })),
+      }));
+      const { at, asked } = await serving(held);
+
+      const got = await threads(terms, whole, at);
+      expect(got.ok && got.conversations).toHaveLength(30);
+      expect(got.ok && got.conversations[0]?.date).toBe(ago(1));
+      expect(asked).toHaveLength(6);
+    });
+
+    it('says why it lists nothing, and never the words of Resend', async () => {
+      const cases: [number, string, string, string][] = [
+        [
+          401,
+          'restricted_api_key',
+          `This API key is restricted to only send emails. ${KEY}`,
+          'restricted',
+        ],
+        [401, 'missing_api_key', 'Missing API Key', 'signin'],
+        [400, 'validation_error', 'API key is invalid', 'signin'],
+        [403, 'restricted_api_key', 'API key is not active', 'signin'],
+        [429, 'rate_limit_exceeded', 'Too many requests.', 'limit'],
+        [429, 'daily_search_quota_exceeded', 'You have reached your daily search quota.', 'limit'],
+        [404, 'not_found', 'Not found.', 'failed'],
+        [422, 'validation_error', 'Invalid query.', 'failed'],
+        [500, 'application_error', 'An unexpected error occurred.', 'failed'],
+      ];
+      for (const [status, name, message, why] of cases) {
+        const { api: address } = await resend(no(status, name, message));
+        const got = await threads(terms, whole, { ...io, api: address });
+        expect(got, name).toEqual({ ok: false, why });
+      }
+      // A yes that is no list must not read as an empty inbox.
+      const odd = await resend((_, response) => response.end('{"object":"list"}'));
+      expect(await threads(terms, whole, { ...io, api: odd.api })).toEqual({
+        ok: false,
+        why: 'failed',
+      });
+      const port = await shut();
+      expect(
+        await threads(terms, whole, { ...io, api: `http://127.0.0.1:${port}/emails` }),
+      ).toEqual({
+        ok: false,
+        why: 'offline',
+      });
+    });
+
+    it('opens no key without a word to look for, without a connection, or against a server that proves nothing', async () => {
+      const { at, asked } = await serving();
+      const unseal = vi.fn(at.unseal);
+
+      expect(await threads(['-', ''], whole, { ...at, unseal })).toEqual({
+        ok: false,
+        why: 'terms',
+      });
+      expect(unseal).not.toHaveBeenCalled();
+      vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+      expect(await threads(terms, whole, at)).toEqual({ ok: false, why: 'certificate' });
+      vi.unstubAllEnvs();
+      const locked = { ...at, unseal: () => Promise.reject(new Error('no')) };
+      expect(await threads(terms, whole, locked)).toEqual({ ok: false, why: 'locked' });
+      remove('resend', io.root);
+      expect(await threads(terms, whole, at)).toEqual({ ok: false, why: 'none' });
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe('thread', () => {
+    it('gives the mails of a conversation, the oldest first, with the answers that went out', async () => {
+      const { at, asked } = await serving();
+
+      expect(await thread(`${uid(1)}:${uid(11)}`, terms, whole, at)).toEqual({
+        ok: true,
+        subject: 'Re: My card',
+        from: 'support@mail.example.com',
+        to: 'kim@example.org',
+        messages: [
+          {
+            own: false,
+            name: 'Kim Reader',
+            address: 'kim@example.org',
+            date: ago(50),
+            text: 'It fails.',
+          },
+          {
+            own: true,
+            name: '',
+            address: 'support@mail.example.com',
+            date: ago(40),
+            text: 'We look.',
+          },
+          // A mail without plain text. Its other form is not shown.
+          {
+            own: false,
+            name: 'Reader, Kim',
+            address: 'kim@example.org',
+            date: ago(30),
+            text: NO_TEXT,
+          },
+        ],
+      });
+      expect(paths(asked)).toEqual([
+        'GET /inboxes?limit=100',
+        `GET /inboxes/${uid(1)}/threads/${uid(11)}/emails?limit=100`,
+      ]);
+    });
+
+    it('opens a conversation of another inbox only when it names a term', async () => {
+      const { at, asked } = await serving();
+
+      expect(await thread(`${uid(2)}:${uid(21)}`, terms, whole, at)).toMatchObject({
+        ok: true,
+        from: 'me@other.example.net',
+        to: 'sam@example.net',
+      });
+      expect(await thread(`${uid(2)}:${uid(22)}`, terms, whole, at)).toEqual({
+        ok: false,
+        why: 'gone',
+      });
+      // The mails of that one were never asked for.
+      expect(paths(asked).filter((path) => path.includes(uid(22)))).toEqual([]);
+    });
+
+    it('opens nothing for a name that Resend did not give, and asks nothing for one without its form', async () => {
+      const { at, asked } = await serving();
+
+      expect(await thread(`${uid(7)}:${uid(11)}`, terms, whole, at)).toEqual({
+        ok: false,
+        why: 'gone',
+      });
+      expect(await thread(`${uid(1)}:${uid(77)}`, terms, whole, at)).toEqual({
+        ok: false,
+        why: 'gone',
+      });
+      const before = asked.length;
+      for (const id of [
+        uid(11),
+        `${uid(1)}:`,
+        `${uid(1)}:../../emails`,
+        `${uid(1)}:${uid(11)}/reply`,
+        `${uid(1)}:${uid(11)}?x=1`,
+        7,
+        null,
+      ]) {
+        expect(await thread(id, terms, whole, at), JSON.stringify(id)).toEqual({
+          ok: false,
+          why: 'gone',
+        });
+      }
+      expect(asked).toHaveLength(before);
+    });
+
+    it('says where an answer goes: where the newest mail of the other person asks for it', async () => {
+      const held = account();
+      const mails = held[0]!.threads[0]!.mails;
+      mails.push({
+        id: uid(114),
+        from: 'A form <no-reply@forms.example.net>',
+        asks: ['Kim <kim@example.org>'],
+        text: 'x',
+        at: ago(5),
+      });
+      const one = await serving(held);
+      expect(await thread(`${uid(1)}:${uid(11)}`, terms, whole, one.at)).toMatchObject({
+        to: 'kim@example.org',
+      });
+
+      // Resend would send to both, and the owner is shown one address.
+      mails.at(-1)!.asks = ['kim@example.org', 'sam@example.net'];
+      const two = await serving(held);
+      expect(await thread(`${uid(1)}:${uid(11)}`, terms, whole, two.at)).toMatchObject({
+        to: null,
+      });
+
+      held[0]!.threads[0]!.mails = [
+        { id: uid(115), out: true, from: 'support@mail.example.com', text: 'x', at: ago(5) },
+      ];
+      const none = await serving(held);
+      expect(await thread(`${uid(1)}:${uid(11)}`, terms, whole, none.at)).toMatchObject({
+        to: null,
+      });
+    });
+
+    // The newest mail decides where an answer goes, so the order is not taken on trust.
+    it('puts the mails in order itself, whatever order Resend gives them in', async () => {
+      const held = account();
+      held[0]!.threads[0]!.mails.reverse();
+      const { at, replies } = await serving(held);
+      const id = `${uid(1)}:${uid(11)}`;
+
+      const got = await thread(id, terms, whole, at);
+      expect(got.ok && got.messages.map(({ date }) => date)).toEqual([ago(50), ago(40), ago(30)]);
+      expect(got.ok && got.subject).toBe('Re: My card');
+      expect(await respond(id, 'kim@example.org', 'Hello.', terms, whole, at)).toEqual({
+        ok: true,
+      });
+      expect(replies.map(({ path }) => path)).toEqual([
+        `/inboxes/${uid(1)}/threads/${uid(11)}/emails/${uid(113)}/reply`,
+      ]);
+    });
+
+    it('reads a long conversation page after page, and shows its 20 newest mails', async () => {
+      const held = account();
+      held[0]!.threads[0]!.mails = Array.from({ length: 25 }, (_, n) => ({
+        id: uid(500 + n),
+        from: 'kim@example.org',
+        text: `Mail ${n}`,
+        at: ago(100 - n),
+      }));
+      const { at, asked } = await serving(held, 10);
+
+      const got = await thread(`${uid(1)}:${uid(11)}`, terms, whole, at);
+      expect(got.ok && got.messages.map(({ text }) => text)).toEqual(
+        Array.from({ length: 20 }, (_, n) => `Mail ${n + 5}`),
+      );
+      const mails = `GET /inboxes/${uid(1)}/threads/${uid(11)}/emails?limit=100`;
+      expect(paths(asked).slice(1)).toEqual([
+        mails,
+        `${mails}&after=${uid(509)}`,
+        `${mails}&after=${uid(519)}`,
+      ]);
+
+      // Without its newest mail a conversation cannot be answered, so it is not shown in part.
+      const long = await serving(held, 4);
+      expect(await thread(`${uid(1)}:${uid(11)}`, terms, whole, long.at)).toEqual({
+        ok: false,
+        why: 'failed',
+      });
+      expect(long.asked).toHaveLength(6);
+    });
+  });
+
+  describe('respond', () => {
+    const id = `${uid(1)}:${uid(11)}`;
+    const words = 'Hi Kim,\n\nIt works again.';
+    const answered = async (at: Io, more: { id?: unknown; to?: unknown; text?: unknown } = {}) => {
+      const got = await respond(
+        more.id ?? id,
+        'to' in more ? more.to : 'kim@example.org',
+        'text' in more ? more.text : words,
+        terms,
+        whole,
+        at,
+      );
+      return got.ok ? true : got.why;
+    };
+
+    it('gives Resend the words of the owner, as an answer to the newest mail of the other person', async () => {
+      const { at, asked, replies } = await serving();
+
+      expect(await respond(id, 'kim@example.org', words, terms, whole, at)).toEqual({ ok: true });
+
+      const path = `/inboxes/${uid(1)}/threads/${uid(11)}/emails/${uid(113)}/reply`;
+      // The words and nothing else: Resend decides from the mail to whom they go, and from which address.
+      expect(replies).toEqual([
+        {
+          path,
+          body: { text: words },
+          once: crypto
+            .createHash('sha256')
+            .update(JSON.stringify([path, words]))
+            .digest('hex'),
+        },
+      ]);
+      expect(paths(asked)).toEqual([
+        'GET /inboxes?limit=100',
+        `GET /inboxes/${uid(1)}/threads/${uid(11)}/emails?limit=100`,
+        `POST ${path}`,
+      ]);
+      expect(asked.at(-1)?.headers).toMatchObject({
+        authorization: `Bearer ${KEY}`,
+        'content-type': 'application/json',
+      });
+    });
+
+    it('names the same words to the same mail the same way, so that Resend sends them once', async () => {
+      const { at, replies } = await serving();
+
+      expect(await answered(at)).toBe(true);
+      expect(await answered(at)).toBe(true);
+      expect(await answered(at, { text: 'Other words.' })).toBe(true);
+      const [first, second, third] = replies.map(({ once }) => once);
+      expect(first).toMatch(/^[\da-f]{64}$/);
+      expect(second).toBe(first);
+      expect(third).not.toBe(first);
+    });
+
+    it('sends nothing when the answer would go elsewhere, to nobody, or in a conversation of another product', async () => {
+      const held = account();
+      const { at, replies, asked } = await serving(held);
+
+      expect(await answered(at, { to: 'sam@example.net' })).toBe('changed');
+      expect(await answered(at, { to: undefined })).toBe('changed');
+      expect(await answered(at, { id: `${uid(2)}:${uid(22)}`, to: 'pat@example.net' })).toBe(
+        'gone',
+      );
+      expect(await answered(at, { id: `${uid(1)}:${uid(77)}` })).toBe('gone');
+      held[0]!.threads[0]!.mails.push({ id: uid(116), from: 'nobody', text: 'x', at: ago(1) });
+      expect(await answered(at, { to: null })).toBe('nobody');
+      expect(replies).toEqual([]);
+      expect(paths(asked).filter((path) => path.startsWith('POST'))).toEqual([]);
+    });
+
+    it('takes the words of the owner as they are, or not at all, and asks nothing for words that cannot go out', async () => {
+      const { at, asked, replies } = await serving();
+
+      for (const text of [
+        '',
+        ' \n ',
+        'Hi\u0000',
+        'Hi\rthere',
+        '\ud800',
+        'a'.repeat(ANSWER + 1),
+        7,
+        null,
+      ]) {
+        expect(await answered(at, { text }), JSON.stringify(text).slice(0, 30)).toBe('draft');
+      }
+      for (const bad of ['', uid(11), `${uid(1)}:${uid(11)}/../x`, 7]) {
+        expect(await answered(at, { id: bad })).toBe('gone');
+      }
+      expect(asked).toEqual([]);
+      expect(await answered(at, { text: 'Grüße, Zoë!\n\tBis bald 👋' })).toBe(true);
+      expect(replies[0]?.body).toEqual({ text: 'Grüße, Zoë!\n\tBis bald 👋' });
+    });
+
+    it('says why Resend did not take the answer, and when nobody can tell', async () => {
+      const cases: [number, string, string, string][] = [
+        [401, 'validation_error', 'API key is invalid', 'signin'],
+        [403, 'validation_error', 'The example.com domain is not verified.', 'sender'],
+        [404, 'not_found', 'Email not found.', 'gone'],
+        [409, 'invalid_idempotent_request', 'This idempotency key has been used', 'unsure'],
+        [422, 'validation_error', 'Invalid text.', 'refused'],
+        [429, 'rate_limit_exceeded', 'Too many requests.', 'limit'],
+        [500, 'application_error', `An unexpected error occurred. ${KEY}`, 'unsure'],
+      ];
+      for (const [status, name, message, why] of cases) {
+        const inner = await serving();
+        const outer = await resend((asked, response) => {
+          if (asked.method === 'POST') return no(status, name, message)(asked, response);
+          // What only reads goes on to the account.
+          void fetch(new URL(asked.path ?? '', inner.api), {
+            headers: { authorization: `Bearer ${KEY}` },
+          })
+            .then((answer) => answer.text())
+            .then((body) => response.end(body));
+        });
+        const got = await respond(id, 'kim@example.org', words, terms, whole, {
+          ...io,
+          api: outer.api,
+        });
+        expect(got, name).toEqual({ ok: false, why });
+        expect(JSON.stringify(got)).not.toContain(KEY);
+      }
+    });
+
+    it('cannot tell whether the answer went out when the line breaks after it was given', async () => {
+      const inner = await serving();
+      const outer = await resend((asked, response) => {
+        if (asked.method === 'POST') return void response.destroy();
+        void fetch(new URL(asked.path ?? '', inner.api), {
+          headers: { authorization: `Bearer ${KEY}` },
+        })
+          .then((answer) => answer.text())
+          .then((body) => response.end(body));
+      });
+
+      expect(await answered({ ...io, api: outer.api })).toBe('unsure');
+    });
+  });
+
+  it('asks Resend for nothing but to read its inboxes and to take an answer, and writes no word about it', async () => {
+    const { at, asked } = await serving();
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => {}),
+    );
+    const written = [vi.spyOn(fs, 'write'), vi.spyOn(fs, 'writeSync')];
+    for (const spy of written) spy.mockClear();
+
+    const answers = [
+      await threads(terms, whole, at),
+      await thread(`${uid(1)}:${uid(11)}`, terms, whole, at),
+      await respond(`${uid(1)}:${uid(11)}`, 'kim@example.org', 'Hello.', terms, whole, at),
+    ];
+
+    expect(answers.map(({ ok }) => ok)).toEqual([true, true, true]);
+    // Nothing marks a mail as read, moves one or deletes one.
+    for (const path of paths(asked)) {
+      expect(path).toMatch(
+        /^(?:GET \/inboxes(?:[/?]\S*)?|POST \/inboxes\/[\da-f-]{36}\/threads\/[\da-f-]{36}\/emails\/[\da-f-]{36}\/reply)$/,
+      );
+    }
+    for (const spy of [...spies, ...written]) expect(spy).not.toHaveBeenCalled();
+    for (const form of forms(KEY)) expect(JSON.stringify(answers)).not.toContain(form);
     expect(fs.readdirSync(io.root)).toEqual(['mail.json']);
   });
 });
