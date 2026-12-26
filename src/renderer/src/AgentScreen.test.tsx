@@ -15,11 +15,15 @@ const log: Entry[] = [
 ] as Entry[];
 const board = { tasks: [{ id: 17, by: 'agent', agent: 'growth', added: log[0]?.at }] };
 
-const drawn = (known: object = {}, more: Partial<ComponentProps<typeof AgentScreen>> = {}) =>
+const drawn = (
+  known: object = {},
+  more: Partial<ComponentProps<typeof AgentScreen>> = {},
+  said: object = {},
+) =>
   renderToStaticMarkup(
     <AgentScreen
       desk={{ project: { name: 'thing' } } as Desk}
-      state={{ facts: { board, log, ...known } } as unknown as State}
+      state={{ facts: { board, log, ...known }, said } as unknown as State}
       who="beacon"
       name="Beacon"
       sub="Finds search improvements."
@@ -78,5 +82,20 @@ describe('the screen of an agent', () => {
     expect(drawn({}, { said: { text: 'Beacon is at work.', problem: false } })).toContain(
       '<p class="note">Beacon is at work.</p>',
     );
+  });
+
+  it('says why the log could not be read, after what is said of the agent', () => {
+    const said = { text: 'Beacon is at work.', problem: false };
+    expect(drawn({ log: null }, { said }, { log: 'No log.' })).toContain(
+      '<p class="note">Beacon is at work.</p><p class="note problem">No log.</p></div>',
+    );
+  });
+
+  it('folds away what is known of the last run and the next one, and has no empty part for it', () => {
+    const more = ['It ended well.', 'It adds 5 at most.'].map((text) => ({ text, problem: false }));
+    expect(drawn({}, { more })).toMatch(
+      /<summary>About the last run and the next one<\/summary><p class="note">It ended well\.<\/p><p class="note">It adds 5 at most\.<\/p><\/details>/,
+    );
+    expect(drawn()).not.toContain('<details');
   });
 });

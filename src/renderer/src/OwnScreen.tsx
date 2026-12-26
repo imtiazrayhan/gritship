@@ -4,10 +4,11 @@ import type { Helm } from '../../shared/helm';
 import { AgentScreen } from './AgentScreen';
 import { working, type Screen } from './desk';
 import './own.css';
-import { DOES, halted, paced, tasked } from './owning';
+import { DOES, halt, halted, paced, stands, tasked, told } from './owning';
 import type { Stat } from './Parts';
+import { parted } from './running';
 import { when } from './telling';
-import { LastRun, Own, RunOwn } from './Yours';
+import { Own, RunOwn } from './Yours';
 
 /** What an agent did, in three numbers. */
 function numbersOf({ id, often, last }: Agent, tasks: readonly Task[], helm: Helm): Stat[] {
@@ -48,10 +49,18 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
     own: works.own?.name ?? null,
     reading: works.reading,
   };
-  const told = agent && { agent, now, atWork };
+  const its = agent && { agent, now, atWork };
   const broke = state.said.agent;
   // Without a number it is why the app could name no agent, so it is about this one too.
   const fault = broke && (broke.at ?? who) === who ? broke.text : null;
+  // Said once, where its runs will be.
+  const none = agent && !agent.last && !atWork ? stands(agent, false).text : undefined;
+  const { open, more } = parted(
+    its
+      ? told({ ...its, fault }).filter(({ text }) => text !== none)
+      : halted({ now, atWork, fault }),
+    { ran: agent?.last != null, atWork, stop: now && halt(now) },
+  );
 
   return (
     <AgentScreen
@@ -61,13 +70,15 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
       name={agent?.name ?? `Agent ${who}`}
       sub={DOES}
       numbers={agent && board && helm ? numbersOf(agent, board.tasks, helm) : []}
-      said={halted({ now, atWork, fault })}
-      action={told && <RunOwn {...told} run={(id) => acts.run(id)} />}
+      said={open}
+      more={more}
+      none={none}
+      action={its && <RunOwn {...its} run={(id) => acts.run(id)} />}
       switches={
-        told &&
+        its &&
         agents && (
           <Own
-            {...told}
+            {...its}
             helm={helm}
             gives={project.repo !== null && helm?.forge.on === true}
             limits={agents.limits}
@@ -81,8 +92,6 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
           />
         )
       }
-    >
-      {told && <LastRun {...told} />}
-    </AgentScreen>
+    />
   );
 }

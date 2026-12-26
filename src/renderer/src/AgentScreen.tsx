@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Line } from './beaconing';
 import { runsOf } from './counting';
 import type { Screen } from './desk';
+import { Folded } from './Folded';
 import { Columns, Head, Panel, Rows, Said, Stats, type Stat } from './Parts';
 import { to, type Who } from './route';
 import { found, line, result, when } from './telling';
@@ -18,9 +19,10 @@ export function AgentScreen({
   sub,
   numbers,
   said,
+  more = [],
+  none,
   action,
   switches,
-  children,
 }: Pick<Screen, 'desk' | 'state'> & {
   who: Who;
   name: string;
@@ -30,14 +32,17 @@ export function AgentScreen({
   numbers: readonly Stat[];
   /** What goes on, why the agent cannot run, or what a run that the user asked for came to. */
   said?: Line | readonly Line[] | null;
+  /** What else is known of the last run and the next one. It is folded away. */
+  more?: readonly Line[];
+  /** Said in place of the runs of an agent that never ran. Without it the list speaks of the log. */
+  none?: string;
   /** The button that has it run. */
   action?: ReactNode;
   /** What the agent does by itself: each one a `Switch`, or a part that draws one. */
   switches?: ReactNode;
-  /** More parts of the screen, under the runs. */
-  children?: ReactNode;
 }) {
   const { log } = state.facts;
+  const unread = state.said.log;
   const runs = runsOf(log, who);
   const wide = (
     <>
@@ -62,10 +67,12 @@ export function AgentScreen({
             })}
           />
         ) : (
-          log && <p className="body note">{`The log has no run of ${name} yet.`}</p>
+          (none || log) && (
+            <p className="body note">{none ?? `The log has no run of ${name} yet.`}</p>
+          )
         )}
       </Panel>
-      {children}
+      <Folded lines={more} />
     </>
   );
 
@@ -74,7 +81,7 @@ export function AgentScreen({
       <Head title={name} dot={who} sub={sub}>
         {action}
       </Head>
-      <Said line={said} />
+      <Said line={[said ?? [], unread ? { text: unread, problem: true } : []].flat()} />
       {numbers.length > 0 && <Stats items={numbers} />}
       {switches ? (
         <Columns

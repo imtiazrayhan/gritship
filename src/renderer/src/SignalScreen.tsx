@@ -2,7 +2,7 @@ import { AgentScreen } from './AgentScreen';
 import { dayOf } from './counting';
 import { working, type Screen } from './desk';
 import { Every } from './Lead';
-import { More, Panel, Said } from './Parts';
+import { Said } from './Parts';
 import { aloud, aside, barred, halt, numbers, offer, type Now } from './signaling';
 
 /** The agent that finds people who are worth one email: its runs and its switch. */
@@ -20,7 +20,6 @@ export function SignalScreen({ desk, state, ai }: Screen) {
     reading: works.reading,
     fault,
   };
-  const more = now ? aside(now) : [];
   // Helm can also say that a look found nothing to do. That belongs to its own screen.
   const unturned = state.said.helm?.problem ? state.said.helm : null;
 
@@ -33,6 +32,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       sub="Finds people who are worth one email about the product and writes a draft for each."
       numbers={signal ? numbers(signal, dayOf(new Date())) : []}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}
+      more={now ? aside(now) : []}
       action={
         <button
           type="button"
@@ -59,20 +59,6 @@ export function SignalScreen({ desk, state, ai }: Screen) {
           </>
         )
       }
-    >
-      {more.length > 0 && (
-        <Panel label="A run of Signal">
-          <div className="body">
-            <More title="The last run, and what the next one does">
-              {more.map(({ text }) => (
-                <p key={text} className="note">
-                  {text}
-                </p>
-              ))}
-            </More>
-          </div>
-        </Panel>
-      )}
-    </AgentScreen>
+    />
   );
 }

@@ -18,6 +18,7 @@ import {
   refusal,
   rule,
   stands,
+  told,
   tasked,
   type Now,
 } from './owning';
@@ -290,6 +291,42 @@ describe('halted', () => {
     expect(halted({ now: own, atWork: true, fault: null })).toEqual([]);
     expect(halted({ now: own, atWork: false, fault: null })).toHaveLength(1);
     expect(halted({ now: null, atWork: false, fault: null })).toEqual([]);
+  });
+});
+
+describe('told', () => {
+  const agent = { last: good };
+  const texts = (more: object = {}) =>
+    told({ agent, now: now(), atWork: false, fault: null, ...more }, 'UTC').map(({ text }) => text);
+  const issues = 'This agent got 6 open issues from GitHub.';
+  const looked = { last: { ...good, issues: { ok: true, got: 6, more: 0 } } };
+
+  it('says how the last run ended, what was looked up for it, and what the next one does', () => {
+    expect(texts({ agent: looked })).toEqual([
+      outcome(good, 'UTC'),
+      issues,
+      pledge(now().project, now().board.room),
+    ]);
+    // Nobody can say what a run does before the board is known.
+    expect(texts({ now: null })).toEqual([outcome(good, 'UTC')]);
+  });
+
+  it('says what went wrong, and in place of what a run does why none can begin', () => {
+    const other = now({ other: 'Radar' });
+    expect(texts({ now: other, fault: 'It broke.' })).toEqual([
+      outcome(good, 'UTC'),
+      'It broke.',
+      halt(other),
+    ]);
+    expect(told({ agent: { last: bad }, now: other, atWork: false, fault: 'It broke.' })).toEqual([
+      { text: outcome(bad), problem: true },
+      { text: 'It broke.', problem: true },
+      { text: halt(other), problem: false },
+    ]);
+  });
+
+  it('says of an agent that is at work nothing else', () => {
+    expect(texts({ agent: looked, atWork: true })).toEqual([stands({ last: good }, true).text]);
   });
 });
 

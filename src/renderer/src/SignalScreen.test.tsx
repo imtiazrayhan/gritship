@@ -87,6 +87,7 @@ describe('the screen of Signal', () => {
     expect(open(drawn())).toEqual([]);
     // The rest can be opened.
     expect(drawn()).toMatch(/<details.*A run sends nothing, and nobody is proposed twice\./);
+    expect(drawn()).toContain('<summary>About the last run and the next one</summary>');
 
     expect(open(drawn({ board: { running: true } }))).toEqual([
       ['note', expect.stringContaining('Signal waits while Radar is at work')],
@@ -96,6 +97,9 @@ describe('the screen of Signal', () => {
     ]);
     expect(open(drawn({}, { said: { signal: 'That did not work.' } }))).toEqual([
       ['note problem', 'That did not work.'],
+    ]);
+    expect(open(drawn({ log: null }, { said: { log: 'No log.' } }))).toEqual([
+      ['note problem', 'No log.'],
     ]);
   });
 

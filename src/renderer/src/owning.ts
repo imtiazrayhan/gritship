@@ -8,6 +8,7 @@ import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { count, moment, outcome as radars, reason as why } from './planning';
 import { blocked, trouble } from './reading';
+import { lookedUp } from './serving';
 
 /** The name of an agent of the user in a sentence. The user wrote it, so it can be several words. */
 export const called = (name: string): string => `"${name}"`;
@@ -209,4 +210,28 @@ export function stands({ last }: Pick<Agent, 'last'>, atWork: boolean, zone?: st
   return last
     ? { text: outcome(last, zone), problem: !last.ok }
     : { text: 'This agent has not run yet.', problem: false };
+}
+
+/**
+ * What there is to say of the runs of one agent, line by line, as the others say it of Radar and
+ * Beacon: how the last one ended, what GritShip looked up for it, what went wrong when the app was
+ * asked, and then what a run does or why none can begin now.
+ */
+export function told(
+  {
+    agent,
+    now,
+    atWork,
+    fault,
+  }: { agent: Pick<Agent, 'last'>; now: Now | null; atWork: boolean; fault: string | null },
+  zone?: string,
+): Line[] {
+  const quiet = (text: string): Line => ({ text, problem: false });
+  const ready = now && !atWork && !halt(now);
+  return [
+    stands(agent, atWork, zone),
+    ...(atWork ? [] : lookedUp(agent.last, 'This agent').map(quiet)),
+    ...halted({ now, atWork, fault }),
+    ...(ready ? [quiet(pledge(now.project, now.board.room))] : []),
+  ];
 }

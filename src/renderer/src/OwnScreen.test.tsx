@@ -106,6 +106,10 @@ const switches = (html: string) =>
   [...html.matchAll(/aria-checked="(\w+)" aria-label="([^"]*)"/g)].map(
     ([, on, label]) => `${label}: ${on}`,
   );
+/** What the user sees without opening anything, and what is folded away about the runs. */
+const seen = (html: string) => html.replace(/<details.*?<\/details>/gs, '');
+const folded = (html: string) =>
+  /<summary>About the last run and the next one<\/summary>(.*?)<\/details>/s.exec(html)?.[1] ?? '';
 /** What stands under the head of the screen, before the numbers. */
 const top = (html: string) =>
   /<\/header><div class="told" aria-live="polite">(.*?)<\/div>/.exec(html)?.[1];
@@ -139,6 +143,36 @@ describe('the screen of an agent of the user', () => {
     expect(html).not.toContain('Of Radar.');
     expect(html).toContain('Claude Code did the last run, on 5 March 2020 at 10:00');
     expect(html).toContain('This agent got 6 open issues from GitHub.');
+  });
+
+  it('folds away what the screens of Radar and Beacon fold away, by the same name', () => {
+    const html = drawn(1);
+    for (const words of [
+      'Claude Code did the last run, on 5 March 2020 at 10:00',
+      'This agent got 6 open issues from GitHub.',
+      'A run fetches the newest state of the repo',
+    ]) {
+      expect(folded(html)).toContain(words);
+      expect(seen(html)).not.toContain(words);
+    }
+  });
+
+  it('says once that it never ran, and in the open what a run does', () => {
+    const html = drawn(2);
+    expect(html.split('This agent has not run yet.')).toHaveLength(2);
+    expect(seen(html)).toContain('This agent has not run yet.');
+    expect(html).not.toContain('The log has no run');
+    expect(seen(html)).toContain('A run fetches the newest state of the repo');
+    // Its first run is not in the log before it ended.
+    const works = drawn(2, {}, { doing: { agent: 2 } });
+    expect(works).not.toContain('This agent has not run yet.');
+    expect(works).toContain('The log has no run of Plain words yet.');
+  });
+
+  it('says why the log could not be read', () => {
+    expect(top(drawn(1, { log: null }, { said: { log: 'No log.' } }))).toBe(
+      '<p class="note problem">No log.</p>',
+    );
   });
 
   it('holds the assignment, the choice for Helm and a switch for each service that is on', () => {
@@ -184,8 +218,10 @@ describe('the screen of an agent of the user', () => {
         '(off) Change',
         '(off) Remove',
       ]);
-      expect(html).toContain('This agent is at work. This can take a few minutes.');
-      expect(top(html)).toBe('');
+      // This alone: the one that is at work waits for nothing.
+      expect(top(html)).toBe(
+        '<p class="note">This agent is at work. This can take a few minutes. You can leave this screen, and the run goes on.</p>',
+      );
     }
   });
 

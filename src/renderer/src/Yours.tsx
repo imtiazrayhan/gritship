@@ -17,14 +17,12 @@ import {
   intro,
   offer,
   OFTEN,
-  pledge,
   rule,
-  stands,
   type Now,
 } from './owning';
 import { More, Panel, Said, Switch } from './Parts';
 import { blocked } from './reading';
-import { lookedUp, NAMES, READS } from './serving';
+import { NAMES, READS } from './serving';
 import { coming } from './steering';
 
 const CHOICES: readonly Often[] = ['never', 'day', 'week'];
@@ -134,34 +132,6 @@ export function RunOwn({ agent, now, atWork, run }: Told & { run: (id: number) =
     >
       {offer(atWork)}
     </button>
-  );
-}
-
-/** How the last run of an agent ended and what GritShip looked up for it, and what the next one does. */
-export function LastRun({ agent, now, atWork }: Told) {
-  const said = stands(agent, atWork);
-  const promise = now && !atWork && !halt(now) && pledge(now.project, now.board.room);
-
-  return (
-    <Panel title={atWork ? 'This run' : agent.last ? 'Last run' : 'First run'}>
-      <div className="body">
-        {/* This changes when Helm has the agent run, also when nobody touches the screen. */}
-        <div className="told" aria-live="polite">
-          <p className={said.problem ? 'note problem' : 'note'}>{said.text}</p>
-          {!atWork &&
-            lookedUp(agent.last, 'This agent').map((text) => (
-              <p className="note" key={text}>
-                {text}
-              </p>
-            ))}
-        </div>
-        {promise && (
-          <More title="What a run does">
-            <p className="note">{promise}</p>
-          </More>
-        )}
-      </div>
-    </Panel>
   );
 }
 

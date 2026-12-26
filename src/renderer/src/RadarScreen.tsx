@@ -1,8 +1,6 @@
 import { AgentScreen } from './AgentScreen';
-import type { Line } from './beaconing';
 import { dayOf, filed, runsOf, type Run } from './counting';
 import { working, type Screen } from './desk';
-import { Folded } from './Folded';
 import type { Stat } from './Parts';
 import { halt, listed, parted, starts, told, type Now } from './running';
 import { when } from './telling';
@@ -30,12 +28,9 @@ export function RadarScreen({ desk, state, ai }: Screen) {
     speed: services?.speed === true && live !== null,
   };
   const stop = now && halt(now);
-  const faults = (now ? [said.log] : [said.radar, said.log]).flatMap((text): Line[] =>
-    text ? [{ text, problem: true }] : [],
-  );
   const { open, more } = now
     ? parted(told(now), { ran: now.board.last !== null, atWork: now.atWork, stop })
-    : { open: [], more: [] };
+    : { open: said.radar ? [{ text: said.radar, problem: true }] : [], more: [] };
 
   const today = runsOf(log, 'radar').filter(
     (run): run is Extract<Run, { did: 'ran' }> =>
@@ -75,7 +70,8 @@ export function RadarScreen({ desk, state, ai }: Screen) {
       name="Radar"
       sub="Looks at the product as it is now and adds what is worth doing as tasks."
       numbers={numbers}
-      said={[...open, ...faults]}
+      said={open}
+      more={more}
       action={
         <button
           type="button"
@@ -86,8 +82,6 @@ export function RadarScreen({ desk, state, ai }: Screen) {
           {works.radar ? 'Radar is at work…' : 'Run Radar now'}
         </button>
       }
-    >
-      <Folded lines={more} />
-    </AgentScreen>
+    />
   );
 }

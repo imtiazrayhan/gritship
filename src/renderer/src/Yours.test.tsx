@@ -9,10 +9,12 @@ import type { AiState } from '../../shared/ai';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Services } from '../../shared/services';
-import { ABOUT, BROKEN, BY_HAND, full, halt, halted, intro, pledge, rule } from './owning';
+import { Folded } from './Folded';
+import { ABOUT, BROKEN, BY_HAND, full, halt, halted, intro, pledge, rule, told } from './owning';
 import { Said } from './Parts';
+import { parted } from './running';
 import { READS } from './serving';
-import { AddAgent, LastRun, Own, Rules, RunOwn } from './Yours';
+import { AddAgent, Own, Rules, RunOwn } from './Yours';
 
 const ai: AiState = {
   claude: {
@@ -114,11 +116,16 @@ const drawn = (
       {agents ? (
         agents.agents.map((one) => {
           const atWork = works === one.id;
+          const { open, more } = parted(told({ agent: one, now, atWork, fault }), {
+            ran: one.last !== null,
+            atWork,
+            stop: now && halt(now),
+          });
           return (
             <Fragment key={one.id}>
               <RunOwn agent={one} now={now} atWork={atWork} run={() => {}} />
-              <Said line={halted({ now, atWork, fault })} />
-              <LastRun agent={one} now={now} atWork={atWork} />
+              <Said line={open} />
+              <Folded lines={more} />
               <Own
                 agent={one}
                 limits={agents.limits}

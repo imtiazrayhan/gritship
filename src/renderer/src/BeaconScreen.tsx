@@ -1,7 +1,6 @@
 import { AgentScreen } from './AgentScreen';
 import { halt, offer, told, type Line, type Now } from './beaconing';
 import { working, type Screen } from './desk';
-import { Folded } from './Folded';
 import { Every } from './Lead';
 import type { Stat } from './Parts';
 import { blocked } from './reading';
@@ -31,7 +30,6 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
   const stop = now && halt(now);
   const faults = [
     now ? null : said.beacon,
-    said.log,
     // A turn of the switch says nothing when it worked. Words about a look belong to Helm's screen.
     said.helm?.problem ? said.helm.text : null,
   ].flatMap((text): Line[] => (text ? [{ text, problem: true }] : []));
@@ -70,6 +68,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       sub="Finds search improvements for pages that already exist and adds them as tasks."
       numbers={numbers}
       said={[...open, ...faults]}
+      more={more}
       action={
         <button
           type="button"
@@ -92,8 +91,6 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
           />
         )
       }
-    >
-      <Folded lines={more} />
-    </AgentScreen>
+    />
   );
 }
