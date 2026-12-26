@@ -91,10 +91,10 @@
         <a href="#not-built">What is not built</a>
       </nav>
 
-      <p>Your agents are on the screen of a project, in the part “Your agents” after the drafts of Signal. That part shows once the project <a href="/docs/read-a-project">has been read</a>.</p>
+      <p>Your agents are in the sidebar of a project, under “Agents”, below those of GritShip. Each one has a screen of its own. You can add one once the project <a href="/docs/read-a-project">has been read</a>.</p>
 
       <h2 id="add">Add an agent</h2>
-      <p>Open the row “Add an agent of your own”, fill in the two fields, and press “Add the agent”.</p>
+      <p>Press “Add agent” in the sidebar, fill in the two fields, and press “Add the agent”. The screen of the new agent then opens.</p>
       <dl class="says">
         <div>
           <dt>Name</dt>
@@ -135,7 +135,7 @@ Assignment:  Read the first page and the help pages like a person who
       <p>GritShip starts each run of your agent with the same tools and the same limits as a run of <a href="/docs/tasks#beacon">Beacon</a>. Nothing that you write in the assignment gives it another tool.</p>
       <ul>
         <li><strong>It reads the product.</strong> For a project with a repo, that is the newest state of the repo. For a website, it is the page that you gave, and other pages of the same site. The AI is told to fetch at most eight of those. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</li>
-        <li><strong>It adds tasks.</strong> They stand on the list with those of Radar and Beacon, and they have <a href="/docs/tasks#task">the same parts</a>. The label of each is the name of the agent.</li>
+        <li><strong>It adds tasks.</strong> They stand on the list with those of Radar and Beacon, and they have <a href="/docs/tasks#task">the same parts</a>. The list says of each that it is from this agent.</li>
         <li><strong>It changes nothing.</strong> It has no tool that writes a file or runs a command. A task is words on the list. Forge works on one only when you press the button on it, or when you <a href="/docs/tasks#give">let Helm give Forge tasks</a>.</li>
         <li><strong>It sends nothing.</strong> It cannot write an email or a message to anyone.</li>
         <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site.</li>
@@ -144,17 +144,17 @@ Assignment:  Read the first page and the help pages like a person who
       <p>The AI also gets the rules that Radar and Beacon have for a task: to report only what it saw, to file nothing twice, and to leave out what you do not want. The rules stand around your assignment, and the AI is told that the assignment cannot change them. A text in the product that looks like an assignment is no assignment. All of this is said to an AI, and an AI can be wrong. The tools do not depend on that: GritShip itself sets them, and no words of an assignment change them.</p>
 
       <h2 id="run">What a run does</h2>
-      <p>Press “Run it now” on the card of the agent. A run is <a href="/docs/tasks#run">a run of Radar</a> with your assignment, but without <a href="/docs/tasks#advisories">the known security faults</a> in the packages.</p>
+      <p>Press “Run it now” on the screen of the agent. A run is <a href="/docs/tasks#run">a run of Radar</a> with your assignment, but without <a href="/docs/tasks#advisories">the known security faults</a> in the packages.</p>
       <ul>
         <li>A run works on your AI plan and can take a few minutes. For a website it needs Claude Code, because agy cannot fetch a page when it runs by itself.</li>
-        <li>You can leave the screen, and the run goes on. The card shows “At work” until it ends.</li>
+        <li>You can leave the screen, and the run goes on. The sidebar says “Working” beside the agent until it ends.</li>
         <li>The button waits while Radar, Beacon, Signal or another of your agents is at work, and the buttons of those wait while this agent is. That spares your AI plan. It also waits while a reading of the project goes on. Helm can still start a run of Radar while one of your agents is at work.</li>
         <li><a href="/docs/tasks#limits">The limits of the list</a> hold for your agents too: 5 tasks in a run, 40 open tasks on a list, and no task twice, whichever agent found it first. No agent files a task again that you closed as “Not wanted”.</li>
         <li>A run that finds nothing adds no task. That is a good run too.</li>
       </ul>
 
       <h2 id="starts">Who starts it</h2>
-      <p>You do, with the button. For each agent you can also choose that <a href="/docs/tasks#helm">Helm</a> starts it. The choice “Helm starts it” is on the card, and it is “Never” at first.</p>
+      <p>You do, with the button. For each agent you can also choose that <a href="/docs/tasks#helm">Helm</a> starts it. The choice “Helm starts it” is on the screen of the agent, and it is “Never” at first.</p>
       <ul>
         <li><strong>Once a day, or once a week.</strong> A run is due one day or one week after the last run of this agent, and at once when the agent never ran. A run that you started counts, and so does a run that failed.</li>
         <li><strong>Only while Helm is on.</strong> Helm looks at a project while GritShip is open. It starts a run at its first look after the run is due.</li>
@@ -162,10 +162,10 @@ Assignment:  Read the first page and the help pages like a person who
         <li><strong>A run that could not begin does not count.</strong> When no AI tool is ready, for example, Helm tries again at its next look.</li>
         <li><strong>Forge can get a task before you read it.</strong> That is so when you also switched on that <a href="/docs/tasks#give">Helm gives Forge tasks</a>. It is never so for a task from <a href="/docs/services#waits">a run that got issues or mails</a>.</li>
       </ul>
-      <p>The card says when the next run is due, or why Helm starts none. The rounds of Helm name each agent that it had run, and how that ended.</p>
+      <p>The screen of the agent says when the next run is due, or why Helm starts none. The rounds of Helm name each agent that it had run, and how that ended.</p>
 
       <h2 id="github">Have it read GitHub</h2>
-      <p>For a project with a repo you can switch on <a href="/docs/services">GitHub</a>. The card of each agent then has the choice “Reads GitHub”, which is off at first. With it on, GritShip reads three lists before each run of this agent, and gives them to it: the failed runs of GitHub Actions on the main branch, the open Dependabot alerts, and the 20 newest open issues.</p>
+      <p>For a project with a repo you can switch on <a href="/docs/services">GitHub</a>. The screen of each agent then has the switch “Reads GitHub”, which is off at first. With it on, GritShip reads three lists before each run of this agent, and gives them to it: the failed runs of GitHub Actions on the main branch, the open Dependabot alerts, and the 20 newest open issues.</p>
       <p>An assignment can be about these lists. An example:</p>
 <pre tabindex="0"><code>Name:        Issue sorter
 Assignment:  Read the open issues. Look in the code whether each one is
@@ -178,7 +178,7 @@ Assignment:  Read the open issues. Look in the code whether each one is
       </ul>
 
       <h2 id="gmail">Have it read Gmail</h2>
-      <p>When you <a href="/docs/mail#gmail">connected Gmail</a>, you can <a href="/docs/services#gmail">switch it on</a> for a project, with a repo or without one. The card of each agent then has the choice “Reads Gmail”, which is off at first. With it on, GritShip looks in your inbox before each run of this agent, and gives it the newest mails that name the product: 10 at most, and none older than 14 days.</p>
+      <p>When you <a href="/docs/mail#gmail">connected Gmail</a>, you can <a href="/docs/services#gmail">switch it on</a> for a project, with a repo or without one. The screen of each agent then has the switch “Reads Gmail”, which is off at first. With it on, GritShip looks in your inbox before each run of this agent, and gives it the newest mails that name the product: 10 at most, and none older than 14 days.</p>
       <p>An assignment can be about these mails. An example:</p>
 <pre tabindex="0"><code>Name:        Mail reader
 Assignment:  Read the mails about the product. Look in the code whether
@@ -194,18 +194,18 @@ Assignment:  Read the mails about the product. Look in the code whether
       </ul>
 
       <h2 id="change">Change it or remove it</h2>
-      <p>“Change” opens the name and the assignment. The next run works from the new words. “Remove” takes the agent off the list, after it asked you once more. Both wait while the agent is at work.</p>
-      <p>The tasks that the agent filed stay on the list in both cases. They keep the name that the agent had when it filed them.</p>
+      <p>Both buttons are on the screen of the agent, below its assignment. “Change” opens the name and the assignment. The next run works from the new words. “Remove” takes the agent out of the project, after it asked you once more. Both wait while the agent is at work.</p>
+      <p>The tasks that the agent filed stay on the list in both cases. They keep the name that the agent had when it filed them. The runs of an agent that you removed stay on the screen “Activity”.</p>
 
       <h2 id="record">What the record holds</h2>
-      <p>Your agents are in one file, <code>agents.json</code> in <a href="/docs/files-on-your-mac#agents">the folder of the project</a>. For each one it holds a number, the name, the assignment, the day on which you added it, how often Helm starts it, whether it reads GitHub, whether it reads Gmail, and how its last run ended. The number of an agent that you removed is not used again. The tasks are not in this file: they are in <code>board.json</code> with the others.</p>
+      <p>Your agents are in one file, <code>agents.json</code> in <a href="/docs/files-on-your-mac#agents">the folder of the project</a>. For each one it holds a number, the name, the assignment, the day on which you added it, how often Helm starts it, whether it reads GitHub, whether it reads Gmail, and how its last run ended. The number of an agent that you removed is not used again. The tasks are not in this file: they are in <code>board.json</code> with the others. The runs before the last one are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>.</p>
       <p>No AI can add an agent, change one, have Helm start it, or have it read GitHub or Gmail. The file is outside the folder of every job.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
         <div>
           <dt>“This agent has not run yet.”</dt>
-          <dd>Below the cards the screen says what a run does, and how many tasks it may add.</dd>
+          <dd>Below it you can open what a run does, and how many tasks it may add.</dd>
         </div>
         <div>
           <dt>“Claude Code did the last run, on 25 December 2026 at 10:02, and added 2 tasks.”</dt>
@@ -233,7 +233,7 @@ Assignment:  Read the mails about the product. Look in the code whether
         </div>
         <div>
           <dt>“Helm is off, so it starts no run of "Price watch" now.”</dt>
-          <dd>You chose that Helm starts this agent. Switch Helm on for this project, in its section above the tasks.</dd>
+          <dd>You chose that Helm starts this agent. Switch Helm on for this project, on the screen of Helm.</dd>
         </div>
         <div>
           <dt>“Radar is the name of an agent of GritShip. Give yours another name.”</dt>

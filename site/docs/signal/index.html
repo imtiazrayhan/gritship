@@ -89,7 +89,7 @@
         <a href="#not-built">What is not built</a>
       </nav>
 
-      <p>The drafts are on the screen of a project, in the part “Signal” after the tasks. That part shows once the project <a href="/docs/read-a-project">has been read</a>.</p>
+      <p>The drafts of a project are on its screen “Drafts”. The button “Run Signal now” is on the screen of Signal, in the sidebar under “Agents”. Both screens work once the project <a href="/docs/read-a-project">has been read</a>.</p>
 
       <h2 id="run">What a run does</h2>
       <ol class="steps">
@@ -144,19 +144,19 @@
       <p>GritShip also cannot tell whether the words of a draft are true. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
-      <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. Its label says why the person is worth an email: “Could link to the product” or “Fits together with the product”. A draft that the last run added also has the label “New”. Open the row to see these parts:</p>
+      <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. It also says what the email asks for: “A link” or “A partner”. A draft that the last run added has the label “New”. Press the row, and the draft opens with these parts:</p>
       <dl class="says">
         <div>
-          <dt>Why this person</dt>
-          <dd>One or two sentences of the AI: why this person, and what it read of theirs.</dd>
-        </div>
-        <div>
-          <dt>Address</dt>
+          <dt>To</dt>
           <dd>The email address of the person.</dd>
         </div>
         <div>
-          <dt>Page where the AI read the address</dt>
-          <dd>The address of that page, as the AI gave it.</dd>
+          <dt>Address from</dt>
+          <dd>The page where the AI read the address, as the AI gave it.</dd>
+        </div>
+        <div>
+          <dt>Why this person</dt>
+          <dd>“Could link to the product” or “Fits together with the product”. Below that, one or two sentences of the AI: why this person, and what it read of theirs.</dd>
         </div>
         <div>
           <dt>Subject</dt>
@@ -194,7 +194,7 @@
         </div>
       </dl>
       <p>Each draft that waits says of the last two: “"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.” A draft that you sent or dismissed has no button for the mail program and none that sends, so that nobody gets the same email twice.</p>
-      <p>The draft itself stays. It moves to a row below the others, such as “3 drafts that were sent or dismissed”. GritShip never removes a draft, because the list is also the record of everyone whom Signal proposed.</p>
+      <p>The draft itself stays, in the view “Sent” or “Dismissed” of the screen “Drafts”. GritShip never removes a draft, because the list is also the record of everyone whom Signal proposed.</p>
 
       <h2 id="limits">How many drafts</h2>
       <ul>
@@ -209,11 +209,12 @@
       <ul>
         <li><strong>It sends no email by itself.</strong> GritShip sends a draft only when you <a href="/docs/mail">connected Gmail or Resend</a>, and only after two presses of yours for that one draft. Signal gets none of your mail. So it does not know whether a person answered.</li>
         <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
-        <li><strong>It adds no task.</strong> What Signal finds is in its own part of the screen, and it changes no code.</li>
-        <li><strong>It does not start by itself, unless you switch that on.</strong> The section of Helm has the switch “Runs of Signal”, which is off at first. With it on, and while Helm is on, <a href="/docs/tasks#runs">Helm has Signal run</a> when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you.</li>
+        <li><strong>It adds no task.</strong> What Signal finds is on the screen “Drafts”, and it changes no code.</li>
+        <li><strong>It does not start by itself, unless you switch that on.</strong> The screen of Signal has the switch “Run every day”, which is off at first. With it on, and while Helm is on, <a href="/docs/tasks#runs">Helm has Signal run</a> when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you.</li>
       </ul>
 
       <h2 id="messages">What the screen can say</h2>
+      <p>The screen of Signal lists its latest runs. The whole of what is said about the last run is in a part below them that you open. What is about one draft stands on the screen “Drafts”.</p>
       <dl class="says">
         <div>
           <dt>“Signal has not run for this project yet.”</dt>
@@ -240,11 +241,11 @@
           <dd>Claude Code was out of quota, was unavailable, failed, answered in the wrong shape, or could not search the web. The screen quotes what it said. Try again later.</dd>
         </div>
         <div>
-          <dt>“Only Claude Code can search the web, and Claude Code is not ready. Go back to the AI tools and connect it.”</dt>
+          <dt>“Only Claude Code can search the web, and Claude Code is not ready.”</dt>
           <dd>Only agy is connected. See <a href="/docs/connect-an-ai">Connect an AI</a>.</dd>
         </div>
         <div>
-          <dt>“No AI tool is ready. Go back to the AI tools and connect one.”</dt>
+          <dt>“No AI tool is ready.”</dt>
           <dd>For Signal, connect Claude Code.</dd>
         </div>
         <div>
@@ -292,8 +293,8 @@
           <dd>No browser was opened.</dd>
         </div>
         <div>
-          <dt>“This project is not in the folder of GritShip any more. Go back to the projects.”</dt>
-          <dd>Its folder was moved or deleted while the app was open.</dd>
+          <dt>“This project is not in the folder of GritShip any more.”</dt>
+          <dd>Its folder was moved or deleted while the app was open. Go back to the projects.</dd>
         </div>
         <div>
           <dt>“That did not work.”</dt>

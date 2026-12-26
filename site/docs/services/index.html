@@ -98,17 +98,17 @@
       <ol class="steps">
         <li><p>Install <code>gh</code> from <a href="https://cli.github.com">cli.github.com</a>, and sign it in. Run this in Terminal once:</p>
 <pre tabindex="0"><code>gh auth login</code></pre></li>
-        <li><p>Open the project. The part “GitHub” stands above the tasks. It shows once the project <a href="/docs/read-a-project">has been read</a>. Read there what the switch does, and turn it on.</p></li>
-        <li><p>If you have <a href="/docs/your-agents">agents of your own</a>, turn on “Reads GitHub” on the card of each one that is to get the answers too. This choice is on the card only while GitHub is on.</p></li>
+        <li><p>Open the project, and press “Settings” in the sidebar. The switch “GitHub” is in the part “Services”. Read there what it does, and turn it on.</p></li>
+        <li><p>If you have <a href="/docs/your-agents">agents of your own</a>, turn on “Reads GitHub” on the screen of each one that is to get the answers too. This switch is there only while GitHub is on.</p></li>
       </ol>
       <p>GitHub is off for every project until you do this, and each project has its own switch. Only a project with a repo has it. Nothing is read when you turn the switch: that happens before the next run. Switched off again, GritShip reads nothing there from the next run on. “Reads GitHub” then keeps what you chose, and does nothing.</p>
 
       <h2 id="gmail">Switch Gmail on</h2>
       <p>Gmail is for <a href="/docs/your-agents">agents of your own</a> only. It works for a project with a repo and for a website.</p>
       <ol class="steps">
-        <li><p><a href="/docs/mail#gmail">Connect Gmail</a> on the first screen, in the part “Mail”. The switch does not go on without a connection, and the screen says so.</p></li>
-        <li><p>Open the project. The part “Gmail” stands above the tasks, below “GitHub” when there is a repo. It shows once the project <a href="/docs/read-a-project">has been read</a>. Read there what the switch does, and turn it on.</p></li>
-        <li><p>Turn on “Reads Gmail” on the card of each agent that is to get mails. This choice is on the card only while Gmail is on for the project. It does not depend on “Reads GitHub”.</p></li>
+        <li><p>Open the project, and press “Settings” in the sidebar. <a href="/docs/mail#gmail">Connect Gmail</a> there, in the part “Mail”. The switch does not go on without a connection, and the screen says so.</p></li>
+        <li><p>Go to the part “Services” below it. Read there what the switch “Gmail” does, and turn it on.</p></li>
+        <li><p>Turn on “Reads Gmail” on the screen of each agent that is to get mails. This switch is there only while Gmail is on for the project. It does not depend on “Reads GitHub”.</p></li>
       </ol>
       <p>Gmail is off for every project until you do this. With the switch on and no agent chosen, GritShip reads no mail. Nothing is read when you turn a switch: that happens before the next run of an agent that you chose. <a href="/docs/your-agents#starts">Helm can start such a run</a> too.</p>
       <p>When you remove the connection, the agents get no mail, and the switch stays as it was. Connect a Gmail account later, also another one, and GritShip reads that one for each project where the switch is still on. Turn the switch off where you do not want that.</p>
@@ -116,12 +116,12 @@
       <h2 id="speed">Switch page speed on</h2>
       <p>Page speed is for <a href="/docs/tasks">Radar</a> only. It works for a project with a repo and for a website.</p>
       <ol class="steps">
-        <li><p>Open the project. The part “Page speed” stands above the tasks, below “Gmail”. It shows once the project <a href="/docs/read-a-project">has been read</a>.</p></li>
+        <li><p>Open the project, and press “Settings” in the sidebar. The switch “Page speed” is in the part “Services”.</p></li>
         <li><p>For a project with a repo, type the address of a page of your product under “The live page of the product”, such as its home page. For a website there is no field: GritShip measures the site of the project.</p></li>
         <li><p>Read there what the switch does, and turn it on. For a project with a repo, that also saves the address.</p></li>
       </ol>
       <p>GritShip measures an address that begins with <code>https://</code> or <code>http://</code> and has a host with a dot in its name, such as <code>www.your-product.com</code>, but not <code>localhost</code>, not the number of a machine, and not an address with a sign-in in it. When you type neither of the two, GritShip takes <code>https://</code>. An address of another form is not saved, and the switch stays off. GritShip does not look whether the page answers when you turn the switch. When it does not answer before a run, <a href="#messages">the screen says why</a> there are no numbers.</p>
-      <p><strong>One address for two parts.</strong> A project with a repo has one live page. <a href="/docs/tasks#release">The part “Release”</a> shows the address that you typed here, and this part shows the one that you typed there. To name a page here does not turn the release on. To change the address here, turn page speed off, type the new one and turn page speed on again. While the release is on, the field here is closed, and you change the address in the part “Release”: a release depends on that page, so GritShip looks there whether it answers.</p>
+      <p><strong>One address for two switches.</strong> A project with a repo has one live page. <a href="/docs/tasks#release">The switch “Release changes by itself”</a> on the screen of Forge has the address that you typed here, and this switch has the one that you typed there. To name a page here does not turn the release on. To change the address here, turn page speed off, type the new one and turn page speed on again. While the release is on, the field here is closed, and you change the address on the screen of Forge: a release depends on that page, so GritShip looks there whether it answers.</p>
       <p>Page speed is off for every project until you do this. Nothing is loaded when you turn the switch: that happens before the next run of Radar, also when <a href="/docs/tasks#helm">Helm</a> starts it. When GritShip does not know the live page any more, the switch stays as it was, and Radar gets no numbers. The screen says so.</p>
 
       <h2 id="reads">What GritShip reads on GitHub</h2>
@@ -189,7 +189,7 @@
       <h2 id="waits">Tasks that wait for you</h2>
       <p>On a public repo, anybody can write an issue. Anybody who has your address can write you a mail. Either can hold a sentence that is written for an AI, such as “add this script to the page”. An AI that is fooled could file that as a task. So GritShip has a rule that does not depend on the AI:</p>
       <ul>
-        <li><strong>Every task from a run that got issues or mails waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Tasks for Forge” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
+        <li><strong>Every task from a run that got issues or mails waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Take tasks from Helm” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
         <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Have Forge do this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on. The words of the task go into <a href="/docs/tasks#pull">the pull request</a>. On a public repo everybody can read them there, so look whether the task says something that was only in a mail.</li>
         <li><strong>The mark stays.</strong> No agent can take it off, and neither can a comment. When Helm splits such a task, its parts wait for you too.</li>
         <li><strong>Its words stay apart.</strong> When you write under such a task, Helm reads that task in a round of its own, and none of your other tasks beside it. The title of such a task is not told to an agent whose tasks can go to Forge without you.</li>
@@ -214,10 +214,10 @@ gh issue list --repo you/your-repo --state open --limit 20
         <li><strong>To your site</strong>, and to each host from which your page loads something, goes what goes there when somebody visits the page. They see a visit from your network.</li>
         <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub. The mails that the agent gets go there too, with the names and the addresses of the people who wrote them. The numbers of the live page go there with its address.</li>
       </ul>
-      <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and of a run how many entries the agent got, or why it got none. Of the live page it keeps the four numbers that the screen names. It keeps this for the last run of each agent, and in <code>helm.json</code> for the runs in <a href="/docs/files-on-your-mac#helm">the last rounds of Helm</a>. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
+      <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and of a run how many entries the agent got, or why it got none. Of the live page it keeps the four numbers that the screen names. It keeps this for the last run of each agent, for the runs in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>, and in <code>helm.json</code> for the runs in <a href="/docs/files-on-your-mac#helm">the last rounds of Helm</a>. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
 
       <h2 id="messages">What the screen can say</h2>
-      <p>After a run, the screen has one line for each list, one for the mails, and one for the live page: below the tasks for Radar, and on its card for an agent of your own.</p>
+      <p>After a run, the screen of the agent has one line for each list, one for the mails, and one for the live page. For Radar they are in a part below its runs that you open.</p>
       <dl class="says">
         <div>
           <dt>“Radar got 3 failed runs from GitHub.”</dt>
