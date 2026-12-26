@@ -204,10 +204,12 @@ describe('the channels between the page and the app', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(main).toContain("answer('agents:run', (name, id) => startAgent(name, id));");
-    expect(main).toContain(
-      "answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));",
+    expect(main).toMatch(
+      /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
-    expect(main).toContain('watch(() => void tick({ agent: startAgent, radar: startRadar }));');
+    expect(main).toContain(
+      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));',
+    );
     // Each of the three is named in its import and in that one place, and nowhere else.
     for (const name of ['round', 'tick', 'watch', 'runAgent']) {
       const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
@@ -216,12 +218,14 @@ describe('the channels between the page and the app', () => {
   });
 
   // A project that is added starts by itself. Its first round is one of Helm like any other, so it
-  // needs the same two. `add` and `read` of the engine's other files start nothing.
+  // needs the same three. `add` and `read` of the engine's other files start nothing.
   it('starts a new project from the main process, with what each round of Helm gets', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(main).toMatch(/import \{ add, known, read \} from '\.\/engine\/start';/);
-    expect(main).toContain('const alone = { helm: { agent: startAgent, radar: startRadar } };');
+    expect(main).toContain(
+      'const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };',
+    );
     expect(main).toContain("answer('projects:add', (link) => add(link, alone));");
     expect(main).toContain(
       "answer('projects:read', (name, going) => read(name, alone, going === true));",
@@ -256,5 +260,20 @@ describe('the channels between the page and the app', () => {
     // Helm gets the run under this name too, and its switch for Radar has a channel. Neither is
     // another way to start one.
     expect(main.match(/(?<!\/|'helm:)\bradar\b(?!:)/g)).toHaveLength(2);
+  });
+
+  // The run of Beacon in the engine asks no search engine by itself: without what asks one, it is
+  // the check of the pages alone. The tests above hold that Helm and a new project start Beacon
+  // with it too.
+  it('has Beacon run with what asks a search engine, whoever starts it: the page, or Helm', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toMatch(/import \{ suggest \} from '\.\/engine\/suggest';/);
+    expect(main).toContain('const startBeacon = (name: unknown) => runBeacon(name, { suggest });');
+    expect(main).toContain("answer('beacon:run', (name) => startBeacon(name));");
+    // The import and that one use, of each: nothing else reaches a search engine through it, the
+    // page has no way to it, and Beacon has no run without it.
+    expect(main.match(/\bsuggest\b(?!')/g)).toHaveLength(2);
+    expect(main.match(/\brunBeacon\b/g)).toHaveLength(2);
   });
 });

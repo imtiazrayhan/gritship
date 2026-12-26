@@ -200,7 +200,12 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(rows(html)).toEqual([
       [null, 'Reading', 'An AI reads the files of the repo.', 'Working'],
       [null, 'Radar', 'Looks at the product and adds what is worth doing as tasks.', 'Next'],
-      [null, 'Beacon', 'Finds search improvements and adds them as tasks.', 'Next'],
+      [
+        null,
+        'Beacon',
+        'Finds search improvements and pages that are missing, and adds them as tasks.',
+        'Next',
+      ],
       [
         ...[null, 'Signal', 'Finds people who are worth an email and writes a draft for each.'],
         'Next',

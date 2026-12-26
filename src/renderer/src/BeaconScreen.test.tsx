@@ -36,7 +36,9 @@ const board = {
     task(17, { agent: 'growth', added: last.at }),
   ],
 };
-const known = { board, beacon: { last, running: false }, log: [run] };
+/** What is known of Beacon when it never looked for new pages. */
+const checked = { topics: null, limits: { run: 3, waiting: 3 } };
+const known = { board, beacon: { ...checked, last, running: false }, log: [run] };
 
 describe('the screen of Beacon', () => {
   it('has the three numbers of Beacon', () => {
@@ -54,9 +56,36 @@ describe('the screen of Beacon', () => {
       ['Open tasks from Beacon', '0', 'No task'],
     ]);
     const failed: Ran = { ok: false, at: last.at, why: 'later', detail: null };
-    const html = drawn({ ...known, beacon: { last: failed, running: false } });
+    const html = drawn({ ...known, beacon: { ...checked, last: failed, running: false } });
     expect(numbers(html)[1]).toEqual(['Tasks added', '0', 'Its last run failed']);
     expect(seen(html)).toContain('added no task. No AI could do the run now.');
+  });
+
+  it('counts the pages that the last run proposed among the tasks that it added', () => {
+    const topics = ran(at('11:07', 23), 3, 'People ask how to split rent.');
+    const both = drawn({ ...known, beacon: { ...known.beacon, topics } });
+
+    expect(numbers(both)[1]).toEqual(['Tasks added', '5', 'In its last run']);
+    expect(whole(both)).toContain('Claude Code last looked for new pages on');
+    expect(whole(both)).toContain('proposed 3 pages. It said: "People ask how to split rent."');
+    // A look of a run before the last one is no part of what the last run added.
+    const older = { ...topics, at: at('11:07', 16) };
+    const html = drawn({ ...known, beacon: { ...known.beacon, topics: older } });
+    expect(numbers(html)[1]).toEqual(['Tasks added', '2', 'In its last run']);
+  });
+
+  it('says what the look for new pages does, and shows in the open that a look failed', () => {
+    expect(seen(drawn())).toContain(
+      'After that check Beacon looks for pages that the product lacks.',
+    );
+    expect(seen(drawn())).toContain('adds at most 3 pages to the list');
+    expect(seen(drawn(known))).not.toContain('After that check Beacon looks for pages');
+    expect(whole(drawn(known))).toContain('After that check Beacon looks for pages');
+
+    const failed: Ran = { ok: false, at: at('11:07', 23), why: 'later', detail: null };
+    const html = drawn({ ...known, beacon: { ...known.beacon, topics: failed } });
+    expect(seen(html)).toContain('The look of Beacon for new pages of');
+    expect(seen(html)).toContain('proposed none. No AI could do the run now.');
   });
 
   it('has the switch with which Helm starts it, and says in the open why that does nothing', () => {
@@ -90,7 +119,7 @@ describe('the screen of Beacon', () => {
     expect(filled(waits)).toEqual([['Run Beacon now', false]]);
     expect(seen(waits)).toContain('Beacon waits while Radar is at work');
 
-    const works = drawn({ ...known, beacon: { last, running: true } });
+    const works = drawn({ ...known, beacon: { ...checked, last, running: true } });
     expect(filled(works)).toEqual([['Beacon is at work…', false]]);
     expect(seen(works)).toContain('Beacon is at work. This can take a few minutes.');
   });

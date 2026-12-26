@@ -76,7 +76,7 @@ const facts: Facts = {
   },
   helm,
   forge: { task: null, step: null },
-  beacon: { last: null, running: false },
+  beacon: { last: null, topics: null, running: false, limits: { run: 3, waiting: 3 } },
   signal: null,
   agents: null,
   log: [] as Entry[],

@@ -1,7 +1,9 @@
 // What the screen of one project says about Beacon, the agent that finds search improvements
-// for pages that exist. Words only, so they can be tested without a window.
+// for pages that exist, and then looks for pages that the product lacks. Words only, so they can
+// be tested without a window.
 import type { AiState } from '../../shared/ai';
-import type { Board, Ran, Task, Unrun } from '../../shared/board';
+import type { TopicLimits } from '../../shared/beacon';
+import type { Board, Listed, Ran, Task, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { called } from './owning';
 import { count, moment, reason as radars } from './planning';
@@ -14,6 +16,10 @@ export interface Now {
   board: Board;
   /** How the last run of Beacon ended, or why it did not start. Null when Beacon never ran. */
   last: Ran | null;
+  /** How its last look for new pages ended, or why it did not begin. Null when none ever began. */
+  topics: Ran | null;
+  /** The numbers that hold for the look for new pages. */
+  limits: TopicLimits;
   /** True while Beacon runs. */
   atWork: boolean;
   /** True while Radar runs. */
@@ -88,8 +94,30 @@ export function pledge(project: Project, room: number): string {
       ? 'a search improvement to a page that exists'
       : 'search improvements to pages that exist';
   return project.repo
-    ? `Beacon fetches the newest state of the repo, has an AI read its pages, and adds ${most} to the list: ${kind}. It changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.`
+    ? `Beacon fetches the newest state of the repo, has an AI read its pages, and adds ${most} to the list: ${kind}. This check changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.`
     : `Beacon has Claude Code read pages of this website, and of no other site, and adds ${most} to the list: ${kind}. A run works on your Claude plan and can take a few minutes.`;
+}
+
+const pages = (count: number) => (count === 1 ? 'one page' : `${count} pages`);
+
+/** Said where only Claude Code can do the second part of a run. */
+const NO_SEARCH = 'Only Claude Code can search the web, and Claude Code is not ready.';
+
+/**
+ * What the second part of a run does, said before the user starts one: the look for pages that
+ * the product lacks. When that part would not begin, it says why. A page that Beacon proposed
+ * is a task of Beacon that waits for the user, and no other task of Beacon does.
+ */
+export function seeks({ ai, board, limits }: Pick<Now, 'ai' | 'board' | 'limits'>): string {
+  const then = 'After that check Beacon looks for pages that the product lacks';
+  if (!ai.claude.ready) return `${then}, but not now. ${NO_SEARCH} A run is the check alone.`;
+  const open = board.tasks.filter(
+    ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
+  ).length;
+  if (open >= limits.waiting) {
+    return `${then}, but not now. ${pages(open)} that it proposed ${open === 1 ? 'is' : 'are'} open on the list. It looks again when fewer than ${limits.waiting} are open.`;
+  }
+  return `${then}. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most ${pages(limits.run)} to the list. Each one is a task that waits for you: Forge writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.`;
 }
 
 /** Why a run of Beacon added nothing. */
@@ -106,6 +134,41 @@ export function reason(why: Unrun, detail: string | null): string {
   return radars(why, detail);
 }
 
+/** Why GritShip gave the look for new pages no phrases. The look went on without them. */
+const UNTYPED: Partial<Record<Extract<Listed, { ok: false }>['why'], string>> = {
+  offline: 'No search engine could be reached.',
+  late: 'No search engine answered in time.',
+  unreadable: 'What the search engines answered was no list of phrases.',
+};
+
+/** What GritShip looked up for a look for new pages. Empty when it looked nothing up. */
+function typed(phrases: Listed | undefined): string {
+  if (!phrases) return '';
+  if (!phrases.ok) {
+    const why = UNTYPED[phrases.why] ?? 'GritShip could not look them up, and cannot tell why.';
+    return ` GritShip gave it no phrases from the autocomplete of a search engine, so it searched without them. ${why}`;
+  }
+  if (phrases.got === 0) {
+    return ' The autocomplete of the search engine completed nothing for this product, so it searched without phrases.';
+  }
+  const got = phrases.got === 1 ? 'one phrase' : `${phrases.got} phrases`;
+  const more = phrases.more ? `, and left out ${phrases.more} more` : '';
+  return ` GritShip gave it ${got} that people type, from the autocomplete of a search engine${more}.`;
+}
+
+/** How the last look for new pages ended. */
+export function sought(topics: Ran, zone?: string): string {
+  const when = moment(topics.at, zone);
+  if (!topics.ok) {
+    const why = topics.why === 'web' ? NO_SEARCH : reason(topics.why, topics.detail);
+    return `The look of Beacon for new pages of ${when} proposed none. ${why}`;
+  }
+  // The summary is the AI's own sentence, so it is shown as a quote.
+  const words = topics.summary ? ` It said: "${topics.summary}"` : '';
+  const added = topics.added === 0 ? 'no page' : pages(topics.added);
+  return `Claude Code last looked for new pages on ${when}, and proposed ${added}.${words}${typed(topics.phrases)}`;
+}
+
 /** How the last run of Beacon ended. */
 export function outcome(last: Ran, zone?: string): string {
   const when = moment(last.at, zone);
@@ -120,7 +183,7 @@ export function outcome(last: Ran, zone?: string): string {
 
 /**
  * What the screen says of Beacon, line by line: where Beacon stands, what went wrong when it
- * was asked to run, and then what a run would do or why none can begin now.
+ * was asked to run, and then what the two parts of a run would do or why none can begin now.
  */
 export function told(now: Now, zone?: string): Line[] {
   const said: Line[] = [];
@@ -131,12 +194,16 @@ export function told(now: Now, zone?: string): Line[] {
     });
   } else if (now.last) {
     said.push({ text: outcome(now.last, zone), problem: !now.last.ok });
+    if (now.topics) said.push({ text: sought(now.topics, zone), problem: !now.topics.ok });
   } else {
     said.push({ text: 'Beacon has not run for this project yet.', problem: false });
   }
   if (now.fault) said.push({ text: now.fault, problem: true });
   if (!now.atWork) {
-    said.push({ text: halt(now) ?? pledge(now.project, now.board.room), problem: false });
+    const stop = halt(now);
+    said.push({ text: stop ?? pledge(now.project, now.board.room), problem: false });
+    // What stops a run stops both of its parts, so the second one is said only of a run that can begin.
+    if (!stop) said.push({ text: seeks(now), problem: false });
   }
   return said;
 }

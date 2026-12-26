@@ -779,10 +779,10 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>After work that left no change, no folder and no branch are kept.</p>
 
       <h2 id="beacon">Beacon</h2>
-      <p>Beacon is the agent that helps the product to be found through search engines. Its first version does one thing: it finds search improvements for pages that already exist, and adds them to the list as tasks. Helm starts a run <a href="#runs">about once a week</a> while the switch “Run every week” on the screen of Beacon is on. In a new project it is on when the reading suggests Beacon. “Run Beacon now” on the same screen starts a run at once. Like Radar, Beacon reads and does nothing else.</p>
+      <p>Beacon is the agent that helps the product to be found through search engines. A run has two parts. First it checks the pages that the product has: it finds search improvements for them, and adds them to the list as tasks. Then it <a href="#new-pages">looks for pages that the product lacks</a>, and proposes each one as a task. Helm starts a run <a href="#runs">about once a week</a> while the switch “Run every week” on the screen of Beacon is on. In a new project it is on when the reading suggests Beacon. “Run Beacon now” on the same screen starts a run at once. Beacon reads, searches and writes tasks. It changes nothing.</p>
 
       <h3>What a run of Beacon does</h3>
-      <p>A run of Beacon is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
+      <p>The first part of a run is the check of the pages. It is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
       <ul>
         <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it.</li>
         <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
@@ -800,11 +800,28 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li>A page that says too little for a search engine to tell what it is about.</li>
       </ul>
 
+      <h3 id="new-pages">The look for new pages</h3>
+      <p>After a check of the pages that went well, Beacon looks for pages that the product lacks. This is keyword research without a paid tool. No source in it says how many people search for a phrase, so Beacon learns what people type and what a search engine shows for it, and no number. It has three steps.</p>
+      <ol>
+        <li><p><strong>Seeds.</strong> An AI without tools names at most five short phrases for what the product is and does. It works from what GritShip understood of the product, and any of the models for “Finding work” can do it.</p></li>
+        <li><p><strong>Phrases.</strong> GritShip itself, and no AI, asks the autocomplete of Google what people type after each seed. It asks in five forms: the seed alone, and with “how to”, “for”, “without” and “best”. So at most 25 phrases are completed in a run. When Google gives no answer, GritShip asks DuckDuckGo from then on. Neither wants a key or a sign-in, and neither promises that this stays so. The seeds go from your Mac to that search engine, and nothing else of the project goes with them. The AI of the next step gets at most 60 of the phrases that come back.</p></li>
+        <li><p><strong>The search.</strong> Claude Code gets the phrases and one tool, which searches the web. It has no file, no folder and no tool that opens a page. It is told to choose the phrases behind which a person wants something that the product gives, to make at most eight searches, and to judge by what a search shows: which kinds of pages they are, who made them, and what their titles promise. For a project with a website, it is told how a search shows whether the product has such a page already.</p></li>
+      </ol>
+      <ul>
+        <li><strong>At most three pages in a run.</strong> Each one is a task for one new page. It holds the phrases as people type them, what a search showed for them, the kind of page, the question that its opening answers, and what else such a searcher wants to know.</li>
+        <li><strong>Each page waits for you.</strong> What strangers wrote can have a part in every word of such a task. So Helm never gives it to Forge, and Forge writes the page only when you press its button, as with <a href="/docs/services#waits">a task from a run that got issues</a>. Forge then writes from the task and from the repo. It cannot search, and it is told to take every fact from the repo.</li>
+        <li><strong>It waits while three are open.</strong> While three pages that Beacon proposed are open on the list, a run is the check alone, and no seed is named. Close one, and the next run looks again.</li>
+        <li><strong>Only Claude Code searches.</strong> agy cannot search the web when it runs by itself. Without Claude Code, a run is the check alone, and the screen says so.</li>
+        <li><strong>No numbers.</strong> Beacon is told that it does not know how many people search for a phrase, how hard it is to be found for it, or where your product stands, and never to name such a number. It is told to state nothing about another product or site as a fact.</li>
+        <li><strong>What this job is told.</strong> It gets what GritShip understood of the product, and the titles of the pages that Beacon proposed before. It gets no other title of the list, and nothing of the repo: it reads the open web, and a page there could talk it into passing on what it was told. No task is added twice all the same. The eight searches are an instruction to the AI, and no tool counts them.</li>
+        <li><strong>When there are no phrases.</strong> When no seed was named, or no search engine answered, Claude Code searches from what it knows of the product, and the screen says why it got no phrases.</li>
+      </ul>
+
       <h3 id="beacon-limits">What Beacon does not do</h3>
       <ul>
-        <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. So Beacon does not know what people search for, or where your product stands in a search engine. It is told never to name a number of searches, a rank or a competitor.</li>
-        <li><strong>It proposes no new page.</strong> It proposes no new post and no new section either. Every task is a change to a page that exists now, to the sitemap or to the robots file.</li>
-        <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on one only when its last line says that Forge could do it alone, and you press the button or <a href="#give">Helm gives Forge the task</a>.</li>
+        <li><strong>The check looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. Only <a href="#new-pages">the look for new pages</a> searches, and that job reads nothing of the repo. Neither knows how many people search for a phrase, or where your product stands in a search engine. Both are told never to name a number of searches or a rank, and the check is told never to name a competitor.</li>
+        <li><strong>The check proposes no new page.</strong> It proposes no new post and no new section either. Every task of the check is a change to a page that exists now, to the sitemap or to the robots file. A new page comes from the look, and it never proposes a change to a page that exists.</li>
+        <li><strong>It changes nothing.</strong> A task of Beacon is words on the list, like a task of Radar. <a href="#forge">Forge</a> works on a task of the check only when its last line says that Forge could do it alone, and you press the button or <a href="#give">Helm gives Forge the task</a>. On a page that Beacon proposed, Forge works only when you press the button.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
         <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work, and the buttons of those wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
       </ul>
@@ -812,7 +829,7 @@ if (!page.ok || !text.includes('Add to cart')) {
 
       <h3>The tasks of Beacon</h3>
       <p>A task of Beacon stands on the same list as the others, and its row says that it is from Beacon. It has <a href="#task">the same parts</a>, and you can do with it <a href="#act">what you can do with any task</a>. The tasks of Beacon count toward <a href="#limits">the limits of the list</a>, and no task is added twice, whichever agent found it first.</p>
-      <p>How the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>, and the runs before it are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>. The tasks themselves are in <code>board.json</code>.</p>
+      <p>How each part of the last run of Beacon ended is kept in <code>growth.json</code> in <a href="/docs/files-on-your-mac#growth">the folder of the project</a>, and the runs before it are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>. The tasks themselves are in <code>board.json</code>.</p>
 
       <h3>What Beacon can say</h3>
       <dl class="says">
@@ -831,6 +848,18 @@ if (!page.ok || !text.includes('Add to cart')) {
         <div>
           <dt>“The run of Beacon of 25 December 2026 at 10:02 added no task.”</dt>
           <dd>The run could not do its work. The reason follows, in the words that <a href="#messages">a run of Radar</a> has for it. When Helm started the run, <a href="#failed">Helm tries it again</a>.</dd>
+        </div>
+        <div>
+          <dt>“Claude Code last looked for new pages on 25 December 2026 at 10:09, and proposed 2 pages.”</dt>
+          <dd>This is how <a href="#new-pages">the look for new pages</a> of a run ended. After that the screen quotes one sentence of the AI. Then it says how many phrases GritShip gave it from the autocomplete of a search engine, or why it gave none. The pages are tasks on the list.</dd>
+        </div>
+        <div>
+          <dt>“The look of Beacon for new pages of 25 December 2026 at 10:09 proposed none.”</dt>
+          <dd>The look could not do its work, and the reason follows. The check of the pages before it went well, and its tasks are on the list.</dd>
+        </div>
+        <div>
+          <dt>“After that check Beacon looks for pages that the product lacks, but not now.”</dt>
+          <dd>The next run is the check alone. The screen says why: Claude Code is not ready, and only Claude Code can search the web, or three pages that Beacon proposed are open on the list.</dd>
         </div>
         <div>
           <dt>“Beacon waits while Radar is at work: one run at a time spares your AI plan.”</dt>

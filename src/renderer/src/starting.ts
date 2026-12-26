@@ -37,7 +37,7 @@ export interface Step {
 /** What each agent does, said until it did it. */
 const DOES = {
   radar: 'Looks at the product and adds what is worth doing as tasks.',
-  beacon: 'Finds search improvements and adds them as tasks.',
+  beacon: 'Finds search improvements and pages that are missing, and adds them as tasks.',
   signal: 'Finds people who are worth an email and writes a draft for each.',
   forge: 'Changes the code for one task on a branch of its own.',
 };

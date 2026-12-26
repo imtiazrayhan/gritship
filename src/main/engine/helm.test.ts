@@ -190,6 +190,8 @@ const rest = { on: false, next: null, today: 0, again: null };
 const clock = { on: false, next: { ok: true, at: null } };
 /** What is known of Radar then. A project from before it had a switch keeps it at work. */
 const scouting = (at: string | null) => ({ on: true, next: { ok: true, at } });
+/** The numbers of Beacon's look for new pages, which a stand-in for Beacon gives like the real one. */
+const PAGES = { run: 3, waiting: 3 };
 /** A round in which Helm did nothing. A test adds what it did. */
 const quiet = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
 /** What helm.json holds. */
@@ -1718,7 +1720,7 @@ describe('round with Beacon and Signal', () => {
           ? { ...ranAt(0), at: at().toISOString() }
           : { ok: false, at: at().toISOString(), why: 'ai', detail: null };
         if (kept) put(root, 'growth', { last }, name);
-        return Promise.resolve({ last, running: false });
+        return Promise.resolve({ last, topics: null, running: false, limits: PAGES });
       },
       signal: (name: string): Promise<Signal> => {
         order.push('signal');
@@ -1918,7 +1920,7 @@ describe('round with Beacon and Signal', () => {
       beacon: () => {
         runs++;
         put(root, 'growth', { last: beacon });
-        return Promise.resolve({ last: beacon, running: false });
+        return Promise.resolve({ last: beacon, topics: null, running: false, limits: PAGES });
       },
       signal: () => {
         runs++;
@@ -2490,7 +2492,13 @@ describe('a run that Helm started and that failed', () => {
           const last = start('radar') as Ran;
           return Promise.resolve({ ...boardOf(name, root), last });
         },
-        beacon: () => Promise.resolve({ last: start('beacon') as Ran, running: false }),
+        beacon: () =>
+          Promise.resolve({
+            last: start('beacon') as Ran,
+            topics: null,
+            running: false,
+            limits: PAGES,
+          }),
         signal: (name: string) => {
           const last = start('signal') as Sought;
           return Promise.resolve({ ...signalOf(name, root), last });

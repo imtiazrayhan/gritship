@@ -53,7 +53,7 @@ export const AGENTS: readonly Agent[] = [
   {
     id: 'growth',
     name: 'Beacon',
-    does: 'Finds search improvements for pages that already exist.',
+    does: 'Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.',
     when: 'It fits when the product has public pages that people could find through a search engine.',
   },
   {

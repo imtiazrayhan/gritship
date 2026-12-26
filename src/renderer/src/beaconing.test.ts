@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Board, Ran, Task, Unrun } from '../../shared/board';
+import type { Board, Listed, Ran, Task, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
-import { halt, mark, offer, outcome, pledge, reason, told, turns, type Now } from './beaconing';
+import {
+  halt,
+  mark,
+  offer,
+  outcome,
+  pledge,
+  reason,
+  seeks,
+  sought,
+  told,
+  turns,
+  type Now,
+} from './beaconing';
 
 const ai = (claudeReady: boolean, agyReady: boolean): AiState => ({
   claude: {
@@ -79,6 +91,8 @@ const now = (more: Partial<Now> = {}): Now => ({
   ai: ai(true, true),
   board: board([], 5),
   last: null,
+  topics: null,
+  limits: { run: 3, waiting: 3 },
   atWork: false,
   radar: false,
   signal: false,
@@ -93,6 +107,21 @@ const AT_WORK =
 const NEVER = 'Beacon has not run for this project yet.';
 const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares your AI plan.';
 const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';
+/** What the second part of a run does, where nothing is in its way. */
+const SEEKS =
+  'After that check Beacon looks for pages that the product lacks. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most 3 pages to the list. Each one is a task that waits for you: Forge writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.';
+/** A page that Beacon proposed: its task waits for the user. */
+const proposal = (id: number, more: Partial<Task> = {}) =>
+  task(id, { agent: 'growth', outside: { able: true }, ...more });
+/** How a look for new pages ended. */
+const looked: Ran = {
+  ok: true,
+  at: '2026-12-25T10:09:00.000Z',
+  by: 'claude',
+  added: 2,
+  summary: 'People ask how to split rent.',
+  phrases: { ok: true, got: 37, more: 0 },
+};
 
 describe('offer', () => {
   it('says what the button of Beacon does, and that Beacon is at work', () => {
@@ -189,10 +218,10 @@ describe('halt', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'Beacon fetches the newest state of the repo, has an AI read its pages, and adds at most 5 tasks to the list: search improvements to pages that exist. It changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.',
+      'Beacon fetches the newest state of the repo, has an AI read its pages, and adds at most 5 tasks to the list: search improvements to pages that exist. This check changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.',
     );
     expect(pledge(code, 1)).toContain(
-      'adds at most one task to the list: a search improvement to a page that exists. It changes',
+      'adds at most one task to the list: a search improvement to a page that exists. This check changes',
     );
   });
 
@@ -279,10 +308,11 @@ describe('told', () => {
   const line = (text: string, problem = false) => ({ text, problem });
 
   it('says that Beacon never ran, and what a run would do', () => {
-    expect(told(now(), 'UTC')).toEqual([line(NEVER), line(pledge(code, 5))]);
+    expect(told(now(), 'UTC')).toEqual([line(NEVER), line(pledge(code, 5)), line(SEEKS)]);
     expect(told(now({ project: site, board: board([task(1)], 3) }), 'UTC')).toEqual([
       line(NEVER),
       line(pledge(site, 3)),
+      line(SEEKS),
     ]);
   });
 
@@ -290,10 +320,12 @@ describe('told', () => {
     expect(told(now({ last: good }), 'UTC')).toEqual([
       line(outcome(good, 'UTC')),
       line(pledge(code, 5)),
+      line(SEEKS),
     ]);
     expect(told(now({ last: bad }), 'UTC')).toEqual([
       line(outcome(bad, 'UTC'), true),
       line(pledge(code, 5)),
+      line(SEEKS),
     ]);
   });
 
@@ -325,6 +357,144 @@ describe('told', () => {
       line(outcome(good, 'UTC')),
       line(fault, true),
       line(pledge(code, 5)),
+      line(SEEKS),
     ]);
+  });
+});
+
+describe('seeks', () => {
+  const closed = { at: '2026-12-22T09:00:00.000Z', as: 'done' } as const;
+
+  it('says what the look for new pages does, what goes to a search engine, and that each page waits', () => {
+    expect(seeks(now())).toBe(SEEKS);
+    expect(seeks(now({ limits: { run: 1, waiting: 3 } }))).toContain(
+      'adds at most one page to the list',
+    );
+  });
+
+  it('says that only Claude Code can search the web, and that a run is the check alone then', () => {
+    expect(seeks(now({ ai: ai(false, true) }))).toBe(
+      'After that check Beacon looks for pages that the product lacks, but not now. Only Claude Code can search the web, and Claude Code is not ready. A run is the check alone.',
+    );
+  });
+
+  it('says that it waits while as many of its pages are open as it takes', () => {
+    const waits = board([proposal(1), proposal(2), proposal(3)], 5);
+
+    expect(seeks(now({ board: waits }))).toBe(
+      'After that check Beacon looks for pages that the product lacks, but not now. 3 pages that it proposed are open on the list. It looks again when fewer than 3 are open.',
+    );
+    expect(
+      seeks(now({ board: board([proposal(1)], 5), limits: { run: 3, waiting: 1 } })),
+    ).toContain(
+      'one page that it proposed is open on the list. It looks again when fewer than 1 are open.',
+    );
+  });
+
+  it('counts only the pages of Beacon that are open', () => {
+    const others = board(
+      [
+        proposal(1),
+        proposal(2),
+        // Closed, a search improvement of Beacon, and a task of another agent that waits too.
+        proposal(3, { closed }),
+        task(4, { agent: 'growth' }),
+        task(5, { agent: { id: 2, name: 'Triage' }, outside: { able: true } }),
+        task(6, { outside: { able: true } }),
+      ],
+      5,
+    );
+
+    expect(seeks(now({ board: others }))).toBe(SEEKS);
+  });
+});
+
+describe('sought', () => {
+  it('says when Claude Code looked for new pages, what it proposed, and what GritShip gave it', () => {
+    expect(sought(looked, 'UTC')).toBe(
+      'Claude Code last looked for new pages on 25 December 2026 at 10:09, and proposed 2 pages. It said: "People ask how to split rent." GritShip gave it 37 phrases that people type, from the autocomplete of a search engine.',
+    );
+    expect(
+      sought({ ...looked, added: 1, summary: '', phrases: { ok: true, got: 1, more: 12 } }, 'UTC'),
+    ).toBe(
+      'Claude Code last looked for new pages on 25 December 2026 at 10:09, and proposed one page. GritShip gave it one phrase that people type, from the autocomplete of a search engine, and left out 12 more.',
+    );
+    expect(sought({ ...looked, added: 0, summary: '', phrases: undefined }, 'UTC')).toBe(
+      'Claude Code last looked for new pages on 25 December 2026 at 10:09, and proposed no page.',
+    );
+  });
+
+  it('says that it searched without phrases, and why GritShip had none', () => {
+    const without = (phrases: Listed) =>
+      sought({ ...looked, summary: '', phrases }, 'UTC').replace(/^.*proposed 2 pages\. /, '');
+    const none =
+      'GritShip gave it no phrases from the autocomplete of a search engine, so it searched without them.';
+
+    expect(without({ ok: true, got: 0, more: 0 })).toBe(
+      'The autocomplete of the search engine completed nothing for this product, so it searched without phrases.',
+    );
+    expect(without({ ok: false, why: 'offline', tool: null })).toBe(
+      `${none} No search engine could be reached.`,
+    );
+    expect(without({ ok: false, why: 'late', tool: null })).toBe(
+      `${none} No search engine answered in time.`,
+    );
+    expect(without({ ok: false, why: 'unreadable', tool: null })).toBe(
+      `${none} What the search engines answered was no list of phrases.`,
+    );
+    expect(without({ ok: false, why: 'failed', tool: null })).toBe(
+      `${none} GritShip could not look them up, and cannot tell why.`,
+    );
+  });
+
+  it('says why a look proposed no page', () => {
+    expect(sought({ ok: false, at, why: 'later', detail: 'out of quota' }, 'UTC')).toBe(
+      'The look of Beacon for new pages of 25 December 2026 at 10:02 proposed none. No AI could do the run now: "out of quota". Try again later.',
+    );
+    // Only Claude Code searches the web. The sentence of a website that cannot be read is not this one.
+    expect(sought({ ok: false, at, why: 'web', detail: null }, 'UTC')).toBe(
+      'The look of Beacon for new pages of 25 December 2026 at 10:02 proposed none. Only Claude Code can search the web, and Claude Code is not ready.',
+    );
+    expect(sought({ ok: false, at, why: 'full', detail: '40' }, 'UTC')).toBe(
+      'The look of Beacon for new pages of 25 December 2026 at 10:02 proposed none. The board is full with 40 open tasks. Close some, and Beacon can add more.',
+    );
+  });
+});
+
+describe('told, of the look for new pages', () => {
+  const line = (text: string, problem = false) => ({ text, problem });
+
+  it('says how the last look ended after how the check ended, as a fault when it failed', () => {
+    const failed: Ran = { ok: false, at, why: 'later', detail: null };
+
+    expect(told(now({ last: good, topics: looked }), 'UTC')).toEqual([
+      line(outcome(good, 'UTC')),
+      line(sought(looked, 'UTC')),
+      line(pledge(code, 5)),
+      line(SEEKS),
+    ]);
+    expect(told(now({ last: good, topics: failed }), 'UTC')).toEqual([
+      line(outcome(good, 'UTC')),
+      line(sought(failed, 'UTC'), true),
+      line(pledge(code, 5)),
+      line(SEEKS),
+    ]);
+  });
+
+  it('says nothing of the look while Beacon is at work, or while no run can begin', () => {
+    expect(told(now({ atWork: true, last: good, topics: looked }), 'UTC')).toEqual([line(AT_WORK)]);
+    // What stops a run stops both of its parts.
+    expect(told(now({ radar: true }), 'UTC')).toEqual([line(NEVER), line(FOR_RADAR)]);
+  });
+
+  it('says in place of what the look would do why it does not begin', () => {
+    const waits = board([proposal(1), proposal(2), proposal(3)], 5);
+
+    expect(told(now({ board: waits }), 'UTC')).toEqual([
+      line(NEVER),
+      line(pledge(code, 5)),
+      line(seeks(now({ board: waits }))),
+    ]);
+    expect(told(now({ board: waits }), 'UTC')[2]?.text).toContain('but not now');
   });
 });

@@ -112,6 +112,9 @@ const old = (id: number, more: Partial<Task> = {}): Task => ({
 });
 const olds = (count: number) => Array.from({ length: count }, (_, n) => old(n + 1));
 
+/** The numbers of the look for new pages, as every answer about Beacon gives them. */
+const PAGES = { run: 3, waiting: 3 };
+
 const file = (root: string, what: 'board' | 'growth', name = 'thing') =>
   path.join(root, name, `${what}.json`);
 const putBoard = (root: string, board: unknown, name = 'thing') =>
@@ -206,7 +209,9 @@ describe('run', () => {
         added: 2,
         summary: 'Two pages share one title, and the sitemap leaves out the docs.',
       },
+      topics: null,
       running: false,
+      limits: PAGES,
     });
     expect(known('thing', root)).toEqual(beacon);
   });
@@ -389,7 +394,9 @@ describe('run', () => {
       const beacon = await run(name, { root, models: both, ask: ai.ask, refresh: repo.refresh });
       expect(beacon).toEqual({
         last: { ok: false, at: date, why: 'unknown', detail: null },
+        topics: null,
         running: false,
+        limits: PAGES,
       });
     }
     expect(ai.jobs).toHaveLength(0);
@@ -634,8 +641,10 @@ describe('run', () => {
 
     const beacon = await run('thing', { ...io, ask: tools().ask });
 
+    // The look for new pages has a place in the file too, and this run did not begin one.
     expect(JSON.parse(fs.readFileSync(file(root, 'growth'), 'utf8'))).toEqual({
       last: beacon.last,
+      topics: null,
     });
     expect(JSON.parse(fs.readFileSync(file(root, 'board'), 'utf8'))).toHaveProperty('last', radars);
 
@@ -983,7 +992,7 @@ describe('run', () => {
 describe('known', () => {
   it('knows of no run for a project whose Beacon never ran, or that is not there', () => {
     const root = projects();
-    const nothing = { last: null, running: false };
+    const nothing = { last: null, topics: null, running: false, limits: PAGES };
 
     expect(known('thing', root)).toEqual(nothing);
     expect(known('none', root)).toEqual(nothing);
@@ -1052,7 +1061,12 @@ describe('known', () => {
     ];
     for (const record of bad) {
       putRecord(root, record);
-      expect(known('thing', root), record).toEqual({ last: null, running: false });
+      expect(known('thing', root), record).toEqual({
+        last: null,
+        topics: null,
+        running: false,
+        limits: PAGES,
+      });
     }
   });
 

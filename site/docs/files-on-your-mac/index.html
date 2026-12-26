@@ -94,7 +94,7 @@
     project.json    <span class="say">the link of the project, and when it was added</span>
     profile.json    <span class="say">what an AI understood of it, after a reading</span>
     board.json      <span class="say">the tasks, after a run of Radar or of Beacon</span>
-    growth.json     <span class="say">how the last run of Beacon ended</span>
+    growth.json     <span class="say">how the two parts of the last run of Beacon ended</span>
     agents.json     <span class="say">your own agents, and how the last run of each ended</span>
     helm.json       <span class="say">the switches of Helm, and what it did</span>
     release.json    <span class="say">the switch of the release, the live page, and your script that tests it</span>
@@ -221,9 +221,17 @@
     "by": "claude",
     "added": 2,
     "summary": "Two pages share one title, and the sitemap leaves out the page of prices."
+  },
+  "topics": {
+    "ok": true,
+    "at": "2026-12-25T10:09:00.000Z",
+    "by": "claude",
+    "added": 2,
+    "summary": "People ask how to split a bill, and the product has no page that answers it.",
+    "phrases": { "ok": true, "got": 37, "more": 0 }
   }
 }</code></pre>
-      <p>This file says how the last run of <a href="/docs/tasks#beacon">Beacon</a> ended, in the form of <code>last</code> in <code>board.json</code>. The tasks that Beacon filed are in <code>board.json</code>, with the others. The file is named <code>growth</code> because that is the name of Beacon in saved files, as in <code>profile.json</code>. A run that could not begin, for example because the list was full, is not written here.</p>
+      <p>This file says how the two parts of the last run of <a href="/docs/tasks#beacon">Beacon</a> ended, each in the form of <code>last</code> in <code>board.json</code>. <code>last</code> is the check of the pages that exist. <code>topics</code> is <a href="/docs/tasks#new-pages">the look for new pages</a>, and it is <code>null</code> until the first one. Its <code>phrases</code> says how many phrases GritShip gave the AI from the autocomplete of a search engine, and how many more it left out, or <code>ok</code> is <code>false</code> there and <code>why</code> says what went wrong. The phrases themselves are not kept. A look that did not begin leaves <code>topics</code> as it was. The tasks that Beacon filed are in <code>board.json</code>, with the others. The file is named <code>growth</code> because that is the name of Beacon in saved files, as in <code>profile.json</code>. A run that could not begin, for example because the list was full, is not written here.</p>
 
       <h3 id="agents">agents.json</h3>
 <pre tabindex="0"><code>{
@@ -391,7 +399,7 @@
         <li>An address in <code>project.json</code> counts only in the form that the app writes. A folder without a <code>project.json</code> that names a repo or a website is left out of your projects.</li>
         <li>A <code>profile.json</code> that does not have this shape counts as “not read yet”.</li>
         <li>A <code>board.json</code> that does not have this shape is not used. The screen shows no task, and a run ends with “The file board.json of this project cannot be read”. GritShip does not write over such a file, because it can still hold your tasks. Repair it or delete it.</li>
-        <li>A <code>growth.json</code> that does not have this shape counts as “Beacon has not run”. GritShip writes a new one after the next run of Beacon.</li>
+        <li>A <code>growth.json</code> that does not have this shape counts as “Beacon has not run”. GritShip writes a new one after the next run of Beacon. When only one of its two parts has the shape, the other one counts as not run.</li>
         <li>An <code>agents.json</code> that does not have this shape is not used, also when only one agent in it breaks a rule for a name or an assignment. The screen shows no agent, none of them runs, and none can be added. GritShip does not write over such a file, because it holds your assignments. Correct it or move it away. An <code>often</code> with another word counts as <code>never</code>, and a <code>github</code> or a <code>gmail</code> with anything but <code>true</code> counts as <code>false</code>.</li>
         <li>A <code>helm.json</code> that does not have this shape counts as “off”, with no rounds and no task given to Forge. GritShip writes a new one when you turn a switch, or when Helm does something. <code>owed</code> counts only when it says <code>true</code>. When you take it out or delete the file before the first reading has ended, that reading starts no agent. <code>asks</code> counts only when it says <code>true</code> and <code>forge</code> does not. When you take it out, GritShip does not ask you, and Forge stays off until you turn its switch on.</li>
         <li>A <code>release.json</code> that does not have this shape counts as “off”. So does one that is on without the address of a page on the web: without a page to look at, nothing is released. A <code>script</code> that is not a plain name counts as none.</li>
@@ -483,7 +491,7 @@
         <li><strong>A session of Claude Code.</strong> A job is started so that Claude Code keeps no session of it.</li>
       </ul>
       <p><strong>agy does keep each job.</strong> It writes a record of its own, in <code>~/.gemini/antigravity-cli</code>, and that holds the whole request: with what <code>gh</code> read, with the numbers of your live page, and with the mails that an agent of your own got. This was seen with agy 1.6.4. GritShip does not write these files and does not delete them. The folder can also hold the records of your own work with agy.</p>
-      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon, of Signal or of an agent of your own, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. Before a run of Radar, the names and the versions of the packages in your lockfile <a href="/docs/tasks#advisories">go to the registry of npm</a>. Where you switched <a href="/docs/services#leaves">GitHub</a> on, what <code>gh</code> reads there goes to the vendor of the AI tool too. The same is true of the mails that an agent of your own gets, where you switched <a href="/docs/services#leaves">Gmail</a> on. To read them, GritShip signs in to Gmail with your app password. Where you switched <a href="/docs/services#leaves">page speed</a> on, GritShip loads your live page from your Mac, as a visitor does. The numbers and the address of the page go to the vendor of the AI tool with the request of Radar. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
+      <p>GritShip sends nothing to a server of its own, because it has none. What a reading, a run of Radar, of Beacon, of Signal or of an agent of your own, or the work of Forge opens goes to the vendor of the AI tool that reads it, Anthropic or Google, as it does when you use that tool yourself. Before a run of Radar, the names and the versions of the packages in your lockfile <a href="/docs/tasks#advisories">go to the registry of npm</a>. In a run of Beacon, a few short phrases for what the product is and does <a href="/docs/tasks#new-pages">go to the autocomplete of Google</a>, or to the one of DuckDuckGo when Google gives no answer. The searches that Claude Code then makes go out as they do when you use Claude Code yourself. Where you switched <a href="/docs/services#leaves">GitHub</a> on, what <code>gh</code> reads there goes to the vendor of the AI tool too. The same is true of the mails that an agent of your own gets, where you switched <a href="/docs/services#leaves">Gmail</a> on. To read them, GritShip signs in to Gmail with your app password. Where you switched <a href="/docs/services#leaves">page speed</a> on, GritShip loads your live page from your Mac, as a visitor does. The numbers and the address of the page go to the vendor of the AI tool with the request of Radar. An email that you send from GritShip goes to Google or to Resend, with the secret that you got from that service.</p>
 
       <h2 id="remove">Remove a project, or everything</h2>
       <p>The app has no button for this yet. It looks at the folders each time, so to delete a folder is enough.</p>
@@ -497,7 +505,7 @@
             <tr><td>Remove one project</td><td><code>~/.gritship/projects/your-repo</code></td></tr>
             <tr><td>Forget what an AI understood of a project</td><td><code>profile.json</code> in the folder of the project</td></tr>
             <tr><td>Forget the tasks of a project</td><td><code>board.json</code> in the folder of the project</td></tr>
-            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project. Where Helm has Beacon run, it then starts a run at its next look. The screen of Beacon still lists its past runs from <code>activity.json</code>, until you delete that file too.</td></tr>
+            <tr><td>Forget how the last run of Beacon ended</td><td><code>growth.json</code> in the folder of the project, which holds both of its parts. Where Helm has Beacon run, it then starts a run at its next look. The screen of Beacon still lists its past runs from <code>activity.json</code>, until you delete that file too.</td></tr>
             <tr><td>Remove all your own agents of a project</td><td><code>agents.json</code> in the folder of the project. Their tasks stay in <code>board.json</code>. To remove one agent, press “Remove” on its screen.</td></tr>
             <tr><td>Remove a change that Forge made</td><td>Nothing by hand: press “Discard the change” on the task. It removes the folder in <code>work</code> and the branch in the clone.</td></tr>
             <tr><td>Switch Helm off for a project, and forget its rounds and which tasks it gave Forge</td><td><code>helm.json</code> in the folder of the project</td></tr>

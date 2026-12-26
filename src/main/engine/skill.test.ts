@@ -183,7 +183,7 @@ describe('the skills of the app', () => {
   // A job that names a skill that is not there runs without one and says nothing. So a folder
   // with a name that no job uses would be a guide that no agent ever gets.
   it('each have the name of a job that asks for one', () => {
-    const jobs = ['radar', 'beacon', 'agents', 'forge', 'review', 'signal', 'helm'];
+    const jobs = ['radar', 'beacon', 'topics', 'agents', 'forge', 'review', 'signal', 'helm'];
     expect(names().filter((name) => !jobs.includes(name))).toEqual([]);
   });
 });
