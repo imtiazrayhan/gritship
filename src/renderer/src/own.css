@@ -1,1 +1,43 @@
 /* The screens of the agents of the user's own. What every screen shares is in app.css. */
+.tended header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* The user wrote it with line breaks. */
+.asked {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* The place for what was refused is there before it says something. It must not make a gap. */
+.tended .body > .told:empty {
+  margin-bottom: -8px;
+}
+
+.words > .told:empty {
+  margin-bottom: -6px;
+}
+
+.tended .row {
+  margin-top: 4px;
+}
+
+.pace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.pace label {
+  font-weight: 500;
+}
+
+.pace > :not(label, select) {
+  grid-column: 1 / -1;
+}

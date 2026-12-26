@@ -1,6 +1,9 @@
+// The parts of the screens of the user's own agents. OwnScreen.tsx and NewAgentScreen.tsx put them
+// together.
 import { useState, type FormEvent } from 'react';
 import type { Agent, Agents, Limits, Often, Source, Words } from '../../shared/agents';
 import type { Helm } from '../../shared/helm';
+import type { Project } from '../../shared/project';
 import type { Services } from '../../shared/services';
 import {
   ABOUT,
@@ -8,6 +11,7 @@ import {
   BY_HAND,
   called,
   full,
+  GETS,
   halt,
   hints,
   intro,
@@ -18,6 +22,7 @@ import {
   stands,
   type Now,
 } from './owning';
+import { More, Panel, Said, Switch } from './Parts';
 import { blocked } from './reading';
 import { lookedUp, NAMES, READS } from './serving';
 import { coming } from './steering';
@@ -28,17 +33,8 @@ const CHOICES: readonly Often[] = ['never', 'day', 'week'];
 const there = (services: Services | null) =>
   (Object.keys(NAMES) as Source[]).filter((what) => services?.[what]);
 
-/** What the user can do with these agents. The app is told the number of one, and never its name. */
-interface Acts {
-  run: (id: number) => void;
-  /** True when it was added. */
-  add: (words: Words) => Promise<boolean>;
-  /** True when it was changed. */
-  change: (id: number, words: Words) => Promise<boolean>;
-  remove: (id: number) => void;
-  pace: (id: number, often: Often) => void;
-  reads: (id: number, what: Source, on: boolean) => void;
-}
+/** Why something was not done: with the agent of this number, or with a new one when it is null. */
+type Refused = { at: number | null; text: string } | null;
 
 /**
  * The name and the assignment of an agent, to write or to change. The fields take more letters
@@ -73,10 +69,7 @@ function Form({
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await save({ name, assignment }))) return;
-    if (leave) return leave();
-    setName('');
-    setAssignment('');
+    if (await save({ name, assignment })) leave?.();
   };
 
   return (
@@ -88,7 +81,7 @@ function Form({
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <p className="about" id={`name-hint-${id}`}>
+      <p className="hint" id={`name-hint-${id}`}>
         {hint.name}
       </p>
       <label htmlFor={`assignment-${id}`}>Assignment</label>
@@ -99,14 +92,15 @@ function Form({
         value={assignment}
         onChange={(event) => setAssignment(event.target.value)}
       />
-      <p className="about" id={`assignment-hint-${id}`}>
+      <p className="hint" id={`assignment-hint-${id}`}>
         {hint.assignment}
       </p>
-      <div aria-live="polite">{refused && <p className="note problem">{refused}</p>}</div>
+      <Said line={refused === null ? null : { text: refused, problem: true }} />
       <div className="row">
         <button
           type="submit"
-          className="button"
+          // The screen of an agent has a filled button in its head already.
+          className={leave ? 'button' : 'button primary'}
           disabled={locked || !name.trim() || !assignment.trim()}
         >
           {does}
@@ -121,61 +115,163 @@ function Form({
   );
 }
 
-/** One agent: its words, how its last run ended, when Helm starts the next one, and its buttons. */
-function Item({
-  agent,
+/** What every part of one agent is told. */
+interface Told {
+  agent: Agent;
+  /** What the page knows of the project and of what goes on. Null until the app said what is on the board. */
+  now: Now | null;
+  atWork: boolean;
+}
+
+/** The button that has an agent run, in the head of its screen. */
+export function RunOwn({ agent, now, atWork, run }: Told & { run: (id: number) => void }) {
+  return (
+    <button
+      type="button"
+      className="button primary"
+      disabled={atWork || !now || halt(now) !== null}
+      onClick={() => run(agent.id)}
+    >
+      {offer(atWork)}
+    </button>
+  );
+}
+
+/** How the last run of an agent ended and what GritShip looked up for it, and what the next one does. */
+export function LastRun({ agent, now, atWork }: Told) {
+  const said = stands(agent, atWork);
+  const promise = now && !atWork && !halt(now) && pledge(now.project, now.board.room);
+
+  return (
+    <Panel title={atWork ? 'This run' : agent.last ? 'Last run' : 'First run'}>
+      <div className="body">
+        {/* This changes when Helm has the agent run, also when nobody touches the screen. */}
+        <div className="told" aria-live="polite">
+          <p className={said.problem ? 'note problem' : 'note'}>{said.text}</p>
+          {!atWork &&
+            lookedUp(agent.last, 'This agent').map((text) => (
+              <p className="note" key={text}>
+                {text}
+              </p>
+            ))}
+        </div>
+        {promise && (
+          <More title="What a run does">
+            <p className="note">{promise}</p>
+          </More>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/** When Helm starts the next run of an agent, or why it starts none. Null until the app said that. */
+function nextOf({ agent, now, atWork }: Told, helm: Helm | null): string | null {
+  if (agent.often === 'never') return BY_HAND;
+  const due = helm?.agents.find(({ id }) => id === agent.id)?.next;
+  if (!helm || !due || !now) return null;
+  return coming(called(agent.name), due, helm, { atWork, stop: blocked(now.project, now.ai) });
+}
+
+/** The words of an agent, how often Helm starts it and what it reads, with what the user can change. */
+export function Own({
+  helm,
+  gives,
   limits,
-  atWork,
-  free,
-  next,
   services,
   locked,
-  refused,
-  run,
+  refused: all,
   change,
   remove,
   pace,
   reads,
-}: Omit<Acts, 'add'> & {
-  agent: Agent;
+  ...told
+}: Told & {
+  helm: Helm | null;
+  /** True when Helm gives Forge tasks. */
+  gives: boolean;
   limits: Limits;
-  atWork: boolean;
-  /** True when a run can begin now. */
-  free: boolean;
-  /** When Helm starts the next run, or why it starts none. Null until the app said that. */
-  next: string | null;
+  /** The services of the project. Null until the app said how they stand. */
   services: Services | null;
   /** True while a change to these agents is on its way. */
   locked: boolean;
-  /** Why something was not done with this agent, when it was not. */
-  refused: string | null;
+  refused: Refused;
+  /** True when it was changed. */
+  change: (id: number, words: Words) => Promise<boolean>;
+  remove: (id: number) => void;
+  pace: (id: number, often: Often) => void;
+  reads: (id: number, what: Source, on: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [sure, setSure] = useState(false);
-  const { id } = agent;
-  const said = stands(agent, atWork);
+  const { agent, atWork } = told;
+  const { id, name } = agent;
+  const refused = all?.at === id ? all.text : null;
+  const next = nextOf(told, helm);
 
   return (
-    <section className="card" aria-label={agent.name}>
-      <header>
-        <h3>{agent.name}</h3>
-        {atWork && <span className="pill yes">At work</span>}
-      </header>
-      {editing ? (
-        <Form
-          id={String(id)}
-          words={agent}
-          limits={limits}
-          locked={locked}
-          refused={refused}
-          does="Save the change"
-          save={(words) => change(id, words)}
-          leave={() => setEditing(false)}
-        />
-      ) : (
-        <p className="asked">{agent.assignment}</p>
-      )}
-      <div className="words">
+    <section className="tended" aria-label={name}>
+      <div className="body">
+        <header>
+          <h3>{editing ? 'Name and assignment' : 'Assignment'}</h3>
+          {atWork && <span className="pill yes">At work</span>}
+        </header>
+        {editing ? (
+          <Form
+            id={String(id)}
+            words={agent}
+            limits={limits}
+            locked={locked}
+            refused={refused}
+            does="Save the change"
+            save={(words) => change(id, words)}
+            leave={() => setEditing(false)}
+          />
+        ) : (
+          <>
+            <p className="asked">{agent.assignment}</p>
+            <Said line={refused === null ? null : { text: refused, problem: true }} />
+            <div className="row">
+              <button
+                type="button"
+                className="button"
+                disabled={atWork || locked}
+                onClick={() => setEditing(true)}
+              >
+                Change
+              </button>
+              {sure ? (
+                <>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={atWork || locked}
+                    onClick={() => {
+                      setSure(false);
+                      remove(id);
+                    }}
+                  >
+                    Yes, remove it and keep its tasks
+                  </button>
+                  <button type="button" className="button" onClick={() => setSure(false)}>
+                    Keep it
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={atWork || locked}
+                  onClick={() => setSure(true)}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="pace">
         <label htmlFor={`often-${id}`}>Helm starts it</label>
         <select
           id={`often-${id}`}
@@ -191,184 +287,98 @@ function Item({
             </option>
           ))}
         </select>
+        {/* This changes when Helm has the agent run, also when nobody touches the screen. */}
+        <div aria-live="polite">{next && <p className="hint">{next}</p>}</div>
+        <More title="What this choice does">
+          <p className="hint">{rule(gives)}</p>
+        </More>
       </div>
       {there(services).map((what) => (
-        <div className="choice" key={what}>
-          <button
-            type="button"
-            role="switch"
-            className="switch"
-            aria-checked={agent[what]}
-            aria-label={`${agent.name} reads ${NAMES[what]}`}
-            disabled={locked}
-            onClick={() => reads(id, what, !agent[what])}
-          />
-          <span aria-hidden="true">Reads {NAMES[what]}</span>
-        </div>
+        <Switch
+          key={what}
+          label={`${name} reads ${NAMES[what]}`}
+          title={`Reads ${NAMES[what]}`}
+          words={GETS[what]}
+          on={agent[what]}
+          locked={locked}
+          turn={(on) => reads(id, what, on)}
+        >
+          <More>
+            <p className="hint">{READS[what]}</p>
+          </More>
+        </Switch>
       ))}
-      {/* These change when Helm has the agent run, also when nobody touches the screen. */}
-      <div className="told" aria-live="polite">
-        {next && <p className="note">{next}</p>}
-        <p className={said.problem ? 'note problem' : 'note'}>{said.text}</p>
-        {!atWork &&
-          lookedUp(agent.last, 'This agent').map((text) => (
-            <p className="note" key={text}>
-              {text}
-            </p>
-          ))}
-        {refused && !editing && <p className="note problem">{refused}</p>}
-      </div>
-      {!editing && (
-        <div className="row">
-          <button
-            type="button"
-            className="button primary"
-            disabled={atWork || !free}
-            onClick={() => run(id)}
-          >
-            {offer(atWork)}
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={atWork || locked}
-            onClick={() => setEditing(true)}
-          >
-            Change
-          </button>
-          {sure ? (
-            <>
-              <button
-                type="button"
-                className="button"
-                disabled={atWork || locked}
-                onClick={() => {
-                  setSure(false);
-                  remove(id);
-                }}
-              >
-                Yes, remove it and keep its tasks
-              </button>
-              <button type="button" className="button" onClick={() => setSure(false)}>
-                Keep it
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="button"
-              disabled={atWork || locked}
-              onClick={() => setSure(true)}
-            >
-              Remove
-            </button>
-          )}
-        </div>
-      )}
     </section>
   );
 }
 
-/** The agents of the user's own for one project: the list, and the form that adds one. */
-export function Yours({
+/** What an agent of the user's own can and cannot do, or that the record of them cannot be read. */
+export function Rules({
   known,
-  now,
-  helm,
+  project,
   gives,
-  services,
-  works,
-  locked,
-  refused,
-  fault,
-  add,
-  ...acts
-}: Acts & {
+}: {
   /** What is known of these agents. Null until the app said it. */
   known: Agents | null;
-  /** What the screen knows of the project and of what goes on. Null until the app said what is on the board. */
-  now: Now | null;
-  helm: Helm | null;
-  /** True when Helm gives Forge tasks. */
+  project: Project;
   gives: boolean;
-  /** The services of the project. Null until the app said how they stand. */
-  services: Services | null;
-  /** The number of the agent that is at work, or null. */
-  works: number | null;
-  /** True while a change to these agents is on its way. */
-  locked: boolean;
-  /** Why something was not done: with the agent of this number, or with a new one when it is null. */
-  refused: { at: number | null; text: string } | null;
-  /** What went wrong when the app was asked about these agents or for a run, if anything did. */
-  fault: string | null;
 }) {
-  const agents = known?.agents ?? [];
-  const halted = now && halt(now);
-  // Where there is one agent only and it is at work, no other one waits for it.
-  const alone = works !== null && agents.length === 1;
-
-  /** When Helm starts the next run of an agent. */
-  const next = ({ id, name, often }: Agent) => {
-    if (often === 'never') return BY_HAND;
-    const due = helm?.agents.find((one) => one.id === id)?.next;
-    if (!helm || !due || !now) return null;
-    const stop = blocked(now.project, now.ai);
-    return coming(called(name), due, helm, { atWork: works === id, stop });
-  };
+  if (!known) return null;
+  const words = known.agents.length ? [ABOUT, rule(gives)] : intro(project);
 
   return (
-    <section className="plan yours" aria-label="Your agents">
-      <h2>Your agents</h2>
-      {known?.readable &&
-        now &&
-        (agents.length
-          ? [ABOUT, rule(gives), ...there(services).map((what) => READS[what])]
-          : intro(now.project)
-        ).map((text) => (
-          <p className="about" key={text}>
-            {text}
-          </p>
-        ))}
-      {known && !known.readable && <p className="note problem">{BROKEN}</p>}
-      {known && agents.length > 0 && (
-        <div className="tasks">
-          {agents.map((agent) => (
-            <Item
-              key={agent.id}
-              agent={agent}
-              limits={known.limits}
-              atWork={works === agent.id}
-              free={now !== null && halted === null}
-              next={next(agent)}
-              services={services}
-              locked={locked}
-              refused={refused?.at === agent.id ? refused.text : null}
-              {...acts}
-            />
-          ))}
-        </div>
+    <Panel label="Your agents">
+      {known.readable && (
+        <header>
+          <h2>What it can and cannot do</h2>
+        </header>
       )}
-      <div className="told" aria-live="polite">
-        {fault && <p className="note problem">{fault}</p>}
-        {now && agents.length > 0 && !alone && (
-          <p className="note">{halted ?? pledge(now.project, now.board.room)}</p>
+      <div className="body">
+        {known.readable ? (
+          words.map((text) => (
+            <p className="about" key={text}>
+              {text}
+            </p>
+          ))
+        ) : (
+          <p className="note problem">{BROKEN}</p>
         )}
       </div>
-      {known?.readable &&
-        (agents.length < known.limits.agents ? (
-          <details className="own">
-            <summary>Add an agent of your own</summary>
-            <Form
-              id="new"
-              limits={known.limits}
-              locked={locked}
-              refused={refused?.at === null ? refused.text : null}
-              does="Add the agent"
-              save={add}
-            />
-          </details>
+    </Panel>
+  );
+}
+
+/** The form that adds an agent, or that the project takes no more. Nothing while the record cannot be read. */
+export function AddAgent({
+  known,
+  locked,
+  refused,
+  add,
+}: {
+  known: Agents | null;
+  locked: boolean;
+  refused: Refused;
+  /** True when it was added. */
+  add: (words: Words) => Promise<boolean>;
+}) {
+  if (!known?.readable) return null;
+
+  return (
+    <Panel label="Add an agent of your own">
+      <div className="body">
+        {known.agents.length < known.limits.agents ? (
+          <Form
+            id="new"
+            limits={known.limits}
+            locked={locked}
+            refused={refused?.at === null ? refused.text : null}
+            does="Add the agent"
+            save={add}
+          />
         ) : (
           <p className="note">{full(known.limits)}</p>
-        ))}
-    </section>
+        )}
+      </div>
+    </Panel>
   );
 }

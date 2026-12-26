@@ -1,6 +1,7 @@
-// The agents of the user's own, drawn as text without a window: what stands there before the first
-// one, what each has on its card, and which buttons are on. What the sentences say is tested in
+// The parts of the screens of the user's own agents, drawn as text without a window: what stands
+// there before the first one, what each one has, and which buttons are on. What the sentences say is tested in
 // owning.test.ts and steering.test.ts.
+import { Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Agent, Agents } from '../../shared/agents';
@@ -8,9 +9,10 @@ import type { AiState } from '../../shared/ai';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Services } from '../../shared/services';
-import { ABOUT, BROKEN, BY_HAND, full, halt, intro, pledge, rule } from './owning';
+import { ABOUT, BROKEN, BY_HAND, full, halt, halted, intro, pledge, rule } from './owning';
+import { Said } from './Parts';
 import { READS } from './serving';
-import { Yours } from './Yours';
+import { AddAgent, LastRun, Own, Rules, RunOwn } from './Yours';
 
 const ai: AiState = {
   claude: {
@@ -93,7 +95,7 @@ const rest = {
   reading: false,
 };
 
-/** The section as HTML, with the quotes as a reader sees them. */
+/** The parts as HTML, those of each agent and then the form, with the quotes as a reader sees them. */
 const drawn = (
   agents: Agents | null,
   {
@@ -107,23 +109,44 @@ const drawn = (
   } = {},
 ) =>
   renderToStaticMarkup(
-    <Yours
-      known={agents}
-      now={now}
-      helm={lead}
-      gives={false}
-      services={services}
-      works={works}
-      locked={locked}
-      refused={refused}
-      fault={fault}
-      run={() => {}}
-      add={() => Promise.resolve(true)}
-      change={() => Promise.resolve(true)}
-      remove={() => {}}
-      pace={() => {}}
-      reads={() => {}}
-    />,
+    <>
+      <Rules known={agents} project={project} gives={false} />
+      {agents ? (
+        agents.agents.map((one) => {
+          const atWork = works === one.id;
+          return (
+            <Fragment key={one.id}>
+              <RunOwn agent={one} now={now} atWork={atWork} run={() => {}} />
+              <Said line={halted({ now, atWork, fault })} />
+              <LastRun agent={one} now={now} atWork={atWork} />
+              <Own
+                agent={one}
+                limits={agents.limits}
+                now={now}
+                atWork={atWork}
+                helm={lead}
+                gives={false}
+                services={services}
+                locked={locked}
+                refused={refused}
+                change={() => Promise.resolve(true)}
+                remove={() => {}}
+                pace={() => {}}
+                reads={() => {}}
+              />
+            </Fragment>
+          );
+        })
+      ) : (
+        <Said line={halted({ now, atWork: false, fault })} />
+      )}
+      <AddAgent
+        known={agents}
+        locked={locked}
+        refused={refused}
+        add={() => Promise.resolve(true)}
+      />
+    </>,
   ).replaceAll('&quot;', '"');
 /** The words on each button, with a mark on the ones that are off. */
 const buttons = (html: string) =>
