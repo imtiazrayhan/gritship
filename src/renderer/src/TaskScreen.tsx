@@ -195,6 +195,11 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             ))}
           </div>
         )}
+        {forge.task === id && typeof acts?.stop === 'function' && (
+          <button type="button" className="button" onClick={acts.stop}>
+            Stop
+          </button>
+        )}
         <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />
       </Head>
       <Said line={said.task ? { text: refused(said.task, id), problem: true } : null} />

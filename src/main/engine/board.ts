@@ -45,6 +45,7 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { withScope } from './exec';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -1130,7 +1131,9 @@ export async function run(name: unknown, io: Partial<Io> & Extra = {}): Promise<
   const folder = path.join(at.root, project.name);
   let going = running.get(folder);
   if (!going) {
-    going = once(project, folder, at).finally(() => running.delete(folder));
+    going = withScope(project.name, () => once(project, folder, at)).finally(() =>
+      running.delete(folder),
+    );
     running.set(folder, going);
   }
   return boardOf(folder, await going);

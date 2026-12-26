@@ -21,11 +21,12 @@ import {
 } from './engine/board';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
-import { stopAll } from './engine/exec';
+import { stopAll, stopScope } from './engine/exec';
 import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
 import {
   agree,
   known as helmOf,
+  pauseAll,
   round,
   tick,
   turn,
@@ -222,6 +223,7 @@ function start(): void {
   // The page also asks this to hear how a reading ends that goes on. Only a plain yes says so.
   answer('projects:read', (name, going) => read(name, alone, going === true));
   answer('projects:correct', (name, words) => correct(name, words));
+  answer('projects:stop', (name) => stopScope(name));
   answer('board:known', (name) => boardOf(name));
   answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the
@@ -257,6 +259,11 @@ function start(): void {
   answer('helm:round', (name) =>
     round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),
   );
+  answer('helm:pause-all', () => {
+    const paused = pauseAll();
+    freshMenu();
+    return paused;
+  });
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));

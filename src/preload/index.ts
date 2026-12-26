@@ -14,6 +14,7 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('projects:known', name),
     read: (name, going) => ipcRenderer.invoke('projects:read', name, going),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),
+    stop: (name) => ipcRenderer.invoke('projects:stop', name),
   },
   board: {
     known: (name) => ipcRenderer.invoke('board:known', name),
@@ -46,6 +47,7 @@ const bridge: Bridge = {
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
     answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),
     round: (name) => ipcRenderer.invoke('helm:round', name),
+    pauseAll: () => ipcRenderer.invoke('helm:pause-all'),
   },
   forge: {
     known: (name) => ipcRenderer.invoke('forge:known', name),

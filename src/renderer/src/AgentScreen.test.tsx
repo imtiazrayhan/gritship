@@ -98,4 +98,28 @@ describe('the screen of an agent', () => {
     );
     expect(drawn()).not.toContain('<details');
   });
+
+  it('shows a Stop button while this agent is working', () => {
+    const html = renderToStaticMarkup(
+      <AgentScreen
+        desk={{ project: { name: 'thing' }, acts: { stop: () => {} } } as unknown as Desk}
+        state={
+          {
+            facts: {
+              board,
+              log,
+              beacon: { running: true },
+              forge: { task: null, step: null },
+            },
+            doing: {},
+            said: {},
+          } as unknown as State
+        }
+        who="beacon"
+        name="Beacon"
+        numbers={[]}
+      />,
+    );
+    expect(html).toContain('>Stop</button>');
+  });
 });

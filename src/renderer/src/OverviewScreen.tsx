@@ -7,7 +7,7 @@ import {
   waitsForYou,
   week,
 } from './counting';
-import type { Screen } from './desk';
+import { working, type Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
 import { FirstRun } from './FirstRun';
@@ -140,9 +140,24 @@ export function OverviewScreen({ desk, state, ai }: Screen) {
     ...(agents?.agents ?? []).map(({ id, name }) => ({ who: id, name })),
   ];
 
+  const works = working(state);
+  const anyWorking =
+    works.reading ||
+    works.helm ||
+    works.radar ||
+    works.beacon ||
+    works.signal ||
+    works.own !== null ||
+    state.facts.forge.task !== null;
+
   return (
     <>
       <Head title="Overview" sub={today()}>
+        {anyWorking && typeof desk.acts?.stop === 'function' && (
+          <button type="button" className="button" onClick={desk.acts.stop}>
+            Stop running job
+          </button>
+        )}
         {known && (
           <a className="button primary" href={to(project.name, { on: 'new-task' })}>
             Add task

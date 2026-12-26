@@ -26,6 +26,7 @@ import type {
 } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { data, isDate, lines, object, text } from './board';
+import { withScope } from './exec';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot } from './project';
@@ -717,7 +718,9 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
   const folder = path.join(at.root, project.name);
   let going = running.get(folder);
   if (!going) {
-    going = once(project, folder, at).finally(() => running.delete(folder));
+    going = withScope(project.name, () => once(project, folder, at)).finally(() =>
+      running.delete(folder),
+    );
     running.set(folder, going);
   }
   return signalOf(folder, at.now(), await going);

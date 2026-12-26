@@ -292,4 +292,36 @@ describe('one task', () => {
     expect(drawn(null, { said: { radar: 'It broke.' } })).toContain('It broke.');
     expect(drawn(null, { said: { radar: 'It broke.' } })).not.toContain('Looking…');
   });
+
+  it('shows a Stop button while Forge is working on this task', () => {
+    const stop = vi.fn();
+    pressed.length = 0;
+    const html = renderToStaticMarkup(
+      <TaskScreen
+        {...({
+          desk: {
+            project: { name: 'thing', repo: 'https://github.com/o/thing', site: null },
+            acts: { ...acts, stop },
+          },
+          state: {
+            facts: {
+              board: { tasks: [task], last: null, limits: { open: 40, run: 5 } },
+              helm: { on: true, waits: [] },
+              forge: { task: 9, step: 'code' },
+              beacon: null,
+              agents: null,
+              release: null,
+            },
+            doing: {},
+            said: {},
+          },
+          ai: { models: {} },
+        } as unknown as Screen)}
+        id={9}
+      />,
+    );
+    expect(html).toContain('>Stop</button>');
+    press('Stop');
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
 });

@@ -20,6 +20,7 @@ import {
 } from './ask';
 import { claude } from './claude';
 import { aiState } from './connect';
+import { withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
 import { skill } from './skill';
@@ -318,7 +319,7 @@ export function read(name: unknown, io: Partial<Io> = {}): Promise<Read> {
   let going = reading.get(folder);
   if (!going) {
     failed.delete(folder);
-    going = once(project, folder, at)
+    going = withScope(project.name, () => once(project, folder, at))
       .then((did) => {
         if (!did.ok) failed.set(folder, { why: did.why, detail: did.detail });
         return did;

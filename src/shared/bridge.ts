@@ -35,6 +35,8 @@ export interface Bridge {
     read(name: string, going?: boolean): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
     correct(name: string, words: { about: string; audience: string }): Promise<Read>;
+    /** Stops any AI or check subprocess currently running for this project. */
+    stop(name: string): Promise<boolean>;
   };
   board: {
     /** The tasks of a project, how the last run of Radar ended, and whether one goes on. No AI is asked. */
@@ -104,6 +106,8 @@ export interface Bridge {
      * Helm has other agents work: the round ends when the last of them is done.
      */
     round(name: string): Promise<Helm>;
+    /** Turns Helm autopilot off across every project. Returns how many projects were paused. */
+    pauseAll(): Promise<number>;
   };
   forge: {
     /** The task of a project that Forge works on now, if any, and what goes on for it. No AI is asked. */

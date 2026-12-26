@@ -28,6 +28,7 @@ import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
+import { withScope } from './exec';
 import {
   able,
   data,
@@ -1055,7 +1056,9 @@ export async function round(name: unknown, io: Partial<Io> = {}, force = true): 
   const folder = path.join(root, project.name);
   let now = going.get(folder);
   if (!now) {
-    now = once(project, folder, at, force).finally(() => going.delete(folder));
+    now = withScope(project.name, () => once(project, folder, at, force)).finally(() =>
+      going.delete(folder),
+    );
     going.set(folder, now);
   }
   await now;
@@ -1084,6 +1087,21 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
 /** Switches Helm on or off for a project. */
 export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'on', on, root);
+
+/** Switches Helm autopilot off across every project that has it on. Returns how many were paused. */
+export function pauseAll(root = projectsRoot): number {
+  let paused = 0;
+  for (const project of list(root)) {
+    const folder = path.join(root, project.name);
+    const saved = load(folder);
+    if (!saved.on) continue;
+    const next = { ...saved, on: false };
+    delete next.owed;
+    save(folder, next);
+    paused++;
+  }
+  return paused;
+}
 
 /** Switches on or off that Helm gives Forge tasks of a project. */
 export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>

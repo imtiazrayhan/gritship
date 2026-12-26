@@ -171,6 +171,10 @@ export interface Acts {
   disconnect(service: Service): void;
   /** Saves or clears the optional default signature of a connected mail account. */
   signature(service: Service, text: string): void;
+  /** Stops any AI or check subprocess currently running for this project. */
+  stop(): void;
+  /** Switches Helm autopilot off across every project. */
+  pauseAll(): void;
 }
 
 export interface Desk {
@@ -517,6 +521,18 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
               problem: false,
             });
           }
+        },
+      ),
+    stop: () => {
+      void app.projects.stop(name).finally(() => void glance());
+    },
+    pauseAll: () =>
+      void act(
+        ['helm', 'turn'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => {
+          await app.helm.pauseAll();
+          take({ helm: await app.helm.known(name) });
         },
       ),
     answer: (start) => {

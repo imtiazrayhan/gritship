@@ -53,7 +53,7 @@ import {
 } from './board';
 import { check, type Live } from './check';
 import { aiState } from './connect';
-import { exec } from './exec';
+import { exec, withScope } from './exec';
 import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
@@ -1248,15 +1248,17 @@ export function work(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
           : null;
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   const begun: Going = { id: task.id, step: 'code' };
-  const done = once(project, folder, task.id, at, begun).finally(() => {
-    going.delete(folder);
-    if (!begun.began) return;
-    // Whatever stopped it: work that began has an end in the log, unless the app was closed.
-    const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
-    // A board that could not take this work still says how the work before it ended.
-    const own = did?.at === task.forged?.at ? undefined : did;
-    note(folder, ended(task.id, own, new Date().toISOString()));
-  });
+  const done = withScope(project.name, () => once(project, folder, task.id, at, begun)).finally(
+    () => {
+      going.delete(folder);
+      if (!begun.began) return;
+      // Whatever stopped it: work that began has an end in the log, unless the app was closed.
+      const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
+      // A board that could not take this work still says how the work before it ended.
+      const own = did?.at === task.forged?.at ? undefined : did;
+      note(folder, ended(task.id, own, new Date().toISOString()));
+    },
+  );
   going.set(folder, Object.assign(begun, { done }));
   return done;
 }
@@ -1279,7 +1281,9 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
   if (!change?.ok || !ours(adminOf(cloneOf(folder), task.id), workOf(folder, task.id))) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to check.'));
   }
-  const done = examine(project, folder, task.id, change.at, at).finally(() => going.delete(folder));
+  const done = withScope(project.name, () =>
+    examine(project, folder, task.id, change.at, at),
+  ).finally(() => going.delete(folder));
   going.set(folder, { id: task.id, step: 'checks', done });
   return done;
 }
@@ -1301,7 +1305,7 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
   if (!change?.ok || !ours(adminOf(cloneOf(folder), task.id), workOf(folder, task.id))) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to push.'));
   }
-  const done = send(folder, task)
+  const done = withScope(project.name, () => send(folder, task))
     .then((result): Forging => {
       const noted = pushed(project.name, task.id, change.at, result, root);
       if (noted.ok) return { ok: true, board: noted.board };
