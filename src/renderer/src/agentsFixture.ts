@@ -40,6 +40,7 @@ export const helm: Helm = {
   looks: at('13:47'),
   waits: [],
   rounds: [],
+  radar: { on: true, next: { ok: true, at: at('10:05', 26) } },
   beacon: { on: true, next: { ok: true, at: at('13:00', 30) } },
   signal: { on: false, next: { ok: true, at: null } },
   agents: [],

@@ -12,7 +12,7 @@ import type { Sought } from '../../shared/signal';
 import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
-import { known as helmOf, PACE, tick, turn, turnBeacon, turnForge } from './helm';
+import { known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf } from './release';
@@ -56,6 +56,8 @@ function world() {
   /** What a job throws, by its name. */
   const bad = new Map<string, Error>();
   const count = { now: 0, most: 0 };
+  /** What the next reading says of each agent. A test changes it. */
+  const verdicts = structuredClone(answer.agents);
   const job = async <T>(what: string, does: () => T | Promise<T>): Promise<T> => {
     order.push(what);
     count.most = Math.max(count.most, ++count.now);
@@ -92,7 +94,7 @@ function world() {
       // The job names the project by its folder, or by the pages that it can fetch.
       ask: (one: Job) =>
         job(`read ${one.cwd ? path.basename(path.dirname(one.cwd)) : one.sites?.[0]}`, () => ({
-          value: answer,
+          value: { ...answer, agents: verdicts },
           by: 'claude' as const,
         })),
     },
@@ -130,7 +132,7 @@ function world() {
     },
   };
   const world = {
-    ...{ root, order, io, count, bad, hold, put },
+    ...{ root, order, io, count, bad, hold, put, verdicts },
     /** Lets a job end that `hold` names, once it began. */
     end: async (what: string) => {
       await vi.waitFor(() => expect(held.has(what)).toBe(true));
@@ -175,7 +177,10 @@ function origin(): string {
 
 const REPO = 'github.com/owner/thing';
 const SITE = 'example.com';
-const all = { on: true, forge: { on: true }, beacon: { on: true }, signal: { on: true } };
+const all = {
+  ...{ on: true, forge: { on: true }, radar: { on: true } },
+  ...{ beacon: { on: true }, signal: { on: true } },
+};
 const none = { on: false, forge: { on: false }, beacon: { on: false }, signal: { on: false } };
 
 afterEach(async () => {
@@ -413,6 +418,96 @@ describe('the start that is owed', () => {
     expect(order).toHaveLength(done);
     // Only a plain yes is one.
     expect(await read('nothing', io, true)).toMatchObject({ ok: false, why: 'unknown' });
+  });
+});
+
+describe('an agent that the reading does not suggest', () => {
+  /** The agents as the reading names them, as Helm does, and the job of each. */
+  const four = [
+    ['board', 'radar'],
+    ['coder', 'forge'],
+    ['growth', 'beacon'],
+    ['outreach', 'signal'],
+  ] as const;
+  const on = (root: string) => {
+    const helm = helmOf('thing', root);
+    return four.map(([, who]) => who).filter((who) => helm[who].on);
+  };
+  const hours = (many: number) => () => new Date(Date.now() + many * 3_600_000);
+
+  it.each(four)('does not start, and the others do: %s', async (id, who) => {
+    const { root, io, order, over, verdicts } = world();
+    verdicts[id].fits = false;
+
+    await add(REPO, io);
+    await over('thing');
+
+    const others = four.map(([, one]) => one).filter((one) => one !== who);
+    expect(helmOf('thing', root).on).toBe(true);
+    expect(on(root)).toEqual(others);
+    expect(order).not.toContain(`${who} thing`);
+    // Also not later, when a run of it would be due by the clock.
+    await tick({ ...io.helm, root, now: hours(200) });
+    expect(order).not.toContain(`${who} thing`);
+    expect(order.filter((what) => what === 'beacon thing')).toHaveLength(who === 'beacon' ? 0 : 2);
+  });
+
+  it('leaves Helm on when it is each of the four, and then nothing works', async () => {
+    const { root, io, order, over, verdicts } = world();
+    for (const [id] of four) verdicts[id].fits = false;
+
+    await add(REPO, io);
+    await over('thing');
+    await tick({ ...io.helm, root, now: hours(200) });
+
+    expect(helmOf('thing', root)).toMatchObject({ on: true, rounds: [] });
+    expect(on(root)).toEqual([]);
+    expect(order).toEqual(['read thing']);
+  });
+
+  it('starts once the owner switches it on', async () => {
+    const { root, io, order, over, verdicts } = world();
+    verdicts.board.fits = false;
+    await add(REPO, io);
+    await over('thing');
+
+    turnRadar('thing', true, root);
+    await tick({ ...io.helm, root });
+
+    expect(order.at(-1)).toBe('forge thing');
+    expect(order).toContain('radar thing');
+  });
+
+  // The start settles once.
+  it('is not switched on by a later reading that suggests it, nor another off that it does not', async () => {
+    const { root, io, over, verdicts } = world();
+    verdicts.board.fits = false;
+    verdicts.outreach.fits = false;
+    await add(REPO, io);
+    await over('thing');
+    expect(on(root)).toEqual(['forge', 'beacon']);
+
+    for (const [id] of four) verdicts[id].fits = !verdicts[id].fits;
+    expect(await read('thing', io)).toMatchObject({ ok: true });
+    await over('thing');
+
+    expect(on(root)).toEqual(['forge', 'beacon']);
+  });
+
+  it('is off before the start as the others are, also when the owner settles that by a switch', async () => {
+    const { root, io, order, over, bad } = world();
+    bad.set('read thing', new Error('boom'));
+    await add(REPO, io);
+    await over('thing');
+    expect(helmOf('thing', root).radar.on).toBe(false);
+
+    turn('thing', true, root);
+    bad.clear();
+    await read('thing', io);
+    await tick({ ...io.helm, root });
+
+    expect(on(root)).toEqual([]);
+    expect(order).toEqual(['read thing', 'read thing']);
   });
 });
 

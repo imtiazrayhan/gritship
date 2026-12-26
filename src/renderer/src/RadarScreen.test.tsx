@@ -6,6 +6,7 @@ import type { Ran } from '../../shared/board';
 import {
   at,
   filled,
+  helm,
   NOW,
   numbers,
   ran,
@@ -17,6 +18,7 @@ import {
   whole,
 } from './agentsFixture';
 import { RadarScreen } from './RadarScreen';
+import { cadence, routine } from './steering';
 
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
 afterEach(() => vi.useRealTimers());
@@ -57,13 +59,39 @@ describe('the screen of Radar', () => {
     ]);
   });
 
-  it('lists the runs, and has no switch', () => {
+  it('lists the runs', () => {
     const html = drawn(known);
 
     expect(seen(html)).toMatch(/10:05\s+2 tasks\s+A link leads nowhere\./);
     expect(seen(html)).toMatch(/Yesterday\s+1 task\s+No title\./);
-    expect(switches(html)).toEqual([]);
     expect(seen(drawn())).toContain('The log has no run of Radar yet.');
+  });
+
+  it('has the switch with which Helm starts it, with one short line under it', () => {
+    const html = drawn(known);
+
+    expect(switches(html)).toEqual([['Helm has Radar run for this project by itself', true]]);
+    expect(seen(html)).toContain('Run every day');
+    expect(seen(html)).toContain(cadence('radar', helm.pace).words);
+    // What it does and costs is folded away, and there before the switch is turned.
+    const off = { helm: { ...helm, radar: { ...helm.radar, on: false } } };
+    for (const text of routine('radar', false, helm.pace, true)) {
+      expect(whole(drawn({ ...known, ...off }))).toContain(text);
+    }
+    expect(switches(drawn({ ...known, ...off }))[0]?.[1]).toBe(false);
+    expect(numbers(drawn({ ...known, ...off }))[0]).toEqual([
+      'Last run',
+      '10:05',
+      'Only you start it',
+    ]);
+  });
+
+  it('says why the switch was not turned, and no word of Helm about a look', () => {
+    const said = (problem: boolean) =>
+      seen(drawn(known, { said: { helm: { text: 'No answer.', problem } } }));
+
+    expect(said(true)).toContain('No answer.');
+    expect(said(false)).not.toContain('No answer.');
   });
 
   it('folds away how the last run ended, what was looked up for it and what a run does', () => {

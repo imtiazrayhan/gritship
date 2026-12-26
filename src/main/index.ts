@@ -23,6 +23,7 @@ import {
   turn,
   turnBeacon,
   turnForge,
+  turnRadar,
   turnSignal,
   watch,
 } from './engine/helm';
@@ -227,6 +228,7 @@ function start(): void {
     return helm;
   });
   answer('helm:forge', (name, on) => turnForge(name, on));
+  answer('helm:radar', (name, on) => turnRadar(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   answer('helm:round', (name) => round(name, { agent: startAgent, radar: startRadar }));

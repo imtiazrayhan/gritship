@@ -1,14 +1,16 @@
 import { AgentScreen } from './AgentScreen';
 import { dayOf, filed, runsOf, type Run } from './counting';
 import { working, type Screen } from './desk';
+import { Every } from './Lead';
 import type { Stat } from './Parts';
+import { blocked } from './reading';
 import { halt, listed, parted, starts, told, type Now } from './running';
 import { when } from './telling';
 import './agents.css';
 
-/** The agent that finds the work: its runs, and the button that has it run. */
+/** The agent that finds the work: its runs, its switch, and the button that has it run. */
 export function RadarScreen({ desk, state, ai }: Screen) {
-  const { facts, said } = state;
+  const { facts, doing, said } = state;
   const { board, helm, log, services } = facts;
   const { project, acts } = desk;
   const works = working(state);
@@ -31,6 +33,8 @@ export function RadarScreen({ desk, state, ai }: Screen) {
   const { open, more } = now
     ? parted(told(now), { ran: now.board.last !== null, atWork: now.atWork, stop })
     : { open: said.radar ? [{ text: said.radar, problem: true }] : [], more: [] };
+  // A turn of the switch says nothing when it worked. Words about a look belong to Helm's screen.
+  const faults = said.helm?.problem ? [said.helm] : [];
 
   const today = runsOf(log, 'radar').filter(
     (run): run is Extract<Run, { did: 'ran' }> =>
@@ -70,7 +74,7 @@ export function RadarScreen({ desk, state, ai }: Screen) {
       name="Radar"
       sub="Looks at the product as it is now and adds what is worth doing as tasks."
       numbers={numbers}
-      said={open}
+      said={[...open, ...faults]}
       more={more}
       action={
         <button
@@ -81,6 +85,18 @@ export function RadarScreen({ desk, state, ai }: Screen) {
         >
           {works.radar ? 'Radar is at work…' : 'Run Radar now'}
         </button>
+      }
+      switches={
+        helm && (
+          <Every
+            which="radar"
+            helm={helm}
+            release={project.repo ? facts.release : null}
+            doing={doing.helm ?? null}
+            works={{ atWork: works.radar, stop: blocked(project, ai) }}
+            run={acts.turn}
+          />
+        )
       }
     />
   );

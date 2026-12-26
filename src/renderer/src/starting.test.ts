@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { First } from '../../shared/helm';
+import type { AgentId } from '../../shared/profile';
 import { at, helm, ran, screen, task, website } from './agentsFixture';
 import type { Facts, State } from './desk';
 import { reason as beacons } from './beaconing';
 import { reason as signals } from './signaling';
-import { firstRun, meanwhile, steps } from './starting';
+import { firstRun, leftOut, meanwhile, steps } from './starting';
 
 const { desk, state } = screen();
 const { project } = desk;
@@ -93,6 +94,54 @@ describe('the steps of a first run', () => {
     expect(told({ now: 'reading', read: false }).map(({ place }) => place)).toEqual(
       Array(5).fill(null),
     );
+  });
+});
+
+describe('an agent that the reading does not suggest', () => {
+  const NAMES = { board: 'Radar', coder: 'Forge', growth: 'Beacon', outreach: 'Signal' } as const;
+  /** The facts after the start of a project whose reading left out `out`. */
+  const without = (...out: AgentId[]): Facts => {
+    const on = (id: AgentId) => ({ on: !out.includes(id), next: { ok: true, at: null } as const });
+    const agents = (Object.keys(NAMES) as AgentId[]).map((id) => ({
+      ...{ id, name: NAMES[id], does: 'It works.', fits: !out.includes(id), why: 'So it is.' },
+    }));
+    return {
+      ...state.facts,
+      profile: { found: { ...state.facts.profile!.found!, agents } },
+      helm: {
+        ...helm,
+        ...{ radar: on('board'), beacon: on('growth'), signal: on('outreach') },
+        forge: { ...helm.forge, on: !out.includes('coder') },
+      },
+    };
+  };
+  const first: First = { now: 'radar', read: true };
+  const who = (facts: Facts) => steps(first, facts, project).map((step) => step.who);
+
+  it('has no step, and one short line says that it was left out', () => {
+    expect(who(without('outreach'))).toEqual(['reading', 'radar', 'beacon', 'forge']);
+    expect(leftOut(without('outreach'))).toEqual({
+      text: 'The reading does not suggest Signal, so it does not start. Settings says why.',
+      problem: false,
+    });
+    expect(who(without('board', 'coder', 'growth'))).toEqual(['reading', 'signal']);
+    expect(leftOut(without('board', 'coder', 'growth'))?.text).toBe(
+      'The reading does not suggest Radar, Forge and Beacon, so they do not start. Settings says why.',
+    );
+  });
+
+  it('is not spoken of when there is none, or before the project was read', () => {
+    expect(who(without())).toEqual(['reading', 'radar', 'beacon', 'signal', 'forge']);
+    expect(leftOut(without())).toBeNull();
+    expect(leftOut({ ...without('growth'), profile: { found: null, starts: true } })).toBeNull();
+  });
+
+  it('has its step again when the owner switched it on meanwhile', () => {
+    const facts = without('growth', 'outreach');
+    const on = { ...facts.helm!, signal: { on: true, next: { ok: true, at: null } as const } };
+
+    expect(who({ ...facts, helm: on })).toEqual(['reading', 'radar', 'signal', 'forge']);
+    expect(leftOut({ ...facts, helm: on })?.text).toContain('does not suggest Beacon, so');
   });
 });
 

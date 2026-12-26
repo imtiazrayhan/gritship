@@ -37,7 +37,7 @@ export const READING =
 
 /** Said under the suggested agents: which of them work now, and what starts each. */
 export const BUILT =
-  'Of these four, Radar works, and Forge changes code for a task when you ask it to or when you let Helm give it tasks. Helm leads them. Beacon finds search improvements. Signal finds people and drafts an email for each. Both work when you ask them to or when you let Helm start them.';
+  'Radar finds work. Beacon finds search improvements. Signal finds people and drafts an email for each. These three work when you ask them to or when you let Helm start them. Forge changes code for a task when you ask it to or when you let Helm give it tasks. Helm leads them.';
 
 /** Why a project was not read, or the user's words not saved. */
 export function trouble(why: Unread, detail: string | null): string {

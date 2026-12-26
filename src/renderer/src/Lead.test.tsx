@@ -32,6 +32,7 @@ const helm = (forge: Partial<Giving> = {}, more: Partial<Helm> = {}): Helm => ({
   looks: null,
   waits: [],
   rounds: [],
+  radar: { on: true, next: { ok: true, at: null } },
   beacon: { on: false, next: { ok: true, at: null } },
   signal: { on: false, next: { ok: true, at: null } },
   agents: [],

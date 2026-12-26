@@ -1,9 +1,8 @@
 // Helm, the agent that leads the others. In a round it deals with what the owner wrote on the
-// board, and decides by a rule whether Radar runs. Where the owner switched that on, it also has
-// Beacon run, has Signal run and gives Forge one task, each by a rule and behind a switch of its
-// own. It has each agent of the owner run as often as the owner chose for it. Helm itself changes
-// only the board. What an AI answers for it is outside text: it is checked, cut to size and kept
-// as words. None of it is run.
+// board. Where the owner switched that on, it also has Radar, Beacon and Signal run and gives Forge
+// one task, each by a rule and behind a switch of its own. It has each agent of the owner run as
+// often as the owner chose for it. Helm itself changes only the board. What an AI answers for it is
+// outside text: it is checked, cut to size and kept as words. None of it is run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +22,7 @@ import type {
   Started,
   Timed,
 } from '../../shared/helm';
-import type { Profile } from '../../shared/profile';
+import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
@@ -238,10 +237,10 @@ export function brief(
 }
 
 /** The agents of GritShip that Helm has run by the clock, each behind a switch of its own. */
-type Timer = 'beacon' | 'signal';
+type Timer = 'radar' | 'beacon' | 'signal';
 
 /** An agent whose runs Helm starts. One of the owner is named by its number. */
-type Runner = 'radar' | Timer | number;
+type Runner = Timer | number;
 
 /** How many times in a row Helm had an agent run for one run that was due, and it failed. */
 interface Tries {
@@ -273,20 +272,22 @@ function after(
 const isDue = (next: Due, now: Date): boolean =>
   next.ok && (!next.at || Date.parse(next.at) <= now.getTime());
 
-/** True when Radar should run now: its last run is old, or not so new while few tasks are open. */
-export function due(
-  { tasks, last, room }: Pick<Board, 'tasks' | 'last' | 'room'>,
-  now: Date,
-  tries: readonly Tries[] = [],
-): boolean {
+type Scouted = Pick<Board, 'tasks' | 'last' | 'room'>;
+
+/** When the next run of Radar is due: a day after the last one, or sooner while few tasks are open. */
+function scouting({ tasks, last, room }: Scouted, tries: readonly Tries[]): Due {
+  if (room === 0) return { ok: false, why: 'full' };
   const open = tasks.filter((task) => !task.closed).length;
-  return (
-    room > 0 && isDue(after('radar', last, open < PACE.few ? PACE.quiet : PACE.stale, tries), now)
-  );
+  return after('radar', last, open < PACE.few ? PACE.quiet : PACE.stale, tries);
 }
+
+/** True when Radar should run now. */
+export const due = (board: Scouted, now: Date, tries: readonly Tries[] = []): boolean =>
+  isDue(scouting(board, tries), now);
 
 /** When the next run of such an agent is due, as the records on the disk say now. */
 const NEXT: Record<Timer, (name: string, root: string, tries: readonly Tries[]) => Due> = {
+  radar: (name, root, tries) => scouting(boardOf(name, root), tries),
   beacon: (name, root, tries) =>
     boardOf(name, root).room === 0
       ? { ok: false, why: 'full' }
@@ -375,6 +376,11 @@ interface Saved {
   on: boolean;
   /** True when Helm gives Forge tasks. */
   forge: boolean;
+  /**
+   * True when Helm has Radar run. A file from before this switch was there does not say it. Helm
+   * always had Radar run then, so it counts as on.
+   */
+  radar: boolean;
   /** True when Helm has Beacon run. */
   beacon: boolean;
   /** True when Helm has Signal run. */
@@ -512,13 +518,14 @@ function load(folder: string): Saved {
   }
   if (!isRecord(saved)) {
     return {
-      ...{ on: false, forge: false, beacon: false, signal: false },
+      ...{ on: false, forge: false, radar: true, beacon: false, signal: false },
       ...{ rounds: [], starts: [], tries: [] },
     };
   }
   return {
     on: saved['on'] === true,
     forge: saved['forge'] === true,
+    radar: saved['radar'] === undefined || saved['radar'] === true,
     beacon: saved['beacon'] === true,
     signal: saved['signal'] === true,
     rounds: listOf(saved['rounds'])
@@ -547,21 +554,33 @@ function save(folder: string, saved: Saved): void {
   }
 }
 
-/** Writes down in the folder of a new project that it has to start by itself once it was read. */
-export const owe = (folder: string): void => save(folder, { ...load(folder), owed: true });
+/**
+ * Writes down in the folder of a new project that it has to start by itself once it was read. Until
+ * then no reading suggested Radar, so its switch is off as the others are.
+ */
+export const owe = (folder: string): void =>
+  save(folder, { ...load(folder), radar: false, owed: true });
 
 /** True while a project was not started yet that has to start by itself. */
 export const owes = (folder: string): boolean => load(folder).owed === true;
 
 /**
- * Switches Helm on for a new project, with its switches for Beacon and Signal, and the one for
- * Forge where there is code to change. False when no start is owed, and then nothing is written.
+ * Switches Helm on for a new project that was read, with its switch for each agent that the reading
+ * suggests. False when no start is owed, and then nothing is written.
  */
-export function begin(project: Project, folder: string): boolean {
+export function begin(folder: string): boolean {
   const { owed, ...saved } = load(folder);
-  if (!owed) return false;
-  const forge = project.repo !== null;
-  save(folder, { ...saved, on: true, forge, beacon: true, signal: true });
+  const profile = profileOf(folder);
+  if (!owed || !profile) return false;
+  const fits = (id: AgentId) => profile.agents.some((agent) => agent.id === id && agent.fits);
+  save(folder, {
+    ...saved,
+    on: true,
+    forge: fits('coder'),
+    radar: fits('board'),
+    beacon: fits('growth'),
+    signal: fits('outreach'),
+  });
   return true;
 }
 
@@ -863,7 +882,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
   const scouted = await step('radar', async () => {
     const board = boardOf(name, io.root);
-    return !board.running && due(board, io.now(), load(folder).tries)
+    const { radar, tries } = load(folder);
+    return radar && !board.running && due(board, io.now(), tries)
       ? attempt('radar', project, folder, io, async () => (await io.radar(name)).last)
       : null;
   });
@@ -906,7 +926,7 @@ let upcoming: number | null = null;
 const going = new Map<string, Promise<void>>();
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
-  const { on, forge, beacon, signal, rounds, starts, tries } = load(folder);
+  const { on, forge, radar, beacon, signal, rounds, starts, tries } = load(folder);
   const { tasks } = boardOf(project.name, root);
   // Forge works on this one already, and until its change is there the task looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -923,6 +943,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     waits: waiting(tasks).map((task) => task.id),
     rounds,
+    radar: { on: radar, next: NEXT.radar(project.name, root, tries) },
     beacon: { on: beacon, next: NEXT.beacon(project.name, root, tries) },
     signal: { on: signal, next: NEXT.signal(project.name, root, tries) },
     agents: duesOf(project.name, root, tries),
@@ -945,6 +966,7 @@ const nothing = (): Helm => ({
   looks: null,
   waits: [],
   rounds: [],
+  radar: unset,
   beacon: unset,
   signal: unset,
   agents: [],
@@ -1008,6 +1030,10 @@ export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
 /** Switches on or off that Helm gives Forge tasks of a project. */
 export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'forge', on, root);
+
+/** Switches on or off that Helm has Radar run for a project. */
+export const turnRadar = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'radar', on, root);
 
 /** Switches on or off that Helm has Beacon run for a project. */
 export const turnBeacon = (name: unknown, on: unknown, root = projectsRoot): Helm =>

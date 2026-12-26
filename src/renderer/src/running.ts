@@ -76,17 +76,19 @@ export function listed(ids: readonly number[]): string {
   return `Tasks ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }
 
+const ONLY_YOU = 'Only you start it';
 const BY_HAND = 'Helm is off, so only you start it';
 
 /** How often Helm starts Radar. With few open tasks it is more often, and `duty` says so. */
-export function starts({ on, pace }: Pick<Helm, 'on' | 'pace'>): string {
+export function starts({ on, radar, pace }: Pick<Helm, 'on' | 'radar' | 'pace'>): string {
+  if (!radar.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   return `Helm starts it at least ${pace.stale === 24 ? 'once a day' : `every ${pace.stale} hours`}`;
 }
 
 /** When the next run of Beacon is. `upcoming` says it in full, also why none is due. */
 export function nextOf({ on, beacon }: Pick<Helm, 'on' | 'beacon'>, now = new Date()): string {
-  if (!beacon.on) return 'Only you start it';
+  if (!beacon.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   if (!beacon.next.ok) return 'No run is due now';
   const { at } = beacon.next;

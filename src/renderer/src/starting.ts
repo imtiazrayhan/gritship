@@ -1,13 +1,14 @@
 // What the overview says of the first run of a new project. Words only, so they can be tested
 // without a window.
 import type { First } from '../../shared/helm';
+import type { AgentId } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import type { Run } from './counting';
 import type { Facts, State } from './desk';
 import type { Place } from './route';
 import { goes } from './steering';
-import { brief } from './surveying';
+import { brief, joined } from './surveying';
 import { found, line } from './telling';
 
 /**
@@ -40,9 +41,32 @@ const DOES = {
   forge: 'Changes the code for one task on a branch of its own.',
 };
 
-/** The steps of the first run in their order. A website without a repo has none for Forge. */
+/** The agents as the reading names them. */
+const IDS = {
+  board: 'radar',
+  coder: 'forge',
+  growth: 'beacon',
+  outreach: 'signal',
+} as const satisfies Record<AgentId, Step['who']>;
+
+/** The agents that did not start, because the reading does not suggest them. */
+const unsuggested = ({ profile, helm }: Facts) =>
+  (profile?.found?.agents ?? []).filter(({ id, fits }) => !fits && !helm?.[IDS[id]].on);
+
+/** Said when an agent was left out. Why it was is in Settings, beside what the reading says of each. */
+export function leftOut(facts: Facts): Line | null {
+  const names = unsuggested(facts).map(({ name }) => name);
+  if (!names.length) return null;
+  return {
+    text: `The reading does not suggest ${joined(names)}, so ${names.length === 1 ? 'it does' : 'they do'} not start. Settings says why.`,
+    problem: false,
+  };
+}
+
+/** The steps of the first run in their order. An agent that does not start has none. */
 export function steps(first: First, facts: Facts, project: Project): Step[] {
   const { forge, profile } = facts;
+  const out = unsuggested(facts).map(({ id }) => IDS[id]);
   const { read, radar, beacon, signal } = first;
   const at = (who: Step['who']) => (first.now === who ? 'Working' : 'Next');
   /** `run` is null for an agent that Helm had no reason to start, and is not there before its turn is over. */
@@ -56,7 +80,7 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
       : { who, text: found(run), state: 'Failed', place };
   };
 
-  return [
+  const all: Step[] = [
     {
       who: 'reading',
       text:
@@ -85,6 +109,7 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
         ]
       : []),
   ];
+  return all.filter(({ who }) => !out.some((one) => one === who));
 }
 
 /** Said above the steps: what goes on, and that nobody has to wait for it. */

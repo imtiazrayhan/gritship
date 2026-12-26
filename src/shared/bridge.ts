@@ -73,7 +73,7 @@ export interface Bridge {
     run(name: string, id: number): Promise<Agents>;
   };
   helm: {
-    /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
+    /** The switches of Helm for a project, what its last rounds did, whether one goes on, when the next runs of Radar, of Beacon, of Signal and of the user's own agents are due, and the task that it would give Forge next. No AI is asked. */
     known(name: string): Promise<Helm>;
     /** Switches Helm on or off for a project. */
     turn(name: string, on: boolean): Promise<Helm>;
@@ -82,6 +82,11 @@ export interface Bridge {
      * while Helm is on too.
      */
     forge(name: string, on: boolean): Promise<Helm>;
+    /**
+     * Switches on or off that Helm has Radar run for a project. While Helm is off, it does so only
+     * in a round that the user asks for.
+     */
+    radar(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Beacon run for a project by itself, while Helm is on too. */
     beacon(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */

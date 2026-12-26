@@ -39,7 +39,7 @@ export function charted(days: readonly { day: number; count: number }[]): string
 }
 
 /** Things in a row: "a", "a and b", "a, b and c". */
-const joined = (all: readonly string[]) =>
+export const joined = (all: readonly string[]) =>
   all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 
 /** Each thing that a task can wait with, alone and as many, in the order in which it is said. */

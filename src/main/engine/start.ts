@@ -27,7 +27,7 @@ function goOn({ name }: Project, folder: string, root: string, io: Partial<Io>):
   try {
     // Looked for again: the folder can be gone by now.
     const project = find(name, root);
-    if (!project || !begin(project, folder)) return mark(folder, null);
+    if (!project || !begin(folder)) return mark(folder, null);
   } catch (error) {
     // The project was read, and that is what was asked for. Its start is still owed.
     console.error(`start: ${name}: ${String(error)}`);

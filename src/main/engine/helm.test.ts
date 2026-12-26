@@ -24,6 +24,7 @@ import {
   turn,
   turnBeacon,
   turnForge,
+  turnRadar,
   turnSignal,
   watch,
 } from './helm';
@@ -187,6 +188,8 @@ function smith(root: string, did: Forged | Extract<Forging, { ok: false }> = cha
 const rest = { on: false, next: null, today: 0, again: null };
 /** What is known of Beacon or Signal while the switch for it was never turned and it never ran. */
 const clock = { on: false, next: { ok: true, at: null } };
+/** What is known of Radar then. A project from before it had a switch keeps it at work. */
+const scouting = (at: string | null) => ({ on: true, next: { ok: true, at } });
 /** A round in which Helm did nothing. A test adds what it did. */
 const quiet = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
 /** What helm.json holds. */
@@ -493,6 +496,7 @@ describe('round', () => {
           forge: null,
         },
       ],
+      radar: scouting(ago(-5)),
       beacon: clock,
       signal: clock,
       agents: [],
@@ -1189,6 +1193,7 @@ describe('round', () => {
       looks: null,
       waits: [],
       rounds: [],
+      radar: clock,
       beacon: clock,
       signal: clock,
       agents: [],
@@ -1201,6 +1206,7 @@ describe('round', () => {
       expect(known(name, root)).toEqual(none);
       expect(turn(name, true, root)).toEqual(none);
       expect(turnForge(name, true, root)).toEqual(none);
+      expect(turnRadar(name, true, root)).toEqual(none);
       expect(turnBeacon(name, true, root)).toEqual(none);
       expect(turnSignal(name, true, root)).toEqual(none);
     }
@@ -2506,7 +2512,7 @@ describe('a run that Helm started and that failed', () => {
       for (let minutes = from; minutes <= to; minutes += PACE.every) await look(minutes);
     };
     /** When the next run is due, in minutes after noon, as the screens say it. */
-    const next = (which: Exclude<Who, 'radar'>) => {
+    const next = (which: Who) => {
       const helm = known('thing', root, noon);
       const due = which === 'own' ? helm.agents[0]?.next : helm[which].next;
       return due?.ok && due.at ? (Date.parse(due.at) - noon.getTime()) / 60_000 : null;
@@ -2520,7 +2526,7 @@ describe('a run that Helm started and that failed', () => {
       const { runs, looks, next } = world([who], () => false);
       const pace = PACES[who] * 60;
       expect(PACE).toMatchObject({ retry: 30, tries: 3 });
-      const due = (minutes: number) => who !== 'radar' && expect(next(who)).toBe(minutes);
+      const due = (minutes: number) => expect(next(who)).toBe(minutes);
 
       // It fails for ever. A second look in the same minute starts nothing.
       await looks(0, 0);
@@ -2676,6 +2682,7 @@ describe('known', () => {
       looks: null,
       waits: [1, 2],
       rounds: [],
+      radar: scouting(ago(-5)),
       beacon: clock,
       signal: clock,
       agents: [],
@@ -2836,6 +2843,7 @@ describe('known', () => {
         looks: null,
         waits: [],
         rounds: [],
+        radar: scouting(null),
         beacon: clock,
         signal: clock,
         agents: [],
@@ -2859,6 +2867,7 @@ describe('turn', () => {
     expect(saved(root)).toEqual({
       on: false,
       forge: false,
+      radar: true,
       beacon: false,
       signal: false,
       rounds: [{ ...quiet, ...rounds[0] }],
@@ -2886,6 +2895,7 @@ describe('turn', () => {
     expect(saved(root)).toEqual({
       on: true,
       forge: false,
+      radar: true,
       beacon: false,
       signal: false,
       rounds: [],
@@ -2921,6 +2931,79 @@ describe('turnForge', () => {
     for (const on of ['true', 1, {}, null, undefined]) {
       expect(turnForge('thing', on, root).forge.on, String(on)).toBe(false);
     }
+  });
+});
+
+describe('turnRadar', () => {
+  const io = (root: string, scout: ReturnType<typeof radar>) => ({
+    ...{ root, models: both, ask: tools({ tasks: [] }).ask, radar: scout.start, now },
+  });
+
+  it('switches on and off that Helm has Radar run, for one project', async () => {
+    const root = projects();
+    const rounds = [{ at: ago(2), heard: null, radar: ranAt(2) }];
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, rounds }));
+    putBoard(root, [old(1)], null);
+    const scout = radar(root);
+
+    expect(turnRadar('thing', false, root)).toMatchObject({
+      on: true,
+      radar: { on: false },
+      rounds,
+    });
+    expect(known('example.com', root).radar.on).toBe(true);
+    await round('thing', io(root, scout), false);
+    // The owner who has Helm look gets the same.
+    await round('thing', io(root, scout));
+    expect(scout.names).toEqual([]);
+
+    expect(turnRadar('thing', true, root).radar).toEqual({
+      on: true,
+      next: { ok: true, at: null },
+    });
+    await round('thing', io(root, scout), false);
+    expect(scout.names).toEqual(['thing']);
+    // The switch of Helm leaves it as it is.
+    turnRadar('thing', false, root);
+    expect(turn('thing', false, root).radar.on).toBe(false);
+  });
+
+  it('is on for a project from before there was such a switch, and there Radar runs as it did', async () => {
+    for (const helm of [null, { on: true }, { on: false }]) {
+      const root = projects();
+      if (helm) fs.writeFileSync(file(root, 'helm'), JSON.stringify({ ...helm, rounds: [] }));
+      const scout = radar(root);
+
+      expect(known('thing', root).radar.on, JSON.stringify(helm)).toBe(true);
+      // Also while Helm is off, when the owner has it look.
+      await round('thing', io(root, scout));
+      expect(scout.names, JSON.stringify(helm)).toEqual(['thing']);
+    }
+  });
+
+  it('is switched on by a plain yes only, and so is a file that was changed by hand', () => {
+    const root = projects();
+
+    for (const on of ['true', 1, {}, null, undefined]) {
+      expect(turnRadar('thing', on, root).radar.on, String(on)).toBe(false);
+    }
+    for (const radar of ['true', 1, {}, null, false]) {
+      fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, radar }));
+      expect(known('thing', root).radar.on, String(radar)).toBe(false);
+    }
+  });
+
+  it('says when the next run is due, sooner while few tasks are open', () => {
+    const root = projects();
+    const many = (open: number) => Array.from({ length: open }, (_, n) => old(n + 1));
+    const next = () => known('thing', root, noon).radar.next;
+
+    putBoard(root, many(PACE.few));
+    expect(next()).toEqual({ ok: true, at: ago(1 - PACE.stale) });
+    putBoard(root, many(PACE.few - 1));
+    expect(next()).toEqual({ ok: true, at: ago(1 - PACE.quiet) });
+    putBoard(root, many(40));
+    expect(next()).toEqual({ ok: false, why: 'full' });
   });
 });
 

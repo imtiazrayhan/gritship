@@ -129,12 +129,15 @@ describe('listed', () => {
 
 describe('when Helm starts a run', () => {
   const helm = (more: object = {}) =>
-    ({ on: true, pace: { stale: 24 }, ...more }) as unknown as Helm;
+    ({ on: true, radar: { on: true }, pace: { stale: 24 }, ...more }) as unknown as Helm;
 
-  it('is once a day for Radar, and never while Helm is off', () => {
+  it('is once a day for Radar, and never while Helm or its switch is off', () => {
     expect(starts(helm())).toBe('Helm starts it at least once a day');
     expect(starts(helm({ pace: { stale: 48 } }))).toBe('Helm starts it at least every 48 hours');
     expect(starts(helm({ on: false }))).toBe('Helm is off, so only you start it');
+    for (const on of [true, false]) {
+      expect(starts(helm({ on, radar: { on: false } }))).toBe('Only you start it');
+    }
   });
 
   it('is said for Beacon in days', () => {

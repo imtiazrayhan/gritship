@@ -112,6 +112,26 @@ describe('rhythm, busy and idle with Beacon and Signal', () => {
     expect(rhythm(false, pace, true, ['Beacon'])).toBe(rhythm(false, pace));
   });
 
+  it('do not name Radar while its switch is off, and no agent while each switch is', () => {
+    expect(duty(pace, false)).toContain(
+      'answers under the task. It does not have Radar run, because the switch for that is off. When',
+    );
+    expect(rhythm(true, pace, false, ['Beacon', 'Signal'], false)).toContain(
+      'only when a task waits for it or a run of Beacon or Signal is due.',
+    );
+    expect(rhythm(true, pace, false, [], false)).toContain('only when a task waits for it.');
+    expect(rhythm(true, pace, true, [], false)).toContain(
+      'only when a task waits for it or it gives Forge a task.',
+    );
+    expect(idle(0, true, ['Signal'], false)).toBe(
+      'Helm looked. No task waits for it, it started no run of Signal, and it gave Forge no task.',
+    );
+    expect(idle(0, false, [], false)).toBe('Helm looked. No task waits for it.');
+    expect(idle(0, true, [], false)).toBe(
+      'Helm looked. No task waits for it, and it gave Forge no task.',
+    );
+  });
+
   it('name the agents of the user in the same sentences', () => {
     expect(rhythm(true, pace, false, ['Beacon', 'one of your agents'])).toContain(
       'only when a task waits for it or a run of Radar, Beacon or one of your agents is due.',
@@ -154,6 +174,17 @@ describe('routine', () => {
     );
   });
 
+  it('says all that follows from the switch for Radar, before the user turns it on', () => {
+    expect(routine('radar', false, pace)).toEqual([
+      'With this switch on, and while Helm is on, Helm has Radar run when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
+      'Radar then works as it does after a press on its button. An AI looks at the product as it is now, and Radar adds what is worth doing to the list of tasks. It changes nothing of the product.',
+      'Each run works on your AI plan and can take a few minutes.',
+    ]);
+    expect(routine('radar', true, pace, true)[2]).toBe(
+      'Helm gives Forge tasks too, so Forge can begin on a task of Radar before you read it.',
+    );
+  });
+
   it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
     const words = routine('beacon', true, pace, true);
 
@@ -178,7 +209,7 @@ describe('routine', () => {
   });
 
   it('says the same while the switch is on', () => {
-    for (const which of ['beacon', 'signal'] as const) {
+    for (const which of ['radar', 'beacon', 'signal'] as const) {
       const [rule, ...rest] = routine(which, false, pace);
       expect(routine(which, true, pace)).toEqual([
         rule?.replace(
@@ -197,6 +228,7 @@ describe('upcoming', () => {
   const helm = (next: Due, more: { on?: boolean; busy?: boolean } = {}) => ({
     on: true,
     busy: false,
+    radar: { on: true, next },
     beacon: { on: true, next },
     signal: { on: true, next },
     pace,
@@ -703,6 +735,11 @@ describe('the short line under a switch', () => {
       title: 'Run every week',
       words: 'Helm starts Beacon when its last run is 7 days old.',
     });
+    expect(cadence('radar', pace)).toEqual({
+      title: 'Run every day',
+      words:
+        'Helm starts Radar when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open.',
+    });
     expect(cadence('signal', pace)).toEqual({
       title: 'Run every day',
       words: 'Helm starts Signal when its last run is 24 hours old and fewer than 5 drafts wait.',
@@ -718,7 +755,8 @@ describe('the short line under a switch', () => {
 
 describe('what stands in the open beside a switch that is on', () => {
   const next: Due = { ok: true, at: null };
-  const helm = { on: true, beacon: { on: true, next }, signal: { on: true, next } };
+  const timer = { on: true, next };
+  const helm = { on: true, radar: timer, beacon: timer, signal: timer };
   const free = { atWork: false, stop: null };
 
   it('is why Helm starts no run of an agent', () => {

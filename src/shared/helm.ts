@@ -182,6 +182,7 @@ export interface Helm {
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */
   rounds: Round[];
+  radar: Timed;
   beacon: Timed;
   signal: Timed;
   /**

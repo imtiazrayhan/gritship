@@ -239,6 +239,24 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(html).toContain('class="badge amber">');
   });
 
+  it('says under those words that an agent was left out, and shows no step for it', () => {
+    const agents = [
+      { id: 'board', name: 'Radar', fits: true },
+      { id: 'outreach', name: 'Signal', fits: false },
+    ];
+    const { helm } = run({ now: 'radar', read: true });
+    const switches = { radar: { on: true }, signal: { on: false } };
+    const html = drawn({
+      profile: { found: { about: '', agents } },
+      helm: { ...helm, ...switches },
+    });
+
+    const panel = part(html, 'First run');
+    expect(panel).toContain('The reading does not suggest Signal, so it does not start.');
+    expect(rows(panel).map(([, who]) => who)).toEqual(['Reading', 'Radar', 'Beacon', 'Forge']);
+    expect(drawn(run({ now: 'radar', read: true }))).not.toContain('does not suggest');
+  });
+
   it('goes away when the round ended', () => {
     expect(titles(drawn())).toContain('Agents');
     expect(titles(drawn())).not.toContain('First run');

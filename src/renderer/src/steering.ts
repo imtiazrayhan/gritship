@@ -21,44 +21,56 @@ function named(id: number, tasks: readonly Titled[]): string {
 }
 
 /** The agents of GritShip that Helm has run by the clock, each behind a switch of its own. */
-export type Timer = 'beacon' | 'signal';
-export const NAMES = { beacon: 'Beacon', signal: 'Signal' } as const;
+export type Timer = 'radar' | 'beacon' | 'signal';
+export const NAMES = { radar: 'Radar', beacon: 'Beacon', signal: 'Signal' } as const;
+/** The ones beside Radar, which has work in every project and is told of by itself. */
 export const TIMERS = ['beacon', 'signal'] as const;
 
-/** The names of the ones that are switched on, and one word for all that the user made and chose this for. */
-export const timed = (helm: Pick<Helm, Timer | 'agents'>): string[] => [
+/** The names of these that are switched on, and one word for all that the user made and chose this for. */
+export const timed = (helm: Pick<Helm, (typeof TIMERS)[number] | 'agents'>): string[] => [
   ...TIMERS.filter((one) => helm[one].on).map((one) => NAMES[one]),
   ...(helm.agents.length ? ['one of your agents'] : []),
 ];
 
-/** Radar, which Helm always has run, and the others: "Radar, Beacon or Signal". */
-const runners = (others: readonly string[]) =>
-  ['Radar', ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
+/** The agents that Helm has run: "Radar, Beacon or Signal". Empty when every switch is off. */
+const runners = (others: readonly string[], radar: boolean) =>
+  [...(radar ? ['Radar'] : []), ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
+/** The age at which a run of Radar is due. */
+const aged = (pace: Pace): string =>
+  `${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open`;
 
 /** What follows when a run fails that Helm started. */
 const retried = (pace: Pace): string =>
   `When a run that Helm started fails, Helm starts it again after ${pace.retry} minutes. After ${pace.tries} tries the run counts, and the next one is due as usual.`;
 
-/** What Helm does, said under its name. */
-export function duty(pace: Pace): string {
-  return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is ${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open. ${retried(pace)} Helm changes only the board, and nothing of your product.`;
+/** What Helm does, said under its name. `radar` is true when it has Radar run. */
+export function duty(pace: Pace, radar = true): string {
+  const runs = radar
+    ? `It has Radar run when the last run is ${aged(pace)}.`
+    : 'It does not have Radar run, because the switch for that is off.';
+  return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. ${runs} ${retried(pace)} Helm changes only the board, and nothing of your product.`;
 }
 
 /**
  * Whether Helm works by itself, and what that costs. `gives` is true when it gives Forge tasks,
- * and `others` are the agents beside Radar that it has run.
+ * `others` are the agents beside Radar that it has run, and `radar` is true when it has Radar run.
  */
 export function rhythm(
   on: boolean,
   pace: Pace,
   gives = false,
   others: readonly string[] = [],
+  radar = true,
 ): string {
   if (!on) return 'Helm is off. It looks at this project only when you have it look.';
-  const due = `a run of ${runners(others)} is due`;
-  const when = gives
-    ? `a task waits for it, ${due}, or it gives Forge a task`
-    : `a task waits for it or ${due}`;
+  const who = runners(others, radar);
+  const due = who && `a run of ${who} is due`;
+  const when = !due
+    ? `a task waits for it${gives ? ' or it gives Forge a task' : ''}`
+    : gives
+      ? `a task waits for it, ${due}, or it gives Forge a task`
+      : `a task waits for it or ${due}`;
   return `Helm is on. While GritShip runs, also with its window closed, it looks at this project every ${pace.every} minutes. It asks an AI, on your AI plan, only when ${when}.`;
 }
 
@@ -70,7 +82,7 @@ export function busy(gives: boolean, others: readonly string[] = []): string {
 }
 
 /**
- * What the switch does with which Helm has Beacon or Signal run, in paragraphs. It is said before
+ * What the switch does with which Helm has Radar, Beacon or Signal run, in paragraphs. It is said before
  * the user turns the switch on: after that, a run begins without a press of a button. `gives` is
  * true when Helm gives Forge tasks.
  */
@@ -80,14 +92,25 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
     : 'With this switch on, and while Helm is on, Helm has';
   const rule = (name: string, age: string, only = '') =>
     `${has} ${name} run when its last run is ${age} old, and when it never ran.${only} ${retried(pace)}`;
+  // Signal files no task, so only the two others have something for Forge.
+  const files = (name: string) => [
+    ...(gives
+      ? [`Helm gives Forge tasks too, so Forge can begin on a task of ${name} before you read it.`]
+      : []),
+    'Each run works on your AI plan and can take a few minutes.',
+  ];
+  if (which === 'radar') {
+    return [
+      `${has} Radar run when its last run is ${aged(pace)}, and when it never ran. ${retried(pace)}`,
+      'Radar then works as it does after a press on its button. An AI looks at the product as it is now, and Radar adds what is worth doing to the list of tasks. It changes nothing of the product.',
+      ...files('Radar'),
+    ];
+  }
   if (which === 'beacon') {
     return [
       rule('Beacon', `${pace.beacon} days`),
       'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
-      ...(gives
-        ? ['Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.']
-        : []),
-      'Each run works on your AI plan and can take a few minutes.',
+      ...files('Beacon'),
     ];
   }
   return [
@@ -137,7 +160,7 @@ export function coming(
     : `The next run of ${name} is due on ${moment(next.at, zone)}. Helm starts it at its first look after that.`;
 }
 
-/** The same for Beacon or Signal. */
+/** The same for Radar, Beacon or Signal. */
 export const upcoming = (
   which: Timer,
   helm: Pick<Helm, 'on' | 'busy' | 'pace' | Timer>,
@@ -319,14 +342,24 @@ export function wrong({ heard, radar, beacon, signal, agents, forge }: Round): b
 
 /**
  * Said after a look that the user asked for, and in which Helm did nothing. `gives` is true when
- * Helm gives Forge tasks, and `others` are the agents beside Radar that it has run.
+ * Helm gives Forge tasks, `others` are the agents beside Radar that it has run, and `radar` is
+ * true when it has Radar run.
  */
-export function idle(waits: number, gives = false, others: readonly string[] = []): string {
+export function idle(
+  waits: number,
+  gives = false,
+  others: readonly string[] = [],
+  radar = true,
+): string {
   if (waits > 0) return 'Helm looked and answered nothing this time. The tasks wait on.';
-  const run = `it started no run of ${runners(others)}`;
-  return gives
-    ? `Helm looked. No task waits for it, ${run}, and it gave Forge no task.`
-    : `Helm looked. No task waits for it, and ${run}.`;
+  const who = runners(others, radar);
+  const did = [
+    ...(who ? [`it started no run of ${who}`] : []),
+    ...(gives ? ['it gave Forge no task'] : []),
+  ];
+  const last = did.pop();
+  const rest = last ? `${did.map((one) => `, ${one}`).join('')}, and ${last}` : '';
+  return `Helm looked. No task waits for it${rest}.`;
 }
 
 /** Said where a comment is written: who reads it, and when. */
@@ -366,8 +399,14 @@ export const further = ({ on, url }: Release): string =>
     ? 'A change that passed every check also goes to the main branch.'
     : 'A change that passed every check also goes to the main branch. To switch it on, name the live page first.';
 
-/** What Helm does while the switch for Beacon or Signal is on: a title, and a line under it. */
+/** What Helm does while the switch for Radar, Beacon or Signal is on: a title, and a line under it. */
 export function cadence(which: Timer, pace: Pace): { title: string; words: string } {
+  if (which === 'radar') {
+    return {
+      title: `Run every ${pace.stale === 24 ? 'day' : `${pace.stale} hours`}`,
+      words: `Helm starts Radar when its last run is ${aged(pace)}.`,
+    };
+  }
   if (which === 'beacon') {
     return {
       title: `Run every ${pace.beacon === 7 ? 'week' : `${pace.beacon} days`}`,

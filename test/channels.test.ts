@@ -97,11 +97,12 @@ describe('the channels between the page and the app', () => {
     }
   });
 
-  it('lets the page turn the four switches of Helm: its own, and the ones for Forge, Beacon and Signal', () => {
+  it('lets the page turn the five switches of Helm: its own, and the ones for Forge, Radar, Beacon and Signal', () => {
     for (const channel of [
       'helm:known',
       'helm:turn',
       'helm:forge',
+      'helm:radar',
       'helm:beacon',
       'helm:signal',
       'helm:round',
@@ -240,7 +241,8 @@ describe('the channels between the page and the app', () => {
     expect(main).toContain("answer('board:run', (name) => startRadar(name));");
     // The import and that one use: no other agent is started with it, and the page has no way to it.
     expect(main.match(/\bmeasure\b/g)).toHaveLength(2);
-    // Helm gets the run under this name too, which is no other way to start one.
-    expect(main.match(/(?<!\/)\bradar\b(?!:)/g)).toHaveLength(2);
+    // Helm gets the run under this name too, and its switch for Radar has a channel. Neither is
+    // another way to start one.
+    expect(main.match(/(?<!\/|'helm:)\bradar\b(?!:)/g)).toHaveLength(2);
   });
 });

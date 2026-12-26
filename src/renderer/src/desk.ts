@@ -204,7 +204,7 @@ const STANDS: {
   helm: ({ problem }, place, { repo }) =>
     place.on === 'agent' &&
     (place.who === 'helm' ||
-      (problem && (place.who === 'beacon' || place.who === 'signal')) ||
+      (problem && (place.who === 'radar' || place.who === 'beacon' || place.who === 'signal')) ||
       (problem && place.who === 'forge' && repo !== null)),
   task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task',
   tend: ({ at }, place) =>
@@ -502,7 +502,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           // A round in which Helm did something is in its list. Of any other, the user is told here.
           if (helm.rounds[0]?.at === before) {
             say('helm', {
-              text: idle(helm.waits.length, helm.forge.on, timed(helm)),
+              text: idle(helm.waits.length, helm.forge.on, timed(helm), helm.radar.on),
               problem: false,
             });
           }

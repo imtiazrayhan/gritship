@@ -137,8 +137,8 @@ export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }
     >
       <More>
         {[
-          duty(helm.pace),
-          rhythm(helm.on, helm.pace, gives(told), timed(helm)),
+          duty(helm.pace, helm.radar.on),
+          rhythm(helm.on, helm.pace, gives(told), timed(helm), helm.radar.on),
           queue(helm.waits.length, helm.pace),
         ].map((text) => (
           <p className="about" key={text}>
@@ -187,7 +187,7 @@ export function Give({
   );
 }
 
-/** The switch with which Helm has Beacon or Signal run. On the screen of that agent. */
+/** The switch with which Helm has Radar, Beacon or Signal run. On the screen of that agent. */
 export function Every({
   which,
   works,
