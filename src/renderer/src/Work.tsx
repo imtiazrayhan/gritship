@@ -49,11 +49,17 @@ export function Visit({ preview, visit }: { preview: Preview; visit: () => void 
     <button
       type="button"
       className="button"
-      title="Your website with this change, as its host built it from the branch"
+      title={
+        preview === 'build'
+          ? 'The page of Vercel for this build. “Visit” there opens your website with this change'
+          : 'Your website with this change, as its host built it from the branch'
+      }
       disabled={preview === 'building'}
       onClick={visit}
     >
-      {preview === 'building' ? 'The preview is being built' : 'Open the preview'}
+      {preview === 'building' && 'The preview is being built'}
+      {preview === 'build' && 'Open the preview on Vercel'}
+      {preview === 'ready' && 'Open the preview'}
     </button>
   );
 }

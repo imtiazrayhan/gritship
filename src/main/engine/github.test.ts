@@ -797,6 +797,108 @@ describe('the preview of a pushed change', () => {
     expect(await preview(REPO, sha, bin)).toBeNull();
   });
 
+  describe('of a website whose host tells GitHub of no deployment', () => {
+    const notes = `repos/owner/thing/commits/${sha}/statuses?per_page=30`;
+    const build = 'https://vercel.com/team/thing/6xNsQnEzQSp2KY5p2QeYnQe3qwDG';
+    const note = (state: string, description: string, at = '10:00', more: object = {}) => ({
+      ...{ context: 'Vercel', state, description, target_url: build },
+      ...{ created_at: `2026-12-24T${at}:00Z`, ...more },
+    });
+    const done = note('success', 'Deployment has completed', '10:05');
+    /** Has GitHub know these notes on the commit, and no deployment but the ones that it has. */
+    const noted = (...all: unknown[]) => {
+      const has = JSON.parse(fs.readFileSync(answer, 'utf8')) as object;
+      fs.writeFileSync(answer, JSON.stringify({ ...has, [notes]: { out: JSON.stringify(all) } }));
+    };
+    beforeEach(() => hosted());
+
+    it('is the page of Vercel for the build, with one call more', async () => {
+      noted(done, note('pending', 'Vercel is deploying your app'));
+
+      expect(await preview(REPO, sha, bin)).toEqual({ url: build, build: true });
+      expect(calls().map(({ args }) => args)).toEqual([
+        ['api', '--method', 'GET', list],
+        ['api', '--method', 'GET', notes],
+      ]);
+    });
+
+    it('goes by the newest note of each build', async () => {
+      const waits = note('pending', 'Vercel is deploying your app');
+      noted(waits);
+      expect(await preview(REPO, sha, bin)).toBe('building');
+      noted(waits, done);
+      expect(await preview(REPO, sha, bin)).toEqual({ url: build, build: true });
+      noted(note('pending', 'Vercel is deploying your app', '10:09'), done);
+      expect(await preview(REPO, sha, bin)).toBe('building');
+    });
+
+    it('finds the one that is there, when a repo holds several websites', async () => {
+      // Seen at Vercel: the notes of two projects can have the same name.
+      const other = { target_url: 'https://vercel.com/team/other/4hGM8ApWF3rMpdnQMCxz8skba3au' };
+      for (const context of ['Vercel', 'Vercel – other']) {
+        for (const [state, said] of [
+          ['failure', 'Deployment was blocked'],
+          ['pending', 'Vercel is deploying your app'],
+          ['success', 'Skipped - Not affected'],
+        ] as const) {
+          noted(note(state, said, '10:09', { ...other, context }), done);
+          expect(await preview(REPO, sha, bin), said).toEqual({ url: build, build: true });
+        }
+      }
+      noted({ ...done, context: 'Vercel – thing' });
+      expect(await preview(REPO, sha, bin)).toEqual({ url: build, build: true });
+    });
+
+    it('is asked for, too, when the deployment that GitHub knows gives no preview', async () => {
+      hosted([made(7), [state('failure')]]);
+      noted(done);
+      expect(await preview(REPO, sha, bin)).toEqual({ url: build, build: true });
+      noted(note('failure', 'Deployment was blocked'));
+      expect(await preview(REPO, sha, bin)).toBeNull();
+    });
+
+    it('is nothing when Vercel built no preview, also where it calls that a success', async () => {
+      for (const [state, said] of [
+        ['failure', 'Deployment was blocked'],
+        ['error', 'Deployment has failed'],
+        ['success', 'Canceled by Ignored Build Step'],
+        ['success', 'Skipped - Not affected'],
+      ] as const) {
+        noted(note(state, said));
+        expect(await preview(REPO, sha, bin), said).toBeNull();
+      }
+    });
+
+    it('takes the note of no other tool, and no other address', async () => {
+      noted({ ...done, context: 'ci/build' });
+      expect(await preview(REPO, sha, bin)).toBeNull();
+      for (const bad of [
+        'http://vercel.com/team/thing/1',
+        'https://vercel.com.example/team/thing/1',
+        'https://name:word@vercel.com/team/thing/1',
+        'https://example.com/?to=vercel.com',
+        'javascript:alert(1)',
+        null,
+      ]) {
+        noted({ ...done, target_url: bad });
+        expect(await preview(REPO, sha, bin), String(bad)).toBeNull();
+      }
+      noted(null, { ...done, created_at: 'soon' }, 7);
+      expect(await preview(REPO, sha, bin)).toBeNull();
+    });
+
+    it('is not asked for when GitHub knows the preview, or knows the commit as the live site', async () => {
+      hosted([made(7), [state('success')]]);
+      expect(await preview(REPO, sha, bin)).toEqual({ url });
+      hosted([made(7), [state('pending')]]);
+      expect(await preview(REPO, sha, bin)).toBe('building');
+      hosted([made(7, 'Production'), [state('success')]]);
+      noted(done);
+      expect(await preview(REPO, sha, bin)).toBeNull();
+      expect(calls().some(({ args }) => args.includes(notes))).toBe(false);
+    });
+  });
+
   it('starts nothing without gh, a repo on GitHub or the name of a commit', async () => {
     hosted([made(7), [state('success')]]);
 

@@ -75,6 +75,9 @@ describe('Visit', () => {
   it('opens a preview that is there, waits for one that is being built, and is not there without', () => {
     expect(buttons(button('ready'))).toEqual(['Open the preview']);
     expect(button('ready')).not.toContain('disabled');
+    // GitHub has only the page of Vercel for the build, so the button does not promise the website.
+    expect(buttons(button('build'))).toEqual(['Open the preview on Vercel']);
+    expect(button('build')).not.toContain('disabled');
     expect(buttons(button('building'))).toEqual(['The preview is being built']);
     expect(button('building')).toContain('disabled');
     expect(button(null)).toBe('');

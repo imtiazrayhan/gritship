@@ -214,9 +214,10 @@ gh issue list --repo you/your-repo --state open --limit 20
       <p>There are two more things that <code>gh</code> reads. The first does not depend on the switch “GitHub”: <a href="/docs/tasks#merged">what became of the pull request</a> for a change that is on GitHub. It names the pull request by its number, or by the branch of the task. No agent gets the answer.</p>
 <pre tabindex="0"><code>gh pr view 12 --repo you/your-repo
    --json closedAt,headRefName,isCrossRepository,mergedAt,number,state</code></pre>
-      <p>The second is <a href="/docs/tasks#preview">the preview</a> of a change that is on GitHub, while its task is on the screen. It does not depend on the switch either, and no agent gets the answer. GritShip fills in the commit that it pushed, and then the number that GitHub gave the preview.</p>
+      <p>The second is <a href="/docs/tasks#preview">the preview</a> of a change that is on GitHub, while its task is on the screen. It does not depend on the switch either, and no agent gets the answer. GritShip fills in the commit that it pushed, and then the number that GitHub gave the preview. When GitHub knows of no preview, the third command reads what Vercel noted on the commit.</p>
 <pre tabindex="0"><code>gh api --method GET 'repos/you/your-repo/deployments?sha=COMMIT&amp;per_page=10'
-gh api --method GET 'repos/you/your-repo/deployments/NUMBER/statuses?per_page=30'</code></pre>
+gh api --method GET 'repos/you/your-repo/deployments/NUMBER/statuses?per_page=30'
+gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</code></pre>
       <p>For Gmail no command-line tool runs. GritShip itself signs in to <code>imap.gmail.com</code>, on port 993, over an encrypted connection to a server that has to prove who it is. It opens the inbox to read only, has Gmail search the subjects and the texts, fetches the newest mails that were found, and closes the connection. That takes half a minute at most.</p>
       <p>For page speed no command-line tool runs either. GritShip opens a window that never shows, loads the page in it, and takes it away when it has the numbers. The page <a href="/docs/what-a-job-can-touch#speed">What a job can touch</a> says what a page can and cannot do there. It takes 30 seconds at most. Only one page is measured at a time. When two runs of Radar want this in the same moment, such as one that you started and one that Helm started for another project, the second waits for the first. So a run of Radar can take 30 seconds longer.</p>
 

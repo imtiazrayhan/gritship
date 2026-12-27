@@ -58,9 +58,10 @@ export interface Pair {
 
 /**
  * The preview of a pushed change: the website as its host, such as Vercel, built it from that
- * branch. null when GitHub knows of none.
+ * branch. `build` when GitHub knows only the page of Vercel for that build, which leads to the
+ * website. null when GitHub knows of none.
  */
-export type Preview = 'ready' | 'building' | null;
+export type Preview = 'ready' | 'build' | 'building' | null;
 
 /** What Forge changed in one file, as text. */
 export type Patch =

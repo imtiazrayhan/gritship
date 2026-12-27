@@ -96,7 +96,7 @@ describe('the channels between the page and the app', () => {
     const asks = 'const found = await preview(name, id);';
     const there = "found && typeof found === 'object'";
     expect(flat).toContain(
-      `answer('forge:preview', async (name, id) => { ${asks} return ${there} ? 'ready' : found; });`,
+      `answer('forge:preview', async (name, id) => { ${asks} return ${there} ? (found.build ? 'build' : 'ready') : found; });`,
     );
     expect(flat).toContain(
       `answer('forge:visit', async (name, id) => { ${asks} return open(${there} ? found.url : null); });`,
