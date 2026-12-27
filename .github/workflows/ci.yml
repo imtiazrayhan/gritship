@@ -2,47 +2,49 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
+# Read-only: the job only checks out the code and runs its checks.
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request replaces the run in progress.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Temporary: times the ways to install zsh on a cold runner. The next commit takes it out.
 jobs:
-  probe:
+  check:
+    name: Lint, test and build
+    # The repo is private, and a minute on a Mac costs many times a minute on Linux. So the checks
+    # run on Linux. A test that needs a Mac skips itself there: the sandbox, launchd, plutil and
+    # the Electron of a Mac. Those run on the Mac of whoever changes the code, and in release.yml
+    # before an app is made.
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    strategy:
-      fail-fast: false
-      matrix:
-        way: [apt, dpkg, few-lists, extract]
+    timeout-minutes: 15
     steps:
-      - name: Time it
-        env:
-          WAY: ${{ matrix.way }}
+      # The tests ask zsh for its PATH, as the app asks the shell of a Mac. Its files are put in place
+      # without an install: that takes three times as long, for a system that goes away after the
+      # job. The runner comes with a list of packages. A new one is fetched only when that is too old.
+      - name: Put zsh in place
+        working-directory: ${{ runner.temp }}
         run: |
-          stamp() { while IFS= read -r l; do printf '%s %s\n' "$(date +%S.%N | cut -c1-6)" "$l"; done; }
-          few=(-o Dir::Etc::sourceparts=- -o Dir::Etc::sourcelist=/tmp/main.list)
-          . /etc/os-release
-          echo "deb http://azure.archive.ubuntu.com/ubuntu $VERSION_CODENAME main" > /tmp/main.list
-          ls /etc/apt/sources.list.d; sudo du -sh /var/lib/apt/lists /var/cache/apt | cat
-          begin=$(date +%s%N)
-          case "$WAY" in
-            apt) sudo apt-get install --yes --no-install-recommends zsh 2>&1 | stamp ;;
-            dpkg)
-              sudo apt-get install --yes --no-install-recommends --download-only zsh 2>&1 | stamp
-              sudo dpkg --install --no-triggers --force-unsafe-io /var/cache/apt/archives/zsh*.deb 2>&1 | stamp ;;
-            few-lists)
-              sudo apt-get install --yes --no-install-recommends --download-only "${few[@]}" zsh 2>&1 | stamp
-              sudo dpkg --install --no-triggers --force-unsafe-io /var/cache/apt/archives/zsh*.deb 2>&1 | stamp ;;
-            extract)
-              cd "$RUNNER_TEMP"
-              apt-get download zsh zsh-common 2>&1 | stamp
-              for f in zsh*.deb; do sudo dpkg-deb --extract "$f" / 2>&1 | stamp; done
-              ls -ld /bin /bin/zsh ;;
-          esac
-          echo "TOTAL $WAY $(( ($(date +%s%N) - begin) / 1000000 )) ms"
-          /bin/zsh -ilc 'echo "zsh $ZSH_VERSION works"' < /dev/null
+          apt-get download zsh zsh-common ||
+            { sudo apt-get update && apt-get download zsh zsh-common; }
+          for package in zsh*.deb; do sudo dpkg-deb --extract "$package" /; done
+          /bin/zsh --version
+      # Actions are pinned to a commit, so a moved tag cannot change what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Electron 45 runs Node.js 24.
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # Runs the type check, then the production build.
+      - run: npm run build
