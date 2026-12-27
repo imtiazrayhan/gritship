@@ -105,14 +105,17 @@ describe('the steps of a first run', () => {
     ]);
   });
 
-  it('say of Forge that it waits for the answer of the user, until there is one', () => {
+  it('shows Forge by default and reserves the approval step for an older pending start', () => {
     const forge = (first: First, more: Partial<typeof helm>) =>
       told(first, { helm: { ...helm, forge: { ...helm.forge, on: false }, ...more } }).find(
         ({ who }) => who === 'forge',
       );
     const text = 'Changes the code for one task at a time. It waits for your answer.';
 
-    expect(forge({ now: 'reading', read: false }, {})).toMatchObject({ text, state: 'Next' });
+    expect(forge({ now: 'reading', read: false }, {})).toMatchObject({
+      text: 'Changes the code for one task on a branch of its own.',
+      state: 'Next',
+    });
     expect(forge({ now: 'radar', read: true }, { asks: false })).toMatchObject({
       ...{ text, state: 'Next' },
     });
@@ -158,12 +161,12 @@ describe('an agent that the reading does not suggest', () => {
   it('has no step, and one short line says that it was left out', () => {
     expect(who(without('outreach'))).toEqual(['reading', 'radar', 'beacon', 'forge']);
     expect(leftOut(without('outreach'))).toEqual({
-      text: 'The reading does not suggest Signal, so it does not start. Settings says why.',
+      text: 'This round skips Signal.',
       problem: false,
     });
     expect(who(without('board', 'coder', 'growth'))).toEqual(['reading', 'signal']);
     expect(leftOut(without('board', 'coder', 'growth'))?.text).toBe(
-      'The reading does not suggest Radar, Forge and Beacon, so they do not start. Settings says why.',
+      'This round skips Radar, Forge and Beacon.',
     );
   });
 
@@ -173,12 +176,19 @@ describe('an agent that the reading does not suggest', () => {
     expect(leftOut({ ...without('growth'), profile: { found: null, starts: true } })).toBeNull();
   });
 
+  it('keeps every enabled agent visible even when the reading recommended none', () => {
+    const facts = without('board', 'coder', 'growth', 'outreach');
+    facts.helm = without().helm;
+    expect(who(facts)).toEqual(['reading', 'radar', 'beacon', 'signal', 'forge']);
+    expect(leftOut(facts)).toBeNull();
+  });
+
   it('has its step again when the owner switched it on meanwhile', () => {
     const facts = without('growth', 'outreach');
     const on = { ...facts.helm!, signal: { on: true, next: { ok: true, at: null } as const } };
 
     expect(who({ ...facts, helm: on })).toEqual(['reading', 'radar', 'signal', 'forge']);
-    expect(leftOut({ ...facts, helm: on })?.text).toContain('does not suggest Beacon, so');
+    expect(leftOut({ ...facts, helm: on })?.text).toBe('This round skips Beacon.');
   });
 });
 
@@ -286,7 +296,6 @@ describe('the question whether Forge starts the work', () => {
 describe('what is said above the steps', () => {
   it('says that they go on alone, or that another project is first', () => {
     const { text } = meanwhile({ now: 'radar', read: true });
-    // Forge does nothing in the first round.
     expect(text).not.toContain('Forge');
     expect(text).toContain('You can leave this screen, and the work goes on.');
     expect(meanwhile({ now: null, read: false }).text).toContain('waits for its turn');

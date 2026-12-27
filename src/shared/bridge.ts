@@ -59,9 +59,9 @@ export interface Bridge {
     list(): Promise<Project[]>;
     /**
      * Makes a project from a link. For a repo this clones it, which can take minutes. The project
-     * then starts by itself: it is read, Helm is switched on for it, and does its first round.
+     * starts on its own. A verified live URL enables auto-deploy for a new repo.
      */
-    add(link: string): Promise<Added>;
+    add(link: string, liveUrl?: string): Promise<Added>;
     /** What is known of a project, and whether an AI reads it now. No AI is asked. */
     known(name: string): Promise<Known>;
     /**
@@ -151,10 +151,8 @@ export interface Bridge {
      */
     quiet(name: string, quiet: Quiet | null): Promise<Helm>;
     /**
-     * Says whether Forge starts the work of a new project, where `asks` says that the owner is to be
-     * asked. A yes switches on that Helm gives Forge tasks, and Beacon content tasks where Helm has
-     * Beacon run, and Helm gives them one at once. The first answer settles the question. Any other
-     * changes nothing.
+     * Answers a pending question from an earlier version. A yes lets Helm assign Forge code
+     * tasks and Beacon content tasks where Beacon runs. Only the first answer takes effect.
      */
     answer(name: string, start: boolean): Promise<Helm>;
     /**

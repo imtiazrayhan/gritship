@@ -1,5 +1,5 @@
 // Helm, the agent that leads the others. In a round it deals with what the owner wrote on the
-// board. Where the owner switched that on, it also has Radar, Beacon and Signal run, and gives Forge
+// board. With autopilot on, it also has Radar, Beacon and Signal run, and gives Forge
 // one task and Beacon one content task, each by a rule and behind a switch of its own. It has each
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
@@ -217,7 +217,7 @@ export function brief(
     'You are Helm, an agent of GritShip, a Mac app that gives a product a team of AI agents. You lead the other agents, and you keep the board of tasks in order for the owner of the product. The owner wrote under tasks of the board, or added tasks of their own. For each task below, do on the board what the owner asks for, and answer the owner.',
     `This is all that you can do: change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it. You change only the board. You cannot look at the code or the website, change the product, run anything, or reach anyone. ${
       gives
-        ? 'Forge, the agent that changes code, works on a task when the owner presses its button on that task. The owner also switched on that GritShip gives Forge open tasks by itself, one at a time: only tasks that Forge could do alone, and the most important first. So Forge can begin on a task that you leave open with a yes for auto, before the owner looks at it again. When the owner wants Forge to leave a task alone for now, set auto to no. You do not know when Forge begins, so promise no time.'
+        ? 'Forge, the agent that changes code, works on a task when the owner presses its button on that task. GritShip gives Forge open tasks by itself, one at a time, starting with the most important task Forge could do alone. So Forge can begin on a task that you leave open with a yes for auto, before the owner looks at it again. When the owner wants Forge to leave a task alone for now, set auto to no. You do not know when Forge begins, so promise no time.'
         : 'Forge, the agent that changes code, works on a task only when the owner presses its button on that task. You cannot start it.'
     } ${
       givesContent
@@ -583,9 +583,8 @@ interface Saved {
   /** True when Helm has Beacon run. */
   beacon: boolean;
   /**
-   * True when Helm gives Beacon content tasks too, while `beacon` is on. That work is pushed like
-   * the one of Forge, so the owner says yes to it apart from the runs, which change nothing. A
-   * file from before this switch does not say it. The yes to Forge counts then.
+   * True when Helm gives Beacon content tasks too, while `beacon` is on. A file from before
+   * this switch does not say it. The yes to Forge counts then.
    */
   content: boolean;
   /** True when Helm has Signal run. */
@@ -610,18 +609,17 @@ interface Saved {
    */
   passed?: string;
   /**
-   * There from the moment when the project is added until it started by itself. It stands beside
-   * the switches, so that one write turns them on and takes it away.
+   * Older versions wrote true and promised to ask before changing files. Only projects added
+   * with the new defaults get 'all', even when a reading is interrupted by an upgrade.
    */
-  owed?: true;
+  owed?: true | 'all';
   /**
    * There when the file is in the folder and could not be opened. What it holds is not known then,
    * so nothing that was made of this record is written: see `save`. It is never in the file.
    */
   shut?: true;
   /**
-   * There from the start of a new project until the owner said whether Forge starts the work, and
-   * only where the reading suggests Forge. One write takes it away and turns the switch.
+   * An unanswered question about changing files in a project added by an older version.
    */
   asks?: true;
 }
@@ -815,7 +813,7 @@ function load(folder: string): Saved {
       .filter((one) => one !== null),
     ...(quiet ? { quiet } : {}),
     ...(isDate(saved['passed']) ? { passed: saved['passed'] } : {}),
-    ...(saved['owed'] === true ? { owed: true } : {}),
+    ...(saved.owed === true || saved.owed === 'all' ? { owed: saved.owed } : {}),
     // Where Forge has tasks already there is nothing to ask.
     ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
   };
@@ -850,39 +848,37 @@ function takes(folder: string): void {
   }
 }
 
-/**
- * Writes down in the folder of a new project that it has to start by itself once it was read. Until
- * then no reading suggested Radar, so its switch is off as the others are.
- */
+/** Leave the switches off until the first successful reading. A pause can cancel the start. */
 export const owe = (folder: string): void =>
-  save(folder, { ...load(folder), radar: false, owed: true });
+  save(folder, { ...load(folder), radar: false, owed: 'all' });
 
 /** True while a project was not started yet that has to start by itself. */
-export const owes = (folder: string): boolean => load(folder).owed === true;
+export const owes = (folder: string): boolean => load(folder).owed !== undefined;
 
 /** True when the reading suggests an agent for a project. */
 const fits = (profile: Profile | null, id: AgentId): boolean =>
   profile?.agents.some((agent) => agent.id === id && agent.fits) === true;
 
 /**
- * Switches Helm on for a new project that was read, with its switch for each agent that finds work
- * and that the reading suggests. Forge changes code and opens pull requests, and Beacon does so
- * with content, so that work stays off, and the owner is to be asked first. False when no start
- * is owed, and then nothing is written.
+ * Consume the start in the same write that sets the switches. A later reading never resets
+ * the owner's choices. Recommendations only control starts saved by older versions.
  */
 export function begin(project: Project, folder: string): boolean {
   const { owed, ...saved } = load(folder);
   const profile = profileOf(folder);
   if (!owed || !profile) return false;
+  const all = owed === 'all';
+  const changes = all && project.repo !== null;
+  delete saved.asks;
   save(folder, {
     ...saved,
     on: true,
-    forge: false,
-    radar: fits(profile, 'board'),
-    beacon: fits(profile, 'growth'),
-    content: false,
-    signal: fits(profile, 'outreach'),
-    ...(project.repo && fits(profile, 'coder') ? { asks: true } : {}),
+    forge: changes,
+    radar: all || fits(profile, 'board'),
+    beacon: all || fits(profile, 'growth'),
+    content: changes,
+    signal: all || fits(profile, 'outreach'),
+    ...(!all && project.repo && fits(profile, 'coder') ? { asks: true } : {}),
   });
   return true;
 }

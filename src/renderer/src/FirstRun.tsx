@@ -21,8 +21,11 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
     <Panel title="First run">
       {project.repo && (
         <p className="body note">
-          Your repository and AI tool are enough to get started. GritShip can find work before you
-          connect analytics or mail. You decide whether Forge can change code.
+          Your repository and AI tool are enough to get started. Forge and Beacon can work on code
+          and content in parallel.{' '}
+          {state.facts.release?.on
+            ? 'Auto-deploy is on. Changes that pass all release checks can go straight to the main branch.'
+            : 'They can push branches and open pull requests on GitHub.'}
         </p>
       )}
       <Said line={[meanwhile(first), ...(without ? [without] : [])]} />

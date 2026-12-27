@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The app uses your installed Claude Code or Google Antigravity CLI. Adding a project starts an AI review on your own plan. Use a disposable project for experiments. Leave automatic changes and releases off while you explore.
+The app uses your installed Claude Code or Google Antigravity CLI. Adding a project starts an AI review on your own plan. Use a disposable project for experiments. Agents can push branches and open pull requests during the first run. Leave the live URL blank to keep auto-deploy off.
 
 You can run the automated tests without signing in to an AI tool. On Linux, tests that need macOS skip themselves. To work on the docs, edit the HTML under [site/docs](site/docs) and run `npm test -- test/site.test.ts`.
 

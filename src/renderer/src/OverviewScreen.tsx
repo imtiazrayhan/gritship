@@ -177,11 +177,23 @@ export function OverviewScreen({
     works.signal ||
     works.own.length > 0 ||
     state.facts.forge.task !== null;
+  const autopilot =
+    helm && typeof desk.acts?.turn === 'function' ? (
+      <button
+        type="button"
+        className="button"
+        disabled={state.doing.helm !== undefined}
+        onClick={() => desk.acts.turn('turn', !helm.on)}
+      >
+        {helm.on ? 'Pause autopilot' : 'Resume autopilot'}
+      </button>
+    ) : undefined;
 
   return (
     <>
       <Head title="Overview" sub={today()}>
         {anyWorking && typeof desk.acts?.stop === 'function' && <Stop stop={desk.acts.stop} />}
+        {first?.read && autopilot}
         {!first && helm?.strategy && (
           <a className="button" href={to(project.name, { on: 'agent', who: 'helm' })}>
             30-day plan · {helm.strategy.focus}
@@ -279,21 +291,7 @@ export function OverviewScreen({
               <>
                 {/* The first run says the same of each agent, and more. */}
                 {!first && (
-                  <Panel
-                    title="Agents"
-                    right={
-                      helm && typeof desk.acts?.turn === 'function' ? (
-                        <button
-                          type="button"
-                          className="button"
-                          disabled={state.doing.helm !== undefined}
-                          onClick={() => desk.acts.turn('turn', !helm.on)}
-                        >
-                          {helm.on ? 'Pause autopilot' : 'Resume autopilot'}
-                        </button>
-                      ) : undefined
-                    }
-                  >
+                  <Panel title="Agents" right={autopilot}>
                     <ul className="team-list">
                       {team.map(({ who, name }) => {
                         const role = roleOf(who);

@@ -200,7 +200,10 @@ describe('the channels between the page and the app', () => {
     expect(main).toContain(
       'const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };',
     );
-    expect(main).toContain("answer('projects:add', (link) => add(link, alone));");
+    expect(main).toContain("answer('projects:add', (link, liveUrl) => add(link, alone, liveUrl));");
+    expect(read('preload/index.ts')).toContain(
+      "add: (link, liveUrl) => ipcRenderer.invoke('projects:add', link, liveUrl),",
+    );
     expect(main).toContain(
       "answer('projects:read', (name, going) => read(name, alone, going === true));",
     );

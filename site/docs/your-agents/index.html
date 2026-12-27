@@ -138,7 +138,7 @@ Assignment:  Read the first page and the help pages like a person who
       <ul>
         <li><strong>It reads the product.</strong> For a project with a repo, that is the newest state of the repo. For a website, it is the page that you gave, and other pages of the same site. The AI is told to fetch at most eight of those. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</li>
         <li><strong>It adds tasks.</strong> They stand on the list with those of Radar and Beacon, and they have <a href="/docs/tasks#task">the same parts</a>. The list says of each that it is from this agent.</li>
-        <li><strong>It changes nothing.</strong> It has no tool that writes a file or runs a command. A task is words on the list. Forge works on one, or Beacon when it is a content task, only when you press the button on it, or when <a href="/docs/tasks#give">Helm gives them the task</a>. Helm does that while “Take tasks from Helm” is on for Forge, and “Take content tasks from Helm” for Beacon. In a new project, both switches are off until <a href="/docs/add-a-project#ask">you say that the work starts</a>.</li>
+        <li><strong>It changes nothing.</strong> It has no tool that writes a file or runs a command. A task is words on the list. Forge works on one, or Beacon when it is a content task, only when you press the button on it, or when <a href="/docs/tasks#give">Helm gives them the task</a>. Helm does that while “Take tasks from Helm” is on for Forge, and “Take content tasks from Helm” for Beacon. Both switches <a href="/docs/add-a-project#ask">start on in new repositories</a>. Tasks based on incoming issues or mail still need your approval.</li>
         <li><strong>It sends nothing.</strong> It cannot write an email or a message to anyone.</li>
         <li><strong>It looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site.</li>
         <li><strong>It reaches no service itself.</strong> Where you switched <a href="#github">GitHub</a> or <a href="#gmail">Gmail</a> on and chose it for this agent, GritShip reads there and gives it the answers. Without that choice your mail is closed to it. Your visitor numbers, your payments and your error reports always are.</li>
@@ -166,7 +166,7 @@ Assignment:  Read the first page and the help pages like a person who
       <p>The screen of the agent says when the next run is due, or why Helm starts none. The rounds of Helm name each agent that it had run, and how that ended.</p>
 
       <h2 id="github">Have it read GitHub</h2>
-      <p>For a project with a repo you can switch on <a href="/docs/services">GitHub</a>. The screen of each agent then has the switch “Reads GitHub”, which is off at first. With it on, GritShip reads three lists before each run of this agent, and gives them to it: the failed runs of GitHub Actions on the main branch, the open Dependabot alerts, and the 20 newest open issues.</p>
+      <p>New repositories start with <a href="/docs/services">GitHub</a> on. The screen of each agent then has the switch “Reads GitHub”, which is off at first. With it on, GritShip reads three lists before each run of this agent, and gives them to it: the failed runs of GitHub Actions on the main branch, the open Dependabot alerts, and the 20 newest open issues.</p>
       <p>An assignment can be about these lists. An example:</p>
 <pre tabindex="0"><code>Name:        Issue sorter
 Assignment:  Read the open issues. Look in the code whether each one is

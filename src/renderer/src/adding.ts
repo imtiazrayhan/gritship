@@ -54,9 +54,9 @@ export function problem(why: Refusal, detail: string | null): Problem {
 export const LEAD =
   "Give GritShip the GitHub repo of your product, or its website when it has no repo. A repo is cloned into a folder of GritShip's own, with the git sign-in that your Mac already has. Your own working folder is not touched.";
 
-/** Said under the form: what a new project starts without another press, and what never happens by itself. */
+/** Explain the default permissions before the user adds a project. */
 export const STARTS =
-  'GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before an agent changes files and opens pull requests on your repo, and nothing is merged.';
+  'Autopilot starts after the first scan and uses your AI plan. Radar measures page speed when a live URL is available. For repositories, Radar reads GitHub alerts and failed runs. Forge and Beacon can push changes and open pull requests. A verified live URL enables auto-deploy to the main branch after checks and AI review. Signal drafts emails for you to send.';
 
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
 export const dated = (at: string, zone?: string): string =>

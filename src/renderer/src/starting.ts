@@ -52,18 +52,15 @@ const IDS = {
   outreach: 'signal',
 } as const satisfies Record<AgentId, Step['who']>;
 
-/** The agents that did not start, because the reading does not suggest them. */
+/** An agent the reading did not suggest may still be enabled. */
 const unsuggested = ({ profile, helm }: Facts) =>
   (profile?.found?.agents ?? []).filter(({ id, fits }) => !fits && !helm?.[IDS[id]].on);
 
-/** Said when an agent was left out. Why it was is in Settings, beside what the reading says of each. */
+/** A recommendation alone cannot explain why the switch is off. */
 export function leftOut(facts: Facts): Line | null {
   const names = unsuggested(facts).map(({ name }) => name);
   if (!names.length) return null;
-  return {
-    text: `The reading does not suggest ${joined(names)}, so ${names.length === 1 ? 'it does' : 'they do'} not start. Settings says why.`,
-    problem: false,
-  };
+  return { text: `This round skips ${joined(names)}.`, problem: false };
 }
 
 /** The steps of the first run in their order. An agent that does not start has none. */
@@ -71,8 +68,8 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
   const { beacon: tends, forge, helm, profile } = facts;
   const out = unsuggested(facts).map(({ id }) => IDS[id]);
   const { read, radar, beacon, signal } = first;
-  // The user is asked before Forge starts. Until the project was read, nobody knows of any other case.
-  const owed = helm?.asks !== undefined || !read;
+  // Only projects from older versions can have a pending question about Forge.
+  const owed = helm?.asks !== undefined;
   const at = (who: Step['who']) => (first.now === who ? 'Working' : 'Next');
   /** What an agent does on a task. The user can have it work on one before its turn. */
   const works = ({ task, step }: Forge, worker: Worker) => ({
@@ -110,7 +107,7 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
       }),
     },
     step('signal', signal && { did: 'sought', who: 'signal', at: signal.at, ran: signal }),
-    ...(project.repo && (owed || forge.task !== null || helm?.forge.on)
+    ...(project.repo && (!read || owed || forge.task !== null || helm?.forge.on)
       ? [
           {
             who: 'forge',
@@ -136,7 +133,7 @@ export function meanwhile({ now, over }: First): Line {
     ? 'The agents that find work are done. Forge waits for your answer.'
     : now === null
       ? 'This project waits for its turn. GritShip works for two projects at a time, and it works for two others now.'
-      : 'One step begins when the one before it ended. Each can take a few minutes. You can leave this screen, and the work goes on.';
+      : 'Each step can take a few minutes. You can leave this screen, and the work goes on.';
   return { text, problem: false };
 }
 
