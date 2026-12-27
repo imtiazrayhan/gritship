@@ -661,10 +661,11 @@ describe('what the app hears when a job starts and agy waits for its test', () =
   ] as const)('is nothing when Stop ended the question "%s %s"', async (tool, question) => {
     const { bins, job, update, heard } = await mac();
     update();
-    const whole = fs.readFileSync(bins[tool], 'utf8');
+    const script = `${bins[tool]}.sh`;
+    const whole = fs.readFileSync(script, 'utf8');
     const held = path.join(path.dirname(bins[tool]), 'held');
     fs.writeFileSync(
-      bins[tool],
+      script,
       whole.replace('case', `[ "$1" = ${question} ] && { : > "$dir/held"; sleep 30; }\ncase`),
     );
 
@@ -677,7 +678,7 @@ describe('what the app hears when a job starts and agy waits for its test', () =
     expect(heard).toEqual([]);
 
     // The next job says it.
-    fs.writeFileSync(bins[tool], whole);
+    fs.writeFileSync(script, whole);
     await job();
     expect(heard).toEqual([true]);
   });
