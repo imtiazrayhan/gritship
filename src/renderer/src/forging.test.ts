@@ -217,7 +217,7 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github and no script that package.json had. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
@@ -570,7 +570,7 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github and no script that package.json had.';
+      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
 
     expect(mandate({ on: false, url: null })).toBe(
       `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,

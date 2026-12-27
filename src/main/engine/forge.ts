@@ -1088,24 +1088,30 @@ async function once(
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !sound(change)) return after;
-    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
-    // A change in that folder is looked at first. A moved file counts under both its names.
-    const paths = await inWork(adminOf(clone, id), work, [
+    // The change is all that the work did since the commit that it began from. HEAD is not that
+    // commit once a push committed a part of it: the owner can push with the button, and then
+    // have Forge go on. Without that name, as in a folder of an earlier GritShip, git fails
+    // here, and the change waits. A moved file counts under both its names.
+    const admin = adminOf(clone, id);
+    const paths = await inWork(admin, work, [
       'diff',
       '--cached',
-      '--name-only',
+      '--name-status',
       '--no-renames',
       '-z',
-      'HEAD',
+      baseOf(id),
     ]);
-    const touched = paths.out.split('\0');
-    if (paths.code !== 0 || touched.some((one) => /^\.github\//i.test(one))) return after;
-    // The checks of a project are scripts of its package.json, and they are read from the change
-    // itself. A change that rewrites one, or takes one away, decides what "every check passed"
-    // proves. So it is looked at first.
-    if (touched.includes('package.json') && (await rescripted(adminOf(clone, id), work))) {
-      return after;
+    if (paths.code !== 0) return after;
+    const parts = paths.out.split('\0');
+    const touched: Touched[] = [];
+    for (let n = 0; n + 1 < parts.length; n += 2) {
+      touched.push({ how: parts[n] ?? '', file: parts[n + 1] ?? '' });
     }
+    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
+    // A change in that folder is looked at first.
+    if (touched.some(({ file }) => /^\.github\//i.test(file))) return after;
+    // "Every check passed" proves less for a change that decides how the checks run.
+    if (await steers(admin, work, baseOf(id), touched)) return after;
     now.step = 'push';
     const sent = await send(folder, task);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
@@ -1186,10 +1192,17 @@ async function once(
   }
 }
 
+/** One file of a change as git names it: `A` for a new file, `D` for one that is gone, `M` or `T` for one that was there. */
+interface Touched {
+  how: string;
+  file: string;
+}
+
 /** The scripts that the text of a package.json names. Null when the text cannot be read as one. */
 function scriptsOf(text: string): Record<string, unknown> | null {
   try {
-    const all: unknown = JSON.parse(text);
+    // npm reads a file that begins with a byte order mark.
+    const all: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
     if (!isRecord(all)) return null;
     return isRecord(all['scripts']) ? all['scripts'] : {};
   } catch {
@@ -1198,18 +1211,54 @@ function scriptsOf(text: string): Record<string, unknown> | null {
 }
 
 /**
- * True when the change in a work folder leaves a script of package.json other than it was at the
- * commit that the work began from, or takes one away. A script that the change adds is none of
- * those. Only the file at the top counts: the checks are its scripts.
+ * The settings files of npm, pnpm, yarn and bun. Each can say how a script runs. With the line
+ * `script-shell=/usr/bin/true` in `.npmrc`, npm starts that program in the place of every script,
+ * and each check passes.
  */
-async function rescripted(admin: string, work: string): Promise<boolean> {
-  const before = await inWork(admin, work, ['show', 'HEAD:package.json']);
-  // No such file before, or one that named no script: the change had nothing to rewrite.
-  const was = before.code === 0 ? scriptsOf(before.out) : null;
-  if (!was || !Object.keys(was).length) return false;
-  const after = await inWork(admin, work, ['show', ':package.json']);
-  const is = after.code === 0 ? scriptsOf(after.out) : null;
-  return !is || Object.entries(was).some(([name, script]) => is[name] !== script);
+const SETTINGS = ['.npmrc', '.yarnrc', '.yarnrc.yml', 'bunfig.toml', 'pnpm-workspace.yaml'];
+
+/**
+ * True when a change decides how the checks run. The checks are scripts of package.json. They
+ * are read from the change itself, and npm, pnpm, yarn or bun runs them. So this change is one:
+ * it touches a settings file of one of those tools, or it leaves a script of a package.json other
+ * than it was at `base`, takes one away, or adds one that runs before or after a script that
+ * was there, as npm runs `pretest` and `posttest` around `test`. A script that a change only
+ * adds is none of those. True also where git cannot tell.
+ *
+ * It finds no test that a change emptied and no rule of a linter that it switched off. Those are
+ * for the second reader. It finds the ways in which no check runs at all.
+ */
+async function steers(
+  admin: string,
+  work: string,
+  base: string,
+  touched: readonly Touched[],
+): Promise<boolean> {
+  for (const { how, file } of touched) {
+    const named = path.posix.basename(file);
+    // A Mac does not tell `.NPMRC` from `.npmrc`, and a tool reads the file under either name.
+    const name = named.toLowerCase();
+    if (SETTINGS.includes(name)) return true;
+    if (name !== 'package.json') continue;
+    if (named !== name) return true;
+    // A new package has no script that was there.
+    if (how === 'A') continue;
+    const before = await inWork(admin, work, ['show', `${base}:${file}`]);
+    const was = before.code === 0 ? scriptsOf(before.out) : null;
+    if (!was) return true;
+    if (!Object.keys(was).length) continue;
+    const after = how === 'D' ? null : await inWork(admin, work, ['show', `:${file}`]);
+    const is = after?.code === 0 ? scriptsOf(after.out) : null;
+    if (!is) return true;
+    for (const [script, text] of Object.entries(was)) {
+      if (!Object.hasOwn(is, script) || is[script] !== text) return true;
+    }
+    for (const script of Object.keys(is)) {
+      const [, around] = /^(?:pre|post)(.+)$/.exec(script) ?? [];
+      if (around && !Object.hasOwn(was, script) && Object.hasOwn(was, around)) return true;
+    }
+  }
+  return false;
 }
 
 /**

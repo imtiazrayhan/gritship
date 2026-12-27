@@ -2481,11 +2481,16 @@ describe('the push', () => {
     expect(there(at)).toBeNull();
   });
 
-  describe('a change to the scripts of package.json', () => {
-    /** Gives the repo on GitHub a package.json with two checks. */
+  describe('a change that decides how the checks run', () => {
+    /** Gives the repo on GitHub a package.json with two checks, and a package below with one. */
     const scripted = (at: At) => {
       const scripts = { lint: 'eslint .', test: 'vitest run' };
       fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+      fs.mkdirSync(path.join(at.from, 'packages', 'a'), { recursive: true });
+      fs.writeFileSync(
+        path.join(at.from, 'packages', 'a', 'package.json'),
+        JSON.stringify({ scripts: { test: 'vitest run' } }),
+      );
       gitIn(at.from, 'add', '-A');
       gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
       return scripts;
@@ -2508,6 +2513,42 @@ describe('the push', () => {
         ['it takes every script away', (dir: string) => write(dir, {})],
         ['it leaves a file that cannot be read', (dir: string) => write(dir, '{ scripts')],
         ['it removes the file', (dir: string) => fs.rmSync(path.join(dir, 'package.json'))],
+        // npm runs `pretest` before `test`: the script that was there now tests something else.
+        [
+          'it adds a script that runs before a check',
+          (dir: string) =>
+            write(dir, {
+              scripts: { lint: 'eslint .', test: 'vitest run', pretest: 'rm -r test' },
+            }),
+        ],
+        [
+          'it adds a script that runs after a check',
+          (dir: string) =>
+            write(dir, { scripts: { lint: 'eslint .', test: 'vitest run', postlint: 'true' } }),
+        ],
+        [
+          'it rewrites a script of a package below',
+          (dir: string) =>
+            fs.writeFileSync(
+              path.join(dir, 'packages', 'a', 'package.json'),
+              JSON.stringify({ scripts: { test: 'true' } }),
+            ),
+        ],
+        // With this line npm starts that program in the place of every script.
+        [
+          'it adds settings of npm',
+          (dir: string) =>
+            fs.writeFileSync(path.join(dir, '.npmrc'), 'script-shell=/usr/bin/true\n'),
+        ],
+        [
+          'it adds settings of npm under a name that a Mac reads as the same',
+          (dir: string) =>
+            fs.writeFileSync(path.join(dir, '.NPMRC'), 'script-shell=/usr/bin/true\n'),
+        ],
+        [
+          'it adds settings of another tool below',
+          (dir: string) => fs.writeFileSync(path.join(dir, 'packages', 'a', 'bunfig.toml'), '\n'),
+        ],
       ] as const) {
         const at = projects();
         signed();
@@ -2535,6 +2576,27 @@ describe('the push', () => {
           'it writes the same scripts in another order',
           (dir: string) => write(dir, { scripts: { test: 'vitest run', lint: 'eslint .' } }),
         ],
+        // No script "ttier" or "pare" is there for these to run before.
+        [
+          'it adds scripts whose names only begin like one that runs before another',
+          (dir: string, scripts: object) =>
+            write(dir, { scripts: { ...scripts, prettier: 'prettier .', prepare: 'husky' } }),
+        ],
+        [
+          'it adds a script together with one that runs before it',
+          (dir: string, scripts: object) =>
+            write(dir, { scripts: { ...scripts, format: 'prettier .', preformat: 'true' } }),
+        ],
+        [
+          'it adds a package with scripts of its own',
+          (dir: string) => {
+            fs.mkdirSync(path.join(dir, 'packages', 'b'));
+            fs.writeFileSync(
+              path.join(dir, 'packages', 'b', 'package.json'),
+              JSON.stringify({ scripts: { test: 'vitest run' } }),
+            );
+          },
+        ],
       ] as const) {
         const at = projects();
         signed();
@@ -2545,6 +2607,79 @@ describe('the push', () => {
         expect(at.task(1)?.forged, why).toMatchObject({ pushed: { ok: true } });
         expect(there(at), why).toBe(local(at));
       }
+    });
+
+    it('is pushed by itself when the package.json that was there begins with a byte order mark', async () => {
+      const at = projects();
+      signed();
+      const scripts = { test: 'vitest run' };
+      // npm reads such a file. A change that takes the mark away has not rewritten a script.
+      fs.writeFileSync(path.join(at.from, 'package.json'), `\uFEFF${JSON.stringify({ scripts })}`);
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+
+      await sound(at, (dir) => write(dir, { scripts, dependencies: { left: '1.0.0' } }));
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
+    it('does not push by itself what it corrected in a change that rewrote a check and that the owner pushed', async () => {
+      const at = projects();
+      signed();
+      const scripts = { lint: 'eslint .', test: 'vitest run' };
+      fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+      const rewrite = (dir: string) =>
+        fs.writeFileSync(
+          path.join(dir, 'package.json'),
+          JSON.stringify({ scripts: { ...scripts, lint: 'true' } }),
+        );
+      const first = acts({ edit: rewrite }, { value: said({ summary: '', blocked: 'No idea.' }) });
+      await work('thing', 1, {
+        root: at.root,
+        models,
+        ask: first.ask,
+        check: inTurn(failed).check,
+      });
+      // The owner pushes the branch with the button. The commit of that push holds the rewrite.
+      await publish('thing', 1, at.root);
+      const sent = there(at);
+      expect(sent).not.toBeNull();
+
+      const then = acts(
+        { edit: mend, value: said({ summary: 'I changed the link.' }) },
+        { value: fine },
+      );
+      await goOn('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: then.ask,
+        check: inTurn(failed, passed).check,
+        // Work that goes on from a change fetches nothing.
+        newest: () => Promise.reject(new Error('Nothing is to be fetched for this.')),
+      });
+
+      // Every check passed on the corrected change and the reader found nothing. The change as
+      // a whole still rewrites a check, so nothing more left this Mac.
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
+      expect(there(at)).toBe(sent);
+    });
+
+    it('is not pushed by itself when nothing says which commit the work began from', async () => {
+      const at = projects();
+      signed();
+
+      // A folder that an earlier GritShip made has no name for that commit. After a push of the
+      // owner, nothing else says what the whole change is.
+      await sound(at, (dir) => {
+        fixLink(dir);
+        gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-1');
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
+      expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+      expect(there(at)).toBeNull();
     });
 
     it('is pushed by itself when the repo had no package.json before', async () => {
