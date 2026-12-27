@@ -883,6 +883,48 @@ describe('openDesk', () => {
     expect(desk.now().said.task).toMatchObject({ at: 1 });
   });
 
+  it('has Forge go on with a change, and shows the checks as what begins', async () => {
+    const mend = later();
+    const asked = vi.fn((...args: unknown[]) => {
+      void args;
+      return mend.promise;
+    });
+    const desk = openDesk(project, app({ forge: { mend: asked } }));
+    desk.listen(() => {});
+
+    desk.acts.forge(1, 'fix');
+
+    expect(asked).toHaveBeenCalledWith('thing', 1);
+    // That work begins with the checks of the change, and no AI yet.
+    expect(desk.now().facts.forge).toEqual({ task: 1, step: 'checks' });
+    mend.give({ ok: false, why: 'failed', detail: 'This task has no change in its folder.' });
+    await settle();
+    expect(working(desk.now()).forge).toBeNull();
+    expect(desk.now().said.task).toMatchObject({ at: 1 });
+  });
+
+  it('shows Beacon at work, and not Forge, when a content change is corrected', async () => {
+    const mend = later();
+    const asked = vi.fn((...args: unknown[]) => {
+      void args;
+      return mend.promise;
+    });
+    const tasks = board(['One', 'Two']);
+    tasks.tasks[1] = { ...tasks.tasks[1], kind: 'content' } as Task;
+    const desk = openDesk(
+      project,
+      app({ board: { known: () => Promise.resolve(tasks) }, forge: { mend: asked } }),
+    );
+    desk.listen(() => {});
+    await settle();
+
+    desk.acts.forge(2, 'fix');
+
+    expect(asked).toHaveBeenCalledWith('thing', 2);
+    expect(desk.now().facts.beacon?.work).toEqual({ task: 2, step: 'checks' });
+    expect(desk.now().facts.forge).toEqual({ task: null, step: null });
+  });
+
   it('gives what git shows of one file of a change, and says why when nobody could ask', async () => {
     const asked = vi.fn(() => Promise.resolve({ ok: true, text: '+one', cut: false } as object));
     const desk = openDesk(project, app({ forge: { patch: asked } }));

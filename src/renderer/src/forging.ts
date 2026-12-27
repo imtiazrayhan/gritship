@@ -275,7 +275,7 @@ export function switched(checks: Checks | null | undefined, script?: string): st
 export function mended(did: Forged | undefined): string | null {
   if (!did?.ok || !did.fixes) return null;
   const who = label(did.worker ?? 'forge');
-  const { made, stop, detail } = did.fixes;
+  const { made, stop, detail, flaky } = did.fixes;
   const again = made ? ' again' : '';
   // Why Forge or Beacon stopped is news only while a check fails: the checks can pass when they run again.
   const open = did.checks?.ran === true && did.checks.steps.some((step) => !step.ok && !step.alone);
@@ -283,6 +283,12 @@ export function mended(did: Forged | undefined): string | null {
   if (made) {
     said.push(
       `${who} corrected its change ${made === 1 ? 'once' : `${made} times`} after a check failed.`,
+    );
+  }
+  if (flaky) {
+    // Worth a look of the owner: a check that fails now and then fails on other changes too.
+    said.push(
+      `The check "${flaky}" failed once and passed when it ran again on the same change. What ${who} said of it is under this task.`,
     );
   }
   switch (open ? stop : undefined) {
@@ -658,6 +664,24 @@ export function next(
   const push = ship(task.forged);
   if (push) return { act: 'push', text: push };
   return able(task, project) ? { act: 'code', text: offer(task, at, worker) } : null;
+}
+
+/**
+ * What the button says that has Forge or Beacon go on with the change of a task, or null where
+ * it does not fit: only a change with a check that fails because of it is corrected, and only
+ * on a task that an agent may take.
+ */
+export function remedy(
+  task: Pick<Task, 'auto' | 'closed' | 'outside' | 'forged'>,
+  project: Pick<Project, 'repo'>,
+): string | null {
+  const change = task.forged?.ok ? task.forged : undefined;
+  const checks = change?.checks;
+  const broke = checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
+  // The agent that made the change corrects it.
+  return broke && able(task, project)
+    ? `Have ${label(change?.worker ?? 'forge')} correct it`
+    : null;
 }
 
 /** What the button of the checks says. */

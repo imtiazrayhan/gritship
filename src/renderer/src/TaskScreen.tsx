@@ -392,6 +392,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               live={release?.on ? release.url : null}
               script={release?.script}
               check={() => acts.forge(id, 'checks')}
+              mend={() => acts.forge(id, 'fix')}
               discard={() => acts.discard(id)}
               patch={(path) => acts.patch(id, path)}
               reveal={typeof acts?.reveal === 'function' ? () => acts.reveal(id) : undefined}

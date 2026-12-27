@@ -14,6 +14,7 @@ import type {
   Changed,
   Checks,
   Filed,
+  Fixes,
   Forged,
   Opened,
   Pushed,
@@ -67,10 +68,16 @@ import { fine, holds, hosts, online, PACE, stateOf } from './release';
 export const SHOWN = 60_000;
 
 /**
- * How many times Forge has the AI correct a change whose check fails. Each time is a job on
- * the plan of the owner and a run of the checks, so the number is small.
+ * How many times Forge has the AI correct a change without the checks getting further. Each
+ * time is a job on the plan of the owner and a run of the checks, so the number is small.
  */
 export const FIXES = 2;
+
+/**
+ * How many times Forge has the AI correct a change in one piece of work at most, while each
+ * correction gets the checks further.
+ */
+export const ROUNDS = 5;
 
 /**
  * The letters of a change that the second reader gets with its job. The files are in its
@@ -891,6 +898,29 @@ interface Going {
   began?: true;
 }
 
+/** The first check that failed because of the change, if any. */
+const failedOf = (checks: Checks | undefined): Step | undefined =>
+  checks?.ran ? checks.steps.find((step) => !step.ok && !step.alone) : undefined;
+
+/**
+ * True when the checks got further after a correction: the check that failed before does not
+ * fail because of the change now, or it fails with other words. Digits do not count: a time
+ * or a number of tests differs from one run to the next.
+ */
+function further(before: Step, steps: readonly Step[]): boolean {
+  const now = steps.find((step) => step.name === before.name);
+  // It did not run: a check before it fails now.
+  if (!now) return false;
+  if (now.ok || now.alone) return true;
+  const words = (out: string | null) => (out ?? '').replace(/[\d\s]+/g, ' ').trim();
+  return words(now.out) !== words(before.out);
+}
+
+/**
+ * The work on one task. With `from`, it goes on from the change that the task has: `at` is the
+ * date of that change and `mark` what the `.git` file of its folder holds. No new folder is
+ * made then, and no AI writes the change anew.
+ */
 async function once(
   project: Project,
   folder: string,
@@ -898,6 +928,7 @@ async function once(
   io: Io,
   now: Going,
   worker: Worker,
+  from?: { at: string; mark: string },
 ): Promise<Forging> {
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
@@ -905,16 +936,18 @@ async function once(
   // What stands in the way before the work begins is said at once, and not kept.
   let models: readonly string[];
   let readers: readonly string[];
-  let commit: string;
+  let commit = '';
   try {
     const all = await io.models();
     if (!all?.coder.length) return no('ai');
     models = all.coder;
     readers = all.reviewer;
     if (!fs.existsSync(clone)) return no('failed', 'The clone of the repo is not in the folder.');
-    const got = await withCloneLock(clone, () => io.newest(clone));
-    if (!got.ok) return no('fetch', short(got.why));
-    commit = got.commit;
+    if (!from) {
+      const got = await withCloneLock(clone, () => io.newest(clone));
+      if (!got.ok) return no('fetch', short(got.why));
+      commit = got.commit;
+    }
   } catch (error) {
     return no('failed', short(reason(error)));
   }
@@ -923,11 +956,13 @@ async function once(
   // kept on the task.
   now.began = true;
   note(folder, { did: 'began', who: worker, at: new Date().toISOString(), task: id });
-  let did: Forged;
+  let did: Forged | null = null;
   let words = '';
-  let mark = '';
+  let mark = from?.mark ?? '';
   try {
-    ({ did, words, mark } = await attempt(project, folder, id, commit, models, io, worker));
+    if (!from) {
+      ({ did, words, mark } = await attempt(project, folder, id, commit, models, io, worker));
+    }
   } catch (error) {
     did = {
       ok: false,
@@ -960,29 +995,43 @@ async function once(
     if (!noted.ok && how.ok) await clear();
     return told(noted);
   };
-  const first = await keep(did, words);
-  if (!first.ok || !did.ok) return first;
+  let at = from?.at ?? '';
+  if (did) {
+    const first = await keep(did, words);
+    if (!first.ok || !did.ok) return first;
+    at = did.at;
+  }
   // The change is on the board before its checks begin: they take minutes, and the owner can
   // read the change meanwhile.
   now.step = 'checks';
-  let after = await examine(project, folder, id, did.at, io);
-  // A check that failed goes back to the AI with what it printed.
-  for (let made = 0; after.ok && made < FIXES;) {
+  let after = await examine(project, folder, id, at, io);
+  /** The change of the task as the board has it now. */
+  const standing = () => {
+    const change = after.ok ? after.board.tasks.find((one) => one.id === id)?.forged : undefined;
+    return change?.ok ? change : undefined;
+  };
+  // What earlier work on this change corrected stays counted.
+  let made = standing()?.fixes?.made ?? 0;
+  let flaky = standing()?.fixes?.flaky;
+  const fixes = (stop: Unfixed | null, detail: string | null): Fixes => ({
+    made,
+    stop,
+    detail,
+    ...(flaky ? { flaky } : {}),
+  });
+  // A check that failed goes back to the AI with what it printed: for as long as each
+  // correction gets the checks further, and five times at most.
+  let stale = 0;
+  let reran = false;
+  for (let rounds = 0; after.ok && rounds < ROUNDS && stale < FIXES;) {
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     const checks = change?.ok ? change.checks : undefined;
-    const failed = checks?.ran ? checks.steps.find((step) => !step.ok && !step.alone) : undefined;
+    const failed = failedOf(checks);
     if (!task || !change?.ok || !failed) break;
     const stopped = (stop: Unfixed, detail: string | null, said: string) =>
       told(
-        forged(
-          project.name,
-          id,
-          { ...change, fixes: { made, stop, detail } },
-          said,
-          io.root,
-          worker,
-        ),
+        forged(project.name, id, { ...change, fixes: fixes(stop, detail) }, said, io.root, worker),
       );
     // A correction runs the scripts of the repo once more. After a mark of a background
     // service changed, the owner looks first.
@@ -993,17 +1042,36 @@ async function once(
     now.step = 'fix';
     const mended = await correct(project, folder, task, { failed }, models, mark, io, worker);
     if ('stop' in mended) {
-      after = stopped(mended.stop, mended.detail, mended.words);
-      break;
+      // A test that fails now and then fails on a change that did not cause it, and the AI
+      // then says that it cannot correct the change. So the checks run once more on the same
+      // change, with no AI. Not on the task that repairs this check: it fails there each time.
+      const once = mended.stop === 'blocked' && !reran && task.repairs?.script !== failed.name;
+      if (!once) {
+        after = stopped(mended.stop, mended.detail, mended.words);
+        break;
+      }
+      reran = true;
+      now.step = 'checks';
+      after = await examine(project, folder, id, change.at, io);
+      const again = standing();
+      if (!again) break;
+      const still = !again.checks?.ran || failedOf(again.checks)?.name === failed.name;
+      if (!still) flaky = failed.name;
+      // What the AI said stays under the task either way.
+      const how = { ...again, fixes: fixes(still ? 'blocked' : null, null) };
+      after = told(forged(project.name, id, how, mended.words, io.root, worker));
+      if (still) break;
+      continue;
     }
-    const next: Forged = mended.did.ok
-      ? { ...mended.did, fixes: { made: made + 1, stop: null, detail: null } }
-      : mended.did;
+    made += 1;
+    const next: Forged = mended.did.ok ? { ...mended.did, fixes: fixes(null, null) } : mended.did;
     after = await keep(next, mended.words);
     if (!after.ok || !next.ok) break;
-    made += 1;
+    rounds += 1;
     now.step = 'checks';
     after = await examine(project, folder, id, next.at, io);
+    const ended = standing()?.checks;
+    if (!further(failed, ended?.ran ? ended.steps : [])) stale += 1;
   }
   after = await second();
   after = await offered();
@@ -1449,6 +1517,71 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
   ...io,
 });
 
+/** Why Forge does not work on a task, or null when it can. */
+const unfit = (project: Project, task: Task | undefined) =>
+  !task ? 'gone' : !project.repo ? 'repo' : task.closed ? 'closed' : !able(task) ? 'owner' : null;
+
+/**
+ * What the `.git` file of a work folder holds, when it is the file that git made for it: one
+ * line that names the record that git keeps of the folder. Null for anything else.
+ */
+function markOf(admin: string, work: string): string | null {
+  try {
+    const own = path.join(work, '.git');
+    if (!fs.lstatSync(own).isFile()) return null;
+    const text = fs.readFileSync(own, 'utf8');
+    const named = /^gitdir: (.+)\n$/.exec(text)?.[1];
+    if (!named) return null;
+    return fs.realpathSync(path.resolve(work, named)) === fs.realpathSync(admin) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Has Forge, or Beacon for a change of Beacon, go on with the change that a task has, and
+ * returns the board as it is after that.
+ * The checks run again on the change. While one fails because of the change, the AI corrects
+ * the change in its folder, and then follows what follows any change: the second reading, the
+ * push and the pull request. The folder stays, so the work in it is not done again.
+ */
+export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> {
+  const root = io.root ?? projectsRoot;
+  const project = find(name, root);
+  if (!project) return Promise.resolve(no('unknown'));
+  const folder = path.join(root, project.name);
+  const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
+  // The agent that made the change corrects it.
+  const worker: Worker = task?.forged?.worker ?? (task ? workerOf(task) : 'forge');
+  const at = ready(io, worker);
+  const slot = slotOf(folder, worker);
+  const now = going.get(slot);
+  if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
+  const refused = unfit(project, task);
+  if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
+  const other = going.get(slotOf(folder, otherOf(worker)));
+  if (other?.id === task.id) return Promise.resolve(no('busy', String(other.id)));
+  const change = task.forged;
+  const admin = adminOf(cloneOf(folder), task.id);
+  const work = workOf(folder, task.id);
+  const mark = change?.ok && ours(admin, work) ? markOf(admin, work) : null;
+  if (!change?.ok || mark === null) {
+    return Promise.resolve(no('failed', 'This task has no change in its folder to correct.'));
+  }
+  const begun: Going = { id: task.id, step: 'checks' };
+  const from = { at: change.at, mark };
+  const done = withScope(project.name, () =>
+    once(project, folder, task.id, at, begun, worker, from),
+  ).finally(() => {
+    going.delete(slot);
+    if (!begun.began) return;
+    const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
+    note(folder, ended(task.id, did, new Date().toISOString(), worker));
+  });
+  going.set(slot, Object.assign(begun, { done }));
+  return done;
+}
+
 /**
  * Runs Forge (for code tasks) or Beacon (for content tasks) on one task. Forge and Beacon hold
  * independent slots per project so content creation proceeds even while Forge works on code.
@@ -1470,17 +1603,7 @@ export function workFor(
   // number of the task that was found is used.
   const task = boardOf(project.name, at.root).tasks.find((one) => one.id === id);
   const expected = worker === 'beacon' ? 'content' : 'code';
-  const refused = !task
-    ? 'gone'
-    : !project.repo
-      ? 'repo'
-      : task.closed
-        ? 'closed'
-        : !able(task)
-          ? 'owner'
-          : kindOf(task) !== expected
-            ? 'kind'
-            : null;
+  const refused = unfit(project, task) ?? (task && kindOf(task) !== expected ? 'kind' : null);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   const other = going.get(slotOf(folder, otherOf(worker)));
   if (other?.id === task.id) return Promise.resolve(no('busy', String(other.id)));

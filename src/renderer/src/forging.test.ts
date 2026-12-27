@@ -18,6 +18,7 @@ import {
   pulled,
   recheck,
   refusal,
+  remedy,
   rest,
   rows,
   mended,
@@ -848,6 +849,29 @@ describe('the checks of the project', () => {
     expect(printout(undefined)).toBeNull();
   });
 
+  it('offers to have Forge go on with a change that a check fails because of', () => {
+    const repo = { repo: 'https://github.com/o/thing' };
+    const on = (checks: Checks | undefined, more: object = {}) =>
+      remedy({ auto: true, forged: change({ checks }), ...more }, repo);
+
+    expect(on(broke)).toBe('Have Forge correct it');
+    // The agent that made the change corrects it.
+    expect(remedy({ auto: true, forged: change({ checks: broke, worker: 'beacon' }) }, repo)).toBe(
+      'Have Beacon correct it',
+    );
+    // Nothing to correct: no check fails, none ran, or the one that fails does so without the change.
+    expect(on(all)).toBeNull();
+    expect(on(undefined)).toBeNull();
+    expect(on(not('install', 'npm error code E404'))).toBeNull();
+    expect(on(aside)).toBeNull();
+    // Not where Forge may not work: a task for the owner, a closed one, a project without a repo.
+    expect(on(broke, { auto: false })).toBeNull();
+    expect(on(broke, { closed: { at: '2026-12-25T09:00:00.000Z', as: 'done' } })).toBeNull();
+    expect(remedy({ auto: true, forged: change({ checks: broke }) }, { repo: null })).toBeNull();
+    // No change to go on with.
+    expect(remedy({ auto: true }, repo)).toBeNull();
+  });
+
   it('names the button by whether they ran before', () => {
     expect(recheck(undefined)).toBe('Run the checks');
     expect(recheck(all)).toBe('Run the checks again');
@@ -928,6 +952,27 @@ describe('mended', () => {
     const unrun: Checks = { ran: false, at: passed.at, why: 'install', detail: 'npm error' };
     expect(fixed(2, null, unrun)).toBe('Forge corrected its change 2 times after a check failed.');
     expect(fixed(0, 'same', unrun)).toBeNull();
+  });
+
+  it('names a check that failed once and passed when it ran again', () => {
+    const flaky = (made: number, checks: Checks) =>
+      mended(change({ checks, fixes: { made, stop: null, detail: null, flaky: 'test' } }));
+    const once =
+      'The check "test" failed once and passed when it ran again on the same change. What Forge said of it is under this task.';
+
+    expect(flaky(0, passed)).toBe(once);
+    expect(flaky(2, passed)).toBe(
+      `Forge corrected its change 2 times after a check failed. ${once}`,
+    );
+    expect(
+      mended(
+        change({
+          worker: 'beacon',
+          checks: passed,
+          fixes: { made: 0, stop: null, detail: null, flaky: 'test' },
+        }),
+      ),
+    ).toBe(once.replace('Forge', 'Beacon'));
   });
 
   it('says nothing of a check that fails on the repo without the change too', () => {

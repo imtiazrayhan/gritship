@@ -221,6 +221,33 @@ describe('one task', () => {
     expect(acts.pull).toHaveBeenCalledWith(9);
   });
 
+  it('has Forge go on with a change that a check fails because of, and not with any other', () => {
+    const broke = (more: object = {}) => ({
+      ...forged,
+      checks: {
+        ran: true,
+        at,
+        steps: [{ name: 'test', ok: false, secs: 41, out: 'FAIL a.test.ts', ...more }],
+        left: [],
+      },
+    });
+
+    drawn({ forged: broke() as Forged });
+    press('Have Forge correct it');
+    expect(acts.forge?.mock.calls).toEqual([[9, 'fix']]);
+    // The buttons that were there stay: the checks alone, and the work from its start.
+    expect(texts()).toEqual(expect.arrayContaining(['Run the checks again', 'Re-run Forge']));
+
+    // A check that fails without the change too is nothing that Forge can correct on it.
+    drawn({ forged: broke({ alone: true }) as Forged });
+    expect(texts()).not.toContain('Have Forge correct it');
+    drawn({ forged });
+    expect(texts()).not.toContain('Have Forge correct it');
+    // Not on a task that Forge may not take.
+    drawn({ forged: broke() as Forged, auto: false });
+    expect(texts()).not.toContain('Have Forge correct it');
+  });
+
   it('says what goes on while Forge works on it, and lets nothing else begin', () => {
     const html = drawn({}, { forge: { task: 9, step: 'code' } });
 

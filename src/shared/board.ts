@@ -149,6 +149,11 @@ export interface Fixes {
   /** Why it made no further correction. null: the checks passed then, or the limit was reached. */
   stop: Unfixed | null;
   detail: string | null;
+  /**
+   * The check that failed once and passed when it ran again on the same change, after the AI
+   * said that it could not correct the change. Such a check fails now and then.
+   */
+  flaky?: string;
 }
 
 /** Why a change was not pushed to GitHub. */

@@ -1551,6 +1551,13 @@ describe('forged', () => {
     expect(read({ made: -1, stop: 'later' })).toEqual(
       change({ fixes: { made: 0, stop: 'later', detail: null } }),
     );
+    // A check that failed once and passed when it ran again is worth keeping by itself.
+    expect(read({ made: 0, stop: null, detail: null, flaky: 'test' })).toEqual(
+      change({ fixes: { made: 0, stop: null, detail: null, flaky: 'test' } }),
+    );
+    expect(read({ made: 1, stop: null, detail: null, flaky: 7 })).toEqual(
+      change({ fixes: { made: 1, stop: null, detail: null } }),
+    );
     // What says nothing is left out, and the change stays.
     for (const bad of [
       'two',

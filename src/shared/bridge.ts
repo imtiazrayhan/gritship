@@ -127,6 +127,11 @@ export interface Bridge {
     work(name: string, id: number): Promise<Forging>;
     /** Runs the checks of the project again on the change of a task. No AI is asked. This can take minutes. */
     check(name: string, id: number): Promise<Forging>;
+    /**
+     * Has Forge go on with the change that a task has: the checks run again, and an AI corrects
+     * the change while one fails because of it, on the user's plan. This can take minutes.
+     */
+    mend(name: string, id: number): Promise<Forging>;
     /** Takes the change of a task away: its folder, its branch and its line on the task. */
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */

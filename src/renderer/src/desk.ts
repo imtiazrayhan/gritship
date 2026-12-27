@@ -174,8 +174,11 @@ export interface Acts {
   addTask(own: Own): Promise<number | null>;
   /** Directly updates a task's title, priority, text, or Forge-ready flag. */
   editTask(id: number, patch: TaskEdit): Promise<boolean>;
-  /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
-  forge(id: number, step: 'code' | 'checks' | 'push'): void;
+  /**
+   * Has Forge change the code for a task, or only run the checks again, or only push the
+   * change. fix: has the agent that made the change go on with it, and correct it.
+   */
+  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix'): void;
   /** Has Beacon write or edit content for a content task. */
   beaconWork(id: number): void;
   discard(id: number): void;
@@ -651,13 +654,20 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     forge: (id, step) => {
       const task = state.facts.board?.tasks.find((one) => one.id === id);
       const isBeacon = step !== 'code' && task !== undefined && workerOf(task) === 'beacon';
-      const ask = { code: app.forge.work, checks: app.forge.check, push: app.forge.push }[step];
+      const ask = {
+        code: app.forge.work,
+        checks: app.forge.check,
+        push: app.forge.push,
+        fix: app.forge.mend,
+      }[step];
+      // Work that goes on with a change begins with its checks.
+      const shown = step === 'fix' ? 'checks' : step;
       // Shown at once. What the page asked before this moment is older than that.
       if (isBeacon) {
         const current = state.facts.beacon;
-        if (current) take({ beacon: { ...current, work: { task: id, step } } });
+        if (current) take({ beacon: { ...current, work: { task: id, step: shown } } });
       } else {
-        take({ forge: { task: id, step } });
+        take({ forge: { task: id, step: shown } });
       }
       say('task', null);
       void ask(name, id)

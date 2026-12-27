@@ -29,7 +29,16 @@ import {
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
 import { stopAll, stopScope } from './engine/exec';
-import { discard, known as forgeOf, page, patch, publish, recheck, work } from './engine/forge';
+import {
+  discard,
+  known as forgeOf,
+  mend,
+  page,
+  patch,
+  publish,
+  recheck,
+  work,
+} from './engine/forge';
 import {
   agree,
   known as helmOf,
@@ -343,6 +352,7 @@ function start(): void {
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
+  answer('forge:mend', (name, id) => mend(name, id));
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));

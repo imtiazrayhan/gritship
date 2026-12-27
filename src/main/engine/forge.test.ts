@@ -11,7 +11,7 @@ import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf, work as workBeacon } from './beacon';
-import { comment, FILES, FOUND, known as boardOf } from './board';
+import { close, comment, FILES, FOUND, known as boardOf } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
 import {
@@ -20,6 +20,7 @@ import {
   discard,
   ended,
   FIXES,
+  mend as resume,
   known,
   page,
   patch,
@@ -27,6 +28,7 @@ import {
   pushRefusal,
   READ,
   recheck,
+  ROUNDS,
   releaseRefusal,
   SHOWN,
   unsound,
@@ -53,6 +55,8 @@ function gh(how: Opened = there12, during: () => void = () => {}) {
 
 /** Has Forge work. The real gh is never started here: each test gets the stand-in, or gives its own. */
 const work: typeof begin = (name, id, io = {}) => begin(name, id, { open: gh().open, ...io });
+/** Has Forge go on with the change of a task, with the same stand-in for gh. */
+const goOn: typeof resume = (name, id, io = {}) => resume(name, id, { open: gh().open, ...io });
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -1022,7 +1026,7 @@ describe('a change whose check failed', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
-  it('is corrected two times at most', async () => {
+  it('is corrected two times at most while the checks get no further', async () => {
     const at = projects();
     const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
     const ai = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
@@ -1038,6 +1042,168 @@ describe('a change whose check failed', () => {
       files: [{ path: 'README.md' }, { path: 'a.txt' }, { path: 'b.txt' }],
       checks: failed,
       fixes: { made: 2, stop: null, detail: null },
+    });
+  });
+
+  /** Checks that fail at one script, with what it printed. */
+  const fails = (
+    name: string,
+    out: string,
+    before: string[] = [],
+    left: string[] = [],
+  ): Checks => ({
+    ran: true,
+    at: passed.at,
+    steps: [
+      ...before.map((one) => ({ name: one, ok: true, secs: 1, out: null })),
+      { name, ok: false, secs: 3, out },
+    ],
+    left,
+  });
+  const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
+
+  it('is corrected on while each correction gets the checks further', async () => {
+    const at = projects();
+    const ai = acts(
+      { edit: fixLink },
+      { edit: add('a.txt') },
+      { edit: add('b.txt') },
+      { edit: add('c.txt') },
+      { edit: add('d.txt') },
+    );
+    // lint, then the type check with other errors each time, then the test, then all pass.
+    const run = inTurn(
+      fails('lint', 'a.ts: unused variable', [], ['typecheck', 'test']),
+      fails('typecheck', 'src/a.ts(3,1): error TS2741', ['lint'], ['test']),
+      fails('typecheck', 'src/b.test.ts(9,4): error TS2322', ['lint'], ['test']),
+      fails('test', 'FAIL src/a.test.ts', ['lint', 'typecheck']),
+      passed,
+    );
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(ai.jobs).toHaveLength(5);
+    expect(run.copies).toHaveLength(5);
+    // Each job got the check that failed then.
+    expect(ai.jobs.slice(1).map((job) => /Script: (\w+)/.exec(job.prompt)?.[1])).toEqual([
+      'lint',
+      'typecheck',
+      'typecheck',
+      'test',
+    ]);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: passed,
+      fixes: { made: 4, stop: null, detail: null },
+    });
+  });
+
+  it('is corrected five times at most in one piece of work', async () => {
+    const at = projects();
+    const ai = acts(
+      { edit: fixLink },
+      ...['a', 'b', 'c', 'd', 'e', 'f'].map((n) => ({ edit: add(n) })),
+    );
+    // Other words each time: every correction counts as one that got further.
+    const ways = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map((word) =>
+      fails('test', `FAIL src/${word}.test.ts`),
+    );
+    const run = inTurn(...ways);
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(ROUNDS).toBe(5);
+    expect(ai.jobs).toHaveLength(6);
+    expect(run.copies).toHaveLength(6);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: ways[5],
+      fixes: { made: 5, stop: null, detail: null },
+    });
+  });
+
+  it('takes a check that fails with the same words, or an earlier check, as no step further', async () => {
+    for (const ways of [
+      // Only a time and a count differ from run to run.
+      [
+        fails('test', 'FAIL a.test.ts\n 2 failed in 310 ms'),
+        fails('test', 'FAIL a.test.ts\n 2 failed in 295 ms'),
+      ],
+      // The correction broke a check that had passed.
+      [
+        fails('test', 'FAIL a.test.ts', ['lint']),
+        fails('lint', 'a.ts: unused variable', [], ['test']),
+      ],
+    ]) {
+      const at = projects();
+      const ai = acts(
+        { edit: fixLink },
+        { edit: add('a.txt') },
+        { edit: add('b.txt') },
+        { edit: add('c.txt') },
+      );
+      const run = inTurn(...(ways as [Checks, Checks]));
+
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+      expect(ai.jobs).toHaveLength(3);
+      expect(at.task(1)?.forged).toMatchObject({ fixes: { made: 2, stop: null } });
+    }
+  });
+
+  it('runs the checks once more when the AI says that it cannot correct the change, and goes on when they pass then', async () => {
+    const at = projects();
+    signed();
+    const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+    const ai = acts(
+      { edit: fixLink },
+      { value: said({ summary: '', blocked: 'My change does not touch that test.' }) },
+      { value: { right: true, found: [] } },
+    );
+    const run = inTurn(failed, passed);
+    const github = gh();
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+      open: github.open,
+    });
+
+    // The same change was checked twice, and no AI corrected anything between.
+    expect(run.copies).toEqual([run.copies[0], run.copies[0]]);
+    expect(ai.jobs).toHaveLength(3);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: passed,
+      // The check that failed once is named, for the owner to know of it.
+      fixes: { made: 0, stop: null, detail: null, flaky: 'test' },
+      review: { read: true, found: [] },
+      pushed: { ok: true },
+      opened: { ok: true, number: 12 },
+    });
+    expect(at.task(1)?.notes?.map((note) => note.text.split('\n')[0])).toEqual([
+      'I changed the link in README.md to /docs.',
+      'My change does not touch that test.',
+    ]);
+  });
+
+  it('runs the checks once more one time only', async () => {
+    const at = projects();
+    const ai = acts(
+      { edit: fixLink },
+      { value: said({ summary: '', blocked: 'Not mine.' }) },
+      { value: said({ summary: '', blocked: 'Not mine either.' }) },
+    );
+    // The test passes the second time, and then the build fails.
+    const build = fails('build', 'vite: out of memory', ['test']);
+    const run = inTurn(failed, build, passed);
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(run.copies).toHaveLength(2);
+    expect(ai.jobs).toHaveLength(3);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: build,
+      fixes: { made: 0, stop: 'blocked', detail: null, flaky: 'test' },
     });
   });
 
@@ -1073,7 +1239,10 @@ describe('a change whose check failed', () => {
 
     await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
-    expect(run.copies).toHaveLength(1);
+    // The checks ran once more on the same change, in case the check fails only now and then.
+    // No AI was asked for that.
+    expect(run.copies).toEqual([run.copies[0], run.copies[0]]);
+    expect(ai.jobs).toHaveLength(2);
     expect(at.task(1)?.forged).toMatchObject({
       ok: true,
       files: [{ path: 'README.md', added: 1, removed: 1 }],
@@ -1081,6 +1250,7 @@ describe('a change whose check failed', () => {
       checks: failed,
       fixes: { made: 0, stop: 'blocked', detail: null },
     });
+    expect(at.task(1)?.forged).not.toHaveProperty('fixes.flaky');
     expect(at.task(1)?.notes?.at(-1)).toMatchObject({
       by: 'forge',
       text: 'The test fails without my change too.',
@@ -1468,7 +1638,9 @@ describe('a check that fails without the change too', () => {
 
     await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
-    expect(run.runs.map((one) => one.only)).toEqual([null]);
+    // The checks, and once more after the AI said that it cannot correct the change. No run on
+    // the repo without the change.
+    expect(run.runs.map((one) => one.only)).toEqual([null, null]);
     expect(at.task(1)?.forged).toMatchObject({
       checks: { steps: [ok('lint'), { name: 'test', ok: false }], left: ['build'] },
       fixes: { stop: 'blocked' },
@@ -1494,7 +1666,8 @@ describe('a check that fails without the change too', () => {
       checks: { left: ['build'] },
       fixes: { stop: 'blocked' },
     });
-    expect(real.runs.map((one) => one.only)).toEqual([null, null, ['test']]);
+    // Task 1: the checks, and once more after the AI said that it cannot correct the change.
+    expect(real.runs.map((one) => one.only)).toEqual([null, null, null, ['test']]);
     expect(at.task(2)?.forged).toMatchObject({
       checks: { steps: [ok('lint'), apart, ok('build')] },
     });
@@ -3574,6 +3747,169 @@ describe('page', () => {
   });
 });
 
+describe('going on with the change that a task has', () => {
+  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+  const fine = { right: true, found: [] };
+  /** A change of Forge whose check fails, after the AI said that it cannot correct it. */
+  const stuck = async (at: ReturnType<typeof projects>) => {
+    const ai = acts(
+      { edit: fixLink },
+      { value: said({ summary: '', blocked: 'I do not see why.' }) },
+    );
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: inTurn(failed).check });
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: failed,
+      fixes: { made: 0, stop: 'blocked' },
+    });
+  };
+  /** The fetch of the newest commit. Work that goes on from a change must not ask for it. */
+  const newest = () => Promise.reject(new Error('Nothing is to be fetched for this.'));
+
+  it('checks the change again, has the AI correct it in its folder, and then does what follows a change', async () => {
+    const at = projects();
+    signed();
+    await stuck(at);
+    const folder = fs.statSync(at.folder(1)).ino;
+    comment('thing', 1, 'The test wants /help.', at.root);
+    const seen: unknown[] = [];
+    const ai = acts(
+      {
+        edit: (dir) => {
+          seen.push(fs.readFileSync(path.join(dir, 'README.md'), 'utf8'), known('thing', at.root));
+          mend(dir);
+        },
+        value: said({ summary: 'I changed the link to /help.' }),
+      },
+      { value: fine },
+    );
+    const run = inTurn(failed, passed);
+    const github = gh();
+
+    const did = await goOn('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+      open: github.open,
+      newest,
+    });
+
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    // The same folder with the change in it: nothing was made anew.
+    expect(fs.statSync(at.folder(1)).ino).toBe(folder);
+    expect(seen).toEqual(['# A product\n\nSee /docs.\n', { task: 1, step: 'fix' }]);
+    // The job that corrects gets the check that failed now, and what the owner wrote since.
+    expect(ai.jobs[0]).toMatchObject({ cwd: at.folder(1), edit: true, skill: 'forge' });
+    expect(ai.jobs[0]?.prompt).toContain('<data name="failed check">\nScript: test\n');
+    expect(ai.jobs[0]?.prompt).toContain('The owner: The test wants /help.');
+    expect(run.copies).toHaveLength(2);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      files: [{ path: 'README.md', added: 1, removed: 1 }],
+      checks: passed,
+      fixes: { made: 1, stop: null, detail: null },
+      review: { read: true, found: [] },
+      pushed: { ok: true },
+      opened: { ok: true, number: 12 },
+    });
+    expect(gitIn(at.from, 'show', 'refs/heads/gritship/task-1:README.md')).toContain('See /help.');
+    // The log has a beginning and an end for it, like for other work of Forge.
+    expect(at.log().slice(0, 2)).toMatchObject([
+      { did: 'ended', task: 1, end: 'pushed', failed: null, pull: 12 },
+      { did: 'began', task: 1 },
+    ]);
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+  });
+
+  it('asks no AI to correct a change whose checks pass now', async () => {
+    const at = projects();
+    await stuck(at);
+    const ai = acts();
+    const run = inTurn(passed);
+
+    await goOn('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check, newest });
+
+    expect(ai.jobs).toEqual([]);
+    expect(run.copies).toHaveLength(1);
+    // What Forge corrected before stays counted, and why it stopped then is kept.
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: passed,
+      fixes: { made: 0, stop: 'blocked' },
+    });
+  });
+
+  it('counts the corrections of all its work on the change, and five more at most', async () => {
+    const at = projects();
+    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
+    const first = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
+    await work('thing', 1, { root: at.root, models, ask: first.ask, check: inTurn(failed).check });
+    expect(at.task(1)?.forged).toMatchObject({ fixes: { made: 2, stop: null } });
+    const ai = acts(...['c', 'd', 'e', 'f', 'g', 'h'].map((name) => ({ edit: add(name) })));
+    const other = (word: string): Checks => ({
+      ...failed,
+      steps: [{ name: 'test', ok: false, secs: 3, out: `FAIL src/${word}.test.ts` }],
+    });
+    const run = inTurn(...['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map(other));
+
+    await goOn('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check, newest });
+
+    expect(ai.jobs).toHaveLength(5);
+    expect(at.task(1)?.forged).toMatchObject({ fixes: { made: 7, stop: null } });
+  });
+
+  it('does not begin without a change in a folder that git made, or on a task that Forge may not take', async () => {
+    const at = projects([old(1), old(2), old(3, { auto: false })]);
+    const io = { root: at.root, models, ask: acts().ask, check: inTurn(passed).check, newest };
+    const none = {
+      ok: false,
+      why: 'failed',
+      detail: 'This task has no change in its folder to correct.',
+    };
+
+    expect(await goOn('nothing', 1, io)).toMatchObject({ ok: false, why: 'unknown' });
+    expect(await goOn('thing', 9, io)).toMatchObject({ ok: false, why: 'gone' });
+    expect(await goOn('example.com', 1, io)).toMatchObject({ ok: false, why: 'repo' });
+    expect(await goOn('thing', 3, io)).toMatchObject({ ok: false, why: 'owner' });
+    // No work of Forge yet.
+    expect(await goOn('thing', 2, io)).toEqual(none);
+    await stuck(at);
+    // A .git that is not the file of git could send git elsewhere.
+    const own = path.join(at.folder(1), '.git');
+    const kept = fs.readFileSync(own, 'utf8');
+    fs.writeFileSync(own, `${kept}worktree = /tmp/x\n`);
+    expect(await goOn('thing', 1, io)).toEqual(none);
+    fs.writeFileSync(own, `gitdir: ${at.clone}/.git\n`);
+    expect(await goOn('thing', 1, io)).toEqual(none);
+    fs.writeFileSync(own, kept);
+    close('thing', 1, 'done', at.root);
+    expect(await goOn('thing', 1, io)).toMatchObject({ ok: false, why: 'closed' });
+    expect(at.log().filter((line) => line.did === 'began')).toHaveLength(1);
+  });
+
+  it('is one piece of work of a project at a time', async () => {
+    const at = projects();
+    await stuck(at);
+    let finish = (): void => {};
+    const waits = new Promise<void>((resolve) => (finish = resolve));
+    const slow: Io['check'] = async () => {
+      await waits;
+      return passed;
+    };
+    const io = { root: at.root, models, ask: acts().ask, newest };
+
+    const first = goOn('thing', 1, { ...io, check: slow });
+    // The same task gets the work that goes on. Another one has to wait.
+    const same = goOn('thing', 1, { ...io, check: slow });
+    expect(await work('thing', 2, { ...io, check: slow })).toMatchObject({
+      ok: false,
+      why: 'busy',
+    });
+    finish();
+
+    expect(await same).toEqual(await first);
+  });
+});
+
 describe('recheck', () => {
   it('runs the checks again on what Forge left, and asks no AI', async () => {
     const at = projects();
@@ -4325,5 +4661,70 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     // Discard works on Beacon content task cleanly too.
     expect(await discard('thing', 2, at.root)).toMatchObject({ ok: true });
     expect(at.task(2)?.forged).toBeUndefined();
+  });
+
+  it('has Beacon go on with a content change of its own that a check fails on, while Forge is free', async () => {
+    const at = projects([contentTask(2)]);
+    signed();
+    const first = acts(
+      { edit: writeGuide },
+      { value: said({ summary: '', blocked: 'I do not see why.' }) },
+    );
+    await workBeacon('thing', 2, {
+      root: at.root,
+      models,
+      ask: first.ask,
+      check: inTurn(failed).check,
+    });
+    expect(at.task(2)?.forged).toMatchObject({
+      worker: 'beacon',
+      checks: failed,
+      fixes: { made: 0, stop: 'blocked' },
+    });
+    const seen: unknown[] = [];
+    const ai = acts(
+      {
+        edit: (dir) => {
+          seen.push(known('thing', at.root), beaconOf('thing', at.root).work);
+          fs.appendFileSync(path.join(dir, 'docs', 'guide.md'), '\nMore of it.\n');
+        },
+        value: said({ summary: 'I added what the check asks for.' }),
+      },
+      { value: { right: true, found: [] } },
+    );
+
+    const did = await goOn('thing', 2, {
+      root: at.root,
+      models: team(['claude-opus-5-6', 'gemini-4-neon-high']),
+      ask: ai.ask,
+      check: inTurn(failed, passed).check,
+      newest: () => Promise.reject(new Error('Nothing is to be fetched for this.')),
+    });
+
+    expect(did).toEqual({ ok: true, board: boardOf('thing', at.root) });
+    // The work is Beacon's own: Forge can take a code task meanwhile.
+    expect(seen).toEqual([
+      { task: null, step: null },
+      { task: 2, step: 'fix' },
+    ]);
+    expect(ai.jobs[0]).toMatchObject({ cwd: at.folder(2), edit: true, skill: 'content' });
+    expect(ai.jobs[0]?.prompt).toContain('You are Beacon, an agent of GritShip');
+    expect(ai.jobs[0]?.prompt).toContain('<data name="failed check">\nScript: test\n');
+    expect(at.task(2)?.forged).toMatchObject({
+      ok: true,
+      worker: 'beacon',
+      checks: passed,
+      fixes: { made: 1, stop: null, detail: null },
+      pushed: { ok: true },
+    });
+    expect(at.task(2)?.notes?.at(-1)).toMatchObject({
+      by: 'beacon',
+      text: expect.stringContaining('I added what the check asks for.'),
+    });
+    expect(activityOf('thing', at.root).slice(0, 2)).toMatchObject([
+      { did: 'ended', who: 'beacon', task: 2 },
+      { did: 'began', who: 'beacon', task: 2 },
+    ]);
+    expect(beaconOf('thing', at.root).work).toBeUndefined();
   });
 });

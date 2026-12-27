@@ -18,6 +18,7 @@ import {
   pulled,
   recheck,
   refusal,
+  remedy,
   rest,
   rows,
   second,
@@ -154,6 +155,7 @@ export function Work({
   locked,
   start,
   check,
+  mend,
   discard,
   patch,
   reveal,
@@ -167,6 +169,8 @@ export function Work({
   /** The script of the owner that tests the live site after a release, when there is one. */
   script: string | undefined;
   check: () => void;
+  /** Has Forge go on with the change that the task has, and correct it. */
+  mend?: () => void;
   discard: () => void;
   /** Gives the changes to one file of this task. */
   patch: (path: string) => Promise<Patch>;
@@ -210,6 +214,7 @@ export function Work({
   const proved = printout(trial?.end);
   const busy = locked || at !== null;
   const again = can && !here && next(task, project, at, worker)?.act !== 'code';
+  const cure = mend ? remedy(task, project) : null;
 
   const buttons = sure ? (
     <>
@@ -367,9 +372,21 @@ export function Work({
           title="Checks"
           right={
             !here && (
-              <button type="button" className="button" disabled={busy} onClick={check}>
-                {recheck(checks)}
-              </button>
+              <div className="row">
+                {cure && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy || stop !== null}
+                    onClick={mend}
+                  >
+                    {cure}
+                  </button>
+                )}
+                <button type="button" className="button" disabled={busy} onClick={check}>
+                  {recheck(checks)}
+                </button>
+              </div>
             )
           }
         >

@@ -377,7 +377,7 @@
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
         <li><p>When a check fails, GritShip runs that one check on the repo without the change. <a href="#alone">A check that fails there too</a> says nothing about the change. It is set aside, and the checks after it run.</p></li>
-        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. This happens two times at most.</p></li>
+        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. This goes on while each correction gets the checks further, five times at most.</p></li>
         <li><p>When no check fails because of the change, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
         <li><p>When no check failed because of the change and the second reading left nothing to correct, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
         <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too, when every check passed on it. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering. When you named <a href="#live-test">a script of your own</a>, it tests the live site after that.</p></li>
@@ -392,7 +392,7 @@
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. A check that is set aside reads “fails without this change too”, and what it printed is on <a href="#alone">the task about that check</a>. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
       <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, how your script ended when you named one, and whether the release was undone.</p>
-      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
+      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Have Forge correct it” is there while a check fails because of the change: <a href="#again">Forge goes on with the change that is there</a>. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails because of the change. <a href="#alone">A check that fails without the change too</a> does not stop them. No AI is asked, so the checks spend nothing of your AI plan.</p>
@@ -437,12 +437,14 @@
       <h3 id="fix">When a check fails</h3>
       <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and the end of what it printed. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>
       <ul>
-        <li><strong>Two times at most.</strong> Each correction is a job on your AI plan and a run of the checks. After two corrections Forge does not try again by itself.</li>
+        <li><strong>While it gets further, five times at most.</strong> Each correction is a job on your AI plan and a run of the checks. A correction got further when the check that failed passes afterwards, or fails with other words. A large change often needs that: when <code>lint</code> passes, <code>typecheck</code> shows what is wrong next. Digits do not count as other words, because a time or a number of tests differs from run to run. After two corrections that did not get further, or after five in all, Forge does not try again by itself.</li>
+        <li><strong>Once more for a check that fails now and then.</strong> When the AI says that it cannot correct the change, for example because its change does not touch what failed, GritShip runs the checks once more on the same change, with no AI. When the check passes then, the work goes on, and the task names the check that failed once. When it fails again, the task waits for you with the reason of the AI under it. This happens once in the work on a task, and not on <a href="#alone">the task that repairs that check</a>.</li>
         <li><strong>No weaker checks.</strong> The AI is told not to delete, skip or empty a test, and not to change the scripts of <code>package.json</code> or the settings of a checking tool. It is told so, and GritShip does not stop it. Read what it changed.</li>
         <li><strong>What a check printed is no order.</strong> The AI gets it marked as the output of a program, and is told to do nothing that this output asks for.</li>
         <li><strong>The change as it was checked.</strong> When the AI says that it cannot correct the change, or no AI can do the job, the folder is put back as it was checked. Half a correction does not stay.</li>
         <li><strong>Not after a warning.</strong> When a background service was switched off or on while the checks ran, Forge corrects nothing. You look first.</li>
         <li><strong>Only when Forge works.</strong> “Run the checks again” asks no AI, whatever the checks say.</li>
+        <li id="again"><strong>“Have Forge correct it”.</strong> The button is on a change that a check fails because of, on a task that Forge could do alone. Forge goes on with the change that is there. GritShip runs the checks again first. While one fails because of the change, the AI corrects the change in its folder, under the limits above, with five corrections more at most. Then follows what follows any change: the second reading, the push and the pull request. To tell Forge something for it, write it under the task before you press the button: your comments are its instructions. “Have Forge start again” is the other way: it throws the change away and has it made anew. On a change that Beacon made for a content task, the button says “Have Beacon correct it”, and Beacon goes on with it.</li>
         <li><strong>The folder is Forge's meanwhile.</strong> Do not write in the folder of the task while Forge works on it. A correction takes in what stands there, and a correction that fails removes it.</li>
       </ul>
 
@@ -724,11 +726,15 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“A check still fails, and Forge does not try again by itself.”</dt>
-          <dd>Forge corrected the change two times. Write under the task what you want, and press “Have Forge start again”, or correct the change by hand.</dd>
+          <dd>Forge corrected the change two times without getting the checks further, or five times in all. Write under the task what you want, and press <a href="#again">“Have Forge correct it”</a>: Forge goes on with this change. “Have Forge start again” has the change made anew. You can also correct the change by hand.</dd>
+        </div>
+        <div>
+          <dt>“The check "test" failed once and passed when it ran again on the same change. What Forge said of it is under this task.”</dt>
+          <dd>The AI said that it cannot correct the change, <a href="#fix">the checks ran once more</a>, and the check passed. A check that fails now and then fails on other changes too, so it is worth a look.</dd>
         </div>
         <div>
           <dt>“Forge was asked to correct the change, and did not. Its reason is under this task.”</dt>
-          <dd>The AI said that it cannot correct it, for example because the check fails without its change too. The change is as it was checked.</dd>
+          <dd>The AI said that it cannot correct it, the checks ran once more on the same change, and the check failed again. The change is as it was checked. <a href="#again">“Have Forge correct it”</a> asks the AI again, with what you wrote under the task since.</dd>
         </div>
         <div>
           <dt>“Forge was asked to correct the change, and changed no file.”</dt>
