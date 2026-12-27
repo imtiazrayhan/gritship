@@ -107,6 +107,8 @@
       </dl>
       <p>A project can have 5 agents of your own. A new agent does nothing until you press its button, or until you choose that Helm starts it.</p>
 
+      <p>The form also has recipes under “Start from a recipe”. A press on one fills in both fields, and you can change the words before you add the agent. Among them are “Accessibility Auditor”, “Unannounced Features”, which finds what the product can do and no public page names, “Repeated Questions”, which finds what more than one person asked and the docs do not answer, and “Upgrade Path”, which looks at what a user sees at a limit of their plan. The recipes that work from issues or from mails need <a href="#github">GitHub</a> or <a href="#gmail">Gmail</a> switched on for the agent.</p>
+
       <h2 id="assignment">Write an assignment that works</h2>
       <p>The AI gets your words as they are. It cannot ask you what you meant. An assignment works best when it says these things:</p>
       <ul>
@@ -190,7 +192,7 @@ Assignment:  Read the mails about the product. Look in the code whether
         <li><strong>Each task from a run that got mails waits for you.</strong> Anybody can write you a mail. So Helm never gives such a task to Forge, and you press the button on it <a href="/docs/services#waits">after you read it</a>.</li>
         <li><strong>Read a task before it leaves your Mac.</strong> The agent is told to write no name and no address of a person into a task. An AI can be wrong, and the words of a task go into the pull request when Forge does it.</li>
         <li><strong>The agent answers nobody.</strong> It sends no mail, and none is marked as read.</li>
-        <li><strong>It gets the start of each mail only,</strong> and no attachment. The page Services says <a href="/docs/services#mails">what GritShip looks for</a>. The agent cannot ask for more.</li>
+        <li><strong>It gets the start of each mail only,</strong> and no attachment. The page Services says <a href="/docs/services#mails">what GritShip looks for</a>. For a repo with a common name, such as <code>app</code>, that needs the live website URL in Settings. The agent cannot ask for more.</li>
       </ul>
 
       <h2 id="change">Change it or remove it</h2>
