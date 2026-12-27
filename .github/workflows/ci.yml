@@ -24,8 +24,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # The tests ask zsh for its PATH, as the app asks the shell of a Mac.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends zsh
+      # The tests ask zsh for its PATH, as the app asks the shell of a Mac. It installs while the
+      # steps below go on, and "Wait for zsh" ends the job when that failed. The runner comes with
+      # a list of packages, so a new one is fetched only when zsh cannot be installed from that.
+      - name: Start to install zsh
+        run: |
+          (
+            set +e
+            install() { sudo apt-get install --yes --no-install-recommends zsh; }
+            install || { sudo apt-get update && install; }
+            echo "$?" > "$RUNNER_TEMP/zsh-status"
+          ) > "$RUNNER_TEMP/zsh.log" 2>&1 < /dev/null &
       # Actions are pinned to a commit, so a moved tag cannot change what runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +45,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Wait for zsh
+        timeout-minutes: 3
+        run: |
+          until [ -s "$RUNNER_TEMP/zsh-status" ]; do sleep 0.2; done
+          cat "$RUNNER_TEMP/zsh.log"
+          exit "$(cat "$RUNNER_TEMP/zsh-status")"
       - run: npm run lint
       # Vitest leaves one core free by itself. This runner has two, so the test files would run one
       # after the other.
