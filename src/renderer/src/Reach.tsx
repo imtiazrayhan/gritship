@@ -314,7 +314,7 @@ export function Letter({
             </button>
           </div>
         )}
-        {draft.long && !draft.closed && !draft.tried && !editing && (
+        {draft.long && !draft.closed && !draft.tried && !words && (
           <p className="note">{TOO_LONG}</p>
         )}
         {/* Below the first button, and not in its place: the second click of a double click must

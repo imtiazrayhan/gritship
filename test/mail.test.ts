@@ -99,7 +99,7 @@ describe('the secrets of the mail connections', () => {
     const screen = code.get('renderer/src/MailboxScreen.tsx') ?? '';
     expect(screen.match(/\bsend\(/g)).toHaveLength(2);
     expect(screen).toMatch(
-      /event\.preventDefault\(\);\s+if \(await send\(words\)\) setWords\(''\);/,
+      /event\.preventDefault\(\);\s+if \(await send\(words\)\) setWords\(without\(words, ''\)\);/,
     );
     expect(screen).toContain("send={(text) => send(opened.to ?? '', text)}");
     expect(screen).toMatch(

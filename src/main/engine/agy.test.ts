@@ -166,6 +166,17 @@ describe('rules', () => {
     ]);
   });
 
+  it('lets a job that may change files change none in a folder that it was lent', () => {
+    const cwd = temp('gritship-work-');
+    const guide = temp('gritship-guide-');
+    const { deny } = rules({ tools: ['Read', 'Edit'], cwd, edit: true, dirs: [guide] });
+
+    expect(deny).toContain(`write_file(${guide})`);
+    expect(deny).toContain(`write_file(${fs.realpathSync(guide)})`);
+    expect(deny).not.toContain(`read_file(${guide})`);
+    expect(deny).not.toContain(`write_file(${cwd})`);
+  });
+
   it('lets a reader read its folder, and closes the places where keys live', () => {
     const home = temp('gritship-home-');
     const cwd = temp('gritship-work-');
@@ -407,6 +418,12 @@ describe('answer', () => {
     const out = stream({ status: 'SUCCESS', structured_output: { a: 1 }, usage: { tokens: 5 } });
 
     expect(answer(out)).toEqual({ a: 1 });
+  });
+
+  it('says why there is no answer without the colors for a terminal', () => {
+    const red = '\u001b[31mnetwork is down\u001b[0m';
+
+    expect(() => answer(red, '', 1)).toThrow('agy gave no answer (exit 1): network is down');
   });
 
   it('takes no answer from a job that reached outside its limits', () => {

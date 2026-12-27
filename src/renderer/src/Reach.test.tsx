@@ -262,6 +262,7 @@ describe('Reach', () => {
     const tried = (through: 'gmail' | 'resend') => {
       const html = renderToStaticMarkup(
         <Letter
+          project="thing"
           draft={draft(1, { tried: { at, through } })}
           last={null}
           locked={false}

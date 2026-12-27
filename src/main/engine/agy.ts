@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Action } from '../../shared/acting';
 import { heardBy, inside } from './acting';
 import {
@@ -198,7 +199,7 @@ export function unfit({ tools = [], cwd }: Pick<Job, 'tools' | 'cwd'>, bin = agy
  * over every allow rule and every mode.
  */
 export function rules(
-  { tools = [], cwd, edit = false }: Pick<Job, 'tools' | 'cwd' | 'edit'>,
+  { tools = [], cwd, edit = false, dirs: lent = [] }: Pick<Job, 'tools' | 'cwd' | 'edit' | 'dirs'>,
   home = os.homedir(),
 ): { deny: string[] } {
   const deny = ['command(*)', 'mcp(*)', 'execute_url(*)', 'read_url(*)'];
@@ -248,6 +249,8 @@ export function rules(
         deny.push(`write_file(${path.join(dir, name)})`);
       }
     }
+    // A folder beside the one of the job is there to be read, like the files of a guide.
+    for (const place of new Set(lent.flatMap(names))) deny.push(`write_file(${place})`);
   }
   return { deny };
 }
@@ -301,7 +304,10 @@ function failure(message: string, words: string): Later {
 export function answer(out: string, err = '', code = 0): unknown {
   const result = last(out);
   if (!isRecord(result)) {
-    throw failure(`agy gave no answer (exit ${code}): ${(err || out).trim().slice(-300)}`, err);
+    const said = stripVTControlCharacters(err || out)
+      .trim()
+      .slice(-300);
+    throw failure(`agy gave no answer (exit ${code}): ${said}`, err);
   }
   // Whatever needs a yes that nobody can give is refused, and agy then ends the job with
   // nothing. An answer that came with a refused action is not trusted either.
@@ -392,7 +398,7 @@ async function turn(job: Handed, bin: string): Promise<Reply> {
     '--json-schema',
     JSON.stringify(schema),
     '--settings',
-    JSON.stringify({ showHeadlessSessions: false, permissions: rules({ tools, cwd, edit }) }),
+    JSON.stringify({ showHeadlessSessions: false, permissions: rules({ tools, cwd, edit, dirs }) }),
     // Without this, a read in such a folder ends the job, like every read outside its own.
     ...dirs.flatMap((dir) => ['--add-dir', dir]),
   ];

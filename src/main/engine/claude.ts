@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Week } from '../../shared/ai';
 import type { Action } from '../../shared/acting';
 import { heardBy, hostOf, inside } from './acting';
@@ -327,7 +328,10 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
     };
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.
-      const said = (result.err || (printed.length ? '' : result.out)).slice(0, 300);
+      const said = stripVTControlCharacters(result.err || (printed.length ? '' : result.out)).slice(
+        0,
+        300,
+      );
       throw failed(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {

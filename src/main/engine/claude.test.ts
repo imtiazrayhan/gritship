@@ -197,6 +197,14 @@ describe('claude', () => {
     ]);
   });
 
+  it('says why there is no answer without the colors for a terminal', async () => {
+    const program = stand('\u001b[31mnetwork is down\u001b[0m', 1);
+
+    await expect(claude(job, program.bin)).rejects.toThrow(
+      /^Claude gave no answer \(exit 1\): network is down$/,
+    );
+  });
+
   it('starts where a company set the servers of Claude Code, and gives the job none of them', async () => {
     const program = stand();
     const managed = path.join(temp('gritship-managed-'), 'managed-mcp.json');
