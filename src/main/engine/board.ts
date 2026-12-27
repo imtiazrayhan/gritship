@@ -475,7 +475,7 @@ const heldOf = (value: unknown): Held[] =>
     .slice(0, 30);
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
-const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
+const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;

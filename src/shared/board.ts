@@ -147,7 +147,9 @@ export type Unfixed =
   /** Anything else. `detail` holds the reason. */
   | 'failed'
   /** A mark of a background service changed while the checks ran, so the owner looks first. */
-  | 'marks';
+  | 'marks'
+  /** The work had taken as long as GritShip lets one piece of work take. */
+  | 'time';
 
 /** What Forge did about a check that failed on its change. */
 export interface Fixes {

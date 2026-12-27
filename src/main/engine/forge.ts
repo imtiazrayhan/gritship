@@ -65,7 +65,7 @@ import { modelsNow } from './connect';
 import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
 import { full } from './disk';
-import { halted, Stopped, withScope } from './exec';
+import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
 import { git, inClone, withCloneLock, type How } from './git';
 import { pull, type Pull } from './github';
 import { note } from './log';
@@ -90,6 +90,13 @@ export const FIXES = 2;
  * correction gets the checks further.
  */
 export const ROUNDS = 5;
+/**
+ * After so many minutes of work on a task no further correction begins, whatever asked for it. The
+ * limits of the single jobs alone would let one task take a whole night. A job that goes on is not
+ * ended, and the checks, a reading and a release still follow: without them a change that is good
+ * would wait for the owner.
+ */
+export const LASTS = 90;
 
 /**
  * The letters of a change that the second reader gets with its job. The files are in its
@@ -612,6 +619,8 @@ export interface Io {
   trial: (fill: (to: string) => Promise<void>, live: Live) => Promise<Checks>;
   /** Has gh make a pull request in a repo. */
   open: (repo: string, form: Form) => Promise<Opened>;
+  /** Counts the time of one piece of work. */
+  time: () => Stopwatch;
 }
 
 /** The strong models write code, and a change is read by a model that did not write it. */
@@ -989,6 +998,8 @@ interface Going {
   step: NonNullable<Forge['step']>;
   /** True from the moment when the log says that Forge began. */
   began?: true;
+  /** Counts the time of the work from then on. */
+  time?: Stopwatch;
 }
 
 /** The first check that failed because of the change, if any. */
@@ -1057,6 +1068,8 @@ async function once(
   // From here the work takes minutes, and the user may have left the screen. How it ends is
   // kept on the task.
   now.began = true;
+  now.time = io.time();
+  const over = () => (now.time?.minutes() ?? 0) >= LASTS;
   note(folder, { did: 'began', who: worker, at: new Date().toISOString(), task: id });
   let did: Forged | null = null;
   let words = '';
@@ -1149,6 +1162,10 @@ async function once(
     }
     if (past.has(failure(failed))) {
       after = stopped('round', null, '');
+      break;
+    }
+    if (over()) {
+      after = stopped('time', null, '');
       break;
     }
     now.step = 'fix';
@@ -1288,6 +1305,7 @@ async function once(
     // A correction has the scripts of the repo run once more. After a mark of a background
     // service changed, the owner looks first.
     if (checks?.marks && checks.marks !== 'unread') return ended('marks', null, '');
+    if (over()) return ended('time', null, '');
     now.step = 'fix';
     // Read again: what was written under the task meanwhile belongs to the job.
     const fresh = noted.board.tasks.find((one) => one.id === id) ?? task;
@@ -1821,6 +1839,7 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
   hosts,
   trial: (fill, live) => check(fill, {}, live),
   open,
+  time: stopwatch,
   ...io,
 });
 
@@ -1881,6 +1900,7 @@ export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
     once(project, folder, task.id, at, begun, worker, from),
   ).finally(() => {
     going.delete(slot);
+    begun.time?.stop();
     if (!begun.began) return;
     const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
     note(folder, ended(task.id, did, new Date().toISOString(), worker));
@@ -1919,6 +1939,7 @@ export function workFor(
     once(project, folder, task.id, at, begun, worker),
   ).finally(() => {
     going.delete(slot);
+    begun.time?.stop();
     if (!begun.began) return;
     // Whatever stopped it: work that began has an end in the log, unless the app was closed.
     const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;

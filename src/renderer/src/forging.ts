@@ -29,6 +29,9 @@ export function offer(
   return task.forged?.ok ? `Re-run ${who}` : `Run ${who} on this`;
 }
 
+/** The minutes of work on a task after which GritShip begins no further correction. */
+const LASTS = 90;
+
 /** What GritShip makes a pull request with. */
 export const WITH_GH =
   'with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac';
@@ -329,6 +332,11 @@ export function mended(did: Forged | undefined): string | null {
         `${who} did not try to correct the change${again}, because a background service was switched off or on while the checks ran. Look at the change first.`,
       );
       break;
+    case 'time':
+      said.push(
+        `${who} did not try to correct the change${again}, because it had worked on this task for ${LASTS} minutes.`,
+      );
+      break;
   }
   return said.join(' ') || null;
 }
@@ -419,6 +427,11 @@ export function second(
     case 'marks':
       said.push(
         `${agent} did not try to correct ${them}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+      );
+      break;
+    case 'time':
+      said.push(
+        `${agent} did not try to correct ${them}, because it had worked on this task for ${LASTS} minutes.`,
       );
       break;
   }

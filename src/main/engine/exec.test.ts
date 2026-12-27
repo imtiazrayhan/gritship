@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec, halted, LEFT_OUT, Stopped, stopScope, withScope } from './exec';
+import { exec, halted, LEFT_OUT, Stopped, stopScope, stopwatch, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -183,6 +183,27 @@ describe('exec', () => {
     } finally {
       vi.useRealTimers();
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts the time of the work of many programs, and a sleep of the Mac as one part of it', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const time = stopwatch();
+      expect(time.minutes()).toBe(0);
+      vi.advanceTimersByTime(3 * 60_000);
+      expect(time.minutes()).toBe(3);
+      // A night: the timer that came due in it runs once when the Mac wakes.
+      vi.advanceTimersToNextTimer();
+      expect(time.minutes()).toBeLessThan(3.2);
+
+      const before = time.minutes();
+      time.stop();
+      vi.advanceTimersByTime(60_000);
+      expect(time.minutes()).toBe(before);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

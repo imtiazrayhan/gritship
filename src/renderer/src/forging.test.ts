@@ -1032,6 +1032,12 @@ describe('mended', () => {
     );
   });
 
+  it('says that Forge had worked for as long as it may', () => {
+    expect(fixed(2, 'time', broke)).toBe(
+      'Forge corrected its change 2 times after a check failed. Forge did not try to correct the change again, because it had worked on this task for 90 minutes.',
+    );
+  });
+
   it('says only what Forge did once the checks pass', () => {
     // "Run the checks again" can pass later. Why Forge stopped then is no news any more.
     expect(fixed(1, 'later', passed, 'claude: out of quota')).toBe(

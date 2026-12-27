@@ -203,6 +203,20 @@ function keeper(first: number, last: number | undefined) {
  */
 const PART = 10_000;
 
+/** The time that a piece of work of many programs takes. */
+export interface Stopwatch {
+  /** The minutes since the start in which the Mac was awake. */
+  minutes: () => number;
+  stop: () => void;
+}
+
+/** Starts to count the time of such work, in the same parts and for the same reason. */
+export function stopwatch(): Stopwatch {
+  let parts = 0;
+  const timer = setInterval(() => parts++, PART).unref();
+  return { minutes: () => (parts * PART) / 60_000, stop: () => clearInterval(timer) };
+}
+
 /** How long a program that is stopped has to end by itself, in milliseconds. */
 const GRACE = 3000;
 /** The same for all programs together when the app quits: the owner waits for that. */

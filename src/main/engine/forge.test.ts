@@ -22,6 +22,7 @@ import {
   discard,
   ended,
   FIXES,
+  LASTS,
   follow,
   mend as resume,
   known,
@@ -1146,6 +1147,8 @@ describe('a change whose check failed', () => {
     await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
     expect(ROUNDS).toBe(5);
+    // The screen names this number too.
+    expect(LASTS).toBe(90);
     expect(ai.jobs).toHaveLength(6);
     expect(run.copies).toHaveLength(6);
     expect(at.task(1)?.forged).toMatchObject({
@@ -1199,6 +1202,42 @@ describe('a change whose check failed', () => {
     expect(did).toMatchObject({ ok: true, checks: { ran: false, why: 'space' } });
     expect(did).not.toHaveProperty('fixes');
     expect(did).not.toHaveProperty('pushed');
+  });
+
+  it('is corrected no more when the work on it took too long, and a press gives it new time', async () => {
+    const at = projects();
+    const same = ['a', 'b', 'c', 'd'].map((name) => fails('test', `FAIL ${name}.test.ts`));
+    let minutes = 0;
+    let stopped = 0;
+    const time = () => {
+      const from = minutes;
+      return { minutes: () => minutes - from, stop: () => void stopped++ };
+    };
+    /** An AI job that takes so many minutes. */
+    const takes = (long: number, name: string) => ({
+      edit: (dir: string) => {
+        minutes += long;
+        add(name)(dir);
+      },
+    });
+    const ai = acts(takes(40, 'a.txt'), takes(LASTS - 41, 'b.txt'), takes(1, 'c.txt'));
+    const io = { root: at.root, models, ask: ai.ask, time, check: inTurn(...same).check };
+
+    await work('thing', 1, io);
+
+    // A minute before the end one more correction begins, and none after it.
+    expect(ai.jobs).toHaveLength(3);
+    const left = at.task(1)?.forged;
+    expect(left).toMatchObject({ ok: true, fixes: { made: 2, stop: 'time', detail: null } });
+    expect(left).not.toHaveProperty('pushed');
+    expect(fs.existsSync(path.join(at.folder(1), 'c.txt'))).toBe(true);
+    expect(stopped).toBe(1);
+
+    const more = acts(takes(1, 'd.txt'));
+    await goOn('thing', 1, { ...io, ask: more.ask, check: inTurn(same[0], passed).check });
+    expect(more.jobs).toHaveLength(1);
+    expect(at.task(1)?.forged).toMatchObject({ checks: passed, fixes: { made: 3, stop: null } });
+    expect(stopped).toBe(2);
   });
 
   it('is corrected no more when a failure comes back that a correction had got past', async () => {
@@ -2034,6 +2073,60 @@ describe('the second reading', () => {
       'I changed the link in README.md to /docs.',
       'I changed the link to /help. I left old.txt: the task does not ask for it.',
     ]);
+  });
+
+  it('is done however long the work took, and what it finds is corrected only in time', async () => {
+    const late = () => ({ minutes: () => LASTS, stop: () => {} });
+    const io = { models: readers, time: late };
+
+    // The change is good. It does not wait for the owner because its checks were slow.
+    const good = projects();
+    signed();
+    const one = acts({ edit: fixLink, by: 'claude' }, { value: fine, by: 'agy' });
+    await work('thing', 1, { ...io, root: good.root, ask: one.ask, check: inTurn(passed).check });
+    expect(good.task(1)?.forged).toMatchObject({
+      review: read({ by: 'agy' }),
+      pushed: { ok: true },
+    });
+
+    const bad = projects();
+    const two = acts({ edit: fixLink, by: 'claude' }, { value: wrong, by: 'agy' }, { edit: mend });
+    await work('thing', 1, { ...io, root: bad.root, ask: two.ask, check: inTurn(passed).check });
+    expect(two.jobs).toHaveLength(2);
+    expect(bad.task(1)?.forged).toMatchObject({
+      ok: true,
+      review: read({ by: 'agy', found: wrong.found, then: 'time' }),
+    });
+    expect(bad.task(1)?.forged).not.toHaveProperty('pushed');
+  });
+
+  it('has its correction read also when that took the last of the time', async () => {
+    const at = projects();
+    signed();
+    let minutes = LASTS - 1;
+    const ai = acts(
+      { edit: fixLink, by: 'claude' },
+      { value: wrong, by: 'agy' },
+      {
+        edit: (dir) => {
+          minutes += 30;
+          mend(dir);
+        },
+      },
+      { value: fine, by: 'agy' },
+    );
+    const time = () => ({ minutes: () => minutes, stop: () => {} });
+
+    await work('thing', 1, {
+      ...{ root: at.root, models: readers, time },
+      ...{ ask: ai.ask, check: inTurn(passed).check },
+    });
+
+    expect(ai.jobs).toHaveLength(4);
+    expect(at.task(1)?.forged).toMatchObject({
+      review: { then: 'fixed', again: { read: true, found: [] } },
+      pushed: { ok: true },
+    });
   });
 
   it('keeps how often a failed check was corrected, next to what the reader found', async () => {
