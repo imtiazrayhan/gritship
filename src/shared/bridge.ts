@@ -132,7 +132,10 @@ export interface Bridge {
      * Helm has other agents work: the round ends when the last of them is done.
      */
     round(name: string): Promise<Helm>;
-    /** Turns Helm autopilot off across every project. Returns how many projects were paused. */
+    /**
+     * Turns Helm autopilot off across every project. Returns how many projects were paused, and
+     * rejects with the names of those for which Helm can still be on.
+     */
     pauseAll(): Promise<number>;
   };
   forge: {

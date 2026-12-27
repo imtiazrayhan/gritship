@@ -331,7 +331,14 @@ function freshMenu(): void {
       show: () => void showWindow(),
       openProject: (projectName) => void showWindow(`#/p/${encodeURIComponent(projectName)}`),
       pauseAll: () => {
-        pauseAll();
+        try {
+          pauseAll();
+        } catch (error) {
+          dialog.showErrorBox(
+            'GritShip could not pause every project.',
+            error instanceof Error ? error.message : String(error),
+          );
+        }
         freshMenu();
       },
       notifications: (on) => {
@@ -548,9 +555,11 @@ function start(): void {
     round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),
   );
   answer('helm:pause-all', () => {
-    const paused = pauseAll();
-    freshMenu();
-    return paused;
+    try {
+      return pauseAll();
+    } finally {
+      freshMenu();
+    }
   });
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));

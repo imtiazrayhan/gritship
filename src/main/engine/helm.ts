@@ -1625,18 +1625,31 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
 export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'on', on, root);
 
-/** Switches Helm autopilot off across every project that has it on. Returns how many were paused. */
+/**
+ * Switches Helm autopilot off across every project that has it on, and takes the start from a new
+ * project that is still read: it would switch Helm on after the pause. Returns how many were
+ * paused. Throws after the last project when Helm can still be on for one, and names it.
+ */
 export function pauseAll(root = projectsRoot): number {
   let paused = 0;
+  const left: string[] = [];
+  let why = '';
   for (const project of list(root)) {
     const folder = path.join(root, project.name);
     const saved = load(folder);
-    if (!saved.on) continue;
+    if (!saved.on && !saved.owed) continue;
     const next = { ...saved, on: false };
     delete next.owed;
-    save(folder, next);
-    paused++;
+    try {
+      save(folder, next);
+      if (saved.on) paused++;
+    } catch (error) {
+      // One project that cannot be written must not keep Helm on in the others.
+      left.push(project.name);
+      why ||= reason(error);
+    }
   }
+  if (left.length) throw new Error(`Helm may still be on for ${left.join(', ')}. ${why}`);
   return paused;
 }
 

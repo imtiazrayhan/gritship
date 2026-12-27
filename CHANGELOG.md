@@ -45,6 +45,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- "Pause all" also holds a project that was just added. A project that GritShip still read was left out, because Helm was not on for it yet, and Helm switched itself on there after the pause. When the settings of one project cannot be written, the pause now goes on with the others, and GritShip names the project for which Helm can still be on.
 - What you change on a task while Helm works is kept. Helm put its answer over new words, another priority, another kind and the switch "Forge can do this alone", because it looked only for new comments. Now it leaves such a task as it is and reads it in the next round.
 - "Stop" during the second run of a failed check no longer blames the change. A check that fails runs again on the repo without the change, and when you stopped that run, the task said that the check failed because of the change. Now it says that the checks were stopped.
 - A change that was corrected after the second reading is read again before it goes out. It was pushed, and released where the release is on, with no second look at what the correction did. Now a second model reads the corrected change first. When it finds something, or when the AI left a point of the first reading uncorrected, the change waits for you. That is one job more on your AI plan for a change in which the reader found something, and none for the others. GritShip leaves the second look out when the change waits for you anyway.

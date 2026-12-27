@@ -21,10 +21,12 @@ import {
   agree,
   anew,
   AT_ONCE,
+  begin,
   brief,
   due,
   inTurn,
   known,
+  owe,
   PACE,
   pauseAll,
   pick,
@@ -4538,6 +4540,37 @@ describe('pauseAll', () => {
     expect(known('thing', root).on).toBe(false);
     expect(known('example.com', root).on).toBe(false);
     expect(pauseAll(root)).toBe(0);
+  });
+
+  it('takes the start from a new project that is still read, and does not count it', () => {
+    const root = projects();
+    const folder = path.join(root, 'thing');
+    owe(folder);
+
+    expect(pauseAll(root)).toBe(0);
+
+    // The reading ends after the pause.
+    const project = list(root).find((one) => one.name === 'thing')!;
+    expect(begin(project, folder)).toBe(false);
+    expect(known('thing', root).on).toBe(false);
+  });
+
+  it('goes on after a project whose switch cannot be written, and names that project', () => {
+    const root = projects();
+    turn('example.com', true, root);
+    turn('thing', true, root);
+    const shut = path.join(root, 'example.com');
+    // No file can be made in this folder. It comes before the other one in the list.
+    fs.chmodSync(shut, 0o500);
+
+    try {
+      expect(() => pauseAll(root)).toThrow(/^Helm may still be on for example\.com\./);
+    } finally {
+      fs.chmodSync(shut, 0o700);
+    }
+
+    expect(known('thing', root).on).toBe(false);
+    expect(known('example.com', root).on).toBe(true);
   });
 });
 
