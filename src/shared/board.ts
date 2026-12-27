@@ -349,6 +349,34 @@ export interface Held {
   said: string;
 }
 
+/** A page of the website that looks different with a change, and the size of its two pictures. */
+export interface Pictured {
+  page: string;
+  /** False for a page that the change adds: it has a picture after the change alone. */
+  before: boolean;
+  width: number;
+  height: number;
+}
+
+/** Why a change has no pictures. */
+export type Unpictured =
+  /** No page looks different. */
+  | 'same'
+  /** The website could not be built without the change, so there is nothing to compare. */
+  | 'before'
+  /** The build left no page that a browser can show without a server. */
+  | 'pages'
+  /** Anything else. `detail` holds the reason. */
+  | 'failed';
+
+/**
+ * The pictures of the website before and after a change. `more` counts the other pages whose own
+ * text differs. `away` is there when a page wanted something from another host, which it did not get.
+ */
+export type Pictures =
+  | { ok: true; at: string; pages: Pictured[]; more: number; away?: boolean }
+  | { ok: false; at: string; why: Unpictured; detail: string | null };
+
 /** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -372,6 +400,8 @@ export type Forged =
       review?: Review;
       /** Not there when nothing in the change needs a look of the owner, and while its checks fail. */
       held?: Held[];
+      /** Not there when the project has no build, when a check fails, and before they were tried. */
+      pictures?: Pictures;
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
       /** Not there unless a release of the change was tried. */

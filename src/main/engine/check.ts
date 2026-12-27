@@ -1011,6 +1011,8 @@ export interface Asked {
    * step is marked so, and the checks go on. Without it, the checks end at the first failure.
    */
   alone?: (name: string) => Promise<boolean>;
+  /** Gets the copy of the repo after its build passed, before the copy goes. */
+  built?: (repo: string) => Promise<void>;
 }
 
 /**
@@ -1151,6 +1153,8 @@ export async function check(
         const ok = did.code === 0;
         if (!ok && (await crowded(did.out, did.err))) return no('space');
         const secs = Math.round((Date.now() - began) / 1000);
+        // What is made of the build is no part of the checks, and must not end them.
+        if (ok && name === 'build') await asked.built?.(repo).catch(() => {});
         // A script that fails without the change too says nothing about the change. When that
         // cannot be learned, the failure counts as one of the change.
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;

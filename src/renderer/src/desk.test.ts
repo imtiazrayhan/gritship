@@ -998,6 +998,16 @@ describe('openDesk', () => {
     expect(await desk.acts.preview(9)).toBeNull();
   });
 
+  it('gives the pictures of a change, and none when nobody could ask', async () => {
+    const pair = { before: null, after: 'data:image/jpeg;base64,YQ==' };
+    const asked = vi.fn(() => Promise.resolve([pair]));
+    const desk = openDesk(project, app({ forge: { pictures: asked } }));
+    expect(await desk.acts.pictures(9)).toEqual([pair]);
+    expect(asked).toHaveBeenCalledWith('thing', 9);
+    asked.mockRejectedValue(new Error('boom'));
+    expect(await desk.acts.pictures(9)).toEqual([]);
+  });
+
   it('opens the preview of a change, and says so when there is none any more', async () => {
     const asked = vi.fn(() => Promise.resolve(true));
     const desk = openDesk(project, app({ forge: { visit: asked } }));

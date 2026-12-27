@@ -993,6 +993,22 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint', 'typecheck', 'test']);
   });
 
+  it('hands over the copy after a build that passed, and lets nothing of that end the checks', async () => {
+    const there: boolean[] = [];
+    const built = vi.fn((repo: string) => {
+      there.push(fs.existsSync(path.join(repo, 'package.json')));
+      return Promise.reject(new Error('no room'));
+    });
+    const good = runner({});
+    expect(await check(full, good.io, undefined, { built })).toMatchObject({ ran: true, left: [] });
+    expect(there).toEqual([true]);
+    expect(fs.existsSync(String(built.mock.calls[0]?.[0]))).toBe(false);
+
+    await check(full, runner({ build: { code: 1 } }).io, undefined, { built });
+    await check(full, runner({}).io, undefined, { built, only: ['test'] });
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
   it('takes a failure as one of the change when nobody can say whether it is', async () => {
     const { io } = runner({ lint: { code: 1 } });
 

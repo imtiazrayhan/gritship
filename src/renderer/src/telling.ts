@@ -84,6 +84,7 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   release: 'GritShip is releasing it and watching the live page.',
   trial: 'Your script is testing the live site.',
   open: 'The pull request is being made.',
+  pictures: 'GritShip is taking the pictures of the change.',
 };
 
 /** What goes on while Beacon works on a content task. */

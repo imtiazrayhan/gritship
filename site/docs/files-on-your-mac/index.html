@@ -105,6 +105,7 @@
     activity.json   <span class="say">what the agents did, the newest first</span>
     chat.json       <span class="say">your chats with the agents</span>
     directions.json <span class="say">what you told an agent for all its later work</span>
+    pictures/       <span class="say">pages of the website before and after a change</span>
     repo/           <span class="say">the clone of the repo</span>
     work/           <span class="say">the folders in which Forge changes code, one for each task</span>
   yoursite.com/
@@ -469,6 +470,9 @@
       <p>When <a href="/docs/tasks#forge">Forge</a> works on task 4, GritShip makes the folder <code>work/task-4</code> in the folder of the project. It holds the code of the repo at its newest commit, with what the AI changed. git knows the folder as a second working folder of the clone, on the branch <code>gritship/task-4</code>. The change is staged there. It is committed when <a href="/docs/tasks#push">the branch is pushed to GitHub</a>, as one commit, and before that the branch exists only in the clone on your Mac. The clone also keeps, under <code>refs/gritship/pushed</code>, which commit GritShip pushed last for each task, under <code>refs/gritship/pushing</code> the one that it last began to push, and under <code>refs/gritship/base</code> the commit that the work on each task began from.</p>
       <p>A work folder holds the whole code of the repo, and each task that Forge worked on keeps one. When you close a task whose change was pushed, GritShip removes its work folder and its branch in the clone. It does so only when the folder holds the commit that was pushed and nothing else, so all that was in it is on GitHub. A file that git ignores, such as an <code>.env</code> that you put there, keeps the folder too. <code>node_modules</code> and <code>.DS_Store</code> do not. GitHub keeps the branch. A change that was not pushed keeps its folder until you discard the change. At each start, GritShip does the same for the tasks that were closed before, by you or by Helm.</p>
       <p>Otherwise the folder stays until you press “Discard the change” on the task, or have Forge start again. Work that left no change leaves no folder and no branch.</p>
+
+      <h3 id="pictures">The pictures of changes</h3>
+      <p>The folder <code>pictures</code> holds <a href="/docs/tasks#pictures">the pictures before and after a change</a>, as JPEG files in one folder for each task, such as <code>pictures/task-4</code>. The board names their pages under <code>pictures</code>, or says why there are none. The folder of a task goes when you close the task or discard its change. <code>pictures/before</code> holds the built website without a change, for one commit. GritShip uses it for the next task that begins from the same commit, and removes it a week after its last use. You can delete the whole folder at any time.</p>
 
       <h3 id="modes">Who can read these files</h3>
       <p>GritShip writes each file of a project with the mode <code>0600</code>: your user account on the Mac can read it, and the other user accounts cannot. Up to version 0.2.0 some of them, such as <code>board.json</code>, had a mode that let others read them. Such a file gets the new mode when GritShip next writes it.</p>

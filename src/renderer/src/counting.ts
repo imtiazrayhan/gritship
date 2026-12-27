@@ -218,6 +218,8 @@ const PLACES: Record<NonNullable<Forge['step']>, number> = {
   open: 3,
   release: 4,
   trial: 4,
+  // Every step is over then, and the pictures are none of them.
+  pictures: -1,
 };
 
 const YET = { text: 'Not yet', state: 'open' } as const;

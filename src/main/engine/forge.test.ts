@@ -41,6 +41,7 @@ import {
   type Io,
 } from './forge';
 import type { Pull } from './github';
+import type { Camera } from './pictures';
 import { ENDS, round, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import type { Form } from './pull';
@@ -5507,6 +5508,153 @@ describe('going on with the change that a task has', () => {
     expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'pushed' });
     expect(at.log().map(({ did }) => did)).toEqual(['ended', 'began', 'began']);
     expect(after.forge.next).toBe(2);
+  });
+});
+
+describe('the pictures of a change', () => {
+  /** Checks with a build that writes the README as the front page, as `shows` has it. */
+  const builds = (shows: (readme: string) => string | null = (readme) => readme, ok = true) => {
+    const runs: string[] = [];
+    const check: Io['check'] = async (fill, asked = {}) => {
+      const to = temp('gritship-copy-');
+      await fill(to + path.sep);
+      const readme = fs.readFileSync(path.join(to, 'README.md'), 'utf8');
+      runs.push(`${asked.only?.join() ?? 'all'}: ${readme.includes('/docs') ? 'new' : 'old'}`);
+      const page = shows(readme);
+      if (page === null) return { ...failed };
+      fs.mkdirSync(path.join(to, 'dist'));
+      if (page) fs.writeFileSync(path.join(to, 'dist', 'index.html'), page);
+      if (ok) await asked.built?.(to);
+      const out = ok ? null : 'broken';
+      return { ran: true, at: passed.at, steps: [{ name: 'build', ok, secs: 1, out }], left: [] };
+    };
+    return { runs, check };
+  };
+  /** Draws the text of a page, and keeps what went on for the task at that moment. */
+  const lens = (at: ReturnType<typeof projects>) => {
+    const steps: unknown[] = [];
+    const camera: Camera = {
+      take: (site) => {
+        steps.push(known('thing', at.root).step);
+        const text = fs.readFileSync(path.join(site, 'index.html'));
+        const pixels = Buffer.alloc(16 * 600 * 4, 0xff);
+        text.copy(pixels);
+        const flags = { images: [], bare: false, away: false };
+        return Promise.resolve({ pixels, width: 16, height: 600, ...flags });
+      },
+      jpeg: () => Buffer.from('a picture'),
+    };
+    return { steps, camera };
+  };
+  const files = (at: ReturnType<typeof projects>) => {
+    const dir = path.join(at.root, 'thing', 'pictures');
+    if (!fs.existsSync(dir)) return [];
+    const all = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' });
+    return all.filter((one) => /\.(jpg|html)$/.test(one)).sort();
+  };
+  const picturesOf = (at: ReturnType<typeof projects>, id: number) => {
+    const did = at.task(id)?.forged;
+    return did?.ok ? did.pictures : undefined;
+  };
+
+  it('are taken of the website without it and with it, and the first is built once', async () => {
+    const at = projects();
+    const run = builds();
+    const { steps, camera } = lens(at);
+    const io = { root: at.root, models, ask: tools().ask, check: run.check, camera };
+
+    const did = await work('thing', 1, io);
+
+    const base = gitIn(at.clone, 'rev-parse', 'refs/gritship/base/task-1');
+    const page = { page: '/', before: true, width: 16, height: 480 };
+    expect(picturesOf(at, 1)).toEqual({ ok: true, at: date, pages: [page], more: 0 });
+    expect(did.ok && did.board.tasks[0]?.forged).toEqual(at.task(1)?.forged);
+    expect(run.runs).toEqual(['all: new', 'build: old']);
+    expect(steps).toEqual(['pictures', 'pictures']);
+    expect(known('thing', at.root).step).toBeNull();
+    // The built website of the change is gone. The one without it serves the next task.
+    const kept = `before/${base}/index.html`;
+    expect(files(at)).toEqual([kept, 'task-1/0-after.jpg', 'task-1/0-before.jpg']);
+
+    await work('thing', 2, io);
+    expect(run.runs).toEqual(['all: new', 'build: old', 'all: new']);
+    expect(picturesOf(at, 2)?.ok).toBe(true);
+  });
+
+  it('say why there are none, and the change stays as it is', async () => {
+    const at = projects();
+    const { camera } = lens(at);
+    const with1 = (check: Io['check']) =>
+      work('thing', 1, { root: at.root, models, ask: tools().ask, check, camera });
+
+    expect((await with1(builds(() => 'the same page').check)).ok).toBe(true);
+    expect(picturesOf(at, 1)).toEqual({ ok: false, at: date, why: 'same', detail: null });
+    fs.rmSync(path.join(at.root, 'thing', 'pictures'), { recursive: true });
+    await with1(builds((readme) => (readme.includes('/docs') ? 'new' : null)).check);
+    expect(picturesOf(at, 1)).toEqual({ ok: false, at: date, why: 'before', detail: null });
+    expect(at.task(1)?.forged?.ok).toBe(true);
+  });
+
+  it('are no matter for a project without a website, and named as missing for one that has it', async () => {
+    const at = projects();
+    const { camera } = lens(at);
+    const run = builds(() => '');
+    const io = { root: at.root, models, ask: tools().ask, check: run.check, camera };
+    await work('thing', 1, io);
+    expect(picturesOf(at, 1)).toBeUndefined();
+
+    const site = { repo: 'https://github.com/owner/thing', site: 'https://thing.example/' };
+    fs.writeFileSync(path.join(at.root, 'thing', 'project.json'), JSON.stringify(site));
+    await work('thing', 1, io);
+    expect(picturesOf(at, 1)).toMatchObject({ ok: false, why: 'pages' });
+    // Nothing was built once more for that.
+    expect(run.runs).toEqual(['all: new', 'all: new']);
+  });
+
+  it('are not taken after a check that failed, without a build, and without a window', async () => {
+    const at = projects();
+    const { steps, camera } = lens(at);
+    const io = { root: at.root, models, ask: tools().ask };
+    await work('thing', 1, { ...io, check: builds(undefined, false).check, camera });
+    await work('thing', 1, { ...io, check: checks(passed).check, camera });
+    const alone = builds();
+    await work('thing', 1, { ...io, check: alone.check });
+    expect(steps).toEqual([]);
+    expect(picturesOf(at, 1)).toBeUndefined();
+    expect(alone.runs).toEqual(['all: new']);
+    expect(files(at)).toEqual([]);
+  });
+
+  it('are taken anew when the checks run again, and none stays of an earlier state', async () => {
+    const at = projects();
+    const { camera } = lens(at);
+    const io = { root: at.root, models, ask: tools().ask, camera };
+    await work('thing', 1, { ...io, check: builds().check });
+    const again = builds();
+    await recheck('thing', 1, { ...io, check: again.check });
+    expect(again.runs).toEqual(['all: new']);
+    expect(picturesOf(at, 1)?.ok).toBe(true);
+
+    await recheck('thing', 1, { ...io, check: checks(failed).check });
+    expect(files(at)).toEqual([expect.stringMatching(/^before\//)]);
+  });
+
+  it('go with the change, and with the task when it closes', async () => {
+    const at = projects();
+    const { camera } = lens(at);
+    const io = { root: at.root, models, ask: tools().ask, check: builds().check, camera };
+    await work('thing', 1, io);
+    await work('thing', 2, io);
+    await clear('thing', at.root);
+    expect(files(at)).toHaveLength(5);
+
+    await discard('thing', 1, at.root);
+    expect(files(at)).toHaveLength(3);
+    close('thing', 2, 'done', at.root);
+    await clear('thing', at.root);
+    expect(files(at)).toEqual([expect.stringMatching(/^before\//)]);
+    // The change of that task was never pushed, so its folder stays.
+    expect(fs.existsSync(at.folder(2))).toBe(true);
   });
 });
 

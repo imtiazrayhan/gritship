@@ -42,10 +42,18 @@ export interface Forge {
   /**
    * What goes on for that task: an AI changes the code, the checks of the project run, an AI
    * corrects the change, a second model reads it, its branch is pushed to GitHub, it is released
-   * and the live page is watched, the script of the owner tests the live site, or gh makes its
-   * pull request.
+   * and the live page is watched, the script of the owner tests the live site, gh makes its
+   * pull request, or GritShip takes the pictures of the website before and after it.
    */
-  step: 'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | 'trial' | 'open' | null;
+  step:
+    'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | 'trial' | 'open' | 'pictures' | null;
+}
+
+/** The two pictures of a page, each as an address that holds the picture itself. */
+export interface Pair {
+  /** null for a page that the change adds. */
+  before: string | null;
+  after: string;
 }
 
 /**
