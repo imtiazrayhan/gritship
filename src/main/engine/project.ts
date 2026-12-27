@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
-import { exec, stopScope } from './exec';
+import { stopScope } from './exec';
+import { git, hooksOf, inClone } from './git';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -172,19 +173,6 @@ export interface Io {
   prepare: (folder: string) => void;
 }
 
-/** SSH may not ask a question either, when a program here goes to GitHub through it. */
-export const SSH = { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
-
-// Git never asks a question here: exec turns off its prompt.
-export const git = (args: string[], timeout: number) =>
-  exec('git', args, {
-    // Outside any repo, so that no repo's own settings change where git goes.
-    cwd: os.tmpdir(),
-    env: SSH,
-    soft: true,
-    timeout,
-  });
-
 /**
  * What git said went wrong. Git names the fault in a line that begins with `fatal`, and may
  * print advice after it, so that line counts before the last one.
@@ -195,11 +183,6 @@ export const fault = (said: string) =>
     .map((line) => line.trim())
     .find((line) => /^(fatal|error):/.test(line))
     ?.slice(0, 200) ?? lastLine(said);
-
-// Git is told where the repo is. Left to look for it, git would take the first repo above the
-// folder when the clone is gone, and that could be the user's own work.
-const inClone = (clone: string, args: string[], timeout: number) =>
-  git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
 
 /** The newest commit of a repo, or what git said when it could not be fetched. */
 export type Newest = { ok: true; commit: string } | { ok: false; why: string };
@@ -239,9 +222,11 @@ async function renew(clone: string): Promise<string | null> {
   // git that is ended while it sets the files leaves its lock in the clone: a stop, the time
   // limit and a quit of the app all end it that way. Each later git then ends on that file.
   if (did.code !== 0 && unlocked(path.join(clone, '.git', 'index.lock'))) did = await set();
-  return did.code === 0
-    ? null
-    : (fault(did.err) ?? 'git could not set the clone to the new state.');
+  if (did.code !== 0) return fault(did.err) ?? 'git could not set the clone to the new state.';
+  // Such a git also leaves files that it wrote and did not list yet, and the agents would read
+  // them as files of the repo. One that cannot be removed now is no reason to read nothing.
+  await inClone(clone, ['clean', '--quiet', '-ffdx'], SET);
+  return null;
 }
 
 /** The longest that git may take to set the files of a clone. */
@@ -336,7 +321,10 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   }
   const from = remote;
   return save(io, name, { repo: address, site: null }, async (draft) => {
-    const cloned = await git(['clone', '--quiet', from, path.join(draft, 'repo')], 600_000);
+    const clone = path.join(draft, 'repo');
+    const cloned = await git(['clone', '--quiet', from, clone], 600_000, {
+      hooks: hooksOf(clone),
+    });
     if (cloned.code === 0) return null;
     const why = gitRefusal(cloned.err, cloned.code === 124);
     return no(why, why === 'failed' ? lastLine(cloned.err) : null);

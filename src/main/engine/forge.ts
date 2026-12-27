@@ -7,7 +7,6 @@
 // times), has a second model review the change, and commits/pushes/opens a pull request (or
 // releases and live-verifies when auto-release is on).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Ended } from '../../shared/activity';
 import type {
@@ -59,10 +58,11 @@ import {
 import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
 import { told } from './direct';
-import { exec, halted, Stopped, withScope } from './exec';
+import { halted, Stopped, withScope } from './exec';
+import { git, inClone, type How } from './git';
 import { note } from './log';
 import { find, line, live, short } from './profile';
-import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
+import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
 import { fine, holds, hosts, online, PACE, stateOf } from './release';
 
@@ -109,16 +109,18 @@ const workOf = (folder: string, id: number) => path.join(folder, 'work', `task-$
 /** Where git keeps its record of the work folder of a task: inside the clone, out of the reach of a job. */
 const adminOf = (clone: string, id: number) => path.join(clone, '.git', 'worktrees', `task-${id}`);
 
-const inClone = (clone: string, args: string[], timeout = 60_000) =>
-  git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
-
 /**
  * git on a work folder. It is told where its record of the folder is. Left to look for it, git
  * would read the `.git` in the folder, and an AI wrote in that folder. A path is taken letter
  * for letter, so a file with a star in its name names only itself.
  */
-const inWork = (admin: string, work: string, args: string[]) =>
-  git(['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args], 120_000);
+const inWork = (admin: string, work: string, args: string[], timeout = 120_000, how: How = {}) =>
+  git(
+    ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
+    timeout,
+    // The record is in `.git/worktrees` of the clone, and the hooks are the ones of the clone.
+    { hooks: path.join(admin, '..', '..', 'hooks'), ...how },
+  );
 
 /** git shows a change by itself here: no program from the settings of the user formats it. */
 const PLAIN = ['--no-renames', '--no-ext-diff', '--no-textconv'];
@@ -259,20 +261,10 @@ async function copy(admin: string, work: string, to: string, commit?: string): P
   // hand. So the files of a commit get a list of their own, and the one of the folder stays.
   const index = path.join(admin, 'gritship-index');
   const run = async (args: string[]) => {
-    const did = await exec(
-      'git',
-      ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
-      {
-        cwd: os.tmpdir(),
-        env: {
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_CONFIG_NOSYSTEM: '1',
-          ...(commit ? { GIT_INDEX_FILE: index } : {}),
-        },
-        soft: true,
-        timeout: 300_000,
-      },
-    );
+    const did = await inWork(admin, work, args, 300_000, {
+      plain: true,
+      env: commit ? { GIT_INDEX_FILE: index } : {},
+    });
     if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
   };
   try {

@@ -9,8 +9,9 @@ import { isRecord } from './ask';
 import { json, UPDATE } from './audit';
 import { branchName, isDate, look, type Found, type Kind, type Look } from './board';
 import { exec, type ExecResult } from './exec';
+import { git } from './git';
 import { line } from './profile';
-import { git, target } from './project';
+import { target } from './project';
 import { find, GH, refusal, START } from './pull';
 import { stateOf } from './services';
 

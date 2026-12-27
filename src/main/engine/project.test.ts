@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   add,
   answers,
@@ -27,6 +27,7 @@ const temp = (name: string) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -363,6 +364,28 @@ describe('add', () => {
     expect(list(root)).toEqual([]);
   });
 
+  // `core.hooksPath` can be the name of a folder in each repo. The hooks in it are then code of the
+  // repo, and git would run them outside the sandbox as soon as the project is added.
+  it('runs no hook of the repo, and none of the owner, when it clones', async () => {
+    const from = origin();
+    const ran = path.join(temp('gritship-ran-'), 'ran');
+    fs.mkdirSync(path.join(from, '.githooks'));
+    commit(from, '.githooks/post-checkout', `#!/bin/sh\necho ran > '${ran}'\nexit 1\n`);
+    fs.chmodSync(path.join(from, '.githooks/post-checkout'), 0o755);
+    commit(from, 'README.md', '# A product with hooks\n');
+    const settings = path.join(temp('gritship-git-'), 'gitconfig');
+    fs.writeFileSync(settings, '[core]\n\thooksPath = .githooks\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', settings);
+
+    const added = await add('github.com/owner/thing', {
+      root: freshRoot(),
+      remotes: () => [from],
+    });
+
+    expect(fs.existsSync(ran)).toBe(false);
+    expect(added.ok).toBe(true);
+  });
+
   it('adds a website that answers', async () => {
     const root = freshRoot();
     const asked: string[] = [];
@@ -512,6 +535,20 @@ describe('refresh', () => {
     expect(await refresh(clone)).toBeNull();
 
     expect(readme(clone)).toBe('# A product\n');
+  });
+
+  // git that is ended while it sets the files has written some of them, and its list does not name
+  // them. No later git takes such a file away when the repo does not have it any more.
+  it('takes away a file that the repo does not have', async () => {
+    const { from, clone } = await cloned();
+    commit(from, '.gitignore', 'dist/\n');
+    fs.writeFileSync(path.join(clone, 'left.md'), 'of a state that is gone\n');
+    fs.mkdirSync(path.join(clone, 'dist'));
+    fs.writeFileSync(path.join(clone, 'dist', 'left.js'), 'of a state that is gone\n');
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(fs.readdirSync(clone).sort()).toEqual(['.git', '.gitignore', 'README.md']);
   });
 
   it('gives a second request for the same clone the refresh that is going on', async () => {

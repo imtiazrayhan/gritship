@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Opened, Unopened } from '../../shared/board';
 import { exec, PLACES, type ExecOptions } from './exec';
+import { SSH } from './git';
 import { short } from './profile';
-import { SSH } from './project';
 
 /** The letters of a title and of a text that GritShip gives gh. GitHub takes 256 and 65,536. */
 export const TITLE = 200;

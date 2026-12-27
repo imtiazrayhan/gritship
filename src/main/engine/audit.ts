@@ -26,7 +26,8 @@ import {
   type Shut,
   type Tools,
 } from './check';
-import { exec, type ExecResult } from './exec';
+import type { ExecResult } from './exec';
+import { inClone } from './git';
 import { line } from './profile';
 
 /** The advisories that Radar gets. */
@@ -353,14 +354,8 @@ export function listed(
  */
 async function pick(clone: string, to: string): Promise<void> {
   const git = async (args: string[], input?: string) => {
-    const at = [`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`];
-    const did = await exec('git', [...at, ...args], {
-      cwd: clone,
-      // git starts no program for a file that the settings of the user name.
-      env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-      input,
-      timeout: 30_000,
-    });
+    const did = await inClone(clone, args, 30_000, { cwd: clone, plain: true, input });
+    if (did.code !== 0) throw new Error(`git ${args[0]} failed: ${did.err.slice(-600)}`);
     return did.out;
   };
   const names = [...LOCKFILES, ':(glob)**/package.json', '.yarnrc.yml'];
