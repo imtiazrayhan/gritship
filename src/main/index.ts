@@ -1,5 +1,20 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  powerMonitor,
+  safeStorage,
+  screen,
+  session,
+  shell,
+  Tray,
+} from 'electron';
 import { basename, join } from 'node:path';
+import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
+import { look } from './doctor';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -104,16 +119,25 @@ import {
   startsHidden,
   turn as turnLogin,
 } from './login';
-import { menuItems } from './menu';
-import { deliverNotice, summarizeNote, summarizeRewatch, untriedNotice } from './notify';
+import { appMenu, menuItems, textMenu } from './menu';
+import {
+  deliverNotice,
+  shows,
+  summarizeNote,
+  summarizeRewatch,
+  untriedNotice,
+  type Notice,
+} from './notify';
 import { pickGitFolder } from './pick';
+import { loadPlace, placeOn, savePlace } from './place';
 import { readPrefs, setNotifications } from './prefs';
+import { kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
-import { takePath } from './terminal';
+import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
-import { isAppPage, staysOnPage, windowOptions } from './window';
+import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -121,13 +145,89 @@ const pageFile = join(__dirname, '../renderer/index.html');
 // macOS starts the app this way at login: it works, and no window opens.
 const hidden = startsHidden(process.argv);
 
+const crashed = crashLog(join(app.getPath('userData'), 'crashes.jsonl'), app.getVersion());
+const placeFile = join(app.getPath('userData'), 'window.json');
+
+// The app goes on after an error that nobody caught, as Electron has it too. But Electron opens a
+// box for it, and until somebody clicks that away the whole app stands still, with every job and
+// with the watch that undoes a release that broke. An end of the app would break off the same
+// work. Going on spoils nothing: a job reads its files again before it changes one, and writes it
+// whole or not at all, so what is wrong in memory after an error does not get to the disk.
+process.on('uncaughtException', (error) => {
+  console.error('app:', error);
+  crashed('error', told(error));
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('app:', reason);
+  crashed('promise', told(reason));
+});
+
+// macOS lets no app quit while a question of the app stands on one of its windows. So when the user
+// logs out or shuts the Mac down, each question ends, as if it was answered with its last button.
+const ending = new AbortController();
+
 function createWindow(hash?: string): BrowserWindow {
-  const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
+  const main = screen.getPrimaryDisplay();
+  const others = screen.getAllDisplays().filter(({ id }) => id !== main.id);
+  const mainWindow = new BrowserWindow(
+    windowOptions(
+      join(__dirname, '../preload/index.js'),
+      nativeTheme.shouldUseDarkColors,
+      placeOn(
+        loadPlace(placeFile),
+        [main, ...others].map(({ workArea }) => workArea),
+      ),
+    ),
+  );
+  // Of a window at full screen this is the place that it goes back to.
+  mainWindow.on('close', () => savePlace(placeFile, mainWindow.getNormalBounds()));
 
   // The page is the app's own code. It must not open other windows or load another address.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!staysOnPage(mainWindow.webContents.getURL(), url)) event.preventDefault();
+  });
+
+  // Electron has no menu of its own for a click with the right button.
+  mainWindow.webContents.on('context-menu', (_event, clicked) => {
+    const contents = mainWindow.webContents;
+    const items = textMenu(clicked, {
+      correct: (word) => contents.replaceMisspelling(word),
+      learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+    });
+    if (items) Menu.buildFromTemplate(items).popup({ window: mainWindow });
+  });
+
+  // Three fingers to the side, as in a browser. The screens are the history of the page.
+  mainWindow.on('swipe', (_event, direction) => {
+    const { navigationHistory } = mainWindow.webContents;
+    if (direction === 'left') navigationHistory.goBack();
+    if (direction === 'right') navigationHistory.goForward();
+  });
+
+  // At full screen the window has no buttons, and the page keeps no place for them.
+  const full = () => mainWindow.webContents.send('gritship:full-screen', mainWindow.isFullScreen());
+  mainWindow.on('enter-full-screen', full);
+  mainWindow.on('leave-full-screen', full);
+  // A page that is loaded again knows nothing of before.
+  mainWindow.webContents.on('did-finish-load', full);
+
+  // Only for a page that is gone. One that is slow to answer still holds what the owner typed and
+  // did not send, and to load it again would lose that.
+  const next = crashes();
+  const reload = () => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.reload();
+  };
+  mainWindow.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    crashed('page', { reason, exitCode });
+    // Not in the event itself: Electron still takes the old page down then.
+    if (next() === 'load') return void setImmediate(reload);
+    void dialog
+      .showMessageBox(mainWindow, { ...STUCK, signal: ending.signal })
+      .then(({ response }) => {
+        if (response === STUCK.defaultId) reload();
+        else if (!mainWindow.isDestroyed()) mainWindow.destroy();
+      });
   });
 
   if (devServerUrl) {
@@ -139,20 +239,57 @@ function createWindow(hash?: string): BrowserWindow {
 }
 
 /** Opens the window of the app, or brings the one that is open to the front. Optionally jumps to a hash route. */
-function showWindow(hash?: string): void {
+function showWindow(hash?: string): BrowserWindow {
   const [existing] = BrowserWindow.getAllWindows();
   const win = existing ?? createWindow(hash);
   if (existing && hash) {
-    const clean = hash.replace(/^#/, '');
-    void win.webContents
-      .executeJavaScript(`location.hash = ${JSON.stringify(`#${clean}`)}`)
-      .catch(() => {});
+    const go = () => win.webContents.send('gritship:go', hash);
+    // A page that still loads does not listen yet.
+    if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', go);
+    else go();
   }
   if (win.isMinimized()) win.restore();
   win.show();
   // A click in the menu bar, or a second start of the app, does not bring the app to the front.
   void app.dock?.show().then(() => app.focus({ steal: true }));
+  return win;
 }
+
+/** Shows a notification, while the owner wants them, about what is not on the screen already. */
+function notify(notice: Notice): void {
+  if (!readPrefs().notifications) return;
+  const looked = BrowserWindow.getFocusedWindow()?.webContents.getURL();
+  if (looked && shows(looked, notice.hash)) return;
+  deliverNotice(notice, showWindow);
+}
+
+let asking = false;
+
+/**
+ * Quits, and asks before that when work goes on that cannot be taken up again. The owner gets here
+ * from the menu bar and with Cmd+Q. A logout and a shutdown of the Mac do not come this way, and
+ * nor does "Quit" in the Dock, which macOS sends in the same form: they are never held up.
+ */
+async function leave(): Promise<void> {
+  const asked = question(risks());
+  if (!asked) return app.quit();
+  // On the window: for a question without one, Electron holds the whole app up until the answer,
+  // and with it the watch of the release that the question is about.
+  const window = showWindow();
+  if (asking) return;
+  asking = true;
+  try {
+    // Without an answer GritShip stays open.
+    const signal = AbortSignal.any([ending.signal, AbortSignal.timeout(60_000)]);
+    const { response } = await dialog.showMessageBox(window, { ...asked, signal });
+    if (response !== asked.cancelId) app.quit();
+  } finally {
+    asking = false;
+  }
+}
+
+// A fault in the question is no reason to stay.
+const quit = () => void leave().catch(() => app.quit());
 
 /** Takes the icon out of the Dock when no window is open. The one in the menu bar stays. */
 function leaveDock(): void {
@@ -186,8 +323,8 @@ function freshMenu(): void {
       login: canLogin() ? startsAtLogin() : null,
     },
     {
-      show: () => showWindow(),
-      openProject: (projectName) => showWindow(`#/p/${encodeURIComponent(projectName)}`),
+      show: () => void showWindow(),
+      openProject: (projectName) => void showWindow(`#/p/${encodeURIComponent(projectName)}`),
       pauseAll: () => {
         pauseAll();
         freshMenu();
@@ -196,7 +333,7 @@ function freshMenu(): void {
         setNotifications(on);
         freshMenu();
       },
-      tools: () => showWindow('#/tools'),
+      tools: () => void showWindow('#/tools'),
       login: (on) => {
         try {
           turnLogin(on);
@@ -208,7 +345,7 @@ function freshMenu(): void {
         }
         freshMenu();
       },
-      quit: () => app.quit(),
+      quit,
     },
   );
   tray?.setContextMenu(Menu.buildFromTemplate(items));
@@ -232,10 +369,11 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
 /**
  * Opens an address in the program of the user that it is for: the browser, or the mail program.
  * False when there is none to open. Nothing else here opens an address, and the engine makes
- * each one that this gets: the page of the app gives no part of it.
+ * each one that this gets: the page of the app gives no part of it. Some come out of a file that
+ * can be changed by hand, or from an AI, so the kind of address is looked at once more here.
  */
 async function open(address: string | null): Promise<boolean> {
-  if (!address) return false;
+  if (!address || !opensOutside(address)) return false;
   await shell.openExternal(address);
   return true;
 }
@@ -291,6 +429,10 @@ const tidyWork = (name: unknown) =>
     .catch((error: unknown) => console.error('forge:', error));
 
 function start(): void {
+  shutIn(session.defaultSession);
+  powerMonitor.on('shutdown', () => ending.abort());
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
+
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
   void reap()
@@ -298,8 +440,9 @@ function start(): void {
       if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
     })
     .catch((error: unknown) => console.error('exec:', error));
-  // From its source code the app has the PATH of the Terminal that started it.
-  const path = app.isPackaged ? takePath().catch(() => {}) : null;
+  // From its source code the app has all that the Terminal has that started it. The window does not
+  // wait for this: only the first look for the AI tools does.
+  const path = app.isPackaged ? takeShell().catch(() => {}) : null;
 
   // Only `ai:state` fills this, so it is empty until the PATH is taken.
   const tools = remember(aiState);
@@ -313,6 +456,11 @@ function start(): void {
     return tools.state();
   });
   answer('ai:test-agy', () => testAgy());
+  answer('ai:missing', async () => {
+    // Before that, what the Terminal finds would count as missing.
+    await path;
+    return look();
+  });
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
   // The project then starts by itself, with or without a window.
@@ -328,8 +476,10 @@ function start(): void {
     if (stopped) notifyChanged(typeof name === 'string' ? name : undefined);
     return stopped;
   });
-  answer('projects:remove', (name) => {
-    const res = removeProject(name);
+  answer('projects:remove', async (name) => {
+    const why = typeof name === 'string' ? kept(risks(name)) : null;
+    if (why) return { ok: false, why };
+    const res = await removeProject(name);
     freshMenu();
     return res;
   });
@@ -455,17 +605,13 @@ function start(): void {
   onNote((folder, entries) => {
     const projectName = basename(folder);
     notifyChanged(projectName);
-    if (readPrefs().notifications) {
-      for (const entry of entries) {
-        const notice = summarizeNote(projectName, entry);
-        if (notice) deliverNotice(notice, (hash) => showWindow(hash));
-      }
+    for (const entry of entries) {
+      const notice = summarizeNote(projectName, entry);
+      if (notice) notify(notice);
     }
     freshMenu();
   });
-  onUntried((claude) => {
-    if (readPrefs().notifications) deliverNotice(untriedNotice(claude), showWindow);
-  });
+  onUntried((claude) => notify(untriedNotice(claude)));
   // What an agent does at this moment goes to the page as it changes.
   onActing((project) => notifyActing(project, acting(project)));
 
@@ -479,9 +625,7 @@ function start(): void {
   // the owner has to act, so only that one is a notification.
   void rewatch((projectName, task, up) => {
     notifyChanged(projectName);
-    if (!up && readPrefs().notifications) {
-      deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
-    }
+    if (!up) notify(summarizeRewatch(projectName, task));
   }).catch((error: unknown) => console.error('forge:', error));
 
   // The work folders of the tasks that were closed before this start, and by Helm.
@@ -529,7 +673,17 @@ if (app.requestSingleInstanceLock()) {
     // macOS can start the app at login while it runs already. Nobody asked for a window then.
     if (!startsHidden(argv)) showWindow();
   });
-  void app.whenReady().then(start);
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error: unknown) => {
+      // Half started, the app would run without a window and without its icon in the menu bar.
+      // Nobody could see it, or end it.
+      console.error('app:', error);
+      crashed('error', told(error));
+      dialog.showErrorBox(...UNSTARTED);
+      app.quit();
+    });
 } else {
   app.quit();
 }

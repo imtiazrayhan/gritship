@@ -89,10 +89,40 @@ export function untriedNotice(claude: boolean): Notice {
   };
 }
 
+/**
+ * True when the page at `address` shows what a notice is about, so that the notice would say what
+ * the owner sees. A tab, or the draft that is open, stands in the address after the screen.
+ */
+export function shows(address: string, hash: string): boolean {
+  const from = address.indexOf('#');
+  const here = from < 0 ? '' : address.slice(from);
+  return here === hash || here.startsWith(`${hash}/`) || here.startsWith(`${hash}?`);
+}
+
+// The notifications that the owner can still click. Without this nothing holds one once it is on
+// the screen: it is then cleared from memory, and a click on it later does nothing.
+const open = new Set<Notification>();
+/** macOS does not always say that one is gone, so only the newest are held. */
+export const HELD = 50;
+
 /** Displays a native macOS notification if supported and navigates on click. */
-export function deliverNotice(notice: Notice, onClick: (hash: string) => void): void {
+export function deliverNotice(notice: Notice, onClick: (hash: string) => unknown): void {
   if (!Notification.isSupported()) return;
   const item = new Notification({ title: notice.title, body: notice.body });
-  item.on('click', () => onClick(notice.hash));
+  const gone = () => open.delete(item);
+  item.on('click', () => {
+    gone();
+    onClick(notice.hash);
+  });
+  item.on('close', gone);
+  item.on('failed', gone);
+  open.add(item);
+  for (const old of open) {
+    if (open.size <= HELD) break;
+    open.delete(old);
+  }
   item.show();
 }
+
+/** How many notifications are held for a click. */
+export const held = (): number => open.size;

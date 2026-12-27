@@ -9,6 +9,7 @@ const bridge: Bridge = {
     known: () => ipcRenderer.invoke('ai:known'),
     state: () => ipcRenderer.invoke('ai:state'),
     testAgy: () => ipcRenderer.invoke('ai:test-agy'),
+    missing: () => ipcRenderer.invoke('ai:missing'),
   },
   projects: {
     list: () => ipcRenderer.invoke('projects:list'),
@@ -141,3 +142,19 @@ const bridge: Bridge = {
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);
+
+/** All of the page that this script itself touches. */
+declare const document: { documentElement: { toggleAttribute(name: string, on: boolean): void } };
+declare const location: { hash: string };
+
+// A click on a notification or in the menu bar leads to a screen. What stands after the # sign is
+// only the place in the app: no other page can be opened this way.
+ipcRenderer.on('gritship:go', (_event, hash: unknown) => {
+  if (typeof hash === 'string') location.hash = hash;
+});
+
+// The page cannot see whether its window is at full screen, where it has no buttons. app.css
+// reads this mark.
+ipcRenderer.on('gritship:full-screen', (_event, on: unknown) => {
+  document.documentElement.toggleAttribute('data-full-screen', on === true);
+});

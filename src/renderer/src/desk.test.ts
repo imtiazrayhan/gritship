@@ -1149,6 +1149,65 @@ describe('openDesk', () => {
     expect(unsub).toHaveBeenCalledOnce();
   });
 
+  describe('while nobody can see the page', () => {
+    /** A page whose window the user can hide. */
+    const page = () => {
+      const own = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => false });
+      vi.stubGlobal('document', own);
+      return (hidden: boolean) => {
+        own.hidden = hidden;
+        own.dispatchEvent(new Event('visibilitychange'));
+      };
+    };
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it('asks the app for nothing, and asks at once when the page is seen again', async () => {
+      const hide = page();
+      let push: (project: string | null) => void = () => {};
+      const known = vi.fn(() => Promise.resolve(board(['One'])));
+      const desk = openDesk(project, {
+        ...app({ board: { known } }),
+        events: {
+          onChanged: (heard) => {
+            push = heard;
+            return () => {};
+          },
+        },
+      });
+      const stop = desk.listen(() => {});
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(2);
+
+      hide(true);
+      await vi.advanceTimersByTimeAsync(LOOK * 30);
+      push('thing');
+      await settle();
+      expect(known).toHaveBeenCalledTimes(2);
+
+      hide(false);
+      await settle();
+      expect(known).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(4);
+
+      stop();
+      hide(false);
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(4);
+    });
+
+    it('still looks for a user who types in it', async () => {
+      const hide = page();
+      const known = vi.fn(() => Promise.resolve(board(['One'])));
+      openDesk(project, app({ board: { known } })).listen(() => {});
+      hide(true);
+      Object.assign(document, { hasFocus: () => true });
+      await vi.advanceTimersByTimeAsync(LOOK);
+
+      expect(known).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('runs Beacon content work independently of Forge without touching facts.forge', async () => {
     const work = vi.fn(() => Promise.resolve({ ok: true, board: board(['One', 'Two']) }));
     const forgeKnown = vi.fn(() => Promise.resolve({ task: 1, step: 'code' as const }));

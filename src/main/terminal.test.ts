@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { foldersIn, takePath } from './terminal';
+import { foldersIn, takeShell } from './terminal';
 
 /** What a shell prints when its PATH is `list`, with `before` and `after` around it. */
 const printed = (list: string, before = '', after = '') =>
@@ -48,7 +49,7 @@ describe('foldersIn', () => {
   });
 });
 
-describe('takePath', () => {
+describe('takeShell', () => {
   const finder = '/usr/bin:/bin:/usr/sbin:/sbin';
   let home: string;
   beforeEach(() => {
@@ -79,7 +80,7 @@ describe('takePath', () => {
       'echo "Welcome back!"\necho oops >&2\nexport PATH="$HOME/my tools:$PATH"\necho "PATH=/wrong"\n',
     );
 
-    await takePath(bin);
+    await takeShell(bin);
 
     expect(dirs()[0]).toBe(path.join(home, 'my tools'));
     expect(dirs()).toEqual(expect.arrayContaining(finder.split(':')));
@@ -96,7 +97,7 @@ describe('takePath', () => {
     const plain = path.join(home, 'plain');
     fs.mkdirSync(plain);
 
-    await takePath(shell(`printf '<gritship-path>${link}/bin:/no/such:${plain}</gritship-path>'`));
+    await takeShell(shell(`printf '<gritship-path>${link}/bin:/no/such:${plain}</gritship-path>'`));
 
     expect(dirs().slice(0, 4)).toEqual([real, `${link}/bin`, '/no/such', plain]);
   });
@@ -104,7 +105,9 @@ describe('takePath', () => {
   it('starts an interactive login shell, and gives it the command as one argument', async () => {
     const seen = path.join(home, 'seen');
 
-    await takePath(shell(`for a in "$@"; do echo "$a"; done > "${seen}"`));
+    await takeShell(
+      shell(`for a in "$@"; do echo "$a"; done > "${seen}"\nprintf '${printed('/a')}'`),
+    );
 
     const [flags, command, ...rest] = fs.readFileSync(seen, 'utf8').trim().split('\n');
     expect(flags).toBe('-ilc');
@@ -112,19 +115,38 @@ describe('takePath', () => {
     expect(rest).toEqual([]);
   });
 
+  // A startup file that begins tmux, for one: tmux ends at once where there is no Terminal.
+  it('finds the folders of the login when a startup file goes on to another program', async () => {
+    fs.writeFileSync(path.join(home, '.zshrc'), 'exec /usr/bin/false\n');
+    fs.writeFileSync(path.join(home, '.zprofile'), 'export PATH="$HOME/tools:$PATH"\n');
+
+    await takeShell('/bin/zsh');
+
+    expect(dirs()[0]).toBe(path.join(home, 'tools'));
+  });
+
+  it('has Oh My Zsh look for no newer version of itself', async () => {
+    const seen = path.join(home, 'seen');
+
+    await takeShell(shell(`echo "$DISABLE_AUTO_UPDATE" > "${seen}"`));
+
+    expect(fs.readFileSync(seen, 'utf8').trim()).toBe('true');
+    expect(process.env['DISABLE_AUTO_UPDATE']).toBeUndefined();
+  });
+
   it.each([
     ['fails', 'exit 3'],
     ['prints nothing that can be used', 'echo "/a:/b"'],
     ['names no folder with a full path', "printf '<gritship-path>.:bin</gritship-path>'"],
   ])('leaves the PATH as it is when the shell %s', async (_what, script) => {
-    await takePath(shell(script));
+    await takeShell(shell(script));
 
     expect(process.env['PATH']).toBe(finder);
   });
 
   it('leaves the PATH as it is when there is no shell to ask', async () => {
-    await takePath(path.join(home, 'no-such-shell'));
-    await takePath(null);
+    await takeShell(path.join(home, 'no-such-shell'));
+    await takeShell(null);
 
     expect(process.env['PATH']).toBe(finder);
   });
@@ -132,7 +154,7 @@ describe('takePath', () => {
   it('waits no longer than its limit for a shell that hangs', async () => {
     const began = Date.now();
 
-    await takePath(shell('sleep 30'), 300);
+    await takeShell(shell('sleep 30'), 300);
 
     expect(Date.now() - began).toBeLessThan(5_000);
     expect(process.env['PATH']).toBe(finder);
@@ -142,7 +164,7 @@ describe('takePath', () => {
     fs.writeFileSync(path.join(home, '.zshrc'), 'sleep 30 &\nexport PATH="$HOME/tools:$PATH"\n');
     const began = Date.now();
 
-    await takePath('/bin/zsh', 20_000);
+    await takeShell('/bin/zsh', 20_000);
 
     expect(Date.now() - began).toBeLessThan(10_000);
     expect(dirs()[0]).toBe(path.join(home, 'tools'));
@@ -152,12 +174,80 @@ describe('takePath', () => {
     const began = Date.now();
 
     // perl gives the program a session of its own, so stopping the shell does not stop it.
-    await takePath(
+    await takeShell(
       shell(`/usr/bin/perl -MPOSIX -e 'fork and exit; POSIX::setsid(); sleep 4'; exit 0`),
       300,
     );
 
     expect(Date.now() - began).toBeLessThan(3_000);
     expect(process.env['PATH']).toBe(finder);
+  });
+
+  it('takes over the certificates of a company network, when they are there', async () => {
+    const file = path.join(home, 'company.pem');
+    fs.writeFileSync(file, '');
+    vi.stubEnv('SSL_CERT_FILE', undefined);
+    vi.stubEnv('SSL_CERT_DIR', undefined);
+    vi.stubEnv('NODE_EXTRA_CA_CERTS', '/of/the/app.pem');
+    fs.writeFileSync(
+      path.join(home, '.zshrc'),
+      `export SSL_CERT_FILE="${file}" SSL_CERT_DIR=certs NODE_EXTRA_CA_CERTS=/no/such.pem\n`,
+    );
+
+    await takeShell('/bin/zsh');
+
+    expect(process.env['SSL_CERT_FILE']).toBe(file);
+    // Neither a name without a full path nor a file that is not there takes the place of anything.
+    expect(process.env['SSL_CERT_DIR']).toBeUndefined();
+    expect(process.env['NODE_EXTRA_CA_CERTS']).toBe('/of/the/app.pem');
+  });
+
+  describe('the program that holds the SSH keys', () => {
+    const servers: net.Server[] = [];
+    afterEach(async () => {
+      await Promise.all(
+        servers.splice(0).map((server) => new Promise((done) => server.close(done))),
+      );
+    });
+    /** Has a program listen at a place, as the one of 1Password does. The name is short: macOS allows 103 letters. */
+    const holder = async (name: string) => {
+      const place = path.join(home, name);
+      const server = net.createServer().listen(place);
+      servers.push(server);
+      await new Promise((done) => server.once('listening', done));
+      return place;
+    };
+    const says = (place: string) =>
+      fs.writeFileSync(path.join(home, '.zshrc'), `export SSH_AUTH_SOCK="${place}"\n`);
+
+    it('is the one that the Terminal has', async () => {
+      const [own, theirs] = [await holder('a'), await holder('b')];
+      vi.stubEnv('SSH_AUTH_SOCK', own);
+      says(theirs);
+
+      await takeShell('/bin/zsh');
+
+      expect(process.env['SSH_AUTH_SOCK']).toBe(theirs);
+    });
+
+    it('is the one of the app when nobody listens where the Terminal says', async () => {
+      const own = await holder('a');
+      vi.stubEnv('SSH_AUTH_SOCK', own);
+      // A file, and not a program that listens.
+      fs.writeFileSync(path.join(home, 'file'), '');
+      for (const place of [path.join(home, 'gone'), path.join(home, 'file'), 'a', '']) {
+        says(place);
+        await takeShell('/bin/zsh');
+        expect(process.env['SSH_AUTH_SOCK'], place).toBe(own);
+      }
+    });
+
+    it('is none when the only place is an old one', async () => {
+      vi.stubEnv('SSH_AUTH_SOCK', '/private/tmp/com.apple.launchd.before/Listeners');
+
+      await takeShell(null);
+
+      expect(process.env).not.toHaveProperty('SSH_AUTH_SOCK');
+    });
   });
 });

@@ -5,6 +5,7 @@ import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
+import type { Finding } from './doctor';
 import type { Forge, Forging, Patch } from './forge';
 import type { Helm } from './helm';
 import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
@@ -28,6 +29,8 @@ export interface Bridge {
     state(): Promise<AiState>;
     /** Runs agy's limits test: six small jobs on the user's Google plan. */
     testAgy(): Promise<AiState>;
+    /** What else is not in place on this Mac, such as a sign-in of gh. Nothing is changed. */
+    missing(): Promise<Finding[]>;
   };
   projects: {
     list(): Promise<Project[]>;

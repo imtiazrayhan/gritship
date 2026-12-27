@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { isAppPage, staysOnPage, windowOptions } from './window';
+import type { Session } from 'electron';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import { isAppPage, opensOutside, PAPER, shutIn, staysOnPage, windowOptions } from './window';
 
 describe('windowOptions', () => {
   it('keeps the page away from Node.js and Electron', () => {
-    const { webPreferences } = windowOptions('/app/preload/index.js');
+    const { webPreferences } = windowOptions('/app/preload/index.js', false);
 
     expect(webPreferences).toMatchObject({
       contextIsolation: true,
@@ -14,11 +18,108 @@ describe('windowOptions', () => {
   });
 
   it('loads the preload script it is given and uses macOS hiddenInset titlebar', () => {
-    const opts = windowOptions('/app/preload/index.js');
+    const opts = windowOptions('/app/preload/index.js', false);
 
     expect(opts.webPreferences?.preload).toBe('/app/preload/index.js');
     expect(opts.titleBarStyle).toBe('hiddenInset');
     expect(opts.trafficLightPosition).toEqual({ x: 16, y: 16 });
+  });
+
+  it('opens where it is told to, and in its own size without that', () => {
+    const place = { x: 10, y: 40, width: 1000, height: 700 };
+
+    expect(windowOptions('/p.js', false, place)).toMatchObject({ ...place, minWidth: 900 });
+    expect(windowOptions('/p.js', false)).toMatchObject({ width: 1200, height: 800 });
+    expect(windowOptions('/p.js', false)).not.toHaveProperty('x');
+  });
+
+  it('has the color of the page before the page has painted, light and dark', () => {
+    const css = fs.readFileSync(
+      fileURLToPath(new URL('../renderer/src/app.css', import.meta.url)),
+      'utf8',
+    );
+    const [light, dark] = [...css.matchAll(/^\s*--bg: (#[\da-f]{6});$/gm)].map((found) => found[1]);
+
+    expect(PAPER).toEqual({ light, dark });
+    expect(windowOptions('/p.js', false).backgroundColor).toBe(light);
+    expect(windowOptions('/p.js', true).backgroundColor).toBe(dark);
+  });
+});
+
+describe('shutIn', () => {
+  it('lets the page put text on the clipboard, and nothing else', () => {
+    const own = Object.assign(new EventEmitter(), {
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
+    });
+    shutIn(own as unknown as Session);
+    const asks = own.setPermissionRequestHandler.mock.calls[0]?.[0] as (
+      contents: null,
+      permission: string,
+      answer: (granted: boolean) => void,
+    ) => void;
+    const checks = own.setPermissionCheckHandler.mock.calls[0]?.[0] as (
+      contents: null,
+      permission: string,
+    ) => boolean;
+    const granted = (permission: string) => {
+      const answer = vi.fn<(granted: boolean) => void>();
+      asks(null, permission, answer);
+      expect(answer).toHaveBeenCalledExactlyOnceWith(checks(null, permission));
+      return checks(null, permission);
+    };
+
+    expect(granted('clipboard-sanitized-write')).toBe(true);
+    for (const other of [
+      'clipboard-read',
+      'media',
+      'geolocation',
+      'notifications',
+      'openExternal',
+      'fileSystem',
+      'a permission of a later Electron',
+    ]) {
+      expect(granted(other), other).toBe(false);
+    }
+  });
+
+  it('downloads nothing', () => {
+    const own = Object.assign(new EventEmitter(), {
+      setPermissionRequestHandler: () => {},
+      setPermissionCheckHandler: () => {},
+    });
+    shutIn(own as unknown as Session);
+    const event = { preventDefault: vi.fn() };
+    own.emit('will-download', event);
+
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe('opensOutside', () => {
+  it('lets through a page on the web and a new mail', () => {
+    for (const address of [
+      'https://github.com/o/thing/pull/4',
+      'http://example.com/contact',
+      'mailto:someone@example.com?subject=Hello',
+    ]) {
+      expect(opensOutside(address), address).toBe(true);
+    }
+  });
+
+  it('refuses every address that starts another program, and what is no address', () => {
+    for (const address of [
+      'file:///Applications/Utilities/Terminal.app',
+      'smb://server/share',
+      'ssh://host',
+      'vscode://file/etc/passwd',
+      'x-apple.systempreferences:com.apple.preference.security',
+      'javascript:alert(1)',
+      '/bin/sh',
+      '',
+    ]) {
+      expect(opensOutside(address), address).toBe(false);
+    }
   });
 });
 

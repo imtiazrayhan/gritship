@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { exec, withScope } from './exec';
 import {
   add,
   answers,
@@ -765,13 +766,57 @@ describe('remove', () => {
     await add('example.com', { root, reach: async () => true });
     await add('example.org', { root, reach: async () => true });
 
-    expect(remove('../other', root).ok).toBe(false);
-    expect(remove('missing', root).ok).toBe(false);
-    expect(remove('', root).ok).toBe(false);
+    expect((await remove('../other', root)).ok).toBe(false);
+    expect((await remove('missing', root)).ok).toBe(false);
+    expect((await remove('', root)).ok).toBe(false);
 
-    expect(remove('example.com', root)).toEqual({ ok: true });
+    expect(await remove('example.com', root)).toEqual({ ok: true });
     expect(list(root).map((p) => p.name)).toEqual(['example.org']);
     expect(fs.existsSync(path.join(root, 'example.com'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'example.org'))).toBe(true);
+  });
+
+  // A tool gets a moment to end when it is told to. What it writes in that moment made a part of
+  // the folder anew, and then the project could not be added again.
+  it('leaves nothing behind when an agent still writes into the project', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    const folder = path.join(root, 'example.com');
+    const running = withScope('example.com', () =>
+      exec(
+        '/bin/sh',
+        [
+          '-c',
+          `trap 'end=1' TERM; echo > "$0/ready"; n=0; while [ $n -lt 8 ]; do mkdir -p "$0/clone/$n"; sleep 0.05; [ -z "$end" ] || n=$((n+1)); done`,
+          folder,
+        ],
+        { soft: true },
+      ),
+    );
+    while (!fs.existsSync(path.join(folder, 'ready'))) await new Promise((r) => setTimeout(r, 10));
+
+    const removing = remove('example.com', root);
+    // From the first moment on no agent finds it.
+    expect(list(root)).toEqual([]);
+    expect(await removing).toEqual({ ok: true });
+    await running;
+
+    expect(fs.readdirSync(root)).toEqual([]);
+    expect((await add('example.com', { root, reach: async () => true })).ok).toBe(true);
+  });
+
+  it('does not touch a project that got the name again meanwhile', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    const running = withScope('example.com', () =>
+      exec('/bin/sh', ['-c', 'trap "" TERM; sleep 0.3'], { soft: true, grace: 400 }),
+    );
+
+    const removing = remove('example.com', root);
+    expect((await add('example.com', { root, reach: async () => true })).ok).toBe(true);
+    expect(await removing).toEqual({ ok: true });
+    await running;
+
+    expect(list(root).map(({ name }) => name)).toEqual(['example.com']);
   });
 });
