@@ -3,6 +3,7 @@
 // one task, each by a rule and behind a switch of its own. It has each agent of the owner run as
 // often as the owner chose for it. Helm itself changes only the board. What an AI answers for it is
 // outside text: it is checked, cut to size and kept as words. None of it is run.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents, Often } from '../../shared/agents';
@@ -755,6 +756,28 @@ function save(folder: string, saved: Saved): void {
   write(fileOf(folder), saved);
 }
 
+/** More than a look of Helm writes: the board, its own record and what an agent found. */
+const ROOM = 1_000_000;
+
+/**
+ * Throws when the folder of a project takes no file: it may not be written, or the disk is full.
+ * Asked before each job for an AI that Helm starts. What the job finds could not be kept then, and
+ * neither that it ran. So it would be due again at each look, day and night, and work on the plan of
+ * the owner each time.
+ */
+function takes(folder: string): void {
+  const file = path.join(folder, `helm.${process.pid}.${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(file, Buffer.alloc(ROOM), { mode: 0o600, flush: true });
+  } catch (error) {
+    throw new Error(`Nothing can be written in ${folder}, so no AI is asked: ${reason(error)}`, {
+      cause: error,
+    });
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
 /**
  * Writes down in the folder of a new project that it has to start by itself once it was read. Until
  * then no reading suggested Radar, so its switch is off as the others are.
@@ -997,6 +1020,7 @@ async function hear(
   if (!force && resting(io, limit)) return null;
   const models = await io.models();
   if (!models?.length || (!force && limit(io.now()))) return null;
+  takes(folder);
   try {
     // No tool and no folder: Helm works from the words on the board alone.
     const answer = await io.ask({
@@ -1191,6 +1215,7 @@ async function attempt<T extends Ran | Sought>(
   run: () => Promise<T | null>,
 ): Promise<T | null> {
   const before = lastOf(who, name, root);
+  takes(folder);
   const ran = await run();
   const ended = begun(ran, lastOf(who, name, root));
   if (!halted() && ended?.ok === false) {

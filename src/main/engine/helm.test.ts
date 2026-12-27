@@ -3712,6 +3712,49 @@ describe('tick', () => {
     expect(bad.jobs).toHaveLength(1);
   });
 
+  // The user who may write everywhere has no folder that takes no file.
+  it.skipIf(process.getuid?.() === 0)(
+    'asks no AI while the folder of the project takes no file, and goes on when it does',
+    async () => {
+      const root = projects();
+      // A task waits for Helm, and Radar never ran.
+      putBoard(root, [old(1, { by: 'you' })], null);
+      turn('thing', true, root);
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ai = tools({ tasks: [entry(1)] });
+      const scout = radar(root);
+      const folder = path.join(root, 'thing');
+      const looks = async (count: number) => {
+        for (let n = 0; n < count; n++) {
+          const at = new Date(noon.getTime() + n * PACE.every * 60_000);
+          await tick({ root, models: both, ask: ai.ask, radar: scout.start, now: () => at });
+        }
+      };
+      fs.chmodSync(folder, 0o500);
+      try {
+        await looks(3);
+        // Nothing waits for Helm here, so it is the turn of Radar.
+        putBoard(root, [], null);
+        await looks(3);
+      } finally {
+        fs.chmodSync(folder, 0o700);
+      }
+
+      expect(ai.jobs).toEqual([]);
+      expect(scout.names).toEqual([]);
+      expect(said).toHaveBeenCalledTimes(6);
+      expect(String(said.mock.calls[0]?.[0])).toContain('so no AI is asked');
+      said.mockRestore();
+
+      putBoard(root, [old(1, { by: 'you' })], null);
+      await looks(1);
+
+      expect(ai.jobs).toHaveLength(1);
+      expect(scout.names).toEqual(['thing']);
+      expect(fs.readdirSync(folder).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    },
+  );
+
   it('goes on to the next project when one fails, and does nothing while a look goes on', async () => {
     const root = projects();
     putBoard(root, [old(1, { by: 'you' })]);
