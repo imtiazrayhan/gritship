@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { Action } from '../../shared/acting';
 import { heardBy, inside } from './acting';
 import {
+  around,
   isRecord,
   Later,
   OUT,
@@ -327,6 +328,24 @@ export function acted(line: string, cwd: string): Action | null {
   return does && file ? { does, on: file } : null;
 }
 
+/**
+ * The environment of agy. An API key and an account of Google Cloud are not in it: the job would
+ * be billed to them, and not to the plan of the owner.
+ */
+export const surroundings = () =>
+  around(
+    [
+      // The certificates of a company, by the name that agy has for them.
+      'AGY_CA_CERT',
+      // Set by an owner whose sign-in is in a file and not in the keychain.
+      'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
+    ],
+    // agy looks for a new version when it starts, and a new version gets no jobs until it has
+    // passed the limits test. So a job does not bring one in. An agy that the owner starts still
+    // does. Before version 1.6.2 it knew no other word than this one.
+    { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
+  );
+
 /** One job for agy, as it is given. */
 async function turn(job: Handed, bin: string): Promise<Reply> {
   const { prompt, schema, model, tools, cwd, minutes = 15, edit = false, dirs = [] } = job;
@@ -363,8 +382,7 @@ async function turn(job: Handed, bin: string): Promise<Reply> {
     // agy's own time limit comes first, so that it can say what happened.
     timeout: (minutes + 2) * 60_000,
     soft: true,
-    // With an API key in the environment, the job would be billed to that key.
-    unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'],
+    ...surroundings(),
     ...(job.acts && cwd ? { heard: heardBy(job.acts, cwd, acted) } : {}),
   });
   const usage = used(result.out);

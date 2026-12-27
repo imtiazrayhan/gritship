@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acted,
   agy,
@@ -31,6 +31,7 @@ const KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'];
 afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   for (const key of KEYS) delete process.env[key];
+  vi.unstubAllEnvs();
 });
 
 /** agy's stream of events, ending in one result. */
@@ -60,6 +61,7 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
       'cat > "$dir/input"',
       'pwd -P > "$dir/folder"',
       'echo "${GEMINI_API_KEY-none}|${GOOGLE_API_KEY-none}|${ANTHROPIC_API_KEY-none}" > "$dir/keys"',
+      'env > "$dir/env"',
       'cat "$dir/answer"',
       `exit ${code}`,
       '',
@@ -76,6 +78,17 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     keys: () => seen('keys').trim(),
+    /**
+     * What the program got in its environment under each of these names, where it got one. The
+     * rest is not returned: a test that fails must not print the environment of a person.
+     */
+    env: (...names: string[]) =>
+      Object.fromEntries(
+        seen('env')
+          .split('\n')
+          .map((line) => [line.split('=')[0] ?? '', line.slice(line.indexOf('=') + 1)] as const)
+          .filter(([name]) => names.includes(name)),
+      ),
   };
 }
 
@@ -775,6 +788,50 @@ describe('agy', () => {
     await agy(job, program.bin);
 
     expect(program.keys()).toBe('none|none|none');
+  });
+
+  it('gives agy only what it needs of the environment, and none of the secrets there', async () => {
+    const program = stand();
+    const away = [
+      'AWS_SECRET_ACCESS_KEY',
+      'GITHUB_TOKEN',
+      'SSH_AUTH_SOCK',
+      // These have agy work on an account of Google Cloud, which is billed by what a job takes.
+      'AGY_ADC_AUTH',
+      'GOOGLE_APPLICATION_CREDENTIALS',
+      'GOOGLE_CLOUD_PROJECT',
+      // Claude Code is another tool, and its sign-in is no business of agy.
+      'CLAUDE_CODE_OAUTH_TOKEN',
+    ];
+    for (const name of away) vi.stubEnv(name, 'x');
+    const kept = {
+      HOME: process.env['HOME'] ?? '',
+      USER: 'someone',
+      LC_ALL: 'de_DE.UTF-8',
+      HTTPS_PROXY: 'http://someone:word@proxy.example.com:8080',
+      SSL_CERT_FILE: '/somewhere/company.pem',
+      AGY_CA_CERT: '/somewhere/company.pem',
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    };
+    for (const [name, value] of Object.entries(kept)) vi.stubEnv(name, value);
+
+    await agy(job, program.bin);
+
+    expect(program.env(...Object.keys(kept))).toEqual(kept);
+    expect(program.env('PATH')['PATH']).toContain('/usr/bin');
+    expect(program.env(...away)).toEqual({});
+  });
+
+  it('keeps a job from bringing in a new version of agy, which would get no jobs until its test', async () => {
+    const program = stand();
+    vi.stubEnv('AGY_CLI_DISABLE_AUTO_UPDATE', 'false');
+
+    await agy(job, program.bin);
+
+    // Older versions of agy know this word alone.
+    expect(program.env('AGY_CLI_DISABLE_AUTO_UPDATE')).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    });
   });
 
   it('returns the answer, or the reason there is none', async () => {

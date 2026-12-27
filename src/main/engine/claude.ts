@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Week } from '../../shared/ai';
 import type { Action } from '../../shared/acting';
 import { heardBy, hostOf, inside } from './acting';
-import { isRecord, Later, usageOf, type Handed, type Reply, type Usage } from './ask';
+import { around, isRecord, Later, usageOf, type Handed, type Reply, type Usage } from './ask';
 import { exec } from './exec';
 
 /** Where Claude Code's own installer puts the program. */
@@ -66,21 +66,33 @@ function weekIn(line: Record<string, unknown>): Week | null {
 }
 
 /**
- * The names in the environment that have Claude Code work on something other than the plan that
- * the owner is signed in to: a key or a token that the job would be billed to, another address
- * to send it to, and the switch for each other provider. Claude Code gets a switch with each
- * provider that it adds, all of them with the same start of the name, so the start counts and
- * not a list. Version 2.1.358 has switches there that say nothing of a provider too. A job
- * that is started without them does what Claude Code does by itself.
+ * The environment of Claude Code. What would have it leave the plan that the owner is signed in
+ * to is not in it: a key or a token that the job would be billed to, another address to send it
+ * to, and the switch for another provider. Neither is what a session of Claude Code gives the
+ * programs that it starts, for the app can have been started in one.
  */
-export function elsewhere(env: NodeJS.ProcessEnv = process.env): string[] {
-  return [
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_AUTH_TOKEN',
-    'ANTHROPIC_BASE_URL',
-    ...Object.keys(env).filter((name) => name.startsWith('CLAUDE_CODE_USE_')),
-  ];
-}
+export const surroundings = () =>
+  around(
+    [
+      // Where the owner keeps the settings and the sign-in of Claude Code, when it is another
+      // place, and a sign-in to the plan that is given in this way.
+      'CLAUDE_CONFIG_DIR',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      // How it reaches the internet through the network of a company.
+      'CLAUDE_CODE_CERT_STORE',
+      'CLAUDE_CODE_CLIENT_CERT',
+      'CLAUDE_CODE_CLIENT_KEY',
+      'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
+      'CLAUDE_CODE_PROXY_RESOLVES_HOSTS',
+    ],
+    {
+      // A job gets no servers, so there is no use in asking the account of the owner for them.
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+      // What the owner had Claude Code remember in a folder is no part of a job, and a job
+      // leaves nothing there.
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    },
+  );
 
 /** The names of Claude Code for what a job took. What it wrote into its cache the model got new as well. */
 const COUNTS = {
@@ -198,7 +210,7 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       input: prompt,
       timeout: minutes * 60_000,
       soft: true,
-      unset: elsewhere(),
+      ...surroundings(),
       ...(job.acts ? { heard: heardBy(job.acts, dir, acted) } : {}),
     });
 

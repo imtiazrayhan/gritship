@@ -131,6 +131,57 @@ export interface Io {
   lent?: string;
 }
 
+/**
+ * What each tool gets of the environment of the app. An app that was started in a terminal has
+ * there whatever that shell holds: keys of other services, and switches that have a tool work on
+ * another account than the plan of the owner.
+ */
+const PASSED = [
+  // Whose Mac it is. A tool finds its settings and its sign-in by the first two, and the sign-in
+  // is in the keychain of that person.
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'PATH',
+  // The job closes this folder to a tool by its name, so both have to mean the same one.
+  'TMPDIR',
+  // The language and the time of the owner.
+  'LANG',
+  'TZ',
+  // The way to the internet, where a company has its own. Its address can hold a name and a
+  // password, and without those the proxy lets nothing through.
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  // The certificates of such a company.
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'NODE_EXTRA_CA_CERTS',
+  // exec sets this for every program: nobody is there to answer.
+  'CI',
+];
+
+/**
+ * The environment of a tool, as `exec` takes it: the names of `PASSED`, `more` for this tool
+ * alone, and what is `set`. Every other name is taken out. git, npm and gh are no tools of this
+ * kind: they get the whole environment, for they need what a person set up for them.
+ */
+export function around(
+  more: readonly string[],
+  set: Record<string, string>,
+): { env: Record<string, string>; unset: string[] } {
+  const passed = new Set([...PASSED, ...more, ...Object.keys(set)]);
+  const unset = Object.keys(process.env).filter(
+    // Each program reads the names of a proxy in small letters too. LC_ holds the parts of the
+    // language, and XDG_ where a person keeps the files of programs.
+    (name) =>
+      !passed.has(name) && !/^(?:LC|XDG)_/.test(name) && !/^(?:https?|all|no)_proxy$/.test(name),
+  );
+  return { env: set, unset };
+}
+
 /** An error like this means that the service is out of quota, down or signed out. */
 export const OUT =
   /RESOURCE_EXHAUSTED|quota|rate[- ]?limit|usage limit|limit reached|\b429\b|\bUNAVAILABLE\b|\b503\b|overloaded|UNAUTHENTICATED|authentication required|not (?:logged|signed) in/i;

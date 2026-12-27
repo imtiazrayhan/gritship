@@ -160,6 +160,24 @@ describe('claudeState', () => {
     expect(tool.seen('others')).toBe('none none');
   });
 
+  it('asks both tools in the environment of a job, with none of the secrets in it', async () => {
+    const line = (name: string) =>
+      `  *) echo "\${AWS_SECRET_ACCESS_KEY-none} \${${name}-none}" > "$dir/$1" ;;`;
+    const one = program('claude', [line('ENABLE_CLAUDEAI_MCP_SERVERS')]);
+    const other = program('agy', [line('AGY_CLI_DISABLE_AUTO_UPDATE')]);
+    vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'a-key');
+
+    try {
+      await claudeState(one.bin);
+      await agyState(other.bin, temp('gritship-state-'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(['--version', '--help', 'auth'].map(one.seen)).toEqual(Array(3).fill('none false'));
+    expect(['--version', 'usage'].map(other.seen)).toEqual(Array(2).fill('none true'));
+  });
+
   it('says that nobody is signed in', async () => {
     const auth = JSON.stringify({ loggedIn: false, subscriptionType: 'max' });
 

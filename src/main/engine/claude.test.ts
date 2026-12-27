@@ -65,11 +65,17 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     key: () => seen('key').trim(),
-    /** The names of the environment that the program got. */
-    env: () =>
-      seen('env')
-        .split('\n')
-        .map((line) => line.split('=')[0]),
+    /**
+     * What the program got in its environment under each of these names, where it got one. The
+     * rest is not returned: a test that fails must not print the environment of a person.
+     */
+    env: (...names: string[]) =>
+      Object.fromEntries(
+        seen('env')
+          .split('\n')
+          .map((line) => [line.split('=')[0] ?? '', line.slice(line.indexOf('=') + 1)] as const)
+          .filter(([name]) => names.includes(name)),
+      ),
   };
 }
 
@@ -339,15 +345,57 @@ describe('claude', () => {
       'CLAUDE_CODE_USE_FOUNDRY',
     ];
     for (const name of others) vi.stubEnv(name, '1');
-    vi.stubEnv('GRITSHIP_TEST_KEPT', 'kept');
 
     await claude(job, program.bin);
 
-    const got = program.env();
-    expect(got.filter((name) => others.includes(name))).toEqual([]);
-    // The rest of the environment is the job's as before.
-    expect(got).toContain('GRITSHIP_TEST_KEPT');
-    expect(got).toContain('PATH');
+    expect(program.env(...others)).toEqual({});
+  });
+
+  it('gives Claude Code only what it needs of the environment, and none of the secrets there', async () => {
+    const program = stand();
+    const away = [
+      'AWS_SECRET_ACCESS_KEY',
+      'GITHUB_TOKEN',
+      'SSH_AUTH_SOCK',
+      // These have Claude Code take the job for a part of the session that the app was started in.
+      'CLAUDECODE',
+      'CLAUDE_CODE_ENTRYPOINT',
+      // This would win over the level that the job is started with.
+      'CLAUDE_CODE_EFFORT_LEVEL',
+      'NODE_OPTIONS',
+      'NODE_TLS_REJECT_UNAUTHORIZED',
+    ];
+    for (const name of away) vi.stubEnv(name, 'x');
+    const kept = {
+      HOME: process.env['HOME'] ?? '',
+      USER: 'someone',
+      LANG: 'de_DE.UTF-8',
+      LC_ALL: 'de_DE.UTF-8',
+      XDG_CONFIG_HOME: '/somewhere/config',
+      // An address with a name and a password is how such a proxy lets a program through.
+      HTTPS_PROXY: 'http://someone:word@proxy.example.com:8080',
+      no_proxy: 'localhost',
+      NODE_EXTRA_CA_CERTS: '/somewhere/company.pem',
+      CLAUDE_CONFIG_DIR: '/somewhere/claude',
+      CLAUDE_CODE_OAUTH_TOKEN: 'of-the-plan',
+    };
+    for (const [name, value] of Object.entries(kept)) vi.stubEnv(name, value);
+
+    await claude(job, program.bin);
+
+    expect(program.env(...Object.keys(kept))).toEqual(kept);
+    expect(program.env('PATH')['PATH']).toContain('/usr/bin');
+    expect(program.env(...away)).toEqual({});
+  });
+
+  it('starts Claude Code without the servers of the account and without its memory', async () => {
+    const program = stand();
+    vi.stubEnv('ENABLE_CLAUDEAI_MCP_SERVERS', 'true');
+
+    await claude(job, program.bin);
+
+    const set = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+    expect(program.env(...Object.keys(set))).toEqual(set);
   });
 
   it('returns the answer in the shape that was asked for', async () => {

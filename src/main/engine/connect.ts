@@ -3,9 +3,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
-import { agyBin, agyState as agyStateDir, proven, tested, untried } from './agy';
+import {
+  agyBin,
+  agyState as agyStateDir,
+  proven,
+  surroundings as agyAround,
+  tested,
+  untried,
+} from './agy';
 import { isRecord } from './ask';
-import { claudeBin, elsewhere } from './claude';
+import { claudeBin, surroundings as claudeAround } from './claude';
 import { exec, type ExecResult } from './exec';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
@@ -14,9 +21,14 @@ const QUICK = 20_000;
 /** The newest flags that a job needs. A Claude Code without them cannot run one. */
 const NEEDED = ['--restricted', '--permission-prompts'];
 
-/** A question to a tool about itself, asked outside any project so that no project's settings play a part. */
-const question = (bin: string, args: string[], unset: string[] = []) =>
-  exec(bin, args, { cwd: os.tmpdir(), soft: true, timeout: QUICK, unset });
+/**
+ * A question to a tool about itself, asked outside any project so that no project's settings play
+ * a part. It is asked in the environment of a job, so the answer is about the plan that jobs use.
+ */
+const question = (bin: string, args: string[], around: ReturnType<typeof claudeAround>) =>
+  exec(bin, args, { cwd: os.tmpdir(), soft: true, timeout: QUICK, ...around });
+const askClaude = (bin: string, ...args: string[]) => question(bin, args, claudeAround());
+const askAgy = (bin: string, ...args: string[]) => question(bin, args, agyAround());
 
 const versionIn = (text: string) => text.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0] ?? 'unknown';
 
@@ -85,10 +97,9 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
     };
   }
   const [version, help, auth] = await Promise.all([
-    question(bin, ['--version']),
-    question(bin, ['--help']),
-    // Asked the way a job is started, so the answer is about the plan and not about a key.
-    question(bin, ['auth', 'status', '--json'], elsewhere()),
+    askClaude(bin, '--version'),
+    askClaude(bin, '--help'),
+    askClaude(bin, 'auth', 'status', '--json'),
   ]);
   const current = NEEDED.every((flag) => help.out.includes(flag));
   let status: unknown;
@@ -143,10 +154,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
       week: null,
     };
   }
-  const [version, usage] = await Promise.all([
-    question(bin, ['--version']),
-    question(bin, ['usage'], ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY']),
-  ]);
+  const [version, usage] = await Promise.all([askAgy(bin, '--version'), askAgy(bin, 'usage')]);
   // agy has no command that only says "signed in". Its quota list is the proof: an account
   // that is signed in gets lines with a share that is left.
   const signedIn =
@@ -181,7 +189,7 @@ async function agyReady(bin: string, state: string): Promise<boolean | null> {
   }
   if (!fs.existsSync(bin)) return null;
   // Also what a press of Stop ends here, so that agy does not count as ready after it.
-  const version = await question(bin, ['--version']);
+  const version = await askAgy(bin, '--version');
   return version.code === 0 ? tested(state, bin)?.ok === true : null;
 }
 
