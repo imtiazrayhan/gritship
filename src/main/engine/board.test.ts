@@ -1694,7 +1694,7 @@ describe('forged', () => {
     expect(read({ ...sent, base: 'release/2.x' })).toEqual(
       change({ pushed: { ...sent, base: 'release/2.x' } }),
     );
-    for (const why of ['identity', 'access', 'offline', 'moved', 'failed']) {
+    for (const why of ['identity', 'access', 'offline', 'moved', 'secret', 'failed']) {
       const failed = { ok: false, at, why, detail: 'fatal: no', commit };
       expect(read(failed)).toEqual(change({ pushed: failed }));
       // The commit may not be made yet.

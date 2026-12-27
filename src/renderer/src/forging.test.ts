@@ -341,6 +341,9 @@ describe('the push', () => {
     expect(said('offline', 'Could not resolve host')?.said).toBe(
       'GitHub could not be reached on 25 December 2026 at 09:45: "Could not resolve host". Nothing was pushed. Try again later.',
     );
+    expect(said('secret', 'a token of npm in .env, line 2')?.said).toBe(
+      'GritShip pushed nothing on 25 December 2026 at 09:45: the change holds a token of npm in .env, line 2. Have Forge do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder.',
+    );
     expect(said('moved')?.said).toBe(
       'GritShip pushed nothing on 25 December 2026 at 09:45. The branch gritship/task-4 on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.',
     );
@@ -358,6 +361,8 @@ describe('the push', () => {
   it('names the button that pushes, and shows none when the branch is on GitHub', () => {
     expect(ship(change())).toBe('Commit and push the branch');
     expect(ship(failed('offline'))).toBe('Try the push again');
+    // The same change would be refused again.
+    expect(ship(failed('secret'))).toBeNull();
     expect(ship(sent)).toBeNull();
     expect(ship(left('empty'))).toBeNull();
     expect(ship(undefined)).toBeNull();

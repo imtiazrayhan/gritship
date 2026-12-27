@@ -463,6 +463,8 @@ export function shipped(
         return `GitHub could not be reached on ${when}${quoted(push.detail)}. Nothing was pushed. Try again later.`;
       case 'moved':
         return `GritShip pushed nothing on ${when}. The branch ${did.branch} on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.`;
+      case 'secret':
+        return `GritShip pushed nothing on ${when}: the change holds ${push.detail ?? 'a secret'}. Have ${label(did.worker ?? 'forge')} do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder.`;
       case 'failed':
         return `The push failed on ${when}${quoted(push.detail)}. Nothing was pushed.`;
     }
@@ -697,6 +699,8 @@ export function unturned(why: Unturned): string {
 /** What the button says that pushes a change. Null when there is nothing left to push. */
 export function ship(did: Forged | undefined): string | null {
   if (!did?.ok || did.pushed?.ok) return null;
+  // The next push of the same change would end the same way.
+  if (did.pushed?.why === 'secret') return null;
   return did.pushed ? 'Try the push again' : 'Commit and push the branch';
 }
 

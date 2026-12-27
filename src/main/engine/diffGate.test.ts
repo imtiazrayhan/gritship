@@ -222,6 +222,7 @@ function change(files: Files, more: Partial<Parameters<typeof weigh>[0]> = {}) {
     words: 'Fix the link in the footer.',
     steps: [ok],
     tests: true,
+    secrets: '',
     read: 60_000,
     ...more,
   };
@@ -366,6 +367,16 @@ describe('weigh', () => {
     expect(stops(to({ scripts: { lint: 'true', test: 'vitest' } }), repairs)).toEqual([
       'push',
       'release',
+    ]);
+  });
+
+  it('pushes nothing that looks like a secret', () => {
+    const secrets = 'a key of Google in src/a.ts, line 3';
+    expect(weigh(change({ 'src/a.ts': ['a', 'b'] }, { secrets }))).toEqual([
+      {
+        stops: 'push',
+        said: 'It has a key of Google in src/a.ts, line 3. Look whether that is secret.',
+      },
     ]);
   });
 

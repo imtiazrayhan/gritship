@@ -2968,6 +2968,130 @@ describe('the push', () => {
     expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
   });
 
+  describe('a change with a secret', () => {
+    /** The form of a live key of Stripe. In one text here, GitHub would stop a push of this repo. */
+    const key = ['sk', '_live_', 'q7Zt2Lm9Xc4Vb8Nk3Jh6Gf1D'].join('');
+    const plant = (dir: string) => fs.writeFileSync(path.join(dir, 'pay.js'), `\nuse('${key}');\n`);
+    const refused = { ok: false, at: date, why: 'secret' };
+
+    it('is never committed and never pushed, also not with the button and without a hook', async () => {
+      const at = projects();
+      signed('[user]\n\tname = Ada\n\temail = ada@example.com\n[core]\n\thooksPath = /dev/null\n');
+      const ai = acts({ edit: plant }, { value: wrong }, { edit: fixLink });
+      const io = { root: at.root, models: readers, ask: ai.ask, check: inTurn(passed).check };
+
+      await work('thing', 1, io);
+
+      const detail = 'a live key of Stripe or Clerk in pay.js, line 2';
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ...refused, detail, commit: null } });
+      // It never leaves this Mac, so no second look is paid for.
+      expect(ai.jobs).toHaveLength(3);
+
+      await publish('thing', 1, at.root);
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ...refused, detail, commit: null } });
+      expect(there(at)).toBeNull();
+      expect(local(at)).toBe(start(at));
+      for (const file of ['board.json', 'activity.json']) {
+        expect(fs.readFileSync(path.join(at.root, 'thing', file), 'utf8')).not.toContain(key);
+      }
+    });
+
+    it('is found in a commit that GitHub does not have, when a later one took it away', async () => {
+      const at = projects();
+      signed();
+      const ai = acts({
+        edit: (dir) => {
+          // The owner commits by hand in the folder while the agent is at work.
+          plant(dir);
+          gitIn(dir, 'add', '-A');
+          gitIn(dir, 'commit', '--quiet', '-m', 'by hand');
+          fs.rmSync(path.join(dir, 'pay.js'));
+          fixLink(dir);
+        },
+      });
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check: checks().check });
+
+      await publish('thing', 1, at.root);
+
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ...refused, detail: 'a live key of Stripe or Clerk in pay.js, line 2' },
+      });
+      expect(there(at)).toBeNull();
+    });
+
+    it('is found in what a commit hook of the owner put in, and in the title of the task', async () => {
+      const at = projects();
+      const hooks = temp('gritship-hooks-');
+      fs.writeFileSync(
+        path.join(hooks, 'pre-commit'),
+        `#!/bin/sh\necho "${key}" > stamp.txt\ngit add stamp.txt\n`,
+        { mode: 0o755 },
+      );
+      signed(`[user]\n\tname = Ada\n\temail = ada@example.com\n[core]\n\thooksPath = ${hooks}\n`);
+      await sound(at);
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ...refused, detail: 'a live key of Stripe or Clerk in stamp.txt, line 1' },
+      });
+      expect(there(at)).toBeNull();
+
+      const named = projects([old(1, { title: `Take ${key} out of the code` })]);
+      signed();
+      await sound(named);
+      expect(named.task(1)?.forged).toMatchObject({
+        pushed: { ...refused, detail: 'a secret in the title of the task', commit: null },
+      });
+    });
+
+    it('keeps the words of a task with a key out of the pull request', async () => {
+      const at = projects([old(1, { why: `Everybody can read ${key} in pay.js.` })]);
+      signed();
+      const github = gh();
+      const ai = acts({ edit: fixLink }, { value: fine });
+      const io = { root: at.root, models: readers, ask: ai.ask, check: checks().check };
+
+      await work('thing', 1, { ...io, open: github.open });
+
+      const body =
+        'GritShip left the words of the task out: something in them looks like a secret.';
+      expect(github.got).toMatchObject([{ form: { title: old(1).title, body } }]);
+      released(
+        'thing',
+        1,
+        at.task(1)?.forged?.at ?? '',
+        {
+          ok: false,
+          at: '2026-12-25T10:11:00.000Z',
+          why: 'down',
+          detail: null,
+          url: 'https://thing.example/',
+        },
+        at.root,
+      );
+      expect(page('thing', 1, at.root)).not.toContain(key);
+    });
+
+    it('waits for the owner when it only looks like one, and goes with the button', async () => {
+      const at = projects();
+      signed();
+      const guess = ['AI', 'za', 'SyD3kf9Wq7Zt2Lm9Xc4Vb8Nk3Jh6Gf1DpQr'].join('').slice(0, 39);
+      await sound(at, (dir) => fs.writeFileSync(path.join(dir, 'map.js'), `use('${guess}');\n`));
+      expect(at.task(1)?.forged).toMatchObject({
+        held: [
+          {
+            stops: 'push',
+            said: 'It has a key of Google in map.js, line 1. Look whether that is secret.',
+          },
+        ],
+      });
+      expect(there(at)).toBeNull();
+
+      await publish('thing', 1, at.root);
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+    });
+  });
+
   it('pushes the repair of a script that the task is there for, and says so in the pull request', async () => {
     const at = projects([old(1, { repairs: { script: 'test', out: 'no such option' } })]);
     signed();

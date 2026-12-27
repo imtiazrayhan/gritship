@@ -168,6 +168,8 @@ export type Unpushed =
   | 'offline'
   /** The branch of the task on GitHub holds something that GritShip did not push. It is left as it is. */
   | 'moved'
+  /** The change holds a secret. `detail` says what it is and where, and never the secret itself. */
+  | 'secret'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 

@@ -70,6 +70,7 @@ import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
 import { fine, holds, hosts, online, PACE, stateOf } from './release';
+import { leaks, leaksIn, places } from './secrets';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -1159,8 +1160,11 @@ async function once(
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !proved(change)) return after;
-    const held = await looks(clone, work, task, change);
-    return told(weighed(project.name, id, change.at, held, io.root));
+    const { held, secret } = await looks(clone, work, task, change);
+    if (!secret) return told(weighed(project.name, id, change.at, held, io.root));
+    // The owner cannot push this one either, so it is said as what it is, and not as a thing to look at.
+    const none = { ok: false, at: new Date().toISOString(), why: 'secret', commit: null } as const;
+    return told(pushed(project.name, id, change.at, { ...none, detail: short(secret) }, io.root));
   }
 
   /**
@@ -1276,8 +1280,16 @@ async function once(
   }
 }
 
-/** What the owner looks at first in a change, as `weigh` finds it in what git says of the change. */
-async function looks(clone: string, work: string, task: Task, change: Made): Promise<Held[]> {
+/**
+ * What the owner looks at first in a change, as `weigh` finds it in what git says of the change.
+ * `secret` names what must never go to GitHub, and where it stands.
+ */
+async function looks(
+  clone: string,
+  work: string,
+  task: Task,
+  change: Made,
+): Promise<{ held: Held[]; secret: string }> {
   const admin = adminOf(clone, task.id);
   // The change is all that the work did since the commit that it began from. HEAD is not that
   // commit once a push committed a part of it: the owner can push with the button, and then
@@ -1288,7 +1300,7 @@ async function looks(clone: string, work: string, task: Task, change: Made): Pro
   if (!touched) {
     const said =
       'GritShip cannot tell what the change is: git does not name the commit that the work began from.';
-    return [{ stops: 'push', said }];
+    return { held: [{ stops: 'push', said }], secret: '' };
   }
   const show = async (what: string) => {
     const did = await inWork(admin, work, ['show', what]);
@@ -1307,20 +1319,24 @@ async function looks(clone: string, work: string, task: Task, change: Made): Pro
     ? await inWork(admin, work, ['ls-tree', '-r', '-z', '--name-only', base])
     : null;
   const owner = (task.notes ?? []).filter((one) => !one.by).map((one) => one.text);
-  return weigh({
+  const found = leaks(touched);
+  const held = weigh({
     touched,
     texts,
     words: [task.title, task.why, task.evidence, task.todo, task.done, ...owner].join('\n'),
     repairs: task.repairs?.script,
     steps,
     tests: files !== null && files.out.split('\0').some(testing),
+    secrets: places(found.filter(({ sure }) => !sure)),
     read: READ,
   });
+  return { held, secret: places(found.filter(({ sure }) => sure)) };
 }
 
 /** True when the change stays on this Mac until the owner looked at it. */
-const stays = (change: Made): boolean =>
-  change.held?.some(({ stops }) => stops === 'push') === true;
+const stays = ({ held, pushed }: Made): boolean =>
+  held?.some(({ stops }) => stops === 'push') === true ||
+  (pushed?.ok === false && pushed.why === 'secret');
 
 /**
  * True when the checks leave a change free to go to GitHub without a look of the owner first:
@@ -1356,7 +1372,7 @@ const sentOf = (id: number) => `refs/gritship/pushed/task-${id}`;
 const baseOf = (id: number) => `refs/gritship/base/task-${id}`;
 
 /** Why GitHub did not take a push, from git's own words. */
-export function pushRefusal(said: string, timedOut = false): Unpushed {
+export function pushRefusal(said: string, timedOut = false): Exclude<Unpushed, 'secret'> {
   if (/stale info|\[rejected\]/i.test(said)) return 'moved';
   // GitHub says this to a sign-in that may read the repo and may not write to it.
   if (/permission to \S+ denied|returned error: 403/i.test(said)) return 'access';
@@ -1398,6 +1414,17 @@ async function send(folder: string, task: Task): Promise<Pushed> {
       const set = await inClone(clone, ['config', '--get', key]);
       if (set.code !== 0 || !set.out.trim()) return fail('identity');
     }
+    // Looked at before the commit, and for the button of the owner too. A secret that is in a
+    // commit stays in the branch, whatever a later commit takes away.
+    const holds = async (...what: string[]) => {
+      const all = await inWork(admin, work, ['diff', ...RAW, ...what]);
+      const touched = all.code === 0 ? touches(all.out) : null;
+      if (!touched) throw new Error('git could not show the change, to look for secrets in it.');
+      return places(leaks(touched).filter(({ sure }) => sure));
+    };
+    const titled = leaksIn(task.title).some(({ sure }) => sure);
+    const secret = titled ? 'a secret in the title of the task' : await holds('--cached', 'HEAD');
+    if (secret) return fail('secret', secret);
     // A change that was committed at an earlier push is not committed again.
     if ((await said(['write-tree'])) !== (await said(['rev-parse', 'HEAD^{tree}']))) {
       await said(['commit', '--quiet', '-m', task.title]);
@@ -1405,6 +1432,22 @@ async function send(folder: string, task: Task): Promise<Pushed> {
     const sha = commitName(await said(['rev-parse', '--verify', 'HEAD^{commit}']));
     if (!sha) throw new Error('git did not name the commit.');
     commit = sha;
+    // A push takes all the commits along that GitHub does not have. One of an earlier push that
+    // did not work can hold what the last one took away, and a commit hook of the owner can
+    // have put something in.
+    const known = ['--remotes=origin'];
+    for (const ref of [baseOf(task.id), sentOf(task.id)]) {
+      const seen = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+      if (seen.code === 0) known.push(seen.out.trim());
+    }
+    const list = await said(['rev-list', '--no-merges', sha, '--not', ...known]);
+    for (const one of list.split('\n').filter(Boolean)) {
+      const words = leaksIn(await said(['show', '-s', '--format=%B', one]));
+      const old = words.some(({ sure }) => sure)
+        ? 'a secret in the message of a commit'
+        : await holds(`${one}^`, one);
+      if (old) return fail('secret', old);
+    }
 
     const head = headOf(task.id);
     const pushed = await withCloneLock(clone, async () => {
@@ -1908,10 +1951,14 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
 }
 
 /** What a pull request says of a task: why it matters, what was to do and when it is done. */
-const wordsFor = (task: Task) =>
-  [task.why, task.todo, task.done && `Done when: ${task.done}`, first(task), unproven(task)]
-    .filter(Boolean)
-    .join('\n\n');
+function wordsFor(task: Task): string {
+  const said = [task.why, task.todo, task.done && `Done when: ${task.done}`];
+  const words = [...said, first(task), unproven(task)].filter(Boolean).join('\n\n');
+  // A task that asks to take a key out of the code can hold the key itself.
+  return leaksIn(words).length
+    ? 'GritShip left the words of the task out: something in them looks like a secret.'
+    : words;
+}
 
 /** What a pull request says of the things in its change to look at first. Empty without one. */
 function first(task: Task): string {

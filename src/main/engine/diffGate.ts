@@ -327,6 +327,8 @@ export interface Change {
   steps: readonly Step[];
   /** True when the repo had tests before the change. */
   tests: boolean;
+  /** What in it looks like a secret and can be something else, with its places. Empty without one. */
+  secrets: string;
   /** How many letters of a change the second reader is given. */
   read: number;
 }
@@ -392,6 +394,7 @@ export function weigh(change: Change): Held[] {
     kept.filter(guarded),
     (names) => `It changes ${names}. A file with such a name is there to hold secrets.`,
   );
+  if (change.secrets) push.push(`It has ${change.secrets}. Look whether that is secret.`);
   hold(
     push,
     all.filter((file) => MANAGER.includes(nameOf(file))),

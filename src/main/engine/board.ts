@@ -501,7 +501,14 @@ function reviewOf(value: unknown): Review | null {
   };
 }
 
-const UNPUSHED: readonly Unpushed[] = ['identity', 'access', 'offline', 'moved', 'failed'];
+const UNPUSHED: readonly Unpushed[] = [
+  'identity',
+  'access',
+  'offline',
+  'moved',
+  'secret',
+  'failed',
+];
 
 /**
  * The name of a branch as GitHub gave it, or null. The name becomes part of a web address and
