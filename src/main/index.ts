@@ -15,6 +15,7 @@ import {
 import { basename, join } from 'node:path';
 import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
 import { look } from './doctor';
+import { latest } from './download';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -45,7 +46,8 @@ import {
 } from './engine/chat';
 import { tidy } from './engine/check';
 import { aiState, onUntried, testAgy } from './engine/connect';
-import { reap, stopAll, stopScope } from './engine/exec';
+import { programsRunning, reap, stopAll, stopScope } from './engine/exec';
+import { jobs } from './engine/jobs';
 import {
   clear,
   discard,
@@ -127,6 +129,7 @@ import { suggest } from './engine/suggest';
 import { sweep } from './engine/sweep';
 import { usageSummary } from './engine/usage';
 import { notifyActing, notifyChanged } from './events';
+import { installed, installer } from './install';
 import {
   correct as correctLogin,
   lasts,
@@ -154,6 +157,7 @@ import { browserChecks } from './engine/browserChecks';
 import { browse, measure } from './speed';
 import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
+import { updates } from './updates';
 import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
@@ -197,6 +201,7 @@ function createWindow(hash?: string): BrowserWindow {
   );
   // Of a window at full screen this is the place that it goes back to.
   mainWindow.on('close', () => savePlace(placeFile, mainWindow.getNormalBounds()));
+  mainWindow.on('focus', () => void updater?.prompt());
 
   // The page is the app's own code. It must not open other windows or load another address.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -324,6 +329,72 @@ let tray: Tray | null = null;
  */
 const canLogin = () => app.isPackaged && lasts();
 
+let updater: ReturnType<typeof updates> | undefined;
+
+function updateItem() {
+  if (!app.isPackaged) return undefined;
+  return (
+    updater?.menu() ?? {
+      label: 'Check for Updates…',
+      click: () =>
+        void dialog.showMessageBox(showWindow(), {
+          message: 'Move GritShip to Applications first',
+          detail: 'Open GritShip from Applications on your Mac to get in-app updates.',
+        }),
+    }
+  );
+}
+
+function applicationMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit, update: updateItem() })),
+  );
+}
+
+function startUpdates(): void {
+  const bundle =
+    app.isPackaged &&
+    process.platform === 'darwin' &&
+    process.arch === 'arm64' &&
+    installed(process.execPath);
+  if (!bundle) return;
+  const files = installer(bundle, app.getPath('userData'), () => {
+    app.relaunch({
+      execPath: process.execPath,
+      args: BrowserWindow.getAllWindows().length ? [] : ['--hidden'],
+    });
+    app.quit();
+  });
+  // The previous version stays recoverable until this one has started.
+  const cleaned = files.clean().catch(() => {});
+  updater = updates({
+    current: app.getVersion(),
+    latest: async (current) => {
+      await cleaned;
+      return latest(current);
+    },
+    ...files,
+    busy: () => asking || programsRunning() || risks().length > 0,
+    focused: () => !asking && BrowserWindow.getFocusedWindow() !== null,
+    ask: async (options) => {
+      const signal = ending.signal();
+      const { response } = await dialog.showMessageBox(
+        BrowserWindow.getFocusedWindow() ?? showWindow(),
+        {
+          ...options,
+          signal: options.signal ? AbortSignal.any([signal, options.signal]) : signal,
+        },
+      );
+      return signal.aborted ? -1 : response;
+    },
+    changed() {
+      applicationMenu();
+      freshMenu();
+    },
+  });
+  app.once('before-quit', updater.start());
+}
+
 /** Gives the icon in the menu bar its menu, as things are now. */
 function freshMenu(): void {
   const prefs = readPrefs();
@@ -336,6 +407,7 @@ function freshMenu(): void {
     },
     {
       show: () => void showWindow(),
+      update: updateItem(),
       openProject: (projectName) => void showWindow(`#/p/${encodeURIComponent(projectName)}`),
       pauseAll: () => {
         try {
@@ -383,7 +455,7 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
     ) {
       throw new Error('Only the page of the app may ask for this.');
     }
-    return reply(...asked);
+    return jobs.request(channel, () => reply(...asked));
   });
 }
 
@@ -418,9 +490,9 @@ const checks = browserChecks(browse);
 const productOutcomes = outcomes(vault);
 const searchPulse = pulse(vault);
 const startPulse = (name: string) => {
-  void searchPulse.refresh(name, undefined, true);
-  void productOutcomes.scheduled(name);
-  void checks.scheduled(name);
+  void jobs.track(searchPulse.refresh(name, undefined, true));
+  void jobs.track(productOutcomes.scheduled(name));
+  void jobs.track(checks.scheduled(name));
 };
 
 /** What reads the mail of the owner for the Mailbox of a project. */
@@ -456,7 +528,8 @@ const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeaco
 
 /** Removes the work folders that the closed tasks of a project no longer need, and tells the page. */
 const tidyWork = (name: unknown) =>
-  clear(name)
+  jobs
+    .track(clear(name))
     .then((gone) => {
       if (gone.length && typeof name === 'string') notifyChanged(name);
     })
@@ -467,7 +540,7 @@ function start(): void {
   // Only the app can open a window, and Forge is started from many places of the engine.
   lend(camera);
   powerMonitor.on('shutdown', () => ending.now());
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
+  applicationMenu();
 
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
@@ -732,10 +805,14 @@ function start(): void {
   // A release whose watch an earlier start did not see the end of: the page is watched once
   // more, and the task says what it did. A page that stopped answering is the one case in which
   // the owner has to act, so only that one is a notification.
-  void rewatch((projectName, task, up) => {
-    notifyChanged(projectName);
-    if (!up) notify(summarizeRewatch(projectName, task));
-  }).catch((error: unknown) => console.error('forge:', error));
+  void jobs
+    .track(
+      rewatch((projectName, task, up) => {
+        notifyChanged(projectName);
+        if (!up) notify(summarizeRewatch(projectName, task));
+      }),
+    )
+    .catch((error: unknown) => console.error('forge:', error));
 
   // The work folders of the tasks that were closed before this start, and by Helm.
   for (const project of list()) void tidyWork(project.name);
@@ -755,6 +832,7 @@ function start(): void {
   tray.on('mouse-down', freshMenu);
 
   if (!hidden) createWindow();
+  startUpdates();
 
   // The Finder, Spotlight and the Dock do this when the user opens an app that runs already.
   app.on('activate', () => {

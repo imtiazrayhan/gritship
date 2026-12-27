@@ -73,6 +73,8 @@ describe('the ways out of the app to other computers', () => {
       // Pulse sends a signed assertion to Google OAuth and a read-only query to Google Search Console.
       // Both hosts are fixed and neither request follows redirects. Other uses are Resend, GitHub and autocomplete.
       fetch: [
+        // GritShip's own stable release, signature and disk image. Only GitHub's asset host can follow.
+        'main/download.ts',
         'main/engine/mail.ts',
         // Fixed PostHog, Stripe and Sentry API hosts only. No redirects or user-supplied origins.
         'main/engine/outcomeRequest.ts',

@@ -68,12 +68,28 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app
+      # Only this step receives the signing key. No checkout or package code runs in this job.
+      - name: Sign the disk image for in-app updates
+        env:
+          SIGNING_KEY: ${{ secrets.GRITSHIP_UPDATE_SIGNING_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash, sign } from 'node:crypto';
+          import { createReadStream, writeFileSync } from 'node:fs';
+          const version = process.env.GITHUB_REF_NAME.slice(1);
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Expected a stable version');
+          const name = `GritShip-${version}-arm64.dmg`;
+          const hash = createHash('sha256');
+          for await (const chunk of createReadStream(name)) hash.update(chunk);
+          const message = Buffer.from(`${name}\nsha256:${hash.digest('hex')}`);
+          writeFileSync(name + '.sig', sign(null, message, process.env.SIGNING_KEY), { flag: 'wx' });
+          NODE
       - name: Make a release with the .dmg
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" ./*.dmg \
+          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*.dmg.sig \
             --verify-tag \
             --title "GritShip $GITHUB_REF_NAME" \
             --notes "Download the **.dmg** under Assets for an Apple silicon Mac running macOS 13 or newer. GritShip is free and open source under GPLv3. The app uses your own AI plan.

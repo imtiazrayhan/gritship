@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- GritShip can download a signed update from GitHub Releases in the background. Choose **Update when idle** to let agents, pushes and release checks finish before restarting. **Update now** is available when idle. **Remind me later** lets work continue. Each project keeps its autopilot settings.
+
 ### Changed
 
 - New projects start all available built-in agents after the first successful scan. Repositories start with GitHub checks and automatic code and content work on. Page speed starts on for projects with a live page. A live URL verified when adding a repository enables **Auto-deploy to main** for changes that pass all release checks. Otherwise automatic changes stop at pull requests. Existing projects keep their settings.

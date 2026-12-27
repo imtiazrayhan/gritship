@@ -17,6 +17,7 @@ import { known as beaconOf, run as runBeacon } from './beacon';
 import { noteReady, noteWeek } from './connect';
 import { keep as tell } from './direct';
 import { currentScope, Stopped, stopScope, withScope } from './exec';
+import { jobs } from './jobs';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
@@ -2158,6 +2159,38 @@ describe('round with Beacon and Signal', () => {
       expect(next.order).toEqual(['beacon', 'signal', 'forge']);
     },
   );
+
+  it('lets Radar finish but starts no more work while an app update waits', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { auto: true })], null);
+    set(root, { helm: { forge: true } });
+    const { order, io } = crew(root);
+    const pulls = vi.fn(async () => {});
+    try {
+      await round(
+        'thing',
+        {
+          ...io,
+          radar: async (name) => {
+            jobs.waiting = true;
+            expect(jobs.busy).toBe(true);
+            return io.radar(name);
+          },
+        },
+        false,
+      );
+      await tick({ ...io, pulls });
+      expect(pulls).not.toHaveBeenCalled();
+      expect(order).toEqual(['radar']);
+      expect(known('thing', root)).toMatchObject({ on: true, forge: { on: true } });
+      expect(known('example.com', root).on).toBe(false);
+    } finally {
+      jobs.waiting = false;
+    }
+    const next = crew(root);
+    await round('thing', next.io, false);
+    expect(next.order).toContain('forge');
+  });
 
   async function searchProject(growth: boolean) {
     const root = projects();

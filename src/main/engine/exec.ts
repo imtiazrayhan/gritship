@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { jobs } from './jobs';
 import { redact } from './redact';
 
 /**
@@ -120,8 +121,11 @@ let quitting = false;
  * is one run of work: `halted()` says inside it whether the scope was stopped since.
  */
 export function withScope<T>(scope: string, fn: () => T): T {
-  return scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn);
+  return jobs.track(scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn));
 }
+
+/** A command without a project scope can still be running, for instance while adding a repo. */
+export const programsRunning = () => running.size > 0;
 
 export function currentScope(): string | undefined {
   return scopeStore.getStore()?.scope;

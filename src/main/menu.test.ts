@@ -124,6 +124,17 @@ describe('the menu at the top of the screen', () => {
     items.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? flat(item.submenu) : [])]);
   const roles = (dev: boolean) => flat(appMenu(dev, { quit: () => {} })).map(({ role }) => role);
 
+  it('checks for updates from either menu, also with the window closed', () => {
+    const update = { label: 'Check for Updates…', click: vi.fn() };
+    const does = { ...none, update };
+    for (const items of [flat(appMenu(false, does)), menuItems({ helm: 0, login: null }, does)]) {
+      const found = items.find((item) => item.label === update.label);
+      (found?.click as () => void)();
+    }
+    expect(update.click).toHaveBeenCalledTimes(2);
+    expect(flat(appMenu(true, none)).map((item) => item.label)).not.toContain(update.label);
+  });
+
   it('has no key that loads the page again or opens the tools for developers in the app', () => {
     for (const role of ['reload', 'forceReload', 'toggleDevTools'] as const) {
       expect(roles(false)).not.toContain(role);

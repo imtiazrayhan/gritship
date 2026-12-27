@@ -26,6 +26,7 @@ export interface Shown {
 /** What a click in the menu does. */
 export interface Does {
   show: () => void;
+  update?: MenuItemConstructorOptions;
   login: (on: boolean) => void;
   quit: () => void;
   openProject?: (name: string) => void;
@@ -74,6 +75,7 @@ export function menuItems(
       : []),
     ...projectItems,
     { type: 'separator' },
+    ...(does.update ? [does.update] : []),
     ...(helm > 0 && does.pauseAll
       ? [{ label: 'Pause all autopilot', click: () => does.pauseAll?.() }]
       : []),
@@ -106,12 +108,16 @@ export function menuItems(
  * a key that a user of a browser presses out of habit, and the page then forgets what was typed.
  * It also has the tools for developers. Both are there only while `npm run dev` runs.
  */
-export function appMenu(dev: boolean, does: Pick<Does, 'quit'>): MenuItemConstructorOptions[] {
+export function appMenu(
+  dev: boolean,
+  does: Pick<Does, 'quit' | 'update'>,
+): MenuItemConstructorOptions[] {
   return [
     {
       role: 'appMenu',
       submenu: [
         { role: 'about' },
+        ...(does.update ? [does.update] : []),
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },

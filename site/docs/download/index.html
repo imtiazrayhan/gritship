@@ -150,13 +150,20 @@ npm run dev</code></pre>
       <p>When the window crashes, it loads again on the same screen, and the agents go on with their work. When it crashes more than three times within 5 minutes, GritShip asks you: “Try again” loads it once more, and “Close the window” leaves GritShip at work without it.</p>
 
       <h2 id="update">Update it</h2>
-      <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have.</p>
+      <p>Choose <strong>Check for Updates…</strong> in the GritShip menu or under the ship in the menu bar. The app in Applications also checks GitHub Releases on launch and every six hours. It downloads a new version in the background. The check sends no project details or credentials.</p>
+      <p>GritShip checks the download against the project's update signature and the SHA-256 checksum on GitHub. This signature is separate from an Apple Developer ID. Save any text you have not sent before you let GritShip restart.</p>
+      <ul>
+        <li><strong>Update when idle</strong> is the default while work is running. GritShip holds new jobs across all projects and lets current work finish, including pushes, releases and checks of the live site. It then installs the update and restarts. Each project keeps its autopilot settings.</li>
+        <li><strong>Update now</strong> appears when all projects are idle. If work starts while you decide, GritShip waits for it to finish.</li>
+        <li><strong>Remind me later</strong> keeps the current version running. You can also choose it while waiting to cancel a queued restart and let new jobs begin. Choose “Check for Updates…” to return sooner.</li>
+      </ul>
+      <p>If you run from source, update your checkout. If your installed version has no update menu or the app cannot replace itself, use the following steps.</p>
       <ol class="steps">
-        <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped. When GritShip asks, wait until the push or the release has ended.</p></li>
+        <li><p>Note which projects have autopilot on. Choose “Pause all autopilot” from the ship in the menu bar and wait for all agents, pushes and release checks to finish. Choose “Quit GritShip” with <code>⌘Q</code>.</p></li>
         <li><p>Download the new <code>.dmg</code> from <a href="https://github.com/imtiazrayhan/gritship/releases/latest">GitHub Releases</a>, open it, and drag GritShip to Applications. Choose “Replace” when the Finder asks.</p></li>
         <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again. When you connected mail, it can also <a href="/docs/mail#keychain">ask about the keychain</a>.</p></li>
       </ol>
-      <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>.</p>
+      <p>After a manual update, turn autopilot back on in the projects you paused. Your projects stay in <a href="/docs/files-on-your-mac">folders of their own</a>.</p>
 
       <h2 id="remove">Remove it</h2>
       <p>When “Start GritShip when I log in” has a tick in the menu of the icon in the menu bar, take it away first. Then quit GritShip, and drag it from the folder Applications to the Trash. What the app wrote stays on your Mac. To remove that too, delete these:</p>

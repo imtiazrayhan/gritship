@@ -160,7 +160,7 @@ describe('the channels between the page and the app', () => {
     );
     expect(main).toContain('const searchPulse = pulse(vault);');
     expect(main).toContain('const productOutcomes = outcomes(vault);');
-    expect(main).toContain('void productOutcomes.scheduled(name);');
+    expect(main).toContain('void jobs.track(productOutcomes.scheduled(name));');
     expect(main.match(/\bvault\b/g)).toHaveLength(12);
     // The door that sends an answer is used in one channel, with what the page gave and no more.
     expect(main).toMatch(
@@ -232,7 +232,7 @@ describe('the channels between the page and the app', () => {
     expect(main).toContain("answer('board:run', (name) => startRadar(name));");
     // The import and that one use: no other agent is started with it, and the page has no way to it.
     expect(main).toContain('const checks = browserChecks(browse);');
-    expect(main).toContain('void checks.scheduled(name);');
+    expect(main).toContain('void jobs.track(checks.scheduled(name));');
     expect(main.match(/\bmeasure\b/g)).toHaveLength(2);
     // Helm gets the run under this name too, and its switch for Radar has a channel. Neither is
     // another way to start one.
