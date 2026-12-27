@@ -261,6 +261,8 @@
   /* The name of a step leads to its page in the docs, and the whole cell is that link. */
   .feats h3 a { text-decoration: none; }
   .feats h3 a::before { content: ""; position: absolute; inset: 0; }
+  /* Inline links in the text sit above the cell overlay so clicks reach them. */
+  .feats p a { position: relative; z-index: 1; }
   .feats > li:hover h3 a { color: var(--accent); }
   .feats > li:hover h3::after { transform: translateX(4px); }
   .feats h3 a:focus-visible { outline: none; }
@@ -322,6 +324,7 @@
   .flow .state { margin-top: auto; padding-top: 26px; }
   .flow h3 a { text-underline-offset: 4px; text-decoration-thickness: 1px; }
   .flow h3 a::before { content: ""; position: absolute; inset: 0; }
+  .flow p a { position: relative; z-index: 1; }
   .flow > li:hover h3 a { color: var(--accent); }
   .flow p { margin-top: 8px; color: var(--muted); font-size: 0.96rem; }
 

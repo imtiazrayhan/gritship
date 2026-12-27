@@ -86,6 +86,47 @@ const fonts = fs
 /** The gradients that the drawings of a page are painted with, by id: `fill="url(#metal)"`. */
 const paintsOf = (html: string) => all(html, /\s(?:fill|stroke)="url\(#([^)"]+)\)"/g);
 
+/** Top-level CSS rules, keyed by selector, with declarations merged in order. */
+function cssRulesOf(css: string): Map<string, Map<string, string>> {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = new Map<string, Map<string, string>>();
+  let depth = 0;
+  let start = 0;
+  let selector = '';
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch === '{') {
+      if (depth === 0) {
+        selector = clean.slice(start, i).trim();
+        start = i + 1;
+      }
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        if (selector && !selector.startsWith('@')) {
+          const body = clean.slice(start, i);
+          for (const raw of selector.split(',')) {
+            const key = raw.trim().replace(/\s+/g, ' ');
+            if (!key) continue;
+            const decls = rules.get(key) ?? new Map<string, string>();
+            for (const part of body.split(';')) {
+              const colon = part.indexOf(':');
+              if (colon === -1) continue;
+              const prop = part.slice(0, colon).trim().toLowerCase();
+              const value = part.slice(colon + 1).trim();
+              if (prop) decls.set(prop, value);
+            }
+            rules.set(key, decls);
+          }
+        }
+        start = i + 1;
+      }
+    }
+  }
+  return rules;
+}
+
 /** The list of pages on the left of a docs page. */
 const listOf = (page: string) => one(read(page), /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/) ?? '';
 
@@ -212,6 +253,29 @@ describe('the website', () => {
         .map((id) => `${page}: ${id}`);
     });
     expect(missing).toEqual([]);
+  });
+
+  // A stretched-link card puts a positioned h3 a::before overlay over the whole card. Any inline
+  // link in a paragraph inside that card must be positioned above it so clicks reach the link.
+  it('elevates inline links inside stretched-link cards above the card overlay', () => {
+    const rules = cssRulesOf(styles.get('index.html') ?? '');
+    const stretched: string[] = [];
+    for (const [selector, decls] of rules) {
+      const group = selector.match(/^\.([\w-]+)\s+h3\s+a::before$/)?.[1];
+      if (group && decls.get('position') === 'absolute' && decls.get('inset') === '0') {
+        stretched.push(group);
+      }
+    }
+    expect(stretched.toSorted()).toEqual(['feats', 'flow']);
+    for (const group of stretched) {
+      const overlay = rules.get(`.${group} h3 a::before`);
+      const inline = rules.get(`.${group} p a`);
+      const parsedOverlayZ = Number(overlay?.get('z-index') ?? '0');
+      const overlayZ = Number.isNaN(parsedOverlayZ) ? 0 : parsedOverlayZ;
+      const inlineZ = Number(inline?.get('z-index') ?? '0');
+      expect(inline?.get('position'), `.${group} p a position`).toBe('relative');
+      expect(inlineZ, `.${group} p a z-index`).toBeGreaterThan(overlayZ);
+    }
   });
 });
 
