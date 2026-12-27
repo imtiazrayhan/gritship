@@ -28,7 +28,7 @@ import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
-import { withScope } from './exec';
+import { halted, Stopped, withScope } from './exec';
 import {
   able,
   data,
@@ -427,6 +427,11 @@ interface Saved {
    */
   owed?: true;
   /**
+   * There when the file is in the folder and could not be opened. What it holds is not known then,
+   * so nothing that was made of this record is written: see `save`. It is never in the file.
+   */
+  shut?: true;
+  /**
    * There from the start of a new project until the owner said whether Forge starts the work, and
    * only where the reading suggests Forge. One write takes it away and turns the switch.
    */
@@ -543,19 +548,25 @@ const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as 
 /**
  * The switches of a project folder, its rounds and what Helm gave Forge. The file can be changed
  * by hand, so it is read like the answer of a model. One that cannot be used counts as off, with
- * no round: then Helm does nothing by itself until the owner turns the switch again.
+ * no round: then Helm does nothing by itself until the owner turns the switch again. One that is
+ * there and cannot be opened counts as off too, and stays as it is: its switches and rounds can
+ * be whole.
  */
 function load(folder: string): Saved {
   let saved: unknown;
+  let shut = false;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
-  } catch {
+  } catch (error) {
     saved = null;
+    // No file, or one whose text is no JSON, can be replaced. Any other failure says nothing of the file.
+    shut = !(error instanceof SyntaxError) && !(isRecord(error) && error['code'] === 'ENOENT');
   }
   if (!isRecord(saved)) {
     return {
       ...{ on: false, forge: false, radar: true, beacon: false, signal: false },
       ...{ rounds: [], starts: [], tries: [] },
+      ...(shut ? { shut: true } : {}),
     };
   }
   const contentStarts = listOf(saved['contentStarts'])
@@ -585,6 +596,9 @@ function load(folder: string): Saved {
 }
 
 function save(folder: string, saved: Saved): void {
+  // Made of a file that could not be opened. Written, it would turn the switches of the owner
+  // off and take the rounds away.
+  if (saved.shut) return console.error('helm: The file helm.json cannot be read.');
   // Written whole or not at all: the page may ask for it in the same moment.
   const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
@@ -800,6 +814,9 @@ async function hear(
     // The owner wrote under every one of the tasks meanwhile. The next round answers.
     return settled ? { ok: true, by: answer.by, settled, added } : null;
   } catch (error) {
+    // The owner stopped the job. Nothing failed, so no failure is on the screen, and Helm does
+    // not wait as it does after one: its next round hears the owner.
+    if (error instanceof Stopped || halted()) return null;
     // The screen says in its own words that no model did the job. What follows is the reason.
     return {
       ok: false,
@@ -908,7 +925,8 @@ function lastOf(who: Runner, name: string, root: string): Ran | Sought | null {
 /**
  * Has an agent run, and returns how that went, or why it did not begin. A run that failed is
  * written down when it ends, and not with the round: Forge can work for an hour after it, and the
- * app can be closed meanwhile.
+ * app can be closed meanwhile. A run that the owner stopped did not fail, so it is not written
+ * down as a try, and Helm starts the agent again only when its next run is due.
  */
 async function attempt<T extends Ran | Sought>(
   who: Runner,
@@ -919,7 +937,7 @@ async function attempt<T extends Ran | Sought>(
 ): Promise<T | null> {
   const before = lastOf(who, name, root);
   const ran = await run();
-  if (begun(ran, lastOf(who, name, root))?.ok === false) {
+  if (!halted() && begun(ran, lastOf(who, name, root))?.ok === false) {
     const saved = load(folder);
     const failed = failedOf(who, before, saved.tries);
     const others = saved.tries.filter((one) => one.who !== who);
@@ -1003,9 +1021,14 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   // One run after the other: two at the same time would both draw on the plan of the owner. A round
   // that the owner asked for does not wait for what goes on in the other projects.
   const step: Step = (now, job) => {
+    // The owner stopped the project. What is left of the round would be new work in place of
+    // the work that was stopped, so none of it starts.
+    if (halted()) return Promise.resolve(null);
     if (force) return job();
     return inTurn(async () => {
-      // While this waited, the owner may have switched Helm off, or had the project read again.
+      // While this waited, the owner may have stopped the project, switched Helm off, or had
+      // the project read again.
+      if (halted()) return null;
       if ((on && !load(folder).on) || readingOf(name, io.root).reading) return null;
       tell({ now });
       return job().finally(() => tell({ now: null }));

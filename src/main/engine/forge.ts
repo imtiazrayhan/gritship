@@ -51,16 +51,17 @@ import {
   pushed,
   released,
   reviewed,
+  rewatched,
   text,
   workerOf,
 } from './board';
 import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
 import { told } from './direct';
-import { exec, withScope } from './exec';
+import { exec, halted, Stopped, withScope } from './exec';
 import { note } from './log';
 import { find, line, live, short } from './profile';
-import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
+import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
 import { fine, holds, hosts, online, PACE, stateOf } from './release';
 
@@ -156,6 +157,10 @@ async function withCloneLock<T>(clone: string, fn: () => Promise<T>): Promise<T>
  */
 async function dropUnlocked(clone: string, work: string, id: number): Promise<void> {
   fs.rmSync(work, { recursive: true, force: true });
+  // git that was ended while it made the folder left its record locked, and git forgets no
+  // record that is locked. The branch would stay with it, and each later start of the task
+  // would end on a branch of that name.
+  fs.rmSync(path.join(adminOf(clone, id), 'locked'), { force: true });
   await inClone(clone, ['worktree', 'prune']);
   // No such branch is no failure: then there is nothing to take away.
   await inClone(clone, ['branch', '--quiet', '-D', branchOf(id)]);
@@ -1023,7 +1028,10 @@ async function once(
   // correction gets the checks further, and five times at most.
   let stale = 0;
   let reran = false;
-  for (let rounds = 0; after.ok && rounds < ROUNDS && stale < FIXES;) {
+  // After the owner stopped the project nothing more of this work begins: no correction, no
+  // second reading and no push. Each would be new work in place of the work that was stopped.
+  // `halted` is asked before each of them, since a stop can find the work between two programs.
+  for (let rounds = 0; after.ok && !halted() && rounds < ROUNDS && stale < FIXES;) {
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     const checks = change?.ok ? change.checks : undefined;
@@ -1080,27 +1088,38 @@ async function once(
 
   /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
-    if (!after.ok) return after;
+    if (!after.ok || halted()) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !sound(change)) return after;
-    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
-    // A change in that folder is looked at first. A moved file counts under both its names.
-    const paths = await inWork(adminOf(clone, id), work, [
+    // The change is all that the work did since the commit that it began from. HEAD is not that
+    // commit once a push committed a part of it: the owner can push with the button, and then
+    // have Forge go on. Without that name, as in a folder of an earlier GritShip, git fails
+    // here, and the change waits. A moved file counts under both its names.
+    const admin = adminOf(clone, id);
+    const paths = await inWork(admin, work, [
       'diff',
       '--cached',
-      '--name-only',
+      '--name-status',
       '--no-renames',
       '-z',
-      'HEAD',
+      baseOf(id),
     ]);
-    if (paths.code !== 0 || paths.out.split('\0').some((one) => /^\.github\//i.test(one))) {
-      return after;
+    if (paths.code !== 0) return after;
+    const parts = paths.out.split('\0');
+    const touched: Touched[] = [];
+    for (let n = 0; n + 1 < parts.length; n += 2) {
+      touched.push({ how: parts[n] ?? '', file: parts[n + 1] ?? '' });
     }
+    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
+    // A change in that folder is looked at first.
+    if (touched.some(({ file }) => /^\.github\//i.test(file))) return after;
+    // "Every check passed" proves less for a change that decides how the checks run.
+    if (await steers(admin, work, baseOf(id), touched)) return after;
     now.step = 'push';
     const sent = await send(folder, task);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
-    if (!kept.ok || !sent.ok) return kept;
+    if (!kept.ok || !sent.ok || halted()) return kept;
     // Only here, after a push that the agent made by itself, is a change released or gets a pull
     // request. What the owner pushes with the button goes to its branch and no further.
     const to = stateOf(folder);
@@ -1115,7 +1134,7 @@ async function once(
       // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
       if (out.ok) return kept;
     }
-    if (!kept.ok || !project.repo) return kept;
+    if (!kept.ok || !project.repo || halted()) return kept;
     now.step = 'open';
     const form = { head: branchOf(id), base: sent.base, title: task.title, body: wordsFor(task) };
     const made = await io.open(project.repo, form);
@@ -1124,7 +1143,7 @@ async function once(
 
   /** The second reading of a change that no check failed on, and what follows from it. */
   async function second(): Promise<Forging> {
-    if (!after.ok || !readers.length) return after;
+    if (!after.ok || halted() || !readers.length) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok) return after;
@@ -1175,6 +1194,75 @@ async function once(
     now.step = 'checks';
     return examine(project, folder, id, next.at, io);
   }
+}
+
+/** One file of a change as git names it: `A` for a new file, `D` for one that is gone, `M` or `T` for one that was there. */
+interface Touched {
+  how: string;
+  file: string;
+}
+
+/** The scripts that the text of a package.json names. Null when the text cannot be read as one. */
+function scriptsOf(text: string): Record<string, unknown> | null {
+  try {
+    // npm reads a file that begins with a byte order mark.
+    const all: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+    if (!isRecord(all)) return null;
+    return isRecord(all['scripts']) ? all['scripts'] : {};
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The settings files of npm, pnpm, yarn and bun. Each can say how a script runs. With the line
+ * `script-shell=/usr/bin/true` in `.npmrc`, npm starts that program in the place of every script,
+ * and each check passes.
+ */
+const SETTINGS = ['.npmrc', '.yarnrc', '.yarnrc.yml', 'bunfig.toml', 'pnpm-workspace.yaml'];
+
+/**
+ * True when a change decides how the checks run. The checks are scripts of package.json. They
+ * are read from the change itself, and npm, pnpm, yarn or bun runs them. So this change is one:
+ * it touches a settings file of one of those tools, or it leaves a script of a package.json other
+ * than it was at `base`, takes one away, or adds one that runs before or after a script that
+ * was there, as npm runs `pretest` and `posttest` around `test`. A script that a change only
+ * adds is none of those. True also where git cannot tell.
+ *
+ * It finds no test that a change emptied and no rule of a linter that it switched off. Those are
+ * for the second reader. It finds the ways in which no check runs at all.
+ */
+async function steers(
+  admin: string,
+  work: string,
+  base: string,
+  touched: readonly Touched[],
+): Promise<boolean> {
+  for (const { how, file } of touched) {
+    const named = path.posix.basename(file);
+    // A Mac does not tell `.NPMRC` from `.npmrc`, and a tool reads the file under either name.
+    const name = named.toLowerCase();
+    if (SETTINGS.includes(name)) return true;
+    if (name !== 'package.json') continue;
+    if (named !== name) return true;
+    // A new package has no script that was there.
+    if (how === 'A') continue;
+    const before = await inWork(admin, work, ['show', `${base}:${file}`]);
+    const was = before.code === 0 ? scriptsOf(before.out) : null;
+    if (!was) return true;
+    if (!Object.keys(was).length) continue;
+    const after = how === 'D' ? null : await inWork(admin, work, ['show', `:${file}`]);
+    const is = after?.code === 0 ? scriptsOf(after.out) : null;
+    if (!is) return true;
+    for (const [script, text] of Object.entries(was)) {
+      if (!Object.hasOwn(is, script) || is[script] !== text) return true;
+    }
+    for (const script of Object.keys(is)) {
+      const [, around] = /^(?:pre|post)(.+)$/.exec(script) ?? [];
+      if (around && !Object.hasOwn(was, script) && Object.hasOwn(was, around)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1351,6 +1439,10 @@ async function release(
     if (!(await io.look(url))) return not('down');
     // Seen before the release, so that the change has no say in what its own test may reach.
     const reach = stateOf(folder).script ? await io.hosts(url) : null;
+    // The owner stopped the project while the page was looked at, where no program runs that
+    // a stop could end. Asked here, the last moment before the main branch is written. After
+    // that the watch goes on whatever the owner stops: it is what undoes a release that broke.
+    if (halted()) return not('failed', new Stopped().message);
     const main = `refs/heads/${sent.base}`;
     const did = await withCloneLock(clone, () =>
       inClone(clone, ['push', '--quiet', 'origin', `${sent.commit}:${main}`], 300_000),
@@ -1383,6 +1475,57 @@ async function release(
   } catch (error) {
     return not('failed', reason(error));
   }
+}
+
+/**
+ * Watches the live page once more after a release whose watch did not end: the app was closed,
+ * or it crashed, during the watch. The app calls this when it starts. What the page did is
+ * written on the task, and `found` hears of it.
+ *
+ * Only the release that the main branch of a project got last is watched, and only on the page
+ * that is the live page of the project now. An older release was followed by one with a watch
+ * of its own, so what the page does now is no word on it. The same holds when Forge releases
+ * another change during this watch: then nothing is written.
+ *
+ * Nothing is undone here, also when the page stopped answering. The watch that undoes a release
+ * sees the page before the release and all the time after it. Here nobody knows what happened to
+ * the page and to the main branch while the app did not run, so the owner decides.
+ *
+ * Ends when each watch ended. A watch that the app does not see the end of this time either is
+ * made again at the next start.
+ */
+export async function rewatch(
+  found: (project: string, task: number, up: boolean) => void = () => {},
+  given: Partial<Io> = {},
+): Promise<void> {
+  const io = ready(given);
+  /** The release that the main branch of a project got last, with its task and its change. */
+  const last = (name: string) => {
+    let newest: { task: number; at: string; out: Extract<Released, { ok: true }> } | undefined;
+    for (const task of boardOf(name, io.root).tasks) {
+      const change = task.forged;
+      const out = change?.ok ? change.released : undefined;
+      if (!change?.ok || !out?.ok) continue;
+      // Both are dates in the form of `toISOString`, which sort as text.
+      if (!newest || out.at > newest.out.at) newest = { task: task.id, at: change.at, out };
+    }
+    return newest;
+  };
+  const watches: Promise<void>[] = [];
+  for (const { name } of list(io.root)) {
+    const began = last(name);
+    if (!began || began.out.test !== null || began.out.seen) continue;
+    if (stateOf(path.join(io.root, name)).url !== began.out.url) continue;
+    watches.push(
+      holds(began.out.url, io.look, io.pause, io.online).then((up) => {
+        const now = last(name);
+        if (now?.task !== began.task || now.at !== began.at) return;
+        const seen = { at: new Date().toISOString(), up };
+        if (rewatched(name, began.task, began.at, seen, io.root).ok) found(name, began.task, up);
+      }),
+    );
+  }
+  await Promise.all(watches);
 }
 
 /**

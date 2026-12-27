@@ -217,7 +217,7 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
@@ -369,6 +369,21 @@ describe('the release', () => {
   it('says when the app was closed before the look at the live page ended', () => {
     expect(said(out({ test: null }))).toEqual({
       said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before. Look at https://thing.example/ yourself. To undo the release by hand, revert the commit abcdef0123 on the main branch.',
+      problem: true,
+    });
+  });
+
+  it('says what the page did when GritShip watched it once more after it was started again', () => {
+    const start =
+      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before.';
+    const seen = (up: boolean) => out({ test: null, seen: { at: '2026-12-26T08:10:00.000Z', up } });
+
+    expect(said(seen(true))).toEqual({
+      said: `${start} When GritShip started again, it looked at https://thing.example/ for 10 more minutes, and the page still answered on 26 December 2026 at 08:10. That shows that the page is up. It does not show that the change is right.`,
+      problem: false,
+    });
+    expect(said(seen(false))).toEqual({
+      said: `${start} When GritShip started again, it looked at https://thing.example/ once more, and on 26 December 2026 at 08:10 the page had stopped answering. GritShip did not undo the release: it does not know what happened to the page while the app was closed. To undo the release by hand, revert the commit abcdef0123 on the main branch.`,
       problem: true,
     });
   });
@@ -555,7 +570,7 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github.';
+      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
 
     expect(mandate({ on: false, url: null })).toBe(
       `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,

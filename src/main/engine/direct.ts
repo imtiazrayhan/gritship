@@ -51,9 +51,9 @@ function load(folder: string): Saved | null {
   let raw: string;
   try {
     raw = fs.readFileSync(fileOf(folder), 'utf8');
-  } catch {
-    // None given yet.
-    return { next: 1, directions: [] };
+  } catch (error) {
+    // Only a file that is not there means that none was given yet. Any other failure can hide some.
+    return isRecord(error) && error['code'] === 'ENOENT' ? { next: 1, directions: [] } : null;
   }
   let saved: unknown;
   try {

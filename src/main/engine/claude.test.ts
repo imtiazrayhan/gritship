@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stand as program } from '../../../test/stand';
 import { Later, type Job } from './ask';
 import { claude } from './claude';
@@ -52,6 +52,7 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
       'cat > "$dir/input"',
       'pwd -P > "$dir/folder"',
       'echo "${ANTHROPIC_API_KEY-none}" > "$dir/key"',
+      'env > "$dir/env"',
       'cat "$dir/answer"',
       `exit ${code}`,
       '',
@@ -63,6 +64,11 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     key: () => seen('key').trim(),
+    /** The names of the environment that the program got. */
+    env: () =>
+      seen('env')
+        .split('\n')
+        .map((line) => line.split('=')[0]),
   };
 }
 
@@ -77,6 +83,7 @@ describe('claude', () => {
   afterEach(() => {
     for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
     delete process.env['ANTHROPIC_API_KEY'];
+    vi.unstubAllEnvs();
   });
 
   it('starts Claude Code in restricted mode, with the tools of the job and no others', async () => {
@@ -242,6 +249,29 @@ describe('claude', () => {
     expect(program.key()).toBe('none');
   });
 
+  it('keeps away what would have another account or another provider pay for the job', async () => {
+    const program = stand();
+    // Each of these has Claude Code leave the plan that the owner is signed in to.
+    const others = [
+      'ANTHROPIC_AUTH_TOKEN',
+      'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+      // A provider that a later version of Claude Code added. The next one has no name here yet.
+      'CLAUDE_CODE_USE_FOUNDRY',
+    ];
+    for (const name of others) vi.stubEnv(name, '1');
+    vi.stubEnv('GRITSHIP_TEST_KEPT', 'kept');
+
+    await claude(job, program.bin);
+
+    const got = program.env();
+    expect(got.filter((name) => others.includes(name))).toEqual([]);
+    // The rest of the environment is the job's as before.
+    expect(got).toContain('GRITSHIP_TEST_KEPT');
+    expect(got).toContain('PATH');
+  });
+
   it('returns the answer in the shape that was asked for', async () => {
     const program = stand({ is_error: false, result: 'Done.', structured_output: { ok: false } });
 
@@ -403,6 +433,73 @@ describe('claude', () => {
     expect(error).toBeInstanceOf(Later);
     expect((error as Later).message).toMatch(/Usage limit reached/);
     expect((error as Later).week).toEqual({ used: 100, resets: '2026-12-27T02:00:00.000Z' });
+  });
+
+  it('says what a job took that failed', async () => {
+    const program = stand(
+      {
+        is_error: true,
+        result: 'No',
+        usage: {
+          input_tokens: 4,
+          cache_creation_input_tokens: 96,
+          cache_read_input_tokens: 9948,
+          output_tokens: 631,
+        },
+      },
+      1,
+    );
+
+    const error = await claude(job, program.bin).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).usage).toEqual({ input: 100, cached: 9948, output: 631 });
+  });
+
+  it('adds up the turns of a job that was cut short, each turn once', async () => {
+    // The lines of a job with two turns, as version 2.1.358 printed them. A job that ran out of
+    // time, or that was stopped, never gets the last line with the sum.
+    const turn = (id: string, usage: object) => ({
+      type: 'assistant',
+      message: { id, content: [{ type: 'text', text: 'On it.' }], usage },
+    });
+    const first = {
+      input_tokens: 2,
+      cache_creation_input_tokens: 2361,
+      cache_read_input_tokens: 1701,
+      output_tokens: 16,
+    };
+    const second = {
+      input_tokens: 2,
+      cache_creation_input_tokens: 122,
+      cache_read_input_tokens: 4062,
+      output_tokens: 1,
+    };
+    const program = stand(
+      lines(
+        turn('msg_1', first),
+        // A turn with two parts is printed as two lines with the same numbers.
+        turn('msg_1', first),
+        { type: 'user', message: { content: [] } },
+        turn('msg_2', second),
+        { type: 'assistant', message: { id: 'msg_3', content: [], usage: 'a lot' } },
+      ),
+      124,
+    );
+
+    const error = await claude(job, program.bin).catch((thrown: unknown) => thrown);
+
+    expect((error as Later).message).toMatch(/Claude gave no answer \(exit 124\)/);
+    expect((error as Later).usage).toEqual({ input: 2487, cached: 5763, output: 17 });
+  });
+
+  it('names no usage with a failure of a job that said none', async () => {
+    const error = await claude(job, stand({ is_error: true, result: 'No' }).bin).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).usage).toBeUndefined();
   });
 
   it('names no limit with a failure of a job that got none', async () => {

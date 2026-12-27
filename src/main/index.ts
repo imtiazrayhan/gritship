@@ -29,7 +29,7 @@ import {
 } from './engine/chat';
 import { tidy } from './engine/check';
 import { aiState, onUntried, testAgy } from './engine/connect';
-import { stopAll, stopScope } from './engine/exec';
+import { reap, stopAll, stopScope } from './engine/exec';
 import {
   discard,
   known as forgeOf,
@@ -38,6 +38,7 @@ import {
   patch,
   publish,
   recheck,
+  rewatch,
   work,
 } from './engine/forge';
 import {
@@ -102,7 +103,7 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
-import { deliverNotice, summarizeNote, untriedNotice } from './notify';
+import { deliverNotice, summarizeNote, summarizeRewatch, untriedNotice } from './notify';
 import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
 import { remember } from './remember';
@@ -280,6 +281,13 @@ const startBeacon = (name: unknown) => runBeacon(name, { suggest });
 const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
 
 function start(): void {
+  // Before this start has a program run: an app that crashed, or that was forced to quit, left
+  // its programs running, and an AI tool among them works on for an answer that nobody reads.
+  void reap()
+    .then((ended) => {
+      if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
+    })
+    .catch((error: unknown) => console.error('exec:', error));
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
 
@@ -447,6 +455,16 @@ function start(): void {
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
   watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));
+
+  // A release whose watch an earlier start did not see the end of: the page is watched once
+  // more, and the task says what it did. A page that stopped answering is the one case in which
+  // the owner has to act, so only that one is a notification.
+  void rewatch((projectName, task, up) => {
+    notifyChanged(projectName);
+    if (!up && readPrefs().notifications) {
+      deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
+    }
+  }).catch((error: unknown) => console.error('forge:', error));
 
   try {
     if (canLogin()) correctLogin();

@@ -41,6 +41,7 @@ import {
   released,
   reopen,
   reviewed,
+  rewatched,
   run,
   settle,
   similar,
@@ -1309,6 +1310,22 @@ describe('close', () => {
     expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no board that it may not open', () => {
+    const root = projects();
+    const unreadable = { ok: false, why: 'unreadable', detail: null };
+    const file = JSON.stringify({ tasks: [old(1)], last: null });
+    putBoard(root, file);
+    // The tasks are there, and this moment nothing can open the file.
+    fs.chmodSync(boardFile(root), 0o000);
+
+    expect(add('thing', { title: 'A task', todo: '', priority: 'p2' }, root)).toEqual(unreadable);
+    expect(comment('thing', 1, 'Words.', root)).toEqual(unreadable);
+
+    fs.chmodSync(boardFile(root), 0o600);
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+  });
+
   it('writes over no board that it cannot read', () => {
     const root = projects();
     const unreadable = { ok: false, why: 'unreadable', detail: null };
@@ -1749,6 +1766,16 @@ describe('forged', () => {
     for (const test of [undefined, 'fine', true]) {
       expect(read({ ...out, test })).toEqual(kept({ ...out, test: null }));
     }
+    // What the page did when it was watched once more, after a watch that did not end.
+    for (const up of [true, false]) {
+      const seen = { at: '2026-12-26T08:00:00.000Z', up };
+      expect(read({ ...out, test: null, seen })).toEqual(kept({ ...out, test: null, seen }));
+      // A watch that ended needs no second one.
+      expect(read({ ...out, seen })).toEqual(kept(out));
+    }
+    for (const seen of ['up', {}, { at: 'now', up: true }, { at, up: 'yes' }]) {
+      expect(read({ ...out, test: null, seen })).toEqual(kept({ ...out, test: null }));
+    }
     const back = { ok: true, at, commit: 'b'.repeat(40) };
     expect(read({ ...out, test: 'broke', undo: back })).toEqual(
       kept({ ...out, test: 'broke', undo: back }),
@@ -1894,6 +1921,58 @@ describe('forged', () => {
       expect(released('thing', id, at, out, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('writes what a second watch saw only on a release whose watch did not end', () => {
+    const root = projects();
+    const sent: Pushed = {
+      ok: true,
+      at: '2026-12-25T09:45:00.000Z',
+      commit: 'b'.repeat(40),
+      base: 'main',
+    };
+    const out: Released = {
+      ok: true,
+      at: '2026-12-25T09:46:00.000Z',
+      commit: sent.commit,
+      base: 'main',
+      url: 'https://thing.example/',
+      test: null,
+    };
+    const put = (released: Released) =>
+      putBoard(root, {
+        tasks: [{ ...old(1), forged: change({ pushed: sent, released }) }, old(2)],
+        last: null,
+      });
+    const seen = { at: '2026-12-26T08:00:00.000Z', up: false };
+    put(out);
+
+    expect(rewatched('thing', 1, change().at, seen, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(
+      change({ pushed: sent, released: { ...out, seen } }),
+    );
+    // A watch that has an end keeps what it says, and so does a release that was not made.
+    const not: Released = { ok: false, at: out.at, why: 'down', detail: null, url: out.url };
+    for (const ended of [{ ...out, test: 'held' }, { ...out, test: 'broke' }, not] as Released[]) {
+      put(ended);
+      expect(rewatched('thing', 1, change().at, seen, root)).toMatchObject({
+        ok: false,
+        why: 'gone',
+      });
+      expect(known('thing', root).tasks[0]?.forged).toEqual(
+        change({ pushed: sent, released: ended }),
+      );
+    }
+    // A change that was replaced meanwhile, a task without one, and a task that is gone.
+    put(out);
+    for (const [id, at] of [
+      [1, '2026-12-25T11:00:00.000Z'],
+      [2, change().at],
+      [9, change().at],
+    ] as const) {
+      expect(rewatched('thing', id, at, seen, root)).toMatchObject({ ok: false, why: 'gone' });
+    }
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: out }));
   });
 
   it('keeps how the pull request of a change came about', () => {

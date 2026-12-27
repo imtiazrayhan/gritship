@@ -1,10 +1,13 @@
 import type { Week } from '../../shared/ai';
+import { halted, Stopped } from './exec';
 import { guided, lend, type Lent, type Skill } from './skill';
 
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
 export class Later extends Error {
   /** What the tool said of the weekly limit of the plan with a job that failed. */
   week?: Week;
+  /** What a job that failed took, when its tool said that. */
+  usage?: Usage;
 }
 
 /** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
@@ -106,7 +109,10 @@ export interface Io {
   /** Remembers a folder, and returns the way to put it back. */
   keep(cwd: string): Promise<Restore>;
   log(message: string): void;
-  /** Optional hook called whenever a tool reports usage for an attempted job. */
+  /**
+   * Optional hook called once for each job that a tool was started for, also one that failed or
+   * was stopped: it took of the plan too. Null when the tool did not say what the job took.
+   */
   onUsage?: (engine: EngineName, usage: Usage | null) => void;
   /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
   onWeek?: (engine: EngineName, week: Week) => void;
@@ -221,6 +227,9 @@ function reason(error: unknown): string {
  *
  * A job that names a skill gets the guide of that skill in front of its request. The other files
  * of the skill are written into a folder for this job, when it has a tool that reads a file.
+ *
+ * A job that the owner stopped goes to no other model. It ends with `Stopped`, and what the
+ * stopped model changed in the folder is left to the caller.
  */
 export async function ask(job: Job, io: Io): Promise<Answer> {
   const models = typeof job.model === 'string' ? [job.model] : job.model;
@@ -259,13 +268,16 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
       const engine = engineFor(model);
       // How long an answer took and what it took. Empty while the tool gave none.
       let took = '';
+      let began = false;
       try {
+        if (halted()) throw new Stopped();
         const why = io.down[engine] ?? (await io.unfit(engine, job));
         if (why) {
           tried.push(`${model}: ${why}`);
           continue;
         }
         const start = Date.now();
+        began = true;
         const { value, usage, week } = await io.engines[engine]({ ...given, model });
         io.onUsage?.(engine, usage);
         if (week) io.onWeek?.(engine, week);
@@ -276,8 +288,17 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };
       } catch (error) {
+        // A job that its tool began and did not end well took of the plan like one that did.
+        // An answer that cannot be used was counted when it came.
+        if (began && !took) io.onUsage?.(engine, (error instanceof Later && error.usage) || null);
         // A limit that is used up is one cause of a failure, and then the number counts most.
         if (error instanceof Later && error.week) io.onWeek?.(engine, error.week);
+        // A tool that the Stop button ended has no answer, like one that failed. It did not
+        // fail: no other model takes the job, and the tool is not marked as out.
+        if (error instanceof Stopped || halted()) {
+          io.log(`${model} was stopped${took ? `, after an answer in ${took}` : ''}`);
+          throw error instanceof Stopped ? error : new Stopped();
+        }
         const message = reason(error);
         tried.push(`${model}: ${message}`);
         if (OUT.test(message)) {

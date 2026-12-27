@@ -13,6 +13,7 @@ import {
   type Schema,
   type Usage,
 } from './ask';
+import { Stopped, stopScope, withScope } from './exec';
 import type { Skill } from './skill';
 
 describe('engineFor', () => {
@@ -239,6 +240,62 @@ describe('ask', () => {
     expect(run.down.agy).toMatch(/out of quota/);
   });
 
+  it('gives a job that the owner stopped to no other model', async () => {
+    const asked: string[] = [];
+    const run = io({
+      agy: async (j) => {
+        asked.push(j.model);
+        // The Stop button ends the tool, and the tool then has no answer.
+        stopScope('thing');
+        throw new Later('agy gave no answer (exit 130): Stopped by user.');
+      },
+      claude: async (j) => (asked.push(j.model), yes),
+    });
+
+    await expect(withScope('thing', () => ask(job, run))).rejects.toBeInstanceOf(Stopped);
+
+    expect(asked).toEqual(['gemini-4-neon-high']);
+    // Nothing is wrong with the tool: the next run asks it again.
+    expect(run.down).toEqual({});
+  });
+
+  it('starts no model for a run that was stopped before the job began', async () => {
+    const asked: string[] = [];
+    const run = io({
+      agy: async (j) => (asked.push(j.model), yes),
+      claude: async (j) => (asked.push(j.model), yes),
+    });
+
+    const stopped = withScope('thing', async () => {
+      stopScope('thing');
+      return ask(job, run);
+    });
+    await expect(stopped).rejects.toBeInstanceOf(Stopped);
+    expect(asked).toEqual([]);
+
+    // The next run of the same project works as ever.
+    expect((await withScope('thing', () => ask(job, run))).by).toBe('agy');
+  });
+
+  it('leaves the folder to the caller when a job that changes files was stopped', async () => {
+    const events: string[] = [];
+    const run = io(
+      {
+        agy: async () => {
+          stopScope('thing');
+          throw new Later('agy gave no answer (exit 130): Stopped by user.');
+        },
+        claude: answers({ ok: true }),
+      },
+      { keep: folder(events) },
+    );
+
+    await expect(withScope('thing', () => ask(edit, run))).rejects.toBeInstanceOf(Stopped);
+
+    // Remembered and let go. Nothing is put back for a next model, since none follows.
+    expect(events).toEqual(['keep /work', 'done']);
+  });
+
   it('asks a model again when it only failed one job', async () => {
     let asked = 0;
     const run = io({
@@ -336,6 +393,68 @@ describe('ask', () => {
         /^gemini-4-neon-high answered in \d+s, 11,100 tokens in, 30,100 cached, 2,300 out$/,
       ),
     ]);
+  });
+
+  it('counts what a job took that failed, and counts no job twice', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const usage = { input: 900, cached: 100, output: 40 };
+    const engines: Io['engines'] = {
+      // It failed after work that the plan of the owner paid for.
+      agy: async () => {
+        throw Object.assign(new Later('agy failed: no'), { usage });
+      },
+      // Not in the shape that was asked for. Counted when the answer came, and not again.
+      claude: async () => ({ value: { ok: 'no' }, usage }),
+    };
+
+    await expect(ask(job, io(engines, { onUsage }))).rejects.toThrow(Later);
+
+    expect(got).toEqual([
+      ['agy', usage],
+      ['claude', usage],
+    ]);
+  });
+
+  it('counts a run that failed without a word on what it took, and none for a tool that was not started', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const engines: Io['engines'] = {
+      agy: fails('agy gave no answer (exit 124): '),
+      claude: answers({ ok: true }),
+    };
+
+    await ask(job, io(engines, { onUsage }));
+    expect(got).toEqual([
+      ['agy', null],
+      ['claude', null],
+    ]);
+
+    got.length = 0;
+    const unfit: Io['unfit'] = async (engine) => (engine === 'agy' ? 'it is not signed in' : null);
+    await ask(job, io(engines, { onUsage, unfit }));
+    expect(got).toEqual([['claude', null]]);
+  });
+
+  it('counts what a job took that the owner stopped', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const usage = { input: 900, cached: 100, output: 40 };
+    const engines: Io['engines'] = {
+      agy: async () => {
+        stopScope('thing');
+        throw Object.assign(new Later('agy gave no answer (exit 130): Stopped by user.'), {
+          usage,
+        });
+      },
+      claude: answers({ ok: true }),
+    };
+
+    await expect(withScope('thing', () => ask(job, io(engines, { onUsage })))).rejects.toThrow(
+      Stopped,
+    );
+
+    expect(got).toEqual([['agy', usage]]);
   });
 
   it('passes on what a tool said of the weekly limit, also with an answer that cannot be used', async () => {

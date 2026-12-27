@@ -325,7 +325,13 @@ async function turn(job: Job & { model: string }, bin: string): Promise<Reply> {
     // With an API key in the environment, the job would be billed to that key.
     unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'],
   });
-  return { value: answer(result.out, result.err, result.code), usage: used(result.out) };
+  const usage = used(result.out);
+  try {
+    return { value: answer(result.out, result.err, result.code), usage };
+  } catch (error) {
+    // A job that failed took of the plan too.
+    throw error instanceof Later && usage ? Object.assign(error, { usage }) : error;
+  }
 }
 
 /** One job for agy, on the user's own plan. The model is told what it has, so it does not try the rest. */

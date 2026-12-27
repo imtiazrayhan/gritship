@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 /**
  * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
@@ -18,6 +21,11 @@ export interface ExecOptions {
   input?: string;
   /** Milliseconds before the program, and everything that it started, is stopped. */
   timeout?: number;
+  /**
+   * Milliseconds that a program which is stopped gets to end by itself, before it is ended by
+   * force. Without it, 3 seconds.
+   */
+  grace?: number;
   /** Return a failure as a result. Without it a failure is thrown. */
   soft?: boolean;
   /**
@@ -39,23 +47,58 @@ export interface ExecResult {
   err: string;
 }
 
-// The programs that run now. Each entry stops one, and what that one started.
-const running = new Set<() => void>();
-const scopeStore = new AsyncLocalStorage<string>();
+/** The owner stopped the work. Nothing failed, so nothing is tried in its place. */
+export class Stopped extends Error {
+  constructor() {
+    super('It was stopped.');
+  }
+}
+
+/** One run of work in a scope, and how often the scope had been stopped when the run began. */
+interface Run {
+  scope: string;
+  stops: number;
+}
+
+/** A program that runs, with what it started. */
+interface Program {
+  /** Tells it to end, and ends it by force when it has not ended in time. */
+  stop: () => void;
+  /** Ends it by force, now. */
+  kill: () => void;
+  /** True when nothing of it runs any more. */
+  gone: () => boolean;
+}
+
+const running = new Set<Program>();
+const scopeStore = new AsyncLocalStorage<Run>();
 const scoped = new Map<string, Set<() => void>>();
+/** How often each scope was stopped since the app started. */
+const stops = new Map<string, number>();
 let quitting = false;
 
 /**
  * Runs an async operation tagged with a scope (typically a project name) so every child
- * process started inside it can be stopped independently with `stopScope(scope)`.
+ * process started inside it can be stopped independently with `stopScope(scope)`. Each call
+ * is one run of work: `halted()` says inside it whether the scope was stopped since.
  */
 export function withScope<T>(scope: string, fn: () => T): T {
-  return scopeStore.run(scope, fn);
+  return scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn);
 }
 
 /** Returns the active project scope for the current async execution context, if any. */
 export function currentScope(): string | undefined {
-  return scopeStore.getStore();
+  return scopeStore.getStore()?.scope;
+}
+
+/**
+ * True when the scope of this run was stopped after the run began. A stop ends the programs
+ * that run at that moment, and a run of several steps would start the next one in their place.
+ * So a run asks this before it starts a step, and starts none after a stop.
+ */
+export function halted(): boolean {
+  const run = scopeStore.getStore();
+  return run !== undefined && (stops.get(run.scope) ?? 0) !== run.stops;
 }
 
 /**
@@ -64,9 +107,11 @@ export function currentScope(): string | undefined {
  */
 export function stopScope(scope: unknown): boolean {
   if (typeof scope !== 'string' || !scope) return false;
-  const stops = scoped.get(scope);
-  if (!stops || stops.size === 0) return false;
-  for (const stop of [...stops]) stop();
+  // Counted also when no program runs now: a run can be between two of its programs.
+  stops.set(scope, (stops.get(scope) ?? 0) + 1);
+  const programs = scoped.get(scope);
+  if (!programs || programs.size === 0) return false;
+  for (const stop of [...programs]) stop();
   return true;
 }
 
@@ -78,7 +123,154 @@ export function stopScope(scope: unknown): boolean {
  */
 export function stopAll(): void {
   quitting = true;
-  for (const stop of running) stop();
+  const all = [...running];
+  for (const { stop } of all) stop();
+  // No timer of an app that quits comes due. So the app waits here, for half a second at most,
+  // until each program has ended by itself, and then ends by force what still runs.
+  const until = Date.now() + QUIT;
+  const still = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < until && all.some(({ gone }) => !gone())) Atomics.wait(still, 0, 0, 20);
+  for (const { kill } of all) kill();
+}
+
+/** How long a program that is stopped has to end by itself, in milliseconds. */
+const GRACE = 3000;
+/** The same for all programs together when the app quits: the owner waits for that. */
+const QUIT = 500;
+
+/** Where the app writes down which programs run, in a folder for each start of the app. */
+export const ledgerRoot = path.join(os.homedir(), '.cache', 'gritship', 'pids');
+
+/**
+ * The folder in which each program that runs has a file with its number as the name, or null
+ * while nobody asked for that. It is the folder of this start of the app alone.
+ */
+let ledger: string | null = null;
+
+/** Writes down that a program runs, or with `false` that it ended. Never a reason to fail. */
+function note(pid: number | undefined, runs: boolean): void {
+  if (!ledger || !pid) return;
+  try {
+    const file = path.join(ledger, String(pid));
+    if (runs) fs.writeFileSync(file, '');
+    else fs.rmSync(file, { force: true });
+  } catch {
+    // Without the file the program is not ended after a crash of the app. It runs all the same.
+  }
+}
+
+/** A process started this long after something was written down is another one with the same number. */
+const SLACK = 2000;
+
+/**
+ * Ends the programs that an earlier start of the app left running, and from now on writes down
+ * in `dir` each program that this start has run. Returns how many it ended.
+ *
+ * `stopAll` ends every program when the app quits. An app that crashed, or that was forced to
+ * quit, ends none: each program runs in a group of its own, so that it outlives the app. An AI
+ * tool then goes on to work on the plan of the owner for an answer that nobody reads, and a
+ * script of a repo that does not end by itself runs for good.
+ *
+ * `dir` holds one folder for each start of the app, named by the number of its process. A start
+ * that still runs is left alone, with all it wrote down. Only one GritShip runs for a home
+ * folder, and if a second one ever started, it must not end the work of the first.
+ *
+ * macOS gives a number to another process once the first one ended, so a number alone proves
+ * nothing. A start still runs when its process began before its folder was last written. A
+ * program was started here when it leads its own group, as every program does that `exec`
+ * starts, and began no later than its file was written. The program can be gone while what it
+ * started still runs in its group: npm ends when nobody reads its output, and its test runner
+ * goes on. The number of a group is given to no other process while the group has one. So such a
+ * group is the one that was started here when a process in it began before the folder was last
+ * written, which is when the app still had the group written down. A date that cannot be read
+ * ends nothing.
+ */
+export async function reap(dir = ledgerRoot, ps = '/bin/ps'): Promise<number> {
+  const starts: { app: number; folder: string; written: number; programs: Map<number, number> }[] =
+    [];
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    // No folder yet: no earlier start wrote anything down.
+  }
+  for (const name of names) {
+    const app = Number(name);
+    if (!Number.isSafeInteger(app) || app < 1) continue;
+    const folder = path.join(dir, name);
+    try {
+      const programs = new Map<number, number>();
+      for (const file of fs.readdirSync(folder)) {
+        const pid = Number(file);
+        if (!Number.isSafeInteger(pid) || pid < 2) continue;
+        programs.set(pid, fs.statSync(path.join(folder, file)).mtimeMs);
+      }
+      starts.push({ app, folder, written: fs.statSync(folder).mtimeMs, programs });
+    } catch {
+      // No folder, or one that cannot be read: it says nothing, and the others still do.
+    }
+  }
+  const own = path.join(dir, String(process.pid));
+  try {
+    // A folder with our own number is of an earlier process that had it. It was read above.
+    fs.rmSync(own, { recursive: true, force: true });
+    fs.mkdirSync(own, { recursive: true });
+    ledger = own;
+  } catch {
+    // Without the folder nothing is written down, and the next start ends nothing.
+  }
+  if (!starts.length) return 0;
+
+  // Every process, since what a program started is found by its group. The dates come in the
+  // form of no language and of no place: a local time is said twice in the night in which the
+  // clocks go back.
+  const said = await exec(ps, ['-A', '-o', 'pid=,pgid=,lstart='], {
+    soft: true,
+    env: { LC_ALL: 'C', TZ: 'UTC0' },
+  });
+  // Without an answer nothing is ended and nothing is forgotten: the next start asks again.
+  if (said.code !== 0) return 0;
+  /** When each process began, and when the first process that is left of each group began. */
+  const began = new Map<number, number>();
+  const leads = new Map<number, number>();
+  const first = new Map<number, number>();
+  for (const line of said.out.split('\n')) {
+    const [, pid, group, date] = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line) ?? [];
+    if (!pid || !group) continue;
+    const at = Date.parse(`${date ?? ''} UTC`);
+    began.set(Number(pid), at);
+    leads.set(Number(pid), Number(group));
+    const known = first.get(Number(group));
+    // A date that cannot be read is before nothing, so it must not take the place of one that can.
+    if (known === undefined || Number.isNaN(known) || at < known) first.set(Number(group), at);
+  }
+  let ended = 0;
+  for (const { app, folder, written, programs } of starts) {
+    // Our own number is of this start, whatever the folder said. Any other process with the
+    // number of a start is that start, unless it began after the folder was last written.
+    const now = began.get(app);
+    if (app !== process.pid && now !== undefined && !(now > written + SLACK)) continue;
+    for (const [pid, noted] of programs) {
+      const leader = began.get(pid);
+      const ours =
+        leader !== undefined
+          ? leads.get(pid) === pid && leader <= noted + SLACK
+          : (first.get(pid) ?? NaN) <= written + SLACK;
+      if (!ours) continue;
+      try {
+        process.kill(-pid, 'SIGKILL');
+        ended++;
+      } catch {
+        // It ended by itself in the same moment.
+      }
+    }
+    try {
+      if (folder !== own) fs.rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // It stays, and the next start reads it again: by then its programs are gone.
+    }
+  }
+  return ended;
 }
 
 /** Runs a program without a shell, so no argument is ever read as a command. */
@@ -91,6 +283,7 @@ export function exec(
     unset = [],
     input,
     timeout = 120_000,
+    grace = GRACE,
     soft = false,
     last,
     sweep = false,
@@ -114,24 +307,40 @@ export function exec(
 
     // Its own process group, so that a timeout stops what the program started as well.
     const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
-    const scope = scopeStore.getStore();
+    note(child.pid, true);
+    const scope = scopeStore.getStore()?.scope;
     let out = '';
     let err = '';
     let late = false;
     let cancelled = false;
     const kept = (text: string) => (last === undefined ? text : text.slice(-last));
-    const stop = () => {
+    /** True when the signal reached a program of the group. */
+    const signal = (how: NodeJS.Signals | 0) => {
       try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        return child.pid !== undefined && process.kill(-child.pid, how);
       } catch {
         // It ended by itself in the same moment.
+        return false;
       }
+    };
+    let forced: NodeJS.Timeout | undefined;
+    const kill = () => {
+      clearTimeout(forced);
+      signal('SIGKILL');
+    };
+    // A program is told to end before it is ended by force. git then removes its lock files,
+    // which would block the repo for each later git, and a tool can end what it started.
+    const stop = () => {
+      if (forced) return;
+      signal('SIGTERM');
+      forced = setTimeout(kill, grace);
     };
     const cancel = () => {
       cancelled = true;
       stop();
     };
-    running.add(stop);
+    const program: Program = { stop, kill, gone: () => !signal(0) };
+    running.add(program);
     if (scope) {
       let group = scoped.get(scope);
       if (!group) {
@@ -141,7 +350,10 @@ export function exec(
       group.add(cancel);
     }
     const release = () => {
-      running.delete(stop);
+      note(child.pid, false);
+      // What a stopped program started can run on without its output: it is ended with it.
+      if (forced) kill();
+      running.delete(program);
       if (scope) {
         const group = scoped.get(scope);
         group?.delete(cancel);
@@ -153,7 +365,8 @@ export function exec(
       late = true;
       stop();
     }, timeout);
-    if (sweep) child.on('exit', stop);
+    // By force: the program has ended by itself, and what it left behind was not asked to stay.
+    if (sweep) child.on('exit', kill);
 
     // Decoded as text by the stream, or a character that arrives in two pieces is lost.
     child.stdout.setEncoding('utf8').on('data', (text: string) => (out = kept(out + text)));
@@ -174,7 +387,7 @@ export function exec(
       if (quitting) return;
       if (cancelled) {
         if (soft) return resolve({ code: 130, out, err: err || 'Stopped by user.' });
-        return reject(new Error('Stopped by user.'));
+        return reject(new Stopped());
       }
       // A program that a signal ended has no exit code. It still failed.
       const code = late ? 124 : (exit ?? 1);

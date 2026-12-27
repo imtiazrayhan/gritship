@@ -403,7 +403,7 @@ export function shipped(
   const push = did.pushed;
   if (!push) {
     return {
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     };
@@ -558,13 +558,22 @@ export function launched(
         };
   }
   if (out.test === null) {
-    return watching
+    if (watching) {
+      return {
+        said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.`,
+        problem: false,
+      };
+    }
+    const closed = `${pushed} The look at the live page did not end: the app was closed before.`;
+    const seen = out.seen;
+    if (!seen) return { said: `${closed} Look at ${out.url} yourself. ${hand}`, problem: true };
+    return seen.up
       ? {
-          said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.`,
+          said: `${closed} When GritShip started again, it looked at ${out.url} for 10 more minutes, and the page still answered on ${moment(seen.at, zone)}. That shows that the page is up. It does not show that the change is right.`,
           problem: false,
         }
       : {
-          said: `${pushed} The look at the live page did not end: the app was closed before. Look at ${out.url} yourself. ${hand}`,
+          said: `${closed} When GritShip started again, it looked at ${out.url} once more, and on ${moment(seen.at, zone)} the page had stopped answering. GritShip did not undo the release: it does not know what happened to the page while the app was closed. ${hand}`,
           problem: true,
         };
   }
@@ -599,7 +608,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github.';
+    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url

@@ -11,9 +11,10 @@ import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf, work as workBeacon } from './beacon';
-import { close, comment, FILES, known as boardOf } from './board';
+import { close, comment, FILES, known as boardOf, released } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
+import { Stopped, stopScope } from './exec';
 import {
   branchOf,
   brief,
@@ -28,6 +29,7 @@ import {
   READ,
   recheck,
   releaseRefusal,
+  rewatch,
   SHOWN,
   unsound,
   work as begin,
@@ -2218,6 +2220,104 @@ describe('the second reading', () => {
   });
 });
 
+describe('work that the owner stopped', () => {
+  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+  /** What the checks say of a step that the Stop button ended. */
+  const cut: Checks = { ran: false, at: passed.at, why: 'failed', detail: 'They were stopped' };
+
+  it('has no second model read a change whose checks were stopped, and pushes nothing', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+    // The Stop button of the project, pressed while the checks run.
+    const run = checks(cut, () => void stopScope('thing'));
+
+    const did = await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+    });
+
+    expect(did.ok).toBe(true);
+    // Only the job that wrote the change. A second reading would be new work on the plan.
+    expect(ai.jobs).toHaveLength(1);
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: cut });
+    expect(change).not.toHaveProperty('review');
+    expect(change).not.toHaveProperty('pushed');
+    // The change stays in its folder, for the owner to go on with.
+    expect(fs.existsSync(at.folder(1))).toBe(true);
+  });
+
+  it('reads and pushes as ever in the next work on the task', async () => {
+    const at = projects();
+    const first = checks(cut, () => void stopScope('thing'));
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: fixLink, by: 'agy' }).ask,
+      check: first.check,
+    });
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+
+    await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
+
+    expect(ai.jobs).toHaveLength(2);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true }, pushed: {} });
+  });
+
+  it('pushes nothing of a change that was read while the owner stopped the project', async () => {
+    const at = projects();
+    signed();
+    // The reader ends its job all the same: the Stop button found the work between two programs.
+    const ai = acts(
+      { edit: fixLink, by: 'agy' },
+      { edit: () => void stopScope('thing'), value: { right: true, found: [] } },
+    );
+
+    await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
+
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: passed, review: { read: true, found: [] } });
+    expect(change).not.toHaveProperty('pushed');
+  });
+
+  it('asks no AI to correct a change whose check failed while the owner stopped the project', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink }, { edit: mend });
+    // The check ends, and fails: the Stop button found the work between two programs.
+    const run = checks(failed, () => void stopScope('thing'));
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(ai.jobs).toHaveLength(1);
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: failed });
+    // Nothing was tried, so nothing says that a correction failed.
+    expect(change).not.toHaveProperty('fixes');
+  });
+
+  it('says on the task that the work was stopped, and leaves no change of it', async () => {
+    const at = projects();
+    // As the real tools end a job when the Stop button is pressed while the AI writes.
+    const ai = tools((dir) => {
+      fixLink(dir);
+      stopScope('thing');
+    }, new Stopped());
+
+    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
+
+    expect(did.ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: false,
+      why: 'failed',
+      detail: 'It was stopped.',
+    });
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+    expect(at.branches()).not.toContain(branchOf(1));
+  });
+});
+
 describe('the push', () => {
   const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
   const fine = { right: true, found: [] };
@@ -2398,6 +2498,234 @@ describe('the push', () => {
     expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
     expect(at.task(1)?.forged).not.toHaveProperty('pushed');
     expect(there(at)).toBeNull();
+  });
+
+  // git that is ended while it makes a work folder leaves the record of the folder locked. It
+  // then forgets neither the record nor the branch, and the next start of the task finds a
+  // branch of that name.
+  it('starts a task again whose work folder a git that was ended left half made', async () => {
+    const at = projects();
+    signed();
+    gitIn(at.clone, 'worktree', 'add', '--quiet', '-b', 'gritship/task-1', at.folder(1), 'HEAD');
+    const record = path.join(at.clone, '.git', 'worktrees', 'task-1');
+    fs.writeFileSync(path.join(record, 'locked'), 'initializing\n');
+    fs.rmSync(at.folder(1), { recursive: true });
+
+    await sound(at);
+
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
+    expect(fs.existsSync(path.join(record, 'locked'))).toBe(false);
+  });
+
+  describe('a change that decides how the checks run', () => {
+    /** Gives the repo on GitHub a package.json with two checks, and a package below with one. */
+    const scripted = (at: At) => {
+      const scripts = { lint: 'eslint .', test: 'vitest run' };
+      fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+      fs.mkdirSync(path.join(at.from, 'packages', 'a'), { recursive: true });
+      fs.writeFileSync(
+        path.join(at.from, 'packages', 'a', 'package.json'),
+        JSON.stringify({ scripts: { test: 'vitest run' } }),
+      );
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+      return scripts;
+    };
+    const write = (dir: string, all: unknown) =>
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        typeof all === 'string' ? all : JSON.stringify(all),
+      );
+
+    // The checks are those scripts, read from the change itself. A change that rewrites one
+    // decides what "every check passed" proves.
+    it('is not pushed by itself when it rewrites a script or takes one away', async () => {
+      for (const [why, edit] of [
+        [
+          'it rewrites a check',
+          (dir: string) => write(dir, { scripts: { lint: 'eslint .', test: 'true' } }),
+        ],
+        ['it takes a check away', (dir: string) => write(dir, { scripts: { lint: 'eslint .' } })],
+        ['it takes every script away', (dir: string) => write(dir, {})],
+        ['it leaves a file that cannot be read', (dir: string) => write(dir, '{ scripts')],
+        ['it removes the file', (dir: string) => fs.rmSync(path.join(dir, 'package.json'))],
+        // npm runs `pretest` before `test`: the script that was there now tests something else.
+        [
+          'it adds a script that runs before a check',
+          (dir: string) =>
+            write(dir, {
+              scripts: { lint: 'eslint .', test: 'vitest run', pretest: 'rm -r test' },
+            }),
+        ],
+        [
+          'it adds a script that runs after a check',
+          (dir: string) =>
+            write(dir, { scripts: { lint: 'eslint .', test: 'vitest run', postlint: 'true' } }),
+        ],
+        [
+          'it rewrites a script of a package below',
+          (dir: string) =>
+            fs.writeFileSync(
+              path.join(dir, 'packages', 'a', 'package.json'),
+              JSON.stringify({ scripts: { test: 'true' } }),
+            ),
+        ],
+        // With this line npm starts that program in the place of every script.
+        [
+          'it adds settings of npm',
+          (dir: string) =>
+            fs.writeFileSync(path.join(dir, '.npmrc'), 'script-shell=/usr/bin/true\n'),
+        ],
+        [
+          'it adds settings of npm under a name that a Mac reads as the same',
+          (dir: string) =>
+            fs.writeFileSync(path.join(dir, '.NPMRC'), 'script-shell=/usr/bin/true\n'),
+        ],
+        [
+          'it adds settings of another tool below',
+          (dir: string) => fs.writeFileSync(path.join(dir, 'packages', 'a', 'bunfig.toml'), '\n'),
+        ],
+      ] as const) {
+        const at = projects();
+        signed();
+        scripted(at);
+
+        await sound(at, edit);
+
+        expect(at.task(1)?.forged, why).toMatchObject({ ok: true, review: { read: true } });
+        expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
+        expect(there(at), why).toBeNull();
+      }
+    });
+
+    it('is pushed by itself when each script that was there stays as it was', async () => {
+      for (const [why, edit] of [
+        [
+          'it adds a script and a package',
+          (dir: string, scripts: object) =>
+            write(dir, {
+              scripts: { ...scripts, format: 'prettier --write .' },
+              dependencies: { left: '1.0.0' },
+            }),
+        ],
+        [
+          'it writes the same scripts in another order',
+          (dir: string) => write(dir, { scripts: { test: 'vitest run', lint: 'eslint .' } }),
+        ],
+        // No script "ttier" or "pare" is there for these to run before.
+        [
+          'it adds scripts whose names only begin like one that runs before another',
+          (dir: string, scripts: object) =>
+            write(dir, { scripts: { ...scripts, prettier: 'prettier .', prepare: 'husky' } }),
+        ],
+        [
+          'it adds a script together with one that runs before it',
+          (dir: string, scripts: object) =>
+            write(dir, { scripts: { ...scripts, format: 'prettier .', preformat: 'true' } }),
+        ],
+        [
+          'it adds a package with scripts of its own',
+          (dir: string) => {
+            fs.mkdirSync(path.join(dir, 'packages', 'b'));
+            fs.writeFileSync(
+              path.join(dir, 'packages', 'b', 'package.json'),
+              JSON.stringify({ scripts: { test: 'vitest run' } }),
+            );
+          },
+        ],
+      ] as const) {
+        const at = projects();
+        signed();
+        const scripts = scripted(at);
+
+        await sound(at, (dir) => edit(dir, scripts));
+
+        expect(at.task(1)?.forged, why).toMatchObject({ pushed: { ok: true } });
+        expect(there(at), why).toBe(local(at));
+      }
+    });
+
+    it('is pushed by itself when the package.json that was there begins with a byte order mark', async () => {
+      const at = projects();
+      signed();
+      const scripts = { test: 'vitest run' };
+      // npm reads such a file. A change that takes the mark away has not rewritten a script.
+      fs.writeFileSync(path.join(at.from, 'package.json'), `\uFEFF${JSON.stringify({ scripts })}`);
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+
+      await sound(at, (dir) => write(dir, { scripts, dependencies: { left: '1.0.0' } }));
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+
+    it('does not push by itself what it corrected in a change that rewrote a check and that the owner pushed', async () => {
+      const at = projects();
+      signed();
+      const scripts = { lint: 'eslint .', test: 'vitest run' };
+      fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+      const rewrite = (dir: string) =>
+        fs.writeFileSync(
+          path.join(dir, 'package.json'),
+          JSON.stringify({ scripts: { ...scripts, lint: 'true' } }),
+        );
+      const first = acts({ edit: rewrite }, { value: said({ summary: '', blocked: 'No idea.' }) });
+      await work('thing', 1, {
+        root: at.root,
+        models,
+        ask: first.ask,
+        check: inTurn(failed).check,
+      });
+      // The owner pushes the branch with the button. The commit of that push holds the rewrite.
+      await publish('thing', 1, at.root);
+      const sent = there(at);
+      expect(sent).not.toBeNull();
+
+      const then = acts(
+        { edit: mend, value: said({ summary: 'I changed the link.' }) },
+        { value: fine },
+      );
+      await goOn('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: then.ask,
+        check: inTurn(failed, passed).check,
+        // Work that goes on from a change fetches nothing.
+        newest: () => Promise.reject(new Error('Nothing is to be fetched for this.')),
+      });
+
+      // Every check passed on the corrected change and the reader found nothing. The change as
+      // a whole still rewrites a check, so nothing more left this Mac.
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
+      expect(there(at)).toBe(sent);
+    });
+
+    it('is not pushed by itself when nothing says which commit the work began from', async () => {
+      const at = projects();
+      signed();
+
+      // A folder that an earlier GritShip made has no name for that commit. After a push of the
+      // owner, nothing else says what the whole change is.
+      await sound(at, (dir) => {
+        fixLink(dir);
+        gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-1');
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true } });
+      expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+      expect(there(at)).toBeNull();
+    });
+
+    it('is pushed by itself when the repo had no package.json before', async () => {
+      const at = projects();
+      signed();
+
+      await sound(at, (dir) => write(dir, { scripts: { test: 'vitest run' } }));
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
   });
 
   it('pushes a change when the owner asks for it', async () => {
@@ -2806,6 +3134,42 @@ describe('the push', () => {
         open,
       });
 
+    it('releases nothing and opens no pull request once the owner stopped the project', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const tool = gh();
+      // The Stop button, pressed while GritShip looks at the live page before the release. No
+      // program runs then that the button could end.
+      const look = () => {
+        stopScope('thing');
+        return Promise.resolve(true);
+      };
+
+      await work('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: inTurn(passed).check,
+        look,
+        pause: waits().pause,
+        online: () => Promise.resolve(true),
+        open: tool.open,
+      });
+
+      // The branch of the task was on GitHub before. The main branch stays where it was.
+      expect(tip(at)).toBe(before);
+      expect(tool.got).toEqual([]);
+      const change = at.task(1)?.forged;
+      expect(change).toMatchObject({
+        ok: true,
+        pushed: { ok: true },
+        released: { ok: false, why: 'failed', detail: 'It was stopped.' },
+      });
+      expect(change).not.toHaveProperty('opened');
+    });
+
     it('writes in the log how the release ended, when all of it is on the task', async () => {
       const ends = [
         // The page does not answer, so there is no release, and gh makes a pull request.
@@ -2915,6 +3279,151 @@ describe('the push', () => {
         forged: { released: { ok: true, commit, base: main(at), url, test: null } },
         now: { task: 1, step: 'release' },
         main: commit,
+      });
+    });
+
+    describe('after a watch that the app did not see the end of', () => {
+      /** Releases a change, and has the task say what it says when the app was closed during the watch. */
+      const closed = async (at: At) => {
+        await releasing(at, live(true));
+        const forged = at.task(1)?.forged;
+        const out = forged?.ok ? forged.released : undefined;
+        if (!forged?.ok || !out?.ok) throw new Error('Nothing was released.');
+        released('thing', 1, forged.at, { ...out, test: null }, at.root);
+        return { ...out, test: null };
+      };
+      /** Has the app start: each such page is watched once more. */
+      const started = async (at: At, page: ReturnType<typeof live>, time = waits()) => {
+        const found: unknown[] = [];
+        await rewatch((...one) => found.push(one), {
+          root: at.root,
+          look: page.look,
+          pause: time.pause,
+          online: () => Promise.resolve(true),
+        });
+        return found;
+      };
+
+      it('watches the live page once more when the app starts, and says that it answered', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        const out = await closed(at);
+        const commit = tip(at);
+        const page = live(true);
+        const time = waits();
+
+        const found = await started(at, page, time);
+
+        expect(page.asked).toEqual(Array.from({ length: LOOKS }, () => url));
+        expect(time.waited).toEqual(Array.from({ length: LOOKS }, () => PACE));
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { ...out, seen: { at: date, up: true } },
+        });
+        expect(found).toEqual([['thing', 1, true]]);
+        expect(tip(at)).toBe(commit);
+      });
+
+      it('says that the page gave no answer then, and undoes nothing', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        const out = await closed(at);
+        const commit = tip(at);
+        const page = live(false);
+
+        const found = await started(at, page);
+
+        expect(page.asked).toEqual(Array.from({ length: STRIKES }, () => url));
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({ released: { ...out, seen: { at: date, up: false } } });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(found).toEqual([['thing', 1, false]]);
+        // Nobody knows what happened to the page while the app did not run: the owner decides.
+        expect(tip(at)).toBe(commit);
+      });
+
+      /** Gives the second task a release of its own, made after the one of the first task. */
+      const later = (at: At) => {
+        const file = path.join(at.root, 'thing', 'board.json');
+        const board = JSON.parse(fs.readFileSync(file, 'utf8')) as { tasks: Task[] };
+        const [first, second] = board.tasks;
+        const did = first?.forged;
+        if (!first || !second || !did?.ok || !did.released?.ok) throw new Error('No release.');
+        const then = new Date(Date.parse(did.released.at) + 60_000).toISOString();
+        second.forged = { ...did, released: { ...did.released, at: then, test: 'held' } };
+        fs.writeFileSync(file, JSON.stringify(board));
+      };
+
+      // The newer release had a watch of its own, to its end. What the page does now is no
+      // word on the older one.
+      it('watches no page for a release that another one followed', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        later(at);
+        const page = live(false);
+
+        expect(await started(at, page)).toEqual([]);
+
+        expect(page.asked).toEqual([]);
+        expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      });
+
+      it('says nothing of a release that another one followed during the watch', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        const page = live(false);
+
+        // Forge released the next task meanwhile, and the page broke then.
+        expect(
+          await started(
+            at,
+            page,
+            waits(() => later(at)),
+          ),
+        ).toEqual([]);
+
+        expect(page.asked).toHaveLength(STRIKES);
+        expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      });
+
+      it('watches no page that is not the live page of the project any more', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url: 'https://other.example/' }),
+        );
+        const page = live(false);
+
+        expect(await started(at, page)).toEqual([]);
+
+        expect(page.asked).toEqual([]);
+      });
+
+      it('watches no page again whose watch ended, and none a third time', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await releasing(at, live(true));
+        const page = live(true);
+
+        expect(await started(at, page)).toEqual([]);
+        expect(page.asked).toEqual([]);
+
+        const forged = at.task(1)?.forged;
+        const out = forged?.ok ? forged.released : undefined;
+        if (!forged?.ok || !out?.ok) throw new Error('Nothing was released.');
+        released('thing', 1, forged.at, { ...out, test: null }, at.root);
+        expect(await started(at, page)).toEqual([['thing', 1, true]]);
+        expect(await started(at, page)).toEqual([]);
+        expect(page.asked).toHaveLength(LOOKS);
       });
     });
 

@@ -1,8 +1,9 @@
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec, stopScope, withScope } from './exec';
+import { exec, halted, Stopped, stopScope, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -191,5 +192,325 @@ describe('exec', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // What a program does when it is told to end: git removes its lock files, and a tool can write
+  // down where it was. A program that is ended by force does none of it.
+  const TOLD = 'trap "echo told; exit 0" TERM; while :; do sleep 0.1; done';
+  // It is deaf to the request, and so is what it starts.
+  const DEAF = 'trap "" TERM; sleep 30';
+
+  it('tells a program to end when the owner stops it, and lets it end by itself', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const set = path.join(dir, 'set');
+    try {
+      const script = `trap "echo told; exit 0" TERM; touch "${set}"; while :; do sleep 0.1; done`;
+      const run = withScope('proj-told', () => sh(script, { soft: true }));
+      // Not before the program can hear it.
+      await expect.poll(() => fs.existsSync(set)).toBe(true);
+
+      expect(stopScope('proj-told')).toBe(true);
+
+      expect(await run).toMatchObject({ code: 130, out: 'told\n' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells a program to end when it ran too long, and lets it end by itself', async () => {
+    expect(await sh(TOLD, { soft: true, timeout: 1000 })).toMatchObject({
+      code: 124,
+      out: 'told\n',
+    });
+  });
+
+  it('ends by force a program that does not end when it is told to', async () => {
+    const began = Date.now();
+    const run = withScope('proj-deaf', () => sh(DEAF, { soft: true, grace: 200 }));
+    await expect.poll(() => stopScope('proj-deaf')).toBe(true);
+
+    expect((await run).code).toBe(130);
+    expect(Date.now() - began).toBeLessThan(4000);
+  });
+
+  it('ends by force what a program left running that ended when it was told to', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const pidFile = path.join(dir, 'left.pid');
+    try {
+      // What it starts is deaf, and holds no output open: nothing but force ends it.
+      const script = `(trap "" TERM; exec sleep 30) > /dev/null 2>&1 & echo $! > "${pidFile}"; wait`;
+      const run = withScope('proj-left', () => sh(script, { soft: true }));
+      await expect
+        .poll(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+        .toMatch(/\d+/);
+      const left = Number(fs.readFileSync(pidFile, 'utf8').trim());
+
+      expect(stopScope('proj-left')).toBe(true);
+
+      expect((await run).code).toBe(130);
+      await expect.poll(() => alive(left)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells each program to end when the app quits, and ends by force what does not', async () => {
+    vi.resetModules();
+    const quitting = await import('./exec');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const told = path.join(dir, 'told');
+    const pidFile = path.join(dir, 'deaf.pid');
+    try {
+      const tidy = `trap 'touch "${told}"; exit 0' TERM; while :; do sleep 0.1; done`;
+      void quitting.exec('/bin/sh', ['-c', tidy], { soft: true });
+      void quitting.exec('/bin/sh', ['-c', `echo $$ > "${pidFile}"; ${DEAF}`], { soft: true });
+      await expect
+        .poll(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+        .toMatch(/\d+/);
+      const deaf = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      // The first program has to have set its trap.
+      await new Promise((wait) => setTimeout(wait, 300));
+
+      quitting.stopAll();
+
+      // Both at once, with no wait: the app is gone after this.
+      expect(fs.existsSync(told)).toBe(true);
+      await expect.poll(() => alive(deaf)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('ends a stopped program with an error of its own, unless a failure is asked for as a result', async () => {
+    const run = withScope('proj-hard', () => sh('sleep 30'));
+    // The program has to be there before it can be stopped.
+    await expect.poll(() => stopScope('proj-hard')).toBe(true);
+
+    await expect(run).rejects.toBeInstanceOf(Stopped);
+  });
+
+  it('says to a run that its scope was stopped, from then on and to no other run', async () => {
+    const seen: boolean[] = [];
+    let go = () => {};
+    const waiting = new Promise<void>((resolve) => (go = resolve));
+    const run = withScope('proj-run', async () => {
+      seen.push(halted());
+      await waiting;
+      // After the stop, also when no program of the run ran at that moment.
+      seen.push(halted());
+    });
+    const other = withScope('proj-other', async () => {
+      await waiting;
+      seen.push(halted());
+    });
+
+    expect(stopScope('proj-run')).toBe(false);
+    go();
+    await Promise.all([run, other]);
+
+    expect(seen).toEqual([false, true, false]);
+    // A run that begins after the stop is not stopped, and neither is work outside any scope.
+    expect(withScope('proj-run', () => halted())).toBe(false);
+    expect(halted()).toBe(false);
+  });
+});
+
+describe('what an earlier start of the app left running', () => {
+  const made: string[] = [];
+  const left: number[] = [];
+  const temp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-reap-'));
+    made.push(dir);
+    return dir;
+  };
+  /** A program in a group of its own, as `exec` starts one, that nobody waits for. */
+  const lone = () => {
+    const child = spawn('/bin/sleep', ['30'], { stdio: 'ignore', detached: true });
+    child.unref();
+    left.push(child.pid ?? 0);
+    return child.pid ?? 0;
+  };
+  /**
+   * A program that started another one in its own group and then ended, as npm can end when the
+   * app that reads its output is gone. Gives the number of the group and of what is left in it.
+   */
+  const orphan = async () => {
+    const leader = spawn('/bin/sh', ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    });
+    let out = '';
+    leader.stdout.on('data', (text: Buffer) => (out += String(text)));
+    await new Promise((done) => leader.on('close', done));
+    left.push(leader.pid ?? 0);
+    return { group: leader.pid ?? 0, member: Number(out) };
+  };
+  /** The number of a process that ended: of a start of the app that is gone. */
+  const gone = () => spawnSync('/usr/bin/true').pid;
+  /** Writes down that a start of the app has a program run, the way `exec` does. */
+  const noted = (dir: string, app: number, program: number) => {
+    fs.mkdirSync(path.join(dir, String(app)), { recursive: true });
+    const file = path.join(dir, String(app), String(program));
+    fs.writeFileSync(file, '');
+    return file;
+  };
+  /** A copy of the module of its own: where it writes programs down is set once, for good. */
+  const fresh = async () => {
+    vi.resetModules();
+    return import('./exec');
+  };
+
+  afterEach(() => {
+    for (const pid of left.splice(0)) {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        // Ended already.
+      }
+    }
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('is ended when the app starts, with what it started', async () => {
+    const dir = temp();
+    const program = lone();
+    noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+    // Only the folder of this start is left, for the programs that it starts.
+    expect(fs.readdirSync(dir)).toEqual([String(process.pid)]);
+  });
+
+  it('is left alone when the start of the app that began it still runs', async () => {
+    const dir = temp();
+    // Only one GritShip runs for a home folder. If a second one ever started, it must leave
+    // the work of the first alone.
+    const app = lone();
+    const program = lone();
+    const file = noted(dir, app, program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('is ended when another process only got the number of the app that began it', async () => {
+    const dir = temp();
+    const app = lone();
+    const program = lone();
+    noted(dir, app, program);
+    // The folder was last written an hour before that process began: it is of an app that ended.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(dir, String(app)), before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+    expect(alive(app)).toBe(true);
+  });
+
+  it('is ended also when something else in the folder says nothing', async () => {
+    const dir = temp();
+    const program = lone();
+    // A file where the folder of a start belongs, and a folder with a name that is no number.
+    fs.writeFileSync(path.join(dir, String(gone())), '');
+    fs.mkdirSync(path.join(dir, 'other'));
+    noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+  });
+
+  it('is left alone, and stays written down, when ps cannot be asked', async () => {
+    const dir = temp();
+    const program = lone();
+    const file = noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir, path.join(dir, 'no-ps'))).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    // The next start can still end it.
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('is ended also when the program that led its group is gone', async () => {
+    const dir = temp();
+    const { group, member } = await orphan();
+    expect(alive(group)).toBe(false);
+    expect(alive(member)).toBe(true);
+    noted(dir, gone(), group);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(member)).toBe(false);
+  });
+
+  it('is left alone when its group has no leader and began after the app was last heard of', async () => {
+    const dir = temp();
+    const app = gone();
+    const { group, member } = await orphan();
+    noted(dir, app, group);
+    // The app wrote its folder last an hour before this group began: the number of the group
+    // was of another one then, which ended.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(dir, String(app)), before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(member)).toBe(true);
+  });
+
+  it('is not taken for a process that only got the number of a program that ended', async () => {
+    const dir = temp();
+    const program = lone();
+    const file = noted(dir, gone(), program);
+    // Written down an hour before this process began: the number was another program's then.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(file, before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('is nothing when the folder is not there yet, and each program is written down from then on while it runs', async () => {
+    const dir = path.join(temp(), 'pids');
+    const { exec: run, reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    const own = path.join(dir, String(process.pid));
+    const going = run('/bin/sh', ['-c', 'echo $$; sleep 0.5']);
+    await expect.poll(() => fs.readdirSync(own).length).toBe(1);
+    const { out } = await going;
+    expect(fs.readdirSync(own)).toEqual([]);
+    // The name was the number of the program.
+    expect(Number(out)).toBeGreaterThan(0);
+  });
+
+  it('writes down the number of the program that runs', async () => {
+    const dir = temp();
+    const { exec: run, reap } = await fresh();
+    await reap(dir);
+    const own = path.join(dir, String(process.pid));
+
+    const going = run('/bin/sh', ['-c', 'echo $$; sleep 0.5']);
+    await expect.poll(() => fs.readdirSync(own).length).toBe(1);
+    const [name] = fs.readdirSync(own);
+
+    expect((await going).out.trim()).toBe(name);
   });
 });

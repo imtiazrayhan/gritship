@@ -12,7 +12,7 @@ import path from 'node:path';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
-import { exec, PLACES, type ExecResult } from './exec';
+import { exec, halted, PLACES, type ExecResult } from './exec';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
@@ -942,8 +942,16 @@ export async function check(
     const start = own?.cmd ?? [found.node, found.npm];
     const install = how?.install({ cache, major: own?.major ?? null }) ?? ['ci'];
     const hosts = how?.host ? [REGISTRY, how.host] : [];
-    const step = (phase: Shut['phase'], args: string[], minutes: number, port?: number) =>
-      at.shut({
+    const step = (
+      phase: Shut['phase'],
+      args: string[],
+      minutes: number,
+      port?: number,
+    ): Promise<ExecResult> => {
+      // The owner stopped the project before this step. A stop ends the program that runs, and
+      // it can find the checks where none does. The step ends like one that was stopped.
+      if (halted()) return Promise.resolve({ code: 130, out: '', err: 'Stopped by user.' });
+      return at.shut({
         phase,
         base: base ?? '',
         cmd: [...start, ...args],
@@ -954,17 +962,24 @@ export async function check(
         port,
         url: phase === 'live' ? live?.url : undefined,
       });
+    };
 
     const run = async (): Promise<Checks> => {
       // The gate is open for the install and for no check.
       const door = await at.gate(...hosts);
       const installed = await step('install', install, 10, door.port).finally(door.close);
+      // The owner stopped the step. A step that did not end has neither passed nor failed, so
+      // nothing is written down as a failure, and nothing follows from one: nobody is asked to
+      // correct the change, and no release is undone.
+      const stopped = () => no('failed', 'They were stopped');
+      if (installed.code === 130) return stopped();
       if (installed.code !== 0) return no('install', said(installed, repo, 10));
       if (live) {
         // A gate of its own: the script cannot reach the registry, and no install the live site.
         const way = await at.gate(...live.hosts);
         const began = Date.now();
         const did = await step('live', ['run', live.script], LIVE, way.port).finally(way.close);
+        if (did.code === 130) return stopped();
         const why = unstarted(did);
         if (why) return no('failed', short(why));
         const ok = did.code === 0;
@@ -976,9 +991,7 @@ export async function check(
       for (const [n, name] of todo.scripts.entries()) {
         const began = Date.now();
         const did = await step('check', ['run', name], 15);
-        // The owner stopped the step. A script that did not end has neither passed nor failed,
-        // so nothing is written down as a failure, and nobody is asked about it.
-        if (did.code === 130) return no('failed', 'They were stopped');
+        if (did.code === 130) return stopped();
         const ok = did.code === 0;
         const secs = Math.round((Date.now() - began) / 1000);
         // A script that fails without the change too says nothing about the change. When that

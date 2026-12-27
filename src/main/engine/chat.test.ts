@@ -21,6 +21,7 @@ import {
   type Io,
 } from './chat';
 import { EACH, LETTERS, told } from './direct';
+import { currentScope, halted, Stopped, stopScope } from './exec';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -276,6 +277,35 @@ describe('a message of the owner', () => {
     expect(jobs).toEqual([]);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('is not taken while the chats may not be opened', () => {
+    const root = projects();
+    const { io } = world(root);
+    const before = JSON.stringify({
+      next: 2,
+      chats: [
+        {
+          id: 1,
+          who: 'radar',
+          messages: [{ by: 'you', at: '2026-12-26T09:00:00.000Z', text: 'Hello' }],
+        },
+      ],
+    });
+    fs.writeFileSync(file(root), before);
+    // The chats are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root), 0o000);
+
+    expect(send('thing', { who: 'radar' }, 'Hello again', io)).toEqual({
+      ok: false,
+      why: 'unreadable',
+      detail: null,
+    });
+    expect(known('thing', root)).toMatchObject({ chats: [], readable: false });
+
+    fs.chmodSync(file(root), 0o600);
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+  });
+
   it(`is not taken by a chat that has ${MESSAGES} messages`, () => {
     const root = projects();
     const { io } = world(root);
@@ -336,6 +366,30 @@ describe('a message of the owner', () => {
       failed: { why: 'unread', detail: null },
     });
     expect(jobs).toEqual([]);
+  });
+
+  it('is answered as work of its project, which the Stop button of the project ends', async () => {
+    const root = projects();
+    const seen: unknown[] = [];
+    const { io } = world(root);
+    const stopped: Io = {
+      ...io,
+      ask: () => {
+        // A job that runs for a project is stopped with it, and its usage counts for it.
+        seen.push(currentScope());
+        stopScope('thing');
+        seen.push(halted());
+        // As the real tools end a job that was stopped.
+        return Promise.reject(new Stopped());
+      },
+    };
+
+    expect(last(await said(root, { who: 'radar' }, 'Hello', stopped))).toMatchObject({
+      by: 'agent',
+      text: '',
+      failed: { why: 'failed', detail: 'It was stopped.' },
+    });
+    expect(seen).toEqual(['thing', true]);
   });
 
   it('is answered also when git cannot fetch the newest state of the repo', async () => {

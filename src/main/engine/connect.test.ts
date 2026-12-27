@@ -55,6 +55,7 @@ function claude({ help = HELP, auth = SIGNED_IN, code = 0 } = {}) {
     "  --version) echo '2.1.358 (Claude Code)' ;;",
     '  --help) cat "$dir/help" ;;',
     '  auth) echo "$2 $3|${ANTHROPIC_API_KEY-none}" > "$dir/asked"; pwd -P > "$dir/folder";',
+    '    echo "${ANTHROPIC_AUTH_TOKEN-none} ${CLAUDE_CODE_USE_BEDROCK-none}" > "$dir/others";',
     `    cat "$dir/auth"; exit ${code} ;;`,
   ]);
   fs.writeFileSync(path.join(tool.dir, 'help'), help);
@@ -136,6 +137,22 @@ describe('claudeState', () => {
 
     expect(tool.seen('asked')).toBe('status --json|none');
     expect(tool.seen('folder')).toBe(fs.realpathSync(os.tmpdir()));
+  });
+
+  it('asks about the plan, and not about a token or another provider that the environment names', async () => {
+    const tool = claude();
+    process.env['ANTHROPIC_AUTH_TOKEN'] = 'a-token';
+    process.env['CLAUDE_CODE_USE_BEDROCK'] = '1';
+
+    try {
+      await claudeState(tool.bin);
+    } finally {
+      delete process.env['ANTHROPIC_AUTH_TOKEN'];
+      delete process.env['CLAUDE_CODE_USE_BEDROCK'];
+    }
+
+    // A job gets neither, so an answer with them would be about something that no job works on.
+    expect(tool.seen('others')).toBe('none none');
   });
 
   it('says that nobody is signed in', async () => {
@@ -369,7 +386,8 @@ describe('modelsNow', () => {
       /** How often agy was asked for its quota list, which is its answer about the sign-in. */
       asks: () => {
         const file = path.join(tool.dir, 'asks');
-        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
+        // Each question ends its line. One that was stopped can leave the file without a line.
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').length - 1 : 0;
       },
     };
   }
@@ -585,7 +603,7 @@ describe('what the app hears when a job starts and agy waits for its test', () =
       update: () => fs.appendFileSync(tool.bin, '# another version\n'),
       record: path.join(state, 'agy-limits.json'),
       /** How often agy was asked for its quota list, which is its answer about the sign-in. */
-      asks: () => fs.readFileSync(path.join(tool.dir, 'asks'), 'utf8').trim().split('\n').length,
+      asks: () => fs.readFileSync(path.join(tool.dir, 'asks'), 'utf8').split('\n').length - 1,
     };
   }
 
