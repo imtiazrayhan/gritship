@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 /**
  * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
@@ -55,6 +56,7 @@ export interface ExecResult {
   /** The exit code. 124: stopped for running too long. 127: the program could not start. */
   code: number;
   out: string;
+  /** Without colors: it is read by people and by models, and never as data. */
   err: string;
 }
 
@@ -475,7 +477,7 @@ export function exec(
       const out = printed.out.text();
       const err = flooded
         ? `It printed more than ${MOST / 1024 / 1024} MB and was stopped.`
-        : printed.err.text();
+        : stripVTControlCharacters(printed.err.text());
       if (cancelled) {
         if (soft) return resolve({ code: 130, out, err: err || 'Stopped by user.' });
         return reject(new Stopped());
@@ -484,9 +486,10 @@ export function exec(
       const code = late ? 124 : flooded ? 1 : (exit ?? 1);
       if (code === 0 || soft) return resolve({ code, out, err });
       const what = late ? 'timed out' : `failed (${code})`;
+      const said = err || stripVTControlCharacters(out);
       reject(
         new Error(
-          `${bin} ${args.slice(0, 3).join(' ')} ${what}: ${(err || out).slice(-600).toWellFormed()}`,
+          `${bin} ${args.slice(0, 3).join(' ')} ${what}: ${said.slice(-600).toWellFormed()}`,
         ),
       );
     });

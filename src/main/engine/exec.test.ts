@@ -105,6 +105,19 @@ describe('exec', () => {
     await expect(sh('echo broken >&2; exit 3')).rejects.toThrow(/failed \(3\): broken/);
   });
 
+  it('takes the colors for a terminal out of what went wrong, and out of nothing else', async () => {
+    const red = (text: string) => `printf '\\033[31m${text}\\033[0m'`;
+
+    // The output can be a file that is read with git, and such a file can hold colors.
+    expect(await sh(`${red('data')}; ${red('broken')} >&2; exit 3`, { soft: true })).toEqual({
+      code: 3,
+      out: '\u001b[31mdata\u001b[0m',
+      err: 'broken',
+    });
+    // Some tools say on the standard output what went wrong.
+    await expect(sh(`${red('broken')}; exit 3`)).rejects.toThrow(/failed \(3\): broken$/);
+  });
+
   it('returns the failure when it is asked to', async () => {
     expect(await sh('echo broken >&2; exit 3', { soft: true })).toEqual({
       code: 3,
