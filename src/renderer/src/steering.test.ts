@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
+import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
 import {
   ahead,
@@ -19,6 +19,7 @@ import {
   hint,
   idle,
   paced,
+  partly,
   queue,
   rhythm,
   routine,
@@ -310,6 +311,170 @@ describe('coming', () => {
       'Helm is off, so it starts no run of "Price watch" now.',
     );
   });
+
+  it('says that a run which is due comes after the quiet hours', () => {
+    const helm = { on: true, busy: false, pace, rests: true as const };
+    const rest = { atWork: false, stop: null };
+    const said = (at: string | null) => coming('Radar', { ok: true, at }, helm, rest);
+
+    expect(said('2026-12-24T12:00:00.000Z')).toBe(
+      'A run of Radar is due now. Helm starts it after the quiet hours.',
+    );
+    expect(said(null)).toContain('Helm starts its first run after the quiet hours.');
+  });
+
+  it('says of an agent that failed again and again what the fault is, and what starts it again', () => {
+    const next: Due = { ok: false, why: 'stopped', detail: 'EACCES: permission denied' };
+    const helm = { on: true, busy: false, pace };
+
+    expect(coming('Radar', next, helm, { atWork: false, stop: null })).toBe(
+      'Helm starts no run of Radar now, because its last 3 runs failed with the same fault: "EACCES: permission denied". Correct that, then run Radar yourself. When that goes well, Helm starts it again.',
+    );
+  });
+
+  it('says on the switch of Radar that Helm left a run out, and why', () => {
+    const due = { on: true, next: { ok: true, at: '2026-12-26T10:00:00.000Z' } as const };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due };
+    const passed = '2026-12-25T10:00:00.000Z';
+    const works = { atWork: false, stop: null };
+    const now = new Date('2026-12-25T12:00:00.000Z');
+
+    expect(upcoming('radar', { ...helm, passed }, works, now, 'UTC')).toBe(
+      'Helm left out a run of Radar on 25 December 2026 at 10:00, because nothing that Radar reads had changed. The next run of Radar is due on 26 December 2026 at 10:00. Helm starts it at its first look after that.',
+    );
+    expect(upcoming('beacon', { ...helm, passed }, works, now, 'UTC')).not.toContain('left out');
+    expect(upcoming('radar', { ...helm, on: false, passed }, works, now, 'UTC')).toBe(
+      'Helm is off, so it starts no run of Radar now.',
+    );
+  });
+
+  it('says on the switch of Beacon that it gets no content task any more', () => {
+    const due = { on: true, next: { ok: true, at: null } as const };
+    const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due, content };
+    const works = { atWork: false, stop: null };
+
+    expect(upcoming('beacon', helm, works)).toMatch(
+      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\. .* Beacon has not run/,
+    );
+    expect(runs('beacon', helm, works)).toBe(false);
+    expect(upcoming('radar', helm, works)).not.toContain('Beacon');
+    expect(runs('radar', helm, works)).toBe(true);
+  });
+});
+
+describe('a weekly limit that Helm leaves to the user', () => {
+  const claude: Saving = { plans: [{ tool: 'claude', used: 87 }], until: '2026-12-28T09:00:00Z' };
+  const both: Saving = {
+    plans: [
+      { tool: 'agy', used: 86 },
+      { tool: 'claude', used: 91 },
+    ],
+    until: null,
+  };
+  const free = { atWork: false, stop: null };
+  const calm: Forge = { task: null, step: null };
+  const due = (saves?: Saving, on = true) => ({
+    on,
+    next: { ok: true, at: null, ...(saves ? { saves } : {}) } as Due,
+  });
+  const giving = (more: Partial<Giving> = {}): Giving => ({
+    ...{ on: true, next: 4, today: 1, again: null },
+    ...more,
+  });
+  const helm = (more: Partial<Helm> = {}): Helm => ({
+    ...{ on: true, busy: false, looks: at, waits: [], rounds: [], agents: [], pace },
+    ...{ radar: due(), beacon: due(), signal: due(), forge: giving() },
+    ...more,
+  });
+
+  it('is said on the switch of an agent, with the time when Helm goes on', () => {
+    const held = helm({ radar: due(claude), signal: due(both), rests: true });
+
+    expect(upcoming('radar', held, free, new Date(at), 'UTC')).toBe(
+      "Claude's weekly limit is 87% used. Helm starts no run of Radar before Monday at 09:00.",
+    );
+    expect(runs('radar', held, free)).toBe(false);
+    // No tool named a time.
+    expect(upcoming('signal', held, free)).toBe(
+      "Gemini's weekly limit is 86% used, and Claude's 91%. Helm starts no run of Signal now.",
+    );
+    expect(runs('beacon', held, free)).toBe(true);
+    // A press on the button starts a run all the same.
+    expect(upcoming('radar', held, { atWork: true, stop: null })).toBe('Radar is at work now.');
+    expect(runs('radar', held, { atWork: true, stop: null })).toBe(true);
+  });
+
+  it('is said on the switch of Forge, and in short beside the number of its tasks', () => {
+    const { forge } = helm({ forge: giving({ saves: claude, again: at }) });
+    const held = helm({ forge });
+
+    expect(ahead(held, calm, [], 'UTC')).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge no task before Monday at 09:00.",
+    );
+    expect(gets(held, calm)).toBe(false);
+    expect(spare(held, true)).toBe('Helm waits for the weekly limit');
+    // There is none tomorrow either.
+    const last = helm({ forge: giving({ saves: claude, today: 3 }) });
+    expect([ahead(last, calm, [], 'UTC'), spare(last, true)]).toEqual([
+      ahead(held, calm, [], 'UTC'),
+      spare(held, true),
+    ]);
+    // What holds a task back in any case is said before it.
+    for (const more of [{ next: null }, { today: 3, next: null }, { stopped: 'EACCES' }]) {
+      const other = helm({ forge: giving(more) });
+      const same = helm({ forge: giving({ ...more, saves: claude }) });
+      expect(ahead(same, calm, [])).toBe(ahead(other, calm, []));
+      expect(gets(same, calm)).toBe(gets(other, calm));
+      expect(spare(same, true)).toBe(spare(other, true));
+    }
+  });
+
+  it('is said on the switch of Beacon when only a content task waits for it', () => {
+    const said = (content: Giving, saves?: Saving) => {
+      const all = helm({ content, beacon: due(saves) });
+      return [runs('beacon', all, free), upcoming('beacon', all, free, new Date(at), 'UTC')];
+    };
+    const task =
+      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.";
+
+    expect(said(giving({ saves: claude }))).toEqual([
+      false,
+      `${task} Beacon has not run for this project yet. Helm starts its first run at its next look.`,
+    ]);
+    // No task is there, or the limit is said of the run already.
+    expect(said(giving({ saves: claude, next: null }))[0]).toBe(true);
+    expect(said(giving({ saves: claude }), claude)).toEqual([
+      false,
+      "Claude's weekly limit is 87% used. Helm starts no run of Beacon before Monday at 09:00.",
+    ]);
+  });
+
+  it('is said beside the next look when all waits, and else only what waits is named', () => {
+    const all = helm({ saves: claude, radar: due(claude), forge: giving({ saves: claude }) });
+    expect(
+      paced({ ...all, strain: 'heat', quiet: { from: '22:00', to: '07:00' }, rests: true }),
+    ).toBe("Claude's weekly limit is 87% used");
+    expect(partly(all, true)).toBeNull();
+    expect(partly(helm(), true)).toBeNull();
+
+    const forge = giving({ saves: claude });
+    const only = (more: Partial<Helm>, gives = true) => partly(helm(more), gives, 'UTC');
+    expect(only({ forge })).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge no task before Monday at 09:00.",
+    );
+    expect(only({ forge, content: forge, signal: due(claude) })).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge and Beacon no task and starts no run of Signal before Monday at 09:00.",
+    );
+    const own = { id: 1, next: due(claude).next };
+    expect(only({ radar: due(claude), signal: due(claude), agents: [own] })).toBe(
+      "Claude's weekly limit is 87% used. Helm starts no run of Radar, Signal or one of your agents before Monday at 09:00.",
+    );
+    // Nothing waits for it: the switch is off, or there is no task.
+    expect(only({ forge }, false)).toBeNull();
+    expect(only({ forge: giving({ saves: claude, next: null }) })).toBeNull();
+    expect(only({ signal: due(claude, false) })).toBeNull();
+  });
 });
 
 describe('busy', () => {
@@ -327,7 +492,7 @@ describe('errand', () => {
   it('says all that follows from the switch, before the user turns it on', () => {
     expect(errand(false, pace)).toEqual([
       'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most 3 times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits 30 minutes. It gives Forge that task again after the tasks that were not tried yet.',
-      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
+      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When every check passed, the second reading left nothing to correct and there is nothing in the change for you to look at first, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
       'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
     ]);
     const other = errand(false, { ...pace, day: 5, retry: 45 })[0];
@@ -398,6 +563,12 @@ describe('ahead', () => {
     expect(ahead(helm({ next: 9 }), rest, tasks)).toContain('gives Forge task 9.');
   });
 
+  it('says that Forge gets its task after the quiet hours', () => {
+    expect(ahead({ ...helm(), rests: true }, rest, tasks)).toMatch(
+      /^After the quiet hours, Helm gives Forge the task "Fix the login"\. It gave/,
+    );
+  });
+
   it('says until when Helm waits after a try in which Forge did no work', () => {
     const waits = helm({ today: 1, again: '2026-12-25T12:30:00.000Z' });
 
@@ -424,6 +595,17 @@ describe('ahead', () => {
     );
     expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('a task 4 times today');
     expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
+  });
+
+  it('says that Forge gets no task any more after the same fault each time, and what ends that', () => {
+    const halted = helm({ stopped: 'git could not make the work folder.', again: at });
+
+    expect(ahead(halted, rest, tasks)).toBe(
+      'Helm gives Forge no task now, because its work failed 3 times in a row with the same fault: "git could not make the work folder.". Correct that, then have Forge work on a task. When that goes well, Helm goes on.',
+    );
+    expect(gets(halted, rest)).toBe(false);
+    expect(gets(helm({ stopped: 'x', today: 3 }), rest)).toBe(false);
+    expect(spare(halted, true)).toBe('Helm stopped after 3 failures');
   });
 
   it('says what Forge works on now, and which step goes on', () => {
@@ -791,6 +973,13 @@ describe('paced', () => {
   it('says how often Helm looks, and nothing of that while no look comes by itself', () => {
     expect(paced({ looks: at, pace })).toBe('Every 10 minutes');
     expect(paced({ looks: null, pace })).toBe('Only when you have it look');
+  });
+
+  it('says what Helm waits for while the Mac holds it back', () => {
+    const words = (strain: Strain) => paced({ looks: at, pace, strain });
+    expect(words('heat')).toBe('Helm waits until the Mac is cooler');
+    expect(words('battery')).toBe('Helm waits until the Mac is plugged in');
+    expect(words('memory')).toBe('Helm waits until the Mac has free memory');
   });
 });
 

@@ -818,6 +818,29 @@ describe('openDesk', () => {
     }
   });
 
+  it('sets the quiet hours and takes them away, and shows what the app has then', async () => {
+    const hours = { from: '22:00', to: '07:00' };
+    let now: object = helm;
+    const known = () => Promise.resolve(now);
+    const quiet = vi.fn((_: string, to: object | null) => {
+      now = { ...helm, ...(to ? { quiet: to } : {}) };
+      return known();
+    });
+    const desk = openDesk(project, app({ helm: { known, quiet } }));
+    desk.listen(() => {});
+
+    desk.acts.quiet(hours);
+    expect(desk.now().doing.helm).toBe('quiet');
+    await settle();
+    expect(quiet).toHaveBeenLastCalledWith(project.name, hours);
+    expect(desk.now().facts.helm?.quiet).toEqual(hours);
+
+    desk.acts.quiet(null);
+    await settle();
+    expect(quiet).toHaveBeenLastCalledWith(project.name, null);
+    expect(desk.now().facts.helm).not.toHaveProperty('quiet');
+  });
+
   it('sends the first answer about Forge alone, and none while nobody is asked', async () => {
     const wait = later<object>();
     const answer = vi.fn(() => wait.promise);
@@ -1145,6 +1168,65 @@ describe('openDesk', () => {
 
     stop();
     expect(unsub).toHaveBeenCalledOnce();
+  });
+
+  describe('while nobody can see the page', () => {
+    /** A page whose window the user can hide. */
+    const page = () => {
+      const own = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => false });
+      vi.stubGlobal('document', own);
+      return (hidden: boolean) => {
+        own.hidden = hidden;
+        own.dispatchEvent(new Event('visibilitychange'));
+      };
+    };
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it('asks the app for nothing, and asks at once when the page is seen again', async () => {
+      const hide = page();
+      let push: (project: string | null) => void = () => {};
+      const known = vi.fn(() => Promise.resolve(board(['One'])));
+      const desk = openDesk(project, {
+        ...app({ board: { known } }),
+        events: {
+          onChanged: (heard) => {
+            push = heard;
+            return () => {};
+          },
+        },
+      });
+      const stop = desk.listen(() => {});
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(2);
+
+      hide(true);
+      await vi.advanceTimersByTimeAsync(LOOK * 30);
+      push('thing');
+      await settle();
+      expect(known).toHaveBeenCalledTimes(2);
+
+      hide(false);
+      await settle();
+      expect(known).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(4);
+
+      stop();
+      hide(false);
+      await vi.advanceTimersByTimeAsync(LOOK);
+      expect(known).toHaveBeenCalledTimes(4);
+    });
+
+    it('still looks for a user who types in it', async () => {
+      const hide = page();
+      const known = vi.fn(() => Promise.resolve(board(['One'])));
+      openDesk(project, app({ board: { known } })).listen(() => {});
+      hide(true);
+      Object.assign(document, { hasFocus: () => true });
+      await vi.advanceTimersByTimeAsync(LOOK);
+
+      expect(known).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('runs Beacon content work independently of Forge without touching facts.forge', async () => {

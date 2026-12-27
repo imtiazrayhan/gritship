@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec, halted, Stopped, stopScope, withScope } from './exec';
+import { exec, halted, LEFT_OUT, Stopped, stopScope, stopwatch, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -24,6 +24,16 @@ describe('exec', () => {
 
   it('returns what the program wrote and its exit code', async () => {
     expect(await sh('echo out; echo err >&2')).toEqual({ code: 0, out: 'out\n', err: 'err\n' });
+  });
+
+  it('says why a program failed without a secret that it printed', async () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    // The cut at 600 letters goes through the key.
+    const failed = sh(`echo 'Refused: ${key} ${'x'.repeat(580)}' >&2; exit 3`);
+
+    await expect(failed).rejects.toThrow('[secret]');
+    await expect(failed).rejects.not.toThrow('a1B2');
   });
 
   it('writes the input to the program', async () => {
@@ -55,8 +65,67 @@ describe('exec', () => {
     expect((await sh('printf 0123456789')).out).toBe('0123456789');
   });
 
+  it('keeps the beginning too when it is told how much, and says where the middle is missing', async () => {
+    const script = 'printf 0123456789; printf abcdefghij >&2; printf XY; printf Z >&2';
+
+    expect(await sh(script, { first: 3, last: 4 })).toEqual({
+      code: 0,
+      out: `012\n${LEFT_OUT}\n89XY`,
+      err: `abc\n${LEFT_OUT}\nhijZ`,
+    });
+    // Nothing is missing here: both parts together hold all of it.
+    expect((await sh('printf 0123456', { first: 3, last: 4 })).out).toBe('0123456');
+    expect((await sh('printf 01', { first: 3, last: 4 })).out).toBe('01');
+  });
+
+  it('keeps both parts of an output that comes in many pieces', async () => {
+    const { out } = await sh(
+      'n=0; while [ $n -lt 3000 ]; do n=$((n+1)); echo "line $n"; done; echo the end',
+      { first: 20, last: 34 },
+    );
+
+    // 20 letters from the beginning and 34 from the end.
+    expect(out).toBe(`line 1\nline 2\nline 3\n${LEFT_OUT}\n 2998\nline 2999\nline 3000\nthe end\n`);
+  });
+
+  it('leaves no half of a letter where it cuts', async () => {
+    // Each of these is two units of the text. Half of one makes a request to a model fail.
+    const script = 'printf 😀😀😀😀; printf 😀😀😀😀 >&2; exit 3';
+
+    const cut = await sh(script, { first: 1, last: 3, soft: true });
+    expect(cut.out).toBe(`\uFFFD\n${LEFT_OUT}\n\uFFFD😀`);
+    expect(cut.err).toBe(cut.out);
+    // Where nothing is left out, both parts together are the text again.
+    expect((await sh('printf 😀😀', { first: 1, last: 3 })).out).toBe('😀😀');
+    // The error holds the last 600 units, and the cut falls into the first letter.
+    const long = "{ printf 😀; printf 'x%.0s' $(seq 1 599); } >&2; exit 3";
+    await expect(sh(long)).rejects.toThrow(/: \uFFFDx{599}$/);
+  });
+
+  it('ends a program that prints without end when all of it would be kept', async () => {
+    // Text of more than 512 MB is an error in V8, and it would come where nobody catches it.
+    const did = await exec('/usr/bin/yes', [], { soft: true, timeout: 60_000 });
+
+    expect(did.code).toBe(1);
+    expect(did.err).toBe('It printed more than 64 MB and was stopped.');
+    await expect(exec('/usr/bin/yes', [], { timeout: 60_000 })).rejects.toThrow(/more than 64 MB/);
+  });
+
   it('throws when the program fails, with the end of what it wrote', async () => {
     await expect(sh('echo broken >&2; exit 3')).rejects.toThrow(/failed \(3\): broken/);
+  });
+
+  it('takes the colors for a terminal out of what went wrong, and out of nothing else', async () => {
+    const red = (text: string) => `printf '\\033[31m${text}\\033[0m'`;
+
+    // The output can be a file that is read with git, and such a file can hold colors.
+    expect(await sh(`${red('data')}; ${red('broken')} >&2; exit 3`, { soft: true })).toEqual({
+      code: 3,
+      out: '\u001b[31mdata\u001b[0m',
+      err: 'broken',
+    });
+    // Some tools say on the standard output what went wrong.
+    await expect(sh(`${red('broken')}; exit 3`)).rejects.toThrow(/failed \(3\): broken$/);
   });
 
   it('returns the failure when it is asked to', async () => {
@@ -84,6 +153,58 @@ describe('exec', () => {
     expect(started).toBeGreaterThan(0);
     await expect.poll(() => alive(started)).toBe(false);
     await expect(sh('sleep 30', { timeout: 300 })).rejects.toThrow(/timed out/);
+  });
+
+  it('does not count the sleep of the Mac against the time of a program', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const go = path.join(dir, 'go');
+    // The clock of the timers goes on while the Mac sleeps. When it wakes, a timer that came due
+    // in the meantime runs at once, however long the sleep was.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sleep = () => vi.advanceTimersToNextTimer();
+    try {
+      const script = `while [ ! -f "${go}" ]; do /bin/sleep 0.05; done; echo done`;
+      const run = sh(script, { timeout: 20 * 60_000, soft: true });
+      for (let nights = 0; nights < 5; nights++) sleep();
+      fs.writeFileSync(go, '');
+
+      expect(await run).toEqual({ code: 0, out: 'done\n', err: '' });
+
+      // Awake, the time ends as before.
+      const long = sh('exec /bin/sleep 30', { timeout: 20 * 60_000, soft: true });
+      let ended = false;
+      void long.then(() => (ended = true));
+      sleep();
+      vi.advanceTimersByTime(19 * 60_000);
+      await new Promise((wait) => setImmediate(wait));
+      expect(ended).toBe(false);
+      vi.advanceTimersByTime(60_000);
+      expect((await long).code).toBe(124);
+    } finally {
+      vi.useRealTimers();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts the time of the work of many programs, and a sleep of the Mac as one part of it', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const time = stopwatch();
+      expect(time.minutes()).toBe(0);
+      vi.advanceTimersByTime(3 * 60_000);
+      expect(time.minutes()).toBe(3);
+      // A night: the timer that came due in it runs once when the Mac wakes.
+      vi.advanceTimersToNextTimer();
+      expect(time.minutes()).toBeLessThan(3.2);
+
+      const before = time.minutes();
+      time.stop();
+      vi.advanceTimersByTime(60_000);
+      expect(time.minutes()).toBe(before);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('hands on each whole line of the output as it comes', async () => {

@@ -1,11 +1,32 @@
 import { known as agentsOf } from './engine/agents';
 import { known as beaconOf } from './engine/beacon';
-import { known as boardOf } from './engine/board';
+import { failing, known as boardOf } from './engine/board';
 import { known as forgeOf } from './engine/forge';
 import { known as helmOf } from './engine/helm';
 import { list } from './engine/project';
 import { known as signalOf } from './engine/signal';
+import type { Task } from '../shared/board';
 import type { ProjectSummary } from './menu';
+
+/**
+ * True when an open task on which no agent works waits for the owner. The screens count the same
+ * way, in `standing` of src/renderer/src/counting.ts, and the two numbers stand side by side.
+ */
+export function waits(task: Task): boolean {
+  const asked = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
+  if (asked?.by === 'helm' && asked.asks === true) return true;
+  const did = task.forged;
+  if (!did) {
+    return (
+      task.outside?.able === true ||
+      (task.priority === 'p1' && task.auto === false && task.by !== 'you')
+    );
+  }
+  if (!did.ok) return did.why !== 'later';
+  if (failing(did.checks) || !did.released?.ok) return true;
+  // The main branch has the change. Only a release that failed is left for the owner.
+  return did.released.test === 'broke' || failing(did.released.trial?.end);
+}
 
 /** Counts items waiting for the user and detects any active agent across all projects. */
 export function summarizeProjects(): {
@@ -35,13 +56,7 @@ export function summarizeProjects(): {
     for (const task of b.tasks) {
       if (task.closed) continue;
       if (f.task === task.id || bc.work?.task === task.id) continue;
-      const lastNote = task.notes?.findLast((n) => n.by !== 'forge' && n.by !== 'beacon');
-      const hasQuestion = lastNote?.by === 'helm' && lastNote.asks === true;
-      const hasChange =
-        task.forged !== undefined && (task.forged.ok || task.forged.why !== 'later');
-      const needsApproval = !task.forged && task.outside?.able === true;
-      const p1Owner = !task.forged && task.priority === 'p1' && !task.auto && task.by !== 'you';
-      if (hasQuestion || hasChange || needsApproval || p1Owner) projectWaiting++;
+      if (waits(task)) projectWaiting++;
     }
     waiting += projectWaiting;
 

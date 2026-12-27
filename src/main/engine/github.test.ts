@@ -11,7 +11,7 @@ import type { Unlisted } from '../../shared/board';
 import { add, reads, run } from './agents';
 import type { Job } from './ask';
 import { known as boardOf, type Look } from './board';
-import { ALERTS, alerts, ISSUES, issues, reason, runs, RUNS, type Io } from './github';
+import { ALERTS, alerts, ISSUES, issues, pull, reason, runs, RUNS, type Io } from './github';
 import { LOOKS } from './radar';
 import { turnGithub } from './services';
 
@@ -223,7 +223,15 @@ describe('reason', () => {
       ['off', 1, 'gh: Dependabot alerts are not available for archived repositories. (HTTP 403)'],
       ['offline', 1, 'error connecting to api.github.com\ncheck your internet connection'],
       ['offline', 1, 'dial tcp: lookup api.github.com: no such host'],
-      ['failed', 1, 'gh: API rate limit exceeded for user ID 1. (HTTP 403)'],
+      ['limit', 1, 'gh: API rate limit exceeded for user ID 1. (HTTP 403)'],
+      [
+        'limit',
+        1,
+        'HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/x)',
+      ],
+      ['limit', 1, 'gh: You have triggered an abuse detection mechanism. (HTTP 403)'],
+      ['limit', 1, 'gh: Too Many Requests (HTTP 429)'],
+      ['limit', 1, '{"errors":[{"type":"RATE_LIMITED"}]}'],
       ['failed', 1, 'Unknown JSON field: "databaseId"'],
       ['failed', 127, ''],
     ];
@@ -231,6 +239,19 @@ describe('reason', () => {
       expect(reason({ code, out: '', err }), err).toBe(why);
       // gh api prints what GitHub answered on its standard output.
       expect(reason({ code, out: err, err: '' }), err).toBe(why);
+    }
+  });
+
+  it('reads nothing into the name of the repo, which can hold any of those words', () => {
+    for (const name of ['owner/disabled-list', 'owner/saml-toolkit', 'rate-limit/timeout']) {
+      const at = `https://api.github.com/repos/${name}`;
+      const cases: [Unlisted, string][] = [
+        ['access', `HTTP 404: Not Found (${at}/actions/runs)`],
+        ['signin', `HTTP 401: Bad credentials (${at}/actions/runs)`],
+        ['failed', `HTTP 500: Server Error (${at}/actions/runs)`],
+        ['off', `the '${name}' repository has disabled issues`],
+      ];
+      for (const [why, err] of cases) expect(reason({ code: 1, out: '', err }), err).toBe(why);
     }
   });
 });
@@ -421,6 +442,20 @@ describe('the open issues', () => {
     });
   });
 
+  it('are given without a secret that somebody put into one', async () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    rows([issue({ title: `It prints ${key}`, body: `Log in with postgres://app:${key}@db/x` })]);
+
+    const found = await asked(issues(io));
+
+    expect(found?.text).toContain('- Issue 12: It prints ghp_[secret]');
+    expect(found?.text).toContain('postgres://app:[secret]@db/x');
+    expect(found?.text).not.toContain(key);
+    // Nor a part of one, when the cut of the text goes through it.
+    rows([issue({ body: `${'a '.repeat(285)}postgres://app:${key}@db/x` })]);
+    expect((await asked(issues(io)))?.text).not.toContain('a1B2');
+  });
+
   it('are cut to size, without what GitHub hides from a reader', async () => {
     rows([
       issue({
@@ -595,5 +630,71 @@ describe('what an agent gets from GitHub', () => {
     expect(prompt).toContain('<data name="issues">\nGritShip could not get this list.\n</data>');
     // No word of a stranger was in the request.
     expect(boardOf('thing', root).tasks).toMatchObject([{ auto: true }]);
+  });
+});
+
+describe('the pull request of a change', () => {
+  const at = '2026-12-24T10:00:00Z';
+  const open = {
+    closedAt: null,
+    headRefName: 'gritship/task-3',
+    isCrossRepository: false,
+    mergedAt: null,
+    number: 12,
+    state: 'OPEN',
+  };
+  const seen = { number: 12, head: 'gritship/task-3' };
+
+  it('is read with one call that changes nothing', async () => {
+    rows(open);
+
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: null });
+    expect(await pull(REPO, 'gritship/task-3', bin)).toEqual({ ...seen, end: null });
+
+    const fields = 'closedAt,headRefName,isCrossRepository,mergedAt,number,state';
+    expect(calls().map(({ args }) => args)).toEqual([
+      ['pr', 'view', '12', '--repo', 'owner/thing', '--json', fields],
+      ['pr', 'view', 'gritship/task-3', '--repo', 'owner/thing', '--json', fields],
+    ]);
+  });
+
+  it('says whether it was merged or closed, and when', async () => {
+    const date = '2026-12-24T10:00:00.000Z';
+    // GitHub gives both dates for one that was merged.
+    rows({ ...open, state: 'MERGED', mergedAt: at, closedAt: at });
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: { as: 'merged', at: date } });
+    rows({ ...open, state: 'CLOSED', closedAt: at });
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: { as: 'closed', at: date } });
+  });
+
+  it('is nothing when GitHub has none, gives no answer, or answers in another form', async () => {
+    gh({ code: 1, err: 'no pull requests found for branch "gritship/task-3"' });
+    expect(await pull(REPO, 'gritship/task-3', bin)).toBeNull();
+    gh({ code: 4, err: 'To get started with GitHub CLI, please run:  gh auth login' });
+    expect(await pull(REPO, 12, bin)).toBeNull();
+    for (const bad of [
+      [open],
+      {},
+      { ...open, state: 'MERGED' },
+      { ...open, state: 'CLOSED', closedAt: 'soon' },
+      { ...open, state: 'DRAFT', closedAt: at },
+      { ...open, number: '12' },
+      { ...open, headRefName: '--web' },
+      // A fork can have a branch of the same name.
+      { ...open, isCrossRepository: true },
+    ]) {
+      rows(bad);
+      expect(await pull(REPO, 12, bin), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it('starts nothing without gh, and for a project that has no repo on GitHub', async () => {
+    rows(open);
+
+    expect(await pull(REPO, 12, null)).toBeNull();
+    for (const repo of [null, 'https://example.com', 'https://gitlab.com/owner/thing']) {
+      expect(await pull(repo, 12, bin)).toBeNull();
+    }
+    expect(calls()).toEqual([]);
   });
 });

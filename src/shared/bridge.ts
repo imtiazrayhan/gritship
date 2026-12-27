@@ -5,8 +5,9 @@ import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
+import type { Finding } from './doctor';
 import type { Forge, Forging, Patch } from './forge';
-import type { Helm } from './helm';
+import type { Helm, Quiet } from './helm';
 import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
 import type { Prefs } from './prefs';
 import type { Known, Read } from './profile';
@@ -28,6 +29,8 @@ export interface Bridge {
     state(): Promise<AiState>;
     /** Runs agy's limits test: six small jobs on the user's Google plan. */
     testAgy(): Promise<AiState>;
+    /** What else is not in place on this Mac, such as a sign-in of gh. Nothing is changed. */
+    missing(): Promise<Finding[]>;
   };
   projects: {
     list(): Promise<Project[]>;
@@ -113,6 +116,11 @@ export interface Bridge {
     beacon(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
+    /**
+     * Sets the hours in which Helm starts nothing by itself for a project, or takes them away with
+     * null. What goes on already goes on, and what the user starts always runs.
+     */
+    quiet(name: string, quiet: Quiet | null): Promise<Helm>;
     /**
      * Says whether Forge starts the work of a new project, where `asks` says that the owner is to be
      * asked. A yes switches on that Helm gives Forge tasks, and Helm gives it one at once. The first

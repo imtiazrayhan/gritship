@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { exec, withScope } from './exec';
+import { withCloneLock } from './git';
+import { only } from './outer';
 import {
   add,
   answers,
@@ -27,6 +30,7 @@ const temp = (name: string) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -253,6 +257,7 @@ describe('add', () => {
     expect(
       JSON.parse(fs.readFileSync(path.join(root, 'thing/project.json'), 'utf8')),
     ).toMatchObject({ repo: 'https://github.com/Owner/Thing', site: null });
+    expect(fs.statSync(path.join(root, 'thing/project.json')).mode & 0o777).toBe(0o600);
     expect(list(root)).toEqual([project]);
     expect(drafts(root)).toEqual([]);
   });
@@ -348,6 +353,19 @@ describe('add', () => {
     expect(fs.existsSync(root)).toBe(false);
   });
 
+  it('clones nothing onto a disk that is almost full', async () => {
+    const root = freshRoot();
+    const io = { root, full: () => Promise.resolve(true) };
+
+    const added = await add('github.com/owner/thing', { ...io, remotes: () => [origin()] });
+
+    expect(added).toEqual({ ok: false, why: 'space', detail: null });
+    expect(fs.existsSync(root) ? fs.readdirSync(root) : []).toEqual([]);
+    // A website takes no space.
+    const site = { ...io, reach: () => Promise.resolve(true) };
+    expect(await add('example.com', site)).toMatchObject({ ok: true });
+  });
+
   it('leaves nothing behind when the clone fails halfway', async () => {
     const root = freshRoot();
     const broken = origin();
@@ -361,6 +379,28 @@ describe('add', () => {
     expect(added.ok === false && added.detail).toBeTruthy();
     expect(fs.readdirSync(root)).toEqual([]);
     expect(list(root)).toEqual([]);
+  });
+
+  // `core.hooksPath` can be the name of a folder in each repo. The hooks in it are then code of the
+  // repo, and git would run them outside the sandbox as soon as the project is added.
+  it('runs no hook of the repo, and none of the owner, when it clones', async () => {
+    const from = origin();
+    const ran = path.join(temp('gritship-ran-'), 'ran');
+    fs.mkdirSync(path.join(from, '.githooks'));
+    commit(from, '.githooks/post-checkout', `#!/bin/sh\necho ran > '${ran}'\nexit 1\n`);
+    fs.chmodSync(path.join(from, '.githooks/post-checkout'), 0o755);
+    commit(from, 'README.md', '# A product with hooks\n');
+    const settings = path.join(temp('gritship-git-'), 'gitconfig');
+    fs.writeFileSync(settings, '[core]\n\thooksPath = .githooks\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', settings);
+
+    const added = await add('github.com/owner/thing', {
+      root: freshRoot(),
+      remotes: () => [from],
+    });
+
+    expect(fs.existsSync(ran)).toBe(false);
+    expect(added.ok).toBe(true);
   });
 
   it('adds a website that answers', async () => {
@@ -393,6 +433,24 @@ describe('add', () => {
     const added = await add('exmaple.com', { root, reach: async () => false });
 
     expect(added).toEqual({ ok: false, why: 'silent', detail: 'exmaple.com' });
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
+  it('adds no website with a name that no computer of the internet has, and asks for none', async () => {
+    const root = freshRoot();
+    const asked: string[] = [];
+    const reach = async (url: string) => asked.push(url) > 0;
+
+    for (const link of [
+      'http://app.localhost:3000/',
+      'https://nas.local/',
+      'https://metadata.google.internal/',
+      'https://router.home.arpa/',
+    ]) {
+      expect(await add(link, { root, reach }), link).toMatchObject({ ok: false, why: 'link' });
+    }
+
+    expect(asked).toEqual([]);
     expect(fs.existsSync(root)).toBe(false);
   });
 
@@ -514,6 +572,20 @@ describe('refresh', () => {
     expect(readme(clone)).toBe('# A product\n');
   });
 
+  // git that is ended while it sets the files has written some of them, and its list does not name
+  // them. No later git takes such a file away when the repo does not have it any more.
+  it('takes away a file that the repo does not have', async () => {
+    const { from, clone } = await cloned();
+    commit(from, '.gitignore', 'dist/\n');
+    fs.writeFileSync(path.join(clone, 'left.md'), 'of a state that is gone\n');
+    fs.mkdirSync(path.join(clone, 'dist'));
+    fs.writeFileSync(path.join(clone, 'dist', 'left.js'), 'of a state that is gone\n');
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(fs.readdirSync(clone).sort()).toEqual(['.git', '.gitignore', 'README.md']);
+  });
+
   it('gives a second request for the same clone the refresh that is going on', async () => {
     const { from, clone } = await cloned();
     const other = await cloned();
@@ -535,6 +607,41 @@ describe('refresh', () => {
     commit(from, 'NEWER.md', 'newer\n');
     expect(await refresh(clone)).toBeNull();
     expect(fs.readFileSync(path.join(clone, 'NEWER.md'), 'utf8')).toBe('newer\n');
+  });
+
+  // Forge fetches into the same clone. Of two fetches at once, one empties the file that says what
+  // the other one got, and that one then cannot name it.
+  it('waits for the work of Forge on the same clone, and not for work on another', async () => {
+    const { from, clone } = await cloned();
+    const other = await cloned();
+    commit(from, 'NEW.md', 'new\n');
+    let end = () => {};
+    const forge = withCloneLock(clone, () => new Promise<void>((done) => (end = done)));
+
+    const waits = refresh(clone);
+    // Another clone is brought up to date three times meanwhile, which takes longer than once.
+    for (let times = 0; times < 3; times++) expect(await refresh(other.clone)).toBeNull();
+    expect(fs.existsSync(path.join(clone, 'NEW.md'))).toBe(false);
+    end();
+
+    await forge;
+    expect(await waits).toBeNull();
+    expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
+  });
+
+  it('fails neither one when an agent and Forge fetch at the same time', async () => {
+    const { clone } = await cloned();
+    const said: unknown[] = [];
+
+    // The second one begins a little later each time, so that it meets each step of the first.
+    for (let late = 0; late < 60; late += 4) {
+      const agent = refresh(clone);
+      await new Promise((done) => setTimeout(done, late));
+      const forge = withCloneLock(clone, () => newest(clone));
+      said.push(await agent, (await forge).ok);
+    }
+
+    expect(new Set(said)).toEqual(new Set([null, true]));
   });
 
   it('follows a repo whose history was written anew, or whose main branch got another name', async () => {
@@ -627,6 +734,15 @@ describe('list', () => {
     fs.writeFileSync(path.join(root, 'a-file'), '');
 
     expect(list(root).map((project) => project.name)).toEqual(['example.com']);
+  });
+
+  it("keeps a project with a name of the user's own network, which an earlier version added", () => {
+    const root = freshRoot();
+    fs.mkdirSync(path.join(root, 'nas.local'), { recursive: true });
+    const saved = { repo: null, site: 'https://nas.local/' };
+    fs.writeFileSync(path.join(root, 'nas.local', 'project.json'), JSON.stringify(saved));
+
+    expect(list(root)).toMatchObject([{ name: 'nas.local', site: 'https://nas.local/' }]);
   });
 
   it('trusts an address in project.json only in the form that the app writes', () => {
@@ -743,8 +859,8 @@ describe.skipIf(!online)('answers', () => {
     const fine = await serve(200);
     const refuses = await serve(403);
 
-    expect(await answers(fine.url)).toBe(true);
-    expect(await answers(refuses.url)).toBe(true);
+    expect(await answers(fine.url, 2000, only(fine.url))).toBe(true);
+    expect(await answers(refuses.url, 2000, only(refuses.url))).toBe(true);
 
     fine.close();
     refuses.close();
@@ -754,8 +870,24 @@ describe.skipIf(!online)('answers', () => {
     const gone = await serve(200);
     gone.close();
 
-    expect(await answers(gone.url, 2000)).toBe(false);
+    expect(await answers(gone.url, 2000, only(gone.url))).toBe(false);
     expect(await answers('https://no-such-host.invalid/', 2000)).toBe(false);
+  });
+
+  it('asks no program of this Mac, also when a name leads there', async () => {
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.end('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+
+    expect(await answers(`http://127.0.0.1:${port}/`, 2000)).toBe(false);
+    expect(await answers(`http://localhost:${port}/`, 2000)).toBe(false);
+    expect(asked).toEqual([]);
+
+    server.close();
   });
 });
 
@@ -765,13 +897,57 @@ describe('remove', () => {
     await add('example.com', { root, reach: async () => true });
     await add('example.org', { root, reach: async () => true });
 
-    expect(remove('../other', root).ok).toBe(false);
-    expect(remove('missing', root).ok).toBe(false);
-    expect(remove('', root).ok).toBe(false);
+    expect((await remove('../other', root)).ok).toBe(false);
+    expect((await remove('missing', root)).ok).toBe(false);
+    expect((await remove('', root)).ok).toBe(false);
 
-    expect(remove('example.com', root)).toEqual({ ok: true });
+    expect(await remove('example.com', root)).toEqual({ ok: true });
     expect(list(root).map((p) => p.name)).toEqual(['example.org']);
     expect(fs.existsSync(path.join(root, 'example.com'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'example.org'))).toBe(true);
+  });
+
+  // A tool gets a moment to end when it is told to. What it writes in that moment made a part of
+  // the folder anew, and then the project could not be added again.
+  it('leaves nothing behind when an agent still writes into the project', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    const folder = path.join(root, 'example.com');
+    const running = withScope('example.com', () =>
+      exec(
+        '/bin/sh',
+        [
+          '-c',
+          `trap 'end=1' TERM; echo > "$0/ready"; n=0; while [ $n -lt 8 ]; do mkdir -p "$0/clone/$n"; sleep 0.05; [ -z "$end" ] || n=$((n+1)); done`,
+          folder,
+        ],
+        { soft: true },
+      ),
+    );
+    while (!fs.existsSync(path.join(folder, 'ready'))) await new Promise((r) => setTimeout(r, 10));
+
+    const removing = remove('example.com', root);
+    // From the first moment on no agent finds it.
+    expect(list(root)).toEqual([]);
+    expect(await removing).toEqual({ ok: true });
+    await running;
+
+    expect(fs.readdirSync(root)).toEqual([]);
+    expect((await add('example.com', { root, reach: async () => true })).ok).toBe(true);
+  });
+
+  it('does not touch a project that got the name again meanwhile', async () => {
+    const root = freshRoot();
+    await add('example.com', { root, reach: async () => true });
+    const running = withScope('example.com', () =>
+      exec('/bin/sh', ['-c', 'trap "" TERM; sleep 0.3'], { soft: true, grace: 400 }),
+    );
+
+    const removing = remove('example.com', root);
+    expect((await add('example.com', { root, reach: async () => true })).ok).toBe(true);
+    expect(await removing).toEqual({ ok: true });
+    await running;
+
+    expect(list(root).map(({ name }) => name)).toEqual(['example.com']);
   });
 });

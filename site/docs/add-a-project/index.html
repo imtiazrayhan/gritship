@@ -102,11 +102,12 @@
           </tbody>
         </table>
       </div>
+      <p>For a repo that you have on this Mac, “Pick folder…” fills in the link: choose the folder, and GritShip takes the GitHub address out of its git settings. It still makes a clone of its own.</p>
       <p>These do not work:</p>
       <ul>
         <li><strong>A repo on GitLab or Bitbucket.</strong> Only repos on GitHub work for now.</li>
         <li><strong>A GitHub account without a repo,</strong> such as <code>github.com/you</code>.</li>
-        <li><strong>An address on your own network,</strong> such as <code>localhost</code> or a number. A website needs a public name with a dot in it.</li>
+        <li><strong>An address on your own network,</strong> such as <code>localhost</code>, a number, or a name that ends in <code>.local</code>, <code>.internal</code>, <code>.localhost</code> or <code>.home.arpa</code>. A name that leads to a machine there is refused too. A website needs a public name with a dot in it.</li>
         <li><strong>A link with a sign-in in it,</strong> such as <code>https://name:password@yoursite.com</code>. The sign-in would be written to a file and shown on the screen.</li>
       </ul>
 
@@ -144,7 +145,7 @@
         <li><p>Helm does its first round at once. It has these agents work one after the other, and the overview shows <a href="/docs/read-a-project#first-run">how far they are</a>.</p></li>
         <li><p>Then GritShip asks you <a href="#ask">whether Forge starts</a>. It asks only for a project with a repo, and only when the reading suggests Forge.</p></li>
       </ol>
-      <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
+      <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When <a href="/docs/tasks#weekly-limit">85% of its weekly limit</a> is used, they start nothing more by themselves on that plan until the limit starts again. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
       <p>An agent with the label “Not suggested” does not start. The overview says that it was left out, and “Suggested agents” in “Settings” says why. To have it start all the same, turn its switch on. GritShip sets the switches once: a later reading turns none of them on or off.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What starts by itself, and how to switch it off">
         <table>
@@ -152,8 +153,8 @@
             <tr><th scope="col">Agent</th><th scope="col">What it does without a press</th><th scope="col">How to switch it off</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 10 minutes, starts the other agents, and answers what you write under a task.</td><td>“Work by itself” on the screen of Helm. This stops all the agents.</td></tr>
-            <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open.</td><td>“Run every day” on the screen of Radar.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 10 minutes, starts the other agents, and answers what you write under a task.</td><td>“Run on autopilot” on the screen of Helm. This stops all the agents.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. In a project with a repo, Helm <a href="/docs/tasks#left-out">leaves out a run</a> that would get nothing new.</td><td>“Run every day” on the screen of Radar.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks, proposes new pages about once a week, and handles open content tasks that it can finish alone.</td><td>“Run every week” on the screen of Beacon.</td></tr>
             <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web, and writes drafts of emails, about once a day while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Nothing, until <a href="#ask">you say that it starts</a>. After that it changes the code for a task, on a branch of its own, for 3 tasks a day at most. Only for a project with a repo.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
@@ -162,10 +163,10 @@
       </div>
 
       <h3 id="ask">GritShip asks before Forge changes code</h3>
-      <p>Forge is the agent that changes code, so it does not start by itself. When the first round of the other agents has ended and at least one task is open, GritShip asks you once: “Start the work?” The question stands over the screen of the project, whichever one you have open. It has two answers:</p>
+      <p>Forge is the agent that changes code, so it does not start by itself. When the first round of the other agents has ended and at least one task is open, GritShip asks you once: “Start the work?” The question stands at the top of the project, whichever of its screens you have open, and you can go on with the app meanwhile. “Review tasks first” leads to the list of tasks and answers nothing. There are two answers:</p>
       <ul>
         <li><strong>“Start Forge now”</strong> turns on the switch “Take tasks from Helm”. Helm then gives Forge the most important task that Forge can do alone. It does so at once, or as soon as the job that is at work has ended. After that <a href="/docs/tasks#give">Helm goes on giving Forge tasks</a>, 3 a day at most, and the first one counts. When no task fits, Helm waits for one that does. A pull request can follow without another press, as the next part says.</li>
-        <li><strong>“Leave Forge off”</strong> leaves that switch off, and so does the Escape key. The other agents go on. You can still have Forge work on one task with the button on that task.</li>
+        <li><strong>“Leave Forge off”</strong> leaves that switch off. The other agents go on. You can still have Forge work on one task with the button on that task.</li>
       </ul>
       <p>GritShip takes the first answer and does not ask again for this project. To change it later, turn “Take tasks from Helm” on or off on the screen of Forge. When you turn that switch before the question comes, GritShip does not ask.</p>
       <p>Until you answer, Forge gets no task by itself. The question is there each time you open the project, also after you quit GritShip. You see it only in the project: the screen “Projects” does not show that it waits. While Helm is off or no task is open, GritShip does not ask, and the question waits. It waits too when you have the project read again and that reading does not suggest Forge.</p>
@@ -173,7 +174,7 @@
 
       <h3>What reaches GitHub, and what does not start</h3>
       <ul>
-        <li><strong>After a yes, Forge can open a pull request before you read the change.</strong> When no check of the project failed because of the change and the second reading left nothing to correct, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
+        <li><strong>After a yes, Forge can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
         <li><strong>Nothing is merged.</strong> GritShip pushes nothing to your main branch, because <a href="/docs/tasks#release">the release</a> is off until you switch it on. When you switched it on before you answered, the question warns you that a change then goes live by itself.</li>
         <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
         <li><strong>GitHub, Gmail and page speed stay off.</strong> You switch <a href="/docs/services">these services</a> on in “Settings”.</li>
@@ -182,15 +183,16 @@
       <h3 id="stop">When you do not want this</h3>
       <p>The app has no switch that keeps a new project from starting. The screens of the agents open when the reading has ended, and the first agent begins at that moment.</p>
       <ul>
-        <li><strong>To stop all of it,</strong> turn “Work by itself” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. When that job is the work of Forge, it can still end with a pull request. To cut a job off, quit GritShip. While Helm is off, GritShip does not ask about Forge either.</li>
+        <li><strong>To stop all of it,</strong> turn “Run on autopilot” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. When that job is the work of Forge, it can still end with a pull request. To cut the job off, press “Stop” on the screen of the agent that is at work. That ends all work that goes on for the project. While Helm is off, GritShip does not ask about Forge either.</li>
         <li><strong>To stop one agent,</strong> turn its switch off. You can still start its work with the button on its screen, and the work of Forge with the button on a task.</li>
+        <li><strong>To have nothing start at certain hours,</strong> such as at night, turn “Quiet hours” on, on the screen of Helm. <a href="/docs/tasks#quiet">Helm starts nothing by itself</a> between the two times that stand there.</li>
         <li><strong>To have no agent start,</strong> quit GritShip while it still reads the project. Nothing starts then until you press “Read the project” and that reading ends well.</li>
       </ul>
       <p>A project that you added with an older GritShip stays as it was. To read it again turns no switch. Its switch for Radar is on, because Helm always had Radar run there.</p>
 
       <h2 id="projects">Your projects</h2>
       <p>Each project is a row on the screen “Projects”. The row names the project and its repo, and says how many tasks wait for you, how many are open, and which agents are at work. Press it to open the overview of the project. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>. The settings of the project name its folder.</p>
-      <p>One project is added at a time. The app has no button that removes a project yet. To remove one, <a href="/docs/files-on-your-mac#remove">delete its folder</a>. When you add it again, it is a new project, and all of this begins again.</p>
+      <p>One project is added at a time. To remove one, open its “Settings” and press “Remove project”, and then “Yes, remove project”. GritShip deletes <a href="/docs/files-on-your-mac#remove">its folder</a> with the clone, the tasks and the logs. Your repo on GitHub and your own working folder stay as they are. While Forge or Beacon pushes or releases a change of the project, GritShip does not remove it and says so. When you add the project again, it is a new one, and all of this begins again.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
@@ -224,11 +226,15 @@
         </div>
         <div>
           <dt>“No answer from yoursite.com.”</dt>
-          <dd>The website did not answer within 15 seconds. Check the address and your internet connection.</dd>
+          <dd>The website did not answer within 15 seconds, or its name leads to a machine in your own network. Check the address and your internet connection.</dd>
         </div>
         <div>
           <dt>“Another project is being added.”</dt>
           <dd>Wait until it is done.</dd>
+        </div>
+        <div>
+          <dt>“Less than 2 GB is free on this Mac. Free some space, then try again.”</dt>
+          <dd>GritShip cloned nothing. This comes only for a repo: a website needs no clone.</dd>
         </div>
         <div>
           <dt>“That did not work.”</dt>

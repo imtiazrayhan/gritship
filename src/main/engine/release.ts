@@ -4,12 +4,14 @@
 // the owner names the page. The owner can also name a script of the repo that then tests the
 // live site. No AI is asked here, and no AI can turn the switch or name the script: its file is
 // outside the folder of every job.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
+import { write } from './atomic';
+import { halted } from './exec';
+import { ask, only, visit, type Asking } from './outer';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -22,6 +24,11 @@ export const LOOKS = 20;
  * proof: a host can drop a look while it puts a release in place.
  */
 export const STRIKES = 4;
+/**
+ * After this many looks in a row without a network, an hour, nobody waits for it any more. The
+ * agent that released can do no other work meanwhile.
+ */
+export const AWAY = 120;
 
 const OFF: Release = { on: false, url: null };
 
@@ -63,15 +70,7 @@ export const livePage = (project: Project, folder: string): string | null =>
   project.repo ? stateOf(folder).url : project.site;
 
 function save(folder: string, release: Release): void {
-  // Written whole or not at all: Forge may read it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(release, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), release);
 }
 
 /**
@@ -94,16 +93,26 @@ export function namePage(folder: string, url: unknown): boolean {
  * True when a page answers as it does for a visitor: with the page, also after the site sent
  * the visitor on. An error page is no answer, and neither is a page that asks for a sign-in.
  * Nothing of the page is read or kept.
+ *
+ * The host of the address is called wherever it is. The owner named it, and in a private network
+ * with names of its own it can have an address of that network. A release must not be undone for
+ * that. A page that sends its visitors to a machine of such a network does not answer.
  */
-export async function fine(url: string, timeout = 15_000): Promise<boolean> {
+export async function fine(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
-    return response.ok;
+    const status = await visit(url, { timeout, known: known ?? only(url) });
+    return status >= 200 && status < 300;
   } catch {
     return false;
   }
 }
+
+/** The same for a page that the owner names now. That one has to be on the internet itself. */
+const fineOutside = (url: string) => fine(url, undefined, () => false);
 
 /**
  * True when this Mac reaches the internet now. GitHub is asked, because an undo of a release
@@ -123,14 +132,17 @@ export async function online(url = 'https://github.com/', timeout = 10_000): Pro
   }
 }
 
-/** Where a page sends a visitor on to, or null when it sends the visitor nowhere. */
-export async function onward(url: string, timeout = 15_000): Promise<string | null> {
+/**
+ * Where a page sends a visitor on to, or null when it sends the visitor nowhere. No machine in
+ * the network of this Mac is asked: a site can name one as its next page.
+ */
+export async function onward(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<string | null> {
   try {
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
-    return response.status >= 300 && response.status < 400
-      ? response.headers.get('location')
-      : null;
+    return (await ask(url, { timeout, known })).onward;
   } catch {
     return null;
   }
@@ -164,22 +176,30 @@ export async function hosts(url: string, ask = onward): Promise<string[]> {
  *
  * A look without an answer counts against the page only when this Mac is online in that moment.
  * A Mac that wakes from its sleep can be without a network for minutes, and a release that did
- * no harm must not be undone for that. While the Mac has no network, the watch waits.
+ * no harm must not be undone for that. While the Mac has no network, the watch waits, for an hour
+ * at most. Then it ends with null: nobody knows how the page is.
+ *
+ * A stop by the owner does not end the watch, for it is what undoes a release that broke. But
+ * without a network it can undo nothing, so after a stop it waits only as long as for a page.
  */
 export async function holds(
   url: string,
   look: (url: string) => Promise<boolean>,
   pause: (ms: number) => Promise<void>,
   isOnline: () => Promise<boolean>,
-): Promise<boolean> {
+): Promise<boolean | null> {
   let missed = 0;
+  let away = 0;
   for (let looks = 1; ; looks++) {
     await pause(PACE);
-    const answered = await look(url);
-    if (answered) missed = 0;
-    else if (await isOnline()) missed++;
-    if (missed >= STRIKES) return false;
-    if (looks >= LOOKS && answered) return true;
+    if (await look(url)) {
+      missed = 0;
+      away = 0;
+      if (looks >= LOOKS) return true;
+    } else if (await isOnline()) {
+      away = 0;
+      if (++missed >= STRIKES) return false;
+    } else if (++away >= (halted() ? STRIKES : AWAY)) return null;
   }
 }
 
@@ -207,7 +227,7 @@ export async function turn(
   url: unknown,
   io: Partial<Io> = {},
 ): Promise<Turned> {
-  const { root = projectsRoot, look = fine } = io;
+  const { root = projectsRoot, look = fineOutside } = io;
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
@@ -251,7 +271,7 @@ export function choose(name: unknown, script: unknown, root = projectsRoot): Tur
  * If Auto-deploy is currently on, verifies the new URL answers before switching.
  */
 export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}): Promise<Turned> {
-  const { root = projectsRoot, look = fine } = io;
+  const { root = projectsRoot, look = fineOutside } = io;
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);

@@ -2,11 +2,12 @@ import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
 import { dayOf, linesOf } from './counting';
-import type { Screen } from './desk';
+import type { Facts, Screen } from './desk';
 import './overview.css';
 import { By, Head, nameOf, Panel, Picker, Rows, Said } from './Parts';
 import { clock } from './planning';
 import { FIVE, to, whoIs, type Who } from './route';
+import { has } from './search';
 import { faults, narrowed, owns } from './surveying';
 import { day, line } from './telling';
 
@@ -41,6 +42,16 @@ function Filter({
 
 const called = (who: Who | null, all: readonly { who: Who | null; name: string }[]) =>
   all.find((one) => one.who === who)?.name ?? `Agent ${who}`;
+
+/** The lines that have every word of a query in what they say, their agent, or their task. */
+export function matching(log: readonly Entry[], query: string, facts: Facts): Entry[] {
+  return log.filter((entry) => {
+    const { text, place } = line(entry, facts);
+    const id = place?.on === 'task' ? place.id : null;
+    const title = facts.board?.tasks.find((one) => one.id === id)?.title ?? '';
+    return has(`${text} ${nameOf(entry.who)} ${id === null ? '' : `Task ${id}`} ${title}`, query);
+  });
+}
 
 /** The lines of the log under the day of each. */
 function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: readonly Entry[] }) {
@@ -104,12 +115,14 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
 /** What the agents did, day by day. `who` is the one whose lines are shown, or null for all. */
 export function ActivityScreen({ desk, state, who }: Screen & { who: Who | null }) {
   const { log, agents } = state.facts;
+  const [query, setQuery] = useState('');
   const all: { who: Who | null; name: string }[] = [
     { who: null, name: 'Everyone' },
     ...FIVE.map((one) => ({ who: one, name: nameOf(one) })),
     ...owns(state.facts).map(({ id, name }) => ({ who: id, name })),
   ];
   const lines = who === null ? (log ?? []) : linesOf(log, who, agents);
+  const shown = matching(lines, query, state.facts);
 
   return (
     <>
@@ -117,13 +130,28 @@ export function ActivityScreen({ desk, state, who }: Screen & { who: Who | null 
         <Filter name={desk.project.name} who={who} all={all} />
       </Head>
       <Said line={faults(state, ['log'])} />
-      {lines.length > 0 ? (
-        // Another agent begins with its first lines.
-        <Days key={who ?? 'all'} desk={desk} state={state} log={lines} />
+      {lines.length > 0 && (
+        <div className="filters">
+          <input
+            type="search"
+            aria-label="Search the activity"
+            placeholder="Search by word, agent, or task…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      )}
+      {shown.length > 0 ? (
+        // Another agent, or another search, begins with its first lines.
+        <Days key={`${who ?? 'all'} ${query}`} desk={desk} state={state} log={shown} />
       ) : (
         log && (
           <Panel label="Activity">
-            <p className="body note">{narrowed(who === null ? null : called(who, all))}</p>
+            <p className="body note" role="status">
+              {lines.length > 0
+                ? 'No line matches this search.'
+                : narrowed(who === null ? null : called(who, all))}
+            </p>
           </Panel>
         )
       )}

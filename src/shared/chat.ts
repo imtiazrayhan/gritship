@@ -34,8 +34,8 @@ export type Undone =
  * agent only says which one fits. What is kept or written is the message as the owner wrote it.
  */
 export type Led =
-  /** The message is kept as a direction for every later run of the agent. */
-  | { did: 'kept' }
+  /** The message is kept as a direction for every later run of the agent, or of every agent. */
+  | { did: 'kept'; all?: true }
   /**
    * A run of the agent began, with the message as what it looks at first. `ended` is the moment
    * that its tasks or drafts carry. It is not there while the agent runs.
@@ -117,7 +117,8 @@ export interface Limits {
 export interface Direction {
   /** Counted up within the project, from 1. */
   id: number;
-  who: Named;
+  /** The agent that gets it, or `all` when every agent of the project does. */
+  who: Named | 'all';
   /** When the owner wrote it, as an ISO date. */
   at: string;
   /** The message of the owner, as it was written. */

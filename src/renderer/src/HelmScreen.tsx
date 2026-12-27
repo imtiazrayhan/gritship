@@ -1,10 +1,10 @@
 import { working, type Screen } from './desk';
-import { Going, Itself, LookNow, Rounds } from './Lead';
+import { Going, Hours, Itself, LookNow, Rounds } from './Lead';
 import { Now } from './Now';
 import { Columns, Head, Panel, Said, Stats } from './Parts';
 import { trouble } from './reading';
-import { asked, paced, spare } from './steering';
-import { soon } from './telling';
+import { asked, paced, resting, spare } from './steering';
+import { back, soon } from './telling';
 import './agents.css';
 
 /** The agent that leads the others: its rounds and its switch. */
@@ -20,6 +20,8 @@ export function HelmScreen({ desk, state, ai }: Screen) {
     // Its work needs no tool that reads the web or the repo: any AI that is ready can do it.
     stop: ai.models ? null : trouble('ai', null),
   };
+
+  const rest = helm && resting(helm);
 
   return (
     <>
@@ -47,7 +49,15 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             items={[
               {
                 name: 'Next look',
-                value: works.helm ? 'Now' : soon(told.helm.looks),
+                value: works.helm
+                  ? 'Now'
+                  : told.helm.saves
+                    ? back(told.helm.saves)
+                    : rest
+                      ? `At ${rest}`
+                      : told.helm.strain
+                        ? 'Later'
+                        : soon(told.helm.looks),
                 words: paced(told.helm),
               },
               // Forge changes code, so without a repo Helm can give it nothing.
@@ -83,6 +93,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             side={
               <Panel title="What Helm does by itself">
                 <Itself {...told} turn={(on) => acts.turn('turn', on)} />
+                <Hours {...told} set={acts.quiet} />
                 {told.helm.on && typeof acts?.pauseAll === 'function' && (
                   <div className="body">
                     <button

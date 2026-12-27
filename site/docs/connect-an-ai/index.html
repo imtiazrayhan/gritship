@@ -80,6 +80,7 @@
       <nav class="toc" aria-label="On this page">
         <a href="#tools">The two tools</a>
         <a href="#checks">What the app checks</a>
+        <a href="#setup">Left to set up on this Mac</a>
         <a href="#limits-test">The limits test of agy</a>
         <a href="#models">Who does what</a>
         <a href="#account">What GritShip sees of your account</a>
@@ -120,7 +121,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, also a job that failed, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign.</dd>
+          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, also a job that failed, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign. From 85% on, <a href="/docs/tasks#weekly-limit">Helm starts nothing by itself</a> on this plan.</dd>
         </div>
       </dl>
       <p>Claude Code is ready when it is new enough and signed in.</p>
@@ -133,7 +134,7 @@
         </div>
         <div>
           <dt>Signed in</dt>
-          <dd>agy has no command that only says “signed in”. So GritShip asks it for what is left of your quota. A list that comes back is the proof. When you are not signed in, the screen gives the command <code>agy login</code>.</dd>
+          <dd>agy has no command that only says “signed in”. So GritShip asks it for what is left of your quota. A list that comes back is the proof, also for an account of a company, whose list names no limits. When you are not signed in, the screen gives the command <code>agy login</code>.</dd>
         </div>
         <div>
           <dt>Limits test</dt>
@@ -141,7 +142,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, each time GritShip asks the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those.</dd>
+          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, each time GritShip asks the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those. For an account of a company agy names no limit, and the row is not there. From 85% on, <a href="/docs/tasks#weekly-limit">Helm starts nothing by itself</a> on this plan either.</dd>
         </div>
       </dl>
       <p>agy is ready when it is signed in and the installed version has passed the limits test.</p>
@@ -151,6 +152,17 @@
       <p>Below these rows the screen says what to do next. When that is a command, the screen shows it with a “Copy” button. Run the command in Terminal, then press “Check again”.</p>
       <p>A tool can also give no clear answer about the sign-in. The row then reads “No clear answer”, and the screen quotes what the tool said. Check again. If the answer stays the same, sign in in Terminal.</p>
       <p>While no tool is ready, the app shows only this screen. Once one is ready, “Projects” in the sidebar leads on, and the app starts with that screen the next time. “Open the AI tools” in the settings of a project brings you here again.</p>
+
+      <h2 id="setup">Left to set up on this Mac</h2>
+      <p>Work in a repo needs more than an AI tool. When something is missing, the screen has a panel “Left to set up on this Mac”. It says what each thing is needed for, and gives the command to copy where one command helps. When all is in place, the panel is not there.</p>
+      <ul>
+        <li><strong>git.</strong> No agent can work in a repo without it. It also needs a name and an email to put on a commit, or no change can be pushed.</li>
+        <li><strong>gh, the command-line tool of GitHub, with a sign-in.</strong> Without it GritShip makes no pull request for the changes that it pushes. It is also needed <a href="/docs/services#on">to read GitHub</a>.</li>
+        <li><strong>Node.js with npm,</strong> when a repo here has a <code>package.json</code>. Without it GritShip cannot run <a href="/docs/tasks#checks">the checks</a> of that project.</li>
+        <li><strong>The tool that installs the packages of a repo here:</strong> pnpm, yarn or bun, where the repo uses one of them.</li>
+        <li><strong>Space on the disk.</strong> The panel says when less than 2 GB is free. Until more is free, GritShip begins no clone, no work of Forge or Beacon on a task, and no check.</li>
+      </ul>
+      <p>Without a project with a repo, only the space on the disk counts. GritShip looks when you open the screen and when you press “Check again”. While something is left, it also looks when you come back to the window. It installs nothing itself and changes no setting.</p>
 
       <h2 id="limits-test">The limits test of agy</h2>
       <p>agy gives a model more abilities than a job needs, and no way to take them away one by one. So GritShip runs every job of agy under <a href="/docs/what-a-job-can-touch#agy">deny rules</a>. Each version of agy has to show that those rules hold before it gets a job.</p>
@@ -179,7 +191,7 @@
       </dl>
       <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The same version, installed again, counts as a new one. Until the test has passed, Claude Code does all the work, on your Claude plan. When Claude Code is not ready, no work runs.</p>
       <p>GritShip tells you when an agy that had jobs waits for its test. The menu of its <a href="/docs/download#work">icon in the menu bar</a> then has the line “agy waits for its limits test”. When a job starts and agy is signed in, a notification says it too: once for each version, and once more after you quit GritShip and open it again. The switch “Desktop notifications” turns the notification off, and the line stays. A click on either one opens this screen. GritShip does not start the test for you, because it uses your Google plan.</p>
-      <p>In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
+      <p>In one case the test starts without the button: there is a new version of agy between the moment that GritShip finds it ready and the moment that a job goes to it. A job of GritShip never makes agy update itself, but an agy that you use in Terminal can. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
       <p>Once a tool is ready, the screen lists which models do which work, in the order that they are tried.</p>
@@ -191,26 +203,27 @@
           <tbody>
             <tr><th scope="row">Finding work</th><td><code>gemini-4-neon-medium</code>, then <code>claude-sonnet-5-6</code></td><td><code>claude-sonnet-5-6</code></td><td><code>gemini-4-neon-medium</code></td></tr>
             <tr><th scope="row">Writing changes</th><td><code>gemini-4-neon-high</code>, then <code>claude-opus-5-6</code></td><td><code>claude-opus-5-6</code></td><td><code>gemini-4-neon-high</code></td></tr>
-            <tr><th scope="row">Second reading</th><td><code>claude-opus-5-6</code>, then <code>gemini-4-neon-high</code></td><td><code>claude-opus-5-6</code></td><td><code>gemini-4-neon-high</code></td></tr>
+            <tr><th scope="row">Code review</th><td><code>claude-opus-5-6</code>, then <code>gemini-4-neon-high</code></td><td><code>claude-opus-5-6</code></td><td><code>gemini-4-neon-high</code></td></tr>
           </tbody>
         </table>
       </div>
       <ul>
         <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web.</li>
-        <li>The second reading goes the other way round. A change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
+        <li>“Code review” goes the other way round. It is the second reading of a change: the change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
         <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
+        <li>When a tool said that the limit of your plan is used up, its models go last until the time at which that limit starts again. So a job does not begin with a tool that can do nothing now. GritShip keeps this in memory only.</li>
         <li>With agy alone, a job that needs the web waits until Claude Code is connected.</li>
       </ul>
-      <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, of <a href="/docs/tasks#beacon">Beacon</a> and of <a href="/docs/your-agents">your own agents</a>, do the jobs of <a href="/docs/tasks#helm">Helm</a>, and answer in <a href="/docs/chat">a chat</a>. Of these models, only the one of Claude Code does the runs of <a href="/docs/signal">Signal</a> and <a href="/docs/tasks#new-pages">the look of Beacon for new pages</a>, because both search the web. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>. The models for “Second reading” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
+      <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, of <a href="/docs/tasks#beacon">Beacon</a> and of <a href="/docs/your-agents">your own agents</a>, do the jobs of <a href="/docs/tasks#helm">Helm</a>, and answer in <a href="/docs/chat">a chat</a>. Of these models, only the one of Claude Code does the runs of <a href="/docs/signal">Signal</a> and <a href="/docs/tasks#new-pages">the look of Beacon for new pages</a>, because both search the web. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>. The models for “Code review” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
 
       <h2 id="account">What GritShip sees of your account</h2>
       <ul>
         <li>GritShip never asks for the sign-in of an AI tool, and has no field for one. You sign in to a tool in Terminal, and the tool keeps that sign-in itself.</li>
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
-        <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen, writes neither to a file, and knows them no more after you quit.</li>
-        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
+        <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen and where Helm waits for the limit, writes neither to a file, and knows them no more after you quit.</li>
+        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and where Helm waits for it, and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
-        <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run, and with it <code>ANTHROPIC_AUTH_TOKEN</code>, <code>ANTHROPIC_BASE_URL</code> and every variable whose name begins with <code>CLAUDE_CODE_USE_</code>, which would have Claude Code work for another account or another provider. For agy it takes out <code>GEMINI_API_KEY</code>, <code>GOOGLE_API_KEY</code> and <code>ANTHROPIC_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
+        <li>An API key in your environment is not used. A tool gets <a href="/docs/what-a-job-can-touch#every">a short, fixed list of names</a> out of your environment, and no other. <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> and what would have Claude Code work for another account or another provider are not among them. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
 
       <nav class="pager" aria-label="The page before and the page after">

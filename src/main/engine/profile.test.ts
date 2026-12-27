@@ -353,6 +353,30 @@ describe('read', () => {
     expect(result).toEqual({ ok: false, why: 'failed', detail: 'boom' });
   });
 
+  it('tells why it failed without a secret that a tool said', async () => {
+    const root = projects();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    const result = await read('thing', {
+      root,
+      models: both,
+      // The cut at 300 letters goes through the key.
+      ask: tools(new Error(`${'x'.repeat(280)} bad token ${key}`)).ask,
+      refresh: fresh,
+    });
+
+    expect(result).toMatchObject({ ok: false, why: 'failed' });
+    expect(JSON.stringify(result)).not.toContain('a1B2');
+  });
+
+  it('keeps the profile for the eyes of the user alone', async () => {
+    const root = projects();
+
+    await read('thing', { root, models: both, ask: tools(good()).ask, refresh: fresh });
+
+    expect(fs.statSync(path.join(root, 'thing', 'profile.json')).mode & 0o777).toBe(0o600);
+  });
+
   it('says that the clone is missing, and starts no tool', async () => {
     const root = projects();
     fs.rmSync(path.join(root, 'thing', 'repo'), { recursive: true });

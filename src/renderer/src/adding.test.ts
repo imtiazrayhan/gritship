@@ -42,6 +42,7 @@ describe('problem', () => {
       'offline',
       'silent',
       'busy',
+      'space',
       'failed',
     ];
 
@@ -78,6 +79,12 @@ describe('problem', () => {
   it('names the website that gave no answer', () => {
     expect(problem('silent', 'exmaple.com').text).toBe(
       'No answer from exmaple.com. Check the address and your internet connection.',
+    );
+  });
+
+  it('says what to do when the disk is almost full', () => {
+    expect(problem('space', null).text).toBe(
+      'Less than 2 GB is free on this Mac. Free some space, then try again.',
     );
   });
 

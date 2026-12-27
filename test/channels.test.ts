@@ -26,6 +26,22 @@ describe('the channels between the page and the app', () => {
     expect(new Set(answered).size).toBe(answered.length);
   });
 
+  // The other way round: what the app tells the page without being asked.
+  it('has the page listen to all that the app tells it, and to nothing else', () => {
+    const told = all(
+      read('main/index.ts') + read('main/events.ts'),
+      /\bwebContents\.send\(\s*'([^']+)'/g,
+    );
+    const heard = all(read('preload/index.ts'), /ipcRenderer\.on\(\s*'([^']+)'/g);
+
+    expect(told.length).toBeGreaterThan(0);
+    expect([...told].sort()).toEqual([...heard].sort());
+  });
+
+  it('runs no text as code in the page', () => {
+    expect(read('main/index.ts')).not.toMatch(/executeJavaScript/);
+  });
+
   // Electron has a way to answer without the check of `answer`. Nothing uses it.
   it('answers only through the check of who asks', () => {
     expect(all(read('main/index.ts'), /ipcMain\.(\w+)\(/g)).toEqual(['handle']);
@@ -54,7 +70,7 @@ describe('the channels between the page and the app', () => {
 
   // The app opens an address outside itself in one place only: the function `open`. The engine
   // makes each address that it gets, from the name of a project and a number, and the page of
-  // the app gives no part of one.
+  // the app gives no part of one. Only an address of the web or of a mail gets out.
   it('opens no address outside the app but the four that the engine makes itself', () => {
     // A comment can hold the same words, so only the code is read.
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
@@ -63,7 +79,7 @@ describe('the channels between the page and the app', () => {
     // The import and that one use: nothing takes `shell` under another name.
     expect(main.match(/\bshell\b/g)).toHaveLength(2);
     expect(main).toMatch(
-      /function open\(address: string \| null\): Promise<boolean> \{\s+if \(!address\) return false;\s+await shell\.openExternal\(address\);\s+return true;\s+\}/,
+      /function open\(address: string \| null\): Promise<boolean> \{\s+if \(!address \|\| !opensOutside\(address\)\) return false;\s+await shell\.openExternal\(address\);\s+return true;\s+\}/,
     );
 
     const calls = [
@@ -86,6 +102,13 @@ describe('the channels between the page and the app', () => {
     expect(main).toMatch(
       /import \{[^}]*\bletter\b[^}]*\bsource\b[^}]*\} from '\.\/engine\/signal';/,
     );
+  });
+
+  // Electron grants a page all that it asks for when nobody listens.
+  it('shuts in the session of the page before there is a window', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toMatch(/function start\(\): void \{\s+shutIn\(session\.defaultSession\);/);
   });
 
   // The engine takes a plain yes or no for a project that owes the question, and nothing else.
@@ -151,8 +174,10 @@ describe('the channels between the page and the app', () => {
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
     expect(main).toContain(
-      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));',
+      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }), strain);',
     );
+    // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
+    expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);
     // Each of the three is named in its import and in that one place, and nowhere else.
     for (const name of ['round', 'tick', 'watch', 'runAgent']) {
       const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
@@ -224,13 +249,16 @@ describe('the channels between the page and the app', () => {
   });
 
   // The run of Beacon in the engine asks no search engine by itself: without what asks one, it is
-  // the check of the pages alone. The tests above hold that Helm and a new project start Beacon
-  // with it too.
-  it('has Beacon run with what asks a search engine, whoever starts it: the page, or Helm', () => {
+  // the check of the pages alone. The same holds for what looks at the live site. The tests above
+  // hold that Helm and a new project start Beacon with both too.
+  it('has Beacon run with what asks a search engine and what looks at the live site, whoever starts it: the page, or Helm', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(main).toMatch(/import \{ suggest \} from '\.\/engine\/suggest';/);
-    expect(main).toContain('const startBeacon = (name: unknown) => runBeacon(name, { suggest });');
+    expect(main).toMatch(/import \{ site \} from '\.\/engine\/seo';/);
+    expect(main).toContain(
+      'const startBeacon = (name: unknown) => runBeacon(name, { suggest, site: site() });',
+    );
     expect(main).toContain("answer('beacon:run', (name) => startBeacon(name));");
     // The import and that one use, of each: nothing else reaches a search engine through it, the
     // page has no way to it, and Beacon has no run without it.

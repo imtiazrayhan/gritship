@@ -1,0 +1,102 @@
+{
+  "next": 5,
+  "chats": [
+    {
+      "id": 1,
+      "who": "radar",
+      "messages": [
+        {
+          "by": "you",
+          "at": "2026-12-21T09:00:00.000Z",
+          "text": "From now on, look at the phone first."
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-21T09:01:00.000Z",
+          "text": "I will.",
+          "model": "agy",
+          "led": {
+            "did": "kept"
+          }
+        },
+        {
+          "by": "you",
+          "at": "2026-12-21T10:00:00.000Z",
+          "text": "Look now."
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-21T10:09:00.000Z",
+          "text": "I looked.",
+          "model": "claude",
+          "led": {
+            "did": "ran",
+            "ended": "2026-12-21T10:08:00.000Z"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "who": "forge",
+      "messages": [
+        {
+          "by": "you",
+          "at": "2026-12-21T11:00:00.000Z",
+          "text": "Do task 2."
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-21T11:01:00.000Z",
+          "text": "I begin.",
+          "model": "agy",
+          "led": {
+            "did": "began",
+            "task": 2
+          }
+        },
+        {
+          "by": "you",
+          "at": "2026-12-21T12:00:00.000Z",
+          "text": "And task 4?"
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-21T12:01:00.000Z",
+          "text": "That one is yours.",
+          "model": "agy",
+          "led": {
+            "did": "not",
+            "what": "begin",
+            "task": 4,
+            "why": "owner",
+            "detail": null
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "who": {
+        "id": 2,
+        "name": "Mail reader"
+      },
+      "messages": [
+        {
+          "by": "you",
+          "at": "2026-12-21T13:00:00.000Z",
+          "text": "What did the last mail say?"
+        },
+        {
+          "by": "agent",
+          "at": "2026-12-21T13:01:00.000Z",
+          "text": "",
+          "failed": {
+            "why": "later",
+            "detail": "The limit of the plan is reached."
+          }
+        }
+      ]
+    }
+  ]
+}

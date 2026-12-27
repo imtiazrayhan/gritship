@@ -603,6 +603,8 @@ describe('a run of Beacon that looks for new pages', () => {
           proposal(5, {
             title: 'Write a page on roommate chores',
             closed: { at: '2026-12-22T09:00:00.000Z', as: 'unwanted' },
+            // A page could talk the job into passing this on, so it is not in the request.
+            notes: [{ at: '2026-12-22T09:00:00.000Z', text: 'We drop roommates in March.' }],
           }),
         ],
         last: null,

@@ -12,6 +12,7 @@ import type { Sought } from '../../shared/signal';
 import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
+import { noteReady, noteWeek } from './connect';
 import { agree, known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
@@ -270,6 +271,29 @@ describe('a project that is added', () => {
     await over('thing');
     expect(first('thing')?.signal).toEqual(no);
     expect(helmOf('thing', root).rounds[0]?.signal).toBeNull();
+  });
+
+  it('is read, and has its first runs once a weekly limit that is left to the owner started again', async () => {
+    const { root, io, order, first, over } = world();
+    const resets = Date.now() + 86_400_000;
+    noteWeek({ used: 90, resets: new Date(resets).toISOString() });
+    noteReady(true, false);
+    try {
+      await add(REPO, io);
+      await over('thing');
+
+      // The owner asked for the reading by adding the project.
+      expect(order).toEqual(['read thing']);
+      expect(helmOf('thing', root)).toMatchObject({ ...all, rounds: [], saves: {} });
+      // No step was there to tell of.
+      expect(first('thing')).toBeUndefined();
+
+      await tick({ ...io.helm, root, now: () => new Date(resets) });
+      expect(order.slice(1)).toEqual(['radar thing', 'beacon thing', 'signal thing']);
+    } finally {
+      noteWeek({ used: 0, resets: null });
+      noteReady(false, false, 0);
+    }
   });
 
   it('goes on to the next agent when the run of one failed', async () => {
@@ -946,29 +970,51 @@ describe('what the start does not touch', () => {
   });
 });
 
-describe('one job at a time', () => {
-  it('reads the second project after the first, and lets the two take turns', async () => {
+describe('one job at a time for a project, and two projects at most', () => {
+  const FOURTH = 'github.com/owner/fourth';
+  /** A project whose reading does not end, so that one of the two places is taken. */
+  const busy = async ({ io, hold, order }: ReturnType<typeof world>) => {
+    hold.add('read other');
+    await add('github.com/owner/other', io);
+    await vi.waitFor(() => expect(order).toContain('read other'));
+  };
+
+  it('starts the second project beside the first, and has the third wait', async () => {
     const { root, io, order, count, first, over, hold, end } = world();
     hold.add('read thing');
     await add(REPO, io);
-    const second = await add(SITE, io);
+    await add(SITE, io);
 
+    // The first one is still read. That holds up nothing of the second one.
+    await over(SITE);
+    expect(helmOf(SITE, root)).toMatchObject({ on: true });
+    expect(order).toEqual([
+      'read thing',
+      ...['read', 'radar', 'beacon', 'signal'].map((what) => `${what} example.com`),
+    ]);
+    expect(count.most).toBe(2);
+
+    hold.add('read another');
+    await add('github.com/owner/another', io);
+    await vi.waitFor(() => expect(order).toContain('read another'));
+    const last = await add(FOURTH, io);
     // The page gets its answer at once all the same, and can say that the project waits.
-    expect(second).toMatchObject({ ok: true });
-    expect(first(SITE)).toEqual({ now: null, read: false });
-    expect(known(SITE, root)).toMatchObject({ reading: true, starts: true });
+    expect(last).toMatchObject({ ok: true });
+    expect(first('fourth')).toEqual({ now: null, read: false });
+    expect(known('fourth', root)).toMatchObject({ reading: true, starts: true });
+    order.length = 0;
+    await end('read another');
+    for (const name of ['another', 'fourth']) await over(name);
+
+    // It waits for one job of the others, and not for all of their agents.
+    expect(order[0]).toBe('read fourth');
+    expect(first('thing')).toEqual({ now: 'reading', read: false });
+    expect(count.most).toBe(2);
     await end('read thing');
     await over('thing');
-    await over(SITE);
-
-    expect(count.most).toBe(1);
-    // The second one waits for one job of the first, and not for all of its agents.
-    expect(order.slice(0, 3)).toEqual(['read thing', 'read example.com', 'radar thing']);
-    expect(order).toHaveLength(8);
-    expect(helmOf(SITE, root)).toMatchObject({ on: true });
   });
 
-  it('never has two go on, with projects that are added while Helm looks at others', async () => {
+  it('never has more go on, with projects that are added while Helm looks at others', async () => {
     const place = world();
     const { root, io, order, count, first, over, hold, end } = place;
     // Two projects from before, whose agents are due, and one that Helm leaves alone.
@@ -981,22 +1027,23 @@ describe('one job at a time', () => {
     order.length = 0;
     count.most = 0;
 
-    // Helm looks at the first of them, and its Radar is at work while the others are added.
-    hold.add('radar one');
+    // Helm looks at both of them, and their Radars are at work while the others are added.
+    hold.add('radar one').add('radar two');
     const looks = [tick({ ...io.helm, root })];
     await add(REPO, io);
-    expect(order).toEqual(['radar one']);
+    expect(order).toEqual(['radar one', 'radar two']);
     expect(first('thing')).toEqual({ now: null, read: false });
     looks.push(tick({ ...io.helm, root }));
     await add(SITE, io);
-    await add('github.com/owner/fourth', io);
+    await add(FOURTH, io);
     looks.push(tick({ ...io.helm, root }));
     await end('radar one');
+    await end('radar two');
     await Promise.all(looks);
     for (const name of ['thing', SITE, 'fourth']) await over(name);
     await tick({ ...io.helm, root });
 
-    expect(count.most).toBe(1);
+    expect(count.most).toBe(2);
     expect(count.now).toBe(0);
     for (const name of ['one', 'two', 'thing', SITE, 'fourth']) {
       expect(
@@ -1012,10 +1059,11 @@ describe('one job at a time', () => {
   });
 
   describe('while the round of a project waits for its turn', () => {
-    /** Two new projects: the second one was read, and Beacon works for the first one. */
+    /** Three new projects: the last one was read, and the two others are at work. */
     const waits = async () => {
       const place = world();
       const { io, order, first, hold, end } = place;
+      await busy(place);
       hold.add('radar thing').add('beacon thing');
       await add(REPO, io);
       await vi.waitFor(() => expect(order).toContain('radar thing'));
@@ -1052,7 +1100,9 @@ describe('one job at a time', () => {
   });
 
   it('does not hold up a project whose reading failed, or that was removed meanwhile', async () => {
-    const { root, io, order, over, hold, end, bad } = world();
+    const place = world();
+    const { root, io, order, over, hold, end, bad } = place;
+    await busy(place);
     hold.add('read thing');
     bad.set('read thing', new Error('boom'));
     await add(REPO, io);
@@ -1062,8 +1112,8 @@ describe('one job at a time', () => {
     await end('read thing');
     await over('third');
 
-    expect(order.slice(0, 2)).toEqual(['read thing', 'read third']);
-    expect(list(root).map(({ name }) => name)).toEqual(['thing', 'third']);
+    expect(order.slice(0, 3)).toEqual(['read other', 'read thing', 'read third']);
+    expect(list(root).map(({ name }) => name)).toEqual(['other', 'thing', 'third']);
     expect(helmOf('third', root)).toMatchObject(all);
   });
 });

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Checks, Forged, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Project } from '../../shared/project';
-import { launched, pulled, shipped } from './forging';
+import { launched, pulled, shipped, watched } from './forging';
 import { Next, Work } from './Work';
 
 const at = '2026-12-25T09:45:00.000Z';
@@ -78,6 +78,21 @@ describe('Work', () => {
     expect(buttons(html)).not.toContain('Open the pull request page');
   });
 
+  it('lists what to look at first, before the push and before the merge', () => {
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc, which can decide how the checks run.' },
+    ];
+    const waits = change({ pushed: undefined, held });
+    for (const did of [waits, change({ held })]) {
+      const html = drawn(did);
+      expect(html).toContain(
+        `<p class="note">${watched(did)?.said}</p><ol class="found"><li>${held[0]?.said}</li></ol>`,
+      );
+    }
+    expect(drawn(waits)).toContain(`<p class="note">${shipped(waits)?.said}</p>`);
+    expect(buttons(drawn(waits))).toContain('Commit and push the branch');
+  });
+
   it('says why there is no pull request, and keeps the button of the page', () => {
     const did = change({ opened: { ok: false, at, why: 'access', detail: 'gh auth login' } });
     const html = drawn(did);
@@ -136,7 +151,7 @@ describe('Work', () => {
 
       expect(html).toContain(`<p class="note problem">${launched(did, false)?.said}</p>`);
       expect(html).toContain(
-        '<pre tabindex="0" aria-label="The end of what your script printed">expected &lt;h1&gt;, got\\u{202e} nothing</pre>',
+        '<pre tabindex="0" aria-label="What your script printed">expected &lt;h1&gt;, got\\u{202e} nothing</pre>',
       );
     });
 

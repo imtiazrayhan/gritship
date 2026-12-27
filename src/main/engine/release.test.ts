@@ -1,18 +1,23 @@
 // The release switch works with real files here, and the test of a live page with a web server
 // on this Mac.
+import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stopScope, withScope } from './exec';
+import { only } from './outer';
 import {
+  AWAY,
   choose,
   fine,
   holds,
   hosts,
   known,
   LOOKS,
+  namePage,
   online,
   onward,
   PACE,
@@ -25,6 +30,7 @@ const made: string[] = [];
 const servers: http.Server[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
@@ -78,7 +84,27 @@ describe('the release switch', () => {
     expect(did).toEqual({ ok: true, release });
     expect(live.asked).toEqual(['https://www.thing.example/app']);
     expect(at.saved()).toEqual(release);
+    expect(fs.statSync(at.file).mode & 0o777).toBe(0o600);
     expect(known('thing', at.root)).toEqual(release);
+  });
+
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', async () => {
+    const at = projects();
+    const url = 'https://thing.example/';
+    await turn('thing', true, url, { root: at.root, look: page().look });
+    choose('thing', 'test:live', at.root);
+    const before = at.saved();
+    // The page and the script are there, and this moment nothing can open the file.
+    fs.chmodSync(at.file, 0o000);
+
+    expect(known('thing', at.root)).toEqual({ on: false, url: null });
+    const off = turn('thing', false, url, { root: at.root, look: page().look });
+    await expect(off).rejects.toThrow('release.json cannot be read');
+    expect(() => namePage(path.dirname(at.file), url)).toThrow('release.json cannot be read');
+
+    fs.chmodSync(at.file, 0o600);
+    expect(at.saved()).toEqual(before);
   });
 
   it('takes a name without https in front as a page on the web', async () => {
@@ -128,6 +154,43 @@ describe('the release switch', () => {
     }
     expect(live.asked).toEqual([]);
     expect(fs.existsSync(at.file)).toBe(false);
+  });
+
+  it('takes no page whose name leads to this Mac, and watches one whose name leads there later', async () => {
+    const at = projects();
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.headers.host ?? '');
+      response.end('here');
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    // Whoever gives out a name can have it lead anywhere, at any time.
+    vi.spyOn(dns, 'lookup').mockImplementation(((
+      _host: string,
+      options: dns.LookupOptions,
+      done: (error: null, found: string | dns.LookupAddress[], family?: number) => void,
+    ) => {
+      if (options.all) done(null, [{ address: '127.0.0.1', family: 4 }]);
+      else done(null, '127.0.0.1', 4);
+    }) as unknown as typeof dns.lookup);
+    const host = `inside.example:${String((server.address() as AddressInfo).port)}`;
+    const url = `http://${host}/`;
+    const on = { on: true, url: 'https://thing.example/' };
+
+    expect(await turn('thing', true, url, { root: at.root })).toMatchObject({ why: 'down' });
+    await turn('thing', true, on.url, { root: at.root, look: page().look });
+    expect(await setUrl('thing', url, { root: at.root })).toEqual({
+      ok: false,
+      why: 'down',
+      release: on,
+    });
+    expect(asked).toEqual([]);
+
+    // A page that was taken stays the page of the owner. In a private network with names of its
+    // own it has another address, and a release must not be undone for that.
+    expect(await fine(url)).toBe(true);
+    expect(asked).toEqual([host]);
   });
 
   it('is switched on only by the word true', async () => {
@@ -424,11 +487,16 @@ describe('onward', () => {
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     const { port } = server.address() as AddressInfo;
 
-    expect(await onward(`http://127.0.0.1:${port}/moved`)).toBe('/new');
-    expect(await onward(`http://127.0.0.1:${port}/lost`)).toBeNull();
-    expect(await onward(`http://127.0.0.1:${port}/`)).toBeNull();
+    const at = `http://127.0.0.1:${port}`;
+    const read = (url: string) => onward(url, 5000, only(at));
+    expect(await read(`${at}/moved`)).toBe('/new');
+    expect(await read(`${at}/lost`)).toBeNull();
+    expect(await read(`${at}/`)).toBeNull();
     // Nothing listens on this port.
-    expect(await onward('http://127.0.0.1:9/')).toBeNull();
+    expect(await read('http://127.0.0.1:9/')).toBeNull();
+    // A site can name the next page, and that can be a machine of the network of this Mac.
+    expect(await onward(`${at}/moved`)).toBeNull();
+    expect(await onward(`http://localhost:${port}/moved`)).toBeNull();
   });
 });
 
@@ -444,6 +512,11 @@ describe('fine', () => {
           break;
         case '/moved':
           response.writeHead(302, { location: '/' }).end();
+          break;
+        case '/inside':
+          response
+            .writeHead(302, { location: `http://localhost:${String(request.socket.localPort)}/` })
+            .end();
           break;
         case '/broken':
           response.writeHead(500).end('The app crashed.');
@@ -479,6 +552,14 @@ describe('fine', () => {
     expect(await fine(`${site.at}/gone`)).toBe(false);
     // A page that asks for a sign-in shows nothing of the product: a release cannot be tested on it.
     expect(await fine(`${site.at}/locked`)).toBe(false);
+  });
+
+  it('is false for a page that sends its visitors to a machine in the network of this Mac', async () => {
+    const site = await served();
+
+    expect(await fine(`${site.at}/inside`)).toBe(false);
+    // The machine itself was not asked.
+    expect(site.asked).toEqual(['GET /inside']);
   });
 
   it('is false when no answer comes in time, and when nothing is there', async () => {
@@ -604,6 +685,35 @@ describe('holds', () => {
 
     expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(true);
     expect(page.looks()).toBe(LOOKS + 31);
+  });
+
+  it('gives up without a word on the page when the network stays away for an hour', async () => {
+    expect((AWAY * PACE) / 60_000).toBe(60);
+    // An hour in one piece. A network that comes back in between begins a new one.
+    const page = watched(false, false, false, true, false);
+    const net = mac(false);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBeNull();
+    expect(page.looks()).toBe(4 + AWAY);
+  });
+
+  it('waits for no network once the owner stopped the project, and goes on while there is one', async () => {
+    const stopped = (page: ReturnType<typeof watched>, online: () => Promise<boolean>) =>
+      withScope('thing', () => {
+        const look = () => {
+          stopScope('thing');
+          return page.look();
+        };
+        return holds('https://thing.example/', look, page.pause, online);
+      });
+
+    const away = watched(false);
+    expect(await stopped(away, mac(false).online)).toBeNull();
+    expect(away.looks()).toBe(STRIKES);
+    // The watch is what undoes a release that broke. The owner stopped the agents, and not that.
+    const broken = watched(true, false);
+    expect(await stopped(broken, up)).toBe(false);
+    expect(await stopped(watched(true), up)).toBe(true);
   });
 });
 

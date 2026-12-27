@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ANSWER, type Fetched } from '../../shared/mail';
 import {
   answer,
+  checked,
   connect,
   conversation,
   conversations,
@@ -196,6 +197,8 @@ interface Mailed {
   /** The name that the mail gave itself, and the names of the mails before it. */
   id?: string;
   before?: string;
+  /** True for a mail that is deleted after its date was asked for. */
+  gone?: boolean;
 }
 
 /** The mailbox of Gmail that holds every mail, in the language of an account that speaks English. */
@@ -361,6 +364,7 @@ async function inbox(mails: Mailed[] = [], other: Record<string, string | null> 
     const ranges = set.split(',').map((range) => range.split(':').map(Number));
     return numbered
       .filter(({ uid }) => ranges.some(([from = 0, to = from]) => uid >= from && uid <= to))
+      .filter(({ mail }) => !(mail.gone && items.join(' ').includes('ENVELOPE')))
       .map(({ mail, uid }) => `${uid} FETCH (${shown(mail, uid, items.join(' '))})`);
   };
   const server = tls.createServer(cert, (line) => {
@@ -438,6 +442,7 @@ beforeEach(() => {
     smtp: { host: '127.0.0.1', port: 1 },
     imap: { host: '127.0.0.1', port: 1 },
     api: 'http://127.0.0.1:1/emails',
+    lacking: () => Promise.resolve([]),
     now: () => at,
     ...vault(),
   };
@@ -543,6 +548,20 @@ describe('connect', () => {
     await connect(google, { ...io, smtp });
 
     expect(known(io.root).map((one) => one.service)).toEqual(['gmail', 'resend']);
+  });
+
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+    const before = fs.readFileSync(file(), 'utf8');
+    // The connection to Gmail is there, and this moment nothing can open the file.
+    fs.chmodSync(file(), 0o000);
+
+    expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+
+    fs.chmodSync(file(), 0o600);
+    expect(fs.readFileSync(file(), 'utf8')).toBe(before);
   });
 
   it('stores nothing when this Mac cannot encrypt, and signs in nowhere', async () => {
@@ -677,6 +696,45 @@ describe('connect', () => {
   });
 });
 
+describe('the DNS records of the sender', () => {
+  it('are looked at once Resend is connected, by the domain of the address, and not for Gmail', async () => {
+    const { smtp } = await gmail();
+    const looked: string[] = [];
+    const lacking = (domain: string) => {
+      looked.push(domain);
+      return Promise.resolve(['dmarc' as const]);
+    };
+    const did = await connect(api, { ...io, lacking });
+
+    expect(did).toMatchObject({ ok: true, connections: [{ service: 'resend', lacks: ['dmarc'] }] });
+    expect(looked).toEqual(['mail.example.com']);
+    expect(known(io.root)[0]?.lacks).toEqual(['dmarc']);
+    // It is not kept: the owner can add the record at any moment.
+    expect(fs.readFileSync(file(), 'utf8')).not.toContain('dmarc');
+
+    await connect(google, { ...io, smtp, lacking });
+    expect(looked).toHaveLength(1);
+    expect(known(io.root).map(({ lacks }) => lacks)).toEqual([undefined, ['dmarc']]);
+    // The owner added the record since.
+    const now = await checked({ root: io.root, lacking: () => Promise.resolve([]) });
+    expect(now).toEqual(known(io.root));
+    expect(now.some((one) => 'lacks' in one)).toBe(false);
+  });
+
+  it('stand in the way of no connection when the look breaks', async () => {
+    const lacking = () => Promise.reject(new Error('no network'));
+    const did = await connect(api, { ...io, lacking });
+
+    expect(did).toMatchObject({ ok: true, connections: [{ service: 'resend' }] });
+    expect(JSON.stringify(did)).not.toContain('lacks');
+  });
+
+  it('are not looked at without a connection to Resend', async () => {
+    const lacking = () => Promise.reject(new Error('nobody may ask'));
+    expect(await checked({ root: io.root, lacking })).toEqual([]);
+  });
+});
+
 describe('known', () => {
   it('knows no connection when there is no file, or none that can be read', () => {
     expect(known(io.root)).toEqual([]);
@@ -698,6 +756,47 @@ describe('known', () => {
       put(more);
       expect(known(io.root), JSON.stringify(more)).toEqual([]);
     }
+  });
+});
+
+describe('the file of the connections', () => {
+  it('is shut to others when it was open to them', async () => {
+    await connect(api, io);
+    fs.chmodSync(file(), 0o644);
+
+    expect(known(io.root)).toHaveLength(1);
+
+    expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+  });
+
+  it('is not read when others may write it, and nothing is written over it', async () => {
+    await connect(api, io);
+    const before = fs.readFileSync(file(), 'utf8');
+    for (const mode of [0o620, 0o602, 0o666]) {
+      fs.chmodSync(file(), mode);
+
+      expect(known(io.root)).toEqual([]);
+      expect(await connect(api, io)).toEqual({ ok: false, why: 'file' });
+
+      expect(fs.readFileSync(file(), 'utf8')).toBe(before);
+      expect(fs.statSync(file()).mode & 0o777).toBe(mode);
+    }
+    fs.chmodSync(file(), 0o600);
+    expect(known(io.root)).toHaveLength(1);
+  });
+
+  it('is not read through a link, and the link stays', async () => {
+    await connect(api, io);
+    const other = path.join(io.root, 'other.json');
+    fs.renameSync(file(), other);
+    const before = fs.readFileSync(other, 'utf8');
+    fs.symlinkSync(other, file());
+
+    expect(known(io.root)).toEqual([]);
+    expect(await connect(api, io)).toEqual({ ok: false, why: 'file' });
+
+    expect(fs.readlinkSync(file())).toBe(other);
+    expect(fs.readFileSync(other, 'utf8')).toBe(before);
   });
 });
 
@@ -1012,6 +1111,27 @@ describe('post', () => {
     expect((JSON.parse(asked[0]?.body ?? '') as { from: string }).from).not.toMatch(/[\r\n]/);
   });
 
+  it('gives an email that was tried before to nobody but Resend, through the connection of that try', async () => {
+    const { smtp, letters } = await gmail();
+    const { asked, api: address } = await resend();
+    await connect(google, { ...io, smtp });
+    await connect(api, io);
+    const to = { ...io, smtp, api: address };
+    const tried = new Date(at.getTime() + 60_000).toISOString();
+
+    expect(await post('gmail', { ...mail, tried }, once, to)).toBe('unsure');
+    expect(letters).toEqual([]);
+    expect(await post('resend', { ...mail, tried }, once, to)).toBeNull();
+    expect(asked).toHaveLength(1);
+    // The word about the first try is for GritShip alone.
+    expect(asked[0]?.body).not.toContain('tried');
+
+    // Connected again since, maybe with a key of another account.
+    await connect(api, { ...io, now: () => new Date(at.getTime() + 120_000) });
+    expect(await post('resend', { ...mail, tried }, once, to)).toBe('unsure');
+    expect(asked).toHaveLength(1);
+  });
+
   it('sends nothing without a connection, or without its secret', async () => {
     expect(await post('gmail', mail, once, io)).toBe('none');
     await connect(api, io);
@@ -1156,8 +1276,8 @@ describe('read', () => {
     expect(await read(terms, { ...io, imap: empty })).toEqual({ ok: true, mails: [] });
 
     // The owner deleted the first one between two questions.
-    const two = [ago(1), ago(2)].map((date) => ({ date, subject: 'GritShip' }));
-    const { imap: fewer } = await inbox(two, { 'UID FETCH 1 (BODYSTRUCTURE': 'OK Success' });
+    const two = [ago(1), ago(2)].map((date, at) => ({ date, subject: 'GritShip', gone: at === 0 }));
+    const { imap: fewer } = await inbox(two);
     expect(mailsOf(await read(terms, { ...io, imap: fewer }))).toMatchObject([{ date: ago(2) }]);
   });
 
@@ -1188,17 +1308,56 @@ describe('read', () => {
     expect(writes(said)).toEqual([]);
   });
 
-  it('says so when a mail has no plain text, and fetches no page', async () => {
+  it('reads the words of a page only where a mail has no plain text, and says so when it has neither', async () => {
+    const styled: Part = {
+      ...page,
+      encoding: 'QUOTED-PRINTABLE',
+      // More styles than the bytes that are asked for of a plain text.
+      body: `<style>${'p { margin: 0 } '.repeat(2_000)}</style><p>My card was<br>ref=C3=BC=\r\nsed &amp; gone.</p><img src=3D"https://example.org/seen.gif">`,
+    };
+    const picture: Part = {
+      type: 'image/png',
+      beside: '',
+      encoding: 'BASE64',
+      body: 'iVBORw0KGgo=',
+    };
     const { imap, said } = await inbox([
-      { date: ago(1), subject: 'GritShip', parts: [page] },
+      { date: ago(1), subject: 'GritShip', parts: [styled] },
       { date: ago(2), subject: 'GritShip', parts: [plain(' \r\n'), page] },
+      { date: ago(3), subject: 'GritShip', parts: [plain('In words.'), page] },
+      { date: ago(4), subject: 'GritShip', parts: [picture] },
+      { date: ago(5), subject: 'GritShip', parts: [{ ...page, body: '<p><img src="a.png"></p>' }] },
     ]);
 
     expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([
+      { text: 'My card was refüsed & gone.' },
+      { text: 'GritShip' },
+      { text: 'In words.' },
       { text: NO_TEXT },
       { text: NO_TEXT },
     ]);
-    expect(said.filter((command) => command.includes('BODY.PEEK'))).toHaveLength(1);
+    // The page of a mail that has its words in plain text stays with Google, and so does a picture.
+    const bodies = said.filter((command) => command.includes('BODY.PEEK'));
+    expect(bodies.map((command) => /FETCH (\S+) .*\[(\w+)\]/.exec(command)?.slice(1))).toEqual([
+      ['2,3', '1'],
+      ['1,5', 'TEXT'],
+      ['2', '2'],
+    ]);
+  });
+
+  it('asks for many mails at once, and not for one after the other', async () => {
+    const mails = Array.from({ length: 10 }, (_, at) => ({
+      date: ago(1 + at),
+      subject: `GritShip ${at}`,
+      parts: at % 2 ? [plain(`Mail ${at}`)] : [plain(`Mail ${at}`), page],
+    }));
+    const { imap, said } = await inbox(mails);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject(
+      mails.map((_, at) => ({ text: `Mail ${at}` })),
+    );
+    // The dates, the heads, and the texts at two places. It was one for the dates and two for each mail.
+    expect(said.filter((command) => command.startsWith('UID FETCH'))).toHaveLength(4);
   });
 
   it('fetches no attachment', async () => {
@@ -1263,7 +1422,8 @@ describe('read', () => {
       { name: '', address: '', subject: '', date: ago(3), text: 'GritShip without a head' },
     ]);
     // The rest of a long mail stays where it is.
-    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.16384>'))).toHaveLength(3);
+    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.16384>'))).toHaveLength(1);
+    expect(said.filter((command) => command.includes('BODY.PEEK'))).toHaveLength(1);
   });
 
   it('looks for no word that could be a part of a command', async () => {
@@ -1660,7 +1820,7 @@ describe('conversation', () => {
           name: 'Kim Reader',
           address: 'kim@example.org',
           date: ago(20),
-          text: NO_TEXT,
+          text: 'GritShip',
         },
       ],
     });
@@ -1753,6 +1913,19 @@ describe('conversation', () => {
     });
     // The rest of a long mail stays where it is.
     expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.131072>'))).toHaveLength(1);
+  });
+
+  it('is not held up by a mail of spaces', async () => {
+    const spaces = ' '.repeat(100_000);
+    const { imap } = await inbox([
+      { date: ago(1), subject: 'GritShip', thread: '77', from: kim, parts: [plain(`a${spaces}b`)] },
+    ]);
+    const began = performance.now();
+    expect(await opened(imap)).toMatchObject({
+      messages: [{ text: `a${spaces.slice(1, 20_000)}` }],
+    });
+    // It took 12 seconds, and the whole app waited.
+    expect(performance.now() - began).toBeLessThan(3_000);
   });
 
   it('shows what came in when Gmail names no mailbox that holds every mail', async () => {
@@ -2237,7 +2410,7 @@ describe('the inboxes of Resend', () => {
           reply_to: asks,
           subject,
           text,
-          html: '<p>Not shown.</p>',
+          html: '<style>p { margin: 0 }</style><p>Only a page.</p>',
           received_at: when,
         })),
         from + per < talk.mails.length,
@@ -2424,13 +2597,13 @@ describe('the inboxes of Resend', () => {
             date: ago(40),
             text: 'We look.',
           },
-          // A mail without plain text. Its other form is not shown.
+          // A mail without plain text. The others have both forms.
           {
             own: false,
             name: 'Reader, Kim',
             address: 'kim@example.org',
             date: ago(30),
-            text: NO_TEXT,
+            text: 'Only a page.',
           },
         ],
       });

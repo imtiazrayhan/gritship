@@ -2,12 +2,13 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "composite": true,
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "ES2024.String"],
     "types": ["node"]
   },
   "include": [
     "api/**/*",
     "electron.vite.config.ts",
+    "evals/**/*",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",

@@ -1,14 +1,31 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Week } from '../../shared/ai';
 import type { Action } from '../../shared/acting';
 import { heardBy, hostOf, inside } from './acting';
-import { isRecord, Later, usageOf, type Handed, type Reply, type Usage } from './ask';
+import {
+  around,
+  isRecord,
+  Later,
+  usageOf,
+  type Handed,
+  type Out,
+  type Reply,
+  type Usage,
+} from './ask';
 import { exec } from './exec';
+import { redact } from './redact';
 
 /** Where Claude Code's own installer puts the program. */
 export const claudeBin = path.join(os.homedir(), '.local', 'bin', 'claude');
+
+/**
+ * Where a company sets the MCP servers of Claude Code for all who work on its Macs. Claude Code
+ * ends at once when it is told to go by other servers alone while this file is there.
+ */
+const managedMcp = '/Library/Application Support/ClaudeCode/managed-mcp.json';
 
 /**
  * What is allowed without a question. A web tool asks each time it is used, and nobody is there
@@ -29,6 +46,12 @@ function allowed(tools: readonly string[], sites?: readonly string[]): string {
   ].join(',');
 }
 
+/**
+ * How much a model thinks before it answers. This is what Claude Code does by itself today. It is
+ * named here so that a later version with another level does not change what a job takes of the plan.
+ */
+const EFFORT = 'medium';
+
 /** A line of what Claude Code printed, when it is a record. */
 function record(line: string): Record<string, unknown> | null {
   try {
@@ -38,6 +61,10 @@ function record(line: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+/** A time in seconds since 1970 as an ISO date. Null for a number that is far from any date. */
+const dateOf = (at: unknown): string | null =>
+  typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
 
 /**
  * What a line of Claude Code says of the weekly limit of the plan, or null. Claude Code prints
@@ -58,29 +85,75 @@ function weekIn(line: Record<string, unknown>): Week | null {
   if (!isRecord(week)) return null;
   const share = week['utilization'];
   if (typeof share !== 'number' || !(share >= 0)) return null;
-  const at = week['resetsAt'];
-  // Seconds since 1970. A number far from any date would be no date at all.
-  const resets =
-    typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
-  return { used: Math.min(100, Math.round(share * 100)), resets };
+  return { used: Math.min(100, Math.round(share * 100)), resets: dateOf(week['resetsAt']) };
 }
 
 /**
- * The names in the environment that have Claude Code work on something other than the plan that
- * the owner is signed in to: a key or a token that the job would be billed to, another address
- * to send it to, and the switch for each other provider. Claude Code gets a switch with each
- * provider that it adds, all of them with the same start of the name, so the start counts and
- * not a list. Version 2.1.358 has switches there that say nothing of a provider too. A job
- * that is started without them does what Claude Code does by itself.
+ * When the limit starts again that is used up, by the last line about the limits, or null. The
+ * plan has one for five hours and one for the week. A third kind holds for one family of models
+ * and leaves the others, and a warning refuses nothing, so neither counts here.
  */
-export function elsewhere(env: NodeJS.ProcessEnv = process.env): string[] {
-  return [
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_AUTH_TOKEN',
-    'ANTHROPIC_BASE_URL',
-    ...Object.keys(env).filter((name) => name.startsWith('CLAUDE_CODE_USE_')),
-  ];
+function untilOf(printed: Record<string, unknown>[]): string | null {
+  const info = printed.findLast((line) => line['type'] === 'rate_limit_event')?.['rate_limit_info'];
+  if (!isRecord(info) || info['status'] !== 'rejected') return null;
+  const which = info['rateLimitType'];
+  return which === 'five_hour' || which === 'seven_day' ? dateOf(info['resetsAt']) : null;
 }
+
+/** The classes of an error with which Claude Code can do no other job either. */
+const CLASSES: Record<string, Out> = {
+  rate_limit: 'limit',
+  billing_error: 'limit',
+  authentication_failed: 'account',
+  oauth_org_not_allowed: 'account',
+  account_on_hold: 'account',
+  overloaded: 'service',
+  server_error: 'service',
+};
+
+/**
+ * Why Claude Code can do no job now, or null. The turn that met an error names its class, and the
+ * last line the number that the service answered with. The words of the last line do not count:
+ * they are for a person, and the ones of a model stand in the same place.
+ */
+function outOf(out: Record<string, unknown>, printed: Record<string, unknown>[]): Out | null {
+  if (!out['is_error']) return null;
+  const named = printed.findLast((line) => line['type'] === 'assistant')?.['error'];
+  if (typeof named === 'string' && Object.hasOwn(CLASSES, named)) return CLASSES[named] ?? null;
+  const code = out['api_error_status'];
+  if (code === 402 || code === 429) return 'limit';
+  if (code === 401) return 'account';
+  return typeof code === 'number' && code >= 500 ? 'service' : null;
+}
+
+/**
+ * The environment of Claude Code. What would have it leave the plan that the owner is signed in
+ * to is not in it: a key or a token that the job would be billed to, another address to send it
+ * to, and the switch for another provider. Neither is what a session of Claude Code gives the
+ * programs that it starts, for the app can have been started in one.
+ */
+export const surroundings = () =>
+  around(
+    [
+      // Where the owner keeps the settings and the sign-in of Claude Code, when it is another
+      // place, and a sign-in to the plan that is given in this way.
+      'CLAUDE_CONFIG_DIR',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      // How it reaches the internet through the network of a company.
+      'CLAUDE_CODE_CERT_STORE',
+      'CLAUDE_CODE_CLIENT_CERT',
+      'CLAUDE_CODE_CLIENT_KEY',
+      'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
+      'CLAUDE_CODE_PROXY_RESOLVES_HOSTS',
+    ],
+    {
+      // A job gets no servers, so there is no use in asking the account of the owner for them.
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+      // What the owner had Claude Code remember in a folder is no part of a job, and a job
+      // leaves nothing there.
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    },
+  );
 
 /** The names of Claude Code for what a job took. What it wrote into its cache the model got new as well. */
 const COUNTS = {
@@ -113,12 +186,27 @@ function turnsOf(printed: Record<string, unknown>[]): Usage | null {
 }
 
 /**
- * One job for Claude Code, on the user's own plan.
- *
- * It runs in restricted mode: no shell, no plugins, no MCP servers, no settings files, and
- * file tools only inside the job's folder and the folders that the job names beside it.
- * `tools` is the complete list that the model gets.
+ * Why a job has no answer, in the words of Claude Code. A job can count as done and still have
+ * none: the model refused it, or the request was too long. Then only the name of its end says so.
  */
+function whyNot(out: Record<string, unknown>): string {
+  const errors: unknown[] = Array.isArray(out['errors']) ? out['errors'] : [];
+  const words = [...errors, out['result']]
+    .filter((said) => typeof said === 'string')
+    // A line with this mark is for the makers of Claude Code.
+    .filter((said) => !said.includes('[ede_diagnostic]'))
+    .join(' ')
+    .trim();
+  if (out['is_error'] && words) return words;
+  const end =
+    out['stop_reason'] === 'refusal'
+      ? 'refusal'
+      : [out['terminal_reason'], out['subtype']].find(
+          (name) => typeof name === 'string' && name !== 'completed' && name !== 'success',
+        );
+  return [end ?? 'it ended without an answer', words].filter(Boolean).join(': ');
+}
+
 /**
  * What a line of Claude Code says that the tool does now, or null: Claude Code prints a line
  * for each tool that the model starts. `cwd` is the folder of the job. Of a search only that it
@@ -156,7 +244,14 @@ export function acted(line: string, cwd: string): Action | null {
   }
 }
 
-export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
+/**
+ * One job for Claude Code, on the user's own plan.
+ *
+ * It runs in restricted mode: no shell, no plugins, no MCP servers, no settings files, and
+ * file tools only inside the job's folder and the folders that the job names beside it.
+ * `tools` is the complete list that the model gets.
+ */
+export async function claude(job: Handed, bin = claudeBin, managed = managedMcp): Promise<Reply> {
   const { prompt, schema, model, tools = [], sites, minutes = 15, edit = false, dirs = [] } = job;
   for (const dir of dirs) {
     // A folder becomes a word of the command, and one that begins with a dash would be an option.
@@ -172,8 +267,11 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       '--restricted',
       '--tools',
       names,
-      '--strict-mcp-config',
+      // The servers of a company start with every job. Their tools are taken out by name.
+      ...(fs.existsSync(managed) ? ['--disallowedTools', 'mcp__*'] : ['--strict-mcp-config']),
       '--no-session-persistence',
+      // A request is a request, also when its first letter is a slash.
+      '--disable-slash-commands',
       // Nobody is there to answer, so whatever would ask for permission is refused.
       '--permission-prompts',
       'none',
@@ -184,6 +282,8 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       ...dirs.flatMap((dir) => ['--add-dir', dir]),
       '--model',
       model,
+      '--effort',
+      EFFORT,
       // A line for each step, and the answer as the last one. Only this form has the line
       // about the limits of the plan. Claude Code gives it to a job only together with --verbose.
       '--output-format',
@@ -198,7 +298,7 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       input: prompt,
       timeout: minutes * 60_000,
       soft: true,
-      unset: elsewhere(),
+      ...surroundings(),
       ...(job.acts ? { heard: heardBy(job.acts, dir, acted) } : {}),
     });
 
@@ -217,15 +317,25 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
     // cause of a failure, and then the number counts most. It takes along what it took as well.
     const failed = (message: string) => {
       const usage = usageOf(out?.['usage'], COUNTS) ?? turnsOf(printed);
-      return Object.assign(new Later(message), week ? { week } : {}, usage ? { usage } : {});
+      const why = out ? outOf(out, printed) : null;
+      const until = why === 'limit' ? untilOf(printed) : null;
+      return Object.assign(
+        new Later(message),
+        week ? { week } : {},
+        usage ? { usage } : {},
+        why ? { out: why } : {},
+        until ? { until } : {},
+      );
     };
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.
-      const said = (result.err || (printed.length ? '' : result.out)).slice(0, 300);
+      const said = redact(
+        stripVTControlCharacters(result.err || (printed.length ? '' : result.out)),
+      ).slice(0, 300);
       throw failed(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {
-      throw failed(`Claude failed: ${String(out['result'] ?? out['subtype']).slice(0, 300)}`);
+      throw failed(`Claude failed: ${redact(whyNot(out)).slice(0, 300)}`);
     }
     return {
       value: out['structured_output'],

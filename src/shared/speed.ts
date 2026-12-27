@@ -26,9 +26,9 @@ export interface Load {
   /** Until the page was loaded, with the pictures and the scripts that it names. */
   loaded: number;
   /**
-   * How much the page moved under the eyes of the reader: the sum of all layout shifts, and 0 when
-   * nothing moved. The number that Google calls CLS is the worst stretch of 5 seconds alone, so
-   * it is the same or less.
+   * How much the page moved under the eyes of the reader, and 0 when nothing moved. It is the
+   * number that Google calls CLS: the shifts of the worst stretch, which ends after a second
+   * without one, and after 5 seconds at the latest.
    */
   shift: number;
   /**
@@ -41,6 +41,23 @@ export interface Load {
    * compressed, and with the headers of the answers.
    */
   bytes: number;
+  /** Not there when the page gave no answer that can be true. */
+  faults?: Faults;
+}
+
+/** What is wrong with the page itself, on whatever Mac and over whatever network it is loaded. */
+export interface Faults {
+  /**
+   * True when the largest picture has the mark `loading="lazy"`. The browser then loads it only
+   * when it knows that the picture is in view, and so later than it could.
+   */
+  lazy: boolean;
+  /** How many pictures get their height only when they come, and move what is below them. */
+  unsized: number;
+  /** How many pictures the page shows that could not be loaded. */
+  broken: number;
+  /** How many scripts, styles, fonts, pictures and frames of the site its own server refused. */
+  missing: number;
 }
 
 /** Why a page was not measured. */

@@ -14,7 +14,7 @@ import { ABOUT, BROKEN, BY_HAND, full, halt, halted, intro, pledge, rule, told }
 import { Said } from './Parts';
 import { parted } from './running';
 import { READS } from './serving';
-import { AddAgent, Own, Rules, RunOwn } from './Yours';
+import { AddAgent, Own, RECIPES, Rules, RunOwn } from './Yours';
 
 const ai: AiState = {
   claude: {
@@ -323,6 +323,20 @@ describe('Yours', () => {
     // Beside the form that adds one, after the cards.
     const html = drawn(agents, { refused: { at: null, text: 'No.' } });
     expect(html.indexOf('No.')).toBeGreaterThan(html.indexOf('Add an agent of your own'));
+  });
+
+  // A project takes five agents, so a long row of recipes would only be more to read.
+  it('offers at most eight recipes, each of which can be added as it is', () => {
+    expect(RECIPES.length).toBeLessThanOrEqual(8);
+    expect(new Set(RECIPES.map(({ label }) => label)).size).toBe(RECIPES.length);
+    // Two agents of one name are refused, and the owner can add one of each recipe.
+    expect(new Set(RECIPES.map(({ name }) => name.toLowerCase())).size).toBe(RECIPES.length);
+    for (const { name, assignment } of RECIPES) {
+      expect([...name].length, name).toBeLessThanOrEqual(limits.name.most);
+      expect([...assignment].length, name).toBeLessThanOrEqual(limits.assignment.most);
+      // An agent reads the product and nothing else, so no recipe can send it to the web.
+      expect(assignment, name).not.toMatch(/search the web|competitor/i);
+    }
   });
 
   it('has no form when the project has as many agents as it may have', () => {

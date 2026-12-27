@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Connection, Form, Service } from '../../shared/mail';
-import { ABOUT, facts, KEEPING, KINDS } from './mailing';
+import { ABOUT, facts, gaps, KEEPING, KINDS } from './mailing';
 import { More, Panel } from './Parts';
 
 /** Default sign-off editor for a connected mail account. */
@@ -101,6 +101,12 @@ export function Account({
         </dl>
       )}
       {connection && kind.open && <p className="about">{kind.open}</p>}
+      {connection &&
+        gaps(connection).map(({ text, problem }) => (
+          <p key={text} className={problem ? 'note problem' : 'note'}>
+            {text}
+          </p>
+        ))}
       {/* A new connection closes the form, and the form begins with what is connected now. */}
       <details className="shut" key={connection?.added}>
         <summary>{connection ? 'Connect again' : `Connect ${kind.name}`}</summary>

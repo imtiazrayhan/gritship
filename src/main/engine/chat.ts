@@ -4,7 +4,6 @@
 // does nothing itself. What is kept as a direction, written under a task or added as a task is
 // always the message as the owner wrote it, and never words of a model. A task that only the
 // agent named is touched after the owner pressed a button.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents } from '../../shared/agents';
@@ -29,12 +28,12 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
+import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   able,
   add,
   comment,
-  data,
   kindOf,
   known as boardOf,
   lines,
@@ -43,12 +42,14 @@ import {
   text,
   workerOf,
 } from './board';
-import { aim, block, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
+import { aim, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
 import { withScope } from './exec';
+import { block, data, visible } from './fence';
 import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot, refresh } from './project';
 import { radar } from './radar';
+import { redacted } from './redact';
 import { known as signalOf, run as runSignal } from './signal';
 
 /** The letters of one message of the owner. */
@@ -73,7 +74,7 @@ const OURS = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 type Ours = (typeof OURS)[number];
 
 /** What a message can lead to, as the agent names it. */
-const DOES = ['answer', 'keep', 'run', 'note', 'task', 'begin'] as const;
+const DOES = ['answer', 'keep', 'keep for all', 'run', 'note', 'task', 'begin'] as const;
 type Does = (typeof DOES)[number];
 
 /** The shape of the agent's answer. */
@@ -85,7 +86,7 @@ const SHAPE = object({
 
 /** An answer without words is none, so the job goes to the next model. */
 const silent = (value: unknown): string | null =>
-  isRecord(value) && lines(value['reply'], SAID) ? null : 'It gave no answer';
+  isRecord(value) && lines(visible(value['reply']), SAID) ? null : 'It gave no answer';
 
 const isDate = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
@@ -118,6 +119,7 @@ const UNDONE: readonly Undone[] = [
   'kind',
   'ai',
   'fetch',
+  'space',
 ];
 const UNANSWERED: readonly Unanswered[] = ['ai', 'web', 'unread', 'later', 'failed'];
 const WHATS = ['keep', 'run', 'note', 'add', 'begin'] as const;
@@ -127,7 +129,7 @@ function ledOf(value: unknown): Led | null {
   if (!isRecord(value)) return null;
   const { did, task } = value;
   const worker = value['worker'] === 'beacon' ? ({ worker: 'beacon' } as const) : {};
-  if (did === 'kept') return { did };
+  if (did === 'kept') return { did, ...(value['all'] === true ? { all: true } : {}) };
   if (did === 'ran') return isDate(value['ended']) ? { did, ended: value['ended'] } : { did };
   if (did === 'noted' || did === 'added') {
     return count(task) ? { did, task } : null;
@@ -231,21 +233,30 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, saved: Saved): void {
-  // Written whole or not at all: the page may ask for the chats in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    // The owner can write anything here, so only the user of this Mac reads it.
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The answers that are being written, by project folder and number of the chat. */
 const answering = new Map<string, Promise<void>>();
 const keyOf = (folder: string, id: number) => `${folder}\n${id}`;
+
+/**
+ * A chat with the answer that never came. The message of the owner is in the file before the agent
+ * begins, so a quit of the app in between leaves it there alone. This is written with the next
+ * message and not before: another GritShip on this Mac can still work on the answer.
+ */
+function mended(folder: string, chat: Held): Held {
+  const last = chat.messages.at(-1);
+  if (last?.by !== 'you' || answering.has(keyOf(folder, chat.id))) return chat;
+  const detail = 'No answer was saved. GritShip may have been closed meanwhile';
+  const missing: Message = {
+    by: 'agent',
+    at: last.at,
+    text: '',
+    failed: { why: 'failed', detail },
+  };
+  return { ...chat, messages: [...chat.messages, missing] };
+}
 
 const newest = (chat: Held) => chat.messages.at(-1)?.at ?? '';
 
@@ -253,7 +264,10 @@ const chatsOf = (folder: string): Chats => {
   const saved = load(folder);
   return {
     chats: (saved?.chats ?? [])
-      .map((chat) => ({ ...chat, answering: answering.has(keyOf(folder, chat.id)) }))
+      .map((chat) => ({
+        ...mended(folder, chat),
+        answering: answering.has(keyOf(folder, chat.id)),
+      }))
       .sort((a, b) => newest(b).localeCompare(newest(a))),
     directions: kept(folder) ?? [],
     readable: saved !== null,
@@ -337,7 +351,9 @@ const whole = (task: Task) =>
 
 /** What a message led to, as the next job reads it in the chat so far. */
 function ledLine(led: Led): string {
-  if (led.did === 'kept') return 'GritShip kept that message as a direction.';
+  if (led.did === 'kept') {
+    return `GritShip kept that message as a direction${led.all ? ' for every agent' : ''}.`;
+  }
   if (led.did === 'ran') return 'GritShip started a run for that message.';
   if (led.did === 'noted') return `GritShip wrote that message under task ${led.task}.`;
   if (led.did === 'added') return `GritShip added that message as task ${led.task}.`;
@@ -404,6 +420,8 @@ export function brief(
     answer:
       '- "answer": nothing more. This is right for a question, and whenever you are not sure.',
     keep: '- "keep": the message says how you are to do your work from now on. GritShip keeps it, and you get it in every later request.',
+    'keep for all':
+      '- "keep for all": the same, for every agent of the product and not for you alone. Choose it only when the message says that it is meant for all of them.',
     run: '- "run": the owner wants you to do your work now. GritShip starts a run of you, and the message tells that run what to do first.',
     note: '- "note": the message says what is to happen with one task of the board. GritShip writes it under that task as a comment of the owner. Helm reads it there and changes the task, and Forge reads it when it works on the task. Give the number of the task in "task".',
     task: '- "task": the message is a new piece of work for the board. GritShip adds it as a task of the owner.',
@@ -661,9 +679,11 @@ async function lead(
   const does = open(chat.who, project).find((one) => one === value['does']) ?? 'answer';
   const who = namedOf(chat.who);
   if (does === 'answer') return null;
-  if (does === 'keep') {
-    const refused = keep(folder, who, words, io.now());
-    return { led: refused ? not('keep', null, refused.why, refused.detail) : { did: 'kept' } };
+  if (does === 'keep' || does === 'keep for all') {
+    const all = does === 'keep for all';
+    const refused = keep(folder, all ? 'all' : who, words, io.now());
+    if (refused) return { led: not('keep', null, refused.why, refused.detail) };
+    return { led: { did: 'kept', ...(all ? { all: true } : {}) } };
   }
   if (does === 'run') {
     return who === 'forge' || who === 'helm' ? null : start(who, project, folder, words, io);
@@ -719,6 +739,7 @@ async function lead(
 /** What was not done, as the chat names it, for each thing that an agent can name. */
 const UNDONE_AS = {
   keep: 'keep',
+  'keep for all': 'keep',
   run: 'run',
   note: 'note',
   task: 'add',
@@ -763,7 +784,9 @@ async function answer(
     prompt: brief(chat.who, project, profile, boardOf(project.name, io.root).tasks, chat.messages, {
       ...(own ? { assignment: own.assignment } : {}),
       record: recordOf(who, project, io),
-      directions: (kept(folder) ?? []).filter((one) => one.who === who).map((one) => one.text),
+      directions: (kept(folder) ?? [])
+        .filter((one) => one.who === who || one.who === 'all')
+        .map((one) => one.text),
       hosts,
       today: io.now(),
     }),
@@ -776,7 +799,7 @@ async function answer(
         { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
       : { tools: ['WebFetch'], sites: hosts }),
   });
-  const value = isRecord(got.value) ? got.value : {};
+  const value = isRecord(got.value) ? redacted(got.value) : {};
   let done: Done | null;
   try {
     done = await lead(chat, project, folder, words, value, io);
@@ -792,7 +815,7 @@ async function answer(
     said: {
       by: 'agent',
       at: io.now().toISOString(),
-      text: lines(value['reply'], SAID),
+      text: lines(visible(value['reply']), SAID),
       model: got.by,
       ...(done ? { led: done.led } : {}),
     },
@@ -875,8 +898,8 @@ export function send(name: unknown, to: unknown, wrote: unknown, io: Partial<Io>
       // An agent of the owner that was removed answers no more.
       if (typeof old.who !== 'string' && !own(old.who.id)) return no('gone');
       if (answering.has(keyOf(folder, old.id))) return no('busy');
-      if (old.messages.length >= MESSAGES) return no('full', String(MESSAGES));
-      chat = old;
+      chat = mended(folder, old);
+      if (chat.messages.length >= MESSAGES) return no('full', String(MESSAGES));
     } else {
       const who = fields['who'];
       const agent = typeof who === 'number' ? own(who) : undefined;

@@ -10,6 +10,7 @@ import {
   usageOf,
   type Io,
   type Job,
+  type Reply,
   type Schema,
   type Usage,
 } from './ask';
@@ -248,7 +249,7 @@ describe('ask', () => {
     const run = io({
       agy: async () => {
         asked++;
-        throw new Later('agy failed: RESOURCE_EXHAUSTED: quota reached');
+        throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
       },
       claude: answers({ ok: true }),
     });
@@ -257,6 +258,69 @@ describe('ask', () => {
     expect((await ask(job, run)).by).toBe('claude');
     expect(asked).toBe(1);
     expect(run.down.agy).toMatch(/out of quota/);
+  });
+
+  it('takes no tool for out of quota because of words, which can be the ones of a model', async () => {
+    let asked = 0;
+    const run = io({
+      agy: async () => {
+        asked++;
+        throw new Later('agy failed: The page says "usage limit reached", error 429.');
+      },
+      claude: answers({ ok: true }),
+    });
+
+    await ask(job, run);
+    await ask(job, run);
+
+    expect(asked).toBe(2);
+    expect(run.down).toEqual({});
+  });
+
+  it('asks a tool last whose limit is known to be used up', async () => {
+    const asked: string[] = [];
+    const note =
+      (does: () => Promise<Reply>): Io['engines']['agy'] =>
+      (j) => (asked.push(j.model), does());
+    const spent = (engine: string) => engine === 'agy';
+    const good = io({ agy: note(answers({ ok: true })), claude: note(answers({ ok: true })) });
+
+    expect((await ask(job, { ...good, spent })).by).toBe('claude');
+    expect(asked).toEqual(['claude-opus-5-6']);
+
+    // What is known can be old, so the tool still gets a job that no other tool did.
+    asked.length = 0;
+    const bad = io({ agy: note(answers({ ok: true })), claude: note(fails('Claude failed: x')) });
+    expect((await ask(job, { ...bad, spent })).by).toBe('agy');
+    expect(asked).toEqual(['claude-opus-5-6', 'gemini-4-neon-high']);
+
+    // It may be the only tool that there is.
+    asked.length = 0;
+    expect((await ask({ ...job, model: 'gemini-4-neon-high' }, { ...good, spent })).by).toBe('agy');
+    // With both limits used up, the order is the one of the job.
+    expect((await ask(job, { ...good, spent: () => true })).by).toBe('agy');
+    expect(asked).toEqual(['gemini-4-neon-high', 'gemini-4-neon-high']);
+  });
+
+  it('says until when a limit is used up, and that a tool that answers has no such limit', async () => {
+    const until = '2026-12-27T02:00:00.000Z';
+    const heard: unknown[] = [];
+    const run = io(
+      {
+        agy: async () => {
+          throw Object.assign(new Later('agy failed: x'), { out: 'limit', until });
+        },
+        claude: answers({ ok: true }),
+      },
+      { onSpent: (...said) => heard.push(said) },
+    );
+
+    await ask(job, run);
+
+    expect(heard).toEqual([
+      ['agy', until],
+      ['claude', null],
+    ]);
   });
 
   it('gives a job that the owner stopped to no other model', async () => {

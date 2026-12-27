@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Helm } from '../../shared/helm';
+import type { Helm, Quiet } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import type { Line } from './beaconing';
 import { Badge, More, Said, Switch } from './Parts';
@@ -20,6 +20,7 @@ import {
   habit,
   NAMES,
   NO_ROUND,
+  partly,
   queue,
   rhythm,
   routine,
@@ -94,7 +95,7 @@ interface Told {
    */
   release: Release | null;
   /** What the user asked for and what is on its way: a turn of one of the switches, or a look. */
-  doing: 'turn' | 'give' | Timer | 'look' | null;
+  doing: 'turn' | 'give' | Timer | 'quiet' | 'look' | null;
 }
 
 /** True when Helm gives Forge tasks. */
@@ -115,9 +116,11 @@ export function Going({
   said: Line | null;
 }) {
   const quiet = (text: string): Line => ({ text, problem: false });
+  const waits = partly(told.helm, gives(told));
   const line = [
     ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm)))] : []),
     ...(stop ? [quiet(stop)] : []),
+    ...(waits ? [quiet(waits)] : []),
     ...(said ? [said] : []),
   ];
   return <Said line={line} />;
@@ -147,6 +150,62 @@ export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }
           </p>
         ))}
       </More>
+    </Switch>
+  );
+}
+
+/** What the fields hold before the user set quiet hours. */
+const NIGHT: Quiet = { from: '22:00', to: '07:00' };
+
+/** The switch for the quiet hours, with the two times. On the screen of Helm. */
+export function Hours({
+  helm: { quiet },
+  doing,
+  set,
+}: Pick<Told, 'helm' | 'doing'> & { set: (hours: Quiet | null) => void }) {
+  const [typed, setTyped] = useState<Quiet>(quiet ?? NIGHT);
+  const same = typed.from === typed.to;
+  const keep = () => {
+    // A field that was emptied holds no time.
+    if (!typed.from || !typed.to) return setTyped(quiet ?? NIGHT);
+    if (!quiet || same || (typed.from === quiet.from && typed.to === quiet.to)) return;
+    set(typed);
+  };
+  const field = (which: keyof Quiet, name: string) => (
+    <div>
+      <label htmlFor={`quiet-${which}`}>{name}</label>
+      <input
+        id={`quiet-${which}`}
+        type="time"
+        value={typed[which]}
+        // While they are saved the fields stay as they are: the user goes from one to the other.
+        disabled={!quiet}
+        onChange={(event) => setTyped({ ...typed, [which]: event.target.value })}
+        onBlur={keep}
+      />
+    </div>
+  );
+
+  return (
+    <Switch
+      title="Quiet hours"
+      words="Helm starts nothing by itself between these times."
+      label="Helm has quiet hours for this project"
+      on={quiet !== undefined}
+      locked={doing === 'quiet'}
+      turn={(on) => set(on ? (same ? NIGHT : typed) : null)}
+    >
+      <form
+        className="words hours"
+        onSubmit={(event) => {
+          event.preventDefault();
+          keep();
+        }}
+      >
+        {field('from', 'From')}
+        {field('to', 'To')}
+      </form>
+      <Said line={quiet && same ? { text: 'Choose two different times.', problem: true } : null} />
     </Switch>
   );
 }

@@ -196,13 +196,29 @@ export interface Lent {
   done(): void;
 }
 
+/**
+ * Removes a folder that was lent. Nothing can be taken out of a folder that is shut, so each one
+ * in it is opened first. Only a real folder is: `chmod` follows a link, and a job may have left
+ * one that leads out.
+ */
+function drop(folder: string): void {
+  const open = (dir: string) => {
+    fs.chmodSync(dir, 0o700);
+    for (const one of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (one.isDirectory()) open(path.join(dir, one.name));
+    }
+  };
+  if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) open(folder);
+  fs.rmSync(folder, { recursive: true, force: true });
+}
+
 /** Removes the folders that an app left behind that was closed while a job ran. */
 function sweep(root: string): void {
   for (const name of fs.readdirSync(root)) {
     const left = path.join(root, name);
     try {
       if (Date.now() - fs.lstatSync(left).mtimeMs > STALE) {
-        fs.rmSync(left, { recursive: true, force: true });
+        drop(left);
       }
     } catch {
       // Another job removed it meanwhile.
@@ -213,7 +229,8 @@ function sweep(root: string): void {
 /**
  * Writes the other files of a skill into a new folder, for one job to read. The job gets a copy
  * and never the files of the app: a job that may change files could write into the folder, and
- * what it writes there must reach no later job.
+ * what it writes there must reach no later job. The files and their folders are shut for writing
+ * as well, so that the tools of the job refuse it.
  */
 export function lend({ name, files }: Skill, root = lentRoot): Lent {
   fs.mkdirSync(root, { recursive: true });
@@ -221,13 +238,16 @@ export function lend({ name, files }: Skill, root = lentRoot): Lent {
   // By its real name: a tool compares what a job reads with the folder that it was given.
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(root, `${name}-`)));
   const write = () => {
+    const dirs = new Set([folder]);
     for (const [file, held] of Object.entries(files)) {
       const to = path.join(folder, ...file.split('/'));
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.writeFileSync(to, held);
+      fs.writeFileSync(to, held, { mode: 0o444 });
+      for (let dir = path.dirname(to); dir !== folder; dir = path.dirname(dir)) dirs.add(dir);
     }
+    for (const dir of dirs) fs.chmodSync(dir, 0o500);
   };
-  const done = () => fs.rmSync(folder, { recursive: true, force: true });
+  const done = () => drop(folder);
   write();
   return {
     folder,

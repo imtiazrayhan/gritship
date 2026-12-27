@@ -1,9 +1,10 @@
 // The log as text without a window, by the clock of a Friday.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
-import { ActivityScreen } from './ActivityScreen';
-import type { Desk, State } from './desk';
+import { ActivityScreen, matching } from './ActivityScreen';
+import type { Desk, Facts, State } from './desk';
 import type { Who } from './route';
 
 /** A moment by the clock of this Mac, in December 2026. The 25th is a Friday. */
@@ -130,6 +131,28 @@ describe('ActivityScreen', () => {
     expect(html.match(/<li>/g)).toHaveLength(50);
     expect(html).toContain('>Show more</button>');
     expect(drawn(null, { log: many(50) })).not.toContain('Show more');
+  });
+
+  it('finds a line by what it says, by its agent and by its task', () => {
+    const known = {
+      ...facts,
+      board: { tasks: [{ id: 14, title: 'Repair the footer' }] },
+    } as unknown as Facts;
+    const found = (query: string) =>
+      matching(log as unknown as Entry[], query, known).map((one) => log.indexOf(one as never));
+    expect(found('')).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(found('started')).toEqual([0]);
+    expect(found('FOOTER')).toEqual([0]);
+    expect(found('task 9')).toEqual([3]);
+    expect(found('signal')).toEqual([2]);
+    expect(found('old nothing')).toEqual([4]);
+    expect(found('no such word')).toEqual([]);
+  });
+
+  it('has the search only above lines', () => {
+    expect(drawn()).toContain('aria-label="Search the activity"');
+    expect(drawn(null, { log: [] })).not.toContain('type="search"');
+    expect(drawn('beacon')).not.toContain('type="search"');
   });
 
   it('says that there is nothing, and not before the log is there', () => {

@@ -1,8 +1,7 @@
 // What the screen of the AI tools says about each tool. Words only, so they can be tested
 // without a window.
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
-import { currentLocale } from './locale';
-import { clock } from './planning';
+import { weekly } from './planning';
 
 export interface Row {
   label: string;
@@ -37,11 +36,7 @@ function signedInRow(signedIn: boolean | null, plan: string | null = null): Row 
  * moment is from. `zone` is the time zone of the time: the Mac's own without it.
  */
 function weekRow(week: Week, zone?: string, from = ''): Row {
-  const day = (at: string) =>
-    new Intl.DateTimeFormat(currentLocale(), { weekday: 'long', timeZone: zone }).format(
-      new Date(at),
-    );
-  const resets = week.resets ? `, resets ${day(week.resets)} at ${clock(week.resets, zone)}` : '';
+  const resets = week.resets ? `, resets ${weekly(week.resets, zone)}` : '';
   return {
     label: 'Weekly limit',
     value: `${week.used}% used${from}${resets}`,

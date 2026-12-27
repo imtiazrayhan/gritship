@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../shared/activity';
-import type { Round } from '../../shared/helm';
+import type { Round, Saving } from '../../shared/helm';
 import {
   at,
   filled,
@@ -55,6 +55,49 @@ describe('the screen of Helm', () => {
     ]);
   });
 
+  it('names no time for the next look while the Mac holds it back, and says what Helm waits for', () => {
+    const html = drawn({ helm: { ...helm, strain: 'battery' } });
+
+    expect(numbers(html)[0]).toEqual([
+      'Next look',
+      'Later',
+      'Helm waits until the Mac is plugged in',
+    ]);
+  });
+
+  it('says until when Helm rests in the quiet hours, also while the Mac holds it back', () => {
+    const quiet = { from: '22:00', to: '07:00' };
+    const html = drawn({ helm: { ...helm, quiet, rests: true, strain: 'battery' } });
+
+    expect(numbers(html)[0]).toEqual(['Next look', 'At 07:00', 'Quiet hours']);
+  });
+
+  it('says when Helm goes on after a weekly limit, or which part of its work waits for one', () => {
+    const now = new Date();
+    const later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 9);
+    const day = later.toLocaleDateString('en-GB', { weekday: 'long' });
+    const saves: Saving = {
+      plans: [{ tool: 'claude', used: 87 }],
+      until: later.toISOString(),
+    };
+    const used = "Claude's weekly limit is 87% used";
+    const forge = { ...helm.forge, saves };
+
+    const all = drawn({ helm: { ...helm, forge, saves } });
+    expect(numbers(all).slice(0, 2)).toEqual([
+      ['Next look', day, used],
+      ['Tasks for Forge today', '2 of 3', 'Helm waits for the weekly limit'],
+    ]);
+    // Once is enough.
+    expect(whole(all).split(used)).toHaveLength(2);
+    const open = drawn({ helm: { ...helm, saves: { ...saves, until: null } } });
+    expect(numbers(open)[0]?.[1]).toBe('Later');
+
+    const some = drawn({ helm: { ...helm, forge } });
+    expect(numbers(some)[0]).toEqual(['Next look', 'In 6 minutes', 'Every 10 minutes']);
+    expect(seen(some)).toContain(`${used}. Helm gives Forge no task before ${day} at 09:00.`);
+  });
+
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {
     const off = { helm: { ...helm, on: false, looks: null } };
 
@@ -64,10 +107,13 @@ describe('the screen of Helm', () => {
     ]);
   });
 
-  it('has one switch, with one line in the open and the long words folded away', () => {
+  it('has the switch of Helm, with one line in the open and the long words folded away', () => {
     const html = drawn();
 
-    expect(switches(html)).toEqual([['Helm works by itself for this project', true]]);
+    expect(switches(html)).toEqual([
+      ['Helm works by itself for this project', true],
+      ['Helm has quiet hours for this project', false],
+    ]);
     expect(seen(html)).toContain('Helm looks at the project every 10 minutes while GritShip runs.');
     for (const text of [
       duty(helm.pace),
@@ -77,6 +123,16 @@ describe('the screen of Helm', () => {
       expect(whole(html)).toContain(text);
       expect(seen(html)).not.toContain(text);
     }
+  });
+
+  it('has the two times of the quiet hours, which can be changed while the switch is on', () => {
+    const fields = (html: string) => html.match(/<input[^>]*type="time"[^>]*>/g) ?? [];
+    const off = fields(drawn());
+    const on = fields(drawn({ helm: { ...helm, quiet: { from: '23:30', to: '06:15' } } }));
+
+    expect(off.map((one) => one.includes('disabled'))).toEqual([true, true]);
+    expect(on.map((one) => /value="([^"]*)"/.exec(one)?.[1])).toEqual(['23:30', '06:15']);
+    expect(on.some((one) => one.includes('disabled'))).toBe(false);
   });
 
   it('has each round in one line that opens to the whole of it and to its tasks', () => {

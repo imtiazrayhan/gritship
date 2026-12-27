@@ -1,8 +1,8 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { UsageBucket, UsageDay, UsageSummary } from '../../shared/usage';
 import { isRecord, type EngineName, type Usage } from './ask';
+import { write } from './atomic';
 import { projectsRoot } from './project';
 
 const DAYS_KEPT = 14;
@@ -93,13 +93,7 @@ function load(root: string): Stored {
 function save(root: string, stored: Stored): void {
   try {
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-    const draft = `${fileOf(root)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(draft, JSON.stringify(stored, null, 2) + '\n', { mode: 0o600 });
-      fs.renameSync(draft, fileOf(root));
-    } finally {
-      fs.rmSync(draft, { force: true });
-    }
+    write(fileOf(root), stored);
   } catch {
     // Telemetry must never fail an AI job.
   }

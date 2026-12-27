@@ -11,7 +11,7 @@ import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/bo
 import type { Bridge } from '../../shared/bridge';
 import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Patch } from '../../shared/forge';
-import type { Helm } from '../../shared/helm';
+import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
@@ -32,6 +32,31 @@ import { idle, timed, type Timer } from './steering';
 
 /** The time between two looks at what changes by itself: the board, and what the agents do. */
 export const LOOK = 10_000;
+
+/**
+ * True while nobody can see the page: its window is hidden, in the Dock, or behind other windows.
+ * A page that gets what the user types is seen, whatever the browser side says of it.
+ */
+const unseen = (): boolean =>
+  typeof document !== 'undefined' && document.hidden && !document.hasFocus();
+
+/**
+ * Has `glance` look every 10 seconds, until the returned function is called. A look has the app
+ * read the files of a project anew, and the app does its other work in the same line. So there is
+ * none while nobody can see what it finds, and one at once when the page is seen again.
+ */
+export function looking(glance: () => void): () => void {
+  const look = () => {
+    if (!unseen()) glance();
+  };
+  const timer = setInterval(look, LOOK);
+  const page = typeof document === 'undefined' ? null : document;
+  page?.addEventListener('visibilitychange', look);
+  return () => {
+    clearInterval(timer);
+    page?.removeEventListener('visibilitychange', look);
+  };
+}
 
 /** What the app said of a project. A part is null until the app answered for it. */
 export interface Facts {
@@ -65,7 +90,7 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'turn' | 'give' | Timer | 'look';
+  helm: 'turn' | 'give' | Timer | 'quiet' | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -170,6 +195,8 @@ export interface Acts {
   signal(): void;
   /** Turns a switch of Helm: its own, or one with which it has another agent work. */
   turn(which: 'turn' | 'give' | Timer, on: boolean): void;
+  /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
+  quiet(hours: Quiet | null): void;
   look(): void;
   /** Says whether Forge starts the work of a new project. It does nothing while nobody is asked. */
   answer(start: boolean): void;
@@ -371,7 +398,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
    * before that is older, and must not be put over it.
    */
   let stamp = 0;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let stopLooking: (() => void) | undefined;
   let stopPush: (() => void) | undefined;
   let stopActing: (() => void) | undefined;
 
@@ -604,6 +631,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     turn: (which, on) =>
       void act(['helm', which], ['helm', (words) => ({ text: words, problem: true })], async () =>
         take({ helm: await app.helm[which === 'give' ? 'forge' : which](name, on) }),
+      ),
+    quiet: (hours) =>
+      void act(['helm', 'quiet'], ['helm', (words) => ({ text: words, problem: true })], async () =>
+        take({ helm: await app.helm.quiet(name, hours) }),
       ),
     look: () =>
       void act(
@@ -971,9 +1002,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       if (listeners.size === 1) {
         first();
         glance();
-        timer = setInterval(glance, LOOK);
+        stopLooking = looking(glance);
         stopPush = app.events?.onChanged((changed) => {
-          if (!changed || changed === name) glance();
+          // What changes while nobody looks is found by the look that comes when somebody does.
+          if ((!changed || changed === name) && !unseen()) glance();
         });
         stopActing = app.events?.onActing?.((changed, acting) => {
           if (changed === name) set({ acting });
@@ -982,7 +1014,8 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       return () => {
         listeners.delete(heard);
         if (!listeners.size) {
-          clearInterval(timer);
+          stopLooking?.();
+          stopLooking = undefined;
           stopPush?.();
           stopPush = undefined;
           stopActing?.();

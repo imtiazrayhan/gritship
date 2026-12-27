@@ -62,10 +62,12 @@ mac:
   hardenedRuntime: false
   notarize: false
 
-# Switches in Electron itself, set before the app is signed. Without them, any program on the Mac
-# could start GritShip as a plain Node.js, or connect the inspector of Node.js to it.
+# Switches in Electron itself, set before the app is signed. Without the first four, any program on
+# the Mac could start GritShip as a plain Node.js, or connect the inspector of Node.js to it. With
+# the last one Electron starts no app.asar in which something was changed after the build.
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
   onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true

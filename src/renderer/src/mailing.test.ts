@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Unconnected } from '../../shared/mail';
-import { ABOUT, facts, KINDS, snag } from './mailing';
+import { ABOUT, facts, gaps, KINDS, snag } from './mailing';
 
 const whys = [
   'address',
   'name',
   'form',
   'keychain',
+  'file',
   'signin',
   'sender',
   'limit',
@@ -68,6 +69,31 @@ describe('snag', () => {
     expect(snag('resend', 'form', false)).toBe(
       'This is not an API key of Resend. A key begins with re_. Resend makes one at resend.com/api-keys. Nothing was stored.',
     );
+  });
+});
+
+describe('gaps', () => {
+  const connection = {
+    service: 'resend',
+    address: 'team@mail.example.com',
+    name: '',
+    added: '2026-12-25T10:02:00.000Z',
+  } as const;
+
+  it('names the domain and what each missing record does to the emails', () => {
+    const [dkim, mx, dmarc] = gaps({ ...connection, lacks: ['dkim', 'mx', 'dmarc'] });
+
+    for (const line of [dkim, mx, dmarc]) expect(line?.text).toContain('mail.example.com has no ');
+    // Without the first one nothing goes out. The other two are advice.
+    expect(dkim).toMatchObject({ problem: true });
+    expect(dkim?.text).toContain('Resend needs it to send');
+    expect(mx).toMatchObject({ problem: false });
+    expect(mx?.text).toContain('answers to your emails can get lost');
+    expect(dmarc).toMatchObject({ problem: false });
+  });
+
+  it('says nothing where no record is known to be missing', () => {
+    expect(gaps(connection)).toEqual([]);
   });
 });
 

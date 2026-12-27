@@ -342,7 +342,25 @@ export const RECIPES: readonly { label: string; name: string; assignment: string
     label: 'Accessibility Auditor',
     name: 'Accessibility audit',
     assignment:
-      'Audit interactive screens and forms for missing labels, broken keyboard navigation, poor focus states, low contrast, and unannounced status changes. File focused tasks for each gap.',
+      'Audit interactive screens and forms for missing labels, broken keyboard navigation, poor focus states, low contrast, and unannounced status changes. Check what WCAG 2.2 added too: a focused field that a fixed header hides, a target smaller than 24 by 24 pixels close to another one, an action that works only by dragging, and a sign-in that blocks pasting a password or a code. File focused tasks for each gap.',
+  },
+  {
+    label: 'Unannounced Features',
+    name: 'Feature news',
+    assignment:
+      'Compare what the product can do now, in its code and its changelog, with what its public pages and docs say. For each feature that a user would want and that no page names, file a content task that says which page should name it and what it does for the user. Leave out what is switched off or not finished.',
+  },
+  {
+    label: 'Repeated Questions',
+    name: 'Questions to docs',
+    assignment:
+      'Read the GitHub issues and customer emails that you may read, and find questions that more than one person asked. Check whether the docs or the site answer each one. When they do not, file a content task with the question in plain words, the page where the answer belongs, and the place in the code that holds the answer. Name no person.',
+  },
+  {
+    label: 'Upgrade Path',
+    name: 'Upgrade path',
+    assignment:
+      'Find each place where a user reaches a limit of their plan. Check that the message there says which limit it is and which plan lifts it, that it leads to the prices or the payment, and that the prices page states the same limit. File a task for each place that fails. Do not propose new limits, prices or plans.',
   },
 ];
 

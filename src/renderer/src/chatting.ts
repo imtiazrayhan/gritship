@@ -85,6 +85,7 @@ const FORGE: readonly Unstarted[] = [
   'busy',
   'ai',
   'fetch',
+  'space',
   'failed',
 ];
 
@@ -149,7 +150,11 @@ export interface Came {
 export function came(led: Led, name: string): Came | null {
   switch (led.did) {
     case 'kept':
-      return { text: `Kept as a direction for ${name}`, problem: false, task: null };
+      return {
+        text: `Kept as a direction for ${led.all ? 'all agents' : name}`,
+        problem: false,
+        task: null,
+      };
     case 'noted':
       return {
         text: `Written under task ${led.task} as your comment`,

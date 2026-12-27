@@ -98,6 +98,7 @@ export function DraftsScreen({
                 <Letter
                   // What was asked of one draft is not asked of the next.
                   key={open.id}
+                  project={project.name}
                   draft={open}
                   last={ran}
                   locked={state.doing.draft === open.id}

@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { Agent } from '../../shared/agents';
+import type { Task } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { nameOf, roleOf } from './Parts';
 import { FIVE, hashOf, to } from './route';
+import { has } from './search';
 
 export interface PaletteItem {
   id: string;
@@ -9,12 +12,21 @@ export interface PaletteItem {
   sub?: string;
   shortcut?: string;
   href: string;
+  /** True for what shows only once something is typed: there can be hundreds of them. */
+  sought?: true;
+}
+
+/** What the palette can open in the active project beside its screens. */
+export interface Inside {
+  tasks: readonly Pick<Task, 'id' | 'title' | 'closed'>[];
+  agents: readonly Pick<Agent, 'id' | 'name'>[];
 }
 
 /** Builds the list of quick-jump commands available for the active project and workspace. */
 export function buildCommands(
   projects: readonly Project[],
   activeProject: Project | null,
+  { tasks, agents }: Inside = { tasks: [], agents: [] },
 ): PaletteItem[] {
   const items: PaletteItem[] = [];
   if (activeProject) {
@@ -89,6 +101,9 @@ export function buildCommands(
         href: to(p, { on: 'agent', who }),
       });
     }
+    for (const { id, name } of agents) {
+      items.push({ id: `agent-${id}`, label: name, sub: p, href: to(p, { on: 'agent', who: id }) });
+    }
   }
   for (const project of projects) {
     if (project.name === activeProject?.name) continue;
@@ -109,47 +124,98 @@ export function buildCommands(
       href: hashOf({ at: 'preferences' }),
     },
   );
+  if (activeProject) {
+    // The open ones first.
+    for (const one of [...tasks].sort((a, b) => Number(!!a.closed) - Number(!!b.closed))) {
+      items.push({
+        id: `task-${one.id}`,
+        label: one.title,
+        sub: one.closed ? `Task ${one.id}, closed` : `Task ${one.id}`,
+        href: to(activeProject.name, { on: 'task', id: one.id }),
+        sought: true,
+      });
+    }
+  }
   return items;
 }
 
-/** Filters palette items by case-insensitive substring match against label or subtitle. */
+/**
+ * The palette items that have every word of the query in their label or subtitle. The best one is
+ * the first, because Enter opens it: the task of a number, then a label that begins with the
+ * query, then one with a word that does. A task comes after what is always there: a title of a
+ * task must not stand in the way to the screen "Settings".
+ */
 export function filterCommands(items: readonly PaletteItem[], query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
-  if (!q) return [...items];
-  return items.filter(
-    (item) =>
-      item.label.toLowerCase().includes(q) || (item.sub?.toLowerCase().includes(q) ?? false),
-  );
+  if (!q) return items.filter((item) => !item.sought);
+  const number = /^(?:task )?#?(\d+)$/.exec(q)?.[1];
+  const rank = ({ id, label, sought }: PaletteItem) => {
+    if (id === `task-${number}`) return 0;
+    const text = ` ${label.toLowerCase()}`;
+    if (!text.includes(` ${q}`)) return 5;
+    return (text.startsWith(` ${q}`) ? 1 : 2) + (sought ? 2 : 0);
+  };
+  return items
+    .filter((item) => has(`${item.label} ${item.sub ?? ''}`, number ?? q))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 /** Native macOS-style ⌘K Command Palette for instant keyboard navigation across GritShip. */
 export function CommandPalette({
   open,
-  projects,
-  activeProject,
-  close,
+  ...rest
 }: {
   open: boolean;
   projects: readonly Project[];
   activeProject: Project | null;
   close: () => void;
 }) {
+  // Each opening is a new palette, so nothing that was typed before is in it.
+  return open && <Palette {...rest} />;
+}
+
+function Palette({
+  projects,
+  activeProject,
+  close,
+}: Omit<Parameters<typeof CommandPalette>[0], 'open'>) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [inside, setInside] = useState<Inside>();
+  const box = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+
+  // The dialog of the browser gives the focus to the field, keeps the page under it out of reach,
+  // and gives the focus back when it closes. A layout effect, because it can do that only while it
+  // is still on the page.
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  const name = activeProject?.name;
+  useEffect(() => {
+    if (!name) return;
+    let shut = false;
+    const { board, agents } = window.gritship;
+    // Without them the palette still opens every screen.
+    void Promise.all([board.known(name), agents.known(name)]).then(
+      ([{ tasks }, { agents }]) => shut || setInside({ tasks, agents }),
+      () => {},
+    );
+    return () => {
+      shut = true;
+    };
+  }, [name]);
+
+  const matches = filterCommands(buildCommands(projects, activeProject, inside), query);
+  const safeIndex = Math.min(index, Math.max(0, matches.length - 1));
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
-  }, [open]);
-
-  if (!open) return null;
-
-  const matches = filterCommands(buildCommands(projects, activeProject), query);
-  const safeIndex = Math.min(index, Math.max(0, matches.length - 1));
+    list.current?.children[safeIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [safeIndex, query]);
 
   const choose = (item: PaletteItem) => {
     window.location.hash = item.href;
@@ -157,66 +223,87 @@ export function CommandPalette({
   };
 
   return (
-    <div
-      className="palette-backdrop"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={box}
+      className="palette"
       aria-label="Command palette"
-      onClick={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onMouseDown={(event) => {
+        // The keys work in the field, so a press beside it must not take the focus from there.
+        if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+        // Outside of the box, the dialog itself is pressed.
+        if (event.target === event.currentTarget) close();
+      }}
     >
-      <div className="palette" onClick={(event) => event.stopPropagation()}>
-        <input
-          ref={inputRef}
-          type="search"
-          className="palette-input"
-          aria-label="Jump to screen, agent, or project"
-          placeholder="Jump to a screen, agent, or project…"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setIndex(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              close();
-            } else if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              setIndex((prev) => (matches.length ? (prev + 1) % matches.length : 0));
-            } else if (event.key === 'ArrowUp') {
-              event.preventDefault();
-              setIndex((prev) =>
-                matches.length ? (prev - 1 + matches.length) % matches.length : 0,
-              );
-            } else if (event.key === 'Enter' && matches[safeIndex]) {
-              event.preventDefault();
-              choose(matches[safeIndex]);
-            }
-          }}
-        />
-        <ul className="palette-list" role="listbox">
-          {matches.length > 0 ? (
-            matches.map((item, i) => (
-              <li key={item.id} role="option" aria-selected={i === safeIndex}>
-                <button
-                  type="button"
-                  className={i === safeIndex ? 'palette-item active' : 'palette-item'}
-                  onClick={() => choose(item)}
-                  onMouseEnter={() => setIndex(i)}
-                >
-                  <span className="palette-label">
-                    <span>{item.label}</span>
-                    {item.sub && <span className="palette-sub">{item.sub}</span>}
-                  </span>
-                  {item.shortcut && <kbd className="palette-kbd">{item.shortcut}</kbd>}
-                </button>
-              </li>
-            ))
-          ) : (
-            <li className="palette-empty">No matching command.</li>
-          )}
+      <input
+        type="text"
+        role="combobox"
+        aria-expanded={matches.length > 0}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={matches.length > 0 ? `${id}-${safeIndex}` : undefined}
+        aria-autocomplete="list"
+        className="palette-input"
+        aria-label="Jump to screen, task, agent, or project"
+        placeholder="Jump to a screen, task, agent, or project…"
+        spellCheck={false}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setIndex(0);
+        }}
+        onKeyDown={(event) => {
+          // The letters of an input method, such as the one for Japanese, are chosen with these keys.
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Tab') {
+            // The field is the only stop here.
+            event.preventDefault();
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setIndex(matches.length ? (safeIndex + 1) % matches.length : 0);
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setIndex(matches.length ? (safeIndex - 1 + matches.length) % matches.length : 0);
+          } else if (event.key === 'Enter' && matches[safeIndex]) {
+            event.preventDefault();
+            choose(matches[safeIndex]);
+          }
+        }}
+      />
+      {matches.length > 0 ? (
+        <ul
+          ref={list}
+          id={`${id}-list`}
+          className="palette-list"
+          role="listbox"
+          aria-label="Matches"
+        >
+          {matches.map((item, i) => (
+            <li
+              key={item.id}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={i === safeIndex}
+              className="palette-item"
+              onClick={() => choose(item)}
+              // Not when the pointer enters: the list also scrolls under a pointer that rests.
+              onMouseMove={() => setIndex(i)}
+            >
+              <span className="palette-label">
+                <span>{item.label}</span>
+                {item.sub && <span className="palette-sub">{item.sub}</span>}
+              </span>
+              {item.shortcut && <kbd className="palette-kbd">{item.shortcut}</kbd>}
+            </li>
+          ))}
         </ul>
-      </div>
-    </div>
+      ) : (
+        <p className="palette-empty" role="status">
+          Nothing matches.
+        </p>
+      )}
+    </dialog>
   );
 }

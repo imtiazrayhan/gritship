@@ -4,6 +4,7 @@ import type { Project as Shared } from '../../shared/project';
 import type { UsageSummary } from '../../shared/usage';
 import { GONE, problem } from './adding';
 import { CommandPalette } from './CommandPalette';
+import { meant } from './keys';
 import { PreferencesScreen } from './PreferencesScreen';
 import { Project } from './Project';
 import { ProjectsScreen } from './ProjectsScreen';
@@ -155,54 +156,19 @@ export function App() {
   useEffect(() => {
     if (!ai?.models) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 'k') {
-        event.preventDefault();
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const asks = meant(event, typing, activeProject);
+      if (!asks) return;
+      event.preventDefault();
+      // A key that is held comes again and again. The palette would open and shut with each one.
+      if (event.repeat) return;
+      if (asks === 'palette') {
         setPaletteOpen((prev) => !prev);
         return;
       }
-      if (key === ',') {
-        event.preventDefault();
-        setPaletteOpen(false);
-        window.location.hash = hashOf({ at: 'preferences' });
-        return;
-      }
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (!activeProject) return;
-      const p = activeProject.name;
-      if (key === 'n') {
-        event.preventDefault();
-        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'new-task' } });
-      } else if (key === '1') {
-        event.preventDefault();
-        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'overview' } });
-      } else if (key === '2') {
-        event.preventDefault();
-        window.location.hash = hashOf({
-          at: 'project',
-          name: p,
-          place: { on: 'tasks', tab: 'open' },
-        });
-      } else if (key === '3' && activeProject.repo) {
-        event.preventDefault();
-        window.location.hash = hashOf({ at: 'project', name: p, place: { on: 'changes' } });
-      } else if (key === '4') {
-        event.preventDefault();
-        window.location.hash = hashOf({
-          at: 'project',
-          name: p,
-          place: { on: 'drafts', tab: 'waiting', id: null },
-        });
-      } else if (key === '5') {
-        event.preventDefault();
-        window.location.hash = hashOf({
-          at: 'project',
-          name: p,
-          place: { on: 'activity', who: null },
-        });
-      }
+      setPaletteOpen(false);
+      window.location.hash = asks;
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

@@ -3,12 +3,25 @@ import type { Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
 import { guided, lend, type Lent, type Skill } from './skill';
 
+/**
+ * Why a tool can do no job at all now: the limit of its plan is used up, its account is refused,
+ * or its service does not answer.
+ */
+export type Out = 'limit' | 'account' | 'service';
+
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
 export class Later extends Error {
   /** What the tool said of the weekly limit of the plan with a job that failed. */
   week?: Week;
   /** What a job that failed took, when its tool said that. */
   usage?: Usage;
+  /**
+   * Set when the tool itself said that it can do no job now. The message does not say it: that
+   * can hold the words of a model, and a model writes of limits and errors too.
+   */
+  out?: Out;
+  /** With a limit that is used up: when it starts again, as an ISO date, where the tool said it. */
+  until?: string;
 }
 
 /** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
@@ -125,15 +138,76 @@ export interface Io {
   onAction?: (engine: EngineName, action: Action) => void;
   /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
   onWeek?: (engine: EngineName, week: Week) => void;
+  /** Whether the limit of a tool is known to be used up now. Without this, none is known. */
+  spent?: (engine: EngineName) => boolean;
+  /**
+   * Optional hook called when a tool said until when its limit is used up. Null when the tool
+   * gave an answer, so that none is.
+   */
+  onSpent?: (engine: EngineName, until: string | null) => void;
   /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
   skill?: (name: string) => Skill | null;
   /** Where the other files of a skill are written for a job. Without this, where skill.ts has it. */
   lent?: string;
 }
 
-/** An error like this means that the service is out of quota, down or signed out. */
-export const OUT =
-  /RESOURCE_EXHAUSTED|quota|rate[- ]?limit|usage limit|limit reached|\b429\b|\bUNAVAILABLE\b|\b503\b|overloaded|UNAUTHENTICATED|authentication required|not (?:logged|signed) in/i;
+/**
+ * What each tool gets of the environment of the app. An app that was started in a terminal has
+ * there whatever that shell holds: keys of other services, and switches that have a tool work on
+ * another account than the plan of the owner.
+ */
+const PASSED = [
+  // Whose Mac it is. A tool finds its settings and its sign-in by the first two, and the sign-in
+  // is in the keychain of that person.
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'PATH',
+  // The job closes this folder to a tool by its name, so both have to mean the same one.
+  'TMPDIR',
+  // The language and the time of the owner.
+  'LANG',
+  'TZ',
+  // The way to the internet, where a company has its own. Its address can hold a name and a
+  // password, and without those the proxy lets nothing through.
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  // The certificates of such a company.
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'NODE_EXTRA_CA_CERTS',
+  // exec sets this for every program: nobody is there to answer.
+  'CI',
+];
+
+/**
+ * The environment of a tool, as `exec` takes it: the names of `PASSED`, `more` for this tool
+ * alone, and what is `set`. Every other name is taken out. git, npm and gh are no tools of this
+ * kind: they get the whole environment, for they need what a person set up for them.
+ */
+export function around(
+  more: readonly string[],
+  set: Record<string, string>,
+): { env: Record<string, string>; unset: string[] } {
+  const passed = new Set([...PASSED, ...more, ...Object.keys(set)]);
+  const unset = Object.keys(process.env).filter(
+    // Each program reads the names of a proxy in small letters too. LC_ holds the parts of the
+    // language, and XDG_ where a person keeps the files of programs.
+    (name) =>
+      !passed.has(name) && !/^(?:LC|XDG)_/.test(name) && !/^(?:https?|all|no)_proxy$/.test(name),
+  );
+  return { env: set, unset };
+}
+
+/** What is said of a tool that is not asked again in a run. */
+const DOWN: Record<Out, string> = {
+  limit: 'it was out of quota earlier in this run',
+  account: 'its account was refused earlier in this run',
+  service: 'its service did not answer earlier in this run',
+};
 
 /** Gemini models run through agy, and all other models through Claude Code. */
 export function engineFor(model: string): EngineName {
@@ -234,6 +308,9 @@ function reason(error: unknown): string {
  * model starts from the folder as it was. With one model there is nothing to put back to, and
  * what a failed attempt changed stays in the folder.
  *
+ * A model whose tool is known to have used up its limit is asked after the others. It is not left
+ * out: what is known can be old, and that tool can be the only one that is left.
+ *
  * A job that names a skill gets the guide of that skill in front of its request. The other files
  * of the skill are written into a folder for this job, when it has a tool that reads a file.
  *
@@ -241,7 +318,9 @@ function reason(error: unknown): string {
  * stopped model changed in the folder is left to the caller.
  */
 export async function ask(job: Job, io: Io): Promise<Answer> {
-  const models = typeof job.model === 'string' ? [job.model] : job.model;
+  const named = typeof job.model === 'string' ? [job.model] : job.model;
+  const empty = (model: string) => io.spent?.(engineFor(model)) === true;
+  const models = [...named.filter((model) => !empty(model)), ...named.filter(empty)];
   const tried: string[] = [];
   const skill = job.skill ? (io.skill?.(job.skill) ?? null) : null;
   let back: Restore | null = null;
@@ -295,6 +374,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         });
         io.onUsage?.(engine, usage);
         if (week) io.onWeek?.(engine, week);
+        io.onSpent?.(engine, null);
         // Noted before the answer is judged: one that cannot be used took as much of the plan.
         took = `${Math.round((Date.now() - start) / 1000)}s${spent(usage)}`;
         const bad = fits(job.schema, value) ?? job.check?.(value);
@@ -315,8 +395,9 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         }
         const message = reason(error);
         tried.push(`${model}: ${message}`);
-        if (OUT.test(message)) {
-          io.down[engine] = 'it was out of quota or unavailable earlier in this run';
+        if (error instanceof Later && error.out) {
+          io.down[engine] = DOWN[error.out];
+          if (error.until) io.onSpent?.(engine, error.until);
         }
         const next = models[n + 1];
         io.log(

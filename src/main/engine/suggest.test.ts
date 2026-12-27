@@ -125,6 +125,28 @@ describe('suggest', () => {
     }
   });
 
+  // The first form alone fills the list otherwise, and what the other four bring out is asked
+  // for and thrown away.
+  it('leaves phrases of every form after the cut, and not of the first ones alone', async () => {
+    const web = engines((_host, asked) =>
+      body(
+        asked,
+        Array.from({ length: 10 }, (_, n) => `${asked} ${n}`),
+      ),
+    );
+    const seeds = ['a', 'b', 'c', 'd', 'e'];
+
+    const found = await suggest(seeds, web.get);
+
+    const list = found.ok ? found.list : [];
+    expect(list).toHaveLength(PHRASES);
+    for (const seed of seeds) {
+      for (const form of forms(seed)) {
+        expect(list.some((phrase) => /^(.*) \d$/.exec(phrase)?.[1] === form)).toBe(true);
+      }
+    }
+  });
+
   it('cleans what an engine answers, and drops what is no phrase', async () => {
     const web = engines((_host, asked) =>
       asked === 'a'

@@ -1,0 +1,87 @@
+{
+  "on": true,
+  "forge": true,
+  "radar": true,
+  "beacon": true,
+  "signal": false,
+  "rounds": [
+    {
+      "at": "2026-12-22T07:00:00.000Z",
+      "heard": {
+        "ok": true,
+        "by": "agy",
+        "settled": 1,
+        "added": 0
+      },
+      "radar": {
+        "ok": true,
+        "at": "2026-12-22T07:00:00.000Z",
+        "by": "agy",
+        "added": 2,
+        "summary": "Two pages do not open on a phone."
+      },
+      "beacon": null,
+      "signal": null,
+      "forge": {
+        "ok": true,
+        "task": 6,
+        "end": "blocked"
+      },
+      "agents": [
+        {
+          "name": "Mail reader",
+          "ran": {
+            "ok": false,
+            "at": "2026-12-22T07:00:00.000Z",
+            "why": "failed",
+            "detail": "The answer had no tasks."
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-12-21T07:00:00.000Z",
+      "heard": {
+        "ok": false,
+        "why": "later",
+        "detail": "The limit of the plan is reached."
+      },
+      "radar": null,
+      "beacon": null,
+      "signal": {
+        "ok": false,
+        "at": "2026-12-21T07:00:00.000Z",
+        "why": "later",
+        "detail": null
+      },
+      "forge": {
+        "ok": false,
+        "task": 2,
+        "why": "fetch",
+        "detail": null
+      },
+      "agents": []
+    }
+  ],
+  "starts": [
+    {
+      "task": 1,
+      "at": "2026-12-21T09:00:00.000Z",
+      "ended": true
+    },
+    {
+      "task": 6,
+      "at": "2026-12-22T08:00:00.000Z"
+    }
+  ],
+  "tries": [
+    {
+      "who": "signal",
+      "failed": 1
+    },
+    {
+      "who": 2,
+      "failed": 1
+    }
+  ]
+}

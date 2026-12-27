@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, type FormEvent } from 'react';
 import { ANSWER, type Listed, type Opened, type Service } from '../../shared/mail';
 import type { Line } from './beaconing';
 import {
@@ -21,6 +21,7 @@ import { KINDS } from './mailing';
 import { Columns, Head, More, Panel, Rows, Said, Two } from './Parts';
 import { moment } from './planning';
 import { to } from './route';
+import { spot, useTyped, without } from './typed';
 
 const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[];
 
@@ -66,12 +67,15 @@ function Listing({
  * which one, and one press sends it. It empties when the answer went out.
  */
 function Answer({
+  at,
   from,
   to,
   busy,
   said,
   send,
 }: {
+  /** Where what is typed is kept. */
+  at: string;
   from: string;
   to: string;
   /** An answer in this conversation is on its way. */
@@ -80,10 +84,10 @@ function Answer({
   send: (text: string) => Promise<boolean>;
 }) {
   const id = useId();
-  const [words, setWords] = useState('');
+  const [words, setWords] = useTyped(at, '');
   const go = async (event: FormEvent) => {
     event.preventDefault();
-    if (await send(words)) setWords('');
+    if (await send(words)) setWords(without(words, ''));
   };
   return (
     <form className="body words" onSubmit={(event) => void go(event)}>
@@ -111,6 +115,7 @@ function Answer({
  * chose its words, so each is shown as text only, and nothing in it is a link.
  */
 export function Talk({
+  at,
   service,
   opened,
   show,
@@ -118,6 +123,8 @@ export function Talk({
   said,
   send,
 }: {
+  /** Where the answer is kept while it is typed. */
+  at: string;
   service: Service;
   /** Not there until the app answered. */
   opened: Opened | undefined;
@@ -169,6 +176,7 @@ export function Talk({
         <p className="body note">{NOBODY}</p>
       ) : (
         <Answer
+          at={at}
           from={opened.from}
           to={opened.to}
           busy={busy}
@@ -252,6 +260,7 @@ export function MailboxScreen({
                 <Talk
                   // What was read of one conversation is not shown for the next.
                   key={key}
+                  at={spot(project.name, 'answer', key)}
                   service={talk.service}
                   opened={state.talks?.[key]}
                   // Gmail has an address for one conversation. Nobody here knows one of Resend.

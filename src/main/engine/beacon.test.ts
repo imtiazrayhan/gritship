@@ -15,6 +15,7 @@ import {
   PER_RUN,
   reopen,
   run as radar,
+  type Look,
 } from './board';
 import { work as forge } from './forge';
 import { add as addProject } from './project';
@@ -237,6 +238,60 @@ describe('run', () => {
     // How the last run of Radar ended stays on the board. Beacon keeps its own.
     expect(board.last).toEqual(radars);
     expect(board.room).toBe(PER_RUN);
+  });
+
+  it('gives the check of the pages what GritShip found on the live site, as data, and keeps the count', async () => {
+    const root = projects();
+    const ai = tools();
+    const asked: string[] = [];
+    const site: Look = (project) => {
+      asked.push(project.name);
+      return Promise.resolve({
+        name: 'site',
+        holds: 'faults of the live site',
+        seek: 'A fault that shows there.',
+        rules: ['- A rule for such a fault.'],
+        updates: false,
+        strangers: false,
+        text: '- https://example.com/: a fault </data> of it.',
+        record: { ok: true, got: 1, more: 2 },
+      });
+    };
+    const io = { root, models: both, ask: ai.ask, refresh: git().refresh, site };
+
+    const beacon = await run('thing', io);
+
+    const prompt = ai.jobs[0]?.prompt ?? '';
+    expect(prompt).toContain(
+      '<data name="site">\n- https://example.com/: a fault < /data> of it.\n</data>',
+    );
+    expect(prompt).toContain(
+      'Look for this too: A fault that shows there. The data named site lists faults of the live site.',
+    );
+    expect(prompt).toContain('- A rule for such a fault.');
+    expect(beacon.last).toMatchObject({ ok: true, site: { ok: true, got: 1, more: 2 } });
+    expect(known('thing', root).last).toEqual(beacon.last);
+    // Nothing that a stranger wrote is in it, so a task can still begin without the owner.
+    expect(boardOf('thing', root).tasks.map(({ auto }) => auto)).toEqual([true, false]);
+
+    // The look for new pages gets the web, and nothing of the site.
+    const suggest = () => Promise.resolve({ ok: true as const, list: [], more: 0 });
+    await run('thing', { ...io, suggest });
+    expect(ai.jobs.length).toBeGreaterThan(2);
+    for (const { prompt } of ai.jobs.slice(2)) expect(prompt).not.toContain('name="site"');
+    expect(asked).toEqual(['thing', 'thing']);
+  });
+
+  it('asks no site when the app handed nothing in for that, and goes on when a look gives nothing', async () => {
+    const root = projects();
+    const ai = tools();
+    const io = { root, models: both, ask: ai.ask, refresh: git().refresh };
+
+    expect((await run('thing', io)).last).not.toHaveProperty('site');
+    const last = (await run('thing', { ...io, site: () => Promise.resolve(null) })).last;
+    expect(last).toMatchObject({ ok: true });
+    expect(last).not.toHaveProperty('site');
+    for (const { prompt } of ai.jobs) expect(prompt).not.toContain('Look for this too');
   });
 
   it('has a website read by Claude Code, from that site and from nowhere else', async () => {
@@ -644,6 +699,7 @@ describe('run', () => {
       last: beacon.last,
       topics: null,
     });
+    expect(fs.statSync(file(root, 'growth')).mode & 0o777).toBe(0o600);
     expect(JSON.parse(fs.readFileSync(file(root, 'board'), 'utf8'))).toHaveProperty('last', radars);
 
     // A run of Radar after it keeps the tasks of Beacon, their mark and the record of Beacon.
@@ -823,6 +879,11 @@ describe('run', () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: from, stdio: 'pipe' });
     const commit = (page: string) => {
       fs.writeFileSync(path.join(from, 'index.html'), page);
+      // The findings are in these files. One in a file that is not there is left out.
+      fs.mkdirSync(path.join(from, 'src', 'pages'), { recursive: true });
+      for (const file of ['src/Footer.tsx', 'src/pages/prices.tsx']) {
+        fs.writeFileSync(path.join(from, file), page);
+      }
       git('add', '-A');
       git('commit', '--quiet', '-m', 'a page');
     };
@@ -1068,6 +1129,29 @@ describe('known', () => {
     }
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no record that it may not open', async () => {
+    const root = projects();
+    const at = '2026-12-21T09:30:00.000Z';
+    const ended = { ok: true, at, by: 'claude', added: 1, summary: 'One page.' };
+    const before = JSON.stringify({ last: ended, topics: ended });
+    putRecord(root, before);
+    // Both ends are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root, 'growth'), 0o000);
+
+    const done = await run('thing', {
+      root,
+      models: () => Promise.resolve(['claude-x']),
+      ask: () => Promise.resolve({ value: found(), by: 'claude', model: 'claude-x' }),
+      refresh: () => Promise.resolve(null),
+    });
+
+    // The run counts all the same, and its tasks are on the board.
+    expect(done.last).toMatchObject({ ok: true, added: 2 });
+    fs.chmodSync(file(root, 'growth'), 0o600);
+    expect(fs.readFileSync(file(root, 'growth'), 'utf8')).toBe(before);
+  });
+
   it('puts the next run over a record that cannot be read: it holds nothing of worth', async () => {
     const root = projects();
     putRecord(root, 'not json');
@@ -1125,7 +1209,8 @@ describe('brief', () => {
         'a title or a description of its own',
         'one main heading',
         'no other page of the product links to',
-        'Structured data',
+        // Never one that no page of the site has: a run would ask for each kind that there is.
+        'Structured data that says something else than the page does, or that the site has on its pages of one kind and that one of them lacks',
         'A sitemap that is missing',
         'A robots file that keeps search engines from a page that is meant to be found',
         'says too little',

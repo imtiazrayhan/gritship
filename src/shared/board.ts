@@ -25,7 +25,7 @@ export interface Closed {
 export interface Repairs {
   /** The script of package.json. */
   script: string;
-  /** The end of what it printed on the repo without any change. */
+  /** What it printed on the repo without any change: all of it, or the beginning and the end. */
   out: string | null;
 }
 
@@ -38,6 +38,11 @@ export interface Note {
   by?: 'helm' | 'forge' | 'beacon';
   /** True when Helm asks the owner something here. The task then waits for the answer. */
   asks?: true;
+  /**
+   * Two to four answers that the owner can send with one click. Only there beside `asks`, and not
+   * there when Helm gave none: the owner writes the answer then.
+   */
+  choices?: string[];
 }
 
 /** One file that Forge changed. */
@@ -70,13 +75,18 @@ export interface Step {
   ok: boolean;
   /** How long it ran, in seconds. */
   secs: number;
-  /** The end of what it printed, kept only for a step that failed. */
+  /** What it printed, or its beginning and its end. Kept only for a step that failed. */
   out: string | null;
   /**
    * There on a step that failed when its script fails on the repo without the change too. Such
    * a step says nothing about the change, and the checks after it ran.
    */
   alone?: true;
+  /**
+   * There on a step that ended well without one test, although the repo has a file with tests:
+   * each was skipped, or none was chosen. Such a step does not prove that the change works.
+   */
+  empty?: true;
 }
 
 /** Why no check ran on a change. */
@@ -96,6 +106,8 @@ export type Unchecked =
   | 'tools'
   /** The packages could not be installed. `detail` holds the end of what the tool printed. */
   | 'install'
+  /** The disk of this Mac is almost full, so there was no room for the copy or for its packages. */
+  | 'space'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
@@ -140,14 +152,20 @@ export type Unfixed =
   /** Anything else. `detail` holds the reason. */
   | 'failed'
   /** A mark of a background service changed while the checks ran, so the owner looks first. */
-  | 'marks';
+  | 'marks'
+  /** The work had taken as long as GritShip lets one piece of work take. */
+  | 'time';
 
 /** What Forge did about a check that failed on its change. */
 export interface Fixes {
   /** How many times the AI corrected the change. */
   made: number;
-  /** Why it made no further correction. null: the checks passed then, or the limit was reached. */
-  stop: Unfixed | null;
+  /**
+   * Why it made no further correction. null: the checks passed then, or the limit was reached.
+   * `round`: a check failed as it had failed before an earlier correction, so the corrections
+   * went in a circle.
+   */
+  stop: Unfixed | 'round' | null;
   detail: string | null;
   /**
    * The check that failed once and passed when it ran again on the same change, after the AI
@@ -166,6 +184,8 @@ export type Unpushed =
   | 'offline'
   /** The branch of the task on GitHub holds something that GritShip did not push. It is left as it is. */
   | 'moved'
+  /** The change holds a secret. `detail` says what it is and where, and never the secret itself. */
+  | 'secret'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
@@ -195,13 +215,19 @@ export type Unopened =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
+/** How a pull request ended on GitHub, and when, as an ISO date. */
+export interface Pulled {
+  as: 'merged' | 'closed';
+  at: string;
+}
+
 /**
  * How the pull request for a pushed change came about. `at` is when, as an ISO date. `number`
  * is the one that it has on GitHub. A pull request that was open for the branch already counts
- * as made.
+ * as made, and so does one that the owner made. `end` is not there while GitHub has it open.
  */
 export type Opened =
-  | { ok: true; at: string; number: number }
+  | { ok: true; at: string; number: number; end?: Pulled }
   | { ok: false; at: string; why: Unopened; detail: string | null };
 
 /** Why a change was not released, or why a release was not undone. */
@@ -276,29 +302,52 @@ export type Released =
     }
   | { ok: false; at: string; why: Unreleased; detail: string | null; url: string };
 
-/** What a second model said of a change after it read it. `at` is when, as an ISO date. */
+/** Why nobody read a change. `later`: no model could read it now. `failed`: anything else. */
+export type Unread = { read: false; at: string; why: 'later' | 'failed'; detail: string | null };
+
+/** One reading of a change by a second model. `at` is when, as an ISO date. */
+export interface Reading {
+  read: true;
+  at: string;
+  by: 'agy' | 'claude';
+  /** What it found wrong, the most important first. Empty when it found nothing. */
+  found: string[];
+  /**
+   * The name that git gives to the files that were read, all of them together. Only a change with
+   * these files was read. Not there on a board of an earlier GritShip.
+   */
+  tree?: string;
+}
+
+/** What a second model said of a change after it read it. */
 export type Review =
-  | {
-      read: true;
-      at: string;
-      by: 'agy' | 'claude';
-      /** What it found wrong, the most important first. Empty when it found nothing. */
-      found: string[];
+  | (Reading & {
       /**
-       * What followed from what it found. `fixed`: the AI that wrote the change corrected it,
-       * and nobody read the corrected change. Otherwise why it was not corrected. null when
-       * nothing was found, and while nothing followed yet.
+       * What followed from what it found. `fixed`: the AI that wrote the change corrected it.
+       * Otherwise why it was not corrected. null when nothing was found, and while nothing
+       * followed yet.
        */
       then: 'fixed' | Unfixed | null;
       detail: string | null;
-    }
-  | {
-      read: false;
-      at: string;
-      /** `later`: no model could read the change now. `failed`: anything else. */
-      why: 'later' | 'failed';
-      detail: string | null;
-    };
+      /** The places in `found`, from 1, that the correction did not follow. Not there without one. */
+      left?: number[];
+      /**
+       * The reading of the corrected change. Not there when nobody read it: a check failed on it,
+       * or it waits for the owner anyway.
+       */
+      again?: Reading | Unread;
+    })
+  | Unread;
+
+/**
+ * Something in a change that the owner looks at first, in a sentence. `stops` says how far the
+ * change goes without that look. `push`: nothing leaves this Mac. `release`: it gets its pull
+ * request, and does not go to the main branch.
+ */
+export interface Held {
+  stops: 'push' | 'release';
+  said: string;
+}
 
 /** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =
@@ -321,6 +370,8 @@ export type Forged =
       fixes?: Fixes;
       /** Not there while a check fails on the change, and when no second model is there. */
       review?: Review;
+      /** Not there when nothing in the change needs a look of the owner, and while its checks fail. */
+      held?: Held[];
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
       /** Not there unless a release of the change was tried. */
@@ -389,7 +440,7 @@ export interface Task {
   outside?: { able: boolean };
   /**
    * There on a task that GritShip filed itself, because a check of the project fails on the repo
-   * without any change: the script of package.json, and the end of what it printed there. Forge
+   * without any change: the script of package.json, and what it printed there. Forge
    * is to repair that check, so the check counts in full on the change of this task.
    */
   repairs?: Repairs;
@@ -451,9 +502,11 @@ export type Unrun =
  * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues. `mails` comes
  * from Gmail: the newest mails that name the product. `speed` comes from no service: GritShip
  * loads the live page once and measures it. `phrases` comes from the autocomplete of a search
- * engine: what people type after a few words about the product.
+ * engine: what people type after a few words about the product. `site` comes from the live site
+ * itself: the faults that GritShip finds in its robots file, its sitemap and a few of its pages.
  */
-export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed' | 'phrases';
+export type Subject =
+  'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed' | 'phrases' | 'site';
 
 /** Why a tool on this Mac gave no list of something that GritShip looks up. */
 export type Unanswered =

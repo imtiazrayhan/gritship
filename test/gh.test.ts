@@ -1,5 +1,5 @@
 // gh, the command-line tool of GitHub, holds the sign-in of the user, and it can do on GitHub
-// whatever the user can. GritShip has it write one thing, a pull request, and read three things
+// whatever the user can. GritShip has it write one thing, a pull request, and read four things
 // about a repo. These tests read the code of the app's main process and hold it to that. No
 // program is started.
 import fs from 'node:fs';
@@ -23,12 +23,13 @@ const code = new Map(
 );
 const pull = code.get('engine/pull.ts') ?? '';
 const github = code.get('engine/github.ts') ?? '';
+const doctor = code.get('doctor.ts') ?? '';
 /** The files whose code holds something. */
 const holding = (what: RegExp) =>
   [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
 
 describe('gh', () => {
-  it('is looked for in one place, and started in two', () => {
+  it('is looked for in one place, and started in three', () => {
     expect(code.size).toBeGreaterThan(10);
     // The name of the program as a word of its own, in any kind of quotes or at the end of a path.
     expect(holding(/['"`/]gh['"`]/)).toEqual(['engine/pull.ts']);
@@ -36,9 +37,16 @@ describe('gh', () => {
     // Programs are started through `exec` alone, and this file starts one.
     expect(holding(/node:child_process/)).toEqual(['engine/exec.ts']);
     expect(pull.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
-    // The other one takes what it needs to start gh from there, and nobody else does.
-    expect(holding(/\bfind\b[^;]*from '\.\/pull'/)).toEqual(['engine/github.ts']);
-    expect(holding(/\bSTART\b/).sort()).toEqual(['engine/github.ts', 'engine/pull.ts']);
+    // The other two take what they need to start gh from there, and nobody else does.
+    expect(holding(/\bfind\b[^;]*from '\.(?:\/engine)?\/pull'/).sort()).toEqual([
+      'doctor.ts',
+      'engine/github.ts',
+    ]);
+    expect(holding(/\bSTART\b/).sort()).toEqual([
+      'doctor.ts',
+      'engine/github.ts',
+      'engine/pull.ts',
+    ]);
     expect(github.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
   });
 
@@ -55,8 +63,8 @@ describe('gh', () => {
     ]);
   });
 
-  it('reads three things, by a list of fixed words', () => {
-    // The whole list. The two names in it are the only words that do not stand here.
+  it('reads four things, by a list of fixed words', () => {
+    // The whole list. The three names in it are the only words that do not stand here.
     const list = /const ASKS = \{([^]*?)\n\};/.exec(github)?.[1]?.replace(/\s+/g, ' ').trim();
     expect(list).toBe(
       [
@@ -66,16 +74,32 @@ describe('gh', () => {
         '`repos/${repo}/dependabot/alerts?state=open&per_page=100`, ],',
         "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
         "...['--json', 'author,body,createdAt,labels,number,title'], ],",
+        "pull: (repo: string, which: string) => [ ...['pr', 'view', which, '--repo', repo],",
+        "...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'], ],",
       ].join(' '),
     );
     // gh gets words of that list and no others, and it is started as it is for a pull request.
     expect(github).toMatch(/await exec\(bin, args, \{ \.\.\.START, last: LONG \}\)/);
     expect(github.match(/(?<!function )\bread\([^,]*/g)).toEqual([
+      'read(ASKS.pull(`${to.owner}/${to.repo}`',
       'read(ASKS.runs(repo',
       'read(ASKS.alerts(repo)',
       'read(ASKS.issues(repo)',
     ]);
-    expect(github.match(/\bASKS\b/g)).toHaveLength(4);
+    expect(github.match(/\bASKS\b/g)).toHaveLength(5);
+  });
+
+  it('is asked by the screen of the AI tools only whether it has a sign-in', () => {
+    expect(doctor.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
+    // That one place gives gh its limits, and each list of words that goes through it stands here.
+    expect(doctor).toMatch(/exec\(bin, args, \{ \.\.\.START, timeout: QUICK \}\)/);
+    expect(doctor.match(/\bask\(\w+, \[[^\]]*\]/g)).toEqual([
+      "ask(xcode, ['-p']",
+      "ask(bin, ['config', '--get', `user.${word}`]",
+      "ask(bin, ['auth', 'status', '--hostname', 'github.com']",
+    ]);
+    // gh prints the token itself with this word.
+    expect(doctor).not.toMatch(/show-token/);
   });
 
   it('never reads the alerts of secret scanning, which hold the secrets', () => {

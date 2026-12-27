@@ -4,6 +4,7 @@
 // that belongs to the user, it has no network, and it can start nothing outside. The copy is
 // thrown away afterwards. After a release, one script that the owner named can run in the same
 // way against the live site. It reaches that site and nothing else.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -12,7 +13,10 @@ import path from 'node:path';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
+import { full } from './disk';
+import { hasTests, ranNone } from './empty';
 import { exec, halted, PLACES, type ExecResult } from './exec';
+import { connect, Inner } from './outer';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
@@ -155,6 +159,8 @@ interface How {
   host?: string;
   /** True for a tool that reads the packages out of its folder of downloads when a script runs. */
   boxed?: boolean;
+  /** True for a version that says nothing to a proxy but the name of the host. */
+  mute?: (major: number | null) => boolean;
 }
 
 /** The name that yarn 1 has for the registry of npm. */
@@ -192,7 +198,15 @@ const HOW: Record<Other, How> = {
   'yarn 1': {
     program: 'yarn',
     names: ['yarn'],
-    install: () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+    // Forge and Beacon can install at the same moment. Two installs of yarn 1 break each other's
+    // downloads, so the second one waits for the first. The other tools are made for that.
+    install: ({ cache }) => [
+      'install',
+      '--frozen-lockfile',
+      '--ignore-scripts',
+      '--mutex',
+      `file:${path.join(cache, '.turn')}`,
+    ],
     atInstall: ({ cache }) => ({ YARN_CACHE_FOLDER: cache }),
     // The setting yarnPath names a yarn in the repo, which would run in the place of this one.
     env: () => ({ YARN_IGNORE_PATH: '1' }),
@@ -220,6 +234,8 @@ const HOW: Record<Other, How> = {
     }),
     env: ({ cache }) => ({ YARN_IGNORE_PATH: '1', YARN_GLOBAL_FOLDER: cache }),
     boxed: true,
+    // yarn learned it in one of its last versions before 4.
+    mute: (major) => (major ?? 0) < 4,
   },
   bun: {
     program: 'bun',
@@ -339,8 +355,9 @@ export function plugged(repo: string): boolean {
 
 /**
  * The places that a step may not read: the folders of the users, other disks, the keychains,
- * the temporary folders, where other programs keep their files, and where Homebrew keeps the
- * data of the databases that it runs.
+ * the temporary folders, where other programs keep their files, what the programs of the Mac
+ * keep for all users, and where Homebrew keeps the data and the settings of what it runs. Such
+ * settings can hold a password, and those of npm a sign-in.
  */
 const CLOSED = [
   '/Users',
@@ -350,9 +367,22 @@ const CLOSED = [
   '/private/var/tmp',
   '/private/var/folders',
   '/Library/Keychains',
+  '/Library/Application Support',
   '/opt/homebrew/var',
   '/usr/local/var',
+  '/opt/homebrew/etc',
+  '/usr/local/etc',
 ];
+
+/**
+ * The settings of Homebrew that stay open, for its programs read them at their start. The node of
+ * Homebrew ends at once when it finds the settings of openssl and cannot read them. The keys that
+ * openssl keeps beside them stay closed.
+ */
+const BREWED =
+  '^/(opt/homebrew|usr/local)/etc/(ca-certificates|fonts|php|openssl@[^/]+/(openssl[.]cnf|cert[.]pem|certs))(/|$)';
+/** The folders on the way to them, which a program asks about when it follows a link. */
+const BREWED_WAY = '^/(opt/homebrew|usr/local)/etc(/openssl@[^/]+)?$';
 
 /** The computer that the install reaches: the registry of npm. */
 const REGISTRY = 'registry.npmjs.org:443';
@@ -360,13 +390,41 @@ const REGISTRY = 'registry.npmjs.org:443';
 export interface Gate {
   /** The port of this Mac that the gate listens on. */
   port: number;
+  /** The word that a program has to say to the gate. Only the step that the gate is for gets it. */
+  pass: string;
   close: () => void;
   /**
    * What became of the calls for a host that the gate passes on. null: there was none. false:
    * no such host could be reached.
    */
   met: () => boolean | null;
+  /**
+   * Passes on what comes without the word too, for a tool that cannot say it. Another check that
+   * runs at the same time could then reach the registry, but no other host.
+   */
+  free: () => void;
+  /** True when a host was asked for that this Mac finds in its own network, and not on the internet. */
+  inner: () => boolean;
 }
+
+interface Opening {
+  /** Says in words that a host cannot be reached, where the gate would only hang up. */
+  says?: boolean;
+  /** Connects to a host. */
+  dial?: (host: string, port: number) => net.Socket;
+  /** How long a host may take to answer the call, in milliseconds. */
+  wait?: number;
+}
+
+/**
+ * The connections that a gate holds at a time. pnpm 12 opened 103 for 589 packages, more than any
+ * other tool. Code of a repo could open so many that the app itself could open no file any more.
+ */
+export const HELD = 256;
+
+/** True for a tool that cannot say the word of a gate. */
+export const mute = (tool: Pick<Installer, 'name' | 'major'> | undefined): boolean =>
+  !!tool && HOW[tool.name].mute?.(tool.major) === true;
 
 /**
  * Opens a gate to the registry of npm on a port of this Mac. The install is shut in so that it
@@ -374,18 +432,26 @@ export interface Gate {
  * to no other host. So nothing that a repo holds, such as an address in its lockfile, can have
  * the install talk to another computer. Hosts that are given take the place of the registry.
  */
-export const gate = (...hosts: string[]): Promise<Gate> => openGate(hosts, false);
+export const gate = (...hosts: string[]): Promise<Gate> => openGate(hosts);
 
 /**
  * The gate of an audit. Where the gate of an install only hangs up, this one says that it cannot
  * reach a host. Without that word pnpm 11 calls again and again, thousands of times in a second.
  */
-export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, true);
+export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, { says: true });
 
-function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
+export function openGate(
+  hosts: readonly string[],
+  { says = false, dial = connect, wait = 10_000 }: Opening = {},
+): Promise<Gate> {
   const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
   let met: boolean | null = null;
+  let inner = false;
+  // Each program of this Mac can call the port, also a check of another task that runs at the
+  // same time. So the gate passes on only what comes with its word.
+  const pass = crypto.randomBytes(16).toString('hex');
+  let word: string | null = `Basic ${Buffer.from(`x:${pass}`).toString('base64')}`;
   const hold = (socket: net.Socket) => {
     open.add(socket);
     socket.on('error', () => socket.destroy());
@@ -393,18 +459,31 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
   };
   // A request that asks for no tunnel is not passed on.
   const server = http.createServer((_ask, answer) => answer.writeHead(403).end());
+  server.maxConnections = HELD;
   server.on('connect', (ask, near: net.Socket, head: Buffer) => {
     hold(near);
+    if (word !== null && ask.headers['proxy-authorization'] !== word) {
+      near.end(
+        'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="gate"\r\n\r\n',
+      );
+      return;
+    }
     const host = known.find((one) => one === ask.url);
     if (!host) {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
     met ??= false;
-    const [name, port] = host.split(':');
-    const far = net.connect(Number(port), name);
+    const [name = '', port] = host.split(':');
+    const far = dial(name, Number(port));
     hold(far);
+    // macOS itself goes on for more than a minute.
+    const late = setTimeout(() => far.destroy(), wait);
+    far.on('error', (error) => {
+      if (error instanceof Inner) inner = true;
+    });
     far.on('connect', () => {
+      clearTimeout(late);
       met = true;
       through = true;
       near.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -414,6 +493,7 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
     });
     let through = false;
     far.on('close', () => {
+      clearTimeout(late);
       if (says && !through) near.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
       else near.destroy();
     });
@@ -426,7 +506,9 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
         server.close();
         for (const socket of open) socket.destroy();
       };
-      resolve({ port: (server.address() as net.AddressInfo).port, close, met: () => met });
+      const { port } = server.address() as net.AddressInfo;
+      const free = () => void (word = null);
+      resolve({ port, pass, close, free, met: () => met, inner: () => inner });
     });
   });
 }
@@ -564,11 +646,22 @@ export function rules({ phase, box, cache, tools, installer, port, home, busy }:
       : `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`,
     '(allow signal (target same-sandbox))',
     '(allow sysctl-read)',
+    // The kernel tells each program of a user what the others of that user were started with:
+    // their arguments, and their environment with the keys in it. It has two ways to ask, and
+    // each needs a line of its own. A step may ask about its own programs, and node ends at once
+    // when it cannot. The list of the numbers is open for `lsof`, which a script can use to find
+    // its own server. It then learns nothing about the others.
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+    '(deny process-info*)',
+    '(allow process-info* (target same-sandbox))',
+    '(allow process-info-listpids)',
     // The names of the users of the Mac, which many tools ask for. No other service of the
     // system is open.
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
     '(allow file-read*)',
     `(deny file-read* ${each('subpath', CLOSED)})`,
+    `(allow file-read* (regex #"${BREWED}"))`,
+    `(allow file-read-metadata (regex #"${BREWED_WAY}"))`,
     // A program asks what the folders above its own are. It gets no list of what is in them.
     `(allow file-read-metadata ${each('literal', way)})`,
     `(allow file-read* ${each('subpath', readable)})`,
@@ -634,18 +727,21 @@ export interface Shut {
    * live site for its test.
    */
   port?: number;
+  /** The word of that gate. */
+  pass?: string;
   /** The address of the live page, for the test of the live site. */
   url?: string;
   /** Settings of this step alone. They win over what each step gets. */
   env?: Record<string, string>;
   /**
-   * How many letters of what it prints are kept, the newest ones. Without it, as many as the
-   * screen shows.
+   * How many letters of what it prints are kept: of the beginning, and the newest ones. Without
+   * both, more of each than the screen shows.
    */
+  first?: number;
   last?: number;
 }
 
-/** Runs one program shut in, in the copy of the repo. Returns how it ended and the end of what it printed. */
+/** Runs one program shut in, in the copy of the repo. Returns how it ended and what is kept of what it printed. */
 export async function shut({
   phase,
   base,
@@ -655,9 +751,12 @@ export async function shut({
   cache,
   minutes,
   port,
+  pass,
   url,
   env: extra = {},
-  last = PRINTED,
+  last,
+  // Alone, `last` is all that a step gets: an audit reads what it kept as data.
+  first = last === undefined ? PRINTED / 2 : 0,
 }: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
@@ -687,7 +786,10 @@ export async function shut({
     npm_config_update_notifier: 'false',
     npm_config_fund: 'false',
     npm_config_audit: 'false',
+    // The git of Homebrew ends when it finds its settings for all users and cannot read them.
+    GIT_CONFIG_NOSYSTEM: '1',
   };
+  const proxy = `http://${pass ? `x:${pass}@` : ''}127.0.0.1:${String(port)}`;
   // The two steps that ask the registry of npm, and run no code of the repo.
   const asks = phase === 'install' || phase === 'audit';
   if (asks) {
@@ -695,14 +797,13 @@ export async function shut({
     // an .npmrc in the repo.
     env['npm_config_ignore_scripts'] = 'true';
     env['npm_config_git'] = '/usr/bin/false';
-    env['npm_config_proxy'] = env['npm_config_https_proxy'] = `http://127.0.0.1:${String(port)}`;
+    env['npm_config_proxy'] = env['npm_config_https_proxy'] = proxy;
     env['npm_config_noproxy'] = '';
   }
   if (installer) {
     const how = HOW[installer.name];
     Object.assign(env, how.env({ cache }));
     if (asks) {
-      const proxy = `http://127.0.0.1:${String(port)}`;
       Object.assign(
         env,
         { HTTPS_PROXY: proxy },
@@ -711,7 +812,6 @@ export async function shut({
     }
   }
   if (phase === 'live') {
-    const proxy = `http://127.0.0.1:${String(port)}`;
     // Some programs read one name of the proxy, and some the other. node reads neither before the
     // last line tells it to. The gate passes on https alone, so there is no proxy for http: the
     // refusal of the gate would look like an answer of the site.
@@ -730,7 +830,9 @@ export async function shut({
     cwd: path.join(box, 'repo'),
     timeout: minutes * 60_000,
     soft: true,
-    last,
+    // More of both parts than the screen shows: `printed` takes out what is no text, and cuts then.
+    first,
+    last: last ?? PRINTED,
     sweep: true,
   });
 }
@@ -785,10 +887,12 @@ async function launchd(args: readonly string[]): Promise<string | null> {
 export interface Io {
   tools: () => Tools | null;
   installer: (name: Other, node: string) => Installer | null;
-  gate: (...hosts: string[]) => Promise<Pick<Gate, 'port' | 'close'>>;
+  gate: (...hosts: string[]) => Promise<Pick<Gate, 'port' | 'close'> & Partial<Gate>>;
   shut: (step: Shut) => Promise<ExecResult>;
   /** Runs launchctl with these arguments and returns what it printed, or null. */
   launchd: (args: readonly string[]) => Promise<string | null>;
+  /** True while too little is free on the disk for a copy and its packages. */
+  full: () => Promise<boolean>;
   /** Where the copy is made. */
   temp: string;
   /** Where downloaded packages are kept from one install to the next, in a folder for each tool. */
@@ -797,7 +901,7 @@ export interface Io {
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The end of what a step printed, with the folder of the copy as a dot. */
+/** What is shown of what a step printed, with the folder of the copy as a dot. */
 function said(did: ExecResult, repo: string, minutes: number): string | null {
   // Half of the room for each of the two streams, less the room for a line of GritShip's own.
   const room = PRINTED / 2 - 50;
@@ -816,6 +920,23 @@ export interface Live {
   /** The hosts that the script can reach, each with its port. */
   hosts: readonly string[];
 }
+
+/**
+ * How much of the output of a script is read for how many tests ran. Of more than that, the part
+ * that is missing could name the tests that did.
+ */
+const READ = 200_000;
+
+/** True for a script that ended well and ran no test, although the repo has some. */
+const isEmpty = async (did: ExecResult, repo: string): Promise<boolean> =>
+  did.code === 0 &&
+  did.out.length < READ &&
+  did.err.length < READ &&
+  ranNone(`${did.out}\n${did.err}`) &&
+  (await hasTests(repo));
+
+/** What a program prints that found no room on the disk. */
+const NO_ROOM = /ENOSPC|no space left on device/i;
 
 /** How many minutes the test of the live site may run. A release that does harm stays for as long. */
 const LIVE = 5;
@@ -851,12 +972,17 @@ export function box(temp: string, name: string): string {
   return base;
 }
 
-export function drop(base: string): void {
+/**
+ * Removes such a folder. With the packages of a repo it holds tens of thousands of files, and the
+ * app must not stand still for that. It is forgotten only when it is gone: a quit of the app in
+ * between leaves the rest to `tidy`.
+ */
+export async function drop(base: string): Promise<void> {
   try {
+    await fs.promises.rm(base, { recursive: true, force: true });
     copies.delete(base);
-    fs.rmSync(base, { recursive: true, force: true });
   } catch {
-    // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
+    // `tidy` tries it once more. What cannot be removed at all stays in the temporary folder.
   }
 }
 
@@ -870,7 +996,7 @@ export function tidy(): void {
     try {
       fs.rmSync(base, { recursive: true, force: true });
     } catch {
-      // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
+      // What cannot be removed stays in the temporary folder. A later start tries it again.
     }
   }
   copies.clear();
@@ -904,6 +1030,7 @@ export async function check(
     gate,
     shut,
     launchd,
+    full,
     temp: os.tmpdir(),
     caches: path.join(os.homedir(), '.cache', 'gritship'),
     ...io,
@@ -917,6 +1044,14 @@ export async function check(
   });
   const found = at.tools();
   if (!found) return no('tools');
+  if (await at.full()) return no('space');
+  /**
+   * True when a step ended because the disk got full. That says nothing about the change. The words
+   * alone do not tell: a test of the repo can print them on a disk with room.
+   */
+  const crowded = async (...said: string[]) => NO_ROOM.test(said.join('\n')) && (await at.full());
+  const broke = async (error: unknown): Promise<Checks> =>
+    (await crowded(reason(error))) ? no('space') : no('failed', short(reason(error)));
   let base: string | null = null;
   try {
     base = box(at.temp, 'gritship-check-');
@@ -946,7 +1081,7 @@ export async function check(
       phase: Shut['phase'],
       args: string[],
       minutes: number,
-      port?: number,
+      door?: Partial<Pick<Gate, 'port' | 'pass'>>,
     ): Promise<ExecResult> => {
       // The owner stopped the project before this step. A stop ends the program that runs, and
       // it can find the checks where none does. The step ends like one that was stopped.
@@ -959,32 +1094,53 @@ export async function check(
         installer: own,
         cache,
         minutes,
-        port,
+        port: door?.port,
+        pass: door?.pass,
         url: phase === 'live' ? live?.url : undefined,
+        ...(phase === 'install' ? {} : { first: PRINTED / 2, last: READ }),
       });
     };
 
     const run = async (): Promise<Checks> => {
       // The gate is open for the install and for no check.
       const door = await at.gate(...hosts);
-      const installed = await step('install', install, 10, door.port).finally(door.close);
+      if (mute(own)) door.free?.();
+      const installed = await step('install', install, 10, door).finally(door.close);
       // The owner stopped the step. A step that did not end has neither passed nor failed, so
       // nothing is written down as a failure, and nothing follows from one: nobody is asked to
       // correct the change, and no release is undone.
       const stopped = () => no('failed', 'They were stopped');
       if (installed.code === 130) return stopped();
-      if (installed.code !== 0) return no('install', said(installed, repo, 10));
+      if (installed.code !== 0) {
+        if (await crowded(installed.out, installed.err)) return no('space');
+        return no('install', said(installed, repo, 10));
+      }
       if (live) {
         // A gate of its own: the script cannot reach the registry, and no install the live site.
         const way = await at.gate(...live.hosts);
         const began = Date.now();
-        const did = await step('live', ['run', live.script], LIVE, way.port).finally(way.close);
+        const did = await step('live', ['run', live.script], LIVE, way).finally(way.close);
         if (did.code === 130) return stopped();
+        if (did.code !== 0 && (await crowded(did.out, did.err))) return no('space');
         const why = unstarted(did);
         if (why) return no('failed', short(why));
         const ok = did.code === 0;
+        // In a private network with names of its own the site can have an address of that network.
+        // The gate passes nothing on there, so the script never saw the site.
+        if (!ok && way.inner?.()) {
+          return no(
+            'failed',
+            'the site has an address in the network of this Mac, and the script reaches the internet alone',
+          );
+        }
         const secs = Math.round((Date.now() - began) / 1000);
-        const one = { name: live.script, ok, secs, out: ok ? null : said(did, repo, LIVE) };
+        const one: Step = {
+          name: live.script,
+          ok,
+          secs,
+          out: ok ? null : said(did, repo, LIVE),
+          ...((await isEmpty(did, repo)) ? { empty: true } : {}),
+        };
         return { ran: true, at: now(), steps: [one], left: [] };
       }
       const steps: Step[] = [];
@@ -993,6 +1149,7 @@ export async function check(
         const did = await step('check', ['run', name], 15);
         if (did.code === 130) return stopped();
         const ok = did.code === 0;
+        if (!ok && (await crowded(did.out, did.err))) return no('space');
         const secs = Math.round((Date.now() - began) / 1000);
         // A script that fails without the change too says nothing about the change. When that
         // cannot be learned, the failure counts as one of the change.
@@ -1003,6 +1160,7 @@ export async function check(
           secs,
           out: ok ? null : said(did, repo, 15),
           ...(alone ? { alone: true as const } : {}),
+          ...((await isEmpty(did, repo)) ? { empty: true as const } : {}),
         });
         if (!ok && !alone) {
           return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
@@ -1019,7 +1177,7 @@ export async function check(
       return text === null ? null : marksOf(text);
     };
     const before = await marks();
-    const done = await run().catch((error: unknown) => no('failed', short(reason(error))));
+    const done = await run().catch(broke);
     const after = await marks();
     // No word of marks must mean that none changed, and not that nobody could look.
     if (!before || !after) return { ...done, marks: 'unread' };
@@ -1035,8 +1193,8 @@ export async function check(
       marks: { changed: all.slice(0, NAMED), more: Math.max(0, all.length - NAMED) },
     };
   } catch (error) {
-    return no('failed', short(reason(error)));
+    return await broke(error);
   } finally {
-    if (base) drop(base);
+    if (base) await drop(base);
   }
 }

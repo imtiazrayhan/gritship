@@ -17,7 +17,11 @@ In a repository:
 
 1. **How a page is made.** Find the layout or the template that writes the head of a page, the code that sets a title and a description, the place that writes structured data, and the sitemap and the robots file, or the code that writes them. Read these whole. Do not say that a page lacks a tag before you know what the layout adds to it.
 2. **The list of the pages.** Find the pages or the routes by their names: with a search for the names of files, or in the list of files that the request of a run without a search holds. Hold the list against the sitemap, in both directions.
-3. **Can a page be found at all.** A page that is meant to be found and is kept away: by the robots file, by a noindex, by a canonical address that points to another page, or because no page links to it. Search for the path of a page to see who links to it. Without a search, read where links are kept: the navigation, the footer and the sitemap. A link between pages that leads to no file.
+3. **Can a page be found at all.** A page that is meant to be found and is kept away: by the robots file, by a noindex, by a canonical address that points to another page, or because no page links to it. Search for the path of a page to see who links to it. Without a search, read where links are kept: the navigation, the footer and the sitemap. A link between pages that leads to no file. These four are easy to read past:
+   - A menu or a button that opens a page by a click handler alone, such as `router.push` in an `onClick`, or whose address differs only after a `#`. A search engine follows an `<a>` with an `href`.
+   - A route that takes every address and answers one that does not exist with a normal page, with no status 404 and no noindex.
+   - A page that is meant to stay out, with a noindex, and that the robots file shuts as well. Nobody reads the noindex then, and the address can still be listed.
+   - A robots file that shuts out OAI-SearchBot, Claude-SearchBot, Claude-User or PerplexityBot. They fetch pages for the answers of ChatGPT, Claude and Perplexity. The owner can mean it, so file it with auto false. GPTBot, ClaudeBot, Google-Extended and `__usage_ai-training` are about training: a rule for those is the owner's choice and no finding.
 4. **Does each page say what it is.** Search for the titles and the descriptions. Without a search, read them where step 1 showed that they are set. Look for one that two pages share, for a default that a page never replaced, and for a title that names the site and not the page. Each page has one main heading, and it agrees with the title.
 5. **Can an answer be lifted from the page.** See below.
 6. **Structured data.** Only then.
@@ -31,7 +35,7 @@ On a website: fetch the robots file and the sitemap first, then the home page an
 A search result and an AI answer take one passage out of a page and show it alone. Look at the pages that matter most for these faults. Each is a search improvement to a page that exists.
 
 - The opening does not say what the product or the page is. A visitor and a machine should know it from the first two sentences.
-- A fact that people ask for stands only in a picture, or a script puts it on the page and the source does not hold it: a price, a limit, a step, a requirement.
+- A fact that people ask for stands only in a picture or an icon, or a script puts it on the page and the source does not hold it: a price, a limit, a step, a requirement.
 - A fact stands without what it belongs to: a price without its plan or its period, a limit without its unit.
 - Two pages state one fact differently: a price, a limit, the name of a plan. An answer then quotes the wrong one. Treat this as broken, not as polish.
 - The product is named or described differently from page to page.
@@ -42,7 +46,7 @@ A search result and an AI answer take one passage out of a page and show it alon
 
 - What it says must be on the page, in the same words and numbers. Markup with another price than the page is a fault. Look for that before anything else here.
 - A kind of page that the site marks up, and one page of that kind lacks it: that is a task.
-- Do not ask for a kind only because it exists. In a repository, read `references/structured-data.md` before you file a task that adds or changes structured data. Read it for no other task.
+- Do not ask for a kind only because it exists, and never ask for FAQPage, HowTo or a search box: Google shows nothing for them any more. In a repository, read `references/structured-data.md` before you file a task that adds or changes structured data. Read it for no other task.
 
 ## Do not file these
 

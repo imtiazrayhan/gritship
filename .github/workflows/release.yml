@@ -39,6 +39,15 @@ jobs:
       - run: npm test
       # Runs the type check and the production build, then makes the .dmg.
       - run: npm run dist
+      # The tests run the source code. This looks at what people download: the app in the .dmg.
+      # When a step here fails, nothing is uploaded and no release is made.
+      - name: Check the signature of the app, and start it
+        run: |
+          volume="$RUNNER_TEMP/gritship"
+          hdiutil attach dist/*.dmg -readonly -nobrowse -mountpoint "$volume"
+          codesign --verify --deep --strict --verbose=2 "$volume/GritShip.app"
+          node test/smoke.mts "$volume/GritShip.app"
+          hdiutil detach "$volume" -force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app

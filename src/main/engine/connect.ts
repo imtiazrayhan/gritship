@@ -1,12 +1,22 @@
 // Which AI tools on this Mac can be given jobs. The app asks each tool about itself. It never
 // reads a sign-in, and it writes none of what a tool says about the account to a file.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
-import { agyBin, agyState as agyStateDir, proven, tested, untried } from './agy';
-import { isRecord } from './ask';
-import { claudeBin, elsewhere } from './claude';
-import { exec, type ExecResult } from './exec';
+import type { Saving } from '../../shared/helm';
+import {
+  agyBin,
+  agyState as agyStateDir,
+  proven,
+  surroundings as agyAround,
+  tested,
+  untried,
+} from './agy';
+import { engineFor, isRecord, type EngineName } from './ask';
+import { claudeBin, surroundings as claudeAround } from './claude';
+import { exec, halted, type ExecResult } from './exec';
+import { redact } from './redact';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
 const QUICK = 20_000;
@@ -14,39 +24,144 @@ const QUICK = 20_000;
 /** The newest flags that a job needs. A Claude Code without them cannot run one. */
 const NEEDED = ['--restricted', '--permission-prompts'];
 
-/** A question to a tool about itself, asked outside any project so that no project's settings play a part. */
-const question = (bin: string, args: string[], unset: string[] = []) =>
-  exec(bin, args, { cwd: os.tmpdir(), soft: true, timeout: QUICK, unset });
+/**
+ * A question to a tool about itself, asked outside any project so that no project's settings play
+ * a part. It is asked in the environment of a job, so the answer is about the plan that jobs use.
+ */
+const question = (bin: string, args: string[], around: ReturnType<typeof claudeAround>) =>
+  exec(bin, args, { cwd: os.tmpdir(), soft: true, timeout: QUICK, ...around });
+const askClaude = (bin: string, ...args: string[]) => question(bin, args, claudeAround());
+const askAgy = (bin: string, ...args: string[]) => question(bin, args, agyAround());
 
 const versionIn = (text: string) => text.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0] ?? 'unknown';
 
-/** The tool's last line, short, and without an address: the page has no use for the account. */
+/** The tool's last line, short, without a secret or an address: the page has no use for the account. */
 function said({ out, err }: ExecResult): string | null {
   const line = (err.trim() || out.trim()).split('\n').at(-1)?.trim() ?? '';
-  return line.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]').slice(0, 200) || null;
+  return (
+    redact(line)
+      .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
+      .slice(0, 200) || null
+  );
 }
 
 const DAY = 86_400_000;
 
-// What a job of Claude Code last got about the weekly limit, and when. Claude Code has no
-// question for it, so the app knows of that limit only what a job brings along. It is kept
-// here and in no file: the app says of an account only what it saw while it ran.
-let seen: { week: Week; at: number } | null = null;
+// What each tool last said of the weekly limit of its plan, and when. Claude Code has no
+// question for it, so the app knows of that limit only what a job brings along. agy says it with
+// its quota list. It is kept here and in no file: the app says of an account only what it saw
+// while it ran.
+const seen: Partial<Record<EngineName, { week: Week; at: number }>> = {};
 
-/** Notes what a job of Claude Code got about the weekly limit of the plan. */
-export function noteWeek(week: Week, now = Date.now()): void {
-  seen = { week, at: now };
+/** Notes what a tool said of the weekly limit of its plan. */
+export function noteWeek(week: Week, now = Date.now(), tool: EngineName = 'claude'): void {
+  seen[tool] = { week, at: now };
 }
 
 /**
- * What is known of the weekly limit of the Claude plan. Nothing once that limit has started
- * again: the share was of the week before. A limit without a time counts for seven days.
+ * What is known of the weekly limit of a plan. Nothing once that limit has started again: the
+ * share was of the week before. A limit without a time counts for seven days.
  */
-export function weekSeen(now = Date.now()): Week | null {
-  if (!seen) return null;
-  const until = seen.week.resets === null ? seen.at + 7 * DAY : Date.parse(seen.week.resets);
-  return now < until ? seen.week : null;
+export function weekSeen(now = Date.now(), tool: EngineName = 'claude'): Week | null {
+  const last = seen[tool];
+  if (!last) return null;
+  const until = last.week.resets === null ? last.at + 7 * DAY : Date.parse(last.week.resets);
+  return now < until ? last.week : null;
 }
+
+/**
+ * From this share of a weekly limit on, in percent, the agents start nothing by themselves on that
+ * plan. The rest of the week is for the owner. The owner chose the number.
+ */
+const LEFT_FROM = 85;
+
+// Which tools were ready at the last look at both of them, and when that was.
+let ready: { tools: readonly EngineName[]; at: number } = { tools: [], at: 0 };
+
+/** Notes which tools are ready. */
+export function noteReady(claude: boolean, agy: boolean, now = Date.now()): void {
+  ready = {
+    tools: [...(claude ? ['claude' as const] : []), ...(agy ? ['agy' as const] : [])],
+    at: now,
+  };
+}
+
+/** When both tools were looked at last, in milliseconds. 0 before the first look. */
+export const lookedAt = (): number => ready.at;
+
+/** Whether so much of the week of a plan is used that the rest is for the owner. Unknown is no. */
+const scarce = (tool: EngineName, now: number): boolean =>
+  (weekSeen(now, tool)?.used ?? 0) >= LEFT_FROM;
+
+/** The plans of these tools with their share. The one that starts again first is in front. */
+const plansOf = (tools: readonly EngineName[], now: number) =>
+  tools
+    .flatMap((tool) => {
+      const week = weekSeen(now, tool);
+      return week ? [{ tool, ...week }] : [];
+    })
+    // One without a time comes last. Dates in this form sort by time.
+    .sort((a, b) => (a.resets ?? '9999').localeCompare(b.resets ?? '9999'));
+
+const shares = (plans: ReturnType<typeof plansOf>): Saving['plans'] =>
+  plans.map(({ tool, used }) => ({ tool, used }));
+
+/**
+ * What holds back a run that nobody asked for and that any one of `tools` can do, or null. One plan
+ * with enough left is all that it takes. It goes by what is known, and asks nobody.
+ */
+export function heldRun(tools: readonly EngineName[], now: Date): Saving | null {
+  const can = ready.tools.filter((tool) => tools.includes(tool));
+  if (!can.length || !can.every((tool) => scarce(tool, now.getTime()))) return null;
+  const plans = plansOf(can, now.getTime());
+  return { plans: shares(plans), until: plans[0]?.resets ?? null };
+}
+
+/**
+ * The same for a task of Forge or Beacon. One model writes a change and another one reads it, so
+ * with two tools both plans need enough. A change that the model read which wrote it is not worth
+ * the same, and it can be released with no person looking at it.
+ */
+export function heldTask(now: Date): Saving | null {
+  const plans = plansOf(
+    ready.tools.filter((tool) => scarce(tool, now.getTime())),
+    now.getTime(),
+  );
+  return plans.length ? { plans: shares(plans), until: plans.at(-1)?.resets ?? null } : null;
+}
+
+const alone = new AsyncLocalStorage<{ held?: readonly EngineName[] }>();
+
+/** Does a run that nobody asked for. Each job in it gets its models by `spare`. */
+export const bySelf = <T>(run: () => T): T => alone.run({}, run);
+
+/**
+ * The models for a job, without the ones whose plan is left to the owner, where nobody asked for the
+ * run. So such a plan does not take over either when the first model fails. All of them when none
+ * would be left: to say that no AI is ready would be wrong.
+ */
+export function spare(models: readonly string[]): readonly string[] {
+  const run = alone.getStore();
+  if (!run) return models;
+  // Once for a run, at its first job: one that has begun goes to its end.
+  const held = (run.held ??= (['claude', 'agy'] as const).filter((one) => scarce(one, Date.now())));
+  const left = models.filter((model) => !held.includes(engineFor(model)));
+  return left.length ? left : models;
+}
+
+// Until when the limit of a tool is used up, as that tool said it. It decides which tool is
+// asked first, and it is shown nowhere. Kept here and in no file, like the limit above.
+const until: Partial<Record<EngineName, number>> = {};
+
+/** Notes until when the limit of a tool is used up, or with null that it is not. */
+export function noteSpent(engine: EngineName, date: string | null): void {
+  const time = date === null ? NaN : Date.parse(date);
+  if (Number.isNaN(time)) delete until[engine];
+  else until[engine] = time;
+}
+
+/** Whether the limit of a tool is used up, as far as that is known. */
+export const spent = (engine: EngineName, now = Date.now()): boolean => now < (until[engine] ?? 0);
 
 /**
  * How much of the weekly limit for Gemini is used, from the quota list of agy. The list is
@@ -68,6 +183,67 @@ export function geminiWeek(list: string): Week | null {
   return null;
 }
 
+/** What the quota list of agy says of the account that is signed in. */
+interface Quota {
+  /** The weekly limit for Gemini. Null when agy names none, as for the account of a company. */
+  week: Week | null;
+  /** When every limit for Gemini that is used up has started again. Null when none is used up. */
+  until: string | null;
+}
+
+/**
+ * The quota list of agy from its JSON. Null when that is not in the form that version 1.5.22
+ * printed. A list without a single group says nothing of the account, so it is null as well.
+ */
+function quotaIn(printed: string): Quota | null {
+  let said: unknown;
+  try {
+    said = JSON.parse(printed);
+  } catch {
+    return null;
+  }
+  const command = isRecord(said) && said['status'] === 'SUCCESS' ? said['command'] : null;
+  const data = isRecord(command) ? command['data'] : null;
+  const groups: unknown = isRecord(data) ? data['groups'] : null;
+  if (!Array.isArray(groups) || !groups.length) return null;
+  const limits = groups.flatMap((group: unknown) => {
+    const buckets: unknown = isRecord(group) ? group['buckets'] : null;
+    return (Array.isArray(buckets) ? (buckets as unknown[]) : []).flatMap((one) => {
+      // The other models that agy has get no jobs, and have limits of their own.
+      if (!isRecord(one) || !String(one['id']).startsWith('gemini-')) return [];
+      const left = one['remaining_fraction'];
+      if (typeof left !== 'number' || !(left >= 0 && left <= 1)) return [];
+      // A limit of which nothing was used yet has the first moment of 1970 for its time.
+      const at = Date.parse(String(one['reset_time']));
+      return [{ window: one['window'], left, resets: at > 0 ? new Date(at).toISOString() : null }];
+    });
+  });
+  const week = limits.find(({ window }) => window === 'weekly');
+  return {
+    week: week ? { used: Math.round((1 - week.left) * 100), resets: week.resets } : null,
+    // Dates in this form sort by time.
+    until:
+      limits
+        .flatMap(({ left, resets }) => (left === 0 && resets ? [resets] : []))
+        .sort()
+        .at(-1) ?? null,
+  };
+}
+
+/**
+ * Asks agy for its quota list, as JSON. Each version that has the question has that form of the
+ * answer. When it is not the form that is known here, agy is asked for the text too. An agy that
+ * failed is not asked again: the question goes to the network, and a stop has ended it as well.
+ */
+async function quotaOf(bin: string): Promise<{ usage: ExecResult; quota: Quota | null }> {
+  const usage = await askAgy(bin, 'usage', '--json');
+  const quota = usage.code === 0 ? quotaIn(usage.out) : null;
+  return quota || usage.code !== 0
+    ? // What it printed is for a program. A person gets the words beside it, or none.
+      { usage: { ...usage, out: '' }, quota }
+    : { usage: await askAgy(bin, 'usage'), quota };
+}
+
 /**
  * Claude Code: installed, new enough, and signed in. `week` is what a job got about the weekly
  * limit, and it is passed on only for an account that is signed in.
@@ -85,10 +261,9 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
     };
   }
   const [version, help, auth] = await Promise.all([
-    question(bin, ['--version']),
-    question(bin, ['--help']),
-    // Asked the way a job is started, so the answer is about the plan and not about a key.
-    question(bin, ['auth', 'status', '--json'], elsewhere()),
+    askClaude(bin, '--version'),
+    askClaude(bin, '--help'),
+    askClaude(bin, 'auth', 'status', '--json'),
   ]);
   const current = NEEDED.every((flag) => help.out.includes(flag));
   let status: unknown;
@@ -143,19 +318,22 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
       week: null,
     };
   }
-  const [version, usage] = await Promise.all([
-    question(bin, ['--version']),
-    question(bin, ['usage'], ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY']),
-  ]);
+  const [version, { usage, quota }] = await Promise.all([askAgy(bin, '--version'), quotaOf(bin)]);
   // agy has no command that only says "signed in". Its quota list is the proof: an account
-  // that is signed in gets lines with a share that is left.
+  // that is signed in gets lines with a share that is left. The account of a company gets none,
+  // and only the JSON tells it from an account that is not signed in.
   const signedIn =
-    usage.code === 0 && /\d+%/.test(usage.out)
+    quota || (usage.code === 0 && /\d+%/.test(usage.out))
       ? true
       : /not (?:logged|signed) in|log ?in|sign ?in|authenticat/i.test(usage.out + usage.err)
         ? false
         : null;
   mine.yes = signedIn === true;
+  if (quota) noteSpent('agy', quota.until);
+  const week = quota ? quota.week : signedIn === true ? geminiWeek(usage.out) : null;
+  if (week) noteWeek(week, mine.at, 'agy');
+  // An account that is signed in and has no such limit. Any other answer says nothing of it.
+  else if (signedIn) delete seen.agy;
   const limits = tested(state, bin);
   return {
     version: versionIn(version.out),
@@ -164,7 +342,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
     limits: limits ? limits.ok : null,
     limitsWhy: limits?.why ?? null,
     ready: signedIn === true && limits?.ok === true,
-    week: signedIn === true ? geminiWeek(usage.out) : null,
+    week,
   };
 }
 
@@ -181,7 +359,7 @@ async function agyReady(bin: string, state: string): Promise<boolean | null> {
   }
   if (!fs.existsSync(bin)) return null;
   // Also what a press of Stop ends here, so that agy does not count as ready after it.
-  const version = await question(bin, ['--version']);
+  const version = await askAgy(bin, '--version');
   return version.code === 0 ? tested(state, bin)?.ok === true : null;
 }
 
@@ -210,6 +388,7 @@ export async function aiState(
   state = agyStateDir,
 ): Promise<AiState> {
   const [claude, agy] = await Promise.all([claudeState(bins.claude), agyState(bins.agy, state)]);
+  noteReady(claude.ready, agy.ready);
   return { claude, agy, models: modelsFor(claude.ready, agy.ready) };
 }
 
@@ -243,6 +422,8 @@ export async function modelsNow(
     told = version;
     tell(claude.ready);
   }
+  // Questions that the Stop button ended say nothing about the tools.
+  if (!halted()) noteReady(claude.ready, agy === true);
   return modelsFor(claude.ready, agy === true);
 }
 

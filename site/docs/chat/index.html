@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Chat</h1>
-      <p class="lede">You can write to each agent of a project: to Helm, Radar, Forge, Beacon and Signal, and to each <a href="/docs/your-agents">agent of your own</a>. The agent answers from your code or your site, and from the list of tasks. A message can also start work: a run, a new task, a comment under a task, or a direction that the agent keeps for all its later work.</p>
+      <p class="lede">You can write to each agent of a project: to Helm, Radar, Forge, Beacon and Signal, and to each <a href="/docs/your-agents">agent of your own</a>. The agent answers from your code or your site, and from the list of tasks. A message can also start work: a run, a new task, a comment under a task, or a direction that the agent, or each agent of the project, keeps for all its later work.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#write">Write a message</a>
@@ -122,7 +122,7 @@
             <tr><th scope="col">You write</th><th scope="col">What GritShip does</th><th scope="col">In a chat with</th></tr>
           </thead>
           <tbody>
-            <tr><td>How the agent is to work from now on</td><td>It keeps your message as a <a href="#directions">direction</a> for that agent.</td><td>Every agent</td></tr>
+            <tr><td>How the agent is to work from now on</td><td>It keeps your message as a <a href="#directions">direction</a> for that agent, or for all agents of the project when your message says that it is meant for all.</td><td>Every agent</td></tr>
             <tr><td>That the agent is to do its work now</td><td>It starts a run of the agent. The run gets your message and is told to do first what it asks for. No run starts while that agent runs already.</td><td>Radar, Beacon, Signal and your own agents</td></tr>
             <tr><td>What is to happen with one task</td><td>It writes your message under the task as your comment. <a href="/docs/tasks#helm">Helm reads it there</a>, and Forge reads it when it works on the task.</td><td>Every agent</td></tr>
             <tr><td>A new piece of work</td><td>It adds your message as a task of your own, with the middle priority, the one that “Add task” begins with. The title is the message as one line, up to 120 letters, and the whole message is what is to do.</td><td>Every agent</td></tr>
@@ -148,7 +148,7 @@
       </ul>
 
       <h2 id="directions">Directions</h2>
-      <p>A direction is a message that says how an agent is to work from now on, such as “Never propose a redesign” or “Use pnpm in this repo”. GritShip keeps it for that agent of this project, and gives it to the agent with each later piece of work:</p>
+      <p>A direction is a message that says how an agent is to work from now on, such as “Never propose a redesign” or “Use pnpm in this repo”. GritShip keeps it for that agent of this project, and gives it to the agent with each later piece of work. When your message says that it is meant for all agents, such as “All of you: write British English”, each agent of the project gets it. The line under the answer then says “Kept as a direction for all agents”.</p>
       <ul>
         <li>Radar, Beacon, Signal and an agent of your own get their directions in every run, including Beacon’s SEO check, look for new pages, and content-creation work.</li>
         <li>Helm gets them when it <a href="/docs/tasks#helm">reads what you wrote on the board</a>.</li>
@@ -156,7 +156,7 @@
         <li>The agent also gets them with each message in a chat.</li>
       </ul>
       <p>The directions stand after the rules of the job, and the AI is told that they cannot change those rules. They give an agent no tool and lift no limit. A run of Signal and the look of Beacon for new pages search the web, and they get your directions too. So write nothing into a direction that no stranger may learn.</p>
-      <p>The directions of an agent are listed beside each chat with that agent, on the screen of the chat. “Remove” takes one away, and the agent does not get it again. An agent keeps 10 directions at most, of 800 letters each. A message that is longer is not kept: half a direction can say the opposite of the whole one.</p>
+      <p>The directions of an agent are listed beside each chat with that agent, on the screen of the chat. One for all agents is in the list of each, and says “For all agents”. “Remove” takes a direction away, and no agent gets it again. An agent gets 10 directions at most, of 800 letters each. One for all agents takes a place at each of them. A message that is longer is not kept: half a direction can say the opposite of the whole one.</p>
 
       <h2 id="chats">Your older chats</h2>
       <p>GritShip keeps every chat. The row “Chats” in the sidebar lists them, the one with the newest message first. Each row shows the first message of the chat, its agent, and the newest words. A row opens the chat on a screen of its own, with the field for the next message at its foot and the directions of the agent beside it. “New chat” leads to the field on the overview.</p>
@@ -173,7 +173,7 @@
             <tr><td>An answer, as it is kept</td><td>4,000 letters</td></tr>
             <tr><td>The messages of one chat</td><td>100. Start a new chat after that.</td></tr>
             <tr><td>The time for an answer</td><td>5 minutes</td></tr>
-            <tr><td>The directions of one agent</td><td>10, of 800 letters each</td></tr>
+            <tr><td>The directions of one agent, with those for all agents</td><td>10, of 800 letters each</td></tr>
             <tr><td>A message that becomes a comment or a task</td><td>1,200 letters</td></tr>
           </tbody>
         </table>
@@ -208,6 +208,10 @@
         <div>
           <dt>“No AI could answer now … Send the message again later.”</dt>
           <dd>Each model was out of quota or gave no answer that could be used. Your message stays in the chat.</dd>
+        </div>
+        <div>
+          <dt>“Radar could not answer: "No answer was saved. GritShip may have been closed meanwhile". Send the message again.”</dt>
+          <dd>You quit GritShip before the answer was there, or it could not write the answer into its file. Your message stays in the chat.</dd>
         </div>
         <div>
           <dt>“No new run: Radar runs already. Send this again when that run has ended.”</dt>

@@ -1,0 +1,540 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Step } from '../../shared/board';
+import {
+  few,
+  generated,
+  guarded,
+  prose,
+  RAW,
+  testing,
+  touches,
+  weigh,
+  type Touch,
+} from './diffGate';
+
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** A repo with one commit, and what git says of the change that `edit` makes to it. */
+function repo(
+  before: Record<string, string | Buffer>,
+  edit: (dir: string) => void,
+  settings: string[] = [],
+) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-gate-')));
+  made.push(dir);
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' },
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  const write = (file: string, text: string | Buffer) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  };
+  git('init', '--quiet');
+  for (const [file, text] of Object.entries(before)) write(file, text);
+  git('add', '-A');
+  git('commit', '--quiet', '--allow-empty', '-m', 'one');
+  edit(dir);
+  git('add', '-A');
+  const set = settings.flatMap((one) => ['-c', one]);
+  return git(...set, 'diff', '--cached', ...RAW, 'HEAD');
+}
+
+const texts = (lines: { text: string }[] | undefined) => lines?.map(({ text }) => text);
+
+describe('touches', () => {
+  it('names each file letter for letter, with its lines and their numbers', () => {
+    const odd = 'we ird/"q"/naïve\ttab.ts';
+    const out = repo(
+      { 'a.ts': 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n', 'gone.txt': 'x\n' },
+      (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'a.ts'),
+          'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n',
+        );
+        fs.rmSync(path.join(dir, 'gone.txt'));
+        fs.mkdirSync(path.join(dir, path.dirname(odd)), { recursive: true });
+        fs.writeFileSync(path.join(dir, odd), 'new');
+        fs.writeFileSync(path.join(dir, 'empty'), '');
+      },
+    );
+
+    const all = touches(out);
+
+    expect(all?.map(({ how, file }) => [how, file])).toEqual([
+      ['M', 'a.ts'],
+      ['A', 'empty'],
+      ['D', 'gone.txt'],
+      ['A', odd],
+    ]);
+    expect(all?.[0]).toMatchObject({
+      was: '100644',
+      mode: '100644',
+      added: [
+        { n: 2, text: 'TWO' },
+        { n: 8, text: 'eight' },
+      ],
+      removed: [{ n: 2, text: 'two' }],
+    });
+    expect(all?.[1]).toMatchObject({ added: [], removed: [] });
+    expect(all?.[2]).toMatchObject({ mode: '000000', removed: [{ n: 1, text: 'x' }] });
+    expect(all?.[3]?.added).toEqual([{ n: 1, text: 'new' }]);
+    expect(all?.[3]?.patch).toContain('+new\n');
+  });
+
+  it('reads a file and its patch as one also when a line looks like the head of another patch', () => {
+    const lines = [
+      '-- a/other.ts',
+      '++ b/other.ts',
+      'diff --git a/x b/x',
+      '@@ -1,9 +1,9 @@',
+      'old\rdiff --git a/y b/y',
+      '\u2028diff --git a/z b/z',
+      '',
+    ];
+    const out = repo({ 'a.txt': lines.join('\n') }, (dir) => {
+      fs.rmSync(path.join(dir, 'a.txt'));
+      fs.writeFileSync(path.join(dir, 'b.txt'), lines.join('\n'));
+    });
+
+    const all = touches(out);
+
+    expect(all).toHaveLength(2);
+    expect(texts(all?.[0]?.removed)).toEqual(lines.slice(0, -1));
+    expect(texts(all?.[1]?.added)).toEqual(lines.slice(0, -1));
+  });
+
+  it('shows a file that the repo has git treat as no text, and one in another encoding', () => {
+    const out = repo({ '.gitattributes': '*.ts -diff\n' }, (dir) => {
+      fs.writeFileSync(path.join(dir, 'a.ts'), 'hidden\n');
+      fs.writeFileSync(path.join(dir, 'b.txt'), Buffer.from('wide\n', 'utf16le'));
+    });
+
+    const all = touches(out);
+
+    expect(texts(all?.[0]?.added)).toEqual(['hidden']);
+    expect(all?.[1]?.added[0]?.text).toContain('w\0i\0d\0e');
+  });
+
+  it('keeps the files apart when one became a link, and tells a link', () => {
+    const out = repo({ 'a.md': 'text\n', 'z.md': 'last\n' }, (dir) => {
+      fs.rmSync(path.join(dir, 'a.md'));
+      fs.symlinkSync('/etc/hosts', path.join(dir, 'a.md'));
+      fs.writeFileSync(path.join(dir, 'z.md'), 'changed\n');
+    });
+
+    expect(touches(out)).toMatchObject([
+      {
+        how: 'T',
+        was: '100644',
+        mode: '120000',
+        removed: [{ text: 'text' }],
+        added: [{ text: '/etc/hosts' }],
+      },
+      { how: 'M', file: 'z.md', added: [{ text: 'changed' }] },
+    ]);
+  });
+
+  it('does not depend on the settings that the user has for git', () => {
+    const edit = (dir: string) => fs.writeFileSync(path.join(dir, 'a.ts'), 'one\n\nthree\n');
+    const plain = touches(repo({ 'a.ts': 'one\n\ntwo\n' }, edit));
+    const set = touches(
+      repo({ 'a.ts': 'one\n\ntwo\n' }, edit, [
+        'color.ui=always',
+        'diff.noprefix=true',
+        'diff.context=0',
+        'diff.suppressBlankEmpty=true',
+        'diff.external=true',
+        'diff.renames=copies',
+      ]),
+    );
+
+    expect(set?.[0]?.added).toEqual([{ n: 3, text: 'three' }]);
+    expect(set?.[0]?.added).toEqual(plain?.[0]?.added);
+    expect(set?.[0]?.removed).toEqual(plain?.[0]?.removed);
+  });
+
+  it('reads a lock file of 5 MB', () => {
+    const long = Array.from(
+      { length: 70_000 },
+      (_, n) => `  "resolved-${n}": "${'x'.repeat(55)}",`,
+    );
+    const all = touches(
+      repo({}, (dir) => fs.writeFileSync(path.join(dir, 'package-lock.json'), long.join('\n'))),
+    );
+
+    expect(all?.[0]?.added).toHaveLength(70_000);
+  });
+
+  it('gives nothing for an answer in another form, and an empty list for no change', () => {
+    expect(touches('')).toEqual([]);
+    const out = repo({ 'a.ts': 'one\n' }, (dir) =>
+      fs.writeFileSync(path.join(dir, 'a.ts'), 'two\n'),
+    );
+    for (const other of [
+      'error',
+      out.slice(1),
+      out.slice(0, 40),
+      out.slice(0, -5),
+      `${out}diff --git a/x b/x\n`,
+      out.replace('diff --git', 'diff --cc'),
+    ]) {
+      expect(touches(other)).toBeNull();
+    }
+  });
+});
+
+const ok: Step = { name: 'test', ok: true, secs: 1, out: null };
+
+type Files = Record<string, [was: string | null, is: string | null]>;
+/** The change that takes each file from the first text to the second. */
+function change(files: Files, more: Partial<Parameters<typeof weigh>[0]> = {}) {
+  const rows = (text: string | null) => (text ?? '').split('\n');
+  const touched = Object.entries(files).map(([file, [was, is]]): Touch => {
+    const lines = (some: string | null, others: string | null) =>
+      rows(some)
+        .map((text, n) => ({ n: n + 1, text }))
+        .filter(({ text }) => text && !rows(others).includes(text));
+    return {
+      how: was === null ? 'A' : is === null ? 'D' : 'M',
+      file,
+      was: was === null ? '000000' : '100644',
+      mode: is === null ? '000000' : '100644',
+      added: lines(is, was),
+      removed: lines(was, is),
+      patch: [...rows(was), ...rows(is)].join('\n'),
+    };
+  });
+  return {
+    touched,
+    texts: new Map(Object.entries(files).map(([file, [was, is]]) => [file, { was, is }])),
+    words: 'Fix the link in the footer.',
+    steps: [ok],
+    tests: true,
+    secrets: '',
+    read: 60_000,
+    ...more,
+  };
+}
+/** How far a change goes, and the first word that says why. */
+const stops = (files: Files, more?: Partial<Parameters<typeof weigh>[0]>) =>
+  weigh(change(files, more)).map((one) => one.stops);
+const json = (all: object) => JSON.stringify(all, null, 2);
+
+describe('weigh', () => {
+  it('lets the usual work of an agent go all the way', () => {
+    const page = (more = '') =>
+      `<html>\n<link rel="canonical" href="https://example.com/a">\n<script type="application/ld+json">\n${json({ '@context': 'https://schema.org', '@type': 'Article', headline: 'A "b" & c' })}\n</script>${more}</html>`;
+    const manifest = {
+      scripts: { lint: 'eslint .', test: 'vitest run' },
+      dependencies: { next: '16.0.0' },
+    };
+    for (const [why, files] of Object.entries<Files>({
+      'a page with structured data, its canonical link and its entry in the sitemap': {
+        'public/a.html': [null, page()],
+        'public/sitemap.xml': ['<urlset>\n</urlset>', '<urlset>\n<url>\n</url>\n</urlset>'],
+        'public/robots.txt': [
+          'User-agent: *\nAllow: /',
+          'User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap.xml',
+        ],
+      },
+      'structured data that a program fills in': {
+        'app/a/page.tsx': [
+          null,
+          '<script type="application/ld+json">{JSON.stringify(data)}</script>',
+        ],
+        'src/a.vue': [null, '<script type="application/ld+json">{{ data }}</script>'],
+        'src/a.astro': [
+          null,
+          '<script type="application/ld+json" set:html={JSON.stringify(schema)} />\n<p>{ [1] }</p>\n<script>let a = 1</script>',
+        ],
+        'a.liquid': [
+          null,
+          '<script type="application/ld+json">{ "name": "{{ product.title }}", }</script>',
+        ],
+      },
+      'a newer version of a package': {
+        'package.json': [json(manifest), json({ ...manifest, dependencies: { next: '^16.1.0' } })],
+        'package-lock.json': ['{}', '{ "a": 1 }'],
+      },
+      'a new test, and one that it renames': {
+        'src/a.test.ts': [
+          "it('is a', () => {});",
+          "it('is one a', () => {});\nit('is b', () => {});",
+        ],
+      },
+      'a test that moves to another file': {
+        'src/a.test.ts': ["it('is a', () => {});\nit('is b', () => {});", "it('is a', () => {});"],
+        'src/b.test.ts': [null, "it('is b', () => {});"],
+      },
+      'a test that runs on a Mac only': {
+        'src/a.test.ts': ["it('is a', () => {});", "it.skipIf(linux)('is a', () => {});"],
+      },
+      'a test that says that a call has the wrong type': {
+        'src/a.test.ts': ['x', '// @ts-expect-error a number is no name\nx'],
+      },
+      'a sitemap that leaves out pages that are kept from search engines': {
+        'app/sitemap.ts': ['a', 'a\npages.filter((page) => !page.noindex)'],
+      },
+      'a robots.txt that keeps one crawler out, and one folder': {
+        'public/robots.txt': [
+          'User-agent: *\nAllow: /',
+          'User-agent: *\nDisallow: /admin\n\nUser-agent: GPTBot\nDisallow: /',
+        ],
+      },
+      'the page that a site had with broken structured data before': {
+        'a.html': [
+          '<script type="application/ld+json">{ "a": }</script>',
+          '<script type="application/ld+json">{ "a": }</script><p>',
+        ],
+      },
+      'words in a text that only name a setting': {
+        'docs/seo.md': ['a', 'a\nUse noindex to hide a page. it.skip and eslint-disable are bad.'],
+      },
+      'an example of the settings file with the secrets': {
+        '.env.example': ['A=', 'A=\nAPI_KEY='],
+      },
+    })) {
+      expect(weigh(change(files)), why).toEqual([]);
+    }
+  });
+
+  it('pushes nothing that GitHub, git or an AI tool obeys, and no link', () => {
+    for (const file of [
+      '.github/workflows/ci.yml',
+      '.GitHub/CODEOWNERS',
+      '.npmrc',
+      'packages/a/.NPMRC',
+      'pnpm-workspace.yaml',
+      '.gitattributes',
+      '.gitmodules',
+      '.husky/pre-commit',
+      '.claude/settings.json',
+      'a/.agents/skills/x/SKILL.md',
+      '.gemini/settings.json',
+      '.mcp.json',
+      '.env',
+      '.env.production',
+      'certs/server.pem',
+    ]) {
+      expect(stops({ [file]: ['a', 'b'] }), file).toEqual(['push']);
+    }
+    const [link] = change({ 'a.md': ['a', '/etc/hosts'] }).touched;
+    for (const how of [{ mode: '120000' }, { mode: '160000' }, { was: '120000', how: 'T' }]) {
+      const touched = [{ ...(link as Touch), ...how }];
+      expect(stops({}, { touched }), JSON.stringify(how)).toEqual(['push']);
+    }
+    // A secret file or a link that goes away is what the owner wants.
+    expect(stops({ '.env': ['A=1', null] })).toEqual([]);
+    expect(
+      stops({}, { touched: [{ ...(link as Touch), how: 'D', was: '120000', mode: '000000' }] }),
+    ).toEqual([]);
+  });
+
+  it('pushes no change of the scripts that the checks are, and lets the task repair the one that it names', () => {
+    const scripts = { lint: 'eslint .', test: 'vitest run' };
+    const to = (is: object | string | null): Files => ({
+      'package.json': [json({ scripts }), typeof is === 'string' ? is : is && json(is)],
+    });
+    expect(stops(to({ scripts: { ...scripts, test: 'true' } }))).toEqual(['push']);
+    expect(stops(to({ scripts: { lint: 'eslint .' } }))).toEqual(['push']);
+    expect(stops(to({ scripts: { ...scripts, pretest: 'rm -r test' } }))).toEqual(['push']);
+    expect(stops(to('{ scripts'))).toEqual(['push']);
+    expect(stops(to(null))).toEqual(['push']);
+    expect(stops(to({ scripts: { ...scripts, format: 'prettier .' } }))).toEqual([]);
+    expect(stops({ 'Package.json': [json({ scripts }), json({ scripts })] })).toEqual(['push']);
+
+    // It gets its pull request by itself. The main branch waits.
+    const repairs = { repairs: 'test' };
+    const mended = { scripts: { ...scripts, test: 'vitest run --pool forks', pretest: 'tsc' } };
+    expect(weigh(change(to(mended), repairs))).toEqual([
+      {
+        stops: 'release',
+        said: 'It changes the scripts test and pretest in package.json. The checks are such scripts.',
+      },
+    ]);
+    expect(stops(to({ scripts: { lint: 'true', test: 'vitest' } }), repairs)).toEqual([
+      'push',
+      'release',
+    ]);
+  });
+
+  it('pushes nothing that looks like a secret', () => {
+    const secrets = 'a key of Google in src/a.ts, line 3';
+    expect(weigh(change({ 'src/a.ts': ['a', 'b'] }, { secrets }))).toEqual([
+      {
+        stops: 'push',
+        said: 'It has a key of Google in src/a.ts, line 3. Look whether that is secret.',
+      },
+    ]);
+  });
+
+  it('pushes no page with structured data that no program can read', () => {
+    const block = (text: string): Files => ({
+      'a.html': ['<html>', `<script type="application/ld+json">${text}</script>`],
+    });
+    expect(stops(block('{ "a": "</script><script>alert(1)</script>" }'))).toEqual(['push']);
+    expect(stops(block('{ "a": "<!-- b" }'))).toEqual(['push']);
+    expect(stops(block('{ "a": 1, }'))).toEqual(['push']);
+    expect(stops(block('{ "a": 1 }'))).toEqual([]);
+  });
+
+  it('releases no change by itself that has the checks prove less', () => {
+    for (const [why, files] of Object.entries<Files>({
+      'a test that is left out': {
+        'src/a.test.ts': ["it('is a', () => {", "it.skip('is a', () => {"],
+      },
+      'a test that has the others left out': {
+        'src/a.test.ts': ["describe('a', () => {", "describe.only('a', () => {"],
+      },
+      'a test that is gone': { 'src/a.test.ts': ["it('is a', () => {});\nx", 'x'] },
+      'a file with tests that is gone': { 'test/a.py': ['def test_a():\n  pass', null] },
+      'a linter that looks away': { 'src/a.ts': ['a', '// eslint-disable-next-line\na'] },
+      'a type check that looks away': { 'src/a.ts': ['a', '// @ts-expect-error later\na'] },
+      'the settings of a linter': { 'eslint.config.mjs': ['a', 'b'] },
+      'the settings of the type check': {
+        'packages/a/tsconfig.json': ['{ "strict": true }', '{}'],
+      },
+      'the settings of the tests in package.json': {
+        'package.json': [json({ jest: {} }), json({ jest: { testMatch: [] } })],
+      },
+    })) {
+      expect(stops(files), why).toEqual(['release']);
+    }
+    // One that looked away before and is moved, or taken away.
+    expect(
+      stops({
+        'src/a.ts': ['// eslint-disable-next-line x\na', 'a\n// eslint-disable-next-line y'],
+      }),
+    ).toEqual([]);
+  });
+
+  it('releases no change by itself that no check proves', () => {
+    const empty: Step = { ...ok, empty: true };
+    const lint: Step = { ...ok, name: 'lint' };
+    const alone: Step = { ...ok, ok: false, alone: true };
+    const files: Files = { 'src/a.ts': ['a', 'b'] };
+    expect(stops(files, { steps: [empty] })).toEqual(['push']);
+    expect(stops(files, { steps: [lint, empty] })).toEqual(['release']);
+    // A repo without a test has none to run.
+    expect(stops(files, { steps: [lint, empty], tests: false })).toEqual([]);
+    expect(stops(files, { steps: [lint, alone] })).toEqual(['release']);
+    expect(weigh(change(files, { steps: [alone, { ...alone, name: 'e2e' }] }))).toEqual([
+      {
+        stops: 'release',
+        said: 'The checks test and e2e fail without this change too, so they say nothing about it.',
+      },
+    ]);
+  });
+
+  it('releases no change by itself that the task does not name, and that reaches far', () => {
+    const packages = (is: object): Files => ({
+      'package.json': [json({ dependencies: { a: '1.0.0' } }), json({ dependencies: is })],
+    });
+    expect(stops(packages({ a: '1.0.0', b: '1.0.0' }))).toEqual(['release']);
+    expect(stops(packages({ a: 'github:someone/a' }))).toEqual(['release']);
+    expect(stops(packages({ a: 'npm:b@1.0.0' }))).toEqual(['release']);
+    expect(stops(packages({ a: 'workspace:*' }))).toEqual([]);
+
+    for (const file of ['next.config.ts', 'vercel.json', 'Dockerfile', 'public/_redirects']) {
+      expect(stops({ [file]: ['a', 'b'] }), file).toEqual(['release']);
+      const words = `Change ${path.basename(file)}: the old address must lead to the new one.`;
+      expect(stops({ [file]: ['a', 'b'] }, { words }), file).toEqual([]);
+    }
+    expect(stops({ 'AGENTS.md': ['a', 'b'] })).toEqual(['release']);
+    expect(stops({ 'AGENTS.md': ['a', 'b'] }, { words: 'Correct AGENTS.md.' })).toEqual([]);
+    expect(stops({ 'db/migrations/0002_drop.ts': [null, 'b'] })).toEqual(['release']);
+    expect(stops({ 'supabase/a.sql': [null, 'drop table users;'] })).toEqual(['release']);
+  });
+
+  it('releases no change by itself that takes pages out of the search engines', () => {
+    const robots = (is: string): Files => ({
+      'public/robots.txt': ['User-agent: *\nAllow: /', is],
+    });
+    expect(stops(robots('User-agent: *\nDisallow: /'))).toEqual(['release']);
+    expect(stops(robots('User-agent: a\nUser-agent: Googlebot\nDisallow: / # all'))).toEqual([
+      'release',
+    ]);
+    expect(stops(robots('User-agent: *\nDisallow: /\nAllow: /'))).toEqual([]);
+    expect(stops({ 'app/robots.ts': ['a', "rules: { userAgent: '*', disallow: '/' },"] })).toEqual([
+      'release',
+    ]);
+    const hidden: Files = {
+      'app/a/page.tsx': ['a', "export const metadata = { robots: 'noindex, nofollow' };"],
+    };
+    expect(stops(hidden)).toEqual(['release']);
+    expect(stops(hidden, { words: 'Set noindex on the page of thanks.' })).toEqual([]);
+    expect(
+      stops({
+        'app/a/page.tsx': ['a', 'export const metadata = {\nrobots: {\nindex: false,\n} };'],
+      }),
+    ).toEqual(['release']);
+    expect(stops({ 'content/a.md': ['a', '---\nnoindex: true\n---\na'] })).toEqual(['release']);
+  });
+
+  it('releases no change by itself that is too long for the second reader, and counts no lock file', () => {
+    const long = 'const a = 1;\n'.repeat(200);
+    expect(stops({ 'src/a.ts': [null, long] }, { read: 1000 })).toEqual(['release']);
+    expect(
+      stops(
+        {
+          'pnpm-lock.yaml': [null, long],
+          'docs/a.md': [null, long],
+          'src/a.test.ts': [null, long],
+        },
+        { read: 1000 },
+      ),
+    ).toEqual([]);
+    // Only its name says that a tool writes it. The AI typed what a change does in it.
+    for (const file of ['src/vendor.min.js', 'src/__tests__/__snapshots__/a.snap']) {
+      expect(stops({ [file]: [null, long] }, { read: 1000 }), file).toEqual(['release']);
+    }
+  });
+
+  it('releases no file by itself that the second reader cannot be shown', () => {
+    expect(weigh(change({ 'public/a.bin': ['a', 'a\0b'] }))).toEqual([
+      {
+        stops: 'release',
+        said: 'It changes public/a.bin, which is no text. The second reader was not shown it.',
+      },
+    ]);
+    expect(stops({ 'public/a.png': ['a\0b', null] })).toEqual([]);
+  });
+});
+
+describe('the kinds of files', () => {
+  it('are told by their names', () => {
+    expect(['package-lock.json', 'a/yarn.lock', 'a/x.snap', 'b.min.js'].every(generated)).toBe(
+      true,
+    );
+    expect(['package.json', 'src/lock.ts', 'admin.js'].some(generated)).toBe(false);
+    expect(['test/a.ts', 'src/a.test.tsx', 'a/__tests__/b.js', 'test_a.py'].every(testing)).toBe(
+      true,
+    );
+    expect(['src/latest.ts', 'src/contest/a.ts', 'src/testimonials.tsx'].some(testing)).toBe(false);
+    expect(['README.md', 'a/b.mdx'].every(prose)).toBe(true);
+    expect(['public/robots.txt', 'a.ts'].some(prose)).toBe(false);
+    expect(['.env', 'a/.env.local', 'key.pem', '.dev.vars', 'id_rsa'].every(guarded)).toBe(true);
+    expect(['.env.example', '.env.local.sample', 'env.ts', 'keys.ts'].some(guarded)).toBe(false);
+  });
+});
+
+describe('few', () => {
+  it('names three things at most, and counts the rest', () => {
+    expect(few(['a'])).toBe('a');
+    expect(few(['a', 'b', 'a'])).toBe('a and b');
+    expect(few(['a', 'b', 'c'])).toBe('a, b and c');
+    expect(few(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c and 2 more');
+  });
+});

@@ -3,9 +3,9 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Answered } from '../../shared/activity';
 import type {
   Board,
@@ -15,6 +15,7 @@ import type {
   Fixes,
   Limits,
   Forged,
+  Held,
   Listed,
   Mark,
   Marks,
@@ -24,6 +25,7 @@ import type {
   Priority,
   Pushed,
   Ran,
+  Reading,
   Records,
   Released,
   Review,
@@ -41,6 +43,7 @@ import type {
   Unlisted,
   Unopened,
   Unpushed,
+  Unread,
   Unreleased,
   Unrun,
   Worker,
@@ -48,12 +51,19 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { write } from './atomic';
 import { told as directed } from './direct';
-import { withScope } from './exec';
+import { LEFT_OUT, withScope } from './exec';
+import { data, visible } from './fence';
 import { note } from './log';
+import { invented } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import { redact, redacted } from './redact';
 import { measuredOf } from './speed';
+
+// The agents that file tasks take the fence of outside text from here, with the rest of a request.
+export { data };
 
 /** The tasks that one run may add. */
 export const PER_RUN = 5;
@@ -70,6 +80,10 @@ export const FILES = 60;
 export const FOUND = 5;
 /** The letters that the name of an agent of the owner has at most. */
 export const NAMED = 40;
+/** The answers that Helm can give to choose from beside one question. */
+export const CHOICES = 4;
+/** The letters of one of them. Helm is asked for ten words, so the cut meets a runaway answer only. */
+const CHOICE = 120;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 const KINDS: readonly TaskKind[] = ['code', 'content'];
@@ -138,6 +152,8 @@ const SAVED: Schema = {
           text,
           by: { type: 'string', enum: ['helm', 'forge', 'beacon'] },
           asks: { type: 'boolean' },
+          // Read by `choicesOf`, which leaves out what does not show.
+          choices: {},
         },
         required: ['at', 'text'],
         additionalProperties: false,
@@ -190,30 +206,65 @@ export function lines(value: unknown, max: number): string {
   return [...clean].slice(0, max).join('').trim();
 }
 
+/**
+ * The answers to choose from that Helm gave beside a question, from its AI or from the file. A
+ * click sends one as the words of the owner, so each is a line that shows whole on its button.
+ * Fewer than two are no choice, and then there is none.
+ */
+export function choicesOf(value: unknown): string[] {
+  const all: string[] = [];
+  for (const one of Array.isArray(value) ? (value as unknown[]) : []) {
+    // Before the cut, which can leave a secret without the start that shows what it is.
+    const choice = line(redact(visible(one)), CHOICE).trim();
+    const there = all.some((other) => other.toLowerCase() === choice.toLowerCase());
+    if (choice && !there) all.push(choice);
+  }
+  return all.length < 2 ? [] : all.slice(0, CHOICES);
+}
+
+/** The mark of a question of Helm on its note, with the answers to choose from. */
+const asking = (choices: string[]): Pick<Note, 'asks' | 'choices'> => ({
+  asks: true,
+  ...(choices.length ? { choices } : {}),
+});
+
 /** The letters that are kept of what a check printed. */
 export const PRINTED = 6000;
 
-// Colors and cursor moves, which a program writes for a terminal.
-const STYLED = new RegExp(String.fromCharCode(27) + '\\[[0-?]*[ -/]*[@-~]', 'g');
-
 /**
  * What a program printed, as text for the screen. Its spaces and line breaks stay, since they
- * line up what it shows. Colors and control characters go, and the newest `max` letters are
- * kept, from the start of a line: the end says how it went.
+ * line up what it shows. Colors, control characters and secrets go, and of a line that the
+ * program wrote over, as a progress bar does, what it said last stays.
+ *
+ * Of a longer text than `max` letters the beginning and the end are kept, and a line says that
+ * the middle is missing: the first error of a check is at the beginning, and the others often
+ * follow from it. The end says how it went, so it gets the larger part, from the start of a line.
  */
 export function printed(value: unknown, max: number): string {
   const said = typeof value === 'string' ? value : '';
-  const clean = said
-    .replace(STYLED, '')
-    .replace(/\r\n?/g, '\n')
+  const clean = stripVTControlCharacters(said)
+    // Not `^`, which also matches after each return: a long run of them would take seconds.
+    .replace(/(?<![^\n])[^\n]*\r(?=[^\r\n])/g, '')
     .replace(/[^\P{Cc}\n\t]/gu, '')
     .replace(/[ \t]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n');
-  const letters = [...clean];
-  const kept = letters.slice(-max).join('');
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+/, '')
+    .trimEnd();
+  // Before the cut, which can leave a secret without the start that shows what it is.
+  const whole = redact(clean);
+  const letters = [...whole];
+  if (letters.length <= max) return whole;
+  const gap = `\n${LEFT_OUT}\n`;
+  const quarter = Math.floor(max / 4);
+  // Empty where there is no room for both parts. The end alone is kept then.
+  const start = letters
+    .slice(0, Math.max(0, quarter - gap.length))
+    .join('')
+    .trimEnd();
+  const end = letters.slice(start ? quarter - max : -max).join('');
   // A cut leaves the rest of a line at the top, which reads as a line of its own.
-  const whole = letters.length > max && kept.includes('\n') ? kept.replace(/^.*\n/, '') : kept;
-  return whole.replace(/^\n+/, '').trimEnd();
+  const last = (end.includes('\n') ? end.replace(/^.*\n/, '') : end).replace(/^\n+/, '');
+  return start ? start + gap + last : last;
 }
 
 export type Said = Pick<
@@ -248,7 +299,8 @@ const could = (yes: boolean, strangers: boolean): Pick<Task, 'auto' | 'outside'>
 
 /** What was said of one task, as words that can be shown. Null without a title. */
 export function said(value: Record<string, unknown>): Said | null {
-  const title = line(value['title'], 120);
+  const seen = (name: string) => visible(value[name]);
+  const title = line(seen('title'), 120);
   if (!title) return null;
   const priority = PRIORITIES.find((rank) => rank === value['priority']);
   if (!priority) return null;
@@ -260,10 +312,10 @@ export function said(value: Record<string, unknown>): Said | null {
     priority,
     ...(kind ? { kind } : {}),
     auto: value['auto'] === true,
-    why: lines(value['why'], 1200),
-    evidence: lines(value['evidence'], 1200),
-    todo: lines(value['todo'], 1200),
-    done: lines(value['done'], 1200),
+    why: lines(seen('why'), 1200),
+    evidence: lines(seen('evidence'), 1200),
+    todo: lines(seen('todo'), 1200),
+    done: lines(seen('done'), 1200),
   };
 }
 
@@ -341,6 +393,7 @@ const SUBJECTS: Record<Subject, (value: unknown) => Listed | Measured | null> = 
   mails: listedOf,
   speed: measuredOf,
   phrases: listedOf,
+  site: listedOf,
 };
 
 /** The records of look-ups under their names, as a run keeps them. */
@@ -373,7 +426,9 @@ export function ranOf(value: unknown): Ran | null {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 
-const UNCHECKED: readonly Unchecked[] = ['none', 'manager', 'tools', 'install', 'failed'];
+const UNCHECKED: readonly Unchecked[] = [
+  ...(['none', 'manager', 'tools', 'install', 'space', 'failed'] as const),
+];
 
 /** How the checks ended on a change, as it was saved. Null when it does not show. */
 function marksOf(value: unknown): Marks | null {
@@ -414,6 +469,8 @@ export function checksOf(value: unknown): Checks | null {
         out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
         // Only a step that failed can fail without the change too.
         ...(!one['ok'] && one['alone'] === true ? { alone: true as const } : {}),
+        // And only one that ended well can have run no test.
+        ...(one['ok'] && one['empty'] === true ? { empty: true as const } : {}),
       });
     }
     if (!steps.length) return null;
@@ -435,40 +492,76 @@ export function checksOf(value: unknown): Checks | null {
   };
 }
 
+/** What the owner looks at first in a change, as it was saved. What does not show is left out. */
+const heldOf = (value: unknown): Held[] =>
+  (Array.isArray(value) ? (value as unknown[]) : [])
+    .flatMap((one): Held[] => {
+      const said = isRecord(one) ? line(one['said'], 500) : '';
+      const stops = isRecord(one) ? one['stops'] : null;
+      return said && (stops === 'push' || stops === 'release') ? [{ stops, said }] : [];
+    })
+    .slice(0, 30);
+
 /** What Forge did for a task, as it was saved. Null when it does not show. */
-const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
+const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
   const made = count(value['made']) ?? 0;
-  const stop = UNFIXED.find((one) => one === value['stop']) ?? null;
+  const stop = ([...UNFIXED, 'round'] as const).find((one) => one === value['stop']) ?? null;
   const flaky = line(value['flaky'], 64);
   // No correction and nothing that stood in its way says nothing.
   if (!made && !stop && !flaky) return null;
   return { made, stop, detail: line(value['detail'], 300) || null, ...(flaky ? { flaky } : {}) };
 }
 
-function reviewOf(value: unknown): Review | null {
+/** One reading of a change, as it was saved. Null when it does not show. */
+function readingOf(value: unknown): Reading | Unread | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, by, why } = value;
-  const detail = line(value['detail'], 300) || null;
   if (value['read'] === true) {
     if (by !== 'agy' && by !== 'claude') return null;
     const found = (Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
       .map((one) => lines(one, 600))
       .filter(Boolean)
       .slice(0, FOUND);
-    // Nothing follows from a reading that found nothing.
-    const then = found.length
-      ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
-      : null;
-    return { read: true, at, by, found, then, detail: then ? detail : null };
+    // git names a tree as it names a commit.
+    const tree = commitName(value['tree']);
+    return { read: true, at, by, found, ...(tree ? { tree } : {}) };
   }
   if (value['read'] !== false || (why !== 'later' && why !== 'failed')) return null;
-  return { read: false, at, why, detail };
+  return { read: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
-const UNPUSHED: readonly Unpushed[] = ['identity', 'access', 'offline', 'moved', 'failed'];
+function reviewOf(value: unknown): Review | null {
+  const first = readingOf(value);
+  if (!first?.read || !isRecord(value)) return first?.read ? null : first;
+  // Nothing follows from a reading that found nothing.
+  const then = first.found.length
+    ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
+    : null;
+  const left = (Array.isArray(value['left']) ? (value['left'] as unknown[]) : [])
+    .map(count)
+    .filter((one): one is number => one !== null && one >= 1 && one <= first.found.length);
+  // Only a corrected change is read again.
+  const again = then === 'fixed' ? readingOf(value['again']) : null;
+  return {
+    ...first,
+    then,
+    detail: then ? line(value['detail'], 300) || null : null,
+    ...(then === 'fixed' && left.length ? { left } : {}),
+    ...(again ? { again } : {}),
+  };
+}
+
+const UNPUSHED: readonly Unpushed[] = [
+  'identity',
+  'access',
+  'offline',
+  'moved',
+  'secret',
+  'failed',
+];
 
 /**
  * The name of a branch as GitHub gave it, or null. The name becomes part of a web address and
@@ -589,9 +682,11 @@ function openedOf(value: unknown): Opened | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, number } = value;
   if (value['ok'] === true) {
-    return typeof number === 'number' && Number.isSafeInteger(number) && number > 0
-      ? { ok: true, at, number }
-      : null;
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+    const end = value['end'];
+    return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
+      ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
+      : { ok: true, at, number };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -617,6 +712,7 @@ export function forgedOf(value: unknown): Forged | null {
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
+    const held = heldOf(value['held']);
     const pushed = pushedOf(value['pushed']);
     // Only a change that is on GitHub can be released.
     const released = pushed?.ok ? releasedOf(value['released']) : null;
@@ -636,6 +732,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
+      ...(held.length ? { held } : {}),
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
       ...(opened ? { opened } : {}),
@@ -736,7 +833,7 @@ function savedOf(raw: string): Saved | null {
         text: lines(note.text, 1200),
         ...(note.by ? { by: note.by } : {}),
         // Only Helm asks. On any other words the mark means nothing.
-        ...(note.by === 'helm' && note.asks === true ? { asks: true } : {}),
+        ...(note.by === 'helm' && note.asks === true ? asking(choicesOf(note.choices)) : {}),
       }));
       if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
       if (notes.length) task.notes = notes;
@@ -751,20 +848,8 @@ function savedOf(raw: string): Saved | null {
 }
 
 function save(folder: string, board: Saved): void {
-  // Written whole or not at all: the page may ask for the board in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(board, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the board got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), board);
 }
-
-/** Outside text in a prompt is fenced, so that the model can tell it from its assignment. */
-export const data = (name: string, value: string) =>
-  `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /** What a look-up found, cut to what an agent gets, or why there is no list. */
 export type Found<T> =
@@ -846,7 +931,7 @@ export const noPackage = (all: readonly Looked[]) =>
  */
 export function material(
   profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
-  board: readonly Pick<Task, 'title' | 'closed'>[],
+  board: readonly Pick<Task, 'title' | 'closed' | 'notes'>[],
 ): string[] {
   const shut = (as: NonNullable<Task['closed']>['as']) =>
     board
@@ -855,6 +940,12 @@ export function material(
       .slice(-TOLD);
   const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
     tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
+  // What the owner wrote last under a task that they do not want is most often why. It keeps an
+  // agent from the same idea in another form, where the title alone keeps it from the one task.
+  const why = ({ title, notes }: Pick<Task, 'title' | 'notes'>) => {
+    const last = line(notes?.findLast((note) => !note.by)?.text, 200);
+    return { title: last ? `${title} (the owner wrote: ${last})` : title };
+  };
   return [
     data(
       'product',
@@ -871,7 +962,7 @@ export function material(
           'Open:',
           board.filter((task) => !task.closed),
         ),
-        listed('The owner does not want these:', shut('unwanted')),
+        listed('The owner does not want these:', shut('unwanted').map(why)),
         listed('Done, the owner says:', shut('done')),
       ]
         .filter(Boolean)
@@ -999,6 +1090,67 @@ export interface Extra {
   looks?: readonly Look[];
 }
 
+/** The paths of a clone. None when the folder cannot be read: then no finding is held against it. */
+function pathsOf(clone: string): string[] {
+  try {
+    return fs
+      .readdirSync(clone, { recursive: true, encoding: 'utf8' })
+      .filter((file) => !file.startsWith('.git/'));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What an agent is asked in a run, with what was looked up for it. `strangers` is true when somebody
+ * from outside can have a part in the words, and `hosts` are the only places that it can fetch from.
+ */
+export function request(
+  project: Project,
+  folder: string,
+  profile: Profile,
+  tasks: readonly Task[],
+  found: readonly Looked[],
+  today: Date,
+  as?: Filer,
+): { prompt: string; strangers: boolean; hosts: string[] } {
+  const web = as?.web === true;
+  // On the web a stranger can have a part in every word, whatever was looked up for the job.
+  const strangers = web || found.some((one) => one.strangers && one.text);
+  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
+  const mark = as?.agent;
+  const told = web
+    ? // A page could talk a job on the web into passing on what it was told, and a title of
+      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
+      // web and of no other. Nothing is filed twice all the same: `work` looks at that.
+      // What the owner wrote under them is not for a job that a page can talk to.
+      tasks
+        .filter(
+          ({ agent, outside }) =>
+            outside &&
+            (typeof mark === 'object' && typeof agent === 'object'
+              ? agent.id === mark.id
+              : agent === mark),
+        )
+        .map((task) => ({ ...task, notes: [] }))
+    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
+      // task is still not filed twice: `work` looks at that, without an AI.
+      tasks.filter((task) => strangers || !task.outside);
+  const prompt = [
+    (as?.brief ?? brief)(project, profile, told, roomFor(tasks, as), hosts, today, found),
+    // After the rules, which these words of the owner cannot change. A job on the web gets them
+    // too: the owner wrote them for this agent to work by.
+    directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { prompt, strangers, hosts };
+}
+
+/** The tasks that one run of an agent may add. */
+const roomFor = (tasks: readonly Task[], as?: Filer) =>
+  Math.min(roomOf(tasks), as?.most ?? PER_RUN);
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
@@ -1021,34 +1173,17 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  // On the web a stranger can have a part in every word, whatever was looked up for the job.
-  const strangers = web || found.some((one) => one.strangers && one.text);
-  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
-  const room = (tasks: readonly Task[]) => Math.min(roomOf(tasks), as?.most ?? PER_RUN);
-  const mark = as?.agent;
-  const told = web
-    ? // A page could talk a job on the web into passing on what it was told, and a title of
-      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
-      // web and of no other. Nothing is filed twice all the same: that is looked at below.
-      before.tasks.filter(
-        ({ agent, outside }) =>
-          outside &&
-          (typeof mark === 'object' && typeof agent === 'object'
-            ? agent.id === mark.id
-            : agent === mark),
-      )
-    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
-      // task is still not filed twice: that is looked at below, without an AI.
-      before.tasks.filter((task) => strangers || !task.outside);
+  const { prompt, strangers, hosts } = request(
+    project,
+    folder,
+    profile,
+    before.tasks,
+    found,
+    new Date(),
+    as,
+  );
   const answer = await ask({
-    prompt: [
-      (as?.brief ?? brief)(project, profile, told, room(before.tasks), hosts, new Date(), found),
-      // After the rules, which these words of the owner cannot change. A job on the web gets them
-      // too: the owner wrote them for this agent to work by.
-      directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+    prompt,
     schema: SHAPE,
     check: web ? unsearched : unread,
     model: able,
@@ -1063,10 +1198,14 @@ async function work(
           { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
         : { tools: ['WebFetch'], sites: hosts }),
   });
-  const value = isRecord(answer.value) ? answer.value : {};
+  // The agent can quote a key that it found in the code. The task says where it is all the same.
+  const value = isRecord(answer.value) ? redacted(answer.value) : {};
+  const paths = project.repo && !web ? pathsOf(clone) : [];
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
+    // What was seen on a line of a file that the repo does not have was not seen.
+    .filter((one) => !paths.length || !invented(one.evidence, paths).length)
     // Whatever the agent answered: without a repo there is nothing that a coder could change.
     .map((one) => ({ ...one, auto: one.auto && project.repo !== null }));
 
@@ -1079,7 +1218,7 @@ async function work(
   // What the owner called done can be found again: then it is not done. What the owner does
   // not want stays away, like what is open.
   const held = board.tasks.filter((task) => task.closed?.as !== 'done');
-  const added = choose(wanted, held, room(board.tasks)).map((task): Task => ({
+  const added = choose(wanted, held, roomFor(board.tasks, as)).map((task): Task => ({
     id: next++,
     ...task,
     ...(as?.kind ? { kind: as.kind } : {}),
@@ -1359,7 +1498,7 @@ export function forged(
   root = projectsRoot,
   by: Worker = did?.worker ?? 'forge',
 ): Changed {
-  const words = lines(wrote, 1200);
+  const words = lines(redact(wrote), 1200);
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const next = { ...task };
@@ -1468,6 +1607,32 @@ export function opened(
   );
 }
 
+/**
+ * Writes on a task what became of the pull request for the change that was made at `at`. A task
+ * whose pull request was merged is done, so it closes as well. The owner can open it again.
+ */
+export function followed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  pull: Extract<Opened, { ok: true }>,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? {
+            ...task,
+            forged: { ...task.forged, opened: pull },
+            ...(pull.end?.as === 'merged' && !task.closed
+              ? { closed: { at: now(), as: 'done' as const } }
+              : {}),
+          }
+        : not('gone'),
+    ),
+  );
+}
+
 /** Writes on a task what a second model said of the change that Forge made at `at`. */
 export function reviewed(
   name: unknown,
@@ -1479,7 +1644,24 @@ export function reviewed(
   return change(name, root, (tasks) =>
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, review } }
+        ? { ...task, forged: { ...task.forged, review: redacted(review) } }
+        : not('gone'),
+    ),
+  );
+}
+
+/** Writes on a task what the owner looks at first in the change that was made at `at`. */
+export function weighed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  held: Held[],
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, held } }
         : not('gone'),
     ),
   );
@@ -1515,7 +1697,7 @@ export function mending(
       auto: true,
       why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it, and releases none by itself.`,
       evidence:
-        'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. The end of what it printed is on this task.',
+        'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. What it printed is on this task.',
       todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. When it fails only because of what a check of GritShip cannot do, change nothing and say what the script needs.',
       done: `The script "${script}" passes when GritShip runs the checks.`,
       added: now(),
@@ -1550,11 +1732,17 @@ export function checked(
   );
 }
 
+/**
+ * What the owner and Helm wrote under a task. What Forge or Beacon wrote is no word of the owner,
+ * and no answer of Helm to one.
+ */
+const talkOf = ({ notes = [] }: Task) =>
+  notes.filter((note) => note.by !== 'forge' && note.by !== 'beacon');
+
 /** The tasks that wait for Helm: the owner wrote under them last, or added them and Helm has not looked. */
 export function waiting(tasks: readonly Task[]): Task[] {
   return tasks.filter((task) => {
-    // What Forge or Beacon wrote is no word of the owner, and no answer of Helm to one.
-    const last = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
+    const last = talkOf(task).at(-1);
     if (last) return last.by !== 'helm';
     // Added by the owner and closed again before Helm looked: nothing is asked of Helm.
     return task.by === 'you' && !task.closed;
@@ -1568,6 +1756,8 @@ export interface Decision {
   reply: string;
   /** True when the reply is a question that the task waits on. */
   asks: boolean;
+  /** The answers to choose from, as `choicesOf` gives them. They count only beside a question. */
+  choices?: string[];
   /** Opens or closes the task. Null leaves it as it stands. */
   status: 'open' | 'done' | 'unwanted' | null;
   priority: Priority | null;
@@ -1625,7 +1815,7 @@ export function settle(
       const task = next[index];
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
-      if ((task.notes?.length ?? 0) !== (seen.notes?.length ?? 0)) continue;
+      if (talkOf(task).length !== talkOf(seen).length) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,
@@ -1639,7 +1829,12 @@ export function settle(
         ...could((decision.auto ?? able(task)) && project.repo !== null, strangers),
         notes: [
           ...(task.notes ?? []),
-          { at, text: decision.reply, by: 'helm', ...(decision.asks ? { asks: true } : {}) },
+          {
+            at,
+            text: decision.reply,
+            by: 'helm',
+            ...(decision.asks ? asking(decision.choices ?? []) : {}),
+          },
         ],
       };
       if (decision.status === 'open') delete settledTask.closed;

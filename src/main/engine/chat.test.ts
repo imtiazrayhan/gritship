@@ -306,6 +306,50 @@ describe('a message of the owner', () => {
     expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
   });
 
+  it('is kept as it was written, and a secret in the answer is not kept', async () => {
+    const root = projects();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const { io } = world(root, says(`The file src/a.ts holds ${key}.`));
+
+    const after = await said(root, { who: 'radar' }, `Is ${key} in the code?`, io);
+
+    expect(after.chats[0]?.messages[0]?.text).toBe(`Is ${key} in the code?`);
+    expect(last(after)?.text).toBe('The file src/a.ts holds ghp_[secret].');
+  });
+
+  it('that GritShip was closed on says that it has no answer, and the chat goes on', async () => {
+    const root = projects();
+    const { io, jobs } = world(root);
+    const at = '2026-12-26T09:00:00.000Z';
+    const hello = { by: 'you', at, text: 'How are the visits counted?' };
+    const before = JSON.stringify({
+      next: 2,
+      chats: [{ id: 1, who: 'radar', messages: [hello] }],
+    });
+    fs.writeFileSync(file(root), before);
+
+    const missing = {
+      by: 'agent',
+      at,
+      text: '',
+      failed: {
+        why: 'failed',
+        detail: 'No answer was saved. GritShip may have been closed meanwhile',
+      },
+    };
+    expect(known('thing', root).chats).toEqual([
+      { id: 1, who: 'radar', answering: false, messages: [hello, missing] },
+    ]);
+    // Another GritShip on this Mac can still work on the answer, so a look writes nothing.
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+
+    const after = await said(root, { chat: 1 }, 'How are the visits counted?', io);
+    expect(after.chats[0]?.messages.slice(0, 2)).toEqual([hello, missing]);
+    expect(after.chats[0]?.messages.map((one) => one.by)).toEqual(['you', 'agent', 'you', 'agent']);
+    expect(last(after)).toMatchObject({ text: 'It counts each visit once.' });
+    expect(jobs[0]?.prompt).toContain('<message>\nHow are the visits counted?\n</message>');
+  });
+
   it(`is not taken by a chat that has ${MESSAGES} messages`, () => {
     const root = projects();
     const { io } = world(root);
@@ -450,6 +494,23 @@ describe('what a message leads to', () => {
       '<data name="directions that you keep">\n- From now on skip the admin pages.\n</data>',
     );
     expect(remove('thing', 1, root).directions).toEqual([]);
+  });
+
+  it('is a direction for every agent when the message is meant for all of them', async () => {
+    const root = projects();
+    const { io } = world(root, says('We all write in British English.', 'keep for all'));
+
+    const after = await said(root, { who: 'radar' }, 'All of you: write British English.', io);
+
+    expect(last(after)).toMatchObject({ led: { did: 'kept', all: true } });
+    expect(after.directions).toMatchObject([
+      { who: 'all', text: 'All of you: write British English.' },
+    ]);
+    const next = world(root);
+    await said(root, { who: 'beacon' }, 'What do you keep to?', next.io);
+    expect(next.jobs[0]?.prompt).toContain(
+      '<data name="directions that you keep">\n- All of you: write British English.\n</data>',
+    );
   });
 
   it('is no direction when the message is too long for one, or the agent has enough', async () => {
@@ -619,13 +680,18 @@ describe('what a message leads to', () => {
       led: { did: 'not', what: 'begin', task: 2, why: 'busy', detail: '1' },
     });
 
+    forge(Promise.resolve({ ok: false, why: 'space', detail: null }));
+    expect(last(await said(root, { who: 'forge' }, 'Begin on task 2.', io), 2)).toMatchObject({
+      led: { did: 'not', what: 'begin', task: 2, why: 'space', detail: null },
+    });
+
     let end: (value: Forging) => void = () => {};
     forge(new Promise((done) => (end = done)));
     const after = await said(root, { who: 'forge' }, 'Begin on task 2.', io);
-    expect(last(after, 2)).toMatchObject({ led: { did: 'began', task: 2 } });
+    expect(last(after, 3)).toMatchObject({ led: { did: 'began', task: 2 } });
     end({ ok: false, why: 'ai', detail: null });
     await new Promise((done) => setImmediate(done));
-    expect(last(known('thing', root), 2)).toMatchObject({
+    expect(last(known('thing', root), 3)).toMatchObject({
       led: { did: 'not', what: 'begin', task: 2, why: 'ai', detail: null },
     });
   });
@@ -745,21 +811,51 @@ describe('what an agent is asked in a chat', () => {
   it('names what the message can lead to for that agent', () => {
     const site = { ...project, name: 'example.com', repo: null, site: 'https://www.example.com' };
 
-    expect(open('radar', project)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
-    expect(open('beacon', project)).toEqual(['answer', 'keep', 'run', 'note', 'task', 'begin']);
-    expect(open('beacon', site)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
-    expect(open('forge', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
-    expect(open('helm', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
-    expect(open('helm', site)).toEqual(['answer', 'keep', 'note', 'task']);
+    expect(open('radar', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'run',
+      'note',
+      'task',
+    ]);
+    expect(open('beacon', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'run',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('beacon', site)).toEqual(['answer', 'keep', 'keep for all', 'run', 'note', 'task']);
+    expect(open('forge', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('helm', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('helm', site)).toEqual(['answer', 'keep', 'keep for all', 'note', 'task']);
     expect(open({ id: 1, name: 'Docs' }, project)).toEqual([
       'answer',
       'keep',
+      'keep for all',
       'run',
       'note',
       'task',
     ]);
     const asked = brief('radar', project, profile(), [], [you('Hello')]);
-    expect(asked).toContain('- does: "answer", "keep", "run", "note", "task".');
+    expect(asked).toContain('- does: "answer", "keep", "keep for all", "run", "note", "task".');
     expect(asked).not.toContain('"begin"');
     expect(brief('forge', project, profile(), [], [you('Hello')])).toContain(
       '- task: the number of the task for "note" and for "begin", and 0 for every other one.',

@@ -4,14 +4,16 @@
 // file. The agent gets the answers with its request, as data: it cannot start gh, and it cannot
 // ask for more. What gh prints is outside text. Strangers can write the issues of a repo.
 import path from 'node:path';
-import type { Listed, Unlisted } from '../../shared/board';
+import type { Listed, Pulled, Unlisted } from '../../shared/board';
 import { isRecord } from './ask';
 import { json, UPDATE } from './audit';
 import { branchName, isDate, look, type Found, type Kind, type Look } from './board';
 import { exec, type ExecResult } from './exec';
+import { git } from './git';
 import { line } from './profile';
-import { git, target } from './project';
-import { find, GH, refusal, START } from './pull';
+import { target } from './project';
+import { find, GH, limited, plain, refusal, START } from './pull';
+import { redacted } from './redact';
 import { stateOf } from './services';
 
 /** The most that an agent gets of each. */
@@ -23,7 +25,8 @@ export const DAYS = 14;
 
 /**
  * All that GritShip has gh read, word for word. `repo` is owner/repo, and `branch` is the name
- * of the main branch. No other word comes from outside, and both are held to a form. Each call
+ * of the main branch. No other word comes from outside, and both are held to a form. `which` is
+ * the number of a pull request of GritShip, or the branch that it made for a task. Each call
  * changes nothing on GitHub. The alerts of secret scanning are not in this list, and must never
  * be: that answer holds the secrets.
  */
@@ -41,6 +44,10 @@ const ASKS = {
     ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],
     ...['--json', 'author,body,createdAt,labels,number,title'],
   ],
+  pull: (repo: string, which: string) => [
+    ...['pr', 'view', which, '--repo', repo],
+    ...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'],
+  ],
 };
 
 /** The letters that are kept of an answer. 100 alerts with all that GitHub says of them have about a million. */
@@ -53,7 +60,8 @@ const no = (why: Unlisted): Refused => ({ ok: false, why, tool: GH });
 /** Why gh gave no list, from how it ended and from its own words. */
 export function reason({ code, out, err }: ExecResult): Unlisted {
   if (code === 124) return 'late';
-  const said = `${err}\n${out}`;
+  const said = plain(`${err}\n${out}`);
+  if (limited(said)) return 'limit';
   if (/\bdisabled\b|not available for archived/i.test(said)) return 'off';
   // gh ends with 4 when it has no sign-in.
   if (code === 4 || /HTTP 401|gh auth login/i.test(said)) return 'signin';
@@ -63,14 +71,23 @@ export function reason({ code, out, err }: ExecResult): Unlisted {
   return why === 'tool' ? 'failed' : why;
 }
 
-/** Has gh read one thing of the list above. Nothing in the rows was checked. */
-async function read(args: readonly string[], bin: string | null): Promise<unknown[] | Refused> {
+/**
+ * Has gh read one thing of the list above. Nothing in the rows was checked. With `single`, the
+ * answer is one row and no list.
+ */
+async function read(
+  args: readonly string[],
+  bin: string | null,
+  single = false,
+): Promise<unknown[] | Refused> {
   if (!bin) return no('tools');
   const did = await exec(bin, args, { ...START, last: LONG });
   if (did.code !== 0) return no(reason(did));
   // A text that was cut lacks its beginning.
   const all = did.out.length < LONG ? json(did.out) : null;
-  return Array.isArray(all) ? (all as unknown[]) : no('unreadable');
+  if (single) return isRecord(all) ? [all] : no('unreadable');
+  // Before a title or a text is cut: the rest of a secret has no form that shows what it is.
+  return Array.isArray(all) ? redacted(all as unknown[]) : no('unreadable');
 }
 
 /**
@@ -232,6 +249,39 @@ const from =
       const at: Io = { bin: find(), main, now: new Date(), ...io };
       return get(`${to.owner}/${to.repo}`, path.join(folder, 'repo'), at);
     });
+
+/** A pull request as GitHub has it now. */
+export interface Pull {
+  number: number;
+  /** Its branch in the same repo. */
+  head: string;
+  end: Pulled | null;
+}
+
+/**
+ * How the pull request of a change stands on GitHub. GritShip pushed the branch, so this asks for
+ * no switch: it reads nothing that a stranger wrote. Null when there is none, or when GitHub gave
+ * no answer. `repo` is the address of the project, and `which` the number of the pull request, or
+ * its branch.
+ */
+export async function pull(
+  repo: string | null,
+  which: number | string,
+  bin: string | null = find(),
+): Promise<Pull | null> {
+  const to = target(repo);
+  if (to.kind !== 'repo') return null;
+  const rows = await read(ASKS.pull(`${to.owner}/${to.repo}`, String(which)), bin, true);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!isRecord(row) || row['isCrossRepository'] !== false) return null;
+  const number = numberOf(row['number']);
+  const head = branchName(row['headRefName']);
+  const at = dateOf(row['state'] === 'MERGED' ? row['mergedAt'] : row['closedAt']);
+  if (!number || !head) return null;
+  if (row['state'] === 'OPEN') return { number, head, end: null };
+  if (!at || (row['state'] !== 'MERGED' && row['state'] !== 'CLOSED')) return null;
+  return { number, head, end: { as: row['state'] === 'MERGED' ? 'merged' : 'closed', at } };
+}
 
 /** The failed runs of GitHub Actions on the main branch. */
 export const runs = from(FAILURES, async (repo, clone, { bin, main, now }) => {

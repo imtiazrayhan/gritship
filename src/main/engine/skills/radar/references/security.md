@@ -1,6 +1,6 @@
 # Faults that let a stranger in
 
-Use this for a product with accounts, payments, uploads or an API that others call. Take only the parts that the product has.
+Use this for a product with accounts, payments, uploads, an API that others call, or a feature that asks an AI model. Take only the parts that the product has.
 
 For each part: find the place first, with a search when you have one, then read it, then confirm. A fault counts only when a stranger can reach it. In the evidence, say the way in: "A request to POST /api/notes/:id with the id of another user's note reaches line 40, which loads the note without the user."
 
@@ -57,6 +57,16 @@ False alarms: an example file with made-up values, such as one whose name ends i
 - A route that writes and checks nobody.
 - A list without an upper limit on how much one request can ask for.
 - A limit on tries that the sign-in and the password reset lack. File this only when the product has such a limit somewhere, or a setting for one: otherwise it is a new service.
+
+## Features that ask an AI model
+
+- **The answer is used as if the product wrote it.** It reaches eval, a query, a command, a path, an address that the server fetches, or innerHTML. The model read text of users or of web pages, so a stranger can word what it answers.
+- **The request to the model is the only lock.** It says "show only the orders of this user", and the function that the model calls takes any id. The function has to take the user from the session and not from the model.
+- **Data of someone else in the request.** A search over documents, or a kept conversation, that no line ties to the signed-in user or the account.
+- **It acts on the words of a stranger.** The model reads a mail, a page or an upload, and can send, delete or pay without a yes of the user.
+- **No end.** A route that asks the model without a sign-in, or with no limit on the length of the input, on the tokens of the answer or on the rounds of a loop. A stranger spends the owner's money with it.
+
+False alarms: an answer that a template shows as text. A request to the model that a visitor could read: it is no secret, unless it holds one. A function that reads only what the signed-in user may read anyway.
 
 ## How bad
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Restore } from './ask';
-import { exec } from './exec';
+import { git as start } from './git';
 
 /**
  * Remembers every file in a git folder that git does not ignore, and returns the way to put
@@ -13,7 +13,11 @@ export async function keep(cwd: string): Promise<Restore> {
   // what is staged in it, is never touched. Its folder is private to this user.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-keep-'));
   const index = path.join(dir, 'index');
-  const git = (...args: string[]) => exec('git', args, { cwd, env: { GIT_INDEX_FILE: index } });
+  const git = async (...args: string[]) => {
+    const did = await start(args, 120_000, { cwd, env: { GIT_INDEX_FILE: index } });
+    if (did.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${did.err.slice(-600)}`);
+    return did;
+  };
   const done = () => fs.rmSync(dir, { recursive: true, force: true });
   try {
     try {

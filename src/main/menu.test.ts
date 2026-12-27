@@ -1,5 +1,6 @@
+import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { menuItems } from './menu';
+import { appMenu, menuItems, textMenu, type Clicked } from './menu';
 
 const none = { show: () => {}, login: () => {}, quit: () => {} };
 const words = (helm: number, login: boolean | null = null) =>
@@ -120,5 +121,87 @@ describe('the menu of the icon in the menu bar', () => {
     expect(line(false)).toBeUndefined();
     (line(true)?.click as (() => void) | undefined)?.();
     expect(tools).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the menu at the top of the screen', () => {
+  const flat = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+    items.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? flat(item.submenu) : [])]);
+  const roles = (dev: boolean) => flat(appMenu(dev, { quit: () => {} })).map(({ role }) => role);
+
+  it('has no key that loads the page again or opens the tools for developers in the app', () => {
+    for (const role of ['reload', 'forceReload', 'toggleDevTools'] as const) {
+      expect(roles(false)).not.toContain(role);
+      expect(roles(true)).toContain(role);
+    }
+    // This one holds the three inside it.
+    expect(roles(false)).not.toContain('viewMenu');
+  });
+
+  it('keeps what every app on a Mac has: edit, close, hide, zoom and full screen', () => {
+    expect(roles(false)).toEqual(
+      expect.arrayContaining(['editMenu', 'fileMenu', 'windowMenu', 'hide', 'zoomIn', 'about']),
+    );
+    expect(roles(false)).toContain('togglefullscreen');
+  });
+
+  it('quits through the app, which can ask first, and not through the item of macOS', () => {
+    const quit = vi.fn();
+    const item = flat(appMenu(false, { quit })).find((one) => one.accelerator === 'Command+Q');
+    (item?.click as (() => void) | undefined)?.();
+
+    expect(quit).toHaveBeenCalledOnce();
+    expect(roles(false)).not.toContain('quit');
+  });
+});
+
+describe('the menu for text', () => {
+  const does = () => ({ correct: vi.fn(), learn: vi.fn() });
+  const clicked = (more: Partial<Clicked> = {}): Clicked => ({
+    isEditable: true,
+    selectionText: '',
+    misspelledWord: '',
+    dictionarySuggestions: [],
+    editFlags: { canCut: false, canCopy: false, canPaste: true },
+    ...more,
+  });
+
+  it('has cut, copy, paste and select all in a field, each only when it can do something', () => {
+    expect(textMenu(clicked(), does())).toEqual([
+      { role: 'cut', enabled: false },
+      { role: 'copy', enabled: false },
+      { role: 'paste', enabled: true },
+      { role: 'selectAll' },
+    ]);
+  });
+
+  it('puts what a misspelled word could be first, and can learn the word', () => {
+    const did = does();
+    const items = textMenu(
+      clicked({ misspelledWord: 'recieve', dictionarySuggestions: ['receive', 'relieve'] }),
+      did,
+    );
+    const click = (label: string) =>
+      (items?.find((one) => one.label === label)?.click as (() => void) | undefined)?.();
+
+    expect(items?.slice(0, 2).map(({ label }) => label)).toEqual(['receive', 'relieve']);
+    click('receive');
+    expect(did.correct).toHaveBeenCalledExactlyOnceWith('receive');
+    click('Learn spelling');
+    expect(did.learn).toHaveBeenCalledExactlyOnceWith('recieve');
+  });
+
+  it('says so when macOS has no guess', () => {
+    const items = textMenu(clicked({ misspelledWord: 'gritship' }), does());
+
+    expect(items?.[0]).toEqual({ label: 'No guesses found', enabled: false });
+  });
+
+  it('copies text that is marked on a screen, and is not there without any', () => {
+    const page = { isEditable: false };
+    expect(textMenu(clicked({ ...page, selectionText: 'a task' }), does())).toEqual([
+      { role: 'copy' },
+    ]);
+    expect(textMenu(clicked({ ...page, selectionText: ' \n' }), does())).toBeNull();
   });
 });

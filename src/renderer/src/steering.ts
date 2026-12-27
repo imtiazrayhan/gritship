@@ -3,12 +3,12 @@
 import type { Answered, Entry } from '../../shared/activity';
 import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
+import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain, Undue } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
-import { clock, count, moment, reason } from './planning';
+import { clock, count, hour, moment, reason, weekly } from './planning';
 import { count as drafts, reason as signals } from './signaling';
 
 /** What the screen needs of a task to name it. */
@@ -32,9 +32,12 @@ export const timed = (helm: Pick<Helm, (typeof TIMERS)[number] | 'agents'>): str
   ...(helm.agents.length ? ['one of your agents'] : []),
 ];
 
-/** The agents that Helm has run: "Radar, Beacon or Signal". Empty when every switch is off. */
+/** Names in a row: "Radar, Beacon or Signal". */
+const either = (names: readonly string[]) => names.join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
+/** The agents that Helm has run. Empty when every switch is off. */
 const runners = (others: readonly string[], radar: boolean) =>
-  [...(radar ? ['Radar'] : []), ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
+  either([...(radar ? ['Radar'] : []), ...others]);
 
 /** The age at which a run of Radar is due. */
 const aged = (pace: Pace): string =>
@@ -126,13 +129,36 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
   ];
 }
 
+const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
+
 /** Why no run of an agent is due, and what the user can do about it. */
-const undue = (why: Undue, pace: Pace): string =>
+const undue = (why: Undue, detail: string | undefined, name: string, pace: Pace): string =>
   ({
     full: 'the board is full. Close some tasks first.',
     drafts: `${pace.drafts} drafts or more wait for you. Send or dismiss some first.`,
     unreadable: 'the file signal.json of this project cannot be read. Correct the file first.',
+    stopped: `its last ${pace.tries} runs failed with the same fault${quoted(detail ?? null)}. Correct that, then run ${name} yourself. When that goes well, Helm starts it again.`,
   })[why];
+
+/** Said while Helm gives Forge or Beacon no task, because its work failed again and again. */
+const halts = (name: string, fault: string, pace: Pace): string =>
+  `Helm gives ${name} no task now, because its work failed ${pace.tries} times in a row with the same fault${quoted(fault)}. Correct that, then have ${name} work on a task. When that goes well, Helm goes on.`;
+
+const PLANS = { claude: 'Claude', agy: 'Gemini' } as const;
+
+/** How much is used of the plans of which Helm leaves the rest to the user. */
+const spent = ({ plans: [one, other] }: Saving): string =>
+  one
+    ? `${PLANS[one.tool]}'s weekly limit is ${one.used}% used${other ? `, and ${PLANS[other.tool]}'s ${other.used}%` : ''}`
+    : '';
+
+/** What Helm does not do because of that, and until when: `what` is "starts no run of Radar". */
+const saving = (what: string, saves: Saving, zone?: string): string =>
+  `${spent(saves)}. Helm ${what} ${saves.until ? `before ${weekly(saves.until, zone)}` : 'now'}.`;
+
+/** The limit that holds back the next task of an agent. Null when none is there to hold back. */
+export const held = ({ next, stopped, saves }: Giving): Saving | null =>
+  (next !== null && !stopped && saves) || null;
 
 /**
  * When Helm has an agent run next, or why it does not. `name` is the agent and `next` says when
@@ -143,7 +169,7 @@ const undue = (why: Undue, pace: Pace): string =>
 export function coming(
   name: string,
   next: Due,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace'>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests'>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
   now = new Date(),
   zone?: string,
@@ -151,8 +177,15 @@ export function coming(
   if (atWork) return `${name} is at work now.`;
   if (!helm.on) return `Helm is off, so it starts no run of ${name} now.`;
   if (stop) return `Helm can start no run of ${name} now. ${stop}`;
-  if (!next.ok) return `Helm starts no run of ${name} now, because ${undue(next.why, helm.pace)}`;
-  const soon = helm.busy ? 'in this round or in the next one' : 'at its next look';
+  if (!next.ok) {
+    return `Helm starts no run of ${name} now, because ${undue(next.why, next.detail, name, helm.pace)}`;
+  }
+  if (next.saves) return saving(`starts no run of ${name}`, next.saves, zone);
+  const soon = helm.rests
+    ? 'after the quiet hours'
+    : helm.busy
+      ? 'in this round or in the next one'
+      : 'at its next look';
   if (!next.at) {
     return `${name} has not run for this project yet. Helm starts its first run ${soon}.`;
   }
@@ -161,14 +194,26 @@ export function coming(
     : `The next run of ${name} is due on ${moment(next.at, zone)}. Helm starts it at its first look after that.`;
 }
 
-/** The same for Radar, Beacon or Signal. */
-export const upcoming = (
+/** The same for Radar, Beacon or Signal. The switch of Beacon is for its content tasks too. */
+export function upcoming(
   which: Timer,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | Timer>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'passed' | 'content' | Timer>,
   state: { atWork: boolean; stop: string | null },
   now?: Date,
   zone?: string,
-): string => coming(NAMES[which], helm[which].next, helm, state, now, zone);
+): string {
+  const said = coming(NAMES[which], helm[which].next, helm, state, now, zone);
+  if (which === 'radar' && helm.on && helm.passed) {
+    return `Helm left out a run of Radar on ${moment(helm.passed, zone)}, because nothing that Radar reads had changed. ${said}`;
+  }
+  const content = which === 'beacon' && helm.on ? helm.content : undefined;
+  if (content?.stopped) return `${halts('Beacon', content.stopped, helm.pace)} ${said}`;
+  const saves = content && held(content);
+  const { next } = helm[which];
+  // Said of the run already, and that is the same limit.
+  if (!saves || (next.ok && next.saves)) return said;
+  return `${saving('gives Beacon no task', saves, zone)} ${said}`;
+}
 
 /**
  * What the switch does with which Helm gives Forge tasks, in paragraphs. It is said before the
@@ -180,7 +225,7 @@ export function errand(on: boolean, pace: Pace): string[] {
     : 'With this switch on, and while Helm is on, Helm gives Forge';
   return [
     `${who} one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most ${pace.day} times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits ${pace.retry} minutes. It gives Forge that task again after the tasks that were not tried yet.`,
-    `Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed, the second reading left nothing to correct and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, ${WITH_GH}. Any other change waits for you on its task.`,
+    `Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When every check passed, the second reading left nothing to correct and there is nothing in the change for you to look at first, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, ${WITH_GH}. Any other change waits for you on its task.`,
     'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
   ];
 }
@@ -222,7 +267,7 @@ const often = (times: number) =>
  * time zone of the clock: the Mac's own without it.
  */
 export function ahead(
-  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  { on, forge, pace, rests }: Pick<Helm, 'on' | 'forge' | 'pace' | 'rests'>,
   smith: Forge,
   tasks: readonly Titled[],
   zone?: string,
@@ -232,6 +277,10 @@ export function ahead(
     return `Forge works on ${named(smith.task, tasks)} now${step}. Helm gives it no other task before that is done.`;
   }
   if (!on) return 'Helm is off, so it gives Forge no task now.';
+  if (forge.stopped) return halts('Forge', forge.stopped, pace);
+  // Before the number of the day, which would promise a task for tomorrow.
+  const saves = held(forge);
+  if (saves) return saving('gives Forge no task', saves, zone);
   if (forge.today >= pace.day) {
     return `Helm gave Forge ${often(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
   }
@@ -239,9 +288,11 @@ export function ahead(
     return 'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.';
   }
   const next = named(forge.next, tasks);
-  const said = forge.again
-    ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
-    : `Next, Helm gives Forge ${next}.`;
+  const said = rests
+    ? `After the quiet hours, Helm gives Forge ${next}.`
+    : forge.again
+      ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
+      : `Next, Helm gives Forge ${next}.`;
   return `${said} It gave Forge ${often(forge.today)} so far today, and it does so ${pace.day} times a day at most.`;
 }
 
@@ -252,8 +303,6 @@ export function queue(waits: number, pace: Pace): string {
   const all = `${waits} tasks wait for Helm.`;
   return waits > pace.once ? `${all} It deals with ${pace.once} of them in a round.` : all;
 }
-
-const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 
 /** How the work of Forge ended that Helm started. What it changed, and why it failed, is on the task. */
 const ENDS: Record<End, string> = {
@@ -418,6 +467,45 @@ export function wait(
 
 // ---- The short words of the screens: under a switch, beside a number and in a row.
 
+/** Said where Helm would go on, while a weekly limit holds it back. The switches say until when. */
+export const LIMIT = 'Helm waits for the weekly limit';
+
+/**
+ * What a weekly limit holds back while the rest of the work of Helm goes on, or null. When it holds
+ * back all of it, that stands beside the next look. `gives` is true when Helm gives Forge tasks.
+ */
+export function partly(
+  helm: Pick<Helm, 'saves' | 'forge' | 'content' | 'agents' | Timer>,
+  gives: boolean,
+  zone?: string,
+): string | null {
+  if (helm.saves) return null;
+  const run = (next: Due) => (next.ok && next.saves) || null;
+  const tasks = [
+    { name: 'Forge', saves: gives ? held(helm.forge) : null },
+    { name: 'Beacon', saves: helm.beacon.on && helm.content ? held(helm.content) : null },
+  ].filter((one) => one.saves);
+  const starts = [
+    ...(['radar', ...TIMERS] as const).map((one) => ({
+      name: NAMES[one] as string,
+      saves: helm[one].on ? run(helm[one].next) : null,
+    })),
+    {
+      name: 'one of your agents',
+      saves: helm.agents.map(({ next }) => run(next)).find(Boolean) ?? null,
+    },
+  ].filter((one) => one.saves);
+  // The plan of one tool is held back and the other one is not, so it is the same limit each time.
+  const saves = [...tasks, ...starts][0]?.saves;
+  if (!saves) return null;
+  const names = (all: typeof tasks) => all.map((one) => one.name);
+  const what = [
+    ...(tasks.length ? [`gives ${names(tasks).join(' and ')} no task`] : []),
+    ...(starts.length ? [`starts no run of ${either(names(starts))}`] : []),
+  ];
+  return saving(what.join(' and '), saves, zone);
+}
+
 /** What Helm does while its own switch is on. */
 export const habit = (pace: Pace): string =>
   `Helm looks at the project every ${pace.every} minutes while GritShip runs.`;
@@ -458,9 +546,15 @@ export function cadence(which: Timer, pace: Pace): { title: string; words: strin
 /** False while the switch for an agent can do nothing. `upcoming` says why, and that must be seen. */
 export const runs = (
   which: Timer,
-  helm: Pick<Helm, 'on' | Timer>,
+  helm: Pick<Helm, 'on' | 'content' | Timer>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
-): boolean => atWork || (helm.on && stop === null && helm[which].next.ok);
+): boolean =>
+  atWork ||
+  (helm.on &&
+    stop === null &&
+    helm[which].next.ok &&
+    !helm[which].next.saves &&
+    !(which === 'beacon' && helm.content && (helm.content.stopped || held(helm.content))));
 
 /**
  * False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. That
@@ -471,7 +565,13 @@ export const gets = (
   smith: Forge,
 ): boolean =>
   smith.task !== null ||
-  (on && (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
+  (on &&
+    !forge.stopped &&
+    !held(forge) &&
+    (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
+
+/** Said in short where Helm starts an agent no more, because it failed again and again. */
+export const failedFor = (pace: Pace): string => `Helm stopped after ${pace.tries} failures`;
 
 /** What Helm can still give Forge today. `gives` is true when it gives Forge tasks. */
 export function spare(
@@ -480,6 +580,8 @@ export function spare(
 ): string {
   if (!gives) return 'Helm gives Forge no task';
   if (!on) return 'Helm is off';
+  if (forge.stopped) return failedFor(pace);
+  if (held(forge)) return LIMIT;
   const left = pace.day - forge.today;
   if (left <= 0) return 'Helm gives the next one tomorrow';
   if (forge.next === null) return 'No open task fits now';
@@ -487,9 +589,31 @@ export function spare(
   return left === 1 ? 'Helm gives one more' : `Helm gives ${left} more at most`;
 }
 
-/** How often Helm looks. It stands beside when the next look is. */
-export const paced = ({ looks, pace }: Pick<Helm, 'looks' | 'pace'>): string =>
-  looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
+/** What Helm waits for while the Mac holds its look back. */
+export const UNTIL: Record<Strain, string> = {
+  heat: 'until the Mac is cooler',
+  battery: 'until the Mac is plugged in',
+  memory: 'until the Mac has free memory',
+};
+
+/** Until when Helm rests, or null when these are no quiet hours. */
+export const resting = ({ quiet, rests }: Pick<Helm, 'quiet' | 'rests'>): string | null =>
+  quiet && rests ? hour(quiet.to) : null;
+
+/** How often Helm looks, or what it waits for. It stands beside when the next look is. */
+export function paced({
+  looks,
+  pace,
+  strain,
+  saves,
+  ...hours
+}: Pick<Helm, 'looks' | 'pace' | 'strain' | 'quiet' | 'rests' | 'saves'>): string {
+  // It lasts for days, and quiet hours for a night.
+  if (saves) return spent(saves);
+  if (resting(hours)) return 'Quiet hours';
+  if (strain) return `Helm waits ${UNTIL[strain]}`;
+  return looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
+}
 
 /** The tasks that wait for Helm, by their numbers. */
 export function asked(waits: readonly number[], pace: Pace): string {

@@ -84,6 +84,15 @@ describe('Account', () => {
     expect(drawn({ connection })).not.toContain('did not test');
   });
 
+  it('says which DNS record the sender lacks, and nothing when none is known to be missing', () => {
+    const resend: Connection = { ...connection, service: 'resend' };
+    const html = drawn({ service: 'resend', connection: { ...resend, lacks: ['dkim', 'dmarc'] } });
+
+    expect(html).toMatch(/<p class="note problem">The domain example\.com has no DKIM record/);
+    expect(html).toMatch(/<p class="note">The domain example\.com has no DMARC record/);
+    expect(drawn({ service: 'resend', connection: resend })).not.toContain('The domain');
+  });
+
   it('takes no second press while the app is asked, for this connection or the other', () => {
     for (const busy of ['gmail', 'resend'] as const) {
       const html = drawn({ connection, busy });

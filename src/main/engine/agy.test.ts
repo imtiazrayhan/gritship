@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stand as program } from '../../../test/stand';
 import {
   acted,
@@ -17,7 +17,7 @@ import {
   untried,
   used,
 } from './agy';
-import { Later, OUT, type Job } from './ask';
+import { Later, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
 
@@ -32,6 +32,7 @@ const KEYS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'];
 afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   for (const key of KEYS) delete process.env[key];
+  vi.unstubAllEnvs();
 });
 
 /** agy's stream of events, ending in one result. */
@@ -60,6 +61,7 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
       'cat > "$dir/input"',
       'pwd -P > "$dir/folder"',
       'echo "${GEMINI_API_KEY-none}|${GOOGLE_API_KEY-none}|${ANTHROPIC_API_KEY-none}" > "$dir/keys"',
+      'env > "$dir/env"',
       'cat "$dir/answer"',
       `exit ${code}`,
       '',
@@ -75,6 +77,17 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     keys: () => seen('keys').trim(),
+    /**
+     * What the program got in its environment under each of these names, where it got one. The
+     * rest is not returned: a test that fails must not print the environment of a person.
+     */
+    env: (...names: string[]) =>
+      Object.fromEntries(
+        seen('env')
+          .split('\n')
+          .map((line) => [line.split('=')[0] ?? '', line.slice(line.indexOf('=') + 1)] as const)
+          .filter(([name]) => names.includes(name)),
+      ),
   };
 }
 
@@ -150,6 +163,17 @@ describe('rules', () => {
       'read_file(*)',
       'write_file(*)',
     ]);
+  });
+
+  it('lets a job that may change files change none in a folder that it was lent', () => {
+    const cwd = temp('gritship-work-');
+    const guide = temp('gritship-guide-');
+    const { deny } = rules({ tools: ['Read', 'Edit'], cwd, edit: true, dirs: [guide] });
+
+    expect(deny).toContain(`write_file(${guide})`);
+    expect(deny).toContain(`write_file(${fs.realpathSync(guide)})`);
+    expect(deny).not.toContain(`read_file(${guide})`);
+    expect(deny).not.toContain(`write_file(${cwd})`);
   });
 
   it('lets a reader read its folder, and closes the places where keys live', () => {
@@ -395,6 +419,12 @@ describe('answer', () => {
     expect(answer(out)).toEqual({ a: 1 });
   });
 
+  it('says why there is no answer without the colors for a terminal', () => {
+    const red = '\u001b[31mnetwork is down\u001b[0m';
+
+    expect(() => answer(red, '', 1)).toThrow('agy gave no answer (exit 1): network is down');
+  });
+
   it('takes no answer from a job that reached outside its limits', () => {
     const none = stream({
       status: 'SUCCESS',
@@ -424,11 +454,41 @@ describe('answer', () => {
     expect(() => answer('{"event":"result","resu')).toThrow(/no answer/);
   });
 
-  it('keeps the words that say agy is out of quota', () => {
-    const quota = () => answer('', 'RESOURCE_EXHAUSTED: quota reached', 1);
+  /** Why agy can do no job now, by the failure that `answer` throws. */
+  const out = (...given: Parameters<typeof answer>) => {
+    try {
+      answer(...given);
+    } catch (error) {
+      return error instanceof Later ? error.out : error;
+    }
+    return 'an answer';
+  };
 
-    expect(quota).toThrow(Later);
-    expect(quota).toThrow(OUT);
+  it('knows by the words of agy that it can do no job now, and why', () => {
+    const says = (error: string) => out(stream({ status: 'ERROR', error }));
+
+    expect(out('', 'RESOURCE_EXHAUSTED: quota reached', 1)).toBe('limit');
+    expect(says('You have exhausted your quota on this model.')).toBe('limit');
+    expect(says('INSUFFICIENT_G1_CREDITS_BALANCE')).toBe('limit');
+    expect(says('transport error (HTTP 402)')).toBe('limit');
+    expect(says('UNAUTHENTICATED: Authentication required')).toBe('account');
+    expect(says('RESOURCE_EXHAUSTED: MODEL_CAPACITY_EXHAUSTED')).toBe('service');
+    for (const code of [502, 503, 504, 529]) {
+      expect(says(`transport error (HTTP ${code})`)).toBe('service');
+    }
+    expect(says('blocked by content safety filters')).toBeUndefined();
+    // Its line on the other stream says more than its result, at times.
+    const vague = stream({ status: 'ERROR', error: 'the agent ended' });
+    expect(out(vague, 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}', 3)).toBe('limit');
+  });
+
+  it('takes nothing of that from what a model wrote', () => {
+    const wrote = 'The page says "usage limit reached", error 429.';
+    const step = JSON.stringify({ event: 'step_update', step_update: { text_delta: wrote } });
+
+    expect(out(step, '', 1)).toBeUndefined();
+    expect(out(stream({ status: 'ERROR', error: 'x', response: wrote }))).toBeUndefined();
+    expect(out(stream({ status: 'SUCCESS', response: wrote }))).toBeUndefined();
   });
 });
 
@@ -776,6 +836,50 @@ describe('agy', () => {
     expect(program.keys()).toBe('none|none|none');
   });
 
+  it('gives agy only what it needs of the environment, and none of the secrets there', async () => {
+    const program = stand();
+    const away = [
+      'AWS_SECRET_ACCESS_KEY',
+      'GITHUB_TOKEN',
+      'SSH_AUTH_SOCK',
+      // These have agy work on an account of Google Cloud, which is billed by what a job takes.
+      'AGY_ADC_AUTH',
+      'GOOGLE_APPLICATION_CREDENTIALS',
+      'GOOGLE_CLOUD_PROJECT',
+      // Claude Code is another tool, and its sign-in is no business of agy.
+      'CLAUDE_CODE_OAUTH_TOKEN',
+    ];
+    for (const name of away) vi.stubEnv(name, 'x');
+    const kept = {
+      HOME: process.env['HOME'] ?? '',
+      USER: 'someone',
+      LC_ALL: 'de_DE.UTF-8',
+      HTTPS_PROXY: 'http://someone:word@proxy.example.com:8080',
+      SSL_CERT_FILE: '/somewhere/company.pem',
+      AGY_CA_CERT: '/somewhere/company.pem',
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    };
+    for (const [name, value] of Object.entries(kept)) vi.stubEnv(name, value);
+
+    await agy(job, program.bin);
+
+    expect(program.env(...Object.keys(kept))).toEqual(kept);
+    expect(program.env('PATH')['PATH']).toContain('/usr/bin');
+    expect(program.env(...away)).toEqual({});
+  });
+
+  it('keeps a job from bringing in a new version of agy, which would get no jobs until its test', async () => {
+    const program = stand();
+    vi.stubEnv('AGY_CLI_DISABLE_AUTO_UPDATE', 'false');
+
+    await agy(job, program.bin);
+
+    // Older versions of agy know this word alone.
+    expect(program.env('AGY_CLI_DISABLE_AUTO_UPDATE')).toEqual({
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    });
+  });
+
   it('returns the answer, or the reason there is none', async () => {
     const good = stand({ status: 'SUCCESS', structured_output: { ok: false } });
     const filtered = stand({ status: 'ERROR', error: 'blocked by content safety filters' }, 3);
@@ -894,7 +998,7 @@ describe('proven', () => {
     const { bin } = stand();
     const state = temp('gritship-state-');
     const quota: Run = async () => {
-      throw new Later('agy failed: RESOURCE_EXHAUSTED');
+      throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
     };
     const silent: Run = async () => {
       throw new Later('agy gave no answer (exit 1): network');
@@ -980,7 +1084,7 @@ describe('proven', () => {
     await expect(
       proven(state, bin, async () => {
         during.push(untried(state, bin));
-        throw new Later('agy failed: RESOURCE_EXHAUSTED');
+        throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
       }),
     ).rejects.toThrow(/RESOURCE_EXHAUSTED/);
     // That test gave no result, so agy still waits.

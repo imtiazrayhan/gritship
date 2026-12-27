@@ -21,7 +21,7 @@ The steps:
 
 1. **The task.** Note the two or three things that "Done when" asks for.
 2. **The change.** For each of those things: which lines do it? Is a part missing? Is a file changed that the task does not need? Note every name whose meaning the change altered: a function that takes or gives something else now, a field, a route, a default, a limit, a value that was allowed before and is refused now.
-3. **Who else uses those names.** With a search, one search for all of them shows it. Without one, go from where the product starts down the imports to the changed files, and see which files on the way use a changed name.
+3. **Who else uses those names.** A block named "used by" in your request holds lines that a search found for some of them: begin there. For the others, one search for all of them shows it. Without one, go from where the product starts down the imports to the changed files, and see which files on the way use a changed name.
 4. **Open** what uses them and the change did not touch. Of a changed file, open the part around a change when the lines in your request do not show enough.
 
 Then answer. A change of a few lines seldom needs more than five files.
@@ -49,4 +49,4 @@ Name the file and the place. Say what happens now, as a case, and what would be 
 
 ## A change to words that visitors read
 
-For a page, a post, docs, a title or a description, hold every fact against its source. Search the project for each price, limit, number and name of a feature that the text states, and list each one that the code or another page states differently. A number, a quote or a customer that nothing in the project backs is a finding. So is a link to a file that is not there, and a page that the task wants linked or listed and that is not.
+For a page, a post, docs, a title or a description, hold every fact against its source. Search the project for each price, limit, number and name of a feature that the text states, and list each one that the code or another page states differently. A number, a quote or a customer that nothing in the project backs is a finding, and so is one that says more than its source: "up to 40%" that became "40%", or "studies show" without a study. So is a link to a file that is not there, and a page that the task wants linked or listed and that is not.

@@ -62,6 +62,9 @@ A coder without a shell does the task from your words alone. A vague task costs 
 - done: something that can be checked: "a POST without a token gets 401, and a test covers it". Never "works".
 - auto: true only when the whole change is in the repository, is small, and the checks of the project can show it. A choice about how the product should behave is the owner's: file it with auto false, and say what has to be decided.
 
-## One more file
+## Two more files
 
-For a product with accounts, payments, uploads or an API that others call, read `references/security.md` once, before step 3. It lists the faults of each of those parts, how to confirm one, and the false alarms. For any other product, do not read it.
+Each lists the faults of some parts of a product, how to confirm one, and the false alarms. Read one once, before step 3, and only for a product that has such a part.
+
+- `references/security.md`: accounts, payments, uploads, an API that others call, or a feature that asks an AI model.
+- `references/ux-flows.md`: a sign-up, a payment or another form that a visitor has to get through.

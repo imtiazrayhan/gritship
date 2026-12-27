@@ -7,7 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
-import { exec, stopScope } from './exec';
+import { write } from './atomic';
+import { full } from './disk';
+import { stopScope } from './exec';
+import { git, hooksOf, inClone, withCloneLock } from './git';
+import { innerName, visit, type Asking } from './outer';
+import { redact } from './redact';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -122,7 +127,8 @@ const repoAddress = (to: Target) =>
 const no = (why: Refusal, detail: string | null = null): Added => ({ ok: false, why, detail });
 
 /** The last thing a program said, short enough for the screen. */
-const lastLine = (said: string) => said.trim().split('\n').at(-1)?.trim().slice(0, 200) || null;
+const lastLine = (said: string) =>
+  redact(said).trim().split('\n').at(-1)?.trim().slice(0, 200) || null;
 
 /**
  * Why git could not open a repo, from git's own words. GitHub says "not found" for a private
@@ -150,11 +156,17 @@ export function githubRemotes(owner: string, repo: string, ssh: boolean): string
   return ssh ? [overSsh, https] : [https, overSsh];
 }
 
-/** True when a website answers. A refusal is an answer too: it shows that the site is there. */
-export async function answers(url: string, timeout = 15_000): Promise<boolean> {
+/**
+ * True when a website answers. A refusal is an answer too: it shows that the site is there. A
+ * machine in the network of this Mac is no website, whatever its name is.
+ */
+export async function answers(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
+    await visit(url, { timeout, known });
     return true;
   } catch {
     return false;
@@ -170,43 +182,28 @@ export interface Io {
   reach: (url: string) => Promise<boolean>;
   /** Puts into the folder of a new project what else has to be there from its first moment. */
   prepare: (folder: string) => void;
+  /** True while too little is free on the disk for a clone. */
+  full: () => Promise<boolean>;
 }
-
-/** SSH may not ask a question either, when a program here goes to GitHub through it. */
-export const SSH = { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
-
-// Git never asks a question here: exec turns off its prompt.
-export const git = (args: string[], timeout: number) =>
-  exec('git', args, {
-    // Outside any repo, so that no repo's own settings change where git goes.
-    cwd: os.tmpdir(),
-    env: SSH,
-    soft: true,
-    timeout,
-  });
 
 /**
  * What git said went wrong. Git names the fault in a line that begins with `fatal`, and may
  * print advice after it, so that line counts before the last one.
  */
 export const fault = (said: string) =>
-  said
+  redact(said)
     .split('\n')
     .map((line) => line.trim())
     .find((line) => /^(fatal|error):/.test(line))
     ?.slice(0, 200) ?? lastLine(said);
-
-// Git is told where the repo is. Left to look for it, git would take the first repo above the
-// folder when the clone is gone, and that could be the user's own work.
-const inClone = (clone: string, args: string[], timeout: number) =>
-  git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
 
 /** The newest commit of a repo, or what git said when it could not be fetched. */
 export type Newest = { ok: true; commit: string } | { ok: false; why: string };
 
 /**
  * Fetches the state that the repo of a clone has on GitHub now, whatever branch is the main one
- * there, and names its commit. The folder of the clone stays as it is.
+ * there, and names its commit. The folder of the clone stays as it is. The caller holds the lock of
+ * the clone: another fetch between the two steps takes away what this one is to name.
  */
 export async function newest(clone: string): Promise<Newest> {
   const fetched = await inClone(clone, ['fetch', '--quiet', 'origin', 'HEAD'], 300_000);
@@ -229,7 +226,8 @@ export async function newest(clone: string): Promise<Newest> {
  * and otherwise what git said.
  *
  * The clone belongs to the agents, so nothing of worth is lost when it is set to a new state.
- * Its own settings are trusted: git wrote them when the app cloned it.
+ * Its own settings are trusted: git wrote them when the app cloned it. The caller holds the lock of
+ * the clone.
  */
 async function renew(clone: string): Promise<string | null> {
   const got = await newest(clone);
@@ -239,9 +237,11 @@ async function renew(clone: string): Promise<string | null> {
   // git that is ended while it sets the files leaves its lock in the clone: a stop, the time
   // limit and a quit of the app all end it that way. Each later git then ends on that file.
   if (did.code !== 0 && unlocked(path.join(clone, '.git', 'index.lock'))) did = await set();
-  return did.code === 0
-    ? null
-    : (fault(did.err) ?? 'git could not set the clone to the new state.');
+  if (did.code !== 0) return fault(did.err) ?? 'git could not set the clone to the new state.';
+  // Such a git also leaves files that it wrote and did not list yet, and the agents would read
+  // them as files of the repo. One that cannot be removed now is no reason to read nothing.
+  await inClone(clone, ['clean', '--quiet', '-ffdx'], SET);
+  return null;
 }
 
 /** The longest that git may take to set the files of a clone. */
@@ -269,12 +269,13 @@ const renewing = new Map<string, Promise<string | null>>();
 /**
  * Brings a clone to the state that its repo has on GitHub now, as `renew` does. Several agents
  * read the same clone, and git lets only one program at a time set its files. So a second
- * request for a clone gets the one that is going on.
+ * request for a clone gets the one that is going on, and what Forge or Beacon does in the clone
+ * is done first.
  */
 export function refresh(clone: string): Promise<string | null> {
   let going = renewing.get(clone);
   if (!going) {
-    going = renew(clone).finally(() => renewing.delete(clone));
+    going = withCloneLock(clone, () => renew(clone)).finally(() => renewing.delete(clone));
     renewing.set(clone, going);
   }
   return going;
@@ -290,13 +291,13 @@ async function save(
   project: Pick<Project, 'repo' | 'site'>,
   fill?: Fill,
 ): Promise<Added> {
-  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const draft = fs.mkdtempSync(path.join(root, '.adding-'));
   try {
     const failed = await fill?.(draft);
     if (failed) return failed;
     const saved = { ...project, added: new Date().toISOString() };
-    fs.writeFileSync(path.join(draft, 'project.json'), JSON.stringify(saved, null, 2) + '\n');
+    write(path.join(draft, 'project.json'), saved);
     prepare(draft);
     fs.renameSync(draft, path.join(root, name));
     return { ok: true, project: { name, folder: shown(path.join(root, name)), ...saved } };
@@ -307,7 +308,7 @@ async function save(
 }
 
 async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<Added> {
-  const { root, remotes } = io;
+  const { root, remotes, full } = io;
   const address = `https://github.com/${to.owner}/${to.repo}`;
   // GitHub does not tell capital letters apart, and neither does the Mac's disk.
   const same = list(root).find((known) => known.repo?.toLowerCase() === address.toLowerCase());
@@ -317,6 +318,8 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
     (free) => !free.startsWith('.') && !fs.existsSync(path.join(root, free)),
   );
   if (!name) return no('taken', shown(path.join(root, short)));
+  // git would fill the disk up and then fail, and every program of the Mac needs some of it.
+  if (await full()) return no('space');
 
   let remote: string | null = null;
   let said = '';
@@ -336,7 +339,10 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   }
   const from = remote;
   return save(io, name, { repo: address, site: null }, async (draft) => {
-    const cloned = await git(['clone', '--quiet', from, path.join(draft, 'repo')], 600_000);
+    const clone = path.join(draft, 'repo');
+    const cloned = await git(['clone', '--quiet', from, clone], 600_000, {
+      hooks: hooksOf(clone),
+    });
     if (cloned.code === 0) return null;
     const why = gitRefusal(cloned.err, cloned.code === 124);
     return no(why, why === 'failed' ? lastLine(cloned.err) : null);
@@ -362,6 +368,8 @@ let adding = false;
 export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   const to = target(link);
   if (to.kind === 'none') return no(to.why);
+  // Asked here and not in `target`: a project that was added before this rule stays in the list.
+  if (to.kind === 'site' && innerName(to.host)) return no('link');
   // Two projects at once could want the same name.
   if (adding) return no('busy');
   adding = true;
@@ -370,6 +378,7 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
     remotes: githubRemotes,
     reach: answers,
     prepare: () => {},
+    full,
     ...io,
   };
   try {
@@ -381,31 +390,49 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   }
 }
 
+/** The longest that a removal waits for the programs of the project: they are ended by force before that. */
+const ENDS = 5_000;
+
 /**
  * Safely removes a project folder from GritShip's projects root after stopping any active jobs for
  * it. Only matches an existing project returned by `list(root)` so arbitrary paths can never be
  * deleted. Never touches the user's own GitHub repository or working folder.
+ *
+ * The folder gets another name first, in one step. From then on no agent finds the project, so
+ * none begins anything there. A program that is told to end has a moment for it and can still write
+ * then, so what is left is deleted when the last one is gone.
  */
-export function remove(
+export async function remove(
   name: unknown,
   root = projectsRoot,
-): { ok: true } | { ok: false; why: string } {
+): Promise<{ ok: true } | { ok: false; why: string }> {
   if (typeof name !== 'string' || !name) return { ok: false, why: 'No project named.' };
   const project = list(root).find((one) => one.name === name);
   if (!project) return { ok: false, why: 'This project is not in GritShip any more.' };
-  stopScope(project.name);
   const resolvedRoot = path.resolve(root);
   const folder = path.resolve(resolvedRoot, project.name);
   if (path.dirname(folder) !== resolvedRoot) {
     return { ok: false, why: 'Invalid project folder.' };
   }
+  let gone: string;
   try {
-    fs.rmSync(folder, { recursive: true, force: true });
-    return { ok: true };
+    // An empty folder, whose place the project takes. When the app is ended in between, `sweep`
+    // knows it by its name.
+    gone = fs.mkdtempSync(path.join(resolvedRoot, '.removed-'));
+    fs.renameSync(folder, gone);
   } catch (error) {
-    return {
-      ok: false,
-      why: error instanceof Error ? error.message : String(error),
-    };
+    return { ok: false, why: error instanceof Error ? error.message : String(error) };
   }
+  // The user can add the same project again in this time. It has the same name, and is left alone.
+  const again = () => fs.existsSync(path.join(folder, 'project.json'));
+  const until = Date.now() + ENDS;
+  while (!again() && stopScope(project.name) && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  // What cannot be deleted is no project any more, and stands in the way of none.
+  const drop = (at: string) =>
+    fs.promises.rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  await drop(gone);
+  if (!again()) await drop(folder);
+  return { ok: true };
 }

@@ -98,7 +98,8 @@ export interface Pace {
   retry: number;
   /**
    * How many times Helm has an agent run for one run that is due, when each of them fails. After
-   * the last one the run counts, and the next one is due at the usual pace.
+   * the last one the run counts, and the next one is due at the usual pace. An agent that fails
+   * so many times in a row with the same fault gets nothing more from Helm by itself.
    */
   tries: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
@@ -120,6 +121,13 @@ export interface Giving {
    * begin, or no AI could do the work. Null when Helm does not wait.
    */
   again: string | null;
+  /**
+   * There while Helm gives that agent nothing by itself, because its work failed again and again
+   * with the same fault: the fault, in the words of the program that named it.
+   */
+  stopped?: string;
+  /** There while Helm gives that agent nothing by itself because of a weekly limit. */
+  saves?: Saving;
 }
 
 /** Why no run of an agent is due, whatever the time is. */
@@ -129,15 +137,32 @@ export type Undue =
   /** As many drafts of Signal wait for the owner as `drafts` of the pace says, or more. */
   | 'drafts'
   /** The file signal.json cannot be read, so Signal could add nothing. */
-  | 'unreadable';
+  | 'unreadable'
+  /** Its runs failed again and again with the same fault, which `detail` names. */
+  | 'stopped';
+
+/**
+ * What Helm leaves for later, because 85 percent or more of the weekly limit of a plan is used. The
+ * rest of the week is for the owner.
+ */
+export interface Saving {
+  /**
+   * The plans of which so much is used, by the tool that works on each, with the share in percent.
+   * The one that starts again first is in front.
+   */
+  plans: { tool: 'claude' | 'agy'; used: number }[];
+  /** When Helm goes on with such work, as an ISO date. Null when no tool named the time. */
+  until: string | null;
+}
 
 /** When the next run of an agent is due that Helm has run by the clock, or why none is. */
 export type Due =
   /**
    * `at` is an ISO date, and Helm starts the run at its first look after it. Null when the agent
-   * never ran: then Helm starts the run at its next look.
+   * never ran: then Helm starts the run at its next look. `saves` is there when a weekly limit holds
+   * the run back at that time.
    */
-  { ok: true; at: string | null } | { ok: false; why: Undue };
+  { ok: true; at: string | null; saves?: Saving } | { ok: false; why: Undue; detail?: string };
 
 /** Whether Helm has one agent run by the clock for one project, and what comes next. */
 export interface Timed {
@@ -154,8 +179,8 @@ export interface Timed {
 export interface First {
   /**
    * What goes on now: the reading, something that Helm does itself, or the run of an agent. 'own'
-   * is an agent of the owner. Null while the project waits for its turn, because GritShip has a job
-   * done for another project.
+   * is an agent of the owner. Null while the project waits for its turn, because GritShip works
+   * for two others.
    */
   now: 'reading' | 'helm' | 'radar' | 'beacon' | 'signal' | 'own' | 'forge' | null;
   /** True once the project was read. */
@@ -175,6 +200,16 @@ export interface First {
   signal?: Sought | null;
 }
 
+/** The quiet hours of a project, by the clock of the Mac: two times of the day, as "22:00". */
+export interface Quiet {
+  from: string;
+  /** Earlier than `from` when the quiet hours go over midnight. Never the same. */
+  to: string;
+}
+
+/** Why Helm waits with a look that is due: the Mac is hot, its battery is low, or its memory is used up. */
+export type Strain = 'heat' | 'battery' | 'memory';
+
 /** What is known of Helm for one project. */
 export interface Helm {
   /** True when Helm works by itself, a round every few minutes while the app runs. */
@@ -186,6 +221,25 @@ export interface Helm {
    * nothing here has it look. The time can be past: the Mac slept, or the look before it goes on.
    */
   looks: string | null;
+  /**
+   * There only while Helm waits with its look because of the Mac. It asks the Mac again every
+   * minute. A round that the owner asks for does not wait.
+   */
+  strain?: Strain;
+  /** The hours in which Helm starts nothing by itself. There only when the owner set them. */
+  quiet?: Quiet;
+  /** There only during these hours, while Helm is on. */
+  rests?: true;
+  /**
+   * There while Helm is on and starts nothing at all by itself because of the weekly limits. While
+   * only a part of its work waits for them, that part says it: a run that is due, or `forge`.
+   */
+  saves?: Saving;
+  /**
+   * When Helm left out a run of Radar that was due, as an ISO date: nothing that Radar reads had
+   * changed since the last run. There until Radar runs again. The next one is due as after a run.
+   */
+  passed?: string;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

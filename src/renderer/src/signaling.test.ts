@@ -23,6 +23,8 @@ import {
   titled,
   told,
   sender,
+  sends,
+  standing,
   unopened,
   unsent,
   verdict,
@@ -386,11 +388,14 @@ describe('unsent', () => {
 
   it('tells the user where to look before a new try, when nobody can tell whether it went out', () => {
     expect(unsent('gmail', 'unsure', null)).toBe(
-      'GritShip cannot tell whether this email went out. No clear answer came from Gmail. Look in the Sent folder of Gmail before you try again. If the email is there, press "I sent it".',
+      'GritShip cannot tell whether this email went out. No clear answer came from Gmail. Look in the Sent folder of Gmail before you try again. If the email is there, press "I sent it". If it is not there, press "It did not go out".',
     );
     expect(unsent('resend', 'unsure', null)).toBe(
-      'GritShip cannot tell whether this email went out. No clear answer came from Resend. Look at your emails at resend.com/emails before you try again. If the email is there, press "I sent it". For 24 hours after the first try, Resend does not send this draft a second time.',
+      'GritShip cannot tell whether this email went out. No clear answer came from Resend. Look at your emails at resend.com/emails before you try again. If the email is there, press "I sent it". If it is not there, press "It did not go out". For 23 hours after the first try you can also press "Send with Resend" again: Resend sends the same email only once.',
     );
+    // The place to look is where the unclear try went, whatever was pressed now.
+    expect(unsent('resend', 'unsure', 'gmail')).toBe(unsent('gmail', 'unsure', null));
+    expect(unsent('gmail', 'unsure', 'gmail')).toBe(unsent('gmail', 'unsure', null));
   });
 
   it('warns of a second email when the first one is not on the record', () => {
@@ -405,6 +410,43 @@ describe('unsent', () => {
     expect(unsent('gmail', 'gone', null)).toBe(refusal('gone', null));
     expect(unsent('gmail', 'unknown', null)).toBe(refusal('unknown', null));
     expect(unsent('gmail', 'unreadable', null)).toBe(refusal('unreadable', null));
+  });
+});
+
+describe('standing', () => {
+  const tried = { at: '2026-12-24T21:05:00.000Z', through: 'gmail' } as const;
+  const unclear = { text: unsent('gmail', 'unsure', null), problem: true };
+  const offline = { text: unsent('gmail', 'offline', null), problem: true };
+
+  it('says for as long as it stands on the record that nobody can tell whether an email went out', () => {
+    // After the app was closed and opened again, no press is known.
+    expect(standing(draft(1, { tried }), undefined)).toEqual([unclear]);
+    expect(standing(draft(1, { tried }), unclear)).toEqual([unclear]);
+    // The user said that it did not go out.
+    expect(standing(draft(1), unclear)).toEqual([]);
+    expect(standing(draft(1, { closed: sent }), unclear)).toEqual([]);
+  });
+
+  it('says what came of the last press, and keeps an older doubt beside it', () => {
+    expect(standing(draft(1), undefined)).toEqual([]);
+    expect(standing(draft(1), offline)).toEqual([offline]);
+    expect(standing(draft(1, { tried }), offline)).toEqual([offline, unclear]);
+  });
+});
+
+describe('sends', () => {
+  it('lets a draft of an unclear try go again only where the server sends nothing twice', () => {
+    const through = (service: 'gmail' | 'resend') =>
+      draft(1, { tried: { at: '2026-12-24T21:05:00.000Z', through: service } });
+    expect([sends(draft(1), 'gmail'), sends(draft(1), 'resend')]).toEqual([true, true]);
+    expect([sends(through('gmail'), 'gmail'), sends(through('gmail'), 'resend')]).toEqual([
+      false,
+      false,
+    ]);
+    expect([sends(through('resend'), 'gmail'), sends(through('resend'), 'resend')]).toEqual([
+      false,
+      true,
+    ]);
   });
 });
 

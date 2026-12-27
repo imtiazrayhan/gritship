@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Opened, Unopened } from '../../shared/board';
 import { exec, PLACES, type ExecOptions } from './exec';
+import { SSH } from './git';
 import { short } from './profile';
-import { SSH } from './project';
 
 /** The letters of a title and of a text that GritShip gives gh. GitHub takes 256 and 65,536. */
 export const TITLE = 200;
@@ -37,13 +37,14 @@ export const START: ExecOptions = {
   timeout: 60_000,
 };
 
-/** Finds gh: on the PATH of the app first, then in the usual places. */
+/** Finds gh, or another program: on the PATH of the app first, then in the usual places. */
 export function find(
   dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
+  name = GH,
 ): string | null {
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, GH);
+    const file = path.join(dir, name);
     try {
       fs.accessSync(file, fs.constants.X_OK);
       if (fs.statSync(file).isFile()) return file;
@@ -64,10 +65,24 @@ export interface Form {
   body: string;
 }
 
+/**
+ * What gh said, without the addresses and the names of repos in it. A repo can be called
+ * `saml-toolkit` or `disabled-list`, and its name says nothing about why gh failed.
+ */
+export const plain = (said: string): string =>
+  said
+    .split(/([\s'"()]+)/)
+    .map((word) => (word.includes('/') ? '' : word))
+    .join('');
+
+/** True when GitHub takes no more requests for now. It says 403 for this too, and no other sign-in would help. */
+export const limited = (said: string): boolean =>
+  /HTTP 429|rate.?limit|abuse detection/i.test(plain(said));
+
 /** Why there is no pull request, from how gh ended and from its own words. */
-export function refusal(code: number, said: string): Unopened {
-  // GitHub says 403 for this too, and no other sign-in would help.
-  if (/rate limit/i.test(said)) return 'failed';
+export function refusal(code: number, words: string): Unopened {
+  if (limited(words)) return 'failed';
+  const said = plain(words);
   // gh ends with 4 when it has no sign-in. To a sign-in that may not see a repo, GitHub says
   // that there is none.
   const closed =

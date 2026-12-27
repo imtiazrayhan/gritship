@@ -93,7 +93,7 @@
         <li><strong>macOS 13 or newer.</strong></li>
         <li><strong>git.</strong> A Mac offers to install it the first time that you use the command in Terminal.</li>
         <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing but the screen “AI tools” works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
-        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. It also finds the ones that your Terminal finds, such as those of nvm or fnm: at its start, the app asks your shell once for its <code>PATH</code>. Your shell has 5 seconds for the answer. Without one, the app goes on with the usual places. When you install another version of Node.js, quit GritShip and open it again.</li>
+        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. It also finds the ones that your Terminal finds, such as those of nvm or fnm: at its start, the app asks your shell for its <code>PATH</code>, for the program that holds your SSH keys, and for the certificates of a company network, where you have set them. Your shell has 5 seconds for the answer. When no <code>PATH</code> comes, GritShip asks once more in a simpler way, for two and a half seconds. Without an answer, the app goes on with the usual places. When you install another version of Node.js, quit GritShip and open it again.</li>
       </ul>
 
       <h2 id="get">Get the app</h2>
@@ -125,18 +125,19 @@
       <h2 id="work">Keep it at work</h2>
       <p>GritShip has an icon in the menu bar for as long as it runs: a small ship. When you close the window, GritShip stays at work. Its icon goes from the Dock, and the one in the menu bar stays. A click on that one opens a menu:</p>
       <ul>
-        <li><strong>Open GritShip.</strong> The window opens again. It also does when you open GritShip in the Finder: only one GritShip runs at a time.</li>
-        <li><strong>Helm is on for 2 projects.</strong> For so many projects, <a href="/docs/tasks#helm">Helm</a> looks every 10 minutes, with or without a window.</li>
+        <li><strong>Open GritShip.</strong> The window opens again. It also does when you open GritShip in the Finder: only one GritShip runs at a time. The window opens where it stood when you closed it, in the same size.</li>
+        <li><strong>Helm is on for 2 projects.</strong> For so many projects, <a href="/docs/tasks#helm">Helm</a> looks every 10 minutes, with or without a window. It <a href="/docs/tasks#strain">waits</a> while the Mac is hot, low on battery or out of memory, and during <a href="/docs/tasks#quiet">the quiet hours</a> that you set for a project.</li>
         <li><strong>agy waits for its limits test.</strong> This line is there only while agy gets no jobs, because its new version has not passed <a href="/docs/connect-an-ai#limits-test">the limits test</a>. A click opens the screen “AI tools”, where you start that test.</li>
         <li><strong>Start GritShip when I log in.</strong> With a tick, macOS starts GritShip when you log in. No window opens then: only the icon in the menu bar shows. GritShip writes <a href="/docs/files-on-your-mac#login">one file</a> for this, and removes it when you take the tick away. The item is missing while GritShip runs from the disk of the download: drag it to the folder Applications first.</li>
-        <li><strong>Quit GritShip.</strong> Work that goes on is stopped. After that nothing runs until GritShip starts again.</li>
+        <li><strong>Quit GritShip.</strong> Work that goes on is stopped. After that nothing runs until GritShip starts again. GritShip asks you first while a change is being pushed to GitHub or released, because that work cannot go on after a quit. “Keep GritShip open” is what the Enter key and Escape choose, and what counts when you do not answer within a minute. The same question comes after <code>⌘Q</code>. It does not come after “Quit” in the Dock, or when you log out or shut the Mac down: GritShip never holds those up.</li>
       </ul>
-      <p>While the Mac sleeps, nothing runs either. GritShip does not keep it awake. The work goes on after the Mac wakes. A job has a time limit, and the sleep counts for it. So a job that the sleep interrupted can be stopped after it, as one that took too long.</p>
+      <p>While the Mac sleeps, nothing runs either. GritShip does not keep it awake. The work goes on after the Mac wakes. The time that the Mac slept does not count for the time limit of a job. A look of Helm that came due meanwhile comes 30 seconds after the Mac woke, when the network is most likely back.</p>
+      <p>When the window crashes, it loads again on the same screen, and the agents go on with their work. When it crashes more than three times within 5 minutes, GritShip asks you: “Try again” loads it once more, and “Close the window” leaves GritShip at work without it.</p>
 
       <h2 id="update">Update it</h2>
       <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have.</p>
       <ol class="steps">
-        <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped.</p></li>
+        <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped. When GritShip asks, wait until the push or the release has ended.</p></li>
         <li><p>Download the new file from the link in your invitation, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
         <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again. When you connected mail, it can also <a href="/docs/mail#keychain">ask about the keychain</a>.</p></li>
       </ol>
@@ -153,7 +154,7 @@
             <tr><td><code>~/.gritship</code></td><td>Your projects, with their tasks and the changes of Forge, and your mail connections.</td></tr>
             <tr><td><code>~/.cache/gritship</code></td><td>The result of the limits test of agy, downloaded packages, the files of a guide while a job reads them, and which programs GritShip has running.</td></tr>
             <tr><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td><td>What has macOS start GritShip when you log in. It is there only while that has a tick.</td></tr>
-            <tr><td><code>~/Library/Application Support/GritShip</code></td><td>What Electron, the frame that the app runs in, keeps for its window.</td></tr>
+            <tr><td><code>~/Library/Application Support/GritShip</code></td><td>What Electron, the frame that the app runs in, keeps for its window. Also the place of the window, and <a href="/docs/files-on-your-mac#window">a list of crashes</a>.</td></tr>
             <tr><td><code>~/Library/Preferences/com.gritship.app.plist</code></td><td>A few settings that macOS keeps for the app.</td></tr>
           </tbody>
         </table>

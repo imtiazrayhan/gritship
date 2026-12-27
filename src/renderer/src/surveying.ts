@@ -12,7 +12,8 @@ import { currentLocale } from './locale';
 import { clock } from './planning';
 import { blocked, follows, promise } from './reading';
 import { whoIs, type Who } from './route';
-import { numbered as named, result, soon, when } from './telling';
+import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
+import { again, numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(currentLocale(), how).format(day);
@@ -159,6 +160,8 @@ export function landing(
 export function gives({ on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>): string {
   if (!on) return 'Helm is off';
   if (!forge.on) return 'Helm gives Forge no tasks';
+  if (forge.stopped) return failedFor(pace);
+  if (held(forge)) return LIMIT;
   const left = pace.day - forge.today;
   if (left < 1) return 'No more today';
   if (forge.next === null) return 'No open task fits now';
@@ -214,6 +217,13 @@ export function lately(
     if (!helm) return '';
     if (helm.busy || doing.helm === 'look') return 'Looks at the tasks now';
     if (!helm.on) return 'Off';
+    if (helm.saves) {
+      const { until } = helm.saves;
+      return `Waits for the weekly limit${until ? ` until ${again(until, now)}` : ''}`;
+    }
+    const rest = resting(helm);
+    if (rest) return `Quiet hours until ${rest}`;
+    if (helm.strain) return `Waits ${UNTIL[helm.strain]}`;
     const next = soon(helm.looks, now);
     return helm.looks ? `Looks again ${next[0]?.toLowerCase()}${next.slice(1)}` : 'On';
   }

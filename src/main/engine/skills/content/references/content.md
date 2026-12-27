@@ -26,6 +26,8 @@ Every statement that a reader could act on needs a ground that you can point to.
 | A worked example | Your own sum, on assumptions that you state. | Open with "Say" or "Suppose". The reader can check the sum. An example explains. It does not prove how often something happens. |
 | A recommendation | A reason, and the case in which it turns around. | "Start with the free plan when one person plans. With three people, its limit of two lists is reached in the first week." |
 
+A file is no ground when its code is switched off or nothing reaches it, when it is a plan, such as a TODO or a roadmap, or when it is made up, such as test data, a seed or a mock-up with customers in it. And a ground carries what limits it: "up to", "from", "about", "in beta", "on the Pro plan". Without that word the page promises more than the product gives.
+
 Never make up any of these. Use one only when the task or the repository holds it.
 
 - A statistic, a percentage, a study or a survey.
@@ -57,8 +59,9 @@ Then write it so that it holds when it is found and when it is quoted.
 - **One job for each section.** A heading says what stands under it. Use a question as a heading only when the first sentence under it answers that question. Lead with the result, then the ground for it, the exception and the next step.
 - **Keep each fact whole.** A search result and an AI answer lift one passage out of the page. So a passage names its subject and carries its unit, plan, version and condition. Write "The Plus plan keeps every past week", not "It keeps them all". Read your most important passage alone, with its heading. Could a reader repeat a wrong price, limit or audience from it? Then put the missing words back. Give a price or a limit in full at the place where the reader decides on it. Elsewhere the name of the plan is enough: a number that returns in every section makes the page hard to read.
 - **Name things one way.** Say once, near the top, what the product is and whom it is for, in plain words. Use one name for the product, for a plan and for a setting everywhere, and it is the name that the product itself shows.
-- **Use the right form.** A sentence for a fact. A table for things that are compared by the same attributes. A numbered list for steps. Keep every fact that matters in text, never in a picture alone. Describe each picture in its alt text.
+- **Use the right form.** A sentence for a fact. A table for things that are compared by the same attributes. A numbered list for steps. Keep every fact that matters in text, never in a picture alone. Describe each picture in its alt text, and give it its width and height.
 - **Write like the person who does the work.** Concrete nouns, active verbs, the reader as "you". A limit with its number beats an adjective. Cut the opening that says nothing, hype, urgency, and the ending that repeats the page. Put the reader in a scene where it helps: "Say you plan on Sunday for four people."
+- **Cut what only sounds written.** The denial of something that nobody said ("not just a list, but a system"). A last line that sums up or praises what stands above it. A third item that is there to make three. A bold label that its own sentence repeats. "Serves as" for "is". One of these alone can be right: change it only where the plain form says the same.
 - **Make a call.** Say what to do and why, and the case in which another choice is right. A page that never decides is of no use.
 - **End at the next useful step.** A link to the tool, the setting or the next page. The reader must be able to use the answer without buying anything.
 - **Length follows the job.** There is no number of words to reach, and no best length. Add a list of questions and answers only for real questions that the page has not answered already.
@@ -70,15 +73,23 @@ Do not do these. None helps, and search engines hold some of them against a site
 - Give a page a new date without a real change.
 - Copy the outline of another page of the site and change the names. The test: put the nearest other subject in the place of yours. If the reasons, the examples and the verdict still fit, the page says nothing of its own.
 
+### Words that are there already
+
+The task names what is wrong. Change that, and leave the rest of the page as it is, also where you would have put it another way.
+
+- A quote stays letter for letter. So do names, dates and numbers that the task does not touch.
+- The address of the page, the ids of its headings and its links stay. Others link to them.
+- A page that you read to learn its form gives you its form, and none of its facts, examples or quotes.
+
 ## 4. Fit the page into the site
 
 A page that the site does not lead to is not found.
 
 - **Address.** Short lower-case words with hyphens that say what the page is. No date, and no number that will age.
-- **Title and description.** Each page has its own. A title of at most 60 letters that says what the page is, built like the other titles of the site. A description of 60 to 160 letters that says what the reader gets. Both agree with the main heading. Fill the canonical address and the fields for sharing the way the other pages do.
+- **Title and description.** Each page has its own. A title of at most 60 letters that says what the page is, built like the other titles of the site, with the words that tell it apart first: a search cuts a long title. Leave the name of the site out when the layout adds it. A description of 60 to 160 letters that says what the reader gets. Both agree with the main heading. Fill the canonical address and the fields for sharing the way the other pages do.
 - **One main heading,** and the headings under it in order.
 - **Links in.** Add a link to the page from at least one existing page where a reader would want it, in a sentence, with words that say where it leads. Add it to the menu, the footer or the list of pages when pages of its kind are there.
-- **Links out.** Link to what the reader needs before and next. Link only to a file that you saw in the repository. Never guess an address. Link to another site only when the task or the repository gives the address.
+- **Links out.** Link to what the reader needs before and next. Link only to a file that you saw in the repository. Never guess an address, and leave no `#`, "TBD" or example address in a link or a button: leave the link out and name it in `verify`. Link to another site only when the task or the repository gives the address.
 - **Sitemap and robots.** When the sitemap is a file that is kept by hand, add the page. When it is built, check what puts a page into it. Do not keep search engines from the page, or from showing a part of it, unless the task says so.
 - **Structured data.** When pages of this kind carry it, give the new page the same kind, filled only with what the page shows. Add no kind that the site does not use, unless the task asks. Mark up nothing that is not on the page.
 - **One fact, one value.** When you state or change a price, a limit or a name, search the site for the other places that state it, and make them agree.
@@ -110,6 +121,6 @@ In your answer:
 
 Put back what you changed and say why in `blocked` when:
 
-- the page cannot be useful without facts that neither the task nor the repository gives. Name the facts, so that the owner can add them to the task;
+- the page cannot be useful without facts that neither the task nor the repository gives. Ask for them in at most three questions that the owner can answer in a line each;
 - the task asks for proof that does not exist: results, reviews, a test that nobody ran;
 - the task asks for many pages that differ only in a name, a place or a search phrase.

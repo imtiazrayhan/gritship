@@ -33,6 +33,7 @@ import {
   mending,
   NOTES,
   OPEN,
+  followed,
   opened,
   PER_RUN,
   printed,
@@ -51,6 +52,7 @@ import {
   type Decision,
   type Look,
 } from './board';
+import { LEFT_OUT } from './exec';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -593,6 +595,33 @@ describe('run', () => {
     expect(board.last?.ok === true && board.last.summary).toHaveLength(300);
   });
 
+  it('keeps no secret that the agent read in the product', async () => {
+    const root = projects();
+    const key = ['sk', 'live', 'abcdefgh12345678ijklmnop'].join('_');
+    const evidence = `src/pay.ts, line 4, holds the key ${key}.`;
+    const ai = tools({ tasks: [{ ...link(), evidence }], summary: `One key: ${key}` });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]?.evidence).toBe('src/pay.ts, line 4, holds the key sk_live_[secret].');
+    expect(board.last).toMatchObject({ summary: 'One key: sk_live_[secret]' });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).not.toContain(key);
+  });
+
+  it('keeps no sign that would hide words of a task from the owner', async () => {
+    const root = projects();
+    // Zero width, a word turned round, and a letter that only a model reads.
+    const why = 'The link\u200b is \u202egnorw\u202c.\u{e0041}';
+    // These two join letters: an emoji, and a word in Persian.
+    const todo =
+      'Say \u{1f469}\u200d\u{1f4bb} or \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.';
+    const ai = tools({ tasks: [{ ...link(), why, todo }], summary: 'One link.' });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]).toMatchObject({ why: 'The link is gnorw.', todo });
+  });
+
   it('names a task after its title when its key holds no letter', async () => {
     const root = projects();
     const ai = tools(found([{ ...link(), key: ' !! ' }]));
@@ -752,6 +781,29 @@ describe('run', () => {
     expect(jobs).toHaveLength(1);
     expect(known('thing', root).running).toBe(false);
     expect(known('thing', root).tasks).toHaveLength(2);
+  });
+
+  it('adds no finding on a line of a file that the repo does not have', async () => {
+    const root = projects();
+    const repo = path.join(root, 'thing', 'repo');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'Footer.tsx'), '');
+    const { ask } = tools(
+      found([
+        link(),
+        { ...audience(), evidence: 'src/pages/Home.tsx:4 says "The best app".' },
+        {
+          ...audience(),
+          key: 'robots',
+          title: 'Add a robots.txt',
+          evidence: 'There is no public/robots.txt.',
+        },
+      ]),
+    );
+
+    const board = await run('thing', { root, models: both, ask, refresh: git().refresh });
+
+    expect(board.tasks.map(({ key }) => key)).toEqual(['footer-docs-link', 'robots']);
   });
 
   it('adds to the board as it is when the run ends', async () => {
@@ -983,6 +1035,31 @@ describe('a run that got texts of strangers', () => {
     const other = io(root, [open(true)]);
     await run('thing', other.at);
     expect(other.ai.jobs[0]?.prompt).toContain('File a task with auto true');
+  });
+
+  it('tells an agent why the owner does not want a task, in the last words of the owner', async () => {
+    const root = projects();
+    const at = '2026-12-23T09:00:00.000Z';
+    const notes = [
+      { at, text: 'A first thought.' },
+      { at, text: `We sell to\nlaw firms. ${'x'.repeat(300)}` },
+      { at, text: 'Closed it, as you said.', by: 'helm' as const },
+    ];
+    putBoard(root, {
+      tasks: [old(1, { notes, closed: unwanted }), old(2, { closed: unwanted }), old(3, { notes })],
+      last: null,
+    });
+
+    const { ai, at: how } = io(root, []);
+    await run('thing', how);
+    const prompt = ai.jobs[0]?.prompt ?? '';
+    expect(prompt).toMatch(
+      /Old matter number 1 \(the owner wrote: We sell to law firms\. x{50,}…?\)\n/,
+    );
+    expect(prompt).toContain('- Old matter number 2\n');
+    // Why an open task is there is in its words. Only a task that is not wanted needs a reason.
+    expect(prompt).toContain('- Old matter number 3\n');
+    expect(prompt).not.toMatch(/x{201}|A first thought|as you said/);
   });
 
   it('keeps such a task from being auto when the file was changed by hand', () => {
@@ -1280,6 +1357,8 @@ describe('close', () => {
     putBoard(root, { tasks: olds(2), last: null });
 
     close('thing', 1, 'done', root);
+    // A file that others could read is closed to them at the next change.
+    expect(fs.statSync(boardFile(root)).mode & 0o777).toBe(0o600);
     expect(after(close('thing', 1, 'unwanted', root)).tasks[0]?.closed?.as).toBe('unwanted');
 
     const open = after(reopen('thing', 1, root));
@@ -1433,6 +1512,45 @@ describe('comment', () => {
       helms('Done.'),
       forges('I changed the link.'),
     ]);
+  });
+
+  it('reads the answers that Helm gives to choose from, beside a question alone', () => {
+    const root = projects();
+    const read = (note: object) => {
+      const board = JSON.stringify({ tasks: [{ ...old(1), notes: [note] }], last: null });
+      fs.writeFileSync(boardFile(root), board);
+      return known('thing', root).tasks[0]?.notes?.[0];
+    };
+    const asking = (choices: unknown) => read(helms('Which?', { asks: true, choices }));
+    const which = (choices: string[]) => helms('Which?', { asks: true, choices });
+
+    expect(asking(['Every week', 'Only this one'])).toEqual(which(['Every week', 'Only this one']));
+    expect(asking(['1', '2', '3', '4', '5'])).toEqual(which(['1', '2', '3', '4']));
+    // An empty one and one that is there already do not count.
+    expect(asking([' ', 'Yes', 'yes ', 7, 'No'])).toEqual(which(['Yes', 'No']));
+    // A click sends the answer as words of the owner. So nothing in it is hidden from them.
+    const key = `ghp_${'a1'.repeat(18)}`;
+    expect(asking(['Every\n\tweek', `N\u200bo\u202e, ${key}`])).toEqual(
+      which(['Every week', 'No, ghp_[secret]']),
+    );
+    const long = '\u{1f600}'.repeat(200);
+    expect(asking([long, 'No'])).toEqual(which(['\u{1f600}'.repeat(120), 'No']));
+    // Two that are equal after the cut are one, and the question stays without a choice then.
+    for (const bad of [
+      [long, `${long}!`],
+      ['Yes'],
+      ['Yes', ''],
+      [],
+      'Yes',
+      { 0: 'Yes', 1: 'No' },
+    ]) {
+      expect(asking(bad), JSON.stringify(bad)).toEqual(helms('Which?', { asks: true }));
+    }
+    // Only a question of Helm has answers to choose from.
+    const choices = ['Yes', 'No'];
+    expect(read(helms('Done.', { choices }))).toEqual(helms('Done.'));
+    expect(read({ ...mine('Hm.'), asks: true, choices })).toEqual(mine('Hm.'));
+    expect(read({ ...forges('Hm.'), asks: true, choices })).toEqual(forges('Hm.'));
   });
 
   it('takes a comment of an agent that it does not know for one of the owner', () => {
@@ -1595,7 +1713,7 @@ describe('forged', () => {
     expect(read({ made: 2, stop: null, detail: null })).toEqual(
       change({ fixes: { made: 2, stop: null, detail: null } }),
     );
-    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks']) {
+    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks', 'round']) {
       expect(read({ made: 0, stop, detail: 'claude: out of quota' })).toEqual(
         change({ fixes: { made: 0, stop, detail: 'claude: out of quota' } }),
       );
@@ -1628,6 +1746,25 @@ describe('forged', () => {
     }
   });
 
+  it('keeps what the owner looks at first in a change', () => {
+    const root = projects();
+    const read = (held: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), held } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc.' },
+      { stops: 'release', said: 'It brings in left.' },
+    ];
+
+    expect(read(held)).toEqual(change({ held }));
+    // A line without words, or that stops nothing, is none.
+    expect(read([...held, { stops: 'all', said: 'x' }, { stops: 'push', said: ' ' }, 7])).toEqual(
+      change({ held }),
+    );
+    expect(read([])).toEqual(change());
+  });
+
   it('keeps what a second model said of a change', () => {
     const root = projects();
     const read = (review: unknown) => {
@@ -1647,6 +1784,22 @@ describe('forged', () => {
       const none = { read: false, at, why, detail: 'claude: out of quota' };
       expect(read(none)).toEqual(change({ review: none }));
     }
+    // What was read, what the correction left, and who read the corrected change.
+    const tree = 'b'.repeat(40);
+    const again = { read: true, at, by: 'claude', found: ['README.md: still wrong.'], tree };
+    const bare = { ...fine, tree, found: two, then: 'fixed' };
+    const whole = { ...bare, left: [2], again };
+    expect(read(whole)).toEqual(change({ review: whole }));
+    const unread = { read: false, at, why: 'later', detail: 'claude: out of quota' };
+    expect(read({ ...whole, again: unread })).toEqual(
+      change({ review: { ...whole, again: unread } }),
+    );
+    expect(read({ ...whole, left: [0, 3, 'x', 1.5], again: { read: true } })).toEqual(
+      change({ review: bare }),
+    );
+    // Without a correction there is nothing that it left, and nothing to read again.
+    expect(read({ ...whole, then: 'same' })).toEqual(change({ review: { ...bare, then: 'same' } }));
+    expect(read({ ...fine, tree: 'HEAD' })).toEqual(change({ review: fine }));
     // Changed by hand: nothing follows from nothing, an unknown end is none, and a list is cut.
     expect(read({ ...fine, then: 'fixed', detail: 'x' })).toEqual(change({ review: fine }));
     expect(read({ ...fine, found: two, then: 'tired', detail: 'x' })).toEqual(
@@ -1697,7 +1850,7 @@ describe('forged', () => {
     expect(read({ ...sent, base: 'release/2.x' })).toEqual(
       change({ pushed: { ...sent, base: 'release/2.x' } }),
     );
-    for (const why of ['identity', 'access', 'offline', 'moved', 'failed']) {
+    for (const why of ['identity', 'access', 'offline', 'moved', 'secret', 'failed']) {
       const failed = { ok: false, at, why, detail: 'fatal: no', commit };
       expect(read(failed)).toEqual(change({ pushed: failed }));
       // The commit may not be made yet.
@@ -2026,6 +2179,20 @@ describe('forged', () => {
     const there = { ok: true, at, number: 12 };
 
     expect(read({ ...there, url: 'https://evil.example/' })).toEqual(kept(there));
+    for (const as of ['merged', 'closed']) {
+      expect(read({ ...there, end: { as, at, by: 'who' } })).toEqual(
+        kept({ ...there, end: { as, at } }),
+      );
+    }
+    for (const end of [
+      'merged',
+      {},
+      { as: 'merged' },
+      { as: 'open', at },
+      { as: 'closed', at: 1 },
+    ]) {
+      expect(read({ ...there, end })).toEqual(kept(there));
+    }
     for (const why of ['tool', 'access', 'offline', 'failed']) {
       const not = { ok: false, at, why, detail: 'gh said no' };
       expect(read(not)).toEqual(kept(not));
@@ -2083,6 +2250,30 @@ describe('forged', () => {
       expect(opened('thing', id, when, there, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('closes a task as done when its pull request was merged, and not when it was closed', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const sent: Pushed = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
+    const forged = change({ pushed: sent });
+    const put = () => putBoard(root, { tasks: [{ ...old(1), forged }], last: null });
+    const pull = (as: 'merged' | 'closed') =>
+      ({ ok: true, at, number: 12, end: { as, at } }) as const;
+    const now = () => known('thing', root).tasks[0];
+
+    put();
+    expect(followed('thing', 1, change().at, pull('closed'), root)).toMatchObject({ ok: true });
+    expect(now()?.forged).toEqual(change({ pushed: sent, opened: pull('closed') }));
+    expect(now()).not.toHaveProperty('closed');
+    expect(followed('thing', 1, change().at, pull('merged'), root)).toMatchObject({ ok: true });
+    expect(now()).toMatchObject({ closed: { as: 'done' }, forged: { opened: pull('merged') } });
+
+    // The agent made another change since: the pull request was not for that one.
+    put();
+    const other = '2026-12-25T11:00:00.000Z';
+    expect(followed('thing', 1, other, pull('merged'), root)).toMatchObject({ why: 'gone' });
+    expect(now()).toEqual({ ...old(1), forged });
   });
 
   it('writes a reading only on the change that was read', () => {
@@ -2181,15 +2372,50 @@ describe('forged', () => {
 describe('printed', () => {
   it('keeps the lines and the spaces of what a program printed, and takes its colors out', () => {
     const esc = String.fromCharCode(27);
-    const said = `\n\n${esc}[1m${esc}[31m FAIL ${esc}[0m src/a.test.ts  \r\n    at one (a.ts:3:1)\r\tat two\u0007\n\n\n\n${esc}[2K1 failed\n\n`;
+    const said = `\n\n${esc}[1m${esc}[31m FAIL ${esc}[0m src/a.test.ts  \r\n    at one (a.ts:3:1)\n\tat two\u0007\n\n\n\n${esc}[2K1 failed\n\n`;
 
     expect(printed(said, 500)).toBe(
       ' FAIL  src/a.test.ts\n    at one (a.ts:3:1)\n\tat two\n\n1 failed',
     );
-    // A line that a program wrote over, as a progress bar does, is a line of its own.
-    expect(printed('10%\r20%\rdone', 500)).toBe('10%\n20%\ndone');
+    // The name of a window and the address of a link are for a terminal too.
+    expect(
+      printed(`${esc}]0;npm test\u0007${esc}]8;;https://a.b${esc}\\docs${esc}]8;;${esc}\\`, 9),
+    ).toBe('docs');
     expect(printed(5, 500)).toBe('');
     expect(printed(null, 500)).toBe('');
+  });
+
+  it('keeps of a line that a program wrote over, as a progress bar does, what it said last', () => {
+    expect(printed('10%\r20%\rdone', 500)).toBe('done');
+    // The bar stops at the start of its line, and nothing was written over what it said last.
+    expect(printed('start\n10%\r20%\r\nnext\r\nthe end', 500)).toBe('start\n20%\nnext\nthe end');
+  });
+
+  it('keeps the beginning of a long text too, where the first error is, and says what is missing', () => {
+    const lines = Array.from({ length: 400 }, (_, n) => `line ${n + 1}`);
+    const text = ['src/a.ts(3,1): error TS2322', ...lines, 'npm error code 2'].join('\n');
+
+    const kept = printed(text, 400);
+
+    expect(kept.length).toBeLessThanOrEqual(400);
+    const [start = '', end = '', ...more] = kept.split(`\n${LEFT_OUT}\n`);
+    expect(more).toEqual([]);
+    expect(start).toMatch(/^src\/a\.ts\(3,1\): error TS2322\nline 1\n/);
+    // The larger part is the end. It begins with a whole line.
+    expect(end).toMatch(/^line \d+\n[^]*\nline 400\nnpm error code 2$/);
+    expect(end.length).toBeGreaterThan(2 * start.length);
+    // What is on the disk is read in the same way, and stays as it is.
+    expect(printed(kept, 400)).toBe(kept);
+  });
+
+  it('masks a secret, also one that the cut goes through', () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    expect(printed(`Refused: ${key}\nthe end`, 500)).toBe('Refused: ghp_[secret]\nthe end');
+    // Cut first, the rest of the key would have no form that shows what it is.
+    expect(printed(`Refused: ${key}`, 20)).toBe('efused: ghp_[secret]');
+    // A commit is none.
+    expect(printed(`HEAD is ${'0a1b'.repeat(10)}`, 500)).toBe(`HEAD is ${'0a1b'.repeat(10)}`);
   });
 
   it('keeps the end of a long text, which says how it went', () => {
@@ -2247,8 +2473,17 @@ describe('checked', () => {
     const lint = { name: 'lint', ok: false, secs: 4, out: 'a fault in old.js' };
 
     expect(read([{ ...lint, alone: true }])).toEqual([{ ...lint, alone: true }]);
+    // Only a step that passed can have run no test.
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
+    const none = { name: 'test', ok: true, secs: 1, out: null, empty: true };
+    expect(read([none])).toEqual([none]);
     // The file can be changed by hand: any other value is no mark, and a check that passed has none.
     expect(read([{ ...lint, alone: 'yes' }])).toEqual([lint]);
+    // Only a step that ended well can have run no test.
+    const test = { name: 'test', ok: true, secs: 4, out: null };
+    expect(read([{ ...test, empty: true }])).toEqual([{ ...test, empty: true }]);
+    expect(read([{ ...test, empty: 'yes' }])).toEqual([test]);
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
     expect(read([{ name: 'lint', ok: true, secs: 4, out: null, alone: true }])).toEqual([
       { name: 'lint', ok: true, secs: 4, out: null },
     ]);
@@ -2376,7 +2611,14 @@ describe('checked', () => {
       at: passed.at,
       steps: [
         { name: 'li nt', ok: true, secs: 0, out: null },
-        { name: 'test', ok: false, secs: 0, out: '  the end' },
+        {
+          name: 'test',
+          ok: false,
+          secs: 0,
+          out: expect.stringMatching(
+            /^x+\n\[The middle is left out here\.\]\n {2}the end$/,
+          ) as unknown,
+        },
         { name: 'build', ok: false, secs: 7, out: null },
       ],
       left: ['a b', 'build'],
@@ -2561,6 +2803,36 @@ describe('settle', () => {
     expect(waiting(known('thing', root).tasks)).toEqual([]);
   });
 
+  it('puts the answers to choose from beside a question, and beside no other words', () => {
+    const root = projects();
+    const asked = [1, 2, 3].map((id) => old(id, { notes: [mine('Hm.')] }));
+    putBoard(root, { tasks: asked, last: null });
+    const choices = ['Every week', 'Only this one'];
+
+    const { changed } = settle(
+      'thing',
+      [
+        decision(1, { reply: 'Which weeks?', asks: true, choices }),
+        decision(2, { reply: 'Which name?', asks: true, choices: [] }),
+        decision(3, { reply: 'It is first now.', choices }),
+      ],
+      asked,
+      'claude',
+      root,
+    );
+
+    const said = after(changed).tasks.map(({ notes }) => notes?.at(-1));
+    expect(said).toEqual([
+      { at: date, text: 'Which weeks?', by: 'helm', asks: true, choices },
+      { at: date, text: 'Which name?', by: 'helm', asks: true },
+      { at: date, text: 'It is first now.', by: 'helm' },
+    ]);
+    expect(known('thing', root).tasks).toEqual(after(changed).tasks);
+    // The answer that the owner chose is a comment like any other, and Helm reads it next.
+    after(comment('thing', 1, 'Every week', root));
+    expect(waiting(known('thing', root).tasks).map(({ id }) => id)).toEqual([1]);
+  });
+
   it('leaves alone what Helm was not asked about, and what the owner wrote under meanwhile', () => {
     const root = projects();
     const asked = [
@@ -2598,6 +2870,28 @@ describe('settle', () => {
       old(2, { by: 'you' }),
       old(3),
     ]);
+  });
+
+  it('settles a task under which Forge or Beacon wrote while Helm worked', () => {
+    const root = projects();
+    const words = [mine('Make this the first thing.')];
+    const asked = [old(1, { notes: words }), old(2, { notes: words })];
+    const wrote = (by: 'forge' | 'beacon') => [...words, { ...mine('I began.'), by }];
+    putBoard(root, {
+      tasks: [old(1, { notes: wrote('forge') }), old(2, { notes: wrote('beacon') })],
+      last: null,
+    });
+
+    const both = [decision(1, { priority: 'p1' }), decision(2, { priority: 'p1' })];
+    const { changed, settled } = settle('thing', both, asked, 'claude', root);
+
+    expect(settled).toBe(2);
+    const helm = { at: date, text: 'Noted.', by: 'helm' as const };
+    expect(after(changed).tasks).toEqual([
+      old(1, { priority: 'p1', notes: [...wrote('forge'), helm] }),
+      old(2, { priority: 'p1', notes: [...wrote('beacon'), helm] }),
+    ]);
+    expect(waiting(after(changed).tasks)).toEqual([]);
   });
 
   it('keeps a closing as it was when Helm names the same one, and changes no word for an empty one', () => {

@@ -5,6 +5,14 @@
 /** What can send an email for the owner. */
 export type Service = 'gmail' | 'resend';
 
+/**
+ * A DNS record that the domain of a sender address surely lacks. `dkim`: the one of Resend, which
+ * sends from no domain without it. `mx`: no server takes mail for the domain, so an answer to an
+ * email finds nobody. `dmarc`: neither the domain nor one above it says what is to happen with mail
+ * that only pretends to come from it.
+ */
+export type Lack = 'dkim' | 'mx' | 'dmarc';
+
 /** A connection as the page knows it. That it has a secret is all that is said of the secret. */
 export interface Connection {
   service: Service;
@@ -16,6 +24,8 @@ export interface Connection {
   added: string;
   /** Optional plain-text sign-off that can be appended to Signal drafts before sending. */
   signature?: string;
+  /** Resend: the DNS records that the last look missed. Not there when none is known to be missing. */
+  lacks?: Lack[];
 }
 
 /** What the owner types to connect. Only this holds a secret, and it goes one way: to the app. */
@@ -57,6 +67,8 @@ export type Unconnected =
   | 'form'
   /** The Mac cannot encrypt the secret, so it is not stored. */
   | 'keychain'
+  /** Somebody else can have written the file of the connections, so it is not read and not written. */
+  | 'file'
   | Refusal;
 
 /** What came of a try to connect: the connections after it, or why there is no new one. */
@@ -85,7 +97,7 @@ export interface Received {
   subject: string;
   /** When Gmail got it, as an ISO date. */
   date: string;
-  /** The start of its plain text, on one line, or a sentence that says that it has none. */
+  /** The start of its text, on one line, or a sentence that says that it has none. */
   text: string;
 }
 
@@ -148,7 +160,7 @@ export interface Message {
   address: string;
   /** When it came or went out, as an ISO date. */
   date: string;
-  /** Its plain text with its line breaks, cut to size, or a sentence that says that it has none. */
+  /** Its text with its line breaks, cut to size, or a sentence that says that it has none. */
   text: string;
 }
 

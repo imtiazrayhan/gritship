@@ -148,6 +148,7 @@ describe('add', () => {
       },
     ]);
     expect(kept.ok && kept.agents.readable).toBe(true);
+    expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
     expect(known('thing', root)).toEqual(kept.ok && kept.agents);
     // The other project has none.
     expect(known('example.com', root).agents).toEqual([]);
