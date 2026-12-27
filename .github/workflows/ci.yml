@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
 
-# Read-only: the job only checks out the code and runs its checks.
+# Read-only: the jobs only check out the code and run its checks.
 permissions:
   contents: read
 
@@ -15,8 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Three jobs side by side. GitHub bills each job in whole minutes, so each of them is meant to end
+  # within one. More jobs would save little time, and each costs one more minute.
   check:
-    name: Lint, test and build
+    name: Lint and build
     # The repo is private, and a minute on a Mac costs many times a minute on Linux. So the checks
     # run on Linux. A test that needs a Mac skips itself there: the sandbox, launchd, plutil and
     # the Electron of a Mac. Those run on the Mac of whoever changes the code, and in release.yml
@@ -24,29 +26,60 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Actions are pinned to a commit, so a moved tag cannot change what runs here.
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Electron 45 runs Node.js 24.
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The build runs the type check first. It writes only to `out`, which lint does not read, so
+      # both can run at once.
+      - name: Lint and build
+        run: |
+          npm run build > "$RUNNER_TEMP/build.log" 2>&1 &
+          failed=0
+          npm run lint || { echo "::error::npm run lint failed"; failed=1; }
+          wait $! || { echo "::error::npm run build failed"; failed=1; }
+          cat "$RUNNER_TEMP/build.log"
+          exit "$failed"
+
+  test:
+    name: Test ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # A test that fails in one part does not hide what the other part finds.
+      fail-fast: false
+      # The tests of Forge are one file that takes as long as all the others together. The shards of
+      # Vitest do not look at that. A test file that is new or renamed runs with the others.
+      matrix:
+        include:
+          - part: Forge
+            files: src/main/engine/forge.test.ts
+          - part: the rest
+            files: --exclude src/main/engine/forge.test.ts
+            zsh: true
+    steps:
       # The tests ask zsh for its PATH, as the app asks the shell of a Mac. Its files are put in place
       # without an install: that takes three times as long, for a system that goes away after the
       # job. The runner comes with a list of packages. A new one is fetched only when that is too old.
       - name: Put zsh in place
+        if: matrix.zsh
         working-directory: ${{ runner.temp }}
         run: |
           apt-get download zsh zsh-common ||
             { sudo apt-get update && apt-get download zsh zsh-common; }
           for package in zsh*.deb; do sudo dpkg-deb --extract "$package" /; done
           /bin/zsh --version
-      # Actions are pinned to a commit, so a moved tag cannot change what runs here.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          # Electron 45 runs Node.js 24.
-          node-version: 24
-          cache: npm
+      - *checkout
+      - *node
       - run: npm ci
-      - run: npm run lint
       # Vitest leaves one core free by itself. This runner has two, so the test files would run one
       # after the other.
-      - run: npm test -- --maxWorkers=100%
-      # Runs the type check, then the production build.
-      - run: npm run build
+      - run: npm test -- --maxWorkers=100% ${{ matrix.files }}
