@@ -139,6 +139,14 @@ describe('ChatScreen', () => {
       ]);
     });
 
+    it('lists the new pages that a run of Beacon proposed after its check', () => {
+      const tasks = [task(30, { agent: 'growth', added: at(25, '13:12') })];
+      const ran = { did: 'ran', ended: at(25, '13:09'), proposed: at(25, '13:12') };
+      const html = led(ran, 'beacon', { board: { tasks } });
+      expect(html).toContain('<a class="line" href="#/p/thing/tasks/30">');
+      expect(html).not.toContain('added nothing');
+    });
+
     it('lists the drafts that a run of Signal added', () => {
       const drafts = [
         { id: 3, subject: 'A word on <x>', site: 'one.example', added: at(25, '13:09') },

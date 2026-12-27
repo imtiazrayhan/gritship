@@ -110,6 +110,10 @@ const UNDONE: readonly Undone[] = [
   'many',
   'long',
   'full',
+  'web',
+  'unread',
+  'unreadable',
+  'day',
   'failed',
   // The reasons of Forge and Beacon work, which the others do not name.
   'unknown',
@@ -130,7 +134,11 @@ function ledOf(value: unknown): Led | null {
   const { did, task } = value;
   const worker = value['worker'] === 'beacon' ? ({ worker: 'beacon' } as const) : {};
   if (did === 'kept') return { did, ...(value['all'] === true ? { all: true } : {}) };
-  if (did === 'ran') return isDate(value['ended']) ? { did, ended: value['ended'] } : { did };
+  if (did === 'ran') {
+    const { ended, proposed } = value;
+    if (!isDate(ended)) return { did };
+    return { did, ended, ...(isDate(proposed) ? { proposed } : {}) };
+  }
   if (did === 'noted' || did === 'added') {
     return count(task) ? { did, task } : null;
   }
@@ -619,6 +627,24 @@ async function begin(
   return { led: { did: 'began', task: id, ...stamp }, late: going.then(refused) };
 }
 
+/** The reasons for which a run does not begin. A run that began and failed keeps its reason itself. */
+const REFUSED: readonly Undone[] = ['unknown', 'ai', 'web', 'unread', 'unreadable', 'full', 'day'];
+
+/** What came of a run, when it is over. `topics` is how the look of Beacon for new pages ended. */
+function over(
+  { last, topics }: { last: Ran | Sought | null; topics?: Ran | null },
+  now: Date,
+): Led {
+  if (last && !last.ok) {
+    const why = REFUSED.find((one) => one === last.why);
+    if (why) return not('run', null, why, last.detail);
+  }
+  const ended = last?.at ?? now.toISOString();
+  // A run without such a look says how the last one ended, and that is a look of an older run.
+  const looked = topics?.ok && topics.at >= ended;
+  return { did: 'ran', ended, ...(looked ? { proposed: topics.at } : {}) };
+}
+
 /** Starts a run of the agent of a chat, with the message as what the run is for. */
 function start(
   who: Exclude<Named, 'forge' | 'helm'>,
@@ -642,29 +668,24 @@ function start(
   // The run that goes on does not have the message. A second one would not begin.
   if (busy) return { led: not('run', null, 'busy') };
   // The run reads these words when it writes its request, and no run after it does.
-  const over = aim(folder, who, words);
-  let at: Promise<string | null>;
+  const forget = aim(folder, who, words);
+  let run: Promise<{ last: Ran | Sought | null; topics?: Ran | null }>;
   try {
-    at =
+    run =
       who === 'radar'
-        ? io.radar(name).then(({ last }) => last?.at ?? null)
+        ? io.radar(name)
         : who === 'beacon'
-          ? io.beacon(name).then(({ last }) => last?.at ?? null)
+          ? io.beacon(name)
           : who === 'signal'
-            ? io.signal(name).then(({ last }) => last?.at ?? null)
-            : io
-                .agent(name, who)
-                .then(({ agents }) => agents.find((one) => one.id === who)?.last?.at ?? null);
+            ? io.signal(name)
+            : io.agent(name, who).then(({ agents }) => ({
+                last: agents.find((one) => one.id === who)?.last ?? null,
+              }));
   } catch (error) {
-    over();
+    forget();
     throw error;
   }
-  return {
-    led: { did: 'ran' },
-    late: at
-      .then((ended): Led => ({ did: 'ran', ended: ended ?? io.now().toISOString() }))
-      .finally(over),
-  };
+  return { led: { did: 'ran' }, late: run.then((end) => over(end, io.now())).finally(forget) };
 }
 
 /** Does the one thing that the agent named for a message. Null when the message asks for nothing more. */

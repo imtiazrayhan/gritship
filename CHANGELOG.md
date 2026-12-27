@@ -45,6 +45,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- A chat lists the new pages that Beacon proposed in a run that you asked for. It said that the run added nothing, or left them out beside the other tasks.
+- A chat says why a run that you asked for did not begin, for example because the board is full or because Signal reached its limit for a day. It said that the run ended and added nothing.
 - The app says when it pushes a change by itself: when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. It promised that every check passed, and a check that fails without the change too does not stop a push.
 - The switch of the release names Beacon too. It said that Forge releases by itself, and it always released the changes of Beacon as well.
 - The switch for the runs of Beacon says that such a run searches the web for new pages. It said that Beacon looks nothing up outside the product.

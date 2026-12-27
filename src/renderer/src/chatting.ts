@@ -1,14 +1,15 @@
 // The words of the chats: how a chat is called, why a message was not taken, why an agent did not
 // answer, and what a message led to. Pure, so it can be tested without a window.
-import type { Task } from '../../shared/board';
-import type { Chat, Led, Message, Partner, Unanswered, Untaken } from '../../shared/chat';
+import type { Task, Unrun } from '../../shared/board';
+import type { Chat, Led, Message, Partner, Unanswered, Undone, Untaken } from '../../shared/chat';
 import type { Unstarted } from '../../shared/forge';
-import type { Draft } from '../../shared/signal';
+import type { Draft, Unsought } from '../../shared/signal';
 import { refusal as unstarted } from './forging';
 import { clock, moment } from './planning';
 import { trouble } from './reading';
 import type { Who } from './route';
-import { when } from './telling';
+import { reason as signals } from './signaling';
+import { unrun, when } from './telling';
 
 /** The agent of a chat as an address names it. */
 export const whoOf = (who: Partner): Who => (typeof who === 'string' ? who : who.id);
@@ -89,8 +90,24 @@ const FORGE: readonly Unstarted[] = [
   'failed',
 ];
 
+const RUN: readonly Unrun[] = ['unknown', 'ai', 'web', 'unread', 'full'];
+const SEARCH: readonly Unsought[] = [
+  ...(['unknown', 'ai', 'web', 'unread', 'full'] as const),
+  ...(['unreadable', 'day'] as const),
+];
+
+/** Why a run did not begin, as the screen of its agent says it. Null for a reason that it does not know. */
+function refused(who: Partner, why: Undone, detail: string | null): string | null {
+  if (who === 'signal') {
+    const known = SEARCH.find((one) => one === why);
+    return known ? signals(known, detail) : null;
+  }
+  const known = RUN.find((one) => one === why);
+  return known && who !== 'helm' && who !== 'forge' ? unrun(who, known, detail) : null;
+}
+
 /** Why GritShip did not do what a message asked for. */
-function undone(led: Extract<Led, { did: 'not' }>, name: string): string {
+function undone(led: Extract<Led, { did: 'not' }>, name: string, partner: Partner): string {
   const { what, task, why, detail } = led;
   const said = detail ? `: "${detail}"` : '';
   if (what === 'begin') {
@@ -112,9 +129,11 @@ function undone(led: Extract<Led, { did: 'not' }>, name: string): string {
     return `Not kept${said}.`;
   }
   if (what === 'run') {
-    return why === 'busy'
-      ? `No new run: ${name} runs already. Send this again when that run has ended.`
-      : `No run began${said}.`;
+    if (why === 'busy') {
+      return `No new run: ${name} runs already. Send this again when that run has ended.`;
+    }
+    const because = refused(partner, why, detail);
+    return because ? `No run began. ${because}` : `No run began${said}.`;
   }
   if (what === 'note') {
     if (why === 'full') {
@@ -144,10 +163,10 @@ export interface Came {
 }
 
 /**
- * What a message led to, in a few words. `name` is the agent of the chat. Null for what the screen
+ * What a message led to, in a few words. `name` is what the agent `who` of the chat is called. Null for what the screen
  * shows in another way: a run that goes on or that added something, and a button.
  */
-export function came(led: Led, name: string): Came | null {
+export function came(led: Led, name: string, who: Partner): Came | null {
   switch (led.did) {
     case 'kept':
       return {
@@ -170,18 +189,26 @@ export function came(led: Led, name: string): Came | null {
         task: led.task,
       };
     case 'not':
-      return { text: undone(led, name), problem: true, task: led.task };
+      return { text: undone(led, name, who), problem: true, task: led.task };
     case 'ran':
     case 'asks':
       return null;
   }
 }
 
-/** The tasks that a run added: the ones of its agent that carry the moment of its end. */
-export function added(tasks: readonly Task[], who: Partner, ended: string): Task[] {
+/**
+ * The tasks that a run added: the ones of its agent that carry the moment of its end, or the one of
+ * the look for new pages, which is the second part of a run of Beacon.
+ */
+export function added(
+  tasks: readonly Task[],
+  who: Partner,
+  ended: string,
+  proposed = ended,
+): Task[] {
   return tasks.filter(
     ({ added: at, by, agent }) =>
-      at === ended &&
+      (at === ended || at === proposed) &&
       by !== 'you' &&
       (who === 'radar'
         ? agent === undefined
