@@ -1746,6 +1746,33 @@ describe('forged', () => {
     }
   });
 
+  it('keeps why a change was not revised', () => {
+    const root = projects();
+    const read = (unrevised: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), unrevised } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const at = '2026-12-25T10:20:00.000Z';
+
+    for (const stop of ['blocked', 'same', 'later', 'failed'] as const) {
+      const none = { at, stop, detail: 'claude: out of quota' };
+      expect(read(none)).toEqual(change({ unrevised: none }));
+    }
+    expect(read({ at, stop: 'same' })).toEqual(
+      change({ unrevised: { at, stop: 'same', detail: null } }),
+    );
+    // Changed by hand: without a date or a reason it says nothing, and the change stays.
+    for (const bad of [
+      'no',
+      { stop: 'same' },
+      { at },
+      { at, stop: 'marks' },
+      { at: 'x', stop: 'same' },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+  });
+
   it('keeps what the owner looks at first in a change', () => {
     const root = projects();
     const read = (held: unknown) => {

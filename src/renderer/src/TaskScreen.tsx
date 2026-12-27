@@ -416,10 +416,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                 typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
                   ? async (note) => {
                       const ok = await acts.comment(id, note);
-                      if (ok) {
-                        if (worker === 'beacon') acts.beaconWork(id);
-                        else acts.forge(id, 'code');
-                      }
+                      if (ok) acts.forge(id, 'revise');
                       return ok;
                     }
                   : undefined

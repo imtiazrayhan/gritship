@@ -156,6 +156,11 @@ export interface Bridge {
      * the change while one fails because of it, on the user's plan. This can take minutes.
      */
     mend(name: string, id: number): Promise<Forging>;
+    /**
+     * Has the agent that made the change of a task revise it, as the newest words of the user under
+     * the task ask, on the user's plan. The change stays when that fails. This can take minutes.
+     */
+    revise(name: string, id: number): Promise<Forging>;
     /** Takes the change of a task away: its folder, its branch and its line on the task. */
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */

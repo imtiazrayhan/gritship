@@ -27,6 +27,7 @@ import {
   switched,
   tally,
   unmade,
+  unrevised,
   verdict,
   watched,
 } from './forging';
@@ -175,7 +176,7 @@ export function Work({
   reveal?: () => void;
   /** Opens the worktree folder on this Mac. */
   openFolder?: () => void;
-  /** Adds a revision note and restarts the task's agent with that note. */
+  /** Writes the note under the task, and has the agent revise its change as the note asks. */
   revise?: (note: string) => Promise<boolean>;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
@@ -204,6 +205,7 @@ export function Work({
   const seen = !here || checking || fixing || reading || pushing || releasing || opening;
   const change = did?.ok && seen ? did : null;
   const fixed = mended(did);
+  const kept = unrevised(did);
   const read = second(did);
   const sent = shipped(did);
   const out = launched(did, releasing);
@@ -272,6 +274,7 @@ export function Work({
               </p>
             )}
             {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
+            {kept && !here && <p className="note problem">{kept}</p>}
             {!did && !here && <p className="note">{unmade(worker)}</p>}
             {can && !here && stop && <p className="note">{stop}</p>}
             {at !== null && !here && <p className="note">{refusal('busy', String(at), worker)}</p>}
@@ -331,9 +334,10 @@ export function Work({
                 onChange={(event) => setNote(event.target.value)}
                 disabled={busy}
               />
+              <p className="hint">{`${who} goes on with the change that is here now.`}</p>
               <div className="row">
                 <button type="submit" className="button primary" disabled={busy || !note.trim()}>
-                  {`Send note & re-run ${who}`}
+                  {`Send note to ${who}`}
                 </button>
                 <button type="button" className="button" onClick={() => setNote(null)}>
                   Cancel

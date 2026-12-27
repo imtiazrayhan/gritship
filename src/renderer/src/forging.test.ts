@@ -22,6 +22,7 @@ import {
   rest,
   rows,
   mended,
+  unrevised,
   second,
   ship,
   shipped,
@@ -963,6 +964,33 @@ describe('the checks of the project', () => {
     expect(recheck(undefined)).toBe('Run the checks');
     expect(recheck(all)).toBe('Run the checks again');
     expect(recheck(not('tools'))).toBe('Run the checks again');
+  });
+});
+
+describe('unrevised', () => {
+  const none = (stop: string, detail: string | null = null, more: object = {}) =>
+    unrevised(change({ unrevised: { at, stop, detail }, ...more }), 'UTC');
+
+  it('says why the change is not revised, and that it is as it was', () => {
+    const when = '25 December 2026 at 09:30';
+    expect(none('blocked')).toBe(
+      `Forge did not revise the change on ${when}. Its reason is under this task. The change is as it was before.`,
+    );
+    expect(none('same', null, { worker: 'beacon' })).toBe(
+      `Beacon was asked to revise the change on ${when}, and changed no file. The change is as it was before.`,
+    );
+    expect(none('later', 'claude: out of quota')).toBe(
+      `No AI could revise the change on ${when}: "claude: out of quota". Try again later. The change is as it was before.`,
+    );
+    expect(none('failed', 'boom')).toBe(
+      `Forge could not revise the change on ${when}: "boom". The change is as it was before.`,
+    );
+  });
+
+  it('says nothing without a revision that failed', () => {
+    expect(unrevised(undefined)).toBeNull();
+    expect(unrevised(change())).toBeNull();
+    expect(unrevised(left('blocked'))).toBeNull();
   });
 });
 

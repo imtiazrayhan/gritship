@@ -167,6 +167,13 @@ describe('Work', () => {
     });
   });
 
+  it('says why a change was not revised, and not while the agent is at work on it again', () => {
+    const none = change({ unrevised: { at, stop: 'same', detail: null } });
+
+    expect(drawn(none)).toContain('Forge was asked to revise the change on');
+    expect(drawn(none, 'fix')).not.toContain('Forge was asked to revise the change on');
+  });
+
   it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {
     const html = renderToStaticMarkup(
       <Work

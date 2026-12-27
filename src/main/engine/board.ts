@@ -37,6 +37,7 @@ import type {
   Trial,
   Unchanged,
   Unfixed,
+  Unrevised,
   Unchecked,
   Undone,
   Unforged,
@@ -503,7 +504,8 @@ const heldOf = (value: unknown): Held[] =>
     .slice(0, 30);
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
-const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
+const UNREVISED: readonly Unrevised['stop'][] = ['blocked', 'same', 'later', 'failed'];
+const UNFIXED: readonly Unfixed[] = [...UNREVISED, 'marks', 'time'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
@@ -513,6 +515,12 @@ function fixesOf(value: unknown): Fixes | null {
   // No correction and nothing that stood in its way says nothing.
   if (!made && !stop && !flaky) return null;
   return { made, stop, detail: line(value['detail'], 300) || null, ...(flaky ? { flaky } : {}) };
+}
+
+function unrevisedOf(value: unknown): Unrevised | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const stop = UNREVISED.find((one) => one === value['stop']);
+  return stop ? { at: value['at'], stop, detail: line(value['detail'], 300) || null } : null;
 }
 
 /** One reading of a change, as it was saved. Null when it does not show. */
@@ -711,6 +719,7 @@ export function forgedOf(value: unknown): Forged | null {
     // Checks that do not show are only left out. The change is worth more than their record.
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
+    const unrevised = unrevisedOf(value['unrevised']);
     const review = reviewOf(value['review']);
     const held = heldOf(value['held']);
     const pushed = pushedOf(value['pushed']);
@@ -731,6 +740,7 @@ export function forgedOf(value: unknown): Forged | null {
       more: count(value['more']) ?? 0,
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
+      ...(unrevised ? { unrevised } : {}),
       ...(review ? { review } : {}),
       ...(held.length ? { held } : {}),
       ...(pushed ? { pushed } : {}),

@@ -212,7 +212,7 @@ export interface Acts {
    * Has Forge change the code for a task, or only run the checks again, or only push the
    * change. fix: has the agent that made the change go on with it, and correct it.
    */
-  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix'): void;
+  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix' | 'revise'): void;
   /** Has Beacon write or edit content for a content task. */
   beaconWork(id: number): void;
   discard(id: number): void;
@@ -711,9 +711,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         checks: app.forge.check,
         push: app.forge.push,
         fix: app.forge.mend,
+        revise: app.forge.revise,
       }[step];
-      // Work that goes on with a change begins with its checks.
-      const shown = step === 'fix' ? 'checks' : step;
+      // Work that goes on with a change begins with its checks, and a revision with the AI.
+      const shown = step === 'fix' ? 'checks' : step === 'revise' ? 'fix' : step;
       // Shown at once. What the page asked before this moment is older than that.
       if (isBeacon) {
         const current = state.facts.beacon;

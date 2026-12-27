@@ -312,6 +312,7 @@ describe('what the user typed', () => {
     type(field(), 'Keep the padding');
     drawn(form);
     expect(field().value).toBe('Keep the padding');
+    expect(drawn(form)).toContain('Forge goes on with the change that is here now.');
 
     const note = () => part('form', ({ className }) => className === 'words revise-box');
     acts.comment.mockResolvedValueOnce(false);
@@ -319,7 +320,7 @@ describe('what the user typed', () => {
     drawn(form);
     expect(field().value).toBe('Keep the padding');
     await send(note());
-    expect(acts.forge).toHaveBeenCalledWith(9, 'code');
+    expect(acts.forge).toHaveBeenCalledWith(9, 'revise');
     drawn(form);
     expect(field).toThrow();
   });

@@ -341,6 +341,21 @@ export function mended(did: Forged | undefined): string | null {
   return said.join(' ') || null;
 }
 
+/** Why the change is not revised as the owner asked. null when the last revision went well, and without one. */
+export function unrevised(did: Forged | undefined, zone?: string): string | null {
+  const none = did?.ok ? did.unrevised : undefined;
+  if (!did || !none) return null;
+  const who = label(did.worker ?? 'forge');
+  const when = moment(none.at, zone);
+  const why = {
+    blocked: `${who} did not revise the change on ${when}. Its reason is under this task.`,
+    same: `${who} was asked to revise the change on ${when}, and changed no file.`,
+    later: `No AI could revise the change on ${when}${quoted(none.detail)}. Try again later.`,
+    failed: `${who} could not revise the change on ${when}${quoted(none.detail)}.`,
+  }[none.stop];
+  return `${why} The change is as it was before.`;
+}
+
 /** Which tool did a reading. */
 const toolOf = (by: Reading['by']) => (by === 'agy' ? 'Gemini through agy' : 'Claude Code');
 

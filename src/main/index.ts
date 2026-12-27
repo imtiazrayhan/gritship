@@ -55,6 +55,7 @@ import {
   patch,
   publish,
   recheck,
+  revise,
   rewatch,
   work,
 } from './engine/forge';
@@ -567,6 +568,7 @@ function start(): void {
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
   answer('forge:mend', (name, id) => mend(name, id));
+  answer('forge:revise', (name, id) => revise(name, id));
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));

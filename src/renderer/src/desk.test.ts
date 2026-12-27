@@ -954,6 +954,30 @@ describe('openDesk', () => {
     expect(desk.now().said.task).toMatchObject({ at: 1 });
   });
 
+  it('has the agent revise a change, and shows the AI at work on it at once', async () => {
+    const revise = later();
+    const asked = vi.fn((...args: unknown[]) => {
+      void args;
+      return revise.promise;
+    });
+    const tasks = board(['One', 'Two']);
+    tasks.tasks[1] = { ...tasks.tasks[1], kind: 'content' } as Task;
+    const desk = openDesk(
+      project,
+      app({ board: { known: () => Promise.resolve(tasks) }, forge: { revise: asked } }),
+    );
+    desk.listen(() => {});
+    await settle();
+
+    desk.acts.forge(1, 'revise');
+    expect(asked).toHaveBeenLastCalledWith('thing', 1);
+    expect(desk.now().facts.forge).toEqual({ task: 1, step: 'fix' });
+
+    desk.acts.forge(2, 'revise');
+    expect(asked).toHaveBeenLastCalledWith('thing', 2);
+    expect(desk.now().facts.beacon?.work).toEqual({ task: 2, step: 'fix' });
+  });
+
   it('shows Beacon at work, and not Forge, when a content change is corrected', async () => {
     const mend = later();
     const asked = vi.fn((...args: unknown[]) => {

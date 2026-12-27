@@ -156,6 +156,16 @@ export type Unfixed =
   /** The work had taken as long as GritShip lets one piece of work take. */
   | 'time';
 
+/**
+ * Why the agent did not revise a change as the owner asked. `at` is when, as an ISO date. The
+ * change is as it was before.
+ */
+export interface Unrevised {
+  at: string;
+  stop: Exclude<Unfixed, 'marks' | 'time'>;
+  detail: string | null;
+}
+
 /** What Forge did about a check that failed on its change. */
 export interface Fixes {
   /** How many times the AI corrected the change. */
@@ -368,6 +378,8 @@ export type Forged =
       checks?: Checks;
       /** Not there when no check failed, and when the agent was not asked to work since. */
       fixes?: Fixes;
+      /** Only there when the owner asked for a revision of this change, and got none. */
+      unrevised?: Unrevised;
       /** Not there while a check fails on the change, and when no second model is there. */
       review?: Review;
       /** Not there when nothing in the change needs a look of the owner, and while its checks fail. */
