@@ -24,6 +24,7 @@ import {
 } from './chat';
 import { EACH, LETTERS, told } from './direct';
 import { currentScope, halted, Stopped, stopScope } from './exec';
+import { jobs as work } from './jobs';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -582,6 +583,25 @@ describe('what a message leads to', () => {
       led: { did: 'not', what: 'keep', why: 'many', detail: String(EACH) },
     });
     expect(after.directions).toHaveLength(EACH);
+  });
+
+  it('keeps the reply but starts no new agent or task while waiting to update', async () => {
+    const root = projects();
+    const scan = world(root, says('Looking.', 'run'));
+    const change = world(root, says('Starting Forge.', 'begin', 1));
+    work.waiting = true;
+    try {
+      const read = await said(root, { who: 'radar' }, 'Look again.', scan.io);
+      const task = await said(root, { who: 'helm' }, 'Start task 1.', change.io);
+      expect(last(read)).toMatchObject({
+        led: { did: 'not', what: 'run', why: 'failed', detail: 'GritShip is waiting to update.' },
+      });
+      expect(last(task, 2)).toMatchObject({ led: { did: 'asks', what: 'begin', task: 1 } });
+      expect(scan.started).toEqual([]);
+      expect(change.started).toEqual([]);
+    } finally {
+      work.waiting = false;
+    }
   });
 
   it('is a run of the agent with the message as what it is for', async () => {

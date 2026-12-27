@@ -48,6 +48,7 @@ import {
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
+import { jobs } from './jobs';
 import { EACH, kept, load as logOf } from './log';
 import {
   able,
@@ -958,7 +959,7 @@ export async function inTurn<T>(folder: string, job: () => Promise<T>): Promise<
     advance();
   });
   try {
-    return await job();
+    return await jobs.track(job());
   } finally {
     // A job that fails does not hold up the next one.
     atWork.delete(folder);
@@ -1095,7 +1096,7 @@ async function hear(
   const limit: Limit = (now) => heldRun(TOOLS, now);
   if (!force && resting(io, limit)) return null;
   const models = await io.models();
-  if (!models?.length || (!force && limit(io.now()))) return null;
+  if (jobs.waiting || !models?.length || (!force && limit(io.now()))) return null;
   takes(folder);
   try {
     // No tool and no folder: Helm works from the words on the board alone.
@@ -1185,7 +1186,7 @@ async function giveTask(
     return task && { tasks, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
-  if (!next() || (await waits())) return null;
+  if (!next() || (await waits()) || jobs.waiting) return null;
   const given = next();
   if (!given) return null;
   const { tasks, cut, task, budget } = given;
@@ -1421,12 +1422,12 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const step: Step = (now, job) => {
     // The owner stopped the project. What is left of the round would be new work in place of
     // the work that was stopped, so none of it starts.
-    if (halted()) return Promise.resolve(null);
+    if (jobs.waiting || halted()) return Promise.resolve(null);
     if (force) return job();
     return inTurn(folder, async () => {
       // While this waited, the owner may have stopped the project, switched Helm off, or had
       // the project read again. And the quiet hours can begin in the middle of a round.
-      if (halted() || rests(load(folder), io.now())) return null;
+      if (jobs.waiting || halted() || rests(load(folder), io.now())) return null;
       if ((on && !load(folder).on) || readingOf(name, io.root).reading) return null;
       tell({ now });
       return bySelf(job).finally(() => tell({ now: null }));
@@ -1437,7 +1438,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     load(folder)[who] ? step(who, job) : null;
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
   /** True when the owner stopped the project or switched Helm off while a tool or GitHub was asked. */
-  const ended = () => halted() || (!force && on && !load(folder).on);
+  const ended = () => jobs.waiting || halted() || (!force && on && !load(folder).on);
   /** True when a run that is due, and that any one of these tools can do, does not begin now. */
   const waits = async (tools = ableIn(project, folder)) =>
     (!force && (await saves(io, (now) => heldRun(tools, now)))) || ended();
@@ -1856,6 +1857,7 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
     mark(folder, null);
     if (start) {
       void inTurn(folder, async () => {
+        if (jobs.waiting) return;
         // The owner has just asked for these, so they do not wait for a weekly limit.
         const give = (kind: TaskKind) =>
           giveTask(kind, project, folder, at, false, () => Promise.resolve(false));
@@ -1873,11 +1875,12 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
  * up the look at the others.
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
+  if (jobs.waiting) return;
   const { root = projectsRoot, now = () => new Date() } = io;
   // For each project, also where Helm is off or rests, and beside a round that goes on: no AI is asked.
   for (const { name } of list(root)) {
-    void whole(io)
-      .pulls(name)
+    void jobs
+      .track(whole(io).pulls(name))
       .catch((error: unknown) => console.error(`pulls: ${name}: ${reason(error)}`));
   }
   const rounds = list(root).map(async ({ name }) => {

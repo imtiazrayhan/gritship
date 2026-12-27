@@ -4,8 +4,9 @@
 appId: com.gritship.app
 copyright: Copyright © 2026 GritShip
 
-# The app looks for no update by itself. So nothing is written into it that names a place for one.
+# The release workflow signs and publishes the disk image. Only the app checks for updates.
 publish: null
+afterPack: ./build/afterPack.mjs
 
 files:
   - out/main

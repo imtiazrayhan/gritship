@@ -46,6 +46,7 @@ import {
 import { dayOf } from './day';
 import { aim, keep, kept, remove as unkeep } from './direct';
 import { withScope } from './exec';
+import { jobs } from './jobs';
 import { block, data, visible } from './fence';
 import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
@@ -714,6 +715,7 @@ async function lead(
     return { led: { did: 'kept', ...(all ? { all: true } : {}) } };
   }
   if (does === 'run') {
+    if (jobs.waiting) return { led: not('run', null, 'failed', 'GritShip is waiting to update.') };
     return who === 'forge' || who === 'helm' ? null : start(who, project, folder, words, io);
   }
   if (does === 'task') {
@@ -749,7 +751,7 @@ async function lead(
   // The agent chose the task, and what it read can have told it which one. So GritShip touches
   // a task at once only when the owner named it. A task that strangers had a part in is begun
   // by the hand of the owner, as on its own screen.
-  if (!names(words, task.id) || (does === 'begin' && task.outside)) {
+  if (!names(words, task.id) || (does === 'begin' && (task.outside || jobs.waiting))) {
     return {
       led: {
         did: 'asks',

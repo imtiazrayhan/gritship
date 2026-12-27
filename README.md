@@ -35,6 +35,14 @@ You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool ins
 2. Open the file and drag GritShip to Applications. The app has no Apple Developer ID and is not notarized. Read [the first launch instructions](https://www.gritship.com/docs/download#open) before opening it.
 3. Start with a project you can experiment on. Adding a repository lets agents push changes and open pull requests. Leave the live URL blank if you want to review pull requests before they reach the main branch.
 
+### Update GritShip
+
+Open **GritShip → Check for Updates…** or use the ship in the menu bar. The installed app also checks GitHub Releases on launch and every six hours. It downloads a newer version in the background and verifies the release signature and checksum before asking to install.
+
+Choose **Update when idle** to hold new jobs until all projects finish their current work, including pushes and release checks. GritShip then restarts with each project's autopilot settings intact. When nothing is running, choose **Update now**. **Remind me later** lets work continue and cancels a queued restart.
+
+If your version has no update menu, [replace the app manually once](https://www.gritship.com/docs/download#update). If you run from source, update your checkout instead.
+
 ## Use Codex with a repository
 
 1. Install Node.js and run `npm install -g @openai/codex` in Terminal. Run `codex login` and choose **Sign in with ChatGPT**. GritShip checks `codex login status` and skips API-key logins.
@@ -69,7 +77,9 @@ npm ci
 npm run dev
 ```
 
-To make a Mac installer, quit the development app and run `npm run dist`. The `.dmg` appears in `dist/`.
+To make a Mac installer, quit the development app and run `npm run dist`. The Mac needs the Xcode Command Line Tools to build the helper that exchanges the two app bundles. The `.dmg` appears in `dist/`.
+
+The release workflow signs the disk image name and SHA-256 digest with the Ed25519 key in the `GRITSHIP_UPDATE_SIGNING_KEY` Actions secret. It publishes the signature alongside the image as `.dmg.sig`. The matching public key is in `src/main/download.ts`. Existing installations need a signature they can verify before they can accept a new public key.
 
 ## How it starts
 
