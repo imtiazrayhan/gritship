@@ -339,8 +339,9 @@ export function plugged(repo: string): boolean {
 
 /**
  * The places that a step may not read: the folders of the users, other disks, the keychains,
- * the temporary folders, where other programs keep their files, and where Homebrew keeps the
- * data of the databases that it runs.
+ * the temporary folders, where other programs keep their files, what the programs of the Mac
+ * keep for all users, and where Homebrew keeps the data and the settings of what it runs. Such
+ * settings can hold a password, and those of npm a sign-in.
  */
 const CLOSED = [
   '/Users',
@@ -350,9 +351,22 @@ const CLOSED = [
   '/private/var/tmp',
   '/private/var/folders',
   '/Library/Keychains',
+  '/Library/Application Support',
   '/opt/homebrew/var',
   '/usr/local/var',
+  '/opt/homebrew/etc',
+  '/usr/local/etc',
 ];
+
+/**
+ * The settings of Homebrew that stay open, for its programs read them at their start. The node of
+ * Homebrew ends at once when it finds the settings of openssl and cannot read them. The keys that
+ * openssl keeps beside them stay closed.
+ */
+const BREWED =
+  '^/(opt/homebrew|usr/local)/etc/(ca-certificates|fonts|php|openssl@[^/]+/(openssl[.]cnf|cert[.]pem|certs))(/|$)';
+/** The folders on the way to them, which a program asks about when it follows a link. */
+const BREWED_WAY = '^/(opt/homebrew|usr/local)/etc(/openssl@[^/]+)?$';
 
 /** The computer that the install reaches: the registry of npm. */
 const REGISTRY = 'registry.npmjs.org:443';
@@ -570,11 +584,22 @@ export function rules({ phase, box, cache, tools, installer, port, home, busy }:
       : `(allow process-exec ${each('literal', [installer?.cmd[0] ?? tools.node])})`,
     '(allow signal (target same-sandbox))',
     '(allow sysctl-read)',
+    // The kernel tells each program of a user what the others of that user were started with:
+    // their arguments, and their environment with the keys in it. It has two ways to ask, and
+    // each needs a line of its own. A step may ask about its own programs, and node ends at once
+    // when it cannot. The list of the numbers is open for `lsof`, which a script can use to find
+    // its own server. It then learns nothing about the others.
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+    '(deny process-info*)',
+    '(allow process-info* (target same-sandbox))',
+    '(allow process-info-listpids)',
     // The names of the users of the Mac, which many tools ask for. No other service of the
     // system is open.
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
     '(allow file-read*)',
     `(deny file-read* ${each('subpath', CLOSED)})`,
+    `(allow file-read* (regex #"${BREWED}"))`,
+    `(allow file-read-metadata (regex #"${BREWED_WAY}"))`,
     // A program asks what the folders above its own are. It gets no list of what is in them.
     `(allow file-read-metadata ${each('literal', way)})`,
     `(allow file-read* ${each('subpath', readable)})`,
@@ -696,6 +721,8 @@ export async function shut({
     npm_config_update_notifier: 'false',
     npm_config_fund: 'false',
     npm_config_audit: 'false',
+    // The git of Homebrew ends when it finds its settings for all users and cannot read them.
+    GIT_CONFIG_NOSYSTEM: '1',
   };
   // The two steps that ask the registry of npm, and run no code of the repo.
   const asks = phase === 'install' || phase === 'audit';

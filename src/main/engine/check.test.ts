@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -583,7 +583,7 @@ describe('rules', () => {
 
     expect(text).toContain('(deny default)\n');
     expect(text).toContain(
-      '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))',
+      '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/Library/Application Support") (subpath "/opt/homebrew/var") (subpath "/usr/local/var") (subpath "/opt/homebrew/etc") (subpath "/usr/local/etc"))',
     );
     // The folders above the box can be asked for, and not listed.
     expect(text).toContain(
@@ -594,6 +594,23 @@ describe('rules', () => {
     // One service of the system is open, and no other.
     expect(text.match(/mach-lookup/g)).toHaveLength(1);
     expect(text).not.toMatch(/allow default|job-creation|appleevent|lsopen/);
+  });
+
+  it('lets no step ask what another program was started with', () => {
+    for (const phase of ['check', 'live', 'install', 'audit'] as const) {
+      const rows = rules({ ...base, phase, port: 50123 }).split('\n');
+      // The last line that fits a question counts, so the order is a part of the rule. The own
+      // programs stay open to a step: node ends at once when it cannot ask about itself.
+      const from = rows.indexOf('(allow sysctl-read)');
+      expect(rows.slice(from, from + 5)).toEqual([
+        '(allow sysctl-read)',
+        '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+        '(deny process-info*)',
+        '(allow process-info* (target same-sandbox))',
+        '(allow process-info-listpids)',
+      ]);
+      expect(rows.filter((row) => /sysctl|process-info/.test(row))).toHaveLength(5);
+    }
   });
 
   it('lets a check start programs, and gives it no network while the taken ports are not known', () => {
@@ -740,7 +757,8 @@ describe('rules', () => {
     ] as const) {
       const rows = rules({ ...audit, installer }).split('\n');
       const of = (word: string) => rows.filter((row) => row.startsWith(`(allow ${word}`));
-      expect(of('process')).toEqual([`(allow process-exec (literal "${start}"))`]);
+      expect(of('process-exec')).toEqual([`(allow process-exec (literal "${start}"))`]);
+      expect(of('process-fork')).toEqual([]);
       expect(of('network')).toEqual(['(allow network-outbound (remote tcp "localhost:50123"))']);
       // The copy itself is read, and never changed.
       expect(of('file-write*')).toEqual([
@@ -2025,6 +2043,96 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(out['loaded']).not.toBe('ok');
     expect(fs.existsSync(flag)).toBe(false);
     expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
+  }, 60_000);
+
+  // Asks the kernel for the arguments and the environment of one process, by both of its names.
+  // Says only whether a word is in them. Each Mac has perl, and node cannot ask such a thing.
+  const PEEK = `
+    my ($pid, $word) = @ARGV;
+    for my $what (49, 38) {
+      my $size = pack('Q', 1048576);
+      my $said = "\\0" x 1048576;
+      my $did = syscall(202, pack('i3', 1, $what, $pid), 3, $said, $size, 0, 0);
+      print index(substr($said, 0, unpack('Q', $size)), $word) >= 0 ? 'seen' : 'nothing', ' ';
+    }
+  `;
+
+  it('keeps from a script of the repo what another program was started with', async () => {
+    const word = `harmless-${String(process.pid)}-${String(Date.now())}`;
+    // Not a program of macOS: the kernel never tells the environment of one of those.
+    const other = spawn(found.node, ['-e', 'setTimeout(() => {}, 60_000)'], {
+      env: { WORD: word },
+      stdio: 'ignore',
+    });
+    const peek = ['/usr/bin/perl', '-e', PEEK, String(other.pid), word];
+    // What the script may ask about: the programs that it started itself.
+    const own = `
+      const net = require('net'), cp = require('child_process');
+      const list = (what) => cp.spawnSync('/usr/sbin/lsof', ['-nP', '-t', ...what], { encoding: 'utf8' }).stdout.trim();
+      const server = net.createServer().listen(0, '127.0.0.1', () => {
+        const mine = list(['-iTCP:' + server.address().port, '-sTCP:LISTEN']) === String(process.pid);
+        console.log(mine, list(['-p', process.argv[2]]) === '');
+        server.close();
+      });
+    `;
+    const dir = base(own);
+    const step = { base: dir, tools: found, cache: cache(), minutes: 1 };
+
+    try {
+      // Without the sandbox the word is there. So the question is the right one.
+      await expect
+        .poll(() => spawnSync(peek[0] ?? '', peek.slice(1), { encoding: 'utf8' }).stdout)
+        .toBe('seen seen ');
+      for (const phase of ['check', 'live'] as const) {
+        const did = await shut({ ...step, phase, cmd: peek, port: 50123 });
+        expect([phase, did.err, did.out]).toEqual([phase, '', 'nothing nothing ']);
+      }
+      const did = await shut({
+        ...step,
+        phase: 'check',
+        cmd: [found.node, 'probe.cjs', String(other.pid)],
+      });
+      expect([did.err, did.out]).toEqual(['', 'true true\n']);
+    } finally {
+      other.kill();
+    }
+  }, 60_000);
+
+  it('closes the settings of Homebrew to a check, but for what its programs start with', async () => {
+    const script = `
+      const fs = require('fs'), cp = require('child_process');
+      const attempt = (to) => { try { to(); return 'ok'; } catch (error) { return error.code || 'failed'; } };
+      const etc = process.argv[2];
+      console.log(JSON.stringify({
+        list: attempt(() => fs.readdirSync(etc)),
+        git: attempt(() => cp.execFileSync('git', ['init', '--quiet', 'made'], { stdio: 'pipe' })),
+        shared: attempt(() => fs.readdirSync('/Library/Application Support')),
+        tls: require('tls').rootCertificates.length > 0,
+        // By way of a link, and by the path that it has behind the link.
+        certs: attempt(() => fs.readFileSync(fs.realpathSync(etc + '/openssl@3/cert.pem'))),
+        keys: attempt(() => fs.readdirSync(etc + '/openssl@3/private')),
+      }));
+    `;
+    const etc = '/opt/homebrew/etc';
+    const did = await shut({
+      phase: 'check',
+      base: base(script),
+      cmd: [found.node, 'probe.cjs', etc],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+    });
+
+    expect(did.err).toBe('');
+    const there = fs.existsSync(`${etc}/openssl@3/cert.pem`);
+    expect(JSON.parse(did.out)).toEqual({
+      list: 'EPERM',
+      git: 'ok',
+      shared: 'EPERM',
+      tls: true,
+      certs: there ? 'ok' : 'ENOENT',
+      keys: 'EPERM',
+    });
   }, 60_000);
 
   it('lets the test of the live site reach its gate, and no other port of this Mac', async () => {
