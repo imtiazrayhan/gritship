@@ -2573,12 +2573,14 @@ describe('a run that Helm started and that failed', () => {
 
   it('counts for each agent alone, and leaves the others at their pace', async () => {
     // Beacon fails for ever, Signal once, and the two others never.
-    const { runs, looks } = world(
+    const { runs, looks, waits } = world(
       all,
       (who, run) => who !== 'beacon' && (who !== 'signal' || run > 1),
     );
 
-    await looks(0, 24 * 60 + 50);
+    await looks(0, 120);
+    await waits(180, 23 * 60);
+    await looks(23 * 60 + 10, 24 * 60 + 50);
 
     expect(runs).toEqual({
       radar: [0, 1440],
@@ -2589,9 +2591,11 @@ describe('a run that Helm started and that failed', () => {
   });
 
   it('is over with a run that went well, and the next one that fails gets three tries again', async () => {
-    const { runs, looks } = world(['signal'], (_, run) => run === 2);
+    const { runs, looks, waits } = world(['signal'], (_, run) => run === 2);
 
-    await looks(0, 30 + 1440 + 200);
+    await looks(0, 120);
+    await waits(180, 1440);
+    await looks(1450, 30 + 1440 + 200);
 
     expect(runs.signal).toEqual([0, 30, 1470, 1500, 1530]);
   });
@@ -2622,13 +2626,14 @@ describe('a run that Helm started and that failed', () => {
   });
 
   it('waits after a run that the owner started meanwhile, and gets no more tries through it', async () => {
-    const { runs, run, looks, next } = world(['beacon'], () => false);
+    const { runs, run, looks, waits, next } = world(['beacon'], () => false);
     await looks(0, 0);
 
     // The owner tries it too, and it fails again.
     run('beacon', 5, false);
     expect(next('beacon')).toBe(35);
-    await looks(10, 24 * 60);
+    await looks(10, 120);
+    await waits(180, 24 * 60);
     expect(runs.beacon).toEqual([0, 40, 70]);
     // After the last try a run of the owner that fails counts as it did before.
     run('beacon', 24 * 60, false);
@@ -2636,7 +2641,7 @@ describe('a run that Helm started and that failed', () => {
   });
 
   it('is settled by a run of the owner that went well, and not brought back by one that fails later', async () => {
-    const { runs, run, looks, next } = world(['beacon'], () => false);
+    const { runs, run, looks, waits, next } = world(['beacon'], () => false);
     await looks(0, 0);
 
     run('beacon', 5, true);
@@ -2645,7 +2650,8 @@ describe('a run that Helm started and that failed', () => {
     run('beacon', 65, false);
 
     expect(next('beacon')).toBe(65 + 7 * 24 * 60);
-    await looks(70, 24 * 60);
+    await looks(70, 180);
+    await waits(240, 24 * 60);
     expect(runs.beacon).toEqual([0]);
   });
 
