@@ -32,6 +32,7 @@ import {
   watch,
 } from './helm';
 import { read } from './profile';
+import { list } from './project';
 import { known as signalOf, run as runSignal } from './signal';
 
 const made: string[] = [];
@@ -3210,6 +3211,18 @@ describe('tick', () => {
 
     expect(ai.jobs).toHaveLength(3);
     expect(most).toBe(1);
+  });
+
+  it('has GitHub asked about the pull requests of each project, also where Helm is off', async () => {
+    const root = projects();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pulls = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new Error('no answer'));
+
+    await tick({ root, models: both, ask: tools({}).ask, radar: radar(root).start, now, pulls });
+
+    expect(pulls.mock.calls).toEqual(list(root).map(({ name }) => [name]));
+    expect(said.mock.calls).toEqual([[expect.stringContaining('no answer')]]);
+    said.mockRestore();
   });
 
   it('does not ask again by itself right after a job that failed', async () => {

@@ -452,6 +452,10 @@ export function shipped(
   const when = moment(push.at, zone);
   if (push.ok) {
     const said = `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}.`;
+    // The pull request brought it to the main branch, and the line of the pull request says so.
+    if (did.opened?.ok && did.opened.end?.as === 'merged') {
+      return { said, problem: false, sent: true };
+    }
     // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
     if (did.released?.ok) return { said, problem: false, sent: false };
     // When GritShip tried for a pull request, what came of it is said in a line of its own.
@@ -479,7 +483,8 @@ export function shipped(
 
 /**
  * What the screen says of the pull request of a change, or null when GritShip did not try for
- * one. GritShip asks GitHub once, so the line says when: the user can have merged it since.
+ * one. GritShip asks GitHub from time to time, so the line says when it was open: the user can
+ * have merged it since.
  */
 export function pulled(
   did: Forged | undefined,
@@ -488,6 +493,16 @@ export function pulled(
   const pull = did?.ok ? did.opened : undefined;
   if (!pull) return null;
   const when = moment(pull.at, zone);
+  if (pull.ok && pull.end) {
+    const start = `Pull request ${pull.number} for this change was`;
+    const then = moment(pull.end.at, zone);
+    return pull.end.as === 'merged'
+      ? { said: `${start} merged on GitHub on ${then}. The task closed as done.`, problem: false }
+      : {
+          said: `${start} closed on GitHub on ${then}, and not merged. Close this task, or revise the change.`,
+          problem: false,
+        };
+  }
   if (pull.ok) {
     return {
       said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
@@ -516,6 +531,7 @@ export function pulled(
  */
 export function watched(did: Forged | undefined): { said: string; list: string[] } | null {
   if (!did?.ok || !did.held?.length || did.released?.ok) return null;
+  if (did.opened?.ok && did.opened.end?.as === 'merged') return null;
   return {
     said: did.pushed?.ok
       ? 'GritShip puts no such change on the main branch by itself. Before you merge it, look at this:'

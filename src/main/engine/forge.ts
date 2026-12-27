@@ -44,6 +44,7 @@ import {
   data,
   failing,
   FILES,
+  followed,
   forged,
   FOUND,
   kindOf,
@@ -65,6 +66,7 @@ import { modelsNow } from './connect';
 import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
 import { exec, halted, Stopped, withScope } from './exec';
+import { pull, type Pull } from './github';
 import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
@@ -1803,6 +1805,10 @@ export function ended(
 /** Active work slots, keyed by project folder and worker (`forge` for code, `beacon` for content). */
 const going = new Map<string, Going & { done: Promise<Forging> }>();
 const slotOf = (folder: string, worker: Worker) => `${folder}\n${worker}`;
+
+/** True while Forge or Beacon works on a task. */
+const atWork = (folder: string, id: number) =>
+  (['forge', 'beacon'] as const).some((worker) => going.get(slotOf(folder, worker))?.id === id);
 const otherOf = (worker: Worker): Worker => (worker === 'forge' ? 'beacon' : 'forge');
 
 const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
@@ -2066,6 +2072,56 @@ export function page(name: unknown, id: unknown, root = projectsRoot): string | 
   return address;
 }
 
+/** The most pull requests of a project that one look asks GitHub about. */
+const PULLS = 20;
+
+/**
+ * Asks GitHub what became of the pull requests of the open tasks of a project, and writes it on
+ * them. The owner merges or closes a pull request on GitHub, and GritShip hears of it only here.
+ * A task whose pull request was merged is closed as done. One whose pull request was closed stays
+ * open: only the owner knows what to do with it.
+ *
+ * It asks nothing for a project without such a task, and no AI. Returns the tasks that it closed.
+ */
+export async function follow(
+  name: unknown,
+  root = projectsRoot,
+  ask: (repo: string | null, which: number | string) => Promise<Pull | null> = pull,
+): Promise<number[]> {
+  const project = find(name, root);
+  if (!project) return [];
+  const folder = path.join(root, project.name);
+  const done: number[] = [];
+  const open = boardOf(project.name, root).tasks.filter(
+    ({ closed, forged }) => !closed && forged?.ok && forged.pushed?.ok && !forged.released?.ok,
+  );
+  for (const { id, forged } of open.slice(-PULLS)) {
+    if (!forged?.ok || !forged.pushed?.ok) continue;
+    const { opened, pushed: sent } = forged;
+    const known = opened?.ok ? opened : null;
+    // The owner opened the task again after the merge. That end was heard of.
+    if (known?.end?.as === 'merged') continue;
+    const now = await ask(project.repo, known?.number ?? branchOf(id));
+    // GitHub finds the last pull request of a branch, and an earlier change can have had one.
+    if (now?.head !== branchOf(id) || (now.end && now.end.at < sent.at)) continue;
+    // The agent is on the way to a new change of this task, and that work says what comes next.
+    if (atWork(folder, id)) continue;
+    if (known && known.end?.as === now.end?.as) continue;
+    const at = known?.at ?? new Date().toISOString();
+    const pulled = {
+      ok: true,
+      at,
+      number: now.number,
+      ...(now.end ? { end: now.end } : {}),
+    } as const;
+    if (followed(project.name, id, forged.at, pulled, root).ok && now.end?.as === 'merged') {
+      done.push(id);
+    }
+  }
+  if (done.length) await clear(project.name, root);
+  return done;
+}
+
 /** What Forge or Beacon does for a project now. It asks no AI. */
 export function knownFor(worker: Worker, name: unknown, root = projectsRoot): Forge {
   const project = find(name, root);
@@ -2123,10 +2179,7 @@ export async function clear(name: unknown, root = projectsRoot): Promise<number[
   for (const task of boardOf(project.name, root).tasks) {
     const change = task.forged;
     if (!task.closed || !change?.ok || !change.pushed?.ok || change.cleared) continue;
-    const atWork = (['forge', 'beacon'] as const).some(
-      (worker) => going.get(slotOf(folder, worker))?.id === task.id,
-    );
-    if (atWork) continue;
+    if (atWork(folder, task.id)) continue;
     const work = workOf(folder, task.id);
     const admin = adminOf(clone, task.id);
     if (ours(admin, work)) {

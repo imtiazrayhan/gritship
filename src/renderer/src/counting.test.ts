@@ -104,6 +104,14 @@ describe('standing', () => {
       text: 'Change to review',
       tone: 'blue',
     });
+    const pull = { ok: true, at: at(20), number: 7 } as const;
+    expect(of({ forged: made({ opened: pull }) })?.text).toBe('Change to review');
+    const shut = { ...pull, end: { as: 'closed', at: at(21) } } as const;
+    expect(of({ forged: made({ opened: shut }) })).toEqual({
+      kind: 'change',
+      text: 'Pull request closed',
+      tone: 'blue',
+    });
     // A check that fails on the repo without the change too is no failed check of the change.
     expect(of({ forged: made({ checks: aside }) })).toEqual({
       kind: 'change',
@@ -341,6 +349,10 @@ describe('steps', () => {
       'Opened: done',
       'Off: open',
     ]);
+    const end = (as: 'merged' | 'closed') =>
+      of(made({ review, pushed, opened: { ...opened, end: { as, at: at(21) } } }))[3];
+    expect(end('merged')).toBe('Merged: done');
+    expect(end('closed')).toBe('Closed: bad');
     expect(of(made({ checks: aside, review, pushed, opened }))).toEqual([
       '1 file: done',
       'Passed in part: done',

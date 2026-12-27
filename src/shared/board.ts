@@ -203,13 +203,19 @@ export type Unopened =
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
+/** How a pull request ended on GitHub, and when, as an ISO date. */
+export interface Pulled {
+  as: 'merged' | 'closed';
+  at: string;
+}
+
 /**
  * How the pull request for a pushed change came about. `at` is when, as an ISO date. `number`
  * is the one that it has on GitHub. A pull request that was open for the branch already counts
- * as made.
+ * as made, and so does one that the owner made. `end` is not there while GitHub has it open.
  */
 export type Opened =
-  | { ok: true; at: string; number: number }
+  | { ok: true; at: string; number: number; end?: Pulled }
   | { ok: false; at: string; why: Unopened; detail: string | null };
 
 /** Why a change was not released, or why a release was not undone. */

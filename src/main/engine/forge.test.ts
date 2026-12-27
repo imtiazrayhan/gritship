@@ -11,7 +11,7 @@ import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf, work as workBeacon } from './beacon';
-import { close, comment, FILES, FOUND, known as boardOf, released } from './board';
+import { close, comment, FILES, FOUND, known as boardOf, released, reopen } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
@@ -22,6 +22,7 @@ import {
   discard,
   ended,
   FIXES,
+  follow,
   mend as resume,
   known,
   page,
@@ -39,6 +40,7 @@ import {
   workContent as beginContent,
   type Io,
 } from './forge';
+import type { Pull } from './github';
 import { ENDS } from './helm';
 import type { Form } from './pull';
 import { LOOKS, PACE, STRIKES } from './release';
@@ -2749,6 +2751,92 @@ describe('the push', () => {
 
     expect(at.task(1)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
     expect(fs.existsSync(path.join(record, 'locked'))).toBe(false);
+  });
+
+  // The owner merges a pull request on GitHub, and GritShip hears of it only when it asks.
+  describe('what became of the pull request', () => {
+    const later = () => new Date(Date.now() + 60_000).toISOString();
+    const head = 'gritship/task-1';
+    /** Stands in for GitHub. Keeps what it was asked about. */
+    const github = (now: Pull | null) => {
+      const asked: unknown[][] = [];
+      return {
+        asked,
+        ask: (...about: unknown[]) => {
+          asked.push(about);
+          return Promise.resolve(now);
+        },
+      };
+    };
+
+    it('closes the task as done after the merge, and removes the work folder', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      const end = { as: 'merged', at: later() } as const;
+      const { asked, ask } = github({ number: 12, head, end });
+
+      expect(await follow('thing', at.root, ask)).toEqual([1]);
+
+      expect(asked).toEqual([['https://github.com/owner/thing', 12]]);
+      expect(at.task(1)).toMatchObject({
+        closed: { as: 'done' },
+        forged: { ok: true, opened: { ok: true, number: 12, end }, cleared: date },
+      });
+      expect(fs.existsSync(at.folder(1))).toBe(false);
+      // Not a second time, also when the owner opens the task again.
+      reopen('thing', 1, at.root);
+      expect(await follow('thing', at.root, ask)).toEqual([]);
+      expect(asked).toHaveLength(1);
+      expect(at.task(1)).not.toHaveProperty('closed');
+    });
+
+    it('leaves the task open when the pull request was closed, and sees it opened again', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      const end = { as: 'closed', at: later() } as const;
+
+      expect(await follow('thing', at.root, github({ number: 12, head, end }).ask)).toEqual([]);
+      expect(at.task(1)).not.toHaveProperty('closed');
+      expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12, end } });
+      expect(fs.existsSync(at.folder(1))).toBe(true);
+
+      await follow('thing', at.root, github({ number: 12, head, end: null }).ask);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12 } });
+      expect(at.task(1)?.forged).not.toHaveProperty('opened.end');
+    });
+
+    it('finds one that the owner made by its branch, and takes no older one for it', async () => {
+      const at = projects();
+      signed();
+      await sound(at, fixLink, gh({ ok: false, at: 'now', why: 'tool', detail: null }).open);
+      const before = at.task(1);
+      const old = { as: 'merged', at: '2026-01-01T00:00:00.000Z' } as const;
+
+      for (const none of [
+        null,
+        { number: 3, head, end: old },
+        { number: 4, head: 'other', end: { as: 'merged', at: later() } as const },
+      ]) {
+        expect(await follow('thing', at.root, github(none).ask)).toEqual([]);
+        expect(at.task(1)).toEqual(before);
+      }
+      const { asked, ask } = github({ number: 14, head, end: null });
+      await follow('thing', at.root, ask);
+      expect(asked).toEqual([[expect.any(String), head]]);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { ok: true, number: 14 } });
+    });
+
+    it('is asked of nobody without an open task whose change was pushed', async () => {
+      const at = projects();
+      await unread(at);
+      const { asked, ask } = github(null);
+
+      expect(await follow('thing', at.root, ask)).toEqual([]);
+      expect(await follow('nothing', at.root, ask)).toEqual([]);
+      expect(asked).toEqual([]);
+    });
   });
 
   // A work folder is a copy of the whole repo. A closed task needs none, when GitHub holds all

@@ -629,9 +629,11 @@ function openedOf(value: unknown): Opened | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, number } = value;
   if (value['ok'] === true) {
-    return typeof number === 'number' && Number.isSafeInteger(number) && number > 0
-      ? { ok: true, at, number }
-      : null;
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+    const end = value['end'];
+    return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
+      ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
+      : { ok: true, at, number };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -868,7 +870,7 @@ export const noPackage = (all: readonly Looked[]) =>
  */
 export function material(
   profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
-  board: readonly Pick<Task, 'title' | 'closed'>[],
+  board: readonly Pick<Task, 'title' | 'closed' | 'notes'>[],
 ): string[] {
   const shut = (as: NonNullable<Task['closed']>['as']) =>
     board
@@ -877,6 +879,12 @@ export function material(
       .slice(-TOLD);
   const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
     tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
+  // What the owner wrote last under a task that they do not want is most often why. It keeps an
+  // agent from the same idea in another form, where the title alone keeps it from the one task.
+  const why = ({ title, notes }: Pick<Task, 'title' | 'notes'>) => {
+    const last = line(notes?.findLast((note) => !note.by)?.text, 200);
+    return { title: last ? `${title} (the owner wrote: ${last})` : title };
+  };
   return [
     data(
       'product',
@@ -893,7 +901,7 @@ export function material(
           'Open:',
           board.filter((task) => !task.closed),
         ),
-        listed('The owner does not want these:', shut('unwanted')),
+        listed('The owner does not want these:', shut('unwanted').map(why)),
         listed('Done, the owner says:', shut('done')),
       ]
         .filter(Boolean)
@@ -1052,13 +1060,16 @@ async function work(
     ? // A page could talk a job on the web into passing on what it was told, and a title of
       // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
       // web and of no other. Nothing is filed twice all the same: that is looked at below.
-      before.tasks.filter(
-        ({ agent, outside }) =>
-          outside &&
-          (typeof mark === 'object' && typeof agent === 'object'
-            ? agent.id === mark.id
-            : agent === mark),
-      )
+      // What the owner wrote under them is not for a job that a page can talk to.
+      before.tasks
+        .filter(
+          ({ agent, outside }) =>
+            outside &&
+            (typeof mark === 'object' && typeof agent === 'object'
+              ? agent.id === mark.id
+              : agent === mark),
+        )
+        .map((task) => ({ ...task, notes: [] }))
     : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
       // task is still not filed twice: that is looked at below, without an AI.
       before.tasks.filter((task) => strangers || !task.outside);
@@ -1485,6 +1496,32 @@ export function opened(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, opened: result } }
+        : not('gone'),
+    ),
+  );
+}
+
+/**
+ * Writes on a task what became of the pull request for the change that was made at `at`. A task
+ * whose pull request was merged is done, so it closes as well. The owner can open it again.
+ */
+export function followed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  pull: Extract<Opened, { ok: true }>,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? {
+            ...task,
+            forged: { ...task.forged, opened: pull },
+            ...(pull.end?.as === 'merged' && !task.closed
+              ? { closed: { at: now(), as: 'done' as const } }
+              : {}),
+          }
         : not('gone'),
     ),
   );

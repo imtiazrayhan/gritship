@@ -66,6 +66,9 @@ export function standing(
         };
   }
   if (failing(did.checks)) return { kind: 'check', text: 'Check failed', tone: 'amber' };
+  if (did.opened?.ok && did.opened.end?.as === 'closed') {
+    return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
+  }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
   return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
 }
@@ -253,7 +256,12 @@ function read(review: ChangedTask['forged']['review']): Stands {
 function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
   // The main branch has the change, so GitHub has nothing to pull.
   if (released?.ok) return { text: 'Not needed', state: 'open' };
-  // GritShip asks GitHub once. The user can have merged it since, so this does not say "Open".
+  if (opened?.ok && opened.end) {
+    return opened.end.as === 'merged'
+      ? { text: 'Merged', state: 'done' }
+      : { text: 'Closed', state: 'bad' };
+  }
+  // The user can have merged it since the last look at GitHub, so this does not say "Open".
   if (opened?.ok) return { text: 'Opened', state: 'done' };
   if (!pushed) return YET;
   if (!pushed.ok) return { text: 'Not pushed', state: 'bad' };

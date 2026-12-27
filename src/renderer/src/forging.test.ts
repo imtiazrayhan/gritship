@@ -283,6 +283,31 @@ describe('the push', () => {
     expect(way(did)).toBe('Open pull request 12');
   });
 
+  it('says that the pull request was merged or closed, and asks for no merge any more', () => {
+    const ended = (as: 'merged' | 'closed') =>
+      change({
+        pushed,
+        held: [{ stops: 'release', said: 'It changes a workflow.' }],
+        opened: { ok: true, at: then, number: 12, end: { as, at: then } },
+      });
+
+    expect(pulled(ended('merged'), 'UTC')).toEqual({
+      said: 'Pull request 12 for this change was merged on GitHub on 25 December 2026 at 09:46. The task closed as done.',
+      problem: false,
+    });
+    expect(shipped(ended('merged'), 'UTC')).toEqual({
+      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45.',
+      problem: false,
+      sent: true,
+    });
+    expect(watched(ended('merged'))).toBeNull();
+    expect(pulled(ended('closed'), 'UTC')).toEqual({
+      said: 'Pull request 12 for this change was closed on GitHub on 25 December 2026 at 09:46, and not merged. Close this task, or revise the change.',
+      problem: false,
+    });
+    expect(shipped(ended('closed'), 'UTC')?.said).toContain('Nothing reached the main branch.');
+  });
+
   it('says why there is no pull request, and what the owner can do', () => {
     const not = (why: string, detail: string | null = null) =>
       change({ pushed, opened: { ok: false, at: then, why, detail } });

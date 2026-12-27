@@ -33,6 +33,7 @@ import {
   mending,
   NOTES,
   OPEN,
+  followed,
   opened,
   PER_RUN,
   printed,
@@ -983,6 +984,31 @@ describe('a run that got texts of strangers', () => {
     const other = io(root, [open(true)]);
     await run('thing', other.at);
     expect(other.ai.jobs[0]?.prompt).toContain('File a task with auto true');
+  });
+
+  it('tells an agent why the owner does not want a task, in the last words of the owner', async () => {
+    const root = projects();
+    const at = '2026-12-23T09:00:00.000Z';
+    const notes = [
+      { at, text: 'A first thought.' },
+      { at, text: `We sell to\nlaw firms. ${'x'.repeat(300)}` },
+      { at, text: 'Closed it, as you said.', by: 'helm' as const },
+    ];
+    putBoard(root, {
+      tasks: [old(1, { notes, closed: unwanted }), old(2, { closed: unwanted }), old(3, { notes })],
+      last: null,
+    });
+
+    const { ai, at: how } = io(root, []);
+    await run('thing', how);
+    const prompt = ai.jobs[0]?.prompt ?? '';
+    expect(prompt).toMatch(
+      /Old matter number 1 \(the owner wrote: We sell to law firms\. x{50,}…?\)\n/,
+    );
+    expect(prompt).toContain('- Old matter number 2\n');
+    // Why an open task is there is in its words. Only a task that is not wanted needs a reason.
+    expect(prompt).toContain('- Old matter number 3\n');
+    expect(prompt).not.toMatch(/x{201}|A first thought|as you said/);
   });
 
   it('keeps such a task from being auto when the file was changed by hand', () => {
@@ -2023,6 +2049,20 @@ describe('forged', () => {
     const there = { ok: true, at, number: 12 };
 
     expect(read({ ...there, url: 'https://evil.example/' })).toEqual(kept(there));
+    for (const as of ['merged', 'closed']) {
+      expect(read({ ...there, end: { as, at, by: 'who' } })).toEqual(
+        kept({ ...there, end: { as, at } }),
+      );
+    }
+    for (const end of [
+      'merged',
+      {},
+      { as: 'merged' },
+      { as: 'open', at },
+      { as: 'closed', at: 1 },
+    ]) {
+      expect(read({ ...there, end })).toEqual(kept(there));
+    }
     for (const why of ['tool', 'access', 'offline', 'failed']) {
       const not = { ok: false, at, why, detail: 'gh said no' };
       expect(read(not)).toEqual(kept(not));
@@ -2080,6 +2120,30 @@ describe('forged', () => {
       expect(opened('thing', id, when, there, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('closes a task as done when its pull request was merged, and not when it was closed', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const sent: Pushed = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
+    const forged = change({ pushed: sent });
+    const put = () => putBoard(root, { tasks: [{ ...old(1), forged }], last: null });
+    const pull = (as: 'merged' | 'closed') =>
+      ({ ok: true, at, number: 12, end: { as, at } }) as const;
+    const now = () => known('thing', root).tasks[0];
+
+    put();
+    expect(followed('thing', 1, change().at, pull('closed'), root)).toMatchObject({ ok: true });
+    expect(now()?.forged).toEqual(change({ pushed: sent, opened: pull('closed') }));
+    expect(now()).not.toHaveProperty('closed');
+    expect(followed('thing', 1, change().at, pull('merged'), root)).toMatchObject({ ok: true });
+    expect(now()).toMatchObject({ closed: { as: 'done' }, forged: { opened: pull('merged') } });
+
+    // The agent made another change since: the pull request was not for that one.
+    put();
+    const other = '2026-12-25T11:00:00.000Z';
+    expect(followed('thing', 1, other, pull('merged'), root)).toMatchObject({ why: 'gone' });
+    expect(now()).toEqual({ ...old(1), forged });
   });
 
   it('writes a reading only on the change that was read', () => {

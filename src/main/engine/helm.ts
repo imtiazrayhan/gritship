@@ -46,7 +46,7 @@ import {
   type Decision,
 } from './board';
 import { told } from './direct';
-import { endOf, known as forgeOf, work, workContent } from './forge';
+import { endOf, follow, known as forgeOf, work, workContent } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
 import { radar } from './radar';
@@ -722,6 +722,8 @@ export interface Io {
   signal: (name: string) => Promise<Signal>;
   /** Has one agent of the owner run once for a project, and returns what is known of all of them after it. */
   agent: (name: string, id: number) => Promise<Agents>;
+  /** Asks GitHub what became of the pull requests of a project. */
+  pulls: (name: string) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
@@ -1193,6 +1195,7 @@ function whole(io: Partial<Io>): Io {
     beaconWork: (project, id) => workContent(project, id, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
+    pulls: (project) => follow(project, root),
     forge: (project, id) => work(project, id, { root }),
     now: () => new Date(),
     ...io,
@@ -1309,6 +1312,12 @@ let ticking = false;
  * goes on does nothing.
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
+  // For each project, also where Helm is off, and beside a round that goes on: no AI is asked.
+  for (const { name } of list(io.root ?? projectsRoot)) {
+    void whole(io)
+      .pulls(name)
+      .catch((error: unknown) => console.error(`pulls: ${name}: ${reason(error)}`));
+  }
   if (ticking) return;
   ticking = true;
   try {
