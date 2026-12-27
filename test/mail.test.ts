@@ -1,4 +1,4 @@
-// GritShip holds two secrets of the owner: an app password of Gmail and an API key of Resend.
+// GritShip holds two secrets for mail: an app password of Gmail and an API key of Resend.
 // These tests read the code of the app and hold it to a few rules: where a secret can go, which
 // file handles one, and what is told of it. No program is started. How an email goes out, and how
 // mail is read, is tested in src/main/engine/mail.test.ts.

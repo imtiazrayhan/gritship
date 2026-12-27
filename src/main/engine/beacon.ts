@@ -12,6 +12,8 @@ import path from 'node:path';
 import type { Beacon, TopicLimits } from '../../shared/beacon';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
+import type { Comparison } from '../../shared/pulse';
+import { searchTarget } from './pulse';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
 import { write } from './atomic';
@@ -48,6 +50,7 @@ export function brief(
   hosts: readonly string[] = [],
   today = new Date(),
   found: readonly Looked[] = [],
+  target?: Comparison & { previous?: { kind: string; event: string; clicks: number[] } },
 ): string {
   const code = project.repo !== null;
   const given = found.filter(({ text }) => text);
@@ -64,12 +67,28 @@ export function brief(
       '- Structured data that says something else than the page does, or that the site has on its pages of one kind and that one of them lacks.',
       '- A sitemap that is missing, that leaves out a page that exists, or that names a page that does not exist.',
       '- A robots file that keeps search engines from a page that is meant to be found, or that does not name the sitemap that the product has. A page that is meant to be found and tells search engines to stay away.',
+      ...(code
+        ? [
+            '- Compare existing guides with the current implementation. Look for outdated instructions, a missing worked example or a missing link to the next step. Cite the source that proves the gap and describe how to verify the correction.',
+          ]
+        : []),
       '- A page that says too little for a search engine to tell what it is about.',
     ].join('\n'),
     [
       'Rules:',
       '- Every task is a search improvement to a page that exists now, or to the sitemap or the robots file. Propose no new page, no new post and no new section.',
-      '- You look up nothing outside the product: no search on the web, and no page of another site. So you do not know what people search for, or where the product stands in a search engine: never name a number of searches, a rank or a competitor. Take the words for a title or a description from the page itself and from what the product is.',
+      ...(target
+        ? [
+            '- The Pulse data compares two consecutive weeks ending on the given date, earlier first. The page totals cover all queries. The separate figures describe a single query whose words are private. The numbers guide inspection and cannot establish cause. If previous page clicks are supplied, compare the weeks before and after that earlier change. A merge does not confirm deployment. Avoid repeating an unsuccessful edit.',
+            target.key.endsWith('-expand')
+              ? '- Clicks grew for both the page and the private term. Expand the existing answer only if you can demonstrate a missing step, useful example or relevant internal link. Preserve accurate copy. Avoid duplicate content and filler.'
+              : '- Inspect the decline in clicks or click-through rate. Refresh outdated instructions, misleading titles or incomplete answers only where the product demonstrates the problem.',
+            '- Verify the page in this product. Only if the source shows a specific fix to the title, description or visible copy, file one content task for it with the exact supplied task key. Include the page and file evidence. Do not guess the query, promise traffic or make changes solely to chase clicks. Give other findings their own keys.',
+            '- Do not look outside the product. Use the numbers only to choose what to inspect. Never invent a rank, competitor or search volume.',
+          ]
+        : [
+            '- You look up nothing outside the product: no search on the web, and no page of another site. So you do not know what people search for, or where the product stands in a search engine: never name a number of searches, a rank or a competitor. Take the words for a title or a description from the page itself and from what the product is.',
+          ]),
       '- Write a task so that another person can finish it without asking you anything. Plain sentences in English, without praise and without marketing words.',
       '- Report only what you saw. An empty list is a good answer. Never invent a number, a link or a quote.',
       code
@@ -97,6 +116,21 @@ export function brief(
     ].join('\n'),
     ...given.map((one) => `Look for this too: ${one.seek ?? ''} ${says(one)}`),
     `Today is ${today.toDateString()}.`,
+    ...(target
+      ? [
+          data(
+            'Pulse',
+            JSON.stringify({
+              page: target.page,
+              taskKey: target.key,
+              end: target.end,
+              previousPage: target.previous,
+              pageWeeks: [target.pageBefore, target.pageAfter],
+              queryWeeks: [target.before, target.after],
+            }),
+          ),
+        ]
+      : []),
     ...material(profile, board),
     ...given.map(({ name, text }) => data(name, text)),
   ].join('\n\n');
@@ -189,7 +223,15 @@ async function both(
   folder: string,
   { suggest, site, ...at }: Io & Partial<Given>,
 ): Promise<Ended> {
-  const last = await once(project, folder, { ...at, looks: site ? [site] : [] }, BEACON);
+  const target = searchTarget(project, folder, boardOf(project.name, at.root).tasks);
+  const filer: Filer = target
+    ? {
+        ...BEACON,
+        brief: (project, profile, board, room, hosts, today, found) =>
+          brief(project, profile, board, room, hosts, today, found, target),
+      }
+    : BEACON;
+  const last = await once(project, folder, { ...at, looks: site ? [site] : [] }, filer);
   // What stopped the check would stop the look as well, or the owner is busy with what it found.
   if (!last.ok || !suggest) return { last, topics: null };
   if (proposed(project.name, at.root) >= WAITING) return { last, topics: null };

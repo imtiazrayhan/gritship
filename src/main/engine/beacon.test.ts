@@ -8,6 +8,9 @@ import type { Job } from './ask';
 import { brief, known, run } from './beacon';
 import { known as boardOf, OPEN, PER_RUN, run as radar, type Look } from './board';
 import { work as forge } from './forge';
+import { pacific, shift } from './searchConsole';
+import { find } from './profile';
+import { followSearch } from './searchFocus';
 import { add as addProject } from './project';
 
 const made: string[] = [];
@@ -842,6 +845,7 @@ describe('brief', () => {
   it('tells Beacon who it is, what the product is, what the board holds, and how much it may add', () => {
     const prompt = brief(code, profile(), [{ title: 'An old matter' }], 3, [], day);
 
+    expect(prompt).toContain('Compare existing guides with the current implementation');
     // The agent writes to the owner under the name that the screen gives it.
     expect(prompt).toContain('You are Beacon, an agent of GritShip');
     expect(prompt).toContain('You help the product to be found through search engines.');
@@ -963,4 +967,69 @@ describe('brief', () => {
     // One end for the product, and one for the board.
     expect(prompt.split('</data>')).toHaveLength(3);
   });
+});
+
+it('uses the matched Pulse page on an ordinary scheduled-style review and keeps the content task linked', async () => {
+  const root = projects();
+  const folder = path.join(root, 'thing');
+  const now = new Date();
+  const end = shift(pacific(now), -2);
+  const page = 'https://example.com/prices';
+  const term = 'private query';
+  const focus = await followSearch(
+    'sc-domain:example.com',
+    async (_from, to, dims) => [
+      {
+        keys: dims.length ? [page, term] : [],
+        clicks: to === end ? 2 : 15,
+        impressions: 120,
+        position: 6,
+      },
+    ],
+    end,
+    { candidate: null, observation: null, failed: false },
+    [],
+  );
+  const key = focus.candidate!.key;
+  const expansion = brief(find('thing', root)!, profile(), [], 3, [], now, [], {
+    ...focus.candidate!,
+    key: key + '-expand',
+    previous: { kind: 'merge', event: '2026-11-01', clicks: [12, 21] },
+  });
+  expect(expansion).toContain('Expand the existing answer');
+  expect(expansion).toContain('"clicks":[12,21]');
+  expect(expansion).not.toContain(term);
+  fs.writeFileSync(
+    path.join(folder, 'release.json'),
+    JSON.stringify({ url: 'https://example.com/', on: false }),
+  );
+  fs.writeFileSync(
+    path.join(folder, 'pulse.json'),
+    JSON.stringify({
+      property: 'sc-domain:example.com',
+      sealed: 'sealed',
+      goal: null,
+      checked: now.toISOString(),
+      attempt: now.toISOString(),
+      focus,
+      days: Array.from({ length: 14 }, (_, i) => ({
+        date: shift(end, -i),
+        clicks: 20,
+        impressions: 500,
+        position: 4,
+      })),
+    }),
+  );
+  const ai = tools(found([{ ...title(), key, kind: 'content' }]));
+  const options = { root, models: both, ask: ai.ask, refresh: git().refresh };
+  await run('thing', options);
+  expect(ai.jobs[0]!.prompt).toContain(page);
+  expect(ai.jobs[0]!.prompt).toContain(key);
+  expect(ai.jobs[0]!.prompt).not.toContain(term);
+  const tasks = boardOf('thing', root).tasks;
+  expect(tasks).toHaveLength(1);
+  expect(tasks[0]).toMatchObject({ agent: 'growth', kind: 'content', key, auto: true });
+  await run('thing', options);
+  expect(ai.jobs[1]!.prompt).not.toContain('name="Pulse"');
+  expect(boardOf('thing', root).tasks).toHaveLength(1);
 });

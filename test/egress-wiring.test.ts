@@ -69,8 +69,14 @@ describe('the ways out of the app to other computers', () => {
 
     expect(files.length).toBeGreaterThan(100);
     expect(found).toEqual({
-      // Resend, GitHub alone (is this Mac online?), and what people type into a search engine.
-      fetch: ['main/engine/mail.ts', 'main/engine/release.ts', 'main/engine/suggest.ts'],
+      // Pulse sends a signed assertion to Google OAuth and a read-only query to Google Search Console.
+      // Both hosts are fixed and neither request follows redirects. Other uses are Resend, GitHub and autocomplete.
+      fetch: [
+        'main/engine/mail.ts',
+        'main/engine/release.ts',
+        'main/engine/searchConsole.ts',
+        'main/engine/suggest.ts',
+      ],
       // The gate of a step, the requests for a page that a user or a site names, and what Beacon
       // gets of the live page that the owner named. That one asks the hosts of that page alone.
       'node:http': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/seo.ts'],
