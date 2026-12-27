@@ -443,8 +443,15 @@ async function ofResend(
     signal: AbortSignal.timeout(60_000),
   });
   const { ok: took, status } = response;
-  // After a yes to an email, a line that breaks must not read as a no.
-  const said = given && took ? null : await saidBy(response).catch(() => null);
+  // After a yes to an email, a line that breaks must not read as a no. After a no the status says
+  // enough. What was asked for and did not come to its end is no answer at all.
+  const said =
+    given && took
+      ? null
+      : await saidBy(response).catch((error: unknown) => {
+          if (took) throw error;
+          return null;
+        });
   return { took, status, said };
 }
 
@@ -920,21 +927,18 @@ async function mailsOf(
   // An owner can hide that mailbox from programs. Then the conversation is what came in.
   await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
   if (!(await named(client, terms, { threadId: id })).length) return null;
-  const found = await client.search({ threadId: id }, { uid: true });
+  // A draft is no mail yet: nobody got it. It must not take the place of one below.
+  const found = await client.search({ threadId: id, draft: false }, { uid: true });
   if (!found) throw new Error('refused');
   const heads = await client.fetchAll(
     found.slice(-TALK),
-    { internalDate: true, flags: true, labels: true, envelope: true, ...more },
+    { internalDate: true, labels: true, envelope: true, ...more },
     { uid: true },
   );
-  return (
-    heads
-      // A draft is no mail yet: nobody got it.
-      .filter(({ flags }) => !flags?.has('\\Draft'))
-      .map((head) => ({ ...head, date: new Date(head.internalDate ?? NaN) }))
-      .filter(({ date }) => !Number.isNaN(date.getTime()))
-      .sort((one, other) => one.date.getTime() - other.date.getTime())
-  );
+  return heads
+    .map((head) => ({ ...head, date: new Date(head.internalDate ?? NaN) }))
+    .filter(({ date }) => !Number.isNaN(date.getTime()))
+    .sort((one, other) => one.date.getTime() - other.date.getTime());
 }
 
 /**

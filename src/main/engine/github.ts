@@ -11,7 +11,7 @@ import { branchName, commitName, isDate, look, type Found, type Kind, type Look 
 import { exec, type ExecResult } from './exec';
 import { git } from './git';
 import { line } from './profile';
-import { target } from './project';
+import { gitRefusal, target } from './project';
 import { find, GH, limited, plain, refusal, START } from './pull';
 import { redacted } from './redact';
 import { stateOf } from './services';
@@ -237,16 +237,22 @@ const OPEN: Kind<Issue> = {
 export interface Io {
   /** The program gh on this Mac, or null. */
   bin: string | null;
-  /** Names the main branch that the repo of a clone has on GitHub now. Null when it does not show. */
-  main: (clone: string) => Promise<string | null>;
+  /**
+   * Names the main branch that the repo of a clone has on GitHub now. Null when it does not show,
+   * and the reason when git got no connection.
+   */
+  main: (clone: string) => Promise<string | { why: 'offline' } | null>;
   now: Date;
 }
 
-async function main(clone: string): Promise<string | null> {
+const main: Io['main'] = async (clone) => {
   const at = `--git-dir=${path.join(clone, '.git')}`;
   const did = await git([at, 'ls-remote', '--symref', 'origin', 'HEAD'], 60_000);
+  if (did.code !== 0 && gitRefusal(did.err, did.code === 124) === 'offline') {
+    return { why: 'offline' };
+  }
   return branchName(/^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(did.out)?.[1]);
-}
+};
 
 /**
  * A look-up on GitHub. It asks nobody for a project without a repo, and for one whose owner did
@@ -394,6 +400,7 @@ export const runs = from(FAILURES, async (repo, clone, { bin, main, now }) => {
   if (!bin) return no('tools');
   const branch = await main(clone);
   if (!branch) return no('failed');
+  if (typeof branch !== 'string') return no(branch.why);
   const rows = await read(ASKS.runs(repo, branch), bin);
   const since = now.getTime() - DAYS * 24 * 3_600_000;
   const ours = (row: unknown) =>

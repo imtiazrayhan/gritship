@@ -245,6 +245,7 @@ function asks(search: string): (mail: Mailed) => boolean {
       const id = next();
       return ({ thread }) => thread === id;
     }
+    if (word === 'UNDRAFT') return ({ flags }) => !flags?.includes('\\Draft');
     if (word !== 'OR') throw new Error(`The stand-in does not know ${word}`);
     const [one, other] = [key(), key()];
     return (mail) => one(mail) || other(mail);
@@ -1784,7 +1785,7 @@ describe('conversation', () => {
     expect(said.filter((command) => command.startsWith('EXAMINE'))).toEqual([`EXAMINE "${ALL}"`]);
     expect(searches(said)).toEqual([
       'UID SEARCH X-GM-THRID 77 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
-      'UID SEARCH X-GM-THRID 77',
+      'UID SEARCH X-GM-THRID 77 UNDRAFT',
     ]);
   });
 
@@ -1878,7 +1879,7 @@ describe('conversation', () => {
 
     expect(got).toMatchObject({
       to: 'kim@example.org',
-      messages: Array.from({ length: 19 }, (_, at) => ({ text: `Mail ${at + 6}` })),
+      messages: Array.from({ length: 20 }, (_, at) => ({ text: `Mail ${at + 5}` })),
     });
   });
 
@@ -2035,10 +2036,10 @@ describe('answer', () => {
     expect(asked.filter((command) => /^EXAMINE|SEARCH/.test(command))).toEqual([
       `EXAMINE "${ALL}"`,
       'UID SEARCH X-GM-THRID 77 OR OR SUBJECT gritship BODY gritship OR SUBJECT www.gritship.com BODY www.gritship.com',
-      'UID SEARCH X-GM-THRID 77',
+      'UID SEARCH X-GM-THRID 77 UNDRAFT',
     ]);
     expect(asked.filter((command) => command.includes('FETCH'))).toEqual([
-      'UID FETCH 1,3,4 (FLAGS ENVELOPE INTERNALDATE X-GM-MSGID X-GM-LABELS UID BODY.PEEK[HEADER.FIELDS (references)])',
+      'UID FETCH 1,3,4 (ENVELOPE INTERNALDATE X-GM-MSGID X-GM-LABELS UID BODY.PEEK[HEADER.FIELDS (references)])',
     ]);
   });
 
@@ -2547,6 +2548,23 @@ describe('the inboxes of Resend', () => {
         ok: false,
         why: 'offline',
       });
+    });
+
+    it('says that Resend was too slow, also when it stops in the middle of an answer', async () => {
+      const soon = AbortSignal.timeout.bind(AbortSignal);
+      const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => soon(200));
+      try {
+        const half = await resend((_, response) => {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.write('{"object":"list","da');
+        });
+        expect(await threads(terms, whole, { ...io, api: half.api })).toEqual({
+          ok: false,
+          why: 'late',
+        });
+      } finally {
+        limit.mockRestore();
+      }
     });
 
     it('opens no key without a word to look for, without a connection, or against a server that proves nothing', async () => {

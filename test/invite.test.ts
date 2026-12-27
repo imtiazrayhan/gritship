@@ -156,6 +156,13 @@ describe('a request for an invitation', () => {
     expect(logged.mock.calls.join()).toContain('is not verified');
   });
 
+  it('says the same when the words of a refusal break off', async () => {
+    const body = new ReadableStream({ start: (stream) => stream.error(new Error('cut off')) });
+    resend.mockResolvedValueOnce(new Response(body, { status: 500 }));
+    expect(await next(form(good))).toBe('/invite#failed');
+    expect(logged.mock.calls.join()).toContain('500');
+  });
+
   it('says the same when Resend does not answer', async () => {
     resend.mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
     expect(await next(form(good))).toBe('/invite#failed');
