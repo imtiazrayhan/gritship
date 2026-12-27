@@ -1908,6 +1908,58 @@ describe.skipIf(!online)('gate', () => {
     }
   });
 
+  it('passes on to any host when it is opened to all, and still asks for its word', async () => {
+    const far = await serving('far');
+    const called: string[] = [];
+    const door = await openGate([], {
+      any: true,
+      says: true,
+      dial: (host, port) => {
+        called.push(`${host} ${port}`);
+        return net.connect(far.port, '127.0.0.1');
+      },
+    });
+
+    try {
+      for (const host of ['a.example:443', '[2606:4700::1111]:8443']) {
+        expect(await through(door.port, connectTo(host, door), 'hello')).toBe(
+          'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+        );
+      }
+      expect(called).toEqual(['a.example 443', '2606:4700::1111 8443']);
+      expect(
+        await through(door.port, connectTo('a.example:443', { pass: 'guess' }), 'hello'),
+      ).toMatch(/^HTTP\/1\.1 407 /);
+      for (const host of ['a.example', 'a.example:', 'a.example:65536', ':443', '[]:443']) {
+        expect(await through(door.port, connectTo(host, door), 'hello'), host).toMatch(
+          /^HTTP\/1\.1 40[03] /,
+        );
+      }
+      expect(called).toHaveLength(2);
+    } finally {
+      door.close();
+      far.close();
+    }
+  });
+
+  it('reaches nothing on this Mac when it is opened to all', async () => {
+    const far = await serving('far');
+    const door = await openGate([], { any: true, says: true });
+
+    try {
+      for (const host of ['127.0.0.1', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0']) {
+        expect(
+          await through(door.port, connectTo(`${host}:${far.port}`, door), 'hello'),
+          host,
+        ).toBe('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      }
+      expect(door.inner()).toBe(true);
+    } finally {
+      door.close();
+      far.close();
+    }
+  });
+
   it('passes nothing on for a program that does not have its word', async () => {
     const far = await serving('far');
     const host = `127.0.0.1:${far.port}`;
