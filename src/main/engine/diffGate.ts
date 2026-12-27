@@ -116,11 +116,19 @@ export function touches(out: string): Touch[] | null {
 
 const nameOf = (file: string) => path.posix.basename(file).toLowerCase();
 
-/** True for a file that a tool writes and nobody reads line by line. */
-export const generated = (file: string): boolean =>
+/** True for a file that the tool writes which installs the packages. The checks install from it. */
+export const locked = (file: string): boolean =>
   /^(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|composer\.lock|gemfile\.lock|poetry\.lock|uv\.lock|cargo\.lock|go\.sum)$/.test(
     nameOf(file),
-  ) || /\.(snap|map)$|\.min\.(js|css|mjs)$|\.generated\.\w+$|(^|\/)__snapshots__\//i.test(file);
+  );
+
+/**
+ * True for a file that most often a tool writes, by its name. In a change an AI typed it: it has
+ * tools for files, and can start no program. So this is no reason to pass over one that changed.
+ */
+export const generated = (file: string): boolean =>
+  locked(file) ||
+  /\.(snap|map)$|\.min\.(js|css|mjs)$|\.generated\.\w+$|(^|\/)__snapshots__\//i.test(file);
 
 /** True for a file with tests, or with what tests are fed. */
 export const testing = (file: string): boolean =>
@@ -131,6 +139,9 @@ export const testing = (file: string): boolean =>
 /** True for a file that people read, and no program. */
 export const prose = (file: string): boolean =>
   /\.(md|mdx|markdown|txt|rst|adoc)$/i.test(file) && nameOf(file) !== 'robots.txt';
+
+/** True for a change in a file that is no text. */
+export const unreadable = ({ patch }: Touch): boolean => patch.includes('\0');
 
 /** True for a file that is there to hold a secret. */
 export const guarded = (file: string): boolean => {
@@ -375,7 +386,7 @@ export function weigh(change: Change): Held[] {
   const all = touched.map(({ file }) => file);
   const left = touched.filter(({ how }) => how !== 'D');
   const kept = left.map(({ file }) => file);
-  const code = touched.filter(({ file }) => !prose(file) && !generated(file));
+  const code = touched.filter(({ file }) => !prose(file) && !locked(file));
 
   // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
   hold(
@@ -471,7 +482,7 @@ export function weigh(change: Change): Held[] {
   // From here on the pull request is made. The main branch waits.
   const said = apart(steps);
   if (said) release.push(said);
-  const tests = touched.filter(({ file }) => testing(file) && !generated(file));
+  const tests = touched.filter(({ file }) => testing(file) && !locked(file));
   hold(
     release,
     tests.filter((one) => one.how !== 'D' && grown(one, SKIP) > 0).map(({ file }) => file),
@@ -528,7 +539,7 @@ export function weigh(change: Change): Held[] {
     (names) => `It keeps search engines out of the whole site, in ${names}.`,
   );
   const hiding = left.filter((one) => {
-    if (testing(one.file) || generated(one.file) || words.includes('noindex')) return false;
+    if (testing(one.file) || locked(one.file) || words.includes('noindex')) return false;
     if (prose(one.file)) return grown(one, HIDDEN) > 0;
     return (
       grown(one, HIDE) > 0 || (/\brobots\b/.test(one.patch) && grown(one, /\bindex:\s*false\b/) > 0)
@@ -539,8 +550,15 @@ export function weigh(change: Change): Held[] {
     hiding.map(({ file }) => file),
     (names) => `It takes a page out of search engines, in ${names}. The task does not name that.`,
   );
+  hold(
+    release,
+    left.filter(unreadable).map(({ file }) => file),
+    (names, many) =>
+      `It changes ${names}, which ${many ? 'are' : 'is'} no text. The second reader was not shown ${many ? 'them' : 'it'}.`,
+  );
   // The tests are not counted. The reader gets them after the code, and the rules above are on them.
-  const long = code.filter(({ file }) => !testing(file));
+  // No rule is on what a snapshot of a test says.
+  const long = code.filter(({ file }) => !testing(file) || generated(file));
   if (long.reduce((sum, { patch }) => sum + patch.length, 0) > change.read) {
     release.push('It is too long for the second reader, who was given a part of it.');
   }

@@ -496,6 +496,20 @@ describe('weigh', () => {
         { read: 1000 },
       ),
     ).toEqual([]);
+    // Only its name says that a tool writes it. The AI typed what a change does in it.
+    for (const file of ['src/vendor.min.js', 'src/__tests__/__snapshots__/a.snap']) {
+      expect(stops({ [file]: [null, long] }, { read: 1000 }), file).toEqual(['release']);
+    }
+  });
+
+  it('releases no file by itself that the second reader cannot be shown', () => {
+    expect(weigh(change({ 'public/a.bin': ['a', 'a\0b'] }))).toEqual([
+      {
+        stops: 'release',
+        said: 'It changes public/a.bin, which is no text. The second reader was not shown it.',
+      },
+    ]);
+    expect(stops({ 'public/a.png': ['a\0b', null] })).toEqual([]);
   });
 });
 

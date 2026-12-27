@@ -502,7 +502,7 @@
       </ul>
 
       <h3 id="second">The second reading</h3>
-      <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what you and Helm wrote under it, how the checks ended, and the whole change since the work on the task began, as git shows it: the code first, then the tests, and files that a tool writes only by their names. It also gets lines from other files that use what the change altered. It does not get what the agent that made the change said of it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
+      <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what you and Helm wrote under it, how the checks ended, and the whole change since the work on the task began, as git shows it: the code first, then the tests. It gets only the names of a lockfile, of a file that is there to hold secrets, and of a file that is no text. It also gets lines from other files that use what the change altered. It does not get what the agent that made the change said of it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
       <ul>
         <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Code review”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
         <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
@@ -531,7 +531,8 @@
         <li><strong>The database.</strong> A migration, a file with SQL or a schema of Prisma. An undo of the release does not undo what it did to your data.</li>
         <li><strong>The settings of your host and the rules for AI tools,</strong> such as <code>vercel.json</code> and <code>AGENTS.md</code>, when the task does not name the file.</li>
         <li><strong>Search engines.</strong> A robots file that shuts them out of the whole site, and a page that tells them to stay away when the task does not name <code>noindex</code>.</li>
-        <li><strong>A long change.</strong> The code in it has more than 60,000 letters, so the second reader was given a part of it.</li>
+        <li><strong>A file that is no text,</strong> such as a picture. The second reader gets only its name. A file that the change removes does not wait for that.</li>
+        <li><strong>A long change.</strong> The code in it has more than 60,000 letters, so the second reader was given a part of it. A snapshot of a test and a minified file count as code, since an agent wrote what the change does in them.</li>
       </ul>
       <p>What is wrong in the code itself is not found this way, and neither is a test that a change left in its place and emptied. That is for the second reader and for you.</p>
 

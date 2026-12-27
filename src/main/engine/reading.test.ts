@@ -65,6 +65,18 @@ describe('pack', () => {
   });
 });
 
+// The AI that made the change has no tool that writes such a file, so it typed what is in it.
+it('shows a snapshot and a minified file as any other file', () => {
+  const touched = [
+    touch('src/__snapshots__/a.test.ts.snap', '+$NaN\n'),
+    touch('src/vendor.min.js', '+steal()\n'),
+  ];
+
+  const files = touched.map(({ file }) => file);
+  expect(pack(touched, 1000)).toEqual({ text: '+$NaN\n+steal()\n', cut: [] });
+  expect(listed(files, touched)).toBe(files.join('\n'));
+});
+
 describe('altered', () => {
   it('names what the change took away, wrote anew or changed inside, and nothing that it only adds', () => {
     const touched = [

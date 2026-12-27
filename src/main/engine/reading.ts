@@ -1,12 +1,12 @@
 // What the second reader of a change is given: the change in an order that puts the code first,
 // and the places that use what the change altered. It starts no program.
-import { generated, guarded, prose, testing, type Touch } from './diffGate';
+import { generated, guarded, locked, prose, testing, unreadable, type Touch } from './diffGate';
 
 /** Why a file of a change is only named to the reader. Null for one that is shown. */
-function unshown({ file, patch }: Touch): string | null {
-  if (guarded(file)) return 'not shown, since it is there to hold secrets. Do not open it';
-  if (generated(file)) return 'not shown, since a tool writes it';
-  return patch.includes('\0') ? 'not shown, since it is no text' : null;
+function unshown(one: Touch): string | null {
+  if (guarded(one.file)) return 'not shown, since it is there to hold secrets. Do not open it';
+  if (locked(one.file)) return 'not shown, since a tool writes it';
+  return unreadable(one) ? 'not shown, since it is no text' : null;
 }
 
 /** The changed files, one in a line, with why one of them is not shown. */
