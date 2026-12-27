@@ -163,12 +163,14 @@ describe('rhythm, busy and idle with Beacon and Signal', () => {
 
 describe('routine', () => {
   it('says all that follows from the switch for Beacon, before the user turns it on', () => {
-    expect(routine('beacon', false, pace)).toEqual([
+    expect(routine('beacon', false, pace, false, false)).toEqual([
       'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
       'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
-      'While this switch is on and Helm is on, Helm also gives Beacon open content tasks that Beacon can do alone, without waiting for Forge.',
+      'Whether Helm also gives Beacon content tasks to work on, the switch "Take content tasks from Helm" says. It is here while this one is on.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
+    // A website has no content task.
+    expect(routine('beacon', false, pace).join(' ')).not.toContain('content');
     expect(routine('beacon', false, { ...pace, beacon: 14 })[0]).toContain('is 14 days old');
     expect(routine('beacon', false, { ...pace, retry: 45, tries: 4 })[0]).toContain(
       'after 45 minutes. After 4 tries',
@@ -187,14 +189,17 @@ describe('routine', () => {
   });
 
   it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
-    const words = routine('beacon', true, pace, true);
+    const words = routine('beacon', true, pace, true, false);
 
     expect(words).toHaveLength(5);
     expect(words[3]).toBe(
       'Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.',
     );
+    expect(routine('beacon', true, pace, true, true)[3]).toBe(
+      'Helm gives Forge or Beacon tasks too, so Forge or Beacon can begin on a task of Beacon before you read it.',
+    );
     // Signal files no task.
-    expect(routine('signal', true, pace, true)).toEqual(routine('signal', true, pace));
+    expect(routine('signal', true, pace, true, true)).toEqual(routine('signal', true, pace));
   });
 
   it('says that Signal searches the whole web by itself, and that no email is sent', () => {
@@ -348,18 +353,21 @@ describe('coming', () => {
     );
   });
 
-  it('says on the switch of Beacon that it gets no content task any more', () => {
+  it('says on the switch for the content tasks of Beacon that it gets none any more', () => {
     const due = { on: true, next: { ok: true, at: null } as const };
     const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };
     const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due, content };
     const works = { atWork: false, stop: null };
+    const all = { ...helm, forge: { ...content, stopped: 'EPERM' } };
+    const rest = { task: null, step: null };
 
-    expect(upcoming('beacon', helm, works)).toMatch(
-      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\. .* Beacon has not run/,
+    expect(ahead(all, rest, [], 'UTC', 'beacon')).toMatch(
+      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\./,
     );
-    expect(runs('beacon', helm, works)).toBe(false);
-    expect(upcoming('radar', helm, works)).not.toContain('Beacon');
-    expect(runs('radar', helm, works)).toBe(true);
+    expect(gets(all, rest, 'beacon')).toBe(false);
+    // That fault keeps Helm from none of its runs.
+    expect(upcoming('beacon', helm, works)).toMatch(/^Beacon has not run/);
+    expect(runs('beacon', helm, works)).toBe(true);
   });
 });
 
@@ -430,24 +438,56 @@ describe('a weekly limit that Helm leaves to the user', () => {
     }
   });
 
-  it('is said on the switch of Beacon when only a content task waits for it', () => {
-    const said = (content: Giving, saves?: Saving) => {
-      const all = helm({ content, beacon: due(saves) });
-      return [runs('beacon', all, free), upcoming('beacon', all, free, new Date(at), 'UTC')];
+  it('is said on the switch for the content tasks of Beacon when only such a task waits for it', () => {
+    const said = (content: Giving) => {
+      const all = helm({ content, forge: giving({ today: 3 }) });
+      return [gets(all, calm, 'beacon'), ahead(all, calm, [], 'UTC', 'beacon')];
     };
-    const task =
-      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.";
 
     expect(said(giving({ saves: claude }))).toEqual([
       false,
-      `${task} Beacon has not run for this project yet. Helm starts its first run at its next look.`,
+      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.",
     ]);
-    // No task is there, or the limit is said of the run already.
-    expect(said(giving({ saves: claude, next: null }))[0]).toBe(true);
-    expect(said(giving({ saves: claude }), claude)).toEqual([
-      false,
+    // No task is there that the limit holds back.
+    expect(said(giving({ saves: claude, next: null }))[1]).toMatch(
+      /^No open content task fits now\. Helm gives Beacon only a content task that Beacon could do alone/,
+    );
+    const beacon = helm({ beacon: due(claude) });
+    expect(runs('beacon', beacon, free)).toBe(false);
+    expect(upcoming('beacon', beacon, free, new Date(at), 'UTC')).toBe(
       "Claude's weekly limit is 87% used. Helm starts no run of Beacon before Monday at 09:00.",
-    ]);
+    );
+  });
+
+  it('names Beacon beside Forge in what Helm does, only while it gets content tasks', () => {
+    expect(rhythm(true, pace, true, [], false, true)).toContain(
+      'only when a task waits for it or it gives Forge or Beacon a task.',
+    );
+    expect(rhythm(true, pace, false, ['Beacon'], true, true)).toContain(
+      'a run of Radar or Beacon is due, or it gives Beacon a task.',
+    );
+    expect(busy(false, [], true)).toContain('much longer when it gives Beacon a task');
+    expect(idle(0, true, [], false, true)).toBe(
+      'Helm looked. No task waits for it, and it gave Forge or Beacon no task.',
+    );
+    for (const words of [rhythm(true, pace, true), busy(true), idle(0, true)]) {
+      expect(words).not.toContain('Beacon');
+    }
+  });
+
+  it('says of the content tasks of Beacon that they are pushed and get a pull request', () => {
+    const words = errand(false, pace, 'beacon').join(' ');
+    expect(words).toContain(
+      'Helm gives Beacon one task in each round: the most important open content task',
+    );
+    expect(words).toContain('at most 3 times a day');
+    expect(words).toContain('pushes its branch to GitHub. No person reads it before that.');
+    expect(words).toContain('GritShip also makes the pull request');
+    expect(words).not.toContain('Forge');
+    const smith = { task: 4, step: 'code' } as const;
+    expect(ahead(helm({}), smith, [], 'UTC', 'beacon')).toBe(
+      'Beacon works on task 4 now: an AI writes the content. Helm gives it no other task before that is done.',
+    );
   });
 
   it('is said beside the next look when all waits, and else only what waits is named', () => {

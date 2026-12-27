@@ -192,11 +192,13 @@ describe('whether a first run goes on', () => {
 
 describe('the question whether Forge starts the work', () => {
   const release = { on: false, url: null };
+  /** Helm does not have Beacon run, so only the work of Forge is asked about. */
+  const lone = { ...helm, asks: true, beacon: { ...helm.beacon, on: false } };
   const mine = task(1, { by: 'you' });
   const asked = (tasks = [task(2), task(3), mine], more: Partial<Facts> = {}) =>
     question({
       ...state.facts,
-      ...{ release, helm: { ...helm, asks: true } },
+      ...{ release, helm: lone },
       board: { ...state.facts.board!, tasks },
       ...more,
     });
@@ -214,13 +216,33 @@ describe('the question whether Forge starts the work', () => {
           problem: false,
         },
       ],
+      who: 'Forge',
       later:
         'You can change this later with the switch "Take tasks from Helm" on the screen of Forge.',
     });
   });
 
+  it('is about the content tasks of Beacon too where Helm has Beacon run', () => {
+    expect(asked(undefined, { helm: { ...lone, beacon: helm.beacon } })).toEqual({
+      title: 'Start the work?',
+      lines: [
+        {
+          text: 'Your agents found 2 tasks. Forge takes the most important task that it can do alone now, and then up to 3 a day. Beacon does the same with the content tasks, such as a page or a title, with up to 3 a day of its own. This is on your AI plan.',
+          problem: false,
+        },
+        {
+          text: 'When a change passes every check, Forge or Beacon pushes a branch to GitHub and opens a pull request. Nothing is merged.',
+          problem: false,
+        },
+      ],
+      who: 'both',
+      later:
+        'You can change this later with the switch "Take tasks from Helm" on the screen of Forge, and "Take content tasks from Helm" on the screen of Beacon.',
+    });
+  });
+
   it('says nothing untrue when Forge can do none of the tasks, or the user added the only one', () => {
-    const none = { ...helm, asks: true, forge: { ...helm.forge, next: null } };
+    const none = { ...lone, forge: { ...helm.forge, next: null } };
     expect(asked(undefined, { helm: none })?.lines[0]?.text).toBe(
       'Your agents found 2 tasks. There is no task that Forge can do alone now. It takes the next one that it can, up to 3 a day. This is on your AI plan.',
     );
@@ -238,7 +260,7 @@ describe('the question whether Forge starts the work', () => {
 
   it('is there only while the app says so, and once it is known how far a change goes', () => {
     for (const asks of [false, undefined]) {
-      expect(asked(undefined, { helm: { ...helm, asks } })).toBeNull();
+      expect(asked(undefined, { helm: { ...lone, asks } })).toBeNull();
     }
     expect(asked(undefined, { helm: null })).toBeNull();
     expect(asked(undefined, { board: null })).toBeNull();

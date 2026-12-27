@@ -50,6 +50,7 @@ const bridge: Bridge = {
     forge: (name, on) => ipcRenderer.invoke('helm:forge', name, on),
     radar: (name, on) => ipcRenderer.invoke('helm:radar', name, on),
     beacon: (name, on) => ipcRenderer.invoke('helm:beacon', name, on),
+    content: (name, on) => ipcRenderer.invoke('helm:content', name, on),
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
     quiet: (name, quiet) => ipcRenderer.invoke('helm:quiet', name, quiet),
     answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),

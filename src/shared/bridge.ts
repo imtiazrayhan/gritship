@@ -114,6 +114,11 @@ export interface Bridge {
     radar(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Beacon run for a project by itself, while Helm is on too. */
     beacon(name: string, on: boolean): Promise<Helm>;
+    /**
+     * Switches on or off that Helm gives Beacon content tasks of a project by itself. It does so
+     * only while Helm and the switch for the runs of Beacon are on too.
+     */
+    content(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
     /**
@@ -123,8 +128,9 @@ export interface Bridge {
     quiet(name: string, quiet: Quiet | null): Promise<Helm>;
     /**
      * Says whether Forge starts the work of a new project, where `asks` says that the owner is to be
-     * asked. A yes switches on that Helm gives Forge tasks, and Helm gives it one at once. The first
-     * answer settles the question. Any other changes nothing.
+     * asked. A yes switches on that Helm gives Forge tasks, and Beacon content tasks where Helm has
+     * Beacon run, and Helm gives them one at once. The first answer settles the question. Any other
+     * changes nothing.
      */
     answer(name: string, start: boolean): Promise<Helm>;
     /**

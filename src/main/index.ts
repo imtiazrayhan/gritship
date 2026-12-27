@@ -68,6 +68,7 @@ import {
   tick,
   turn,
   turnBeacon,
+  turnContent,
   turnForge,
   turnRadar,
   turnSignal,
@@ -547,6 +548,7 @@ function start(): void {
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:radar', (name, on) => turnRadar(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
+  answer('helm:content', (name, on) => turnContent(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   // Two times of the day are taken, or null, and nothing else.
   answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
