@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { marked } from './forging';
-import { Lines, numbers, quoted } from './Lines';
+import { Lines, numbers, NOTE, quoted } from './Lines';
 
 const text = `diff --git a/src/a.ts b/src/a.ts
 --- a/src/a.ts
@@ -53,5 +53,13 @@ describe('the lines of a change', () => {
     expect(quoted(null, 'src/a.ts', 5)).toBe('src/a.ts:5: ');
     expect(quoted('', 'src/a.ts', 5)).toBe('src/a.ts:5: ');
     expect(quoted('Keep the padding. ', 'src/a.ts', 5)).toBe('Keep the padding.\nsrc/a.ts:5: ');
+  });
+
+  it('leave a note as it is that has no room for the place', () => {
+    const place = '\nsrc/a.ts:5: ';
+    const fits = 'a'.repeat(NOTE - place.length);
+    expect(quoted(fits, 'src/a.ts', 5)).toBe(fits + place);
+    // The app takes no longer note, and the field lets nobody type one.
+    expect(quoted(`${fits}a `, 'src/a.ts', 5)).toBe(`${fits}a `);
   });
 });

@@ -13,10 +13,17 @@ export function numbers(lines: readonly Marked[]): (number | null)[] {
   });
 }
 
-/** A note with the place of a line at its end. Only the place: the code is not the user's words. */
+/** The letters that a note to Forge or Beacon can have. */
+export const NOTE = 1200;
+
+/**
+ * A note with the place of a line at its end. Only the place: the code is not the user's words.
+ * A note without room for it stays as it is: the app would take none that is longer.
+ */
 export function quoted(note: string | null, path: string, line: number): string {
   const before = note?.trimEnd();
-  return `${before ? `${before}\n` : ''}${path}:${line}: `;
+  const longer = `${before ? `${before}\n` : ''}${path}:${line}: `;
+  return note && longer.length > NOTE ? note : longer;
 }
 
 /** The arrow keys go from number to number. As stops of Tab, a long change would hold the user in it. */
