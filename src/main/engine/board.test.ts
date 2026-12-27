@@ -1590,6 +1590,25 @@ describe('forged', () => {
     }
   });
 
+  it('keeps what the owner looks at first in a change', () => {
+    const root = projects();
+    const read = (held: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), held } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc.' },
+      { stops: 'release', said: 'It brings in left.' },
+    ];
+
+    expect(read(held)).toEqual(change({ held }));
+    // A line without words, or that stops nothing, is none.
+    expect(read([...held, { stops: 'all', said: 'x' }, { stops: 'push', said: ' ' }, 7])).toEqual(
+      change({ held }),
+    );
+    expect(read([])).toEqual(change());
+  });
+
   it('keeps what a second model said of a change', () => {
     const root = projects();
     const read = (review: unknown) => {
@@ -2225,6 +2244,10 @@ describe('checked', () => {
     const lint = { name: 'lint', ok: false, secs: 4, out: 'a fault in old.js' };
 
     expect(read([{ ...lint, alone: true }])).toEqual([{ ...lint, alone: true }]);
+    // Only a step that passed can have run no test.
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
+    const none = { name: 'test', ok: true, secs: 1, out: null, empty: true };
+    expect(read([none])).toEqual([none]);
     // The file can be changed by hand: any other value is no mark, and a check that passed has none.
     expect(read([{ ...lint, alone: 'yes' }])).toEqual([lint]);
     expect(read([{ name: 'lint', ok: true, secs: 4, out: null, alone: true }])).toEqual([

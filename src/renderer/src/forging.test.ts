@@ -32,6 +32,7 @@ import {
   unturned,
   verdict,
   way,
+  watched,
 } from './forging';
 
 const at = '2026-12-25T09:30:00.000Z';
@@ -225,12 +226,37 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
     expect(shipped(undefined)).toBeNull();
     expect(shipped(left('empty'))).toBeNull();
+  });
+
+  it('says what to look at first in a change, until it is on the main branch', () => {
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc.' },
+      { stops: 'release', said: 'It brings in left.' },
+    ] as const;
+    const list = held.map(({ said }) => said);
+    const waits = change({ held: [...held] });
+
+    expect(shipped(waits)?.said).toBe(
+      'GritShip pushed nothing: there is something in this change to look at first. The button at the top commits it and pushes its branch to GitHub.',
+    );
+    expect(watched(waits)).toEqual({ said: 'Look at this first:', list });
+    // What only the main branch waits for was not the reason that nothing was pushed.
+    expect(shipped(change({ held: [held[1]] }))?.said).toBe(shipped(change())?.said);
+
+    const { pushed } = sent as Extract<Forged, { ok: true }>;
+    expect(watched(change({ held: [...held], pushed }))).toEqual({
+      said: 'GritShip puts no such change on the main branch by itself. Before you merge it, look at this:',
+      list,
+    });
+    expect(watched(change())).toBeNull();
+    expect(watched(left('empty'))).toBeNull();
+    expect(watched(undefined)).toBeNull();
   });
 
   it('says where the change is after a push, and what the button opens', () => {
@@ -578,7 +604,7 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
+      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
 
     expect(mandate({ on: false, url: null })).toBe(
       `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,

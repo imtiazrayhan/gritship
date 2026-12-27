@@ -77,6 +77,8 @@ export interface Step {
    * a step says nothing about the change, and the checks after it ran.
    */
   alone?: true;
+  /** There on a step that passed and ran no test. */
+  empty?: true;
 }
 
 /** Why no check ran on a change. */
@@ -313,6 +315,16 @@ export type Review =
     })
   | Unread;
 
+/**
+ * Something in a change that the owner looks at first, in a sentence. `stops` says how far the
+ * change goes without that look. `push`: nothing leaves this Mac. `release`: it gets its pull
+ * request, and does not go to the main branch.
+ */
+export interface Held {
+  stops: 'push' | 'release';
+  said: string;
+}
+
 /** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
@@ -334,6 +346,8 @@ export type Forged =
       fixes?: Fixes;
       /** Not there while a check fails on the change, and when no second model is there. */
       review?: Review;
+      /** Not there when nothing in the change needs a look of the owner, and while its checks fail. */
+      held?: Held[];
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
       /** Not there unless a release of the change was tried. */

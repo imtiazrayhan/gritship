@@ -2943,6 +2943,58 @@ describe('the push', () => {
     });
   });
 
+  it('says on the task what the owner looks at first, and pushes the change when the owner says so', async () => {
+    const at = projects();
+    signed();
+    await sound(at, (dir) => {
+      fixLink(dir);
+      fs.symlinkSync('/etc/hosts', path.join(dir, 'näme "of" a link'));
+    });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      review: { read: true, found: [] },
+      held: [
+        {
+          stops: 'push',
+          said: 'It changes näme "of" a link, which is a link to another file or to another repo.',
+        },
+      ],
+    });
+    expect(there(at)).toBeNull();
+
+    await publish('thing', 1, at.root);
+
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+  });
+
+  it('pushes the repair of a script that the task is there for, and says so in the pull request', async () => {
+    const at = projects([old(1, { repairs: { script: 'test', out: 'no such option' } })]);
+    signed();
+    const put = (dir: string, test: string) =>
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test } }));
+    put(at.from, 'vitest --old');
+    gitIn(at.from, 'add', '-A');
+    gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+    const github = gh();
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: (dir) => put(dir, 'vitest run') }, { value: fine }).ask,
+      check: inTurn(passed).check,
+      open: github.open,
+    });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      pushed: { ok: true },
+      held: [{ stops: 'release' }],
+    });
+    expect(github.got[0]?.form.body).toContain(
+      'Look at this in the change first:\n- It changes the script test in package.json. The checks are such scripts.',
+    );
+  });
+
   it('pushes a change when the owner asks for it', async () => {
     const at = projects();
     signed();
@@ -3444,6 +3496,55 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('released');
       expect(github.got).toHaveLength(1);
       expect(at.log()[0]).toMatchObject({ did: 'ended', end: 'pushed', failed: null, pull: 12 });
+    });
+
+    it('releases no change by itself with something to look at in it, and makes a pull request for it', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      fs.writeFileSync(path.join(at.from, 'package.json'), '{}');
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'a package');
+      const began = tip(at);
+      const github = gh();
+
+      await releasing(
+        at,
+        live(true),
+        waits(),
+        (dir) =>
+          fs.writeFileSync(
+            path.join(dir, 'package.json'),
+            JSON.stringify({ dependencies: { '@some/one': '1.0.0' } }),
+          ),
+        github.open,
+      );
+
+      expect(tip(at)).toBe(began);
+      expect(at.task(1)?.forged).toMatchObject({
+        held: [{ stops: 'release' }],
+        pushed: { ok: true },
+        opened: { ok: true, number: 12 },
+      });
+      expect(at.task(1)?.forged).not.toHaveProperty('released');
+      expect(github.got[0]?.form.body).toContain('- It brings in @some/one, which');
+    });
+
+    it('releases a new page with its structured data, its canonical link and its entry in the sitemap', async () => {
+      const at = projects();
+      signed();
+      on(at);
+
+      await releasing(at, live(true), waits(), (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'guide.html'),
+          '<link rel="canonical" href="https://thing.example/guide">\n<script type="application/ld+json">\n{ "@context": "https://schema.org", "@type": "Article" }\n</script>\n',
+        );
+        fs.writeFileSync(path.join(dir, 'sitemap.xml'), '<urlset>\n<url></url>\n</urlset>\n');
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, commit: tip(at) } });
+      expect(at.task(1)?.forged).not.toHaveProperty('held');
     });
 
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {

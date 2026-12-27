@@ -28,6 +28,7 @@ import {
   tally,
   unmade,
   verdict,
+  watched,
 } from './forging';
 import { Bullets, More, Panel } from './Parts';
 
@@ -209,6 +210,7 @@ export function Work({
   const out = launched(did, releasing);
   const trial = did?.ok && did.released?.ok ? did.released.trial : undefined;
   const pull = pulled(did);
+  const first = watched(did);
   const checks = did?.ok ? did.checks : undefined;
   const printed = printout(checks);
   const proved = printout(trial?.end);
@@ -481,6 +483,16 @@ export function Work({
               </p>
             ) : (
               <p className={sent.problem ? 'note problem' : 'note'}>{sent.said}</p>
+            )}
+            {first && !here && (
+              <>
+                <p className="note">{first.said}</p>
+                <ol className="found">
+                  {first.list.map((one) => (
+                    <li key={one}>{one}</li>
+                  ))}
+                </ol>
+              </>
             )}
             {out && <p className={out.problem ? 'note problem' : 'note'}>{out.said}</p>}
             {switched(trial?.end, trial?.script).map((said) => (

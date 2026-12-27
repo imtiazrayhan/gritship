@@ -16,6 +16,7 @@ import type {
   Filed,
   Fixes,
   Forged,
+  Held,
   Opened,
   Pushed,
   Reading,
@@ -56,10 +57,12 @@ import {
   reviewed,
   rewatched,
   text,
+  weighed,
   workerOf,
 } from './board';
 import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
+import { apart, RAW, testing, touches, weigh, whole } from './diffGate';
 import { told } from './direct';
 import { exec, halted, Stopped, withScope } from './exec';
 import { note } from './log';
@@ -1144,43 +1147,20 @@ async function once(
     if (!further(failed, ended?.ran ? ended.steps : [])) stale += 1;
   }
   after = await second();
-  const held = await waits();
+  after = await judged();
   after = await again();
   after = await offered();
   if (!after.ok && after.why === 'gone') await clear();
   return after;
 
-  /**
-   * True when something in the change itself has it wait for the owner, whatever the checks and
-   * the reading say of it.
-   */
-  async function waits(): Promise<boolean> {
-    const change = standing();
-    if (!change || halted() || !proved(change)) return true;
-    // The change is all that the work did since the commit that it began from. HEAD is not that
-    // commit once a push committed a part of it: the owner can push with the button, and then
-    // have Forge go on. Without that name, as in a folder of an earlier GritShip, git fails
-    // here, and the change waits. A moved file counts under both its names.
-    const admin = adminOf(clone, id);
-    const paths = await inWork(admin, work, [
-      'diff',
-      '--cached',
-      '--name-status',
-      '--no-renames',
-      '-z',
-      baseOf(id),
-    ]);
-    if (paths.code !== 0) return true;
-    const parts = paths.out.split('\0');
-    const touched: Touched[] = [];
-    for (let n = 0; n + 1 < parts.length; n += 2) {
-      touched.push({ how: parts[n] ?? '', file: parts[n + 1] ?? '' });
-    }
-    // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
-    // A change in that folder is looked at first.
-    if (touched.some(({ file }) => /^\.github\//i.test(file))) return true;
-    // "Every check passed" proves less for a change that decides how the checks run.
-    return steers(admin, work, baseOf(id), touched);
+  /** What in the change itself the owner looks at first, whatever the checks and the reading say. */
+  async function judged(): Promise<Forging> {
+    if (!after.ok || halted()) return after;
+    const task = after.board.tasks.find((one) => one.id === id);
+    const change = task?.forged;
+    if (!task || !change?.ok || !proved(change)) return after;
+    const held = await looks(clone, work, task, change);
+    return told(weighed(project.name, id, change.at, held, io.root));
   }
 
   /**
@@ -1189,10 +1169,10 @@ async function once(
    * GitHub when nothing is found in it. Any other corrected change waits for the owner anyway.
    */
   async function again(): Promise<Forging> {
-    if (!after.ok || halted() || held) return after;
+    if (!after.ok || halted()) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
-    if (!task || !change?.ok || !proved(change)) return after;
+    if (!task || !change?.ok || !proved(change) || stays(change)) return after;
     const first = change.review;
     // Where the agent and the reader do not agree, the owner decides, and not another reading.
     if (!first?.read || first.then !== 'fixed' || first.left || first.again) return after;
@@ -1203,10 +1183,10 @@ async function once(
 
   /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
-    if (!after.ok || halted() || held) return after;
+    if (!after.ok || halted()) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
-    if (!task || !change?.ok || !proved(change)) return after;
+    if (!task || !change?.ok || !proved(change) || stays(change)) return after;
     // What was read is what goes out. The folder can hold something else by now.
     if (!settled(change.review, await tree(adminOf(clone, id), work).catch(() => null))) {
       return after;
@@ -1218,10 +1198,8 @@ async function once(
     // Only here, after a push that the agent made by itself, is a change released or gets a pull
     // request. What the owner pushes with the button goes to its branch and no further.
     const to = stateOf(folder);
-    // The main branch gets only a change that every check passed on. One whose check fails
-    // without the change too is proven by less, and gets a pull request.
-    const proven = change.checks?.ran === true && change.checks.steps.every((step) => step.ok);
-    if (to.on && to.url && proven) {
+    // The main branch gets only a change in which there is nothing for the owner to look at.
+    if (to.on && to.url && !change.held?.length) {
       now.step = 'release';
       const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
       const out = await release(folder, task, sent, to.url, io, now, note);
@@ -1298,74 +1276,51 @@ async function once(
   }
 }
 
-/** One file of a change as git names it: `A` for a new file, `D` for one that is gone, `M` or `T` for one that was there. */
-interface Touched {
-  how: string;
-  file: string;
-}
-
-/** The scripts that the text of a package.json names. Null when the text cannot be read as one. */
-function scriptsOf(text: string): Record<string, unknown> | null {
-  try {
-    // npm reads a file that begins with a byte order mark.
-    const all: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
-    if (!isRecord(all)) return null;
-    return isRecord(all['scripts']) ? all['scripts'] : {};
-  } catch {
-    return null;
+/** What the owner looks at first in a change, as `weigh` finds it in what git says of the change. */
+async function looks(clone: string, work: string, task: Task, change: Made): Promise<Held[]> {
+  const admin = adminOf(clone, task.id);
+  // The change is all that the work did since the commit that it began from. HEAD is not that
+  // commit once a push committed a part of it: the owner can push with the button, and then
+  // have Forge go on.
+  const base = baseOf(task.id);
+  const told = await inWork(admin, work, ['diff', '--cached', ...RAW, base]);
+  const touched = told.code === 0 ? touches(told.out) : null;
+  if (!touched) {
+    const said =
+      'GritShip cannot tell what the change is: git does not name the commit that the work began from.';
+    return [{ stops: 'push', said }];
   }
-}
-
-/**
- * The settings files of npm, pnpm, yarn and bun. Each can say how a script runs. With the line
- * `script-shell=/usr/bin/true` in `.npmrc`, npm starts that program in the place of every script,
- * and each check passes.
- */
-const SETTINGS = ['.npmrc', '.yarnrc', '.yarnrc.yml', 'bunfig.toml', 'pnpm-workspace.yaml'];
-
-/**
- * True when a change decides how the checks run. The checks are scripts of package.json. They
- * are read from the change itself, and npm, pnpm, yarn or bun runs them. So this change is one:
- * it touches a settings file of one of those tools, or it leaves a script of a package.json other
- * than it was at `base`, takes one away, or adds one that runs before or after a script that
- * was there, as npm runs `pretest` and `posttest` around `test`. A script that a change only
- * adds is none of those. True also where git cannot tell.
- *
- * It finds no test that a change emptied and no rule of a linter that it switched off. Those are
- * for the second reader. It finds the ways in which no check runs at all.
- */
-async function steers(
-  admin: string,
-  work: string,
-  base: string,
-  touched: readonly Touched[],
-): Promise<boolean> {
-  for (const { how, file } of touched) {
-    const named = path.posix.basename(file);
-    // A Mac does not tell `.NPMRC` from `.npmrc`, and a tool reads the file under either name.
-    const name = named.toLowerCase();
-    if (SETTINGS.includes(name)) return true;
-    if (name !== 'package.json') continue;
-    if (named !== name) return true;
-    // A new package has no script that was there.
-    if (how === 'A') continue;
-    const before = await inWork(admin, work, ['show', `${base}:${file}`]);
-    const was = before.code === 0 ? scriptsOf(before.out) : null;
-    if (!was) return true;
-    if (!Object.keys(was).length) continue;
-    const after = how === 'D' ? null : await inWork(admin, work, ['show', `:${file}`]);
-    const is = after?.code === 0 ? scriptsOf(after.out) : null;
-    if (!is) return true;
-    for (const [script, text] of Object.entries(was)) {
-      if (!Object.hasOwn(is, script) || is[script] !== text) return true;
-    }
-    for (const script of Object.keys(is)) {
-      const [, around] = /^(?:pre|post)(.+)$/.exec(script) ?? [];
-      if (around && !Object.hasOwn(was, script) && Object.hasOwn(was, around)) return true;
-    }
+  const show = async (what: string) => {
+    const did = await inWork(admin, work, ['show', what]);
+    return did.code === 0 ? did.out : null;
+  };
+  const texts = new Map<string, { was: string | null; is: string | null }>();
+  for (const one of touched.filter(whole)) {
+    texts.set(one.file, {
+      was: one.how === 'A' ? null : await show(`${base}:${one.file}`),
+      is: one.how === 'D' ? null : await show(`:${one.file}`),
+    });
   }
-  return false;
+  const steps = change.checks?.ran ? change.checks.steps : [];
+  // Asked only for a check that ran no test. A repo without a test has none to run.
+  const files = steps.some((step) => step.empty)
+    ? await inWork(admin, work, ['ls-tree', '-r', '-z', '--name-only', base])
+    : null;
+  const owner = (task.notes ?? []).filter((one) => !one.by).map((one) => one.text);
+  return weigh({
+    touched,
+    texts,
+    words: [task.title, task.why, task.evidence, task.todo, task.done, ...owner].join('\n'),
+    repairs: task.repairs?.script,
+    steps,
+    tests: files !== null && files.out.split('\0').some(testing),
+    read: READ,
+  });
 }
+
+/** True when the change stays on this Mac until the owner looked at it. */
+const stays = (change: Made): boolean =>
+  change.held?.some(({ stops }) => stops === 'push') === true;
 
 /**
  * True when the checks leave a change free to go to GitHub without a look of the owner first:
@@ -1954,9 +1909,19 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
 
 /** What a pull request says of a task: why it matters, what was to do and when it is done. */
 const wordsFor = (task: Task) =>
-  [task.why, task.todo, task.done && `Done when: ${task.done}`, unproven(task)]
+  [task.why, task.todo, task.done && `Done when: ${task.done}`, first(task), unproven(task)]
     .filter(Boolean)
     .join('\n\n');
+
+/** What a pull request says of the things in its change to look at first. Empty without one. */
+function first(task: Task): string {
+  const change = task.forged?.ok ? task.forged : undefined;
+  // `unproven` says that one in more words.
+  const lone = apart(change?.checks?.ran ? change.checks.steps : []);
+  const held = (change?.held ?? []).filter(({ said }) => said !== lone);
+  if (!held.length) return '';
+  return ['Look at this in the change first:', ...held.map(({ said }) => `- ${said}`)].join('\n');
+}
 
 /** What a pull request says of the checks that say nothing about its change. Empty without one. */
 function unproven(task: Task): string {

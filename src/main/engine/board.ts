@@ -15,6 +15,7 @@ import type {
   Fixes,
   Limits,
   Forged,
+  Held,
   Listed,
   Mark,
   Marks,
@@ -416,6 +417,7 @@ export function checksOf(value: unknown): Checks | null {
         out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
         // Only a step that failed can fail without the change too.
         ...(!one['ok'] && one['alone'] === true ? { alone: true as const } : {}),
+        ...(one['ok'] && one['empty'] === true ? { empty: true as const } : {}),
       });
     }
     if (!steps.length) return null;
@@ -436,6 +438,16 @@ export function checksOf(value: unknown): Checks | null {
     ...marked,
   };
 }
+
+/** What the owner looks at first in a change, as it was saved. What does not show is left out. */
+const heldOf = (value: unknown): Held[] =>
+  (Array.isArray(value) ? (value as unknown[]) : [])
+    .flatMap((one): Held[] => {
+      const said = isRecord(one) ? line(one['said'], 500) : '';
+      const stops = isRecord(one) ? one['stops'] : null;
+      return said && (stops === 'push' || stops === 'release') ? [{ stops, said }] : [];
+    })
+    .slice(0, 30);
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
 const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
@@ -638,6 +650,7 @@ export function forgedOf(value: unknown): Forged | null {
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
+    const held = heldOf(value['held']);
     const pushed = pushedOf(value['pushed']);
     // Only a change that is on GitHub can be released.
     const released = pushed?.ok ? releasedOf(value['released']) : null;
@@ -657,6 +670,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
+      ...(held.length ? { held } : {}),
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
       ...(opened ? { opened } : {}),
@@ -1481,6 +1495,23 @@ export function reviewed(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, review } }
+        : not('gone'),
+    ),
+  );
+}
+
+/** Writes on a task what the owner looks at first in the change that was made at `at`. */
+export function weighed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  held: Held[],
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, held } }
         : not('gone'),
     ),
   );

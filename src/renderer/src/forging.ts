@@ -435,8 +435,11 @@ export function shipped(
   if (!did?.ok) return null;
   const push = did.pushed;
   if (!push) {
+    const button = 'The button at the top commits it and pushes its branch to GitHub.';
     return {
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: did.held?.some(({ stops }) => stops === 'push')
+        ? `GritShip pushed nothing: there is something in this change to look at first. ${button}`
+        : `GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. ${button}`,
       problem: false,
       sent: false,
     };
@@ -498,6 +501,20 @@ export function pulled(
     }
   })();
   return { said: `${why} GritShip does not try again by itself. ${BY_HAND}`, problem: true };
+}
+
+/**
+ * What the user looks at first in a change, with the line above that list. Null when there is
+ * nothing, and for a change that is on the main branch.
+ */
+export function watched(did: Forged | undefined): { said: string; list: string[] } | null {
+  if (!did?.ok || !did.held?.length || did.released?.ok) return null;
+  return {
+    said: did.pushed?.ok
+      ? 'GritShip puts no such change on the main branch by itself. Before you merge it, look at this:'
+      : 'Look at this first:',
+    list: did.held.map(({ said }) => said),
+  };
 }
 
 /** What the button says that opens a page of GitHub for a pushed change. */
@@ -641,7 +658,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
+    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url
