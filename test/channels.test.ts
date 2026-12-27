@@ -268,8 +268,10 @@ describe('the channels between the page and the app', () => {
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
     expect(main).toContain(
-      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));',
+      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }), strain);',
     );
+    // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
+    expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);
     // Each of the three is named in its import and in that one place, and nowhere else.
     for (const name of ['round', 'tick', 'watch', 'runAgent']) {
       const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
@@ -345,13 +347,16 @@ describe('the channels between the page and the app', () => {
   });
 
   // The run of Beacon in the engine asks no search engine by itself: without what asks one, it is
-  // the check of the pages alone. The tests above hold that Helm and a new project start Beacon
-  // with it too.
-  it('has Beacon run with what asks a search engine, whoever starts it: the page, or Helm', () => {
+  // the check of the pages alone. The same holds for what looks at the live site. The tests above
+  // hold that Helm and a new project start Beacon with both too.
+  it('has Beacon run with what asks a search engine and what looks at the live site, whoever starts it: the page, or Helm', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
     expect(main).toMatch(/import \{ suggest \} from '\.\/engine\/suggest';/);
-    expect(main).toContain('const startBeacon = (name: unknown) => runBeacon(name, { suggest });');
+    expect(main).toMatch(/import \{ site \} from '\.\/engine\/seo';/);
+    expect(main).toContain(
+      'const startBeacon = (name: unknown) => runBeacon(name, { suggest, site: site() });',
+    );
     expect(main).toContain("answer('beacon:run', (name) => startBeacon(name));");
     // The import and that one use, of each: nothing else reaches a search engine through it, the
     // page has no way to it, and Beacon has no run without it.

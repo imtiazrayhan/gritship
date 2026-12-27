@@ -77,6 +77,7 @@ import {
   answer as answerMail,
   conversation,
   conversations,
+  checked as checkedMail,
   known as mailOf,
   post,
   read as readMail,
@@ -94,10 +95,12 @@ import {
   talk,
   type Doors,
 } from './engine/mailbox';
+import { follow, strain } from './engine/power';
 import { correct } from './engine/profile';
 import { list, remove as removeProject } from './engine/project';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, setUrl, turn as turnRelease } from './engine/release';
+import { site } from './engine/seo';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
 import {
   edit as editDraft,
@@ -414,8 +417,11 @@ const startAgent = (name: unknown, id: unknown) =>
 /** Has Radar run, for the page or for Helm, with what measures the live page for it. */
 const startRadar = (name: unknown) => radar(name, { measure });
 
-/** Has Beacon run, for the page or for Helm, with what asks a search engine what people type. */
-const startBeacon = (name: unknown) => runBeacon(name, { suggest });
+/** Looks which DNS records the sender lacks. It is advice, so a look that fails says nothing. */
+const lookAtMail = () => checkedMail().catch(() => []);
+
+/** Has Beacon run, for the page or for Helm, with what asks a search engine what people type, and with what looks at the live site. */
+const startBeacon = (name: unknown) => runBeacon(name, { suggest, site: site() });
 
 /** What the first round of a new project gets, which begins without the page. */
 const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
@@ -576,7 +582,12 @@ function start(): void {
   answer('signal:send', (name, id, service) =>
     send(name, id, service, (...email) => post(...email, vault)),
   );
-  answer('mail:known', () => mailOf());
+  // At once, for the buttons that send wait for it. A new look at the DNS records of the sender is
+  // for the next answer: it can take three seconds.
+  answer('mail:known', () => {
+    void lookAtMail();
+    return mailOf();
+  });
   // What the owner typed is checked where it is read. It holds a secret, and no answer does.
   answer('mail:connect', (form) => connectMail(form, vault));
   answer('mail:remove', (service) => removeMail(service));
@@ -618,7 +629,11 @@ function start(): void {
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
-  watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));
+  // It has no look while the Mac sleeps, and waits while the Mac is hot, low on battery or out of
+  // memory.
+  follow(powerMonitor);
+  watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }), strain);
+  void lookAtMail();
 
   // A release whose watch an earlier start did not see the end of: the page is watched once
   // more, and the task says what it did. A page that stopped answering is the one case in which

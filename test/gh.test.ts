@@ -23,12 +23,13 @@ const code = new Map(
 );
 const pull = code.get('engine/pull.ts') ?? '';
 const github = code.get('engine/github.ts') ?? '';
+const doctor = code.get('doctor.ts') ?? '';
 /** The files whose code holds something. */
 const holding = (what: RegExp) =>
   [...code].filter(([, text]) => what.test(text)).map(([file]) => file);
 
 describe('gh', () => {
-  it('is looked for in one place, and started in two', () => {
+  it('is looked for in one place, and started in three', () => {
     expect(code.size).toBeGreaterThan(10);
     // The name of the program as a word of its own, in any kind of quotes or at the end of a path.
     expect(holding(/['"`/]gh['"`]/)).toEqual(['engine/pull.ts']);
@@ -36,9 +37,16 @@ describe('gh', () => {
     // Programs are started through `exec` alone, and this file starts one.
     expect(holding(/node:child_process/)).toEqual(['engine/exec.ts']);
     expect(pull.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
-    // The other one takes what it needs to start gh from there, and nobody else does.
-    expect(holding(/\bfind\b[^;]*from '\.\/pull'/)).toEqual(['engine/github.ts']);
-    expect(holding(/\bSTART\b/).sort()).toEqual(['engine/github.ts', 'engine/pull.ts']);
+    // The other two take what they need to start gh from there, and nobody else does.
+    expect(holding(/\bfind\b[^;]*from '\.(?:\/engine)?\/pull'/).sort()).toEqual([
+      'doctor.ts',
+      'engine/github.ts',
+    ]);
+    expect(holding(/\bSTART\b/).sort()).toEqual([
+      'doctor.ts',
+      'engine/github.ts',
+      'engine/pull.ts',
+    ]);
     expect(github.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
   });
 
@@ -76,6 +84,19 @@ describe('gh', () => {
       'read(ASKS.issues(repo)',
     ]);
     expect(github.match(/\bASKS\b/g)).toHaveLength(4);
+  });
+
+  it('is asked by the screen of the AI tools only whether it has a sign-in', () => {
+    expect(doctor.match(/(?<!\.)\bexec\(/g)).toHaveLength(1);
+    // That one place gives gh its limits, and each list of words that goes through it stands here.
+    expect(doctor).toMatch(/exec\(bin, args, \{ \.\.\.START, timeout: QUICK \}\)/);
+    expect(doctor.match(/\bask\(\w+, \[[^\]]*\]/g)).toEqual([
+      "ask(xcode, ['-p']",
+      "ask(bin, ['config', '--get', `user.${word}`]",
+      "ask(bin, ['auth', 'status', '--hostname', 'github.com']",
+    ]);
+    // gh prints the token itself with this word.
+    expect(doctor).not.toMatch(/show-token/);
   });
 
   it('never reads the alerts of secret scanning, which hold the secrets', () => {
