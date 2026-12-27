@@ -1051,6 +1051,20 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint']);
   });
 
+  it('blames no change when the owner stopped the run on the repo without it', async () => {
+    const { steps, io } = runner({ lint: { code: 1 } });
+    // The stop ends that run, so it cannot say whether the check fails there too.
+    const alone = () => {
+      stopScope('thing');
+      return Promise.resolve(false);
+    };
+
+    const did = await withScope('thing', () => check(full, io, undefined, { alone }));
+
+    expect(did).toEqual({ ran: false, at: date, why: 'failed', detail: 'They were stopped' });
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint']);
+  });
+
   it('starts no step for work that the owner stopped before', async () => {
     const { steps, io } = runner();
     // The Stop button of the project, pressed while GritShip asks launchd about its marks: a
