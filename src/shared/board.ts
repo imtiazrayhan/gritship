@@ -227,6 +227,16 @@ export type Undone =
   | { ok: true; at: string; commit: string }
   | { ok: false; at: string; why: Exclude<Unreleased, 'down'>; detail: string | null };
 
+/**
+ * What the live page did when GritShip watched it once more: the app was closed during the watch
+ * of a release, and was started again. `at` is when that second watch ended, as an ISO date.
+ */
+export interface Seen {
+  at: string;
+  /** True when the page still answered at the end. False when it stopped answering. */
+  up: boolean;
+}
+
 /** The test of the owner against the live site, which runs after a release whose page held. */
 export interface Trial {
   /** The script of package.json that the owner named. */
@@ -257,6 +267,8 @@ export type Released =
        * its end.
        */
       test: 'held' | 'broke' | null;
+      /** Only there after a test that the app did not see the end of, and a later start of the app. */
+      seen?: Seen;
       /** Only there after a page that held, and when the owner named a script. */
       trial?: Trial;
       /** Only there after a page that broke, or a script of the owner that failed. */

@@ -558,13 +558,22 @@ export function launched(
         };
   }
   if (out.test === null) {
-    return watching
+    if (watching) {
+      return {
+        said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.`,
+        problem: false,
+      };
+    }
+    const closed = `${pushed} The look at the live page did not end: the app was closed before.`;
+    const seen = out.seen;
+    if (!seen) return { said: `${closed} Look at ${out.url} yourself. ${hand}`, problem: true };
+    return seen.up
       ? {
-          said: `${pushed} It now looks at ${out.url} every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.`,
+          said: `${closed} When GritShip started again, it looked at ${out.url} for 10 more minutes, and the page still answered on ${moment(seen.at, zone)}. That shows that the page is up. It does not show that the change is right.`,
           problem: false,
         }
       : {
-          said: `${pushed} The look at the live page did not end: the app was closed before. Look at ${out.url} yourself. ${hand}`,
+          said: `${closed} When GritShip started again, it looked at ${out.url} once more, and on ${moment(seen.at, zone)} the page had stopped answering. GritShip did not undo the release: it does not know what happened to the page while the app was closed. ${hand}`,
           problem: true,
         };
   }

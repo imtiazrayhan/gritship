@@ -27,6 +27,7 @@ import type {
   Records,
   Released,
   Review,
+  Seen,
   Step,
   Subject,
   Task,
@@ -524,6 +525,13 @@ function undoneOf(value: unknown): Undone | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
+/** What a second watch of the live page saw, as it was saved. Null when it does not show. */
+function seenOf(value: unknown): Seen | null {
+  return isRecord(value) && isDate(value['at']) && typeof value['up'] === 'boolean'
+    ? { at: value['at'], up: value['up'] }
+    : null;
+}
+
 /** How the test of the owner against the live site ended, as it was saved. Null when it does not show. */
 function trialOf(value: unknown): Trial | null {
   const script = isRecord(value) ? line(value['script'], 64) : '';
@@ -548,6 +556,8 @@ function releasedOf(value: unknown): Released | null {
     const base = branchName(value['base']);
     if (!commit || !base) return null;
     const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
+    // The page is watched a second time only after a watch that did not end.
+    const seen = test === null ? seenOf(value['seen']) : null;
     // The script of the owner runs only after a page that held.
     const trial = test === 'held' ? trialOf(value['trial']) : null;
     // Only a release after which one of the two tests failed is undone.
@@ -559,6 +569,7 @@ function releasedOf(value: unknown): Released | null {
       base,
       url,
       test,
+      ...(seen ? { seen } : {}),
       ...(trial ? { trial } : {}),
       ...(undo ? { undo } : {}),
     };
@@ -1372,6 +1383,28 @@ export function released(
         ? { ...task, forged: { ...task.forged, released: result } }
         : not('gone'),
     ),
+  );
+}
+
+/**
+ * Writes on a task what the live page did when it was watched once more, after a watch of the
+ * release that did not end. A watch that ended meanwhile keeps what it says: another GritShip
+ * can be at work on the same projects.
+ */
+export function rewatched(
+  name: unknown,
+  id: unknown,
+  at: string,
+  seen: Seen,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const out = task.forged?.ok && task.forged.at === at ? task.forged.released : undefined;
+      return task.forged?.ok && out?.ok && out.test === null
+        ? { ...task, forged: { ...task.forged, released: { ...out, seen } } }
+        : not('gone');
+    }),
   );
 }
 

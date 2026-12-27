@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeNote } from './notify';
+import { summarizeNote, summarizeRewatch } from './notify';
 
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -85,5 +85,15 @@ describe('summarizeNote', () => {
         ran: { ok: true, at, by: 'claude', added: 0, left: 0, summary: '' },
       }),
     ).toBeNull();
+  });
+});
+
+describe('summarizeRewatch', () => {
+  it('notifies when the live page gives no answer after a release whose watch did not end', () => {
+    expect(summarizeRewatch('my app', 7)).toEqual({
+      title: 'my app: Live page gives no answer',
+      body: 'Task 7 was released before GritShip was closed. Its live page gives no answer now, and the release was not undone.',
+      hash: '#/p/my%20app/tasks/7',
+    });
   });
 });

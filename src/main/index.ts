@@ -37,6 +37,7 @@ import {
   patch,
   publish,
   recheck,
+  rewatch,
   work,
 } from './engine/forge';
 import {
@@ -101,7 +102,7 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
-import { deliverNotice, summarizeNote } from './notify';
+import { deliverNotice, summarizeNote, summarizeRewatch } from './notify';
 import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
 import { launchWorktree, revealWorktree } from './reveal';
@@ -441,6 +442,16 @@ function start(): void {
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
   // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
   watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }));
+
+  // A release whose watch an earlier start did not see the end of: the page is watched once
+  // more, and the task says what it did. A page that stopped answering is the one case in which
+  // the owner has to act, so only that one is a notification.
+  void rewatch((projectName, task, up) => {
+    notifyChanged(projectName);
+    if (!up && readPrefs().notifications) {
+      deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
+    }
+  });
 
   try {
     if (canLogin()) correctLogin();

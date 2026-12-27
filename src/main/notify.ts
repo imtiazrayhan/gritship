@@ -61,6 +61,19 @@ export function summarizeNote(projectName: string, entry: Logged): Notice | null
   return null;
 }
 
+/**
+ * Builds the notification for a release whose watch an earlier start of the app did not see the
+ * end of, when the live page gave no answer in the watch after the next start. No log entry
+ * stands for this: no agent worked.
+ */
+export function summarizeRewatch(projectName: string, task: number): Notice {
+  return {
+    title: `${projectName}: Live page gives no answer`,
+    body: `Task ${task} was released before GritShip was closed. Its live page gives no answer now, and the release was not undone.`,
+    hash: projectHash(projectName, `/tasks/${task}`),
+  };
+}
+
 /** Displays a native macOS notification if supported and navigates on click. */
 export function deliverNotice(notice: Notice, onClick: (hash: string) => void): void {
   if (!Notification.isSupported()) return;

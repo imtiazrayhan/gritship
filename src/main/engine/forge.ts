@@ -51,6 +51,7 @@ import {
   pushed,
   released,
   reviewed,
+  rewatched,
   text,
   workerOf,
 } from './board';
@@ -60,7 +61,7 @@ import { told } from './direct';
 import { exec, halted, Stopped, withScope } from './exec';
 import { note } from './log';
 import { find, line, live, short } from './profile';
-import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
+import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
 import { fine, holds, hosts, online, PACE, stateOf } from './release';
 
@@ -1390,6 +1391,41 @@ async function release(
   } catch (error) {
     return not('failed', reason(error));
   }
+}
+
+/**
+ * Watches the live page once more for each release whose watch did not end: the app was closed,
+ * or it crashed, during the watch. The app calls this when it starts. What the page did is
+ * written on the task, and `found` hears of it.
+ *
+ * Nothing is undone here, also when the page stopped answering. The watch that undoes a release
+ * sees the page before the release and all the time after it. Here nobody knows what happened to
+ * the page and to the main branch while the app did not run, so the owner decides.
+ *
+ * Ends when each watch ended. A watch that the app does not see the end of this time either is
+ * made again at the next start.
+ */
+export async function rewatch(
+  found: (project: string, task: number, up: boolean) => void = () => {},
+  given: Partial<Io> = {},
+): Promise<void> {
+  const io = ready(given);
+  const watches: Promise<void>[] = [];
+  for (const project of list(io.root)) {
+    for (const task of boardOf(project.name, io.root).tasks) {
+      const change = task.forged;
+      const out = change?.ok ? change.released : undefined;
+      if (!change?.ok || !out?.ok || out.test !== null || out.seen) continue;
+      watches.push(
+        holds(out.url, io.look, io.pause, io.online).then((up) => {
+          const seen = { at: new Date().toISOString(), up };
+          const kept = rewatched(project.name, task.id, change.at, seen, io.root);
+          if (kept.ok) found(project.name, task.id, up);
+        }),
+      );
+    }
+  }
+  await Promise.all(watches);
 }
 
 /**

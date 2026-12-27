@@ -373,6 +373,21 @@ describe('the release', () => {
     });
   });
 
+  it('says what the page did when GritShip watched it once more after it was started again', () => {
+    const start =
+      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before.';
+    const seen = (up: boolean) => out({ test: null, seen: { at: '2026-12-26T08:10:00.000Z', up } });
+
+    expect(said(seen(true))).toEqual({
+      said: `${start} When GritShip started again, it looked at https://thing.example/ for 10 more minutes, and the page still answered on 26 December 2026 at 08:10. That shows that the page is up. It does not show that the change is right.`,
+      problem: false,
+    });
+    expect(said(seen(false))).toEqual({
+      said: `${start} When GritShip started again, it looked at https://thing.example/ once more, and on 26 December 2026 at 08:10 the page had stopped answering. GritShip did not undo the release: it does not know what happened to the page while the app was closed. To undo the release by hand, revert the commit abcdef0123 on the main branch.`,
+      problem: true,
+    });
+  });
+
   it('says that a release was undone, and that the change is still there', () => {
     const undo = { ok: true, at: '2026-12-25T09:49:00.000Z', commit: 'b'.repeat(40) };
 

@@ -11,7 +11,7 @@ import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf, work as workBeacon } from './beacon';
-import { close, comment, FILES, FOUND, known as boardOf } from './board';
+import { close, comment, FILES, FOUND, known as boardOf, released } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
@@ -31,6 +31,7 @@ import {
   recheck,
   ROUNDS,
   releaseRefusal,
+  rewatch,
   SHOWN,
   unsound,
   work as begin,
@@ -3031,6 +3032,87 @@ describe('the push', () => {
         forged: { released: { ok: true, commit, base: main(at), url, test: null } },
         now: { task: 1, step: 'release' },
         main: commit,
+      });
+    });
+
+    describe('after a watch that the app did not see the end of', () => {
+      /** Releases a change, and has the task say what it says when the app was closed during the watch. */
+      const closed = async (at: At) => {
+        await releasing(at, live(true));
+        const forged = at.task(1)?.forged;
+        const out = forged?.ok ? forged.released : undefined;
+        if (!forged?.ok || !out?.ok) throw new Error('Nothing was released.');
+        released('thing', 1, forged.at, { ...out, test: null }, at.root);
+        return { ...out, test: null };
+      };
+      /** Has the app start: each such page is watched once more. */
+      const started = async (at: At, page: ReturnType<typeof live>, time = waits()) => {
+        const found: unknown[] = [];
+        await rewatch((...one) => found.push(one), {
+          root: at.root,
+          look: page.look,
+          pause: time.pause,
+          online: () => Promise.resolve(true),
+        });
+        return found;
+      };
+
+      it('watches the live page once more when the app starts, and says that it answered', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        const out = await closed(at);
+        const commit = tip(at);
+        const page = live(true);
+        const time = waits();
+
+        const found = await started(at, page, time);
+
+        expect(page.asked).toEqual(Array.from({ length: LOOKS }, () => url));
+        expect(time.waited).toEqual(Array.from({ length: LOOKS }, () => PACE));
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { ...out, seen: { at: date, up: true } },
+        });
+        expect(found).toEqual([['thing', 1, true]]);
+        expect(tip(at)).toBe(commit);
+      });
+
+      it('says that the page gave no answer then, and undoes nothing', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        const out = await closed(at);
+        const commit = tip(at);
+        const page = live(false);
+
+        const found = await started(at, page);
+
+        expect(page.asked).toEqual(Array.from({ length: STRIKES }, () => url));
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({ released: { ...out, seen: { at: date, up: false } } });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(found).toEqual([['thing', 1, false]]);
+        // Nobody knows what happened to the page while the app did not run: the owner decides.
+        expect(tip(at)).toBe(commit);
+      });
+
+      it('watches no page again whose watch ended, and none a third time', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await releasing(at, live(true));
+        const page = live(true);
+
+        expect(await started(at, page)).toEqual([]);
+        expect(page.asked).toEqual([]);
+
+        const forged = at.task(1)?.forged;
+        const out = forged?.ok ? forged.released : undefined;
+        if (!forged?.ok || !out?.ok) throw new Error('Nothing was released.');
+        released('thing', 1, forged.at, { ...out, test: null }, at.root);
+        expect(await started(at, page)).toEqual([['thing', 1, true]]);
+        expect(await started(at, page)).toEqual([]);
+        expect(page.asked).toHaveLength(LOOKS);
       });
     });
 
