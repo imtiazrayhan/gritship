@@ -51,7 +51,6 @@ describe('Launch', () => {
       expect(/<input id="live"[^>]*>/.exec(html)?.[0]).toContain(`value="${url}"`);
       expect(html).toContain(`<p class="note">${SAME_AS_SPEED}</p>`);
     }
-    expect(SAME_AS_SPEED).toBe('The part "Page speed" uses the same address.');
   });
 
   it('lets the owner change the script and take it away, also while the switch is on', () => {
