@@ -194,6 +194,19 @@ describe('claude', () => {
     ]);
   });
 
+  it('starts where a company set the servers of Claude Code, and gives the job none of them', async () => {
+    const program = stand();
+    const managed = path.join(temp('gritship-managed-'), 'managed-mcp.json');
+    fs.writeFileSync(managed, '{"mcpServers":{}}');
+
+    await claude(job, program.bin, managed);
+
+    // Claude Code ends at once when it gets this one beside such a file.
+    expect(program.args()).not.toContain('--strict-mcp-config');
+    const at = program.args().indexOf('--disallowedTools');
+    expect(program.args()[at + 1]).toBe('mcp__*');
+  });
+
   it('gives a job that names no tools none at all', async () => {
     const program = stand();
 
@@ -539,6 +552,39 @@ describe('claude', () => {
     await expect(claude(job, shapeless.bin)).rejects.toThrow(/Claude failed: error_max_turns/);
     await expect(claude(job, wrong.bin)).rejects.toThrow(/Claude failed: x/);
     await expect(claude(job, limit.bin)).rejects.toThrow(Later);
+  });
+
+  it('reports the errors that Claude Code lists, without the lines for its makers', async () => {
+    const program = stand({
+      is_error: true,
+      subtype: 'error_during_execution',
+      errors: ['[ede_diagnostic] result_type=user', 'The connection was closed.', 7],
+    });
+    const none = stand({ is_error: true, subtype: 'error_during_execution', errors: [] });
+
+    await expect(claude(job, program.bin)).rejects.toThrow(
+      /^Claude failed: The connection was closed\.$/,
+    );
+    await expect(claude(job, none.bin)).rejects.toThrow(/^Claude failed: error_during_execution$/);
+  });
+
+  it('says how a job ended that counts as done and has no answer', async () => {
+    const done = { is_error: false, subtype: 'success' };
+    const ends: [object, string][] = [
+      [{ ...done, result: '', terminal_reason: 'prompt_too_long' }, 'prompt_too_long'],
+      [
+        { ...done, result: 'I cannot help.', stop_reason: 'refusal', terminal_reason: 'completed' },
+        'refusal: I cannot help.',
+      ],
+      [{ ...done, result: '', terminal_reason: 'completed' }, 'it ended without an answer'],
+      [{ ...done, result: 'All good.' }, 'it ended without an answer: All good.'],
+    ];
+
+    for (const [end, why] of ends) {
+      const error = await claude(job, stand(end).bin).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(Later);
+      expect((error as Later).message).toBe(`Claude failed: ${why}`);
+    }
   });
 
   it('passes on what a job that failed got about the weekly limit', async () => {

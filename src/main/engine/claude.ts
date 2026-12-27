@@ -11,6 +11,12 @@ import { exec } from './exec';
 export const claudeBin = path.join(os.homedir(), '.local', 'bin', 'claude');
 
 /**
+ * Where a company sets the MCP servers of Claude Code for all who work on its Macs. Claude Code
+ * ends at once when it is told to go by other servers alone while this file is there.
+ */
+const managedMcp = '/Library/Application Support/ClaudeCode/managed-mcp.json';
+
+/**
  * What is allowed without a question. A web tool asks each time it is used, and nobody is there
  * to answer. With `sites`, a fetch from one of those hosts is allowed and nothing else of the
  * web is: every other address is refused, and so is a search.
@@ -125,12 +131,27 @@ function turnsOf(printed: Record<string, unknown>[]): Usage | null {
 }
 
 /**
- * One job for Claude Code, on the user's own plan.
- *
- * It runs in restricted mode: no shell, no plugins, no MCP servers, no settings files, and
- * file tools only inside the job's folder and the folders that the job names beside it.
- * `tools` is the complete list that the model gets.
+ * Why a job has no answer, in the words of Claude Code. A job can count as done and still have
+ * none: the model refused it, or the request was too long. Then only the name of its end says so.
  */
+function whyNot(out: Record<string, unknown>): string {
+  const errors: unknown[] = Array.isArray(out['errors']) ? out['errors'] : [];
+  const words = [...errors, out['result']]
+    .filter((said) => typeof said === 'string')
+    // A line with this mark is for the makers of Claude Code.
+    .filter((said) => !said.includes('[ede_diagnostic]'))
+    .join(' ')
+    .trim();
+  if (out['is_error'] && words) return words;
+  const end =
+    out['stop_reason'] === 'refusal'
+      ? 'refusal'
+      : [out['terminal_reason'], out['subtype']].find(
+          (name) => typeof name === 'string' && name !== 'completed' && name !== 'success',
+        );
+  return [end ?? 'it ended without an answer', words].filter(Boolean).join(': ');
+}
+
 /**
  * What a line of Claude Code says that the tool does now, or null: Claude Code prints a line
  * for each tool that the model starts. `cwd` is the folder of the job. Of a search only that it
@@ -168,7 +189,14 @@ export function acted(line: string, cwd: string): Action | null {
   }
 }
 
-export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
+/**
+ * One job for Claude Code, on the user's own plan.
+ *
+ * It runs in restricted mode: no shell, no plugins, no MCP servers, no settings files, and
+ * file tools only inside the job's folder and the folders that the job names beside it.
+ * `tools` is the complete list that the model gets.
+ */
+export async function claude(job: Handed, bin = claudeBin, managed = managedMcp): Promise<Reply> {
   const { prompt, schema, model, tools = [], sites, minutes = 15, edit = false, dirs = [] } = job;
   for (const dir of dirs) {
     // A folder becomes a word of the command, and one that begins with a dash would be an option.
@@ -184,7 +212,8 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       '--restricted',
       '--tools',
       names,
-      '--strict-mcp-config',
+      // The servers of a company start with every job. Their tools are taken out by name.
+      ...(fs.existsSync(managed) ? ['--disallowedTools', 'mcp__*'] : ['--strict-mcp-config']),
       '--no-session-persistence',
       // Nobody is there to answer, so whatever would ask for permission is refused.
       '--permission-prompts',
@@ -237,7 +266,7 @@ export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
       throw failed(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {
-      throw failed(`Claude failed: ${String(out['result'] ?? out['subtype']).slice(0, 300)}`);
+      throw failed(`Claude failed: ${whyNot(out).slice(0, 300)}`);
     }
     return {
       value: out['structured_output'],
