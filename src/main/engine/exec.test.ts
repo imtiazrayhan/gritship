@@ -78,6 +78,20 @@ describe('exec', () => {
     expect(out).toBe(`line 1\nline 2\nline 3\n${LEFT_OUT}\n 2998\nline 2999\nline 3000\nthe end\n`);
   });
 
+  it('leaves no half of a letter where it cuts', async () => {
+    // Each of these is two units of the text. Half of one makes a request to a model fail.
+    const script = 'printf 😀😀😀😀; printf 😀😀😀😀 >&2; exit 3';
+
+    const cut = await sh(script, { first: 1, last: 3, soft: true });
+    expect(cut.out).toBe(`\uFFFD\n${LEFT_OUT}\n\uFFFD😀`);
+    expect(cut.err).toBe(cut.out);
+    // Where nothing is left out, both parts together are the text again.
+    expect((await sh('printf 😀😀', { first: 1, last: 3 })).out).toBe('😀😀');
+    // The error holds the last 600 units, and the cut falls into the first letter.
+    const long = "{ printf 😀; printf 'x%.0s' $(seq 1 599); } >&2; exit 3";
+    await expect(sh(long)).rejects.toThrow(/: \uFFFDx{599}$/);
+  });
+
   it('ends a program that prints without end when all of it would be kept', async () => {
     // Text of more than 512 MB is an error in V8, and it would come where nobody catches it.
     const did = await exec('/usr/bin/yes', [], { soft: true, timeout: 60_000 });

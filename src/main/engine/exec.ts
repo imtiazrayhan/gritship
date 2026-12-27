@@ -182,7 +182,9 @@ function keeper(first: number, last: number | undefined) {
         rest = rest.slice(-last);
         cut = true;
       }
-      return cut && first ? `${head}\n${LEFT_OUT}\n${rest}` : head + rest;
+      if (!cut) return head + rest;
+      // A cut can fall into a letter of two parts. A model refuses a request with half of one.
+      return (first ? `${head}\n${LEFT_OUT}\n${rest}` : rest).toWellFormed();
     },
   };
 }
@@ -483,7 +485,9 @@ export function exec(
       if (code === 0 || soft) return resolve({ code, out, err });
       const what = late ? 'timed out' : `failed (${code})`;
       reject(
-        new Error(`${bin} ${args.slice(0, 3).join(' ')} ${what}: ${(err || out).slice(-600)}`),
+        new Error(
+          `${bin} ${args.slice(0, 3).join(' ')} ${what}: ${(err || out).slice(-600).toWellFormed()}`,
+        ),
       );
     });
   });
