@@ -133,6 +133,18 @@ describe('ChangesScreen', () => {
     ]);
   });
 
+  // A check that fails on the repo without the change too says nothing of the change.
+  it('counts no check that fails without the change too as a failure of the change', () => {
+    const step = (name: string, ok: boolean, more: object = {}) => ({ name, ok, secs: 1, ...more });
+    const cell = (...steps: object[]) => {
+      const one = task(7, at(25), { checks: { ran: true, steps } });
+      return rows(drawn({ board: { tasks: [one] } }))[0]?.[4];
+    };
+
+    expect(cell(step('lint', true), step('test', false, { alone: true }))).toBe('1 of 2 passed');
+    expect(cell(step('lint', false, { alone: true }), step('test', false))).toBe('Test failed');
+  });
+
   it('has no filled button', () => {
     expect(drawn()).not.toContain('button primary');
   });

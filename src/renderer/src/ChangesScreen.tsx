@@ -16,6 +16,7 @@ import { refusal } from './forging';
 import './overview.css';
 import { Badge, Head, Panel, Rows, Said, Stats, Two } from './Parts';
 import { to } from './route';
+import { passed } from './running';
 import { faults, landing, rests } from './surveying';
 import { when } from './telling';
 
@@ -42,22 +43,10 @@ function way(
     Stage,
   ];
   const { checks, opened, released } = task.forged;
-  const ran = checks?.ran ? checks.steps : [];
-  const failed = ran.find(({ ok }) => !ok)?.name;
   const out = shipped.state === 'now' || released?.ok;
   return [
     <At key="files" stage={change} />,
-    <At
-      key="checks"
-      stage={checked}
-      text={
-        failed
-          ? `${failed[0]?.toUpperCase()}${failed.slice(1)} failed`
-          : ran.length
-            ? `${ran.length} passed`
-            : undefined
-      }
-    />,
+    <At key="checks" stage={checked} text={checks?.ran ? passed(checks)[0] : undefined} />,
     <At key="read" stage={read} />,
     out ? (
       <At
