@@ -1,3 +1,4 @@
+import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { Ask } from './Ask';
 import {
   chart,
@@ -12,6 +13,9 @@ import { working, type Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
 import { FirstRun } from './FirstRun';
+import { OutcomesPanel } from './OutcomesPanel';
+import { PulsePanel } from './PulsePanel';
+import { ProjectProgress } from './ProjectProgress';
 import { Now } from './Now';
 import './overview.css';
 import {
@@ -178,6 +182,11 @@ export function OverviewScreen({
     <>
       <Head title="Overview" sub={today()}>
         {anyWorking && typeof desk.acts?.stop === 'function' && <Stop stop={desk.acts.stop} />}
+        {!first && helm?.strategy && (
+          <a className="button" href={to(project.name, { on: 'agent', who: 'helm' })}>
+            30-day plan · {helm.strategy.focus}
+          </a>
+        )}
         {known && (
           // The filled button of this screen is the one that sends a message.
           <a className="button" href={to(project.name, { on: 'new-task' })}>
@@ -195,6 +204,9 @@ export function OverviewScreen({
       ) : (
         <>
           <Said line={faults(state, ['radar', 'log'])} />
+          <OutcomesPanel key={project.name} name={project.name} />
+          <PulsePanel key={project.name} name={project.name} />
+          <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
           {recentDigest && (
             <Panel label="Recent progress">
               <p className="body note">{recentDigest}</p>
@@ -246,6 +258,9 @@ export function OverviewScreen({
                     board && <p className="body note">Nothing waits for you.</p>
                   )}
                 </Panel>
+                {!first && known && project.repo && (
+                  <ProjectProgress name={project.name} tasks={tasks} />
+                )}
                 {project.repo && (
                   <Panel
                     title="Changes pushed"

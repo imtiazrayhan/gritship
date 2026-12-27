@@ -396,6 +396,7 @@ describe('OverviewScreen in the first run of a new project', () => {
       { doing: { read: 'read' } },
     );
     expect(titles(html)).toEqual(['First run']);
+    expect(html).toContain('Your repository and AI tool are enough');
     expect(rows(html)).toEqual([
       [null, 'Reading', 'An AI reads the files of the repo.', 'Working'],
       [null, 'Radar', 'Looks at the product and adds what is worth doing as tasks.', 'Next'],

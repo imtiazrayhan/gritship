@@ -19,6 +19,12 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
 
   return (
     <Panel title="First run">
+      {project.repo && (
+        <p className="body note">
+          Your repository and AI tool are enough to get started. GritShip can find work before you
+          connect analytics or mail. You decide whether Forge can change code.
+        </p>
+      )}
       <Said line={[meanwhile(first), ...(without ? [without] : [])]} />
       <Rows
         cols="80px minmax(0, 1fr) auto"
