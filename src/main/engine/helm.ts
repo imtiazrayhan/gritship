@@ -4,6 +4,10 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
+import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
+import { objective, objectives } from './memory';
+import type { Objective } from '../../shared/strategy';
+import { guidance, plan } from './strategy';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -430,6 +434,7 @@ function duesOf(name: string, root: string, tries: readonly Tries[]): Helm['agen
 
 /** A task that Helm gave Forge. */
 interface Start {
+  area?: Objective;
   task: number;
   /** When, as an ISO date. */
   at: string;
@@ -456,6 +461,7 @@ export function pick(
   tasks: readonly Task[],
   starts: readonly Start[] = [],
   kind: TaskKind = 'code',
+  preferred: readonly number[] = [],
 ): Task | null {
   const unheard = waiting(tasks);
   const fit = tasks.filter(
@@ -475,8 +481,13 @@ export function pick(
   // A task that no AI could work on goes behind the ones that were never tried, the oldest try
   // first. So one task that no AI can do does not hold up the others.
   const tried = (task: Task) => (task.forged ? Date.parse(task.forged.at) : 0);
+  // An outcome only breaks ties between otherwise equal, eligible tasks.
+  const rank = (task: Task) => {
+    const i = preferred.indexOf(task.id);
+    return i < 0 ? preferred.length : i;
+  };
   const order = (a: Task, b: Task) =>
-    tried(a) - tried(b) || a.priority.localeCompare(b.priority) || a.id - b.id;
+    tried(a) - tried(b) || a.priority.localeCompare(b.priority) || rank(a) - rank(b) || a.id - b.id;
   return fit.sort(order)[0] ?? null;
 }
 
@@ -507,13 +518,42 @@ function cutOff(
   return given || at < Date.parse(line.at) ? null : task;
 }
 
+function priorities(folder: string, tasks: readonly Task[], profile: Profile, now: Date) {
+  const saved = load(folder);
+  const signal =
+    fs.existsSync(path.join(folder, 'pulse.json')) && saved.signal
+      ? signalOf(path.basename(folder), path.dirname(folder), now)
+      : null;
+  const available =
+    signal?.readable &&
+    signal.room > 0 &&
+    signal.drafts.filter((draft) => !draft.closed).length < PACE.drafts;
+  return plan(folder, tasks, profile, now, available ? signal.drafts : undefined, saved);
+}
+
+function selected(
+  folder: string,
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+  now: Date,
+  ranked?: readonly number[],
+) {
+  const profile = ranked ? null : profileOf(folder);
+  const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
+  return pick(tasks, starts, kind, preferred);
+}
+
 /** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
 const nextFor = (
   folder: string,
   tasks: readonly Task[],
   starts: readonly Start[],
   kind: TaskKind,
-): Task | null => cutOff(folder, tasks, starts, kind) ?? pick(tasks, starts, kind);
+  now: Date,
+  ranked?: readonly number[],
+): Task | null =>
+  cutOff(folder, tasks, starts, kind) ?? selected(folder, tasks, starts, kind, now, ranked);
 
 /**
  * How many times Helm gave Forge a task today. One that is dated later than today counts as
@@ -526,6 +566,9 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
+  allocation?: Allocation;
+  budget?: boolean;
+  runs?: Runs;
   on: boolean;
   /** True when Helm gives Forge tasks. */
   forge: boolean;
@@ -676,7 +719,13 @@ function roundOf(value: unknown): Round | null {
 function startOf(value: unknown): Start | null {
   if (!isRecord(value) || !count(value['task']) || !isDate(value['at'])) return null;
   const { task, at } = value;
-  return { task, at, ...(value['ended'] === true ? { ended: true } : {}) };
+  const area = objectives.find((o) => o === value.area);
+  return {
+    task,
+    at,
+    ...(area ? { area } : {}),
+    ...(value['ended'] === true ? { ended: true } : {}),
+  };
 }
 
 function triesOf(value: unknown): Tries | null {
@@ -727,8 +776,21 @@ function load(folder: string): Saved {
   const contentStarts = listOf(saved['contentStarts'])
     .map(startOf)
     .filter((start) => start !== null);
+  const allocation = allocationOf(saved.allocation);
+  const runs = saved.runs;
   const quiet = quietOf(saved['quiet']);
   return {
+    ...(allocation ? { allocation } : {}),
+    ...(saved.budget === false ? { budget: false } : {}),
+    ...(isRecord(runs) &&
+    typeof runs.start === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(runs.start) &&
+    count(runs.radar) &&
+    count(runs.beacon) &&
+    count(runs.signal) &&
+    Math.max(runs.radar, runs.beacon, runs.signal) < 10000
+      ? { runs: { start: runs.start, radar: runs.radar, beacon: runs.beacon, signal: runs.signal } }
+      : {}),
     on: saved['on'] === true,
     forge: saved['forge'] === true,
     radar: saved['radar'] === undefined || saved['radar'] === true,
@@ -915,6 +977,7 @@ export const pastOf = (
 };
 
 export interface Io {
+  pulse?: (name: string) => void;
   /** The folder that holds the projects. */
   root: string;
   /** The models that do the work, in the order tried. Null when no AI tool is ready. */
@@ -1050,6 +1113,7 @@ async function hear(
           !alone && saved.on && saved.beacon && saved.content && project.repo !== null,
         ),
         // After the rules, which these words of the owner cannot change.
+        guidance(priorities(folder, board.tasks.filter(own), profile, io.now()).strategy),
         told(folder, 'helm'),
       ]
         .filter(Boolean)
@@ -1118,20 +1182,31 @@ async function giveTask(
     const { tasks } = boardOf(project.name, io.root);
     if (stopOf(roundField, saved.tries, madeSince(tasks, roundField))) return null;
     const cut = cutOff(folder, tasks, starts, kind);
-    const task = cut ?? pick(tasks, starts, kind);
-    return task && { tasks, cut, task };
+    const profile = profileOf(folder);
+    const planned = profile && priorities(folder, tasks, profile, io.now());
+    const task = cut ?? pick(tasks, starts, kind, planned?.preferred);
+    return task && { tasks, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
   if (!next() || (await waits())) return null;
   const given = next();
   if (!given) return null;
-  const { tasks, cut, task } = given;
+  const { tasks, cut, task, budget } = given;
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
   // closed while the agent works. What was spent on the plan of the owner must count then too.
-  const start: Start = { task: task.id, at: io.now().toISOString() };
-  const note = (to: Start | null) => {
+  const start: Start = { area: objective(task), task: task.id, at: io.now().toISOString() };
+  const note = (to: Start | null, reserve = false) => {
     const latest = load(folder);
+    if (
+      reserve &&
+      budget?.on &&
+      latest.budget !== false &&
+      (!latest.allocation || latest.allocation.start <= budget.start)
+    ) {
+      // Reserve the decision with the start. A worker may finish after another round of planning.
+      latest.allocation = allocationFor(budget);
+    }
     const list = kind === 'content' ? (latest.contentStarts ?? []) : latest.starts;
     const others = list.filter((one) => one.task !== start.task || one.at !== start.at);
     const all = to ? [...others, to] : others;
@@ -1150,7 +1225,7 @@ async function giveTask(
       save(folder, { ...latest, starts: updated });
     }
   };
-  note(start);
+  note(start, true);
   const runWorker = cut ? io.mend : kind === 'content' ? io.beaconWork : io.forge;
   const did = await runWorker(project.name, task.id).catch((error: unknown): Forging => ({
     ok: false,
@@ -1231,6 +1306,14 @@ async function attempt<T extends Ran | Sought>(
   takes(folder);
   const ran = await run();
   const ended = begun(ran, lastOf(who, name, root));
+  if (ended && typeof who === 'string') {
+    const saved = load(folder);
+    const start = monday(now());
+    const runs =
+      saved.runs?.start === start ? saved.runs : { start, radar: 0, beacon: 0, signal: 0 };
+    runs[who]++;
+    save(folder, { ...saved, runs });
+  }
   if (!halted() && ended?.ok === false) {
     const saved = load(folder);
     const failed = failedOf(who, before, saved.tries);
@@ -1299,7 +1382,7 @@ const begun = <T extends { at: string }>(ran: T | null, kept: { at: string } | n
   ran && kept?.at === ran.at ? ran : null;
 
 /** Keeps what Helm did in a round. */
-function keep(folder: string, now: Date, did: Partial<Round>): void {
+function keep(folder: string, now: Date, did: Partial<Round>, allocation?: Allocation): void {
   const none = { heard: null, radar: null, beacon: null, signal: null, agents: [], forge: null };
   const { content, ...rest } = did;
   const round: Round = {
@@ -1310,6 +1393,14 @@ function keep(folder: string, now: Date, did: Partial<Round>): void {
   };
   // Read again: the owner may have turned a switch while the round went on.
   const saved = load(folder);
+  if (
+    allocation &&
+    saved.budget !== false &&
+    (!saved.allocation ||
+      saved.allocation.start < allocation.start ||
+      (saved.allocation.start === allocation.start && saved.allocation.moved < allocation.moved))
+  )
+    saved.allocation = allocation;
   save(folder, { ...saved, rounds: [round, ...saved.rounds].slice(0, KEPT) });
 }
 
@@ -1350,39 +1441,59 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   /** True when a run that is due, and that any one of these tools can do, does not begin now. */
   const waits = async (tools = ableIn(project, folder)) =>
     (!force && (await saves(io, (now) => heldRun(tools, now)))) || ended();
-  const scouted = await takes('radar', async () => {
-    const board = boardOf(name, io.root);
-    const { radar, tries, passed } = load(folder);
-    if (!radar || board.running || !due(board, io.now(), tries, passed)) return null;
-    if (await waits()) return null;
-    if (!force && (await io.same(name))) {
-      save(folder, { ...load(folder), passed: io.now().toISOString() });
-      return null;
-    }
-    if (ended()) return null;
-    return attempt('radar', project, folder, io, async () => (await io.radar(name)).last);
-  });
-  tell({ radar: scouted });
-  const radar = begun(scouted, boardOf(name, io.root).last);
   /** When a run of Beacon or Signal is due, where its switch is on. */
   const next = (which: Timer) => {
     const saved = load(folder);
     return saved[which] ? NEXT[which](name, io.root, saved) : null;
   };
-  const looked = await takes('beacon', async () =>
-    timely(next('beacon'), project, folder, io) && !(await waits())
-      ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
-      : null,
-  );
-  tell({ beacon: looked });
-  const beacon = begun(looked, beaconOf(name, io.root).last);
-  const sought = await takes('signal', async () =>
-    timely(next('signal'), project, folder, io) && !(await waits(['claude']))
-      ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
-      : null,
-  );
-  tell({ signal: sought });
-  const signal = begun(sought, signalOf(name, io.root).last);
+  const strategy = priorities(folder, boardOf(name, io.root).tasks, profile, io.now()).strategy;
+  const order: Timer[] = strategy.budget?.on
+    ? strategy.budget.discovery.map(({ name }) =>
+        name === 'Radar' ? 'radar' : name === 'Beacon' ? 'beacon' : 'signal',
+      )
+    : strategy.lead === 'Beacon'
+      ? ['beacon', 'radar', 'signal']
+      : strategy.lead === 'Signal'
+        ? ['signal', 'radar', 'beacon']
+        : ['radar', 'beacon', 'signal'];
+  let radar: Ran | null = null,
+    beacon: Ran | null = null,
+    signal: Sought | null = null;
+  // Recheck each switch, cadence and limit at the time of the turn.
+  for (const who of order) {
+    if (who === 'radar') {
+      const scouted = await takes('radar', async () => {
+        const board = boardOf(name, io.root);
+        const { radar, tries, passed } = load(folder);
+        if (!radar || board.running || !due(board, io.now(), tries, passed)) return null;
+        if (await waits()) return null;
+        if (!force && (await io.same(name))) {
+          save(folder, { ...load(folder), passed: io.now().toISOString() });
+          return null;
+        }
+        if (ended()) return null;
+        return attempt('radar', project, folder, io, async () => (await io.radar(name)).last);
+      });
+      tell({ radar: scouted });
+      radar = begun(scouted, boardOf(name, io.root).last);
+    } else if (who === 'beacon') {
+      const looked = await takes('beacon', async () =>
+        timely(next('beacon'), project, folder, io) && !(await waits())
+          ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
+          : null,
+      );
+      tell({ beacon: looked });
+      beacon = begun(looked, beaconOf(name, io.root).last);
+    } else {
+      const sought = await takes('signal', async () =>
+        timely(next('signal'), project, folder, io) && !(await waits(['claude']))
+          ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
+          : null,
+      );
+      tell({ signal: sought });
+      signal = begun(sought, signalOf(name, io.root).last);
+    }
+  }
   const agents = await lead(project, folder, io, step, waits);
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
@@ -1392,7 +1503,13 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     after.beacon &&
     after.content &&
     project.repo !== null &&
-    nextFor(folder, boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
+    nextFor(
+      folder,
+      boardOf(name, io.root).tasks,
+      after.contentStarts ?? [],
+      'content',
+      io.now(),
+    ) !== null;
   const give = (kind: TaskKind) =>
     giveTask(
       kind,
@@ -1415,7 +1532,12 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const forge = dispatched?.forge ?? null;
   const content = dispatched?.content ?? null;
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge && !content) return;
-  keep(folder, io.now(), { heard, radar, beacon, signal, agents, forge, content });
+  keep(
+    folder,
+    io.now(),
+    { heard, radar, beacon, signal, agents, forge, content },
+    !forge && !content && strategy.budget?.on ? allocationFor(strategy.budget) : undefined,
+  );
 }
 
 /** When Helm looks next by itself, in milliseconds, or null while nothing has it look. */
@@ -1443,6 +1565,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     asks,
   } = saved;
   const { tasks, last } = boardOf(project.name, root);
+  const profile = profileOf(folder);
+  const planned = profile ? priorities(folder, tasks, profile, now) : null;
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
   const next = project.repo
@@ -1451,6 +1575,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
         tasks.filter((task) => task.id !== at),
         starts,
         'code',
+        now,
+        planned?.preferred,
       )
     : null;
   const beaconAt = beaconOf(project.name, root).work?.task ?? null;
@@ -1460,6 +1586,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
         tasks.filter((task) => task.id !== beaconAt),
         contentStarts,
         'content',
+        now,
+        planned?.preferred,
       )
     : null;
   const contentToday = todayOf(contentStarts, now);
@@ -1483,6 +1611,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const giving = left ? { saves: left } : {};
   return {
     on,
+    ...(planned ? { strategy: planned.strategy } : {}),
     busy: going.has(folder),
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     ...(on && strained ? { strain: strained } : {}),
@@ -1632,6 +1761,20 @@ function set(
   return helmOf(folder, project, root, new Date());
 }
 
+export function turnBudget(name: unknown, on: unknown, root = projectsRoot): Helm {
+  const project = find(name, root);
+  if (!project) return nothing();
+  const folder = path.join(root, project.name);
+  if (typeof on === 'boolean') {
+    const saved = load(folder);
+    if (on) delete saved.budget;
+    else saved.budget = false;
+    save(folder, saved);
+  }
+  return helmOf(folder, project, root, new Date());
+}
+
+/** Switches Helm on or off for a project. */
 export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'on', on, root);
 
@@ -1741,7 +1884,10 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
     const folder = path.join(root, name);
     try {
       const saved = load(folder);
-      if (saved.on && !going.has(folder) && !rests(saved, now())) await round(name, io, false);
+      if (saved.on && !going.has(folder) && !rests(saved, now())) {
+        io.pulse?.(name);
+        await round(name, io, false);
+      }
     } catch (error) {
       // One project that fails does not hold up the others.
       console.error(`helm: ${name}: ${reason(error)}`);

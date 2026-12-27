@@ -6,6 +6,7 @@
 // agent named is touched after the owner pressed a button.
 import fs from 'node:fs';
 import path from 'node:path';
+import { guidance, plan } from './strategy';
 import type { Agents } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Ran, Task, Worker } from '../../shared/board';
@@ -807,15 +808,32 @@ async function answer(
       : undefined;
   const hosts = !project.repo && project.site ? hostsOf(project.site) : [];
   const words = chat.messages.findLast((message) => message.by === 'you')?.text ?? '';
+  const tasks = boardOf(project.name, io.root).tasks;
+  const today = io.now();
+  const strategy = who === 'helm' ? plan(folder, tasks, profile, today).strategy : null;
   const got = await io.ask({
-    prompt: brief(chat.who, project, profile, boardOf(project.name, io.root).tasks, chat.messages, {
+    prompt: brief(chat.who, project, profile, tasks, chat.messages, {
       ...(own ? { assignment: own.assignment } : {}),
-      record: recordOf(who, project, io),
+      record: strategy
+        ? [
+            guidance(strategy),
+            ...strategy.weeks.map(
+              (w) =>
+                w.start +
+                ' to ' +
+                w.end +
+                ' (estimate): ' +
+                w.aim +
+                ' ' +
+                w.tasks.map((t) => '#' + t.id + ' ' + t.objective).join(', '),
+            ),
+          ].join('\n')
+        : recordOf(who, project, io),
       directions: (kept(folder) ?? [])
         .filter((one) => one.who === who || one.who === 'all')
         .map((one) => one.text),
       hosts,
-      today: io.now(),
+      today,
     }),
     schema: SHAPE,
     check: silent,

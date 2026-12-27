@@ -191,6 +191,15 @@ describe('a message of the owner', () => {
     expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
   });
 
+  it('lets the owner discuss the rolling plan with Helm in the same job', async () => {
+    const root = projects();
+    const { io, jobs } = world(root);
+    await said(root, { who: 'helm' }, 'What comes next?', io);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.prompt).toContain('30-day focus');
+    expect(jobs[0]?.prompt).toContain('2026-12-26 to 2027-01-01 (estimate)');
+  });
+
   it('is answered from the clone with tools that only read', async () => {
     const root = projects();
     const { io, jobs } = world(root);

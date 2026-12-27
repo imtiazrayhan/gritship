@@ -212,6 +212,7 @@ export type Strain = 'heat' | 'battery' | 'memory';
 
 /** What is known of Helm for one project. */
 export interface Helm {
+  strategy?: import('./strategy').Strategy;
   /** True when Helm works by itself, a round every few minutes while the app runs. */
   on: boolean;
   /** True while a round goes on. */

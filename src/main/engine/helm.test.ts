@@ -8,6 +8,8 @@ import type { Board, Forged, Ran, Task, Trial } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type { Strain } from '../../shared/helm';
 import type { Draft, Signal, Sought } from '../../shared/signal';
+import { followSearch } from './searchFocus';
+import { shift } from './searchConsole';
 import { known as activityOf } from './activity';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
@@ -36,6 +38,7 @@ import {
   turn,
   turnBeacon,
   turnContent,
+  turnBudget,
   turnForge,
   turnRadar,
   turnSignal,
@@ -271,6 +274,15 @@ describe('pick', () => {
     text,
     by: 'helm' as const,
     ...(asks ? { asks } : {}),
+  });
+
+  it('prefers a linked outcome only among equally eligible tasks', () => {
+    const tasks = [ready(1), ready(2), ready(3, { auto: false })];
+    expect(pick(tasks, [], 'code', [3, 2])?.id).toBe(2);
+    expect(pick([...tasks, ready(4, { priority: 'p1' })], [], 'code', [2])?.id).toBe(4);
+    expect(pick(tasks, [{ task: 2, at: now().toISOString(), ended: true }], 'code', [2])?.id).toBe(
+      1,
+    );
   });
 
   it('takes the most important task, and the oldest one among equals', () => {
@@ -513,6 +525,14 @@ describe('round', () => {
     });
 
     expect(helm).toEqual({
+      strategy: expect.objectContaining({
+        focus: 'Build',
+        start: '2026-12-25',
+        end: '2027-01-23',
+        objectives: expect.arrayContaining([
+          expect.objectContaining({ objective: 'Build', count: 3 }),
+        ]),
+      }),
       on: false,
       busy: false,
       looks: null,
@@ -536,7 +556,7 @@ describe('round', () => {
       forge: { ...rest, next: 2 },
       pace: PACE,
     });
-    expect(known('thing', root)).toEqual(helm);
+    expect(known('thing', root, noon)).toEqual(helm);
     expect(boardOf('thing', root).tasks).toEqual([
       old(1, {
         priority: 'p1',
@@ -1335,6 +1355,78 @@ describe('round with Forge', () => {
     ...more,
   });
 
+  it('uses the remaining weekly shares for preview and dispatch, with a reversible switch', async () => {
+    const root = projects();
+    putBoard(root, [ready(1, { title: 'Fix parser' }), ready(2, { title: 'Improve onboarding' })]);
+    set(root, { starts: [{ ...start(26, 116), area: 'Build' }] });
+    const preview = () => known('thing', root, noon);
+    expect(preview().strategy?.budget?.on).toBe(true);
+    expect(preview().forge.next).toBe(2);
+    turnBudget('thing', false, root);
+    turnBudget('thing', 'true', root);
+    expect(preview().strategy?.budget?.on).toBe(false);
+    expect(preview().forge.next).toBe(1);
+    turnBudget('thing', true, root);
+    const forge = smith(root);
+    await round('thing', ioOf(root, forge), false);
+    expect(forge.got).toEqual([2]);
+    expect(preview().strategy?.budget?.tasks.find((t) => t.name === 'Activate')?.used).toBe(1);
+  });
+
+  it('persists stage changes across task dispatch and leaves budget previews read-only', async () => {
+    const root = projects();
+    const stage = (stage: string) =>
+      fs.writeFileSync(
+        path.join(root, 'thing', 'profile.json'),
+        JSON.stringify({ ...profile(), intelligence: { stage, evidence: 'README' } }),
+      );
+    const preview = () => known('thing', root, noon).strategy!.budget!;
+    putBoard(root, [ready(1), ready(2)]);
+    set(root);
+    stage('development');
+    const before = saved(root);
+    expect(preview().stage).toBe('development');
+    expect(saved(root)).toEqual(before);
+    const forge = smith(root);
+    await round('thing', ioOf(root, forge), false);
+    expect(saved(root)).toMatchObject({
+      allocation: { start: '2026-12-21', targets: { Build: 70 }, moved: 0 },
+    });
+    stage('maturity');
+    expect(preview().limited).toBe(true);
+    expect(saved(root)).toMatchObject({ allocation: { moved: 0 } });
+    await round('thing', ioOf(root, forge), false);
+    expect(saved(root)).toMatchObject({
+      allocation: { targets: { Build: 60, Retain: 15 }, moved: 10 },
+    });
+    turnBudget('thing', false, root);
+    turnBudget('thing', true, root);
+    expect(preview().tasks.find((t) => t.name === 'Build')?.target).toBe(60);
+  });
+
+  it('uses the same strategy in the preview and dispatch, and leaves owner-only work alone', async () => {
+    const root = projects();
+    fs.writeFileSync(
+      path.join(root, 'thing', 'profile.json'),
+      JSON.stringify({
+        ...profile(),
+        intelligence: { stage: 'growth', evidence: 'README has adoption data.' },
+      }),
+    );
+    putBoard(root, [
+      ready(1, { title: 'Fix parser' }),
+      old(2, { title: 'Fix signup', auto: false }),
+      ready(3, { title: 'Improve onboarding' }),
+    ]);
+    set(root);
+    const forge = smith(root);
+    const before = known('thing', root, noon);
+    expect(before.strategy?.focus).toBe('Activate');
+    expect(before.forge.next).toBe(3);
+    await round('thing', ioOf(root, forge), false);
+    expect(forge.got).toEqual([3]);
+  });
+
   it('gives Forge the task that is next, and keeps which one and how it ended', async () => {
     const root = projects();
     putBoard(root, [ready(1), ready(2, { priority: 'p1' }), old(3, { priority: 'p1' })]);
@@ -2048,6 +2140,163 @@ describe('round with Beacon and Signal', () => {
       expect(next.order).toEqual(['beacon', 'signal', 'forge']);
     },
   );
+
+  async function searchProject(growth: boolean) {
+    const root = projects();
+    putBoard(root, [], null);
+    set(root);
+    const end = '2026-12-23';
+    const page = 'https://example.com/guide';
+    const property = 'sc-domain:example.com';
+    const focus = await followSearch(
+      property,
+      async (_, last, dims) => [
+        {
+          keys: dims.length ? [page, 'private term'] : [],
+          clicks: (last === end) === growth ? 20 : 5,
+          impressions: 200,
+          position: 5,
+        },
+      ],
+      end,
+      { failed: false, candidate: null, observation: null },
+      [],
+    );
+    fs.writeFileSync(
+      path.join(root, 'thing', 'release.json'),
+      JSON.stringify({ on: false, url: 'https://example.com/' }),
+    );
+    fs.writeFileSync(
+      path.join(root, 'thing', 'pulse.json'),
+      JSON.stringify({
+        property,
+        focus,
+        goal: null,
+        checked: noon.toISOString(),
+        attempt: noon.toISOString(),
+        sealed: 'hidden',
+        days: Array.from({ length: 14 }, (_, i) => ({
+          date: shift(end, -i),
+          clicks: 30,
+          impressions: 500,
+          position: 4,
+        })),
+      }),
+    );
+    return { root, page, key: focus.candidate!.key };
+  }
+
+  it.each([true, false])(
+    'prioritizes a due agent from fresh page evidence, growth %s',
+    async (growth) => {
+      const { root } = await searchProject(growth);
+      const before = known('thing', root, noon).strategy!;
+      expect(before.focus).toBe('Acquire');
+      expect(before.lead).toBe(growth ? 'Signal' : 'Beacon');
+      expect(JSON.stringify(before)).not.toMatch(/private term|hidden|example.com/);
+      const { order, io } = crew(root);
+      await round('thing', io, false);
+      expect(order).toEqual(growth ? ['signal', 'radar', 'beacon'] : ['beacon', 'radar', 'signal']);
+    },
+  );
+
+  it('keeps urgency, cooldowns and stale evidence ahead of outreach preferences', async () => {
+    const { root, page } = await searchProject(true);
+    set(root, { waiting: [draft(1, { resource: page })] });
+    expect(known('thing', root, noon).strategy?.lead).toBe('Beacon');
+    expect(known('thing', root, new Date('2027-01-25')).strategy?.lead).toBeUndefined();
+    putBoard(root, [old(1, { priority: 'p1' })], null);
+    expect(known('thing', root, noon).strategy?.focus).toBe('Build');
+    const { order, io } = crew(root);
+    await round('thing', io, false);
+    expect(order).toEqual(['radar', 'beacon', 'signal']);
+  });
+
+  it('balances discovery after prior runs and records only the agents that ran', async () => {
+    const { root } = await searchProject(true);
+    set(root, { helm: { runs: { start: '2026-12-21', radar: 0, beacon: 1, signal: 3 } } });
+    const { order, io } = crew(root);
+    await round('thing', io, false);
+    expect(order).toEqual(['radar', 'beacon', 'signal']);
+    expect(saved(root)).toMatchObject({ runs: { radar: 1, beacon: 2, signal: 4 } });
+    await round('thing', io, false);
+    expect(saved(root)).toMatchObject({ runs: { radar: 1, beacon: 2, signal: 4 } });
+  });
+
+  it('keeps the draft cap and agent switches when a growing page is ready', async () => {
+    const { root } = await searchProject(true);
+    set(root, { waiting: drafts(PACE.drafts) });
+    expect(known('thing', root, noon).strategy?.lead).toBe('Beacon');
+    set(root, { helm: { signal: false } });
+    const { order, io } = crew(root);
+    await round('thing', io, false);
+    expect(order).toEqual(['beacon', 'radar']);
+  });
+
+  it('checks for a stop between jobs when outreach goes first', async () => {
+    const { root } = await searchProject(true);
+    const { order, io } = crew(root);
+    await round(
+      'thing',
+      {
+        ...io,
+        signal: async (name) => {
+          const result = await io.signal(name);
+          stopScope(name);
+          return result;
+        },
+      },
+      false,
+    );
+    expect(order).toEqual(['signal']);
+  });
+
+  it('puts a search goal above a routine decline and below a live product goal', async () => {
+    const { root } = await searchProject(false);
+    const folder = path.join(root, 'thing');
+    const pulse = path.join(folder, 'pulse.json');
+    fs.writeFileSync(
+      pulse,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(pulse, 'utf8')), goal: 300 }),
+    );
+    const at = noon.toISOString();
+    const connection = {
+      config: { source: 'stripe', currency: 'usd' },
+      data: {
+        source: 'stripe',
+        mrr: 500,
+        subscriptions: 20,
+        cancelled: 0,
+        churn: { total: 20, success: 0 },
+        net: 300,
+        previousNet: 500,
+      },
+      history: [],
+      sealed: 'abcd',
+      checked: at,
+      attempted: at,
+      failed: false,
+    };
+    const report = (goal: object | null) => {
+      fs.writeFileSync(
+        path.join(folder, 'outcomes.json'),
+        JSON.stringify({ connections: [connection], goal }),
+      );
+      return known('thing', root, noon).strategy!;
+    };
+    expect(report(null).reason).toContain('210 against a goal of 300');
+    expect(
+      report({ metric: 'net', target: 600, baseline: 500, deadline: '2027-01-01', at }),
+    ).toMatchObject({ focus: 'Activate', lead: 'Radar' });
+  });
+
+  it('favors the matching search task among equally urgent content work', async () => {
+    const { root, key } = await searchProject(false);
+    const content = { kind: 'content', agent: 'growth', auto: true } as const;
+    putBoard(root, [old(1, content), old(2, { ...content, key })]);
+    expect(known('thing', root, noon).strategy?.weeks[0]!.tasks[0]!.id).toBe(2);
+    expect(known('thing', root, noon).content?.next).toBe(2);
+  });
 
   it('has each of them run that is due, one after the other, and gives Forge its task last', async () => {
     const root = projects();
@@ -3152,7 +3401,8 @@ describe('known', () => {
       old(4, { notes: [mine('Hm.'), { at: ago(1), text: 'Yes.', by: 'helm' }] }),
     ]);
 
-    expect(known('thing', root)).toEqual({
+    expect(known('thing', root, noon)).toEqual({
+      strategy: expect.objectContaining({ focus: 'Build', start: '2026-12-25', end: '2027-01-23' }),
       on: false,
       busy: false,
       looks: null,
@@ -3307,7 +3557,13 @@ describe('known', () => {
 
     for (const text of ['not json', '[]', '"on"', JSON.stringify({ on: 'yes', rounds: 'none' })]) {
       fs.writeFileSync(file(root, 'helm'), text);
-      expect(known('thing', root), text).toEqual({
+      expect(known('thing', root, noon), text).toEqual({
+        strategy: expect.objectContaining({
+          focus: 'Build',
+          start: '2026-12-25',
+          end: '2027-01-23',
+          lessons: [],
+        }),
         on: false,
         busy: false,
         looks: null,
@@ -3516,6 +3772,17 @@ describe('turnBeacon and turnSignal', () => {
 });
 
 describe('tick', () => {
+  it('only schedules Pulse for enabled projects outside quiet hours', async () => {
+    const root = projects();
+    const pulse = vi.fn();
+    const io = { root, pulse, now, models: both, ask: tools({}).ask, radar: radar(root).start };
+    turn('thing', true, root);
+    await tick(io);
+    expect(pulse.mock.calls).toEqual([['thing']]);
+    setQuiet('thing', { from: '00:00', to: '23:59' }, root);
+    await tick(io);
+    expect(pulse).toHaveBeenCalledTimes(1);
+  });
   it('has Helm look at the projects where it is on, side by side', async () => {
     const root = projects();
     putBoard(root, [old(1, { by: 'you' })]);
