@@ -2690,6 +2690,17 @@ describe('the push', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
+  it('gives the commit words that close no issue on GitHub and call nobody', async () => {
+    const at = projects([old(1, { title: 'Fix #12: ask @ada' })]);
+    signed();
+
+    await sound(at);
+
+    expect(gitIn(at.from, 'show', '-s', '--format=%s', there(at) ?? '')).toBe(
+      'Fix `#`12: ask `@`ada',
+    );
+  });
+
   it('pushes also when the list of background services could not be read', async () => {
     const at = projects();
     signed();
@@ -4699,6 +4710,17 @@ describe('the push', () => {
         return at;
       };
 
+      it('releases nothing when the page does not say which hosts a visitor gets to', async () => {
+        const at = set();
+        const began = start(at);
+
+        await tried(at, ending(good), { hosts: () => Promise.reject(new Error('No answer.')) });
+
+        // The script would be shut out of a host that it needs, and a good release be undone.
+        expect(at.task(1)?.forged).toMatchObject({ released: { ok: false, why: 'down' } });
+        expect(tip(at)).toBe(began);
+      });
+
       it('runs it against the live site after the page held, on a copy of the released commit', async () => {
         const at = set();
         const page = live(true);
@@ -6598,6 +6620,8 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
 
     expect(did.ok).toBe(true);
     expect(ai.jobs[0]?.skill).toBe('content');
+    // It has to find pages of the same kind, and agy has neither a search nor a list of files.
+    expect(ai.jobs[0]?.names).toBe(true);
     expect(ai.jobs[0]?.prompt).toContain('You are Beacon, an agent of GritShip');
     expect(ai.jobs[0]?.prompt).toContain('Keep documentation examples concise.');
 
@@ -6616,6 +6640,35 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       { did: 'ended', who: 'beacon', task: 2 },
       { did: 'began', who: 'beacon', task: 2 },
     ]);
+  });
+
+  it('leaves a change that Forge made to Forge, also when its task became one for Beacon', async () => {
+    const at = projects([old(1, { kind: 'code' }), contentTask(2)]);
+    const io = { root: at.root, models, open: gh().open };
+    await work('thing', 1, { ...io, ask: tools().ask, check: checks(failed).check });
+    const saved = JSON.parse(at.board()) as { tasks: Task[] };
+    const tasks = saved.tasks.map((one) => (one.id === 1 ? { ...one, kind: 'content' } : one));
+    fs.writeFileSync(
+      path.join(at.root, 'thing', 'board.json'),
+      JSON.stringify({ ...saved, tasks }),
+    );
+
+    const ai = tools(mend);
+    await redo('thing', 1, { ...io, ask: ai.ask, check: checks().check });
+
+    expect(ai.jobs.map((job) => job.skill)).toEqual(['forge']);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true });
+    expect(at.task(1)?.forged?.worker).toBeUndefined();
+    expect(at.log()[0]).toMatchObject({ did: 'ended', who: 'forge', task: 1 });
+
+    // Beacon is at work on another task. That is no reason to keep the change of Forge.
+    let gone: unknown;
+    const busy = tools(async (dir) => {
+      gone = await discard('thing', 1, at.root);
+      writeGuide(dir);
+    });
+    await workBeacon('thing', 2, { ...io, ask: busy.ask, check: checks().check });
+    expect(gone).toMatchObject({ ok: true });
   });
 
   // The guide has Beacon name last what it could not confirm.

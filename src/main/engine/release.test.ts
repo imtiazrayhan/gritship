@@ -472,7 +472,7 @@ describe('hosts', () => {
 });
 
 describe('onward', () => {
-  it('reads where a page sends a visitor, and nothing from a page that answers or does not', async () => {
+  it('reads where a page sends a visitor, and tells a page that sends nobody on from no answer', async () => {
     const server = http.createServer((request, response) => {
       if (request.url === '/moved') response.writeHead(308, { location: '/new' }).end();
       else if (request.url === '/lost') response.writeHead(302).end();
@@ -488,8 +488,8 @@ describe('onward', () => {
     expect(await read(`${at}/moved`)).toBe('/new');
     expect(await read(`${at}/lost`)).toBeNull();
     expect(await read(`${at}/`)).toBeNull();
-    // Nothing listens on this port.
-    expect(await read('http://127.0.0.1:9/')).toBeNull();
+    // Nothing listens on this port. That is not the same as a page that sends nobody on.
+    await expect(read('http://127.0.0.1:9/')).rejects.toThrow();
     // A site can name the next page, and that can be a machine of the network of this Mac.
     expect(await onward(`${at}/moved`)).toBeNull();
     expect(await onward(`http://localhost:${port}/moved`)).toBeNull();
