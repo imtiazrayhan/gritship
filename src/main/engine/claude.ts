@@ -45,12 +45,10 @@ function allowed(tools: readonly string[], sites?: readonly string[]): string {
 }
 
 /**
- * How much a model thinks before it answers. The names of the Gemini models hold their level, and
- * a model of Claude gets the level of the one that does the same work: Opus writes and reads
- * code, and Sonnet does the work on the board. Without a level both would think at `medium`, and
- * a later Claude Code can have another one.
+ * How much a model thinks before it answers. This is what Claude Code does by itself today. It is
+ * named here so that a later version with another level does not change what a job takes of the plan.
  */
-const effortOf = (model: string) => (model.includes('opus') ? 'high' : 'medium');
+const EFFORT = 'medium';
 
 /** A line of what Claude Code printed, when it is a record. */
 function record(line: string): Record<string, unknown> | null {
@@ -283,7 +281,7 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
       '--model',
       model,
       '--effort',
-      effortOf(model),
+      EFFORT,
       // A line for each step, and the answer as the last one. Only this form has the line
       // about the limits of the plan. Claude Code gives it to a job only together with --verbose.
       '--output-format',

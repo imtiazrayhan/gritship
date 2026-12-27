@@ -188,25 +188,13 @@ describe('claude', () => {
       '--model',
       'claude-opus-5-6',
       '--effort',
-      'high',
+      'medium',
       '--output-format',
       'stream-json',
       '--verbose',
       '--json-schema',
       JSON.stringify(schema),
     ]);
-  });
-
-  it('has each model think as long as the Gemini model that does the same work', async () => {
-    const program = stand();
-    const effort = async (model: string) => {
-      await claude({ ...job, model }, program.bin);
-      return program.args()[program.args().indexOf('--effort') + 1];
-    };
-
-    // One writes and reads code. The other does the work on the board.
-    expect(await effort('claude-opus-5-6')).toBe('high');
-    expect(await effort('claude-sonnet-5-6')).toBe('medium');
   });
 
   it('starts where a company set the servers of Claude Code, and gives the job none of them', async () => {
