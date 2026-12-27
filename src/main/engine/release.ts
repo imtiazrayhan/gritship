@@ -76,8 +76,8 @@ function save(folder: string, release: Release): void {
 /**
  * Names the live page of a repo for what looks at it besides a release. The switch and the script
  * stay as they are. While the release is on, the address stays too: a release is tested on that
- * page, and only `turn` looks whether a page answers. False when the address has not the right
- * form. Nothing is saved then.
+ * page, and only `turn` and `setUrl` look whether a page answers. False when the address has not the
+ * right form. Nothing is saved then.
  */
 export function namePage(folder: string, url: unknown): boolean {
   // Read by `stateOf`, so a file that says "on" without a page does not go on by getting one.

@@ -856,7 +856,7 @@ describe('openDesk', () => {
     const old = later<object>();
     known.mockReturnValueOnce(old.promise);
     await vi.advanceTimersByTimeAsync(LOOK);
-    // Escape right after the button.
+    // The other button, right after the first.
     desk.acts.answer(true);
     desk.acts.answer(false);
     expect(desk.now().doing.answer).toBe(true);
@@ -884,7 +884,7 @@ describe('openDesk', () => {
 
     expect(desk.now().said.answer).toContain('boom');
     expect(desk.now().facts.helm?.asks).toBe(true);
-    // It is said in the dialog, and that is over every screen.
+    // It is said in the question, and that is at the top of every screen.
     desk.leave({ on: 'overview' });
     expect(desk.now().said.answer).toContain('boom');
     desk.acts.answer(false);

@@ -37,6 +37,7 @@ import {
   known as boardOf,
   lines,
   NAMED,
+  NOTE,
   object,
   text,
   workerOf,
@@ -59,8 +60,6 @@ const SAID = 4000;
 export const MESSAGES = 100;
 /** The messages before the newest one that a job is given. */
 const BEFORE = 20;
-/** The letters of a comment under a task, which board.ts cuts to. */
-const NOTE = 1200;
 
 const LIMITS: Limits = {
   message: WRITTEN,
@@ -263,6 +262,22 @@ function mended(folder: string, chat: Held): Held {
   return { ...chat, messages: [...chat.messages, missing] };
 }
 
+/** The runs that a message started and that go on, by chat and by the moment of the answer. */
+const following = new Set<string>();
+
+/** A chat in which a run is marked as cut off when nothing will write its end any more. */
+const seenNow = (folder: string, chat: Held): Held => ({
+  ...chat,
+  messages: chat.messages.map((one) =>
+    one.by === 'agent' &&
+    one.led?.did === 'ran' &&
+    !one.led.ended &&
+    !following.has(`${keyOf(folder, chat.id)}\n${one.at}`)
+      ? { ...one, led: { ...one.led, cut: true } }
+      : one,
+  ),
+});
+
 const newest = (chat: Held) => chat.messages.at(-1)?.at ?? '';
 
 const chatsOf = (folder: string): Chats => {
@@ -270,7 +285,7 @@ const chatsOf = (folder: string): Chats => {
   return {
     chats: (saved?.chats ?? [])
       .map((chat) => ({
-        ...mended(folder, chat),
+        ...seenNow(folder, mended(folder, chat)),
         answering: answering.has(keyOf(folder, chat.id)),
       }))
       .sort((a, b) => newest(b).localeCompare(newest(a))),
@@ -848,14 +863,18 @@ function change(folder: string, id: number, to: (messages: Message[]) => Message
 
 /** Writes what GritShip learned later in the place of what it said first, under the answer of this moment. */
 function follow(folder: string, id: number, at: string, late: Promise<Led | null> | undefined) {
+  if (!late) return;
+  const key = `${keyOf(folder, id)}\n${at}`;
+  following.add(key);
   void late
-    ?.then((led) => {
+    .then((led) => {
       if (!led) return;
       change(folder, id, (messages) =>
         messages.map((one) => (one.by === 'agent' && one.at === at ? { ...one, led } : one)),
       );
     })
-    .catch((error: unknown) => console.error(`chat: ${reason(error)}`));
+    .catch((error: unknown) => console.error(`chat: ${reason(error)}`))
+    .finally(() => following.delete(key));
 }
 
 /** One message from its job to its answer in the file. It never throws: nobody waits for it. */

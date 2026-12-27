@@ -203,9 +203,9 @@ describe('SettingsScreen', () => {
     expect(code).toContain('value="https://thing.example/"');
     expect(code).toContain('Gmail is not connected, so you cannot turn this switch on yet.');
     expect(of({ known: { mail: [gmail] } })).not.toContain('is not connected');
-    // While the release is on, the address is changed there.
+    // While the release is on, the address is changed in the part "Project".
     expect(of({ known: { release: { ...facts.release, on: true } } })).toContain(
-      'The release is on, so you change the address there.',
+      'To change it, use "Live website URL" in the part "Project".',
     );
 
     const site = of({ of: { ...project, repo: null, site: 'https://example.com/' } });
@@ -224,7 +224,7 @@ describe('SettingsScreen', () => {
 
     expect(rows(drawn())).toContain('GitHub repo|o/thing');
     expect(rows(drawn())).toContain('Added|11 December 2026');
-    // The folder of an older project does not say when that was.
+    // A project.json that was changed by hand does not always say when that was.
     expect(rows(drawn({ of: { ...project, added: undefined } }))).not.toContain('Added');
   });
 

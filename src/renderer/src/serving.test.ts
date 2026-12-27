@@ -107,13 +107,10 @@ describe('what the screen says of the switch of page speed', () => {
   it('says of the address of a repo that the release has the same one, and where to change it', () => {
     const same = 'The part "Release" on the screen of Forge uses the same address.';
 
-    expect(sameAddress(false, false)).toBe(same);
-    expect(sameAddress(true, false)).toBe(`${same} To change it, turn this switch off first.`);
-    for (const on of [true, false]) {
-      expect(sameAddress(on, true)).toBe(
-        `${same} The release is on, so you change the address there.`,
-      );
-    }
+    expect(sameAddress(false)).toBe(same);
+    expect(sameAddress(true)).toBe(
+      `${same} To change it, use "Live website URL" in the part "Project".`,
+    );
   });
 });
 

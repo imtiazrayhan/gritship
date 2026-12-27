@@ -303,7 +303,8 @@ export interface Screen {
 
 /**
  * What is said of a run, which can end while the user is on another screen, of a part that the app
- * could not be asked for, and in the dialog over every screen. It stays until the next try.
+ * could not be asked for, and in the question at the top of every screen. It stays until the next
+ * try.
  */
 type Stays = 'read' | 'radar' | 'beacon' | 'signal' | 'agent' | 'log' | 'answer';
 
@@ -684,7 +685,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         },
       ),
     answer: (start) => {
-      // The first answer counts. Escape can come right after a press, and the other way round.
+      // The first answer counts. A second press can come before the app has taken the first.
       if (state.doing.answer || state.facts.helm?.asks !== true) return;
       void act(['answer', true], ['answer', text], async () =>
         take({ helm: await app.helm.answer(name, start) }),

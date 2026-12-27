@@ -51,9 +51,10 @@ export type Led =
    * A run of the agent began, with the message as what it looks at first. `ended` is the moment
    * that its tasks or drafts carry. It is not there while the agent runs. `proposed` is the moment
    * that the new pages of Beacon carry: it looks for them in a job of its own, after the check of
-   * the pages. Omitted for a run without such a look, or whose look failed.
+   * the pages. Omitted for a run without such a look, or whose look failed. `cut` is there when
+   * GritShip knows of no end and does not follow the run any more: it was closed meanwhile.
    */
-  | { did: 'ran'; ended?: string; proposed?: string }
+  | { did: 'ran'; ended?: string; proposed?: string; cut?: true }
   /** The message stands under this task as a comment of the owner. */
   | { did: 'noted'; task: number }
   /** The message is a new task of the owner. */

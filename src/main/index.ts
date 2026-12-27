@@ -653,8 +653,8 @@ function start(): void {
   // The engine makes the address, from the number of the conversation.
   answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));
 
-  // Deliver opt-in native macOS notifications when agents finish key milestones,
-  // and push an immediate refresh signal to open windows.
+  // What an agent did shows at once in the open windows. Some of it is also a notification of macOS,
+  // until the owner turns these off.
   onNote((folder, entries) => {
     const projectName = basename(folder);
     notifyChanged(projectName);
@@ -669,8 +669,7 @@ function start(): void {
   onActing((project) => notifyActing(project, acting(project)));
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
-  // with or without a window. Where the owner switched that on too, it has Beacon and Signal run
-  // and gives Forge tasks. The agents of the owner it has run as often as the owner chose.
+  // with or without a window. What it does in a round is at the top of engine/helm.ts.
   // It has no look while the Mac sleeps, and waits while the Mac is hot, low on battery or out of
   // memory.
   follow(powerMonitor);

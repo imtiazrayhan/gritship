@@ -1,5 +1,5 @@
 // The pieces that more than one screen draws. None of them asks the app for anything. How they
-// look is in app.css.
+// look is in app.css, and for the Picker in overview.css.
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Doer } from '../../shared/activity';

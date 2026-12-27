@@ -1,4 +1,4 @@
-/* The screens of the drafts and of Signal. What every screen shares is in app.css. The Mailbox is
+/* The screens of the drafts and of the Mailbox. What every screen shares is in app.css. The Mailbox is
    laid out like the drafts: a list, and beside it the one thing that is open. */
 
 /* Without an open draft the list stands here alone, with what is under it. */

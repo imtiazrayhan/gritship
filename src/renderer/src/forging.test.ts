@@ -484,7 +484,7 @@ describe('the release', () => {
       `${start}git said "git commit-tree failed".${hand}`,
     );
     expect(undone('failed')).toBe(`${start}git did not say why.${hand}`);
-    // A test that broke, with no word of an undo: the app was closed in between.
+    // A test that broke, with no word of an undo: board.json holds an undo that cannot be read.
     expect(said(out({ test: 'broke' }))).toEqual({
       said: `GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. Then the live page https://thing.example/ stopped answering. The release was not undone.${hand}`,
       problem: true,
@@ -640,7 +640,7 @@ describe('the release', () => {
       `With this switch on, Forge and Beacon release by themselves: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,
     );
     expect(mandate({ on: true, url })).toBe(
-      `Forge and Beacon release by themselves for this project: ${what} GritShip looks at https://thing.example/ before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. Switch it off to name another page.`,
+      `Forge and Beacon release by themselves for this project: ${what} GritShip looks at https://thing.example/ before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To name another page, change "Live website URL" in Settings.`,
     );
     // Off with an address that was named before.
     expect(mandate({ on: false, url })).toBe(mandate({ on: false, url: null }));
@@ -1249,6 +1249,8 @@ describe('named', () => {
     // The letters of this name run backwards on a screen that obeys the mark in it.
     expect(named('a\u202Egnp.sh')).toBe('a\\u{202e}gnp.sh');
     expect(named('a\nb\tc\u0007\u200B')).toBe('a\\u{a}b\\u{9}c\\u{7}\\u{200b}');
+    // Letters without a shape that are no control characters: a selector, a joiner and a filler.
+    expect(named('health\uFE0F\u034F\u3164.js')).toBe('health\\u{fe0f}\\u{34f}\\u{3164}.js');
   });
 });
 
@@ -1258,6 +1260,11 @@ describe('plain', () => {
     expect(plain('+if (admin\u202E) {\n')).toBe('+if (admin\\u{202e}) {\n');
     // A line end of an old Mac alone is no line end here.
     expect(plain('a\rb\u0000')).toBe('a\\u{d}b\\u{0}');
+    // JavaScript ends a line at the first of these two, so what follows it is no comment.
+    expect(plain('// fine\u2028run()\u2029')).toBe('// fine\\u{2028}run()\\u{2029}');
+    expect(plain('a\u{E0155}\u3164b')).toBe('a\\u{e0155}\\u{3164}b');
+    // After a sign it only gives the sign its colors, and that can be seen.
+    expect(plain('+⚠\uFE0F Take care, 1\uFE0F')).toBe('+⚠\uFE0F Take care, 1\\u{fe0f}');
   });
 });
 

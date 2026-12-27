@@ -277,9 +277,9 @@ interface Counted {
 }
 
 /**
- * What a job took, from what its tool printed about that. It is outside text like the answer,
- * and it goes into the log and nowhere else. A count that is no plain number counts as nothing.
- * Null when the tool named no count at all.
+ * What a job took, from what its tool printed about that. It is outside text like the answer. It goes
+ * into the log, and into the counts that usage.ts keeps. A count that is no plain number counts as
+ * nothing. Null when the tool named no count at all.
  */
 export function usageOf(said: unknown, names: Counted): Usage | null {
   if (!isRecord(said)) return null;

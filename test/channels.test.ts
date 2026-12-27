@@ -178,7 +178,7 @@ describe('the channels between the page and the app', () => {
     );
     // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
     expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);
-    // Each of the three is named in its import and in that one place, and nowhere else.
+    // Each of the four is named in its import and in that one place, and nowhere else.
     for (const name of ['round', 'tick', 'watch', 'runAgent']) {
       const uses = main.match(new RegExp(`(?<!')\\b${name}\\b(?!')`, 'g'));
       expect(uses, name).toHaveLength(2);

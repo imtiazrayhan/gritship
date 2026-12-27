@@ -140,6 +140,8 @@ describe('the tasks', () => {
     expect(html).toContain('>Forge-ready</button>');
     expect(html).toContain('>Needs you</button>');
     expect(html).toContain('Quick actions for task 2');
+    expect(html).toContain('>Done</button>');
+    expect(html).toContain('>Dismiss</button>');
   });
 
   it('filters tasks by search query, priority, Forge-ready, needs-you, and agent', () => {

@@ -4,9 +4,10 @@
 // connection, which mail.ts holds. What the AI answers is outside text, and so is every page that
 // it read: each part is checked, cut to size and kept as words. None of it is run.
 //
-// Nothing here changes the words of a draft. Through a connection it goes out as it stands. The
-// owner corrects it in the mail program, where it opens. What goes out from there is the mail that
-// counts, and GritShip never sees it.
+// Only `edit` changes the words of a draft, to the ones that the owner typed on the screen of the
+// drafts. Through a connection it goes out as it stands. The owner can also correct it in the mail
+// program, where it opens. What goes out from there is the mail that counts, and GritShip never sees
+// it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -877,9 +878,20 @@ export function edit(
   if (/(?:[^\P{Cc}\n\r\t]|\p{Cf})/u.test(`${rawSubject}\n${rawBody}`)) {
     return not('failed', 'Remove hidden or control characters before saving.');
   }
-  const subject = line(rawSubject, SUBJECT);
-  const body = lines(rawBody, BODY);
+  const subject = line(rawSubject, LONG);
+  const body = lines(rawBody, LONG);
   if (!subject || !body) return not('failed', 'Write both a subject and a message.');
+  // Refused, and not cut: "Add signature" can make a mail longer than its field lets the owner type.
+  for (const [what, words, most] of [
+    ['subject', subject, SUBJECT],
+    ['message', body, BODY],
+  ] as const) {
+    const { length } = [...words];
+    if (length > most) {
+      const said = `The ${what} has ${length} letters, and it can have at most ${most}.`;
+      return not('failed', `${said} Shorten it first.`);
+    }
+  }
   const folder = path.join(root, project.name);
   try {
     const record = load(folder);

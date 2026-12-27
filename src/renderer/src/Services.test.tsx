@@ -134,7 +134,7 @@ describe('Services', () => {
     expect(named.field).toContain(`value="${page}"`);
     expect(named.field).not.toContain('disabled');
     expect(named.button).not.toContain('disabled');
-    expect(named.note).toBe(`<p class="note">${sameAddress(false, false)}</p>`);
+    expect(named.note).toBe(`<p class="note">${sameAddress(false)}</p>`);
   });
 
   it('closes the field while page speed is on, and says how to change the address', () => {
@@ -143,7 +143,7 @@ describe('Services', () => {
     expect(field).toContain(`value="${page}"`);
     expect(field).toContain('disabled');
     expect(button).not.toContain('disabled');
-    expect(note).toBe(`<p class="note">${sameAddress(true, false)}</p>`);
+    expect(note).toBe(`<p class="note">${sameAddress(true)}</p>`);
   });
 
   it('shows the address and closes the field while the release is on, and the switch still turns', () => {
@@ -153,7 +153,7 @@ describe('Services', () => {
       expect(field).toContain(`value="${page}"`);
       expect(field).toContain('disabled');
       expect(button).not.toContain('disabled');
-      expect(note).toBe(`<p class="note">${sameAddress(speed, true)}</p>`);
+      expect(note).toBe(`<p class="note">${sameAddress(true)}</p>`);
     }
   });
 

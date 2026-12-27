@@ -154,10 +154,11 @@ export function aim(folder: string, who: Named, words: string): () => void {
  * What the request of an agent says of the words of the owner from the chat: the directions that
  * the agent keeps, and the message that this one run was started for. Empty when there is
  * neither. A file that cannot be read gives no direction: the run goes on without them.
+ * `run` is false for work on a task, which gets the directions alone.
  */
-export function told(folder: string, who: Named): string {
+export function told(folder: string, who: Named, run = true): string {
   const directions = mine(kept(folder) ?? [], who);
-  const focus = aims.get(aimOf(folder, who)) ?? '';
+  const focus = (run && aims.get(aimOf(folder, who))) || '';
   return [
     ...(directions.length
       ? [

@@ -210,7 +210,7 @@ function smith(root: string, did: Forged | Extract<Forging, { ok: false }> = cha
 const rest = { on: false, next: null, today: 0, again: null };
 /** What is known of Beacon or Signal while the switch for it was never turned and it never ran. */
 const clock = { on: false, next: { ok: true, at: null } };
-/** What is known of Radar then. A project from before it had a switch keeps it at work. */
+/** What is known of Radar then. It is on until the owner turns it off. */
 const scouting = (at: string | null) => ({ on: true, next: { ok: true, at } });
 /** The numbers of Beacon's look for new pages, which a stand-in for Beacon gives like the real one. */
 const PAGES = { run: 3, waiting: 3 };
@@ -2193,7 +2193,7 @@ describe('round with Beacon and Signal', () => {
 
     expect(await starts({ on: false })).toEqual([]);
     expect(await starts({ beacon: false, signal: false })).toEqual([]);
-    // A file from before these switches were there, and one that was changed by hand.
+    // A file that does not name these switches, and one that was changed by hand.
     expect(await starts({ beacon: undefined, signal: undefined })).toEqual([]);
     expect(await starts({ beacon: 'yes', signal: 1 })).toEqual([]);
     expect(await starts({ beacon: false })).toEqual(['signal']);
@@ -2923,7 +2923,7 @@ describe('a run that Helm started and that failed', () => {
 
     expect(after([{ who: 'beacon', failed: 1 }])).toBe(30);
     expect(after([{ who: 'beacon', failed: 2, more: 1 }])).toBe(30);
-    // A file from before Helm tried a run again, and all that is no such number.
+    // A file that does not have the number, and all that is no such number.
     for (const tries of [
       undefined,
       null,

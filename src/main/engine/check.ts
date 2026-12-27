@@ -1,9 +1,9 @@
 // The checks of a project: its own lint, type check, tests and build, run on a copy of a change
 // that Forge made. These commands come from the repo, and an AI has just written in that repo.
 // So each one runs shut in by the sandbox of the Mac. It reads and writes the copy and nothing
-// that belongs to the user, it has no network, and it can start nothing outside. The copy is
-// thrown away afterwards. After a release, one script that the owner named can run in the same
-// way against the live site. It reaches that site and nothing else.
+// that belongs to the user, it reaches no network but the free ports of this Mac, and it can start
+// nothing outside. The copy is thrown away afterwards. After a release, one script that the owner
+// named can run in the same way against the live site. It reaches that site and nothing else.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -673,8 +673,8 @@ export function rules({ phase, box, cache, tools, installer, port, home, busy }:
     '(allow file-write-data (literal "/dev/null") (literal "/dev/stdout") (literal "/dev/stderr") (subpath "/dev/fd"))',
   ];
   if (phase !== 'audit') {
-    // Tools talk to their own helpers over a socket that is a file in the box. No other
-    // network is open to a check. An audit starts no helper.
+    // Tools talk to their own helpers over a socket that is a file in the box. An audit starts no
+    // helper.
     lines.push(
       `(allow network-bind ${each('subpath', [box])})`,
       `(allow network-outbound ${each('subpath', [box])})`,
