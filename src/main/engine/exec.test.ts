@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec, halted, Stopped, stopScope, withScope } from './exec';
+import { exec, halted, LEFT_OUT, Stopped, stopScope, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -53,6 +53,38 @@ describe('exec', () => {
     expect(did).toEqual({ code: 0, out: '89XY', err: 'hijZ' });
     // Without a limit all of it is kept.
     expect((await sh('printf 0123456789')).out).toBe('0123456789');
+  });
+
+  it('keeps the beginning too when it is told how much, and says where the middle is missing', async () => {
+    const script = 'printf 0123456789; printf abcdefghij >&2; printf XY; printf Z >&2';
+
+    expect(await sh(script, { first: 3, last: 4 })).toEqual({
+      code: 0,
+      out: `012\n${LEFT_OUT}\n89XY`,
+      err: `abc\n${LEFT_OUT}\nhijZ`,
+    });
+    // Nothing is missing here: both parts together hold all of it.
+    expect((await sh('printf 0123456', { first: 3, last: 4 })).out).toBe('0123456');
+    expect((await sh('printf 01', { first: 3, last: 4 })).out).toBe('01');
+  });
+
+  it('keeps both parts of an output that comes in many pieces', async () => {
+    const { out } = await sh(
+      'n=0; while [ $n -lt 3000 ]; do n=$((n+1)); echo "line $n"; done; echo the end',
+      { first: 20, last: 34 },
+    );
+
+    // 20 letters from the beginning and 34 from the end.
+    expect(out).toBe(`line 1\nline 2\nline 3\n${LEFT_OUT}\n 2998\nline 2999\nline 3000\nthe end\n`);
+  });
+
+  it('ends a program that prints without end when all of it would be kept', async () => {
+    // Text of more than 512 MB is an error in V8, and it would come where nobody catches it.
+    const did = await exec('/usr/bin/yes', [], { soft: true, timeout: 60_000 });
+
+    expect(did.code).toBe(1);
+    expect(did.err).toBe('It printed more than 64 MB and was stopped.');
+    await expect(exec('/usr/bin/yes', [], { timeout: 60_000 })).rejects.toThrow(/more than 64 MB/);
   });
 
   it('throws when the program fails, with the end of what it wrote', async () => {

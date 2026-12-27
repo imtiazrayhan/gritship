@@ -648,13 +648,13 @@ export interface Shut {
   /** Settings of this step alone. They win over what each step gets. */
   env?: Record<string, string>;
   /**
-   * How many letters of what it prints are kept, the newest ones. Without it, as many as the
-   * screen shows.
+   * How many letters of what it prints are kept, the newest ones. Without it, more than the
+   * screen shows, from the beginning and from the end.
    */
   last?: number;
 }
 
-/** Runs one program shut in, in the copy of the repo. Returns how it ended and the end of what it printed. */
+/** Runs one program shut in, in the copy of the repo. Returns how it ended and what is kept of what it printed. */
 export async function shut({
   phase,
   base,
@@ -666,7 +666,7 @@ export async function shut({
   port,
   url,
   env: extra = {},
-  last = PRINTED,
+  last,
 }: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
@@ -739,7 +739,8 @@ export async function shut({
     cwd: path.join(box, 'repo'),
     timeout: minutes * 60_000,
     soft: true,
-    last,
+    // More of both parts than the screen shows: `printed` takes out what is no text, and cuts then.
+    ...(last === undefined ? { first: PRINTED / 2, last: PRINTED } : { last }),
     sweep: true,
   });
 }
@@ -806,7 +807,7 @@ export interface Io {
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The end of what a step printed, with the folder of the copy as a dot. */
+/** What is shown of what a step printed, with the folder of the copy as a dot. */
 function said(did: ExecResult, repo: string, minutes: number): string | null {
   // Half of the room for each of the two streams, less the room for a line of GritShip's own.
   const room = PRINTED / 2 - 50;
