@@ -133,17 +133,7 @@ function note(pid: number | undefined, runs: boolean): void {
   }
 }
 
-/** True when a process has this number now. One that this user may not signal is there too. */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-/** A process started this long after it was written down is another one with the same number. */
+/** A process started this long after something was written down is another one with the same number. */
 const SLACK = 2000;
 
 /**
@@ -157,53 +147,79 @@ const SLACK = 2000;
  *
  * `dir` holds one folder for each start of the app, named by the number of its process. A start
  * that still runs is left alone, with all it wrote down: an installed app and one that runs from
- * its source code use the same folder. A number is given to another process once its program
- * ended, so a program is ended only when it leads its own group, as every program does that
- * `exec` starts, and began no later than its file was written.
+ * its source code use the same folder. macOS gives a number to another process once the first
+ * one ended, so a number alone proves nothing. A start still runs when its process began before
+ * its folder was last written. A program is ended only when it leads its own group, as every
+ * program does that `exec` starts, and began no later than its file was written. A date that
+ * cannot be read ends nothing.
  */
-export async function reap(dir = ledgerRoot): Promise<number> {
-  const found: { pid: number; noted: number }[] = [];
+export async function reap(dir = ledgerRoot, ps = '/bin/ps'): Promise<number> {
+  const starts: { app: number; folder: string; written: number; programs: Map<number, number> }[] =
+    [];
+  let names: string[] = [];
   try {
-    for (const name of fs.readdirSync(dir)) {
-      const app = Number(name);
-      if (!Number.isSafeInteger(app) || app < 1) continue;
-      // Our own number in the list is of an earlier process that had it.
-      if (app !== process.pid && alive(app)) continue;
-      const folder = path.join(dir, name);
+    names = fs.readdirSync(dir);
+  } catch {
+    // No folder yet: no earlier start wrote anything down.
+  }
+  for (const name of names) {
+    const app = Number(name);
+    if (!Number.isSafeInteger(app) || app < 1) continue;
+    const folder = path.join(dir, name);
+    try {
+      const programs = new Map<number, number>();
       for (const file of fs.readdirSync(folder)) {
         const pid = Number(file);
         if (!Number.isSafeInteger(pid) || pid < 2) continue;
-        found.push({ pid, noted: fs.statSync(path.join(folder, file)).mtimeMs });
+        programs.set(pid, fs.statSync(path.join(folder, file)).mtimeMs);
       }
-      fs.rmSync(folder, { recursive: true, force: true });
+      starts.push({ app, folder, written: fs.statSync(folder).mtimeMs, programs });
+    } catch {
+      // No folder, or one that cannot be read: it says nothing, and the others still do.
     }
-  } catch {
-    // No folder yet, or one that cannot be read: nothing is known of an earlier start.
   }
+  const own = path.join(dir, String(process.pid));
   try {
-    const own = path.join(dir, String(process.pid));
+    // A folder with our own number is of an earlier process that had it. It was read above.
+    fs.rmSync(own, { recursive: true, force: true });
     fs.mkdirSync(own, { recursive: true });
     ledger = own;
   } catch {
     // Without the folder nothing is written down, and the next start ends nothing.
   }
-  if (!found.length) return 0;
+  if (!starts.length) return 0;
+
+  const asked = starts.flatMap(({ app, programs }) => [app, ...programs.keys()]);
   // In the form of no language of the user, so that the date reads the same on every Mac.
-  const list = ['-o', 'pid=,pgid=,lstart=', '-p', found.map(({ pid }) => pid).join(',')];
-  const said = await exec('/bin/ps', list, { soft: true, env: { LC_ALL: 'C' } });
-  let ended = 0;
+  const said = await exec(ps, ['-o', 'pid=,pgid=,lstart=', '-p', [...new Set(asked)].join(',')], {
+    soft: true,
+    env: { LC_ALL: 'C' },
+  });
+  // ps ends with 1 when no process has one of the numbers. Anything else is no answer, and
+  // without one nothing is ended and nothing is forgotten.
+  if (said.code !== 0 && said.code !== 1) return 0;
+  const runs = new Map<number, { group: number; began: number }>();
   for (const line of said.out.split('\n')) {
     const [, pid, group, began] = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line) ?? [];
-    const one = found.find((each) => each.pid === Number(pid));
-    if (!one || Number(group) !== one.pid) continue;
-    // A date that cannot be read is not before anything, so that process is left alone.
-    if (!(Date.parse(began ?? '') <= one.noted + SLACK)) continue;
-    try {
-      process.kill(-one.pid, 'SIGKILL');
-      ended++;
-    } catch {
-      // It ended by itself in the same moment.
+    if (pid) runs.set(Number(pid), { group: Number(group), began: Date.parse(began ?? '') });
+  }
+  let ended = 0;
+  for (const { app, folder, written, programs } of starts) {
+    const now = runs.get(app);
+    // Our own number is of this start, whatever the folder said. Any other process with the
+    // number of a start is that start, unless it began after the folder was last written.
+    if (app !== process.pid && now && !(now.began > written + SLACK)) continue;
+    for (const [pid, noted] of programs) {
+      const one = runs.get(pid);
+      if (!one || one.group !== pid || !(one.began <= noted + SLACK)) continue;
+      try {
+        process.kill(-pid, 'SIGKILL');
+        ended++;
+      } catch {
+        // It ended by itself in the same moment.
+      }
     }
+    if (folder !== own) fs.rmSync(folder, { recursive: true, force: true });
   }
   return ended;
 }

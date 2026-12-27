@@ -296,6 +296,49 @@ describe('what an earlier start of the app left running', () => {
     expect(fs.existsSync(file)).toBe(true);
   });
 
+  it('is ended when another process only got the number of the app that began it', async () => {
+    const dir = temp();
+    const app = lone();
+    const program = lone();
+    noted(dir, app, program);
+    // The folder was last written an hour before that process began: it is of an app that ended.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(dir, String(app)), before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+    expect(alive(app)).toBe(true);
+  });
+
+  it('is ended also when something else in the folder says nothing', async () => {
+    const dir = temp();
+    const program = lone();
+    // A file where the folder of a start belongs, and a folder with a name that is no number.
+    fs.writeFileSync(path.join(dir, String(gone())), '');
+    fs.mkdirSync(path.join(dir, 'other'));
+    noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+  });
+
+  it('is left alone, and stays written down, when ps cannot be asked', async () => {
+    const dir = temp();
+    const program = lone();
+    const file = noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir, path.join(dir, 'no-ps'))).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    // The next start can still end it.
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
   it('is not taken for a process that only got the number of a program that ended', async () => {
     const dir = temp();
     const program = lone();
