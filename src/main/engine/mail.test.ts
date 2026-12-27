@@ -101,6 +101,8 @@ async function gmail(more: SMTPServerOptions = {}) {
     secure: true,
     ...cert,
     logger: false,
+    // It would wait 100 ms before each greeting, to catch a sender that speaks too early.
+    greetingDelay: 0,
     onAuth: ({ username, password }, session, done) => {
       said.push({ user: username, pass: password, host: session.hostNameAppearsAs });
       if (password === PASS) done(null, { user: username });
