@@ -52,12 +52,14 @@ const MAIL = 'mailto:hello@gritship.com';
 /** A link that opens a mail leads to no page. */
 const isMail = (link: string) => link.startsWith('mailto:');
 
-/** The addresses that vercel.json sends on to another one, but for the rule that names a host. */
-const moved = (
+const redirects = (
   JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as {
-    redirects: { source: string; destination: string; has?: unknown }[];
+    redirects: { source: string; destination: string; has?: unknown; permanent: boolean }[];
   }
-).redirects.filter((rule) => !rule.has);
+).redirects;
+
+/** The addresses that vercel.json sends on to another one, but for the rule that names a host. */
+const moved = redirects.filter((rule) => !rule.has);
 
 const pages = pagesIn();
 const docs = pages.filter((page) => page.startsWith('docs/'));
@@ -157,6 +159,10 @@ describe('the website', () => {
       }
       for (const mail of linksOf(html).filter(isMail)) expect(mail.split('?')[0], page).toBe(MAIL);
     }
+  });
+
+  it('makes every redirect permanent', () => {
+    for (const { source, permanent } of redirects) expect(permanent, source).toBe(true);
   });
 
   // A page that was removed may still be linked to from elsewhere.
