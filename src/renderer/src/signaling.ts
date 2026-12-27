@@ -414,6 +414,14 @@ export function aside(now: Now, zone?: string): Line[] {
  */
 export function numbers({ drafts, limits, readable }: Signal, midnight: number): Stat[] {
   if (!readable) return [];
+  const resources = drafts.filter((draft) => draft.resource);
+  const checked = resources.flatMap((d) => {
+    const latest = d.backlink?.month ?? d.backlink?.week;
+    return d.closed?.as === 'sent' && latest
+      ? [{ before: d.backlink?.before.result, after: latest.result }]
+      : [];
+  });
+  const comparable = checked.filter((row) => row.before === 'absent' && row.after !== 'unknown');
   const closed = drafts.filter((draft) => draft.closed);
   // As the engine counts it: a draft that is dated later than today counts for today.
   const today = drafts.filter((draft) => Date.parse(draft.added) >= midnight);
@@ -436,5 +444,33 @@ export function numbers({ drafts, limits, readable }: Signal, midnight: number):
       of: closed.length || undefined,
       words: closed.length ? tally(closed.length) : 'No draft was sent or dismissed yet',
     },
+    ...(resources.length
+      ? [
+          {
+            name: 'Resource outreach sent',
+            value: resources.filter((d) => d.closed?.as === 'sent').length,
+            of: resources.length,
+            words:
+              resources.filter((d) => !d.closed).length +
+              ' waiting for review · ' +
+              resources.filter((d) => d.closed?.as === 'dismissed').length +
+              ' dismissed',
+          },
+        ]
+      : []),
+    ...(checked.length
+      ? [
+          {
+            name: 'New backlinks observed',
+            value: comparable.filter((row) => row.after === 'present').length,
+            of: comparable.length || undefined,
+            words:
+              comparable.length +
+              (comparable.length === 1 ? ' comparable article · ' : ' comparable articles · ') +
+              (checked.length - comparable.length) +
+              ' inconclusive',
+          },
+        ]
+      : []),
   ];
 }

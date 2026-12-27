@@ -38,12 +38,27 @@ export interface Words {
   unsent?: true;
 }
 
+export interface LinkCheck {
+  at: string;
+  result: 'present' | 'absent' | 'unknown';
+}
+
+export interface Backlink {
+  article: string;
+  before: LinkCheck;
+  week?: LinkCheck;
+  month?: LinkCheck;
+}
+
 /**
  * One person whom Signal proposed, with the email that an AI wrote for them. A draft is never
  * removed: the list is also the record of everyone who was proposed, and nobody on it is
  * proposed again.
  */
 export interface Draft {
+  /** The public resource selected for the original outreach draft, before owner edits. */
+  resource?: string;
+  backlink?: Backlink;
   /** Counted up within the project, from 1. */
   id: number;
   kind: Kind;

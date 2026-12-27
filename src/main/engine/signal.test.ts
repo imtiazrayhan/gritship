@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../shared/project';
 import type { Unposted } from '../../shared/mail';
 import type { Draft, Marked, Sent, Sought } from '../../shared/signal';
+import { distributionPage } from './pulse';
+import { followSearch } from './searchFocus';
+import { pacific, shift } from './searchConsole';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
 import { aim, keep as tell } from './direct';
@@ -446,6 +449,7 @@ describe('run', () => {
     const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
 
     const job = ai.jobs[0];
+    expect(job?.prompt).toContain('Skip generic requests for backlinks');
     expect(job?.tools).toEqual(['WebSearch', 'WebFetch']);
     expect(job?.skill).toBe('signal');
     // No folder, so the job gets an empty one. And no list of sites: with one, a search is refused.
@@ -2216,4 +2220,157 @@ describe('brief', () => {
     expect(prompt).toContain(`\ns2.example.org\n`);
     expect(prompt).toContain(`\ns${TOLD + 1}.example.org\n`);
   });
+});
+
+it('offers one verified growing page to Signal, never the query or totals, and limits repeat outreach', async () => {
+  const root = projects();
+  const folder = path.join(root, 'thing');
+  const page = 'https://example.com/guides/analytics';
+  const end = shift(pacific(now()), -2);
+  const term = 'private query words';
+  const property = 'sc-domain:example.com';
+  const focus = await followSearch(
+    property,
+    async (_, last, dims) => [
+      {
+        keys: dims.length ? [page, term] : [],
+        clicks: last === end ? 25 : 12,
+        impressions: 7854,
+        position: 4,
+      },
+    ],
+    end,
+    { failed: false, candidate: null, observation: null },
+    [],
+  );
+  const save = (name: string, value: unknown) =>
+    fs.writeFileSync(path.join(folder, name + '.json'), JSON.stringify(value));
+  save('release', { url: 'https://example.com/', on: false });
+  const pulse = {
+    property,
+    focus,
+    goal: null,
+    sealed: 'hidden-key',
+    checked: now().toISOString(),
+    attempt: now().toISOString(),
+    days: Array.from({ length: 14 }, (_, i) => ({
+      date: shift(end, -i),
+      clicks: 30,
+      impressions: 500,
+      position: 4,
+    })),
+  };
+  const project = { name: 'thing', folder, repo: 'https://github.com/owner/thing', site: null };
+  const selected = () => distributionPage(project, folder, now(), new Set());
+  save('pulse', { ...pulse, focus: null });
+  expect(selected()).toBeUndefined();
+  save('pulse', { ...pulse, focus: { ...focus, failed: true } });
+  expect(selected()).toBeUndefined();
+  save('pulse', { ...pulse, checked: '2026-12-01T00:00:00Z', attempt: '2026-12-01T00:00:00Z' });
+  expect(selected()).toBeUndefined();
+  save('pulse', {
+    ...pulse,
+    focus: {
+      ...focus,
+      candidate: null,
+      history: [
+        {
+          kind: 'release',
+          task: 1,
+          added: now().toISOString(),
+          event: shift(end, -7),
+          result: focus.candidate,
+        },
+      ],
+    },
+  });
+  expect(selected()).toBe(page);
+  save('pulse', pulse);
+  save('release', { url: 'https://other.example.com/', on: false });
+  expect(selected()).toBeUndefined();
+  save('release', { url: 'https://example.com/', on: false });
+  const pitch = (n: number, url: string) =>
+    person(n, {
+      article: 'https://site' + n + '.example.org/review',
+      body: person(n).body + '\n' + url,
+    });
+  const ai = tools(
+    found([pitch(1, page + '?track=1'), pitch(2, page + '/other'), pitch(3, page), pitch(4, page)]),
+  );
+  const publisher = async (url: URL) => {
+    expect(url.href).toBe('https://site3.example.org/review');
+    return {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body: '<p>Article</p>',
+      whole: true,
+    };
+  };
+  const options = { root, models: both, ask: ai.ask, now, log: quiet, publisher };
+  const linked = await run('thing', {
+    ...options,
+    ask: tools(found([pitch(3, page)])).ask,
+    publisher: async (url) => ({
+      ...(await publisher(url)),
+      body: '<a href="' + page + '">Guide</a>',
+    }),
+  });
+  expect(linked.drafts).toHaveLength(0);
+  const result = await run('thing', options);
+  expect(ai.jobs[0]!.prompt).toContain(page);
+  for (const secret of [term, '7854', 'hidden-key', focus.candidate!.key])
+    expect(ai.jobs[0]!.prompt).not.toContain(secret);
+  expect(result.drafts).toHaveLength(1);
+  expect(result.drafts[0]!.backlink?.before.result).toBe('absent');
+  expect(result.drafts[0]).toMatchObject({ resource: page, page: person(3).page });
+  expect(known('thing', root).drafts[0]!.resource).toBe(page);
+  await run('thing', options);
+  expect(ai.jobs[1]!.prompt).not.toContain(page);
+  expect(mark('thing', result.drafts[0]!.id, 'dismissed', root, now()).ok).toBe(true);
+  await run('thing', options);
+  expect(ai.jobs[2]!.prompt).not.toContain(page);
+  expect(known('thing', root).drafts).toHaveLength(1);
+});
+
+it('persists a new backlink then its loss without repeating checks or asking an AI', async () => {
+  const root = projects();
+  const resource = 'https://example.com/guide';
+  const article = 'https://old1.example.net/review';
+  const at = now().toISOString();
+  const draft = old(1, {
+    resource,
+    body: resource,
+    closed: { at, as: 'sent' },
+    backlink: { article, before: { at, result: 'absent' } },
+  });
+  put(root, { drafts: [draft] });
+  const requests: string[] = [];
+  const revisit = (days: number) =>
+    run('thing', {
+      root,
+      models: async () => null,
+      now: () => new Date(noon.getTime() + days * 86400000),
+      publisher: async (url) => {
+        requests.push(url.href);
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          whole: true,
+          body: days === 7 ? '<a href="' + resource + '">Guide</a>' : '<p>Other</p>',
+        };
+      },
+    });
+  await revisit(6);
+  expect(requests).toHaveLength(0);
+  expect((await revisit(7)).drafts[0]!.backlink?.week?.result).toBe('present');
+  await revisit(8);
+  expect((await revisit(28)).drafts[0]!.backlink?.month?.result).toBe('absent');
+  await revisit(29);
+  expect(requests).toEqual([article, article]);
+  put(root, {
+    drafts: [
+      { ...draft, backlink: { ...draft.backlink, article: 'https://unrelated.example.com/path' } },
+    ],
+  });
+  expect(known('thing', root).readable).toBe(false);
 });

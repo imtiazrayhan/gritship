@@ -370,3 +370,29 @@ describe('Confirm', () => {
     expect(buttons(html)).toEqual(['Send now', 'Do not send']);
   });
 });
+
+it('shows the checked article separately from the contact page and excludes unknown baselines', () => {
+  const resource = 'https://example.com/guide';
+  const article = 'https://publisher.example.org/review';
+  const week = { at, result: 'present' as const };
+  const html = drawn(
+    signal([
+      draft(1, {
+        closed,
+        resource,
+        body: resource,
+        backlink: { article, before: { at, result: 'absent' }, week },
+      }),
+      draft(2, {
+        closed,
+        resource,
+        body: resource,
+        backlink: { article, before: { at, result: 'unknown' }, week },
+      }),
+    ]),
+  );
+  expect(html).toContain(article);
+  expect(html).toContain('New link observed');
+  expect(html).toContain('Link present');
+  expect(html).toContain('1 comparable article · 1 inconclusive');
+});

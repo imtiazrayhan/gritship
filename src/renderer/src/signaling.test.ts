@@ -596,6 +596,20 @@ describe('numbers', () => {
   const of = (more: Partial<Signal>) =>
     numbers(signal(more), midnight).map(({ name, value, of, words }) => [name, value, of, words]);
 
+  it('counts resource drafts separately from other outreach', () => {
+    const resource = 'https://example.com/guide';
+    expect(
+      of({
+        drafts: [
+          draft(1, { resource }),
+          draft(2, { resource, closed: sent }),
+          draft(3, { resource, closed: dismissed }),
+          draft(4, { closed: sent }),
+        ],
+      }).at(-1),
+    ).toEqual(['Resource outreach sent', 1, 3, '1 waiting for review · 1 dismissed']);
+  });
+
   it('count the drafts that wait, those of today and those that were sent', () => {
     const all = [
       draft(1, on(24, { closed: sent })),

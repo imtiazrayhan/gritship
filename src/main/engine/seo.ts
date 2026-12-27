@@ -11,6 +11,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { Unanswered } from '../../shared/board';
 import { look, type Found, type Kind, type Look } from './board';
+import { lookup, innerName } from './outer';
 import { pieces, uncoded } from './html';
 import { hostsOf } from './profile';
 import { livePage } from './release';
@@ -44,7 +45,30 @@ export interface Answer {
 /** Asks for one address and follows it nowhere. Throws when there is no answer. */
 export type Get = (url: URL, method: 'GET' | 'HEAD', signal: AbortSignal) => Promise<Answer>;
 
-export const read: Get = (url, method, signal) =>
+export const read: Get = (url, method, signal) => requestPage(url, method, signal, false);
+
+// Untrusted publisher names must resolve to public addresses at connection time.
+export const readPublisher: Get = (url, method, signal) => {
+  if (
+    url.protocol !== 'https:' ||
+    !/^[a-z0-9.-]+\.[a-z]+$/.test(url.hostname) ||
+    innerName(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.search ||
+    url.hash
+  )
+    return Promise.reject(new Error('Invalid publisher URL'));
+  return requestPage(url, method, signal, true);
+};
+
+const requestPage = (
+  url: URL,
+  method: 'GET' | 'HEAD',
+  signal: AbortSignal,
+  publicOnly: boolean,
+): Promise<Answer> =>
   new Promise((resolve, reject) => {
     const request = (url.protocol === 'https:' ? https : http).request(url, {
       method,
@@ -52,6 +76,7 @@ export const read: Get = (url, method, signal) =>
       headers: { accept: '*/*', 'accept-encoding': 'identity', 'user-agent': 'node' },
       // Nothing is kept open for a next page.
       agent: false,
+      ...(publicOnly ? { lookup } : {}),
       signal,
     });
     request.on('error', reject);

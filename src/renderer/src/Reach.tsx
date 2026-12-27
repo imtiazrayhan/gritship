@@ -4,7 +4,7 @@ import type { Closed, Draft, Sought, Words } from '../../shared/signal';
 import type { Line } from './beaconing';
 import { KINDS } from './mailing';
 import { Badge, More, Panel, Said } from './Parts';
-import { paragraphs } from './planning';
+import { moment, paragraphs } from './planning';
 import {
   ABOUT,
   ABOUT_CONNECTED,
@@ -172,7 +172,13 @@ export function Letter({
             <dt>Address from</dt>
             <dd>
               <p>{draft.page}</p>
-              {!draft.closed && <p className="hint">{CAUTION}</p>}
+              {!draft.closed && (
+                <p className="hint">
+                  {draft.backlink
+                    ? 'Check that the email address appears on this page before sending. Signal has not verified the address.'
+                    : CAUTION}
+                </p>
+              )}
               <button
                 type="button"
                 className="button"
@@ -183,6 +189,43 @@ export function Letter({
               </button>
             </dd>
           </div>
+          {draft.backlink && (
+            <div>
+              <dt>Backlink checks</dt>
+              <dd>
+                <p>Article · {draft.backlink.article}</p>
+                <p>Looking for · {draft.resource}</p>
+                {(
+                  [
+                    ['At draft', draft.backlink.before],
+                    ['7 days', draft.backlink.week],
+                    ['28 days', draft.backlink.month],
+                  ] as const
+                ).map(
+                  ([label, check]) =>
+                    check && (
+                      <p key={label}>
+                        {label} · {moment(check.at)} ·{' '}
+                        {check.result === 'unknown'
+                          ? 'Inconclusive'
+                          : check.result === 'absent'
+                            ? 'No link in the HTML'
+                            : draft.backlink?.before.result === 'absent'
+                              ? 'New link observed'
+                              : 'Link present'}
+                      </p>
+                    ),
+                )}
+                <p className="hint">
+                  {draft.closed?.as === 'dismissed'
+                    ? 'Dismissed drafts receive no further checks.'
+                    : !draft.resource || !draft.body.split('\n').includes(draft.resource)
+                      ? 'The draft changed. The original link is no longer tracked.'
+                      : 'Signal checks the article on runs after 7 and 28 days from sending. A link can appear for other reasons.'}
+                </p>
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Why this person</dt>
             <dd>

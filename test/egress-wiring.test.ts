@@ -78,7 +78,7 @@ describe('the ways out of the app to other computers', () => {
         'main/engine/suggest.ts',
       ],
       // The gate of a step, the requests for a page that a user or a site names, and what Beacon
-      // gets of the live page that the owner named. That one asks the hosts of that page alone.
+      // gets of the live page that the owner named. Signal uses the same reader with public-only DNS for publisher articles.
       'node:http': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/seo.ts'],
       'node:https': ['main/engine/outer.ts', 'main/engine/seo.ts'],
       // The second one asks for the records of the domain that the owner sends mail from.

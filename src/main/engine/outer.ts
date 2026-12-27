@@ -94,7 +94,7 @@ function refused(host: string): Inner | null {
 }
 
 /** Looks a name up for a connection, and gives it the addresses that are on the internet alone. */
-const lookup: net.LookupFunction = (host, options, done) => {
+export const lookup: net.LookupFunction = (host, options, done) => {
   dns.lookup(host, { ...options, all: true }, (error, found) => {
     const open = error ? [] : found.filter(({ address }) => outer(address));
     const [first] = open;
