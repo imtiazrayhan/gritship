@@ -180,6 +180,17 @@ describe('ToolsScreen', () => {
     expect(drawn()).not.toContain('Weekly limit');
   });
 
+  it('counts tokens in millions from the number that rounds to a full one', () => {
+    const none = { runs: 0, input: 0, cached: 0, output: 0, byEngine: { claude: 0, agy: 0 } };
+    const week = { ...none, runs: 1, input: 999_949, cached: 999_950, output: 1_000_000 };
+
+    const html = drawn({ usage: { today: none, week, byProject: {}, days: [] } });
+
+    expect(html).toContain('999.9k in · 1.0M out');
+    expect(html).toContain('1.0M cached');
+    expect(html).not.toContain('1000.0k');
+  });
+
   it('displays local AI plan usage when runs have occurred in the last 7 days', () => {
     const html = drawn({
       usage: {

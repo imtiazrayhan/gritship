@@ -8,7 +8,8 @@ import { hashOf } from './route';
 import './settings.css';
 
 const compactTokens = (n: number): string => {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  // The first number that rounds to a full million at one place. As thousands it is 1000.0k.
+  if (n >= 999_950) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return String(n);
 };
