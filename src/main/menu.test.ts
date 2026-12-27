@@ -1,5 +1,6 @@
+import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { menuItems } from './menu';
+import { appMenu, menuItems } from './menu';
 
 const none = { show: () => {}, login: () => {}, quit: () => {} };
 const words = (helm: number, login: boolean | null = null) =>
@@ -120,5 +121,36 @@ describe('the menu of the icon in the menu bar', () => {
     expect(line(false)).toBeUndefined();
     (line(true)?.click as (() => void) | undefined)?.();
     expect(tools).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the menu at the top of the screen', () => {
+  const flat = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+    items.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? flat(item.submenu) : [])]);
+  const roles = (dev: boolean) => flat(appMenu(dev, { quit: () => {} })).map(({ role }) => role);
+
+  it('has no key that loads the page again or opens the tools for developers in the app', () => {
+    for (const role of ['reload', 'forceReload', 'toggleDevTools'] as const) {
+      expect(roles(false)).not.toContain(role);
+      expect(roles(true)).toContain(role);
+    }
+    // This one holds the three inside it.
+    expect(roles(false)).not.toContain('viewMenu');
+  });
+
+  it('keeps what every app on a Mac has: edit, close, hide, zoom and full screen', () => {
+    expect(roles(false)).toEqual(
+      expect.arrayContaining(['editMenu', 'fileMenu', 'windowMenu', 'hide', 'zoomIn', 'about']),
+    );
+    expect(roles(false)).toContain('togglefullscreen');
+  });
+
+  it('quits through the app, which can ask first, and not through the item of macOS', () => {
+    const quit = vi.fn();
+    const item = flat(appMenu(false, { quit })).find((one) => one.accelerator === 'Command+Q');
+    (item?.click as (() => void) | undefined)?.();
+
+    expect(quit).toHaveBeenCalledOnce();
+    expect(roles(false)).not.toContain('quit');
   });
 });

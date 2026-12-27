@@ -117,7 +117,7 @@ import {
   startsHidden,
   turn as turnLogin,
 } from './login';
-import { menuItems } from './menu';
+import { appMenu, menuItems } from './menu';
 import {
   deliverNotice,
   shows,
@@ -172,6 +172,20 @@ function createWindow(hash?: string): BrowserWindow {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!staysOnPage(mainWindow.webContents.getURL(), url)) event.preventDefault();
   });
+
+  // Three fingers to the side, as in a browser. The screens are the history of the page.
+  mainWindow.on('swipe', (_event, direction) => {
+    const { navigationHistory } = mainWindow.webContents;
+    if (direction === 'left') navigationHistory.goBack();
+    if (direction === 'right') navigationHistory.goForward();
+  });
+
+  // At full screen the window has no buttons, and the page keeps no place for them.
+  const full = () => mainWindow.webContents.send('gritship:full-screen', mainWindow.isFullScreen());
+  mainWindow.on('enter-full-screen', full);
+  mainWindow.on('leave-full-screen', full);
+  // A page that is loaded again knows nothing of before.
+  mainWindow.webContents.on('did-finish-load', full);
 
   const next = crashes();
   const reload = () => {
@@ -247,6 +261,9 @@ async function leave(): Promise<void> {
   }
 }
 
+// A fault in the question is no reason to stay.
+const quit = () => void leave().catch(() => app.quit());
+
 /** Takes the icon out of the Dock when no window is open. The one in the menu bar stays. */
 function leaveDock(): void {
   if (BrowserWindow.getAllWindows().length > 0) return;
@@ -301,8 +318,7 @@ function freshMenu(): void {
         }
         freshMenu();
       },
-      // A fault in the question is no reason to stay.
-      quit: () => void leave().catch(() => app.quit()),
+      quit,
     },
   );
   tray?.setContextMenu(Menu.buildFromTemplate(items));
@@ -388,6 +404,7 @@ const tidyWork = (name: unknown) =>
 function start(): void {
   shutIn(session.defaultSession);
   powerMonitor.on('shutdown', () => ending.abort());
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
 
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.

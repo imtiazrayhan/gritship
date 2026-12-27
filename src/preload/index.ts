@@ -141,3 +141,12 @@ const bridge: Bridge = {
 };
 
 contextBridge.exposeInMainWorld('gritship', bridge);
+
+/** All of the page that this script itself touches. */
+declare const document: { documentElement: { toggleAttribute(name: string, on: boolean): void } };
+
+// The page cannot see whether its window is at full screen, where it has no buttons. app.css
+// reads this mark.
+ipcRenderer.on('gritship:full-screen', (_event, on: unknown) => {
+  document.documentElement.toggleAttribute('data-full-screen', on === true);
+});

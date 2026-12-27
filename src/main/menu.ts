@@ -101,3 +101,49 @@ export function menuItems(
     { label: 'Quit GritShip', click: () => does.quit() },
   ];
 }
+
+/**
+ * The menu at the top of the screen. The one that Electron makes by itself has "Reload" on Cmd+R,
+ * a key that a user of a browser presses out of habit, and the page then forgets what was typed.
+ * It also has the tools for developers. Both are there only while `npm run dev` runs.
+ */
+export function appMenu(dev: boolean, does: Pick<Does, 'quit'>): MenuItemConstructorOptions[] {
+  return [
+    {
+      role: 'appMenu',
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        // Not the item of macOS, which quits without the question.
+        { label: 'Quit GritShip', accelerator: 'Command+Q', click: () => does.quit() },
+      ],
+    },
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        ...(dev
+          ? ([
+              { role: 'reload' },
+              { role: 'forceReload' },
+              { role: 'toggleDevTools' },
+              { type: 'separator' },
+            ] satisfies MenuItemConstructorOptions[])
+          : []),
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ];
+}
