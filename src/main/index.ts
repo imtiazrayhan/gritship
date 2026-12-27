@@ -105,6 +105,7 @@ import { menuItems } from './menu';
 import { deliverNotice, summarizeNote, untriedNotice } from './notify';
 import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
+import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
 import { takePath } from './terminal';
@@ -282,12 +283,16 @@ function start(): void {
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
 
+  // Only `ai:state` fills this, so it is empty until the PATH is taken.
+  const tools = remember(aiState);
+
   // The names are the ones that src/preload/index.ts calls.
+  answer('ai:known', () => tools.known());
   answer('ai:state', async () => {
-    // An AI tool can need a program that only the Terminal finds. This is the first question of
-    // the page, and the page goes on from there: so nothing that starts a program comes before.
+    // An AI tool can need a program that only the Terminal finds. The page goes on from the first
+    // answer about the tools: so nothing that starts a program comes before.
     await path;
-    return aiState();
+    return tools.state();
   });
   answer('ai:test-agy', () => testAgy());
   answer('projects:list', () => list());

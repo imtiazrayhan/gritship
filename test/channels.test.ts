@@ -38,6 +38,20 @@ describe('the channels between the page and the app', () => {
     }
   });
 
+  // What the tools said last lets the page go on before they are asked. The app may not go on
+  // before it has the PATH of the Terminal, so nothing but the answer of `ai:state` may fill it.
+  it('remembers what the AI tools said only from the question that waits for the PATH', () => {
+    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+
+    expect(main).toContain("answer('ai:known', () => tools.known());");
+    expect(main).toMatch(
+      /answer\('ai:state', async \(\) => \{\s+await path;\s+return tools\.state\(\);\s+\}\);/,
+    );
+    // The import and that one use: the tools are asked through what remembers their answer.
+    expect(main.match(/\baiState\b/g)).toHaveLength(2);
+    expect(all(main, /\btools\.(\w+)\(/g)).toEqual(['known', 'state']);
+  });
+
   it('lets the page ask what the agents did in a project', () => {
     expect(asked).toContain('activity:known');
     expect(answered).toContain('activity:known');
