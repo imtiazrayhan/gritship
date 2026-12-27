@@ -1,0 +1,356 @@
+{
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Show the menu on a phone",
+      "key": "menu-on-a-phone",
+      "priority": "p1",
+      "auto": true,
+      "why": "A visitor cannot go on.",
+      "evidence": "src/pages/menu.tsx, line 12.",
+      "todo": "Repair the page.",
+      "done": "The page shows the menu.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "agy",
+      "notes": [
+        {
+          "at": "2026-12-20T11:00:00.000Z",
+          "text": "Also on a tablet, please."
+        },
+        {
+          "at": "2026-12-20T12:00:00.000Z",
+          "text": "Which tablet do your guests have?",
+          "by": "helm",
+          "asks": true
+        },
+        {
+          "at": "2026-12-20T13:00:00.000Z",
+          "text": "Any.\n\nThe small ones first."
+        },
+        {
+          "at": "2026-12-21T09:00:00.000Z",
+          "text": "The menu now fits a small screen.",
+          "by": "forge"
+        }
+      ],
+      "forged": {
+        "ok": true,
+        "at": "2026-12-21T09:00:00.000Z",
+        "by": "claude",
+        "branch": "gritship/task-1",
+        "folder": "~/.gritship/projects/menuwise/work/task-1",
+        "files": [
+          {
+            "path": "src/pages/menu.tsx",
+            "added": 12,
+            "removed": 3
+          },
+          {
+            "path": "public/menu.png",
+            "added": null,
+            "removed": null
+          }
+        ],
+        "more": 0,
+        "checks": {
+          "ran": true,
+          "at": "2026-12-21T10:00:00.000Z",
+          "steps": [
+            {
+              "name": "lint",
+              "ok": true,
+              "secs": 4,
+              "out": null
+            },
+            {
+              "name": "test",
+              "ok": true,
+              "secs": 31,
+              "out": null
+            }
+          ],
+          "left": []
+        },
+        "fixes": {
+          "made": 1,
+          "stop": null,
+          "detail": null
+        },
+        "review": {
+          "read": true,
+          "at": "2026-12-21T11:00:00.000Z",
+          "by": "agy",
+          "found": ["The price is cut off at 320 pixels."],
+          "then": "fixed",
+          "detail": null
+        },
+        "pushed": {
+          "ok": true,
+          "at": "2026-12-21T12:00:00.000Z",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "base": "main"
+        },
+        "released": {
+          "ok": true,
+          "at": "2026-12-21T13:00:00.000Z",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "base": "main",
+          "url": "https://menuwise.example/",
+          "test": "held",
+          "trial": {
+            "script": "test:live",
+            "end": {
+              "ran": true,
+              "at": "2026-12-21T10:00:00.000Z",
+              "steps": [
+                {
+                  "name": "lint",
+                  "ok": true,
+                  "secs": 4,
+                  "out": null
+                },
+                {
+                  "name": "test",
+                  "ok": false,
+                  "secs": 9,
+                  "out": "FAIL menu.test.ts\nexpected 2, got 3"
+                }
+              ],
+              "left": ["build"]
+            }
+          },
+          "undo": {
+            "ok": true,
+            "at": "2026-12-21T14:00:00.000Z",
+            "commit": "cccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Give each menu page a title of its own",
+      "key": "title-of-menu-pages",
+      "priority": "p2",
+      "auto": true,
+      "why": "A visitor cannot go on.",
+      "evidence": "src/pages/menu.tsx, line 12.",
+      "todo": "Repair the page.",
+      "done": "The page shows the menu.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "claude",
+      "agent": "growth",
+      "forged": {
+        "ok": true,
+        "at": "2026-12-21T09:00:00.000Z",
+        "by": "claude",
+        "branch": "gritship/task-2",
+        "folder": "~/.gritship/projects/menuwise/work/task-2",
+        "files": [
+          {
+            "path": "src/pages/menu.tsx",
+            "added": 12,
+            "removed": 3
+          },
+          {
+            "path": "public/menu.png",
+            "added": null,
+            "removed": null
+          }
+        ],
+        "more": 4,
+        "checks": {
+          "ran": true,
+          "at": "2026-12-21T10:00:00.000Z",
+          "steps": [
+            {
+              "name": "lint",
+              "ok": true,
+              "secs": 4,
+              "out": null
+            },
+            {
+              "name": "test",
+              "ok": false,
+              "secs": 9,
+              "out": "FAIL menu.test.ts\nexpected 2, got 3"
+            }
+          ],
+          "left": ["build"],
+          "marks": {
+            "changed": [
+              {
+                "name": "com.apple.example",
+                "off": true,
+                "was": null
+              }
+            ],
+            "more": 0
+          }
+        },
+        "fixes": {
+          "made": 3,
+          "stop": "marks",
+          "detail": null
+        },
+        "review": {
+          "read": false,
+          "at": "2026-12-21T11:00:00.000Z",
+          "why": "later",
+          "detail": "The limit of the plan is reached."
+        },
+        "pushed": {
+          "ok": true,
+          "at": "2026-12-21T12:00:00.000Z",
+          "commit": "dddddddddddddddddddddddddddddddddddddddd",
+          "base": null
+        },
+        "released": {
+          "ok": false,
+          "at": "2026-12-21T13:00:00.000Z",
+          "why": "guarded",
+          "detail": "main is protected.",
+          "url": "https://menuwise.example/"
+        },
+        "opened": {
+          "ok": true,
+          "at": "2026-12-21T13:00:00.000Z",
+          "number": 7
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Answer the mail about the wrong prices",
+      "key": "wrong-prices",
+      "priority": "p2",
+      "auto": false,
+      "why": "A visitor cannot go on.",
+      "evidence": "src/pages/menu.tsx, line 12.",
+      "todo": "Repair the page.",
+      "done": "The page shows the menu.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "agy",
+      "agent": {
+        "id": 2,
+        "name": "Mail reader"
+      },
+      "outside": {
+        "able": true
+      },
+      "forged": {
+        "ok": true,
+        "at": "2026-12-21T09:00:00.000Z",
+        "by": "claude",
+        "branch": "gritship/task-3",
+        "folder": "~/.gritship/projects/menuwise/work/task-3",
+        "files": [
+          {
+            "path": "src/pages/menu.tsx",
+            "added": 12,
+            "removed": 3
+          },
+          {
+            "path": "public/menu.png",
+            "added": null,
+            "removed": null
+          }
+        ],
+        "more": 0,
+        "checks": {
+          "ran": false,
+          "at": "2026-12-21T10:00:00.000Z",
+          "why": "manager",
+          "detail": "pnpm",
+          "marks": "unread"
+        },
+        "pushed": {
+          "ok": false,
+          "at": "2026-12-21T12:00:00.000Z",
+          "why": "moved",
+          "detail": null,
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Ask three guests what they miss",
+      "key": "ask-three-guests",
+      "priority": "p3",
+      "auto": false,
+      "why": "",
+      "evidence": "",
+      "todo": "Repair the page.",
+      "done": "",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "you",
+      "closed": {
+        "at": "2026-12-22T09:00:00.000Z",
+        "as": "done"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Task 5",
+      "key": "task-5",
+      "priority": "p2",
+      "auto": true,
+      "why": "A visitor cannot go on.",
+      "evidence": "src/pages/menu.tsx, line 12.",
+      "todo": "Repair the page.",
+      "done": "The page shows the menu.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "agy",
+      "closed": {
+        "at": "2026-12-22T09:00:00.000Z",
+        "as": "unwanted"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Task 6",
+      "key": "task-6",
+      "priority": "p2",
+      "auto": true,
+      "why": "A visitor cannot go on.",
+      "evidence": "src/pages/menu.tsx, line 12.",
+      "todo": "Repair the page.",
+      "done": "The page shows the menu.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "by": "agy",
+      "forged": {
+        "ok": false,
+        "at": "2026-12-22T08:00:00.000Z",
+        "why": "blocked",
+        "detail": "The design of the page is not in the repo."
+      }
+    }
+  ],
+  "last": {
+    "ok": true,
+    "at": "2026-12-22T07:00:00.000Z",
+    "by": "agy",
+    "added": 2,
+    "summary": "Two pages do not open on a phone.",
+    "advisories": {
+      "ok": true,
+      "got": 3,
+      "more": 1
+    },
+    "runs": {
+      "ok": false,
+      "why": "signin",
+      "tool": "gh"
+    },
+    "speed": {
+      "ok": true,
+      "load": {
+        "largestPaint": 1840,
+        "loaded": 2210,
+        "requests": 41,
+        "bytes": 913004
+      }
+    }
+  }
+}

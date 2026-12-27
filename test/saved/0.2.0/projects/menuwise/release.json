@@ -1,0 +1,5 @@
+{
+  "on": true,
+  "url": "https://menuwise.example/",
+  "script": "test:live"
+}

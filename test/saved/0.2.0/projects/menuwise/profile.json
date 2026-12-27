@@ -1,0 +1,26 @@
+{
+  "about": "Menuwise turns the menu of a restaurant into a web page.",
+  "audience": "Owners of small restaurants.",
+  "stack": ["TypeScript", "Next.js"],
+  "read": "2026-12-19T10:00:00.000Z",
+  "by": "claude",
+  "corrected": true,
+  "agents": {
+    "board": {
+      "fits": true,
+      "why": "The product has pages to look at."
+    },
+    "coder": {
+      "fits": true,
+      "why": "There is a repo."
+    },
+    "growth": {
+      "fits": true,
+      "why": "Guests search for menus."
+    },
+    "outreach": {
+      "fits": false,
+      "why": "It is too early for it."
+    }
+  }
+}

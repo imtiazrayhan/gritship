@@ -1,0 +1,17 @@
+{
+  "next": 3,
+  "directions": [
+    {
+      "id": 1,
+      "who": "radar",
+      "at": "2026-12-21T09:00:00.000Z",
+      "text": "Look at the phone first."
+    },
+    {
+      "id": 2,
+      "who": 2,
+      "at": "2026-12-21T09:00:00.000Z",
+      "text": "Leave out the newsletters."
+    }
+  ]
+}
