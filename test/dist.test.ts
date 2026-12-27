@@ -189,6 +189,21 @@ describe('the release on GitHub', () => {
     expect(ends(version)).toBe(1);
   });
 
+  // A step that fails ends the job, unless it says otherwise.
+  it('checks the signature of the app and starts it before it uploads the app', () => {
+    const steps = release.split(/\n {6}- /);
+    const at = (words: string) => steps.findIndex((step) => step.includes(words));
+    const check = steps[at('test/smoke.mts')] ?? '';
+
+    expect(at('npm run dist')).toBeGreaterThan(0);
+    expect(at('test/smoke.mts')).toBeGreaterThan(at('npm run dist'));
+    expect(at('upload-artifact')).toBeGreaterThan(at('test/smoke.mts'));
+    expect(check).toMatch(/hdiutil attach dist\/\*\.dmg -readonly/);
+    expect(check).toContain('codesign --verify --deep --strict');
+    expect(release).not.toMatch(/continue-on-error|\|\| *true/);
+    expect(fs.existsSync(root + 'test/smoke.mts')).toBe(true);
+  });
+
   it('runs no package where it can write to the repo', () => {
     const [before = '', job = ''] = release.split('\n  release:\n');
     expect(before).not.toContain('write');
