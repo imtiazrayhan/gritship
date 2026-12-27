@@ -134,7 +134,7 @@ import { kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
-import { takePath } from './terminal';
+import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
 import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
 
@@ -437,8 +437,9 @@ function start(): void {
       if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
     })
     .catch((error: unknown) => console.error('exec:', error));
-  // From its source code the app has the PATH of the Terminal that started it.
-  const path = app.isPackaged ? takePath().catch(() => {}) : null;
+  // From its source code the app has all that the Terminal has that started it. The window does not
+  // wait for this: only the first look for the AI tools does.
+  const path = app.isPackaged ? takeShell().catch(() => {}) : null;
 
   // Only `ai:state` fills this, so it is empty until the PATH is taken.
   const tools = remember(aiState);
