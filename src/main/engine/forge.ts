@@ -64,6 +64,7 @@ import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
 import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
+import { full } from './disk';
 import { halted, Stopped, withScope } from './exec';
 import { git, inClone, withCloneLock, type How } from './git';
 import { pull, type Pull } from './github';
@@ -590,6 +591,8 @@ export interface Io {
    * the next model to start from after one that failed.
    */
   ask: (job: Job, again: () => Promise<void>) => Promise<Answer>;
+  /** True while too little is free on the disk for a work folder and for the copy of the checks. */
+  full: () => Promise<boolean>;
   /** Fetches the newest commit of the repo of a clone. */
   newest: (clone: string) => Promise<Newest>;
   /**
@@ -1040,6 +1043,8 @@ async function once(
     models = all.coder;
     readers = all.reviewer;
     if (!fs.existsSync(clone)) return no('failed', 'The clone of the repo is not in the folder.');
+    // Asked before an AI works: without room its change could not be written or checked.
+    if (await io.full()) return no('space');
     if (!from) {
       const got = await withCloneLock(clone, () => io.newest(clone));
       if (!got.ok) return no('fetch', short(got.why));
@@ -1807,6 +1812,7 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
   root: projectsRoot,
   models: team,
   ask: asking(worker),
+  full,
   newest,
   check: (fill, asked) => check(fill, {}, undefined, asked),
   look: fine,

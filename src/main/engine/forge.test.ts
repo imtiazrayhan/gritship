@@ -59,10 +59,14 @@ function gh(how: Opened = there12, during: () => void = () => {}) {
   return { got, open };
 }
 
+/** The disk of the Mac that runs the tests can be full. That says nothing about Forge. */
+const roomy = { full: () => Promise.resolve(false) };
 /** Has Forge work. The real gh is never started here: each test gets the stand-in, or gives its own. */
-const work: typeof begin = (name, id, io = {}) => begin(name, id, { open: gh().open, ...io });
+const work: typeof begin = (name, id, io = {}) =>
+  begin(name, id, { open: gh().open, ...roomy, ...io });
 /** Has Forge go on with the change of a task, with the same stand-in for gh. */
-const goOn: typeof resume = (name, id, io = {}) => resume(name, id, { open: gh().open, ...io });
+const goOn: typeof resume = (name, id, io = {}) =>
+  resume(name, id, { open: gh().open, ...roomy, ...io });
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -312,6 +316,30 @@ describe('work', () => {
     // The owner takes the change away. What was done stays in the log.
     await discard('thing', 1, at.root);
     expect(log()).toHaveLength(4);
+  });
+
+  it('begins nothing while the disk of the Mac is almost full, and leaves what is there', async () => {
+    const at = projects();
+    const ai = tools(fixLink);
+    const run = checks(failed);
+    const io = { root: at.root, models, ask: ai.ask, check: run.check };
+    await work('thing', 1, io);
+    const [asked, kept, log] = [ai.jobs.length, at.task(1), at.log().length];
+    const newest = vi.fn();
+    const none = { ...io, newest, full: () => Promise.resolve(true) };
+
+    const no = { ok: false, why: 'space', detail: null };
+    expect(await work('thing', 2, none)).toEqual(no);
+    expect(await work('thing', 1, none)).toEqual(no);
+    expect(await goOn('thing', 1, none)).toEqual(no);
+
+    expect(ai.jobs).toHaveLength(asked);
+    expect(newest).not.toHaveBeenCalled();
+    expect(at.task(1)).toEqual(kept);
+    expect(at.task(2)?.forged).toBeUndefined();
+    expect(at.log()).toHaveLength(log);
+    expect(fs.existsSync(at.folder(1))).toBe(true);
+    expect(fs.existsSync(at.folder(2))).toBe(false);
   });
 
   it('writes in the log before the first job that it began, and after the board how it ended', async () => {
@@ -1153,6 +1181,24 @@ describe('a change whose check failed', () => {
       expect(ai.jobs).toHaveLength(3);
       expect(at.task(1)?.forged).toMatchObject({ fixes: { made: 2, stop: null } });
     }
+  });
+
+  it('is not corrected and not pushed when the checks had no room on the disk', async () => {
+    const at = projects();
+    signed();
+    const full: Checks = { ran: false, at: passed.at, why: 'space', detail: null };
+    const ai = acts({ edit: fixLink }, { value: { right: true, found: [] } });
+    const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+    const io = { root: at.root, models: readers, ask: ai.ask };
+
+    await work('thing', 1, { ...io, check: checks(full).check });
+
+    // The work and its reading. No failure went back to the AI.
+    expect(ai.jobs.map(({ edit }) => edit === true)).toEqual([true, false]);
+    const did = at.task(1)?.forged;
+    expect(did).toMatchObject({ ok: true, checks: { ran: false, why: 'space' } });
+    expect(did).not.toHaveProperty('fixes');
+    expect(did).not.toHaveProperty('pushed');
   });
 
   it('is corrected no more when a failure comes back that a correction had got past', async () => {

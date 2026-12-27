@@ -1828,7 +1828,7 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
     }
   });
 
-  it('tries a change once that nobody can go on with, and again when only an AI was missing', async () => {
+  it('tries a change once that nobody can go on with, and again when only an AI or room was missing', async () => {
     const gone = cut();
     const refuses = goesOn(gone.root, true, off('failed', 'no change in its folder'));
     const forge = smith(gone.root);
@@ -1839,11 +1839,14 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
     await round('thing', io(gone.root, refuses, forge, later(1)), false);
     expect([refuses.got, forge.got]).toEqual([[1], [2]]);
 
-    const none = cut();
-    const waits = goesOn(none.root, true, off('ai'));
-    await round('thing', io(none.root, waits), false);
-    await round('thing', io(none.root, waits, smith(none.root), later(1)), false);
-    expect(waits.got).toEqual([1, 1]);
+    for (const why of ['ai', 'space'] as const) {
+      const none = cut();
+      const waits = goesOn(none.root, true, off(why));
+      await round('thing', io(none.root, waits), false);
+      const helm = await round('thing', io(none.root, waits, smith(none.root), later(1)), false);
+      expect(waits.got).toEqual([1, 1]);
+      expect(helm.rounds[0]?.forge).toMatchObject({ ok: false, task: 1, why });
+    }
   });
 });
 

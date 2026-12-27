@@ -398,7 +398,9 @@ export function ranOf(value: unknown): Ran | null {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 
-const UNCHECKED: readonly Unchecked[] = ['none', 'manager', 'tools', 'install', 'failed'];
+const UNCHECKED: readonly Unchecked[] = [
+  ...(['none', 'manager', 'tools', 'install', 'space', 'failed'] as const),
+];
 
 /** How the checks ended on a change, as it was saved. Null when it does not show. */
 function marksOf(value: unknown): Marks | null {

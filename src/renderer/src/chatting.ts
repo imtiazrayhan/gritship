@@ -85,6 +85,7 @@ const FORGE: readonly Unstarted[] = [
   'busy',
   'ai',
   'fetch',
+  'space',
   'failed',
 ];
 

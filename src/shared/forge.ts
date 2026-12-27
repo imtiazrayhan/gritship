@@ -23,6 +23,8 @@ export type Unstarted =
   | 'ai'
   /** The newest state of the repo could not be fetched. `detail` holds what git said. */
   | 'fetch'
+  /** Too little is free on the disk of this Mac for a folder of the task and for its checks. */
+  | 'space'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 

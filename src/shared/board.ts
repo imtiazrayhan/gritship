@@ -101,6 +101,8 @@ export type Unchecked =
   | 'tools'
   /** The packages could not be installed. `detail` holds the end of what the tool printed. */
   | 'install'
+  /** The disk of this Mac is almost full, so there was no room for the copy or for its packages. */
+  | 'space'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 

@@ -154,6 +154,10 @@ describe('refusal', () => {
       'That did not work: "The disk is full.". Try again.',
     );
     expect(refusal('unknown', null)).toContain('not in the folder of GritShip');
+    // As the form for a new project says it.
+    expect(refusal('space', null)).toBe(
+      'Less than 2 GB is free on this Mac. Free some space, then try again.',
+    );
   });
 });
 
@@ -793,6 +797,9 @@ describe('the checks of the project', () => {
     expect(verdict(not('install', 'npm error code E404'), 'UTC')).toBe(
       'GritShip did not run the checks on 25 December 2026 at 09:35. The packages of the project could not be installed.',
     );
+    expect(verdict(not('space'), 'UTC')).toBe(
+      'GritShip did not run the checks on 25 December 2026 at 09:35, because less than 2 GB was free on this Mac. Free some space, then run the checks again.',
+    );
     expect(verdict(not('failed', 'git could not copy the change.'), 'UTC')).toBe(
       'GritShip could not run the checks on 25 December 2026 at 09:35: "git could not copy the change.".',
     );
@@ -808,7 +815,8 @@ describe('the checks of the project', () => {
       false,
       false,
     ]);
-    expect([broke, not('tools'), not('install'), not('failed')].map(amiss)).toEqual([
+    expect([broke, not('tools'), not('install'), not('space'), not('failed')].map(amiss)).toEqual([
+      true,
       true,
       true,
       true,

@@ -583,6 +583,7 @@ const UNSTARTED: readonly Exclude<Unstarted, 'busy'>[] = [
   'kind',
   'ai',
   'fetch',
+  'space',
   'failed',
 ];
 
@@ -1126,7 +1127,8 @@ async function giveTask(
     return { ok: true, task: task.id, end };
   }
   // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
-  note(cut && did.why !== 'ai' && did.why !== 'busy' ? { ...start, ended: true } : null);
+  const passes = did.why === 'ai' || did.why === 'busy' || did.why === 'space';
+  note(cut && !passes ? { ...start, ended: true } : null);
   tally(did.why === 'failed' ? did.detail : null, false);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
