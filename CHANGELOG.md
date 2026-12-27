@@ -98,6 +98,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - The screen "AI tools" says "1.0M" and not "1000.0k" for a number of tokens just below a million.
 - A program that a check leaves behind no longer holds the check up. When a script started a program in a process group of its own, such as a server that detaches itself, GritShip waited until that program ended. The time limit of the check and the Stop button did nothing. Now GritShip goes on a second after the script ended or was ended.
 - Helm asks no AI while the folder of the project cannot be written, for example on a full disk. It could not keep what the AI found, nor that it had asked. So it asked again at each look, every 10 minutes, on your AI plan. Now it tries the folder first.
+- A push that GitHub took and that GritShip saw no end of no longer blocks the task. When the app was closed, or the push ran out of time, after GitHub had the commit, each later push of that task ended with the words that the branch holds something that GritShip did not push. GritShip now notes a commit before it pushes it, so it knows the branch as its own.
 - Helm does not wait for hours after you set the clock of the Mac back. After a round that failed it waits for half an hour, and it counted from a time that was still to come.
 
 ### Changed

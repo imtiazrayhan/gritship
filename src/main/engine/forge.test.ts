@@ -3683,6 +3683,30 @@ describe('the push', () => {
     expect(there(after)).toBe(theirs);
   });
 
+  it('pushes again after GitHub took a push whose end nobody saw', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    const first = there(at);
+    // The app was closed after GitHub had the commit, and before the clone noted that.
+    gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/pushed/task-1');
+
+    // The next push does not get there. The one after it still knows the branch as its own.
+    const hook = path.join(at.from, '.git', 'hooks', 'pre-receive');
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await sound(at, mend);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: false } });
+    expect(there(at)).toBe(first);
+    fs.rmSync(hook);
+
+    await sound(at, (dir) => fs.writeFileSync(path.join(dir, 'README.md'), 'See /start.\n'));
+
+    const last = there(at);
+    expect(last).not.toBe(first);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: last } });
+  });
+
   it('pushes again after the branch was deleted on GitHub', async () => {
     const at = projects();
     signed();
