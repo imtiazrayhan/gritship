@@ -6,7 +6,7 @@ import type { Added, Project } from '../../shared/project';
 import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './adding';
 import { Command } from './Command';
 import { totalWaiting } from './counting';
-import { LOOK, working, type Facts } from './desk';
+import { looking, working, type Facts } from './desk';
 import { Badge, By, Head, More, Panel, Rows, Said, Two } from './Parts';
 import { FIVE, to } from './route';
 import './settings.css';
@@ -72,8 +72,9 @@ async function look(app: App, name: string): Promise<Facts> {
 }
 
 /**
- * Looks at each project now and then every 10 seconds, until the returned function is called.
- * Each one is heard of by itself, so a slow project or a broken one does not hide the others.
+ * Looks at each project now and then every 10 seconds while the page is seen, until the returned
+ * function is called. Each one is heard of by itself, so a slow project or a broken one does not
+ * hide the others.
  */
 export function watch(
   app: App,
@@ -97,10 +98,10 @@ export function watch(
     }
   };
   glance();
-  const timer = setInterval(glance, LOOK);
+  const stop = looking(glance);
   return () => {
     stopped = true;
-    clearInterval(timer);
+    stop();
   };
 }
 
