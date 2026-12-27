@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-27
+
 ### Added
 
 - Helm starts weekly task budgets from project maturity. Fresh readings and recent experiment wins can shift up to ten percentage points in total per UTC week. The allocation panel shows the stage, evidence and remaining flexibility.
