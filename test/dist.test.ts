@@ -52,6 +52,7 @@ describe('the app for download', () => {
     expect(valuesOf('enableNodeOptionsEnvironmentVariable')).toEqual(['false']);
     expect(valuesOf('enableNodeCliInspectArguments')).toEqual(['false']);
     expect(valuesOf('onlyLoadAppFromAsar')).toEqual(['true']);
+    expect(valuesOf('enableEmbeddedAsarIntegrityValidation')).toEqual(['true']);
   });
 
   it('is made from a new build, and is published nowhere', () => {
