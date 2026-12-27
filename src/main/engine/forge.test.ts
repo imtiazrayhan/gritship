@@ -3690,6 +3690,23 @@ describe('the push', () => {
       expect(asked).toBe(5);
     });
 
+    it('leaves a release on the main branch when the owner stops the project during its watch', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      // Pressed at the first wait of the watch. The page answers all the time.
+      const time = waits(() => void stopScope('thing'));
+
+      await releasing(at, live(true), time);
+
+      const commit = there(at);
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, commit, test: 'held' } });
+      expect(at.task(1)?.forged).not.toHaveProperty('released.undo');
+      expect(tip(at)).toBe(commit);
+      // The watch is what undoes a release that breaks the page, so a stop does not end it.
+      expect(time.waited).toHaveLength(LOOKS);
+    });
+
     it('undoes a release when the live page stops answering', async () => {
       const at = projects();
       signed();
