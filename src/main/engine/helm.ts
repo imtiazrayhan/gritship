@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents, Often } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Forged, Ran, Task, TaskKind } from '../../shared/board';
+import type { Board, Forged, Note, Ran, Task, TaskKind } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type {
   Due,
@@ -33,6 +33,8 @@ import { halted, Stopped, withScope } from './exec';
 import { EACH, kept, load as logOf } from './log';
 import {
   able,
+  CHOICES,
+  choicesOf,
   data,
   isDate,
   kindOf,
@@ -100,6 +102,7 @@ const SHAPE = object({
       id: { type: 'integer' },
       reply: text,
       asks: { type: 'boolean' },
+      choices: { type: 'array', items: text, maxItems: CHOICES },
       status: same('open', 'done', 'unwanted'),
       priority: same('p1', 'p2', 'p3'),
       kind: same('code', 'content'),
@@ -133,6 +136,7 @@ function decided(value: unknown, asked: readonly Task[]): Decision[] {
       id: task.id,
       reply,
       asks: entry['asks'] === true,
+      choices: choicesOf(entry['choices']),
       status: status === 'open' || status === 'done' || status === 'unwanted' ? status : null,
       priority: priority === 'p1' || priority === 'p2' || priority === 'p3' ? priority : null,
       kind: kind === 'code' || kind === 'content' ? kind : null,
@@ -161,6 +165,17 @@ function unanswered(value: unknown, asked: readonly Task[]): string | null {
 
 /** Who wrote a comment, as Helm is told. */
 const WROTE = { helm: 'You', forge: 'Forge', beacon: 'Beacon', owner: 'The owner' } as const;
+
+/**
+ * One comment, as Helm is told of it. The owner can write "the second one" in place of a click, so
+ * the answers that they saw stand under the question.
+ */
+const wrote = ({ by, text, choices = [] }: Note) =>
+  [
+    `${WROTE[by ?? 'owner']}: ${text}`,
+    ...(choices.length ? ['Answers that you gave to choose from:'] : []),
+    ...choices.map((choice, n) => `${n + 1}. ${choice}`),
+  ].join('\n');
 
 const state = (task: Task) =>
   !task.closed ? 'open' : task.closed.as === 'done' ? 'closed as done' : 'closed as not wanted';
@@ -206,6 +221,7 @@ export function brief(
       '- id: the number of the task.',
       '- reply: one to three sentences to the owner. Say what you did with the task and why, or ask your question.',
       '- asks: true only when the reply is a question that the task waits on.',
+      '- choices: an empty list, unless asks is true and you can name the likely answers. Then two to four of them. The owner sees a button for each, and one click sends it as their own words. So each is a whole answer that needs nothing added, in ten words at most, and no two mean the same. The owner can always write another answer instead, so never say that they have to take one of these, and give no choice like "something else". Give none when only the owner can know the answer, such as a name, a price or a text.',
       '- status: "open" to open a closed task, "done" or "unwanted" to close the task, "same" to leave it.',
       '- priority: "p1" for broken or unsafe now, "p2" for a clear improvement, "p3" for nice to have, "same" to leave it.',
       '- kind: "content" when the main work is words visitors read (new page, blog post, docs page, page copy, title or description — handled by Beacon), "code" for code work (handled by Forge), or "same" to leave it.',
@@ -241,9 +257,7 @@ export function brief(
       ),
       data(
         `words under task ${task.id}`,
-        (task.notes ?? [])
-          .map((note) => `${WROTE[note.by ?? 'owner']}: ${note.text}`)
-          .join('\n\n') || 'Nothing. The owner added this task.',
+        (task.notes ?? []).map(wrote).join('\n\n') || 'Nothing. The owner added this task.',
       ),
     ]),
     data(

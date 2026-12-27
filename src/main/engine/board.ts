@@ -80,6 +80,10 @@ export const FILES = 60;
 export const FOUND = 5;
 /** The letters that the name of an agent of the owner has at most. */
 export const NAMED = 40;
+/** The answers that Helm can give to choose from beside one question. */
+export const CHOICES = 4;
+/** The letters of one of them. Helm is asked for ten words, so the cut meets a runaway answer only. */
+const CHOICE = 120;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 const KINDS: readonly TaskKind[] = ['code', 'content'];
@@ -148,6 +152,8 @@ const SAVED: Schema = {
           text,
           by: { type: 'string', enum: ['helm', 'forge', 'beacon'] },
           asks: { type: 'boolean' },
+          // Read by `choicesOf`, which leaves out what does not show.
+          choices: {},
         },
         required: ['at', 'text'],
         additionalProperties: false,
@@ -199,6 +205,28 @@ export function lines(value: unknown, max: number): string {
     .trim();
   return [...clean].slice(0, max).join('').trim();
 }
+
+/**
+ * The answers to choose from that Helm gave beside a question, from its AI or from the file. A
+ * click sends one as the words of the owner, so each is a line that shows whole on its button.
+ * Fewer than two are no choice, and then there is none.
+ */
+export function choicesOf(value: unknown): string[] {
+  const all: string[] = [];
+  for (const one of Array.isArray(value) ? (value as unknown[]) : []) {
+    // Before the cut, which can leave a secret without the start that shows what it is.
+    const choice = line(redact(visible(one)), CHOICE).trim();
+    const there = all.some((other) => other.toLowerCase() === choice.toLowerCase());
+    if (choice && !there) all.push(choice);
+  }
+  return all.length < 2 ? [] : all.slice(0, CHOICES);
+}
+
+/** The mark of a question of Helm on its note, with the answers to choose from. */
+const asking = (choices: string[]): Pick<Note, 'asks' | 'choices'> => ({
+  asks: true,
+  ...(choices.length ? { choices } : {}),
+});
 
 /** The letters that are kept of what a check printed. */
 export const PRINTED = 6000;
@@ -783,7 +811,7 @@ function load(folder: string): Saved | null {
         text: lines(note.text, 1200),
         ...(note.by ? { by: note.by } : {}),
         // Only Helm asks. On any other words the mark means nothing.
-        ...(note.by === 'helm' && note.asks === true ? { asks: true } : {}),
+        ...(note.by === 'helm' && note.asks === true ? asking(choicesOf(note.choices)) : {}),
       }));
       if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
       if (notes.length) task.notes = notes;
@@ -1676,6 +1704,8 @@ export interface Decision {
   reply: string;
   /** True when the reply is a question that the task waits on. */
   asks: boolean;
+  /** The answers to choose from, as `choicesOf` gives them. They count only beside a question. */
+  choices?: string[];
   /** Opens or closes the task. Null leaves it as it stands. */
   status: 'open' | 'done' | 'unwanted' | null;
   priority: Priority | null;
@@ -1747,7 +1777,12 @@ export function settle(
         ...could((decision.auto ?? able(task)) && project.repo !== null, strangers),
         notes: [
           ...(task.notes ?? []),
-          { at, text: decision.reply, by: 'helm', ...(decision.asks ? { asks: true } : {}) },
+          {
+            at,
+            text: decision.reply,
+            by: 'helm',
+            ...(decision.asks ? asking(decision.choices ?? []) : {}),
+          },
         ],
       };
       if (decision.status === 'open') delete settledTask.closed;

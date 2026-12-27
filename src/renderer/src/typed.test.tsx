@@ -246,6 +246,22 @@ describe('what the user typed', () => {
     expect(field().value).toBe('');
   });
 
+  it('under a task stays when an answer of Helm is chosen in its place', async () => {
+    const notes = [{ at, text: 'Which?', by: 'helm', asks: true, choices: ['A link', 'A button'] }];
+    const form = <TaskScreen {...screen('thing', [{ ...task, notes }])} id={9} />;
+    const field = () => part('textarea', ({ id }) => id === 'comment');
+    drawn(form);
+    type(field(), 'Neither, because');
+    drawn(form);
+    press('A button');
+    await new Promise((done) => setTimeout(done));
+
+    expect(acts.comment.mock.calls).toEqual([[9, 'A button']]);
+    drawn(form);
+    expect(field().value).toBe('Neither, because');
+    type(field(), '');
+  });
+
   it('in the parts of a task stays, and only what was changed there is saved', async () => {
     const form = (now = task) => <TaskScreen {...screen('thing', [now])} id={9} />;
     const value = (id: string) =>

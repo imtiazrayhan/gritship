@@ -38,6 +38,11 @@ export interface Note {
   by?: 'helm' | 'forge' | 'beacon';
   /** True when Helm asks the owner something here. The task then waits for the answer. */
   asks?: true;
+  /**
+   * Two to four answers that the owner can send with one click. Only there beside `asks`, and not
+   * there when Helm gave none: the owner writes the answer then.
+   */
+  choices?: string[];
 }
 
 /** One file that Forge changed. */
