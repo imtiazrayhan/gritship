@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { appMenu, menuItems, textMenu, type Clicked } from './menu';
 
 const none = { show: () => {}, login: () => {}, quit: () => {} };
-const words = (helm: number, login: boolean | null = null) =>
-  menuItems({ helm, login }, none).map((item) => item.label ?? item.type);
+const words = (helm: number) =>
+  menuItems({ helm, login: null }, none).map((item) => item.label ?? item.type);
 
 describe('the menu of the icon in the menu bar', () => {
   it('opens the window, says for how many projects Helm is on, and quits', () => {
@@ -63,11 +63,6 @@ describe('the menu of the icon in the menu bar', () => {
 
     expect(turned(false)).toEqual([[true]]);
     expect(turned(true)).toEqual([[false]]);
-  });
-
-  it('leaves the start at login out where GritShip cannot offer it', () => {
-    expect(words(0, null)).not.toContain('Start GritShip when I log in');
-    expect(words(0, false)).toContain('Start GritShip when I log in');
   });
 
   it('shows active status, waiting count, project quick links, Pause all, and notifications toggle', () => {

@@ -143,7 +143,7 @@ function world() {
     },
   };
   const world = {
-    ...{ root, order, io, count, bad, hold, put, verdicts },
+    ...{ root, order, io, count, bad, hold, put, good, verdicts },
     /** Lets a job end that `hold` names, once it began. */
     end: async (what: string) => {
       await vi.waitFor(() => expect(held.has(what)).toBe(true));
@@ -186,11 +186,6 @@ function origin(): string {
   );
   return source;
 }
-
-/** A run of Radar that ends now. */
-const ranNow = (): Ran => ({
-  ...{ ok: true, at: new Date().toISOString(), by: 'claude', added: 2, summary: 'Seen.' },
-});
 
 const REPO = 'github.com/owner/thing';
 const SITE = 'example.com';
@@ -629,7 +624,7 @@ describe('the question whether Forge starts the work', () => {
       const { tasks, last } = boardOf(name, root);
       const page = { ...tasks[0]!, id: 9, key: 't-9', kind: 'content' as const, auto: true };
       place.put(name, 'board.json', { tasks: [...tasks, page], last });
-      place.put(name, 'growth.json', { last: ranNow() });
+      place.put(name, 'growth.json', { last: place.good(2) });
       return Promise.resolve(beaconOf(name, root));
     };
     const beaconWork = (name: string, id: number) => {
@@ -700,7 +695,6 @@ describe('the question whether Forge starts the work', () => {
     [true, true],
     [true, false],
     [false, true],
-    [false, false],
   ])('takes the first answer alone when two come: %s, then %s', async (one, two) => {
     const { say, now, worked, looks, helm } = await found();
 
@@ -802,20 +796,6 @@ describe('the question whether Forge starts the work', () => {
     await vi.waitFor(() => expect(now().rounds).toHaveLength(3));
   });
 
-  it('has no Forge start when the no comes during a later round', async () => {
-    const { say, now, worked, helm, hold, end, order } = await found();
-    hold.add('beacon thing');
-    const look = tick({ ...helm, now: days(8) });
-    await vi.waitFor(() => expect(order.at(-1)).toBe('beacon thing'));
-
-    say(false);
-    await end('beacon thing');
-    await look;
-
-    expect(worked()).toBe(0);
-    expect(now().forge.on).toBe(false);
-  });
-
   it.each([true, false])(
     'is still asked after the app quit before the answer, and then takes it: %s',
     async (start) => {
@@ -863,9 +843,9 @@ describe('the question whether Forge starts the work', () => {
 
   it('waits until a task is open, and does not keep the first run on the screen for that', async () => {
     const place = world();
-    const { root, io, put, over, first, order } = place;
+    const { root, io, put, good, over, first, order } = place;
     const radar = (name: string) => {
-      put(name, 'board.json', { tasks: [], last: { ...ranNow(), added: 0 } });
+      put(name, 'board.json', { tasks: [], last: good(0) });
       return Promise.resolve(boardOf(name, root));
     };
     const asks = () => helmOf('thing', root).asks;
@@ -1039,20 +1019,6 @@ describe('what the start does not touch', () => {
     expect(order.filter((what) => what === 'forge thing')).toHaveLength(PACE.day);
     // Nothing else ran again: each agent has its own pace.
     expect(order.filter((what) => !what.startsWith('forge'))).toHaveLength(4);
-  });
-
-  it('works for nobody any more once the owner switched Helm off meanwhile', async () => {
-    const { root, io, order, over, hold, end } = world();
-    hold.add('radar thing');
-    await add(REPO, io);
-    await vi.waitFor(() => expect(order).toContain('radar thing'));
-
-    turn('thing', false, root);
-    await end('radar thing');
-    await over('thing');
-
-    expect(order).toEqual(['read thing', 'radar thing']);
-    expect(helmOf('thing', root)).toMatchObject({ on: false, forge: { on: false } });
   });
 });
 

@@ -8,7 +8,6 @@ import { agy, unfit } from '../src/main/engine/agy';
 import { ask, engineFor, type EngineName, type Io, type Usage } from '../src/main/engine/ask';
 import { claude } from '../src/main/engine/claude';
 import { modelsNow } from '../src/main/engine/connect';
-import { keep } from '../src/main/engine/keep';
 import { skill } from '../src/main/engine/skill';
 import { cases, type Case, type Files, type Stage } from './cases';
 
@@ -96,7 +95,6 @@ export async function play(one: Case, how: How): Promise<string[]> {
       engines,
       unfit: (engine, job) => Promise.resolve(engine === 'agy' ? unfit(job) : null),
       down: {},
-      keep,
       log: () => {},
       onUsage: (_, usage) => onUsage?.(usage),
       skill: bare ? undefined : skill,

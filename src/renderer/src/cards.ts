@@ -156,11 +156,3 @@ export function turns(models: Models): { work: string; first: string; then: stri
     line('Code review', models.reviewer),
   ];
 }
-
-/** The models of each kind of work, in the order tried. */
-export function who(models: Models): { work: string; models: string }[] {
-  return turns(models).map(({ work, first, then }) => ({
-    work,
-    models: then ? `${first}, then ${then}` : first,
-  }));
-}

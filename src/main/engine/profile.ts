@@ -3,7 +3,7 @@
 // answer is outside text: it is checked, cut to size and shown as words. None of it is run.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentId, Known, Profile, Read, Suggestion, Unread } from '../../shared/profile';
+import type { AgentId, Known, Profile, Read, Suggestion } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { acts } from './acting';
 import { agy, proven, unfit } from './agy';
@@ -13,6 +13,7 @@ import {
   fits,
   isRecord,
   Later,
+  not as no,
   type Answer,
   type Job,
   type Restore,
@@ -22,7 +23,6 @@ import { write } from './atomic';
 import { claude } from './claude';
 import { modelsNow, noteSpent, noteWeek, spare, spent } from './connect';
 import { currentScope, withScope } from './exec';
-import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
 import { redact, redacted } from './redact';
 import { skill } from './skill';
@@ -221,10 +221,10 @@ export const readers = async (): Promise<readonly string[] | null> => {
 /**
  * A job goes to the real tools here. agy gets one only when its version has kept to its limits.
  * `who` names the work in the log. `remember` is how a folder is put back before the next model
- * starts on it, for an agent that knows a better way than `keep`.
+ * starts on it. An agent whose jobs change files brings one.
  */
 export const live =
-  (who: string, remember: (cwd: string) => Promise<Restore> = keep) =>
+  (who: string, remember?: (cwd: string) => Promise<Restore>) =>
   (job: Job): Promise<Answer> => {
     // The work that asks is the work of one project, and the skill of the job says whose it is.
     const project = currentScope();
@@ -247,8 +247,6 @@ export const live =
       // When the job has ended, what its tool did last says nothing any more.
     }).finally(() => acts(project, job.skill, null));
   };
-
-const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });
 
 /**
  * A tool's own words, short enough for the screen, without a secret and without an address: the

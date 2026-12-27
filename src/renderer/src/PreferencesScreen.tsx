@@ -2,15 +2,13 @@ import { useEffect, useState } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Connection, Form, Service } from '../../shared/mail';
 import type { Prefs } from '../../shared/prefs';
-import { agyCard, claudeCard } from './cards';
+import { words } from './desk';
 import { Mail } from './Mail';
 import { snag } from './mailing';
 import { Columns, Head, Panel, Switch } from './Parts';
 import { hashOf } from './route';
-import { Readiness } from './ToolsScreen';
+import { ToolList } from './ToolsScreen';
 import './settings.css';
-
-const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** App-wide preferences shared across every project: notifications, mail accounts, and AI tools. */
 export function PreferencesScreen({
@@ -126,16 +124,7 @@ export function PreferencesScreen({
         }
         side={
           <Panel title="AI tools">
-            <dl className="pairs ends">
-              {[claudeCard(ai.claude), agyCard(ai.agy)].map((card) => (
-                <div key={card.name}>
-                  <dt>{card.name}</dt>
-                  <dd>
-                    <Readiness card={card} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <ToolList ai={ai} />
             <a className="foot" href={hashOf({ at: 'tools' })}>
               Open AI tools &amp; usage
             </a>

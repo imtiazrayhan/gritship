@@ -18,7 +18,6 @@ export interface Shown {
   working?: string | null;
   /** Per-project summaries for quick jumping from the menu bar. */
   projects?: readonly ProjectSummary[];
-  /** Whether desktop notifications are enabled. */
   notifications?: boolean;
   /** Whether agy gets no jobs until its installed version is tested, though it had some before. */
   untried?: boolean;

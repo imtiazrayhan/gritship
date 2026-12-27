@@ -6,7 +6,7 @@ import type { Forge } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import type { Line } from './beaconing';
-import { Badge, More, Said, Switch } from './Parts';
+import { Badge, More, Paragraphs, Said, Switch } from './Parts';
 import { moment } from './planning';
 import { to } from './route';
 import {
@@ -77,11 +77,7 @@ function Extra({
       {children}
       <More>
         {on && able && <p className="note">{next}</p>}
-        {long.map((text) => (
-          <p className="about" key={text}>
-            {text}
-          </p>
-        ))}
+        <Paragraphs texts={long} />
       </More>
     </Switch>
   );
@@ -144,15 +140,13 @@ export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }
       turn={turn}
     >
       <More>
-        {[
-          duty(helm.pace, helm.radar.on),
-          rhythm(helm.on, helm.pace, gives(told), timed(helm), helm.radar.on, writes(told)),
-          queue(helm.waits.length, helm.pace),
-        ].map((text) => (
-          <p className="about" key={text}>
-            {text}
-          </p>
-        ))}
+        <Paragraphs
+          texts={[
+            duty(helm.pace, helm.radar.on),
+            rhythm(helm.on, helm.pace, gives(told), timed(helm), helm.radar.on, writes(told)),
+            queue(helm.waits.length, helm.pace),
+          ]}
+        />
       </More>
     </Switch>
   );

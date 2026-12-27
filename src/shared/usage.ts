@@ -10,15 +10,9 @@ export interface UsageBucket {
   };
 }
 
-/** One calendar day of aggregate AI usage (YYYY-MM-DD, local Mac calendar). */
-export interface UsageDay extends UsageBucket {
-  day: string;
-}
-
-/** Rolling 14-day AI plan usage summary shown in AI Tools and project Overview. */
+/** The AI plan usage that the AI tools screen shows: today, and 7 days in all and by project. */
 export interface UsageSummary {
   today: UsageBucket;
   week: UsageBucket;
   byProject: Record<string, UsageBucket>;
-  days: UsageDay[];
 }

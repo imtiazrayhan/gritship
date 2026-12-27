@@ -13,7 +13,6 @@ import {
 } from './counting';
 import type { Screen } from './desk';
 import { refusal } from './forging';
-import './overview.css';
 import { Badge, Head, Panel, Rows, Said, Stats, Two } from './Parts';
 import { to } from './route';
 import { passed } from './running';
@@ -45,17 +44,13 @@ function way(
   const { checks, opened, released } = task.forged;
   const out = shipped.state === 'now' || released?.ok;
   return [
-    <At key="files" stage={change} />,
-    <At key="checks" stage={checked} text={checks?.ran ? passed(checks)[0] : undefined} />,
-    <At key="read" stage={read} />,
+    <At stage={change} />,
+    <At stage={checked} text={checks?.ran ? passed(checks)[0] : undefined} />,
+    <At stage={read} />,
     out ? (
-      <At
-        key="out"
-        stage={shipped}
-        text={shipped.text === 'Failed' ? 'Release failed' : undefined}
-      />
+      <At stage={shipped} text={shipped.text === 'Failed' ? 'Release failed' : undefined} />
     ) : (
-      <At key="pull" stage={pulled} text={opened?.ok ? String(opened.number) : undefined} />
+      <At stage={pulled} text={opened?.ok ? String(opened.number) : undefined} />
     ),
   ];
 }
@@ -130,7 +125,7 @@ export function ChangesScreen({ desk, state }: Screen) {
                     const pr = task.forged.opened?.ok ? task.forged.opened.number : null;
                     const [files, checks, read, prCell] = way(task, forge, release, beacon?.work);
                     return (
-                      <li key={task.id} className="change-row-wrap">
+                      <li key={task.id} className="task-row-wrap">
                         <a className="line" href={to(project.name, { on: 'task', id: task.id })}>
                           <span>
                             <Two title={task.title} sub={`Task ${task.id}`} />
@@ -167,11 +162,9 @@ export function ChangesScreen({ desk, state }: Screen) {
                   key: task.id,
                   href: to(project.name, { on: 'task', id: task.id }),
                   cells: [
-                    <Two key="task" title={task.title} sub={`Task ${task.id}`} />,
+                    <Two title={task.title} sub={`Task ${task.id}`} />,
                     ...way(task, forge, release, beacon?.work),
-                    <span key="when" className="about">
-                      {when(task.forged.at)}
-                    </span>,
+                    <span className="about">{when(task.forged.at)}</span>,
                   ],
                 }))}
               />

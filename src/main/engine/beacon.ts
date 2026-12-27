@@ -29,7 +29,7 @@ import {
   going,
 } from './board';
 import { withScope } from './exec';
-import { knownFor, workContent } from './forge';
+import { knownFor } from './forge';
 import { find, live, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import type { Suggest } from './suggest';
@@ -236,12 +236,6 @@ export async function run(name: unknown, io: Partial<Io & Given> = {}): Promise<
     limits: LIMITS,
   };
 }
-
-/**
- * Has Beacon write or edit content for one content task in the repository. Runs independently of
- * Forge so content creation proceeds even while Forge works on a code task.
- */
-export const work = workContent;
 
 /** What is known of Beacon for a project now. It asks no AI. */
 export function known(name: unknown, root = projectsRoot): Beacon {

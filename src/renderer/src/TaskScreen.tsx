@@ -175,9 +175,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
     start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
   };
 
-  // Offer quick jump to the next task waiting on the user.
-  const waiting = waitsForYou(facts).filter((one) => one.id !== task.id);
-  const nextWaiting = waiting[0] ?? null;
+  const nextWaiting = waitsForYou(facts).find((one) => one.id !== id);
 
   const { title, why, todo, done } = { ...task, ...edit };
   const change = (more: Partial<Record<Part, string>>) => setEdit((now) => ({ ...now, ...more }));

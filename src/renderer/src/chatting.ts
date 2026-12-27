@@ -7,12 +7,8 @@ import type { Draft, Unsought } from '../../shared/signal';
 import { refusal as unstarted } from './forging';
 import { clock, moment } from './planning';
 import { trouble } from './reading';
-import type { Who } from './route';
 import { reason as signals } from './signaling';
 import { unrun, when } from './telling';
-
-/** The agent of a chat as an address names it. */
-export const whoOf = (who: Partner): Who => (typeof who === 'string' ? who : who.id);
 
 /** When something was said: the clock today, and the day with the clock before that. */
 export const saidAt = (at: string, now = new Date()): string =>

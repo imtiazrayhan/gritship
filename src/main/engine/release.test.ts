@@ -75,7 +75,7 @@ describe('the release switch', () => {
     const at = projects();
     const live = page();
 
-    const did = await turn('thing', true, ' https://www.thing.example/app ', {
+    const did = await turn('thing', true, ' www.thing.example/app ', {
       root: at.root,
       look: live.look,
     });
@@ -105,14 +105,6 @@ describe('the release switch', () => {
 
     fs.chmodSync(at.file, 0o600);
     expect(at.saved()).toEqual(before);
-  });
-
-  it('takes a name without https in front as a page on the web', async () => {
-    const at = projects();
-
-    const did = await turn('thing', true, 'thing.example', { root: at.root, look: page().look });
-
-    expect(did).toMatchObject({ ok: true, release: { url: 'https://thing.example/' } });
   });
 
   it('stays off when the page does not answer', async () => {
@@ -471,7 +463,12 @@ describe('hosts', () => {
     });
 
     expect(await hosts('https://a.example/', site.ask)).toEqual(['a.example:443', 'b.example:443']);
-    expect(site.asked.length).toBeLessThanOrEqual(10);
+
+    // One that has a new address each time ends too.
+    let asked = 0;
+    const ask = () => Promise.resolve(asked < 50 ? `https://a.example/${++asked}` : null);
+    await hosts('https://a.example/', ask);
+    expect(asked).toBe(10);
   });
 });
 
@@ -751,11 +748,9 @@ describe('setUrl', () => {
     });
     expect(known('thing', root).url).toBe('https://example.com/app');
 
-    // Clearing is allowed while auto-deploy is off.
     const cleared = await setUrl('thing', '   ', { root });
     expect(cleared).toEqual({ ok: true, release: { on: false, url: null } });
 
-    // When auto-deploy is on, setUrl checks reachability and refuses blank URLs.
     await turn('thing', true, 'https://good.example/', { root, look: async () => true });
     expect((await setUrl('thing', '', { root })).ok).toBe(false);
     expect(

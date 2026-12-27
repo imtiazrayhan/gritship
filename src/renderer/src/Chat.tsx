@@ -3,12 +3,12 @@
 import type { ReactNode } from 'react';
 import type { Chat, Led, Named } from '../../shared/chat';
 import './chat.css';
-import { added, asked, came, drafted, saidAt, unanswered, UNREADABLE, whoOf } from './chatting';
+import { added, asked, came, drafted, saidAt, unanswered, UNREADABLE } from './chatting';
 import type { Screen } from './desk';
 import { Icon } from './Icon';
 import { Badge, By, nameOf, Rows, Two } from './Parts';
 import { paragraphs } from './planning';
-import { to } from './route';
+import { to, whoIs } from './route';
 import { spot, useTyped, without } from './typed';
 
 type Open = Pick<Screen, 'desk' | 'state'>;
@@ -69,7 +69,7 @@ function Came({
     return (
       <div className="came">
         <span>{`The run of ${name} ended, and added nothing`}</span>
-        <a href={to(project.name, { on: 'agent', who: whoOf(chat.who) })}>{`Show ${name}`}</a>
+        <a href={to(project.name, { on: 'agent', who: whoIs(chat.who) })}>{`Show ${name}`}</a>
       </div>
     );
   }

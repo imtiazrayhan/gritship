@@ -87,16 +87,10 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
                 key: `${entry.at} ${entry.did} ${'task' in entry ? entry.task : whoIs(entry.who)}`,
                 href: place ? to(desk.project.name, place) : undefined,
                 cells: [
-                  <span key="when" className="about">
-                    {clock(entry.at)}
-                  </span>,
-                  <By key="who" who={entry.who} />,
+                  <span className="about">{clock(entry.at)}</span>,
+                  <By who={entry.who} />,
                   text,
-                  place?.on === 'task' && (
-                    <span key="task" className="about">
-                      {`Task ${place.id}`}
-                    </span>
-                  ),
+                  place?.on === 'task' && <span className="about">{`Task ${place.id}`}</span>,
                 ],
               };
             })}

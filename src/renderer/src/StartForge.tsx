@@ -5,9 +5,8 @@ import { to } from './route';
 import { question } from './starting';
 
 /**
- * Non-blocking decision banner asking once whether Forge starts coding on a new project, and Beacon
- * writing where Helm has it run.
- * Users can browse tasks first without dismissing or accidentally answering with Escape.
+ * Asks once whether Forge starts, and Beacon where Helm has it run. No dialog: Escape would answer,
+ * and the tasks stay in reach.
  */
 export function StartForge({ desk, state }: Pick<Screen, 'desk' | 'state'>) {
   const asked = question(state.facts);

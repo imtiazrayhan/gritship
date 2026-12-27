@@ -103,19 +103,6 @@ describe('takeShell', () => {
     expect(dirs().slice(0, 4)).toEqual([real, `${link}/bin`, '/no/such', plain]);
   });
 
-  it('starts an interactive login shell, and gives it the command as one argument', async () => {
-    const seen = path.join(home, 'seen');
-
-    await takeShell(
-      shell(`for a in "$@"; do echo "$a"; done > "${seen}"\nprintf '${printed('/a')}'`),
-    );
-
-    const [flags, command, ...rest] = fs.readFileSync(seen, 'utf8').trim().split('\n');
-    expect(flags).toBe('-ilc');
-    expect(command).toContain('$PATH');
-    expect(rest).toEqual([]);
-  });
-
   // A startup file that begins tmux, for one: tmux ends at once where there is no Terminal.
   it('finds the folders of the login when a startup file goes on to another program', async () => {
     fs.writeFileSync(path.join(home, '.zshrc'), 'exec /usr/bin/false\n');

@@ -53,8 +53,7 @@ export interface Doors {
  * several products there. A project without a site has no such inbox.
  */
 export function atSite({ site }: Project): Whole {
-  const [host] = site ? hostsOf(site) : [];
-  const base = host?.replace(/^www\./, '');
+  const [base] = site ? hostsOf(site) : [];
   return (address) => {
     const at = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
     return base !== undefined && (at === base || at.endsWith(`.${base}`));

@@ -193,11 +193,6 @@
   content: none;
 }
 
-.account .pairs > div {
-  padding: 2px 0;
-  border-top: 0;
-}
-
 .account > .remove {
   display: flex;
   align-items: center;
@@ -216,8 +211,4 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-}
-
-.live-url {
-  border-top: 1px solid var(--rule);
 }

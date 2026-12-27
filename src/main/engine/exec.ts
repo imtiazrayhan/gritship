@@ -103,7 +103,6 @@ export function withScope<T>(scope: string, fn: () => T): T {
   return scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn);
 }
 
-/** Returns the active project scope for the current async execution context, if any. */
 export function currentScope(): string | undefined {
   return scopeStore.getStore()?.scope;
 }

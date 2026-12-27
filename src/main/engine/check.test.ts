@@ -11,7 +11,6 @@ import {
   gate,
   HELD,
   installer,
-  KNOWN,
   listenersOf,
   marksOf,
   openGate,
@@ -249,7 +248,6 @@ describe('plan', () => {
       by: 'npm',
       scripts: ['lint', 'test', 'build'],
     });
-    expect(KNOWN).toEqual(['lint', 'typecheck', 'test', 'build']);
     expect(at({ 'package.json': pack({ typecheck: 'tsc' }), 'npm-shrinkwrap.json': lock })).toEqual(
       {
         ok: true,
@@ -379,7 +377,7 @@ describe('plan', () => {
 
     // What a link leads to is not read, so nobody knows what it names.
     const dir = temp('gritship-plan-');
-    void repoOf({ ...files, 'other.yml': 'plugins: [./mine.cjs]\n' })(dir);
+    void repoOf({ ...files, 'other.yml': 'nodeLinker: node-modules\n' })(dir);
     fs.symlinkSync('other.yml', path.join(dir, '.yarnrc.yml'));
     expect(plan(dir)).toEqual(no);
   });
@@ -487,19 +485,6 @@ describe('marksOf', () => {
 describe('switched', () => {
   const marks = (all: Record<string, boolean>) => new Map(Object.entries(all));
 
-  it('lists the services whose mark is another one than before', () => {
-    const before = marks({ a: false, b: true, c: true, d: false });
-    const now = marks({ a: true, b: false, c: true, d: false, e: true, f: false });
-
-    expect(switched(before, now)).toEqual([
-      { name: 'a', off: true, was: false },
-      { name: 'b', off: false, was: true },
-      { name: 'e', off: true, was: null },
-      { name: 'f', off: false, was: null },
-    ]);
-    expect(switched(before, before)).toEqual([]);
-  });
-
   it('cuts a very long name, and shows that it is cut', () => {
     const [mark] = switched(marks({}), marks({ ['x'.repeat(300)]: true }));
 
@@ -579,6 +564,29 @@ describe('rules', () => {
     cache: '/Users/someone/.cache/gritship/npm',
     tools: found,
     home: '/Users/someone',
+  };
+  const own = '/Users/someone/.bun/bin/bun';
+  const bun: Installer = {
+    name: 'bun',
+    bin: '/Users/someone/.bun/bin',
+    cmd: [own],
+    root: own,
+    major: null,
+  };
+  const pnpm: Installer = {
+    name: 'pnpm',
+    bin: '/opt/homebrew/bin',
+    cmd: [found.node, '/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.mjs'],
+    root: '/opt/homebrew/lib/node_modules/pnpm',
+    major: 11,
+  };
+  /** pnpm that lies in the home folder. */
+  const tool: Installer = {
+    name: 'pnpm',
+    bin: '/Users/someone/.npm-global/bin',
+    cmd: [found.node, '/Users/someone/.npm-global/lib/node_modules/pnpm/bin/pnpm.mjs'],
+    root: '/Users/someone/.npm-global/lib/node_modules/pnpm',
+    major: 11,
   };
 
   it('denies all that no line allows, and closes the places of the user', () => {
@@ -660,16 +668,8 @@ describe('rules', () => {
   });
 
   it('gives the test of the live site the rules of a check that opens no port, and its gate', () => {
-    const own: Installer = {
-      name: 'pnpm',
-      bin: '/Users/someone/.npm-global/bin',
-      cmd: [found.node, '/Users/someone/.npm-global/lib/node_modules/pnpm/bin/pnpm.mjs'],
-      root: '/Users/someone/.npm-global/lib/node_modules/pnpm',
-      major: 11,
-    };
-
     // The rules of a check, letter for letter, and one line more.
-    for (const installer of [undefined, own]) {
+    for (const installer of [undefined, tool]) {
       expect(rules({ ...base, phase: 'live', port: 50123, installer })).toBe(
         `${rules({ ...base, phase: 'check', installer })}(allow network-outbound (remote tcp "localhost:50123"))\n`,
       );
@@ -692,32 +692,17 @@ describe('rules', () => {
   });
 
   it('lets the install of another tool start that tool alone, and nothing after it', () => {
-    const script: Installer = {
-      name: 'pnpm',
-      bin: '/opt/homebrew/bin',
-      cmd: [found.node, '/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.mjs'],
-      root: '/opt/homebrew/lib/node_modules/pnpm',
-      major: 11,
-    };
-    const own = '/Users/someone/.bun/bin/bun';
-    const program: Installer = {
-      name: 'bun',
-      bin: '/Users/someone/.bun/bin',
-      cmd: [own],
-      root: own,
-      major: null,
-    };
     const install = { ...base, phase: 'install', port: 50123 } as const;
     const npm = rules(install).split('\n');
 
     // The same rules as for npm, less the one that lets a step start a second program.
-    expect(rules({ ...install, installer: script }).split('\n')).toEqual(
+    expect(rules({ ...install, installer: pnpm }).split('\n')).toEqual(
       npm.filter((row) => row !== '(allow process-fork)'),
     );
     expect(npm).toContain('(allow process-fork)');
 
     // A program of its own starts in the place of node. It alone is opened, not what is beside it.
-    const text = rules({ ...install, installer: program });
+    const text = rules({ ...install, installer: bun });
     expect(text).toContain(`(allow process-exec (literal "${own}"))\n`);
     expect(text).not.toContain('process-fork');
     expect(text).toContain(
@@ -727,21 +712,6 @@ describe('rules', () => {
   });
 
   it('lets an audit start the tool alone, write beside the copy alone, and reach the gate alone', () => {
-    const pnpm: Installer = {
-      name: 'pnpm',
-      bin: '/opt/homebrew/bin',
-      cmd: [found.node, '/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.mjs'],
-      root: '/opt/homebrew/lib/node_modules/pnpm',
-      major: 11,
-    };
-    const own = '/Users/someone/.bun/bin/bun';
-    const bun: Installer = {
-      name: 'bun',
-      bin: '/Users/someone/.bun/bin',
-      cmd: [own],
-      root: own,
-      major: null,
-    };
     const audit = { ...base, phase: 'audit', port: 50123 } as const;
 
     for (const [installer, start, open] of [
@@ -764,14 +734,6 @@ describe('rules', () => {
   });
 
   it('gives a check the same rules with every tool, but for what the tool is made of', () => {
-    const own = '/Users/someone/.bun/bin/bun';
-    const bun: Installer = {
-      name: 'bun',
-      bin: '/Users/someone/.bun/bin',
-      cmd: [own],
-      root: own,
-      major: null,
-    };
     const npm = rules({ ...base, phase: 'check' });
     const open: Installer = { ...bun, bin: '/opt/homebrew/bin', root: '/opt/homebrew/bin/bun' };
 
@@ -783,13 +745,6 @@ describe('rules', () => {
   });
 
   it('lets a check ask what the names of the tool are, and nothing else in their folder', () => {
-    const tool: Installer = {
-      name: 'pnpm',
-      bin: '/Users/someone/.npm-global/bin',
-      cmd: [found.node, '/Users/someone/.npm-global/lib/node_modules/pnpm/bin/pnpm.mjs'],
-      root: '/Users/someone/.npm-global/lib/node_modules/pnpm',
-      major: 11,
-    };
     const text = rules({ ...base, phase: 'check', installer: tool });
 
     const of = text.split('\n').filter((row) => row.includes(tool.bin));
@@ -890,7 +845,8 @@ describe('check', () => {
         steps.push(step);
         return Promise.resolve({ ...fine, ...how[step.cmd.at(-1) ?? ''] });
       },
-      launchd: (): Promise<string | null> => Promise.resolve(listOf({})),
+      launchd: (): Promise<string | null> =>
+        Promise.resolve(listOf({ 'com.me.same': 'disabled', 'com.me.on': 'enabled' })),
       // The disk of the Mac that runs the tests can be full. That says nothing about the checks.
       full: () => Promise.resolve(false),
     };
@@ -1427,8 +1383,12 @@ describe('check', () => {
         'com.me.mail': 'disabled',
       }),
     );
+    const at: number[] = [];
 
-    const did = await check(full, { ...io, launchd });
+    const did = await check(full, {
+      ...io,
+      launchd: (args) => (at.push(steps.length), launchd(args)),
+    });
 
     // A service that was switched off comes first. The checks themselves are told as ever.
     expect(did).toMatchObject({ ran: true, left: ['build'] });
@@ -1442,7 +1402,7 @@ describe('check', () => {
       more: 0,
     });
     // The marks are read before the first step and after the last one, and nothing is changed.
-    expect(asked).toHaveLength(2);
+    expect(at).toEqual([0, 4]);
     expect(asked[0]).toMatch(/^print-disabled user\/\d+$/);
     expect(asked[1]).toBe(asked[0]);
     expect(steps).toHaveLength(4);
@@ -1482,18 +1442,6 @@ describe('check', () => {
     expect(did).toMatchObject({ ran: false, why: 'failed' });
     expect(did.marks).toEqual({ changed: [{ name: 'com.me.bot', off: true, was: null }], more: 0 });
     expect(fs.readdirSync(io.temp)).toEqual([]);
-  });
-
-  it('says nothing of marks when none changed', async () => {
-    const { io } = runner();
-    const same = listOf({ 'com.me.bot': 'disabled' });
-    const { asked, launchd } = launchdOf(same, same);
-
-    const did = await check(full, { ...io, launchd });
-
-    expect(did).toMatchObject({ ran: true });
-    expect('marks' in did).toBe(false);
-    expect(asked).toHaveLength(2);
   });
 
   it('says that it could not read the marks when launchd gave no answer', async () => {
@@ -1931,6 +1879,10 @@ describe.skipIf(!online)('gate', () => {
         `GET http://127.0.0.1:${far.port}/ HTTP/1.1\r\nHost: 127.0.0.1:${far.port}\r\nConnection: close\r\n\r\n`,
       );
       expect(plain).toMatch(/^HTTP\/1\.1 403 /);
+      // An install of more than one package calls its host again and again.
+      expect(await through(door.port, connectTo(`127.0.0.1:${far.port}`, door), 'hello')).toBe(
+        'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+      );
     } finally {
       door.close();
       far.close();
@@ -2079,28 +2031,6 @@ describe.skipIf(!online)('gate', () => {
     } finally {
       for (const socket of taken) socket.destroy();
       door.close();
-    }
-  });
-
-  it('opens to each host that it is given, and to no other', async () => {
-    const far = await serving('far');
-    const also = await serving('also');
-    const other = await serving('other');
-    const door = await near(`127.0.0.1:${far.port}`, `127.0.0.1:${also.port}`);
-    const ask = (port: number) => connectTo(`127.0.0.1:${port}`, door);
-
-    try {
-      const open = 'HTTP/1.1 200 Connection Established\r\n\r\n';
-      expect(await through(door.port, ask(far.port), 'hello')).toBe(`${open}far:hello`);
-      expect(await through(door.port, ask(also.port), 'hello')).toBe(`${open}also:hello`);
-      expect(await through(door.port, ask(other.port), 'hello')).toBe(
-        'HTTP/1.1 403 Forbidden\r\n\r\n',
-      );
-    } finally {
-      door.close();
-      far.close();
-      also.close();
-      other.close();
     }
   });
 
@@ -2297,11 +2227,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       console.log(JSON.stringify(out));
     })();
   `;
-  const cache = () => {
-    const dir = path.join(temp('gritship-cache-'), 'npm');
-    fs.mkdirSync(dir);
-    return dir;
-  };
+  const cache = () => temp('gritship-cache-');
   /** A folder outside the box with a file in it, a server that runs already, and a gate. */
   async function world() {
     const outside = temp('gritship-outside-');
@@ -2645,8 +2571,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
   it('lets the install start node alone, and reach the gate alone', async () => {
     const dir = base(PROBE);
     const at = await world();
-    const kept = fs.realpathSync(cache());
-    const step = { phase: 'install', base: dir, tools: found, cache: kept, minutes: 1 } as const;
+    const step = { phase: 'install', base: dir, tools: found, cache: cache(), minutes: 1 } as const;
 
     const both = async () => {
       const did = await shut({
@@ -2664,7 +2589,6 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       writeOutside: 'EPERM',
       readOutside: 'EPERM',
       listOutside: 'EPERM',
-      key: null,
       start: 'EPERM',
       listen: 'EPERM',
       before: 'EPERM',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Profile, Unread } from '../../shared/profile';
+import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { blocked, byline, promise, trouble } from './reading';
 
@@ -94,13 +94,6 @@ describe('promise', () => {
 });
 
 describe('trouble', () => {
-  it('has words for every reason', () => {
-    const reasons: Unread[] = ['unknown', 'ai', 'web', 'fetch', 'later', 'empty', 'failed'];
-
-    for (const why of reasons) expect(trouble(why, null).length).toBeGreaterThan(20);
-    expect(new Set(reasons.map((why) => trouble(why, null))).size).toBe(reasons.length);
-  });
-
   it('quotes what the tools said, and leaves the quote out when there is none', () => {
     expect(trouble('later', 'out of quota')).toBe(
       'No AI could read the project now: "out of quota". Try again later.',

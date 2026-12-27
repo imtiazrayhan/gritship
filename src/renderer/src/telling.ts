@@ -115,14 +115,7 @@ const ENDS: Record<Exclude<End, 'waits' | 'pushed' | 'unreleased'>, string> = {
  */
 export function line(
   entry: Entry,
-  {
-    board,
-    helm,
-    forge,
-    beacon,
-    signal,
-    log,
-  }: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal' | 'log'> & Partial<Pick<Facts, 'beacon'>>,
+  { board, helm, forge, beacon, signal, log }: Facts,
   now = new Date(),
 ): { text: string; place: Place | null } {
   if (entry.did === 'ran' || entry.did === 'sought') {

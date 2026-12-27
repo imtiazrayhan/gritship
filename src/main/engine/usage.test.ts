@@ -21,7 +21,6 @@ describe('usage', () => {
     const empty = usageSummary(root, new Date(2026, 11, 25));
     expect(empty.today.runs).toBe(0);
     expect(empty.week.runs).toBe(0);
-    expect(empty.days).toHaveLength(14);
     expect(empty.byProject).toEqual({});
 
     fs.writeFileSync(path.join(root, 'usage.json'), 'broken');

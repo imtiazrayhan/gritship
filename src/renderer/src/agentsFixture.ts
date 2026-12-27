@@ -1,5 +1,4 @@
 // A project as the tests of the screens of Helm, Radar, Forge and Beacon see it. Only tests import it.
-import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import type { Ran, Task } from '../../shared/board';
 import type { Helm } from '../../shared/helm';
@@ -79,12 +78,12 @@ const facts: Facts = {
   beacon: { last: null, topics: null, running: false, limits: { run: 3, waiting: 3 } },
   signal: null,
   agents: null,
-  log: [] as Entry[],
+  log: [],
   chats: {
     chats: [],
     directions: [],
     readable: true,
-    limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+    limits: { message: 2000, messages: 100 },
   },
   release: { on: false, url: 'https://thing.example/' },
   services: null,
@@ -127,8 +126,7 @@ export const unknown = Object.fromEntries(
     .map((part) => [part, null]),
 ) as Partial<Facts>;
 
-const plain = (html: string) => html.replaceAll('&quot;', '"').replaceAll('&#x27;', "'");
-const text = (html: string) => plain(html.replace(/<[^>]*>/g, ''));
+const text = (html: string) => whole(html.replace(/<[^>]*>/g, ''));
 
 /** The numbers of a screen, each as its name, its value and its words. */
 export const numbers = (html: string) =>
@@ -153,4 +151,4 @@ export const seen = (html: string) =>
       .replace(/<\/(p|h\d|span|dt|dd|li|a|button)>/g, ' '),
   );
 /** All text of a screen, also what is folded away. */
-export const whole = (html: string) => plain(html);
+export const whole = (html: string) => html.replaceAll('&quot;', '"').replaceAll('&#x27;', "'");

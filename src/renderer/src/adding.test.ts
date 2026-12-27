@@ -158,20 +158,12 @@ describe('LEAD', () => {
 });
 
 describe('next', () => {
-  it('says nothing before there is a project', () => {
-    expect(next([], ai(true))).toEqual([]);
-  });
-
-  // A project starts by itself, so there is nothing for the user to do with one.
-  it('says nothing of a project that GritShip can read', () => {
-    expect(next([code, site], ai(true))).toEqual([]);
-  });
-
   it('warns that a website cannot be read without Claude Code', () => {
     const warning = /agy cannot read the web.*only when Claude Code is connected/;
 
     expect(next([code, site], ai(false))).toEqual([expect.stringMatching(warning)]);
     expect(next([site], ai(true))).toEqual([]);
     expect(next([code], ai(false))).toEqual([]);
+    expect(next([], ai(false))).toEqual([]);
   });
 });

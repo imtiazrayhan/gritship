@@ -27,7 +27,7 @@ import {
   run as runAgent,
 } from './engine/agents';
 import { untried } from './engine/agy';
-import { known as beaconOf, run as runBeacon, work as workBeacon } from './engine/beacon';
+import { known as beaconOf, run as runBeacon } from './engine/beacon';
 import {
   add as addTask,
   close,
@@ -59,6 +59,7 @@ import {
   revise,
   rewatch,
   work,
+  workContent,
 } from './engine/forge';
 import {
   agree,
@@ -320,14 +321,10 @@ const canLogin = () => app.isPackaged && lasts();
 
 /** Gives the icon in the menu bar its menu, as things are now. */
 function freshMenu(): void {
-  const summary = summarizeProjects();
   const prefs = readPrefs();
   const items = menuItems(
     {
-      helm: summary.helm,
-      waiting: summary.waiting,
-      working: summary.working,
-      projects: summary.projects,
+      ...summarizeProjects(),
       notifications: prefs.notifications,
       untried: untried() !== null,
       login: canLogin() ? startsAtLogin() : null,
@@ -529,7 +526,7 @@ function start(): void {
   answer('board:edit', (name, id, patch) => editTask(name, id, patch));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => startBeacon(name));
-  answer('beacon:work', (name, id) => workBeacon(name, id));
+  answer('beacon:work', (name, id) => workContent(name, id));
   answer('agents:known', (name) => agentsOf(name));
   // The name and the assignment of an agent are checked where they are read. Its number is only
   // compared with the numbers on the record, and only the words for how often, the names of the

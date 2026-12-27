@@ -51,6 +51,7 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
       'printf "%s\\n" "$@" > "$dir/args"',
       'cat > "$dir/input"',
       'pwd -P > "$dir/folder"',
+      'ls -A > "$dir/files"',
       'echo "${ANTHROPIC_API_KEY-none}" > "$dir/key"',
       'env > "$dir/env"',
       'cat "$dir/answer"',
@@ -63,6 +64,7 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     args: () => seen('args').split('\n').slice(0, -1),
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
+    files: () => seen('files'),
     key: () => seen('key').trim(),
     /**
      * What the program got in its environment under each of these names, where it got one. The
@@ -332,11 +334,14 @@ describe('claude', () => {
   it('gives a job without a folder an empty one, and removes it afterwards', async () => {
     const program = stand();
 
-    await claude(job, program.bin);
+    await claude({ ...job, tools: ['WebSearch', 'WebFetch'] }, program.bin);
 
     const prefix = path.join(fs.realpathSync(os.tmpdir()), 'gritship-job-');
     expect(program.folder().startsWith(prefix)).toBe(true);
+    expect(program.files()).toBe('');
     expect(fs.existsSync(program.folder())).toBe(false);
+    // A job on the web has no tool for files.
+    expect(program.args().slice(2, 4)).toEqual(['--tools', 'WebSearch,WebFetch']);
   });
 
   it('removes that folder after a failure too', async () => {

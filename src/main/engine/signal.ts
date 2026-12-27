@@ -22,10 +22,9 @@ import type {
   Signal,
   Sought,
   Tried,
-  Unsent,
   Unsought,
 } from '../../shared/signal';
-import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import { engineFor, fits, isRecord, Later, not, type Answer, type Job, type Schema } from './ask';
 import { write } from './atomic';
 import { data, going, isDate, lines, object, text } from './board';
 import { told } from './direct';
@@ -771,12 +770,6 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
   }
   return signalOf(folder, at.now(), await now.done);
 }
-
-const not = <Why extends Unsent>(why: Why, detail: string | null = null) => ({
-  ok: false as const,
-  why,
-  detail,
-});
 
 /**
  * The drafts that a server is given at this moment, and the ones that went out without a line on

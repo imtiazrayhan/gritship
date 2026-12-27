@@ -106,12 +106,8 @@ export function stopped(
   return reading ? `${label(worker)} waits while GritShip reads the project.` : null;
 }
 
-/** What is said in place of a change while there is none. */
-export const UNMADE = 'This task has no change of Forge.';
-
 /** What is said in place of a change while there is none, named after the task's agent. */
-export const unmade = (worker: Worker = 'forge'): string =>
-  worker === 'beacon' ? 'This task has no change of Beacon.' : UNMADE;
+export const unmade = (worker: Worker): string => `This task has no change of ${label(worker)}.`;
 
 const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 

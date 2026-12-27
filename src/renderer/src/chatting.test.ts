@@ -13,7 +13,6 @@ import {
   titleOf,
   unanswered,
   untaken,
-  whoOf,
 } from './chatting';
 
 /** A moment by the clock of this Mac, in December 2026. */
@@ -45,11 +44,6 @@ describe('what a chat is called', () => {
     expect(lastOf({ messages: [...messages.slice(0, 1), failed] }, 'Radar')).toBe(
       'Radar: No answer.',
     );
-  });
-
-  it('names its agent as an address does', () => {
-    expect(whoOf('radar')).toBe('radar');
-    expect(whoOf({ id: 4, name: 'Issue reader' })).toBe(4);
   });
 });
 

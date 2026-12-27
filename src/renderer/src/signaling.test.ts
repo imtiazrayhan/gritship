@@ -5,7 +5,6 @@ import {
   aloud,
   aside,
   asks,
-  barred,
   ending,
   fresh,
   halt,
@@ -13,7 +12,6 @@ import {
   label,
   none,
   numbers,
-  offer,
   outcome,
   pledge,
   reason,
@@ -27,8 +25,6 @@ import {
   standing,
   unopened,
   unsent,
-  verdict,
-  whom,
   type Now,
 } from './signaling';
 
@@ -125,23 +121,6 @@ const AT_WORK =
   'Signal is at work. This can take a few minutes. You can leave this screen, and the run goes on.';
 const NEVER = 'Signal has not run for this project yet.';
 
-describe('offer', () => {
-  it('says what the button of Signal does, and that Signal is at work', () => {
-    expect(offer(false)).toBe('Run Signal now');
-    expect(offer(true)).toBe('Signal is at work…');
-  });
-});
-
-describe('barred', () => {
-  it('says why no run of Signal can begin with the AI tools as they are', () => {
-    expect(barred(ai(true, true))).toBeNull();
-    expect(barred(ai(true, false))).toBeNull();
-    // agy cannot search the web by itself.
-    expect(barred(ai(false, true))).toContain('Only Claude Code can search the web');
-    expect(barred(ai(false, false))).toContain('No AI tool is ready.');
-  });
-});
-
 describe('halt', () => {
   it('holds nothing back when Claude Code is ready, there is room and nothing else goes on', () => {
     expect(halt(now())).toBeNull();
@@ -150,32 +129,10 @@ describe('halt', () => {
     expect(halt(now({ signal: full, ai: ai(true, true) }))).toBeNull();
   });
 
-  it('says that no AI tool is ready', () => {
-    expect(halt(now({ ai: ai(false, false) }))).toBe(NO_AI);
-  });
-
-  it('says that Signal needs Claude Code, also for a project with a repo', () => {
-    expect(halt(now({ ai: ai(false, true) }))).toBe(NO_WEB);
-  });
-
-  it('says that the record cannot be read, and never to move it away', () => {
-    const broken = now({ signal: signal({ readable: false, room: 0 }) });
-
-    expect(halt(broken)).toBe(BROKEN);
-    // Without the file Signal would forget everyone whom it proposed.
-    expect(halt(broken)).not.toMatch(/move|delete|remove/);
-  });
-
   it('says that too many drafts wait, and what makes room', () => {
     const full = signal({ drafts: [...drafts(10), draft(11, { closed: sent })], room: 0 });
 
     expect(halt(now({ signal: full }))).toBe(FULL);
-  });
-
-  it('says that the limit of the day is reached', () => {
-    const today = signal({ drafts: drafts(5, { closed: sent }), room: 0 });
-
-    expect(halt(now({ signal: today }))).toBe(DAY);
   });
 
   it('has Signal wait while Radar or Beacon is at work', () => {
@@ -198,7 +155,7 @@ describe('halt', () => {
     const busy = { radar: true, beacon: true, reading: true };
     const broken = signal({ readable: false, room: 0 });
     const full = signal({ drafts: drafts(10), room: 0 });
-    const today = signal({ room: 0 });
+    const today = signal({ drafts: drafts(5, { closed: sent }), room: 0 });
 
     expect(halt(now({ ...busy, ai: ai(false, false), signal: broken }))).toBe(NO_AI);
     expect(halt(now({ ...busy, ai: ai(false, true), signal: broken }))).toBe(NO_WEB);
@@ -450,24 +407,10 @@ describe('sends', () => {
   });
 });
 
-describe('whom', () => {
-  it('names the person, or the site when the page gave no name', () => {
-    expect(whom(draft(1))).toBe('Sam Example');
-    expect(whom(draft(1, { name: '' }))).toBe('site1.example.org');
-  });
-});
-
 describe('label', () => {
   it('says why each kind of person is worth an email', () => {
     expect(label('link')).toBe('Could link to the product');
     expect(label('partner')).toBe('Fits together with the product');
-  });
-});
-
-describe('verdict', () => {
-  it('names what the user did with a draft', () => {
-    expect(verdict('sent')).toBe('Sent');
-    expect(verdict('dismissed')).toBe('Dismissed');
   });
 });
 

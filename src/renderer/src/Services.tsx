@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Source } from '../../shared/agents';
 import type { Services as Known } from '../../shared/services';
-import { More, Said, Switch } from './Parts';
+import { More, Paragraphs, PLAIN, Said, Switch } from './Parts';
 import { ABOUT, LOST, measures, NAMES, sameAddress, SHORT, SPEED, unconnected } from './serving';
 
 /**
@@ -51,11 +51,7 @@ function Service({
         {children}
         <Said line={said ? { text: said, problem: true } : null} />
         <More>
-          {about.map((text) => (
-            <p className="about" key={text}>
-              {text}
-            </p>
-          ))}
+          <Paragraphs texts={about} />
         </More>
       </Switch>
     </section>
@@ -123,9 +119,7 @@ function PageSpeed({
             value={closed ? (page ?? '') : url}
             onChange={(event) => setUrl(event.target.value)}
             placeholder="www.your-product.com"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
+            {...PLAIN}
             disabled={doing || closed}
           />
           <p className="note">{sameAddress(on, released)}</p>

@@ -108,7 +108,6 @@ body {
 h1,
 h2,
 h3,
-h4,
 p,
 dl,
 dd,
@@ -130,8 +129,7 @@ h1 {
 }
 
 h2,
-h3,
-h4 {
+h3 {
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
@@ -231,8 +229,7 @@ h1:focus {
   padding-top: 20px;
 }
 
-.side a,
-.side button {
+.side a {
   -webkit-app-region: no-drag;
 }
 
@@ -319,13 +316,11 @@ h1:focus {
 
 .brand .emblem {
   flex: none;
-  color: var(--ink);
 }
 
 .brand .emblem-bg {
   fill: var(--soft);
   stroke: var(--line);
-  stroke-width: 1;
 }
 
 .side a.switcher {
@@ -503,7 +498,8 @@ h1:focus {
 }
 
 /* Among other words they have no lines, and the edges are those of the words. */
-.body .pairs > div {
+.body .pairs > div,
+.account .pairs > div {
   padding: 2px 0;
   border-top: 0;
 }
@@ -533,11 +529,6 @@ h1:focus {
   border-top: 1px solid var(--rule);
   color: var(--ink);
   text-decoration: none;
-}
-
-/* Nothing is above the first row of a panel that has no title. */
-.panel > .list:first-child > ul:first-child > li:first-child > .line {
-  border-top: 0;
 }
 
 .names > span,
@@ -678,8 +669,7 @@ a.line:focus-visible,
   color: var(--violet);
 }
 
-.badge.amber,
-.pill.no {
+.badge.amber {
   background: var(--amber-fill);
   color: var(--amber);
 }
@@ -761,10 +751,6 @@ a.line:focus-visible,
   border-top: 1px solid var(--rule);
 }
 
-.panel > .choice:first-child {
-  border-top: 0;
-}
-
 .choice > div {
   flex: 1;
   min-width: 0;
@@ -780,11 +766,6 @@ a.line:focus-visible,
 
 .choice form {
   padding-top: 6px;
-}
-
-/* The place of the knob says it. The word is there for a part that has no such place. */
-.choice > .about {
-  display: none;
 }
 
 .switch {
@@ -822,7 +803,6 @@ a.line:focus-visible,
 /* ---- Non-blocking decision banner for starting Forge */
 
 .start-forge {
-  border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
 }
 
@@ -844,27 +824,6 @@ dialog {
 
 dialog::backdrop {
   background: rgba(8, 9, 10, 0.45);
-}
-
-dialog h2 {
-  font-size: 16px;
-  line-height: 24px;
-}
-
-/* It gets the focus when the dialog opens. No key stops at it, so it shows none. */
-dialog h2:focus {
-  outline: none;
-}
-
-dialog > div {
-  display: grid;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-dialog > .row {
-  display: flex;
-  margin-top: 20px;
 }
 
 /* ---- Words */
@@ -914,11 +873,6 @@ dialog > .row {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 18px;
-  list-style: none;
-}
-
-.shut > summary::-webkit-details-marker {
-  display: none;
 }
 
 .shut > summary::before {
@@ -1111,10 +1065,6 @@ main ::placeholder {
   max-width: 340px;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
 }
 
 main input:focus-visible,

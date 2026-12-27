@@ -104,7 +104,7 @@ const screen = (project = 'thing', tasks: object[] = [task]) =>
           chats: [],
           directions: [],
           readable: true,
-          limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+          limits: { message: 2000, messages: 100 },
         },
       },
       doing: {},

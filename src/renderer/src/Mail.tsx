@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { Connection, Form, Service } from '../../shared/mail';
 import { ABOUT, facts, gaps, KEEPING, KINDS } from './mailing';
-import { More, Panel } from './Parts';
+import { More, Panel, PLAIN } from './Parts';
 
-/** Default sign-off editor for a connected mail account. */
 function Signature({
   service,
   saved,
@@ -75,7 +74,7 @@ export function Account({
 }) {
   const kind = KINDS[service];
   const locked = busy !== null;
-  const plain = { spellCheck: false, autoCapitalize: 'off', autoCorrect: 'off', disabled: locked };
+  const plain = { ...PLAIN, disabled: locked };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     connect(typed(event.currentTarget, service));

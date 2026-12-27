@@ -20,7 +20,7 @@ import {
   rule,
   type Now,
 } from './owning';
-import { More, Panel, Said, Switch } from './Parts';
+import { More, Panel, Paragraphs, Said, Switch } from './Parts';
 import { blocked } from './reading';
 import { NAMES, READS } from './serving';
 import { coming } from './steering';
@@ -309,15 +309,7 @@ export function Rules({
         </header>
       )}
       <div className="body">
-        {known.readable ? (
-          words.map((text) => (
-            <p className="about" key={text}>
-              {text}
-            </p>
-          ))
-        ) : (
-          <p className="note problem">{BROKEN}</p>
-        )}
+        {known.readable ? <Paragraphs texts={words} /> : <p className="note problem">{BROKEN}</p>}
       </div>
     </Panel>
   );

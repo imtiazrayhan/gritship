@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgyState, AiState, ClaudeState } from '../../shared/ai';
-import { agyCard, claudeCard, LEAD, outlook, turns, who } from './cards';
+import { agyCard, claudeCard, LEAD, outlook, turns } from './cards';
 
 const claude = (over: Partial<ClaudeState> = {}): ClaudeState => ({
   version: '2.1.358',
@@ -225,22 +225,6 @@ describe('turns', () => {
       { work: 'Finding work', first: 'a', then: 'b' },
       { work: 'Writing changes', first: 'c', then: '' },
       { work: 'Code review', first: 'd', then: 'e, then f' },
-    ]);
-  });
-});
-
-describe('who', () => {
-  it('names the models of each kind of work in the order tried', () => {
-    const lines = who({
-      board: ['gemini-4-neon-medium', 'claude-sonnet-5-6'],
-      coder: ['gemini-4-neon-high'],
-      reviewer: ['claude-opus-5-6', 'gemini-4-neon-high'],
-    });
-
-    expect(lines).toEqual([
-      { work: 'Finding work', models: 'gemini-4-neon-medium, then claude-sonnet-5-6' },
-      { work: 'Writing changes', models: 'gemini-4-neon-high' },
-      { work: 'Code review', models: 'claude-opus-5-6, then gemini-4-neon-high' },
     ]);
   });
 });

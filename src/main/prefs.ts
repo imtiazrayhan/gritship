@@ -10,7 +10,6 @@ const DEFAULTS: Prefs = { notifications: true };
 const defaultRoot = () => path.dirname(projectsRoot);
 const fileOf = (root: string) => path.join(root, 'prefs.json');
 
-/** Reads app-wide preferences from disk, falling back to safe defaults. */
 export function readPrefs(root = defaultRoot()): Prefs {
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(fileOf(root), 'utf8'));
@@ -23,7 +22,6 @@ export function readPrefs(root = defaultRoot()): Prefs {
   }
 }
 
-/** Updates whether desktop notifications are enabled, saving atomically. */
 export function setNotifications(on: unknown, root = defaultRoot()): Prefs {
   const next: Prefs = { ...readPrefs(root), notifications: on === true };
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });

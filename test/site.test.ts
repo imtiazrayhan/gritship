@@ -80,12 +80,10 @@ const loadsOf = (css: string) =>
   all(css, /url\(\s*["']?([^"')]+)["']?\s*\)/g).filter((link) => !link.startsWith('data:'));
 
 /** The font files of the site, as addresses: `/fonts/name.woff2`. */
-const fonts = fs.existsSync(path.join(site, 'fonts'))
-  ? fs
-      .readdirSync(path.join(site, 'fonts'))
-      .filter((name) => name.endsWith('.woff2'))
-      .map((name) => `/fonts/${name}`)
-  : [];
+const fonts = fs
+  .readdirSync(path.join(site, 'fonts'))
+  .filter((name) => name.endsWith('.woff2'))
+  .map((name) => `/fonts/${name}`);
 
 /** The gradients that the drawings of a page are painted with, by id: `fill="url(#metal)"`. */
 const paintsOf = (html: string) => all(html, /\s(?:fill|stroke)="url\(#([^)"]+)\)"/g);
@@ -191,9 +189,7 @@ describe('the website', () => {
   it('uses every font file that it holds, and keeps the license next to the fonts', () => {
     const loaded = new Set([...styles.values()].flatMap(loadsOf));
     expect(fonts.filter((font) => !loaded.has(font))).toEqual([]);
-    if (fonts.length > 0) {
-      expect(read('fonts/OFL.txt')).toContain('SIL OPEN FONT LICENSE Version 1.1');
-    }
+    expect(read('fonts/OFL.txt')).toContain('SIL OPEN FONT LICENSE Version 1.1');
   });
 
   // A drawing that names a gradient which its page does not hold is not drawn at all, and the

@@ -12,7 +12,6 @@ import { workerOf } from './planning';
 import { to } from './route';
 import { passed, stopped } from './running';
 import { goes, spare } from './steering';
-import './agents.css';
 
 /** How many changes show here. The screen of the changes has all of them. */
 const FIRST = 5;
@@ -102,11 +101,7 @@ export function ForgeScreen({ desk, state }: Screen) {
             items={list.map((task) => ({
               key: task.id,
               href: to(project.name, { on: 'task', id: task.id }),
-              cells: [
-                <Two key="change" title={task.title} sub={`Task ${task.id}`} />,
-                checks(task),
-                pull(task),
-              ],
+              cells: [<Two title={task.title} sub={`Task ${task.id}`} />, checks(task), pull(task)],
             }))}
           />
           <a className="foot" href={to(project.name, { on: 'changes' })}>

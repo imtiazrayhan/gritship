@@ -1,5 +1,4 @@
 import { lastOf, titleOf, UNREADABLE } from './chatting';
-import './chat.css';
 import type { Screen } from './desk';
 import { By, Head, nameOf, Panel, Rows, Two } from './Parts';
 import { to } from './route';

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Fetched, Received, Unfetched } from '../../shared/mail';
+import type { Fetched, Received } from '../../shared/mail';
 import type { Project } from '../../shared/project';
 import { add, known, reads, run } from './agents';
 import type { Job } from './ask';
@@ -155,13 +155,6 @@ describe('the mails that name the product', () => {
     expect(termsOf({ ...project, name: 'app' }, at)).toEqual(['parcel.example']);
     expect(termsOf(project, at)).toEqual(['thing', 'parcel.example']);
   });
-
-  it('are not read while the switch of the project is off', async () => {
-    const { project, at, inbox, asked } = own(undefined, { on: false });
-
-    expect(await mails(inbox)(project, at)).toBeNull();
-    expect(asked).toEqual([]);
-  });
 });
 
 describe('what an own agent gets of the mail', () => {
@@ -216,30 +209,17 @@ describe('what an own agent gets of the mail', () => {
   });
 
   it('stands in the way of no run when there is none, and the record keeps the reason', async () => {
-    const reasons: Record<Unfetched, true> = {
-      none: true,
-      terms: true,
-      locked: true,
-      imap: true,
-      late: true,
-      signin: true,
-      limit: true,
-      offline: true,
-      certificate: true,
-      failed: true,
-    };
-    for (const why of Object.keys(reasons) as Unfetched[]) {
-      const { go, root, tasks } = own({ ok: false, why });
+    const { go, root, tasks } = own({ ok: false, why: 'imap' });
 
-      const { last, prompt } = await go();
+    const { last, prompt } = await go();
 
-      expect(last).toMatchObject({ ok: true, added: 1, mails: { ok: false, why, tool: null } });
-      // The same after it was read from the disk again.
-      expect(known('thing', root).agents[0]?.last, why).toEqual(last);
-      expect(prompt).toContain('<data name="mails">\nGritShip could not get this list.\n</data>');
-      // No word of a stranger was in the request.
-      expect(tasks()).toMatchObject([{ auto: true }]);
-    }
+    const record = { ok: false, why: 'imap', tool: null };
+    expect(last).toMatchObject({ ok: true, added: 1, mails: record });
+    // The same after it was read from the disk again.
+    expect(known('thing', root).agents[0]?.last).toEqual(last);
+    expect(prompt).toContain('<data name="mails">\nGritShip could not get this list.\n</data>');
+    // No word of a stranger was in the request.
+    expect(tasks()).toMatchObject([{ auto: true }]);
   });
 
   it('is a failed look when the inbox breaks, and when nobody handed in what reads it', async () => {

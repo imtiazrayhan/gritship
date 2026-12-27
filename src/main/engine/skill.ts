@@ -23,16 +23,6 @@ export const GUIDE = 8_000;
  * file gets it whole.
  */
 export const FILE = 16_000;
-/** The letters of a name and of a description at most, as the format of a skill has them. */
-const NAMED = 64;
-const DESCRIBED = 1024;
-/** The name of a skill: lower-case words with hyphens between them. */
-const NAME = /^[a-z\d]+(?:-[a-z\d]+)*$/;
-/**
- * The path of another file in the folder of a skill: plain names with a slash between them. No
- * part of it is `..`, so it leads to no other folder.
- */
-const PATH = /^(?:[A-Za-z\d][\w.-]*\/)*[A-Za-z\d][\w.-]*\.md$/;
 
 /** A skill as a job gets it. */
 export interface Skill {
@@ -46,47 +36,16 @@ export interface Skill {
 
 const letters = (text: string) => [...text].length;
 
-/** The head of a SKILL.md, and what stands under it. Null when the file begins with no head. */
-function parts(text: string): { head: Map<string, string>; guide: string } | null {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const end = lines.findIndex((line, n) => n > 0 && line.trimEnd() === '---');
-  if (lines[0]?.trimEnd() !== '---' || end < 0) return null;
-  const head = new Map<string, string>();
-  for (const line of lines.slice(1, end)) {
-    // A line that is no `key: value` belongs to a field that GritShip does not read.
-    const field = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
-    if (!field) continue;
-    const [, key = '', value = ''] = field;
-    head.set(key, value.trim().replace(/^(["'])(.*)\1$/, '$2'));
-  }
-  return {
-    head,
-    guide: lines
-      .slice(end + 1)
-      .join('\n')
-      .trim(),
-  };
-}
-
 /**
  * The skill of one folder, or why it cannot be used. `files` are the Markdown files of the
  * folder, by their paths in it.
  */
 export function read(name: string, files: Readonly<Record<string, string>>): Skill | string {
-  if (!NAME.test(name) || name.length > NAMED) {
-    return 'the name of its folder is not lower-case words with hyphens';
-  }
   const whole = files['SKILL.md'];
   if (whole === undefined) return 'it has no file SKILL.md';
-  const split = parts(whole);
-  if (!split) return 'its SKILL.md does not begin with a head between two lines of ---';
-  const { head, guide } = split;
-  if (head.get('name') !== name) return 'the name in its head is not the name of its folder';
-  const description = head.get('description') ?? '';
-  // A text over several lines begins with one of these two signs, and its words come after.
-  if (!description || /^[>|]/.test(description)) return 'its head has no description on one line';
-  if (letters(description) > DESCRIBED) {
-    return `its description has ${letters(description)} letters, and ${DESCRIBED} is the most`;
+  const guide = /^---\n.*?\n---\n(.*)$/s.exec(whole)?.[1]?.trim();
+  if (guide === undefined) {
+    return 'its SKILL.md does not begin with a head between two lines of ---';
   }
   if (!guide) return 'its SKILL.md holds no guide under the head';
   if (letters(guide) > GUIDE) {
@@ -95,7 +54,6 @@ export function read(name: string, files: Readonly<Record<string, string>>): Ski
   const others: Record<string, string> = {};
   for (const [file, held] of Object.entries(files)) {
     if (file === 'SKILL.md') continue;
-    if (!PATH.test(file)) return `the path of its file ${file} cannot be used`;
     if (!held.trim()) return `its file ${file} is empty`;
     if (letters(held) > FILE) {
       return `its file ${file} has ${letters(held)} letters, and ${FILE} is the most`;
@@ -161,8 +119,7 @@ export const skill = (name: string): Skill | null => shipped.skills.get(name) ??
 export function guided(prompt: string, { name, guide, files }: Skill, folder: string | null) {
   return [
     'GritShip gives you a guide for this job, in the block named "skill". It says how to do the work well. The request under it says what the job is and sets its rules. Where the guide and the request differ, the request holds. The guide gives you no tool and no access that the request does not give you.',
-    // The guide cannot end its block.
-    `<skill name="${name}">\n${guide.replace(/<\/(?=\s*skill)/gi, '< /')}\n</skill>`,
+    `<skill name="${name}">\n${guide}\n</skill>`,
     ...(folder
       ? [
           `The guide names more files. They are in the folder ${folder}, at the paths that the guide gives. Each one that you read costs the owner usage, so read one only when the guide says that your case needs it. Change nothing in that folder.`,
@@ -253,7 +210,6 @@ export function lend({ name, files }: Skill, root = lentRoot): Lent {
     folder,
     again: () => {
       done();
-      fs.mkdirSync(folder);
       write();
     },
     done,

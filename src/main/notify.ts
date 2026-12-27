@@ -10,10 +10,7 @@ export interface Notice {
 
 const projectHash = (name: string, tail = '') => `#/p/${encodeURIComponent(name)}${tail}`;
 
-/**
- * Turns a high-signal activity log entry into a concise macOS notification payload,
- * or null for routine background events that should stay silent.
- */
+/** What the Mac says of an entry in the log, or null when it stays silent. */
 export function summarizeNote(projectName: string, entry: Logged): Notice | null {
   if (entry.did === 'ended') {
     const actor = entry.who === 'beacon' ? 'Beacon' : 'Forge';
@@ -105,7 +102,6 @@ const open = new Set<Notification>();
 /** macOS does not always say that one is gone, so only the newest are held. */
 export const HELD = 50;
 
-/** Displays a native macOS notification if supported and navigates on click. */
 export function deliverNotice(notice: Notice, onClick: (hash: string) => unknown): void {
   if (!Notification.isSupported()) return;
   const item = new Notification({ title: notice.title, body: notice.body });

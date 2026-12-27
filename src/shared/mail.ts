@@ -35,7 +35,6 @@ export interface Form {
   name: string;
   /** Gmail: an app password. Resend: an API key. */
   secret: string;
-  signature?: string;
 }
 
 /** Why a server did not do what it was asked. */

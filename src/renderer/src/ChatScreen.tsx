@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { Talk, Write } from './Chat';
 import './chat.css';
-import { saidAt, started, whoOf } from './chatting';
+import { saidAt, started } from './chatting';
 import type { Screen } from './desk';
 import { Columns, Head, nameOf, Panel } from './Parts';
-import { to } from './route';
+import { to, whoIs } from './route';
 
 /** One chat with one agent, and beside it what that agent was told for all its runs. */
 export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
@@ -27,18 +27,13 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
   if (!chat) return <Head title={`Chat ${id}`} back={back} />;
 
   const called = nameOf(chat.who);
-  const who = whoOf(chat.who);
+  const who = whoIs(chat.who);
   const told = chats?.directions.filter((one) => one.who === who || one.who === 'all') ?? [];
   const began = chat.messages[0]?.at;
 
   return (
     <>
-      <Head
-        title={`Chat with ${called}`}
-        dot={who}
-        back={back}
-        {...(began ? { sub: started(began) } : {})}
-      />
+      <Head title={`Chat with ${called}`} dot={who} back={back} sub={began && started(began)} />
       <Columns
         ratio={[2, 1]}
         wide={

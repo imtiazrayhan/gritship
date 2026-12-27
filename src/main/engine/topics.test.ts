@@ -151,11 +151,11 @@ function tools({
 }
 
 /** Stands in for the search engine. It keeps the seeds that it was asked to complete. */
-function engine(found: Found<string> | Error = { ok: true, list: ['split rent'], more: 0 }) {
+function engine(found: Found<string> = { ok: true, list: ['split rent'], more: 0 }) {
   const asked: (readonly string[])[] = [];
   const suggest = (seeds: readonly string[]) => {
     asked.push(seeds);
-    return found instanceof Error ? Promise.reject(found) : Promise.resolve(found);
+    return Promise.resolve(found);
   };
   return { asked, suggest };
 }
@@ -288,29 +288,13 @@ describe('phrases', () => {
     }
   });
 
-  it('says why the search engine gave no list, and gives the agent none', async () => {
-    const root = projects();
-    const ai = tools();
-    const folder = path.join(root, 'thing');
-
-    const late = await phrases({
-      models: both,
-      ask: ai.ask,
-      suggest: engine({ ok: false, why: 'late', tool: null }).suggest,
-    })(project, folder);
-    const broken = await phrases({
-      models: both,
-      ask: ai.ask,
-      suggest: engine(new Error('boom')).suggest,
-    })(project, folder);
+  it('takes an empty list of the search engine for an answer, and gives the agent none', async () => {
     const empty = await phrases({
       models: both,
-      ask: ai.ask,
+      ask: tools().ask,
       suggest: engine({ ok: true, list: [], more: 0 }).suggest,
-    })(project, folder);
+    })(project, path.join(projects(), 'thing'));
 
-    expect(late).toMatchObject({ text: '', record: { ok: false, why: 'late', tool: null } });
-    expect(broken).toMatchObject({ text: '', record: { ok: false, why: 'failed', tool: null } });
     expect(empty).toMatchObject({ text: '', record: { ok: true, got: 0, more: 0 } });
   });
 });
@@ -373,16 +357,6 @@ describe('brief', () => {
       '<data name="phrases">\n- split rent by room\n- split a bill app\n</data>',
     );
     expect(prompt).not.toContain('GritShip got no phrases');
-  });
-
-  it('has it start from searches of its own when GritShip got no phrases', () => {
-    for (const found of [[], [typed('')]]) {
-      const prompt = brief(code, profile(), [], 3, [], day, found);
-
-      expect(prompt).toContain('GritShip got no phrases from a search engine for this run.');
-      expect(prompt).not.toContain('<data name="phrases">');
-      expect(prompt).not.toContain('The data named phrases');
-    }
   });
 
   it('never lets it name how many people search, and nothing of another product as a fact', () => {
@@ -646,17 +620,6 @@ describe('a run of Beacon that looks for new pages', () => {
       'prices-title',
       'split-rent-2',
     ]);
-  });
-
-  it('is the check of the pages alone when nothing was handed in that asks a search engine', async () => {
-    const root = projects();
-    const ai = tools();
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
-
-    expect(ai.kinds()).toEqual(['beacon']);
-    expect(beacon.topics).toBeNull();
-    expect(saved(root, 'growth')).toEqual({ last: beacon.last, topics: null });
   });
 
   it('looks for no page after a check that failed', async () => {

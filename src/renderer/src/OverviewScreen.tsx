@@ -120,11 +120,9 @@ export function OverviewScreen({
         key: `task-${task.id}`,
         href: to(project.name, { on: 'task', id: task.id }),
         cells: [
-          <Two key="task" title={task.title} sub={about(task)} />,
-          <Badge key="stands" tone={stands.tone}>
-            {stands.text}
-          </Badge>,
-          <By key="who" who={who} />,
+          <Two title={task.title} sub={about(task)} />,
+          <Badge tone={stands.tone}>{stands.text}</Badge>,
+          <By who={who} />,
         ],
       };
     }),
@@ -135,7 +133,6 @@ export function OverviewScreen({
             href: to(project.name, { on: 'drafts', tab: 'waiting', id: null }),
             cells: [
               <Two
-                key="drafts"
                 title={
                   openDrafts.length === 1
                     ? `Outreach draft for ${whom(openDrafts[0]!)}`
@@ -146,10 +143,10 @@ export function OverviewScreen({
                   .map((draft) => whom(draft))
                   .join(', ')}
               />,
-              <Badge key="stands" tone="blue">
+              <Badge tone="blue">
                 {openDrafts.length === 1 ? 'Draft to review' : `${openDrafts.length} drafts`}
               </Badge>,
-              <By key="who" who="signal" />,
+              <By who="signal" />,
             ],
           },
         ]
@@ -346,10 +343,8 @@ export function OverviewScreen({
                             key: n,
                             href: place ? to(project.name, place) : undefined,
                             cells: [
-                              <span key="when" className="about">
-                                {when(entry.at)}
-                              </span>,
-                              <By key="who" who={entry.who} />,
+                              <span className="about">{when(entry.at)}</span>,
+                              <By who={entry.who} />,
                               brief(entry, state.facts),
                             ],
                           };

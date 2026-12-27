@@ -9,12 +9,12 @@ export const FIVE = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 /** An agent by what the address calls it: one of GritShip's five, or the number of one of the user's own. */
 export type Who = (typeof FIVE)[number] | number;
 
-/** What the address calls the agent that a line of the log names. */
+/** What the address calls the agent that a line of the log or a chat names. */
 export const whoIs = (doer: Doer): Who => (typeof doer === 'object' ? doer.id : doer);
 
 export const TASKS = ['open', 'waiting', 'closed'] as const;
 export const DRAFTS = ['waiting', 'sent', 'dismissed'] as const;
-const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[];
+export const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[];
 /** What names a conversation at its service, as far as an address can hold it. The app checks the rest. */
 const TALK = /^[\w.:-]{1,120}$/;
 

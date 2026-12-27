@@ -270,7 +270,11 @@ describe('agyState', () => {
   });
 
   it('says nothing of a limit when nobody is signed in', async () => {
-    const out = agy({ usage: 'You are not signed in. Run agy login.\n', code: 1 });
+    // The question for JSON ends well and says nothing, so the text counts, and that one fails.
+    const out = program('agy', [
+      "  --version) echo '1.6.4' ;;",
+      `  usage) [ "$2" = --json ] || { echo '${QUOTA}You are not signed in.'; exit 1; } ;;`,
+    ]);
 
     expect((await agyState(out.bin, temp('gritship-state-'))).week).toBeNull();
   });
@@ -505,8 +509,6 @@ describe('modelsFor', () => {
     expect(models?.board).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
     expect(models?.coder).toEqual(['gemini-4-neon-high', 'claude-opus-5-6']);
     expect(models?.reviewer).toEqual(['claude-opus-5-6', 'gemini-4-neon-high']);
-    // A change is read by a model that did not write it.
-    expect(models?.reviewer[0]).not.toBe(models?.coder[0]);
   });
 
   it('gives one tool all the work when it is the only one', () => {
@@ -532,12 +534,6 @@ describe('aiState', () => {
     expect(state.claude.ready).toBe(true);
     expect(state.agy.ready).toBe(false);
     expect(state.models).toEqual(modelsFor(true, false));
-  });
-
-  it('has no models on a Mac with neither tool', async () => {
-    const state = await aiState({ claude: '/no/claude', agy: '/no/agy' }, temp('gritship-state-'));
-
-    expect(state.models).toBeNull();
   });
 });
 

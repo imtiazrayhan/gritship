@@ -550,9 +550,7 @@ interface Saved {
    * Forge worked on it.
    */
   starts: Start[];
-  /**
-   * Every content task that Helm gave Beacon, the oldest first. Omitted on disk when empty.
-   */
+  /** Every content task that Helm gave Beacon, the oldest first. Omitted on disk when empty. */
   contentStarts?: Start[];
   /**
    * The runs that Helm started and that failed, by their agents. Kept here and not only in the
@@ -567,8 +565,7 @@ interface Saved {
   passed?: string;
   /**
    * There from the moment when the project is added until it started by itself. It stands beside
-   * the switches, so that one write turns them on and takes it away. A project from before there
-   * was such a start never has it.
+   * the switches, so that one write turns them on and takes it away.
    */
   owed?: true;
   /**
@@ -1001,11 +998,7 @@ const patience = (failed: number) =>
  * Until when Helm gives Forge or Beacon no task by itself, as an ISO date, or null when it need
  * not wait. It waits after a try in which the agent did not begin or no AI could do the work.
  */
-function pause(
-  rounds: readonly Round[],
-  now: Date,
-  field: 'forge' | 'content' = 'forge',
-): string | null {
+function pause(rounds: readonly Round[], now: Date, field: 'forge' | 'content'): string | null {
   const last = rounds.find((one) => one[field]);
   const given = last?.[field];
   if (!last || !given || !recent(last, now)) return null;
@@ -1095,10 +1088,7 @@ async function hear(
   }
 }
 
-/**
- * Gives Forge the next code task (or Beacon the next content task) and waits for it to finish.
- * Forge and Beacon are dispatched concurrently from `once()` so content tasks never wait on Forge.
- */
+/** Gives Forge the next code task (or Beacon the next content task) and waits for it to finish. */
 async function giveTask(
   kind: TaskKind,
   project: Project,
@@ -1640,7 +1630,6 @@ function set(
   return helmOf(folder, project, root, new Date());
 }
 
-/** Switches Helm on or off for a project. */
 export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'on', on, root);
 
@@ -1689,23 +1678,18 @@ export function setQuiet(name: unknown, to: unknown, root = projectsRoot): Helm 
   return helmOf(folder, project, root, new Date());
 }
 
-/** Switches on or off that Helm gives Forge tasks of a project. */
 export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'forge', on, root);
 
-/** Switches on or off that Helm has Radar run for a project. */
 export const turnRadar = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'radar', on, root);
 
-/** Switches on or off that Helm has Beacon run for a project. */
 export const turnBeacon = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'beacon', on, root);
 
-/** Switches on or off that Helm gives Beacon content tasks of a project, while it has Beacon run. */
 export const turnContent = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'content', on, root);
 
-/** Switches on or off that Helm has Signal run for a project. */
 export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'signal', on, root);
 

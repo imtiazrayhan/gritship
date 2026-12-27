@@ -206,7 +206,6 @@ export interface Acts {
   comment(id: number, words: string): Promise<boolean>;
   /** Adds a task of the user. The number that it got, or null when it was not added. */
   addTask(own: Own): Promise<number | null>;
-  /** Directly updates a task's title, priority, text, or Forge-ready flag. */
   editTask(id: number, patch: TaskEdit): Promise<boolean>;
   /**
    * Has Forge change the code for a task, or only run the checks again, or only push the
@@ -226,9 +225,7 @@ export interface Acts {
   preview(id: number): Promise<Preview>;
   /** Opens the preview of a pushed change in the browser of the user. */
   visit(id: number): void;
-  /** Reveals the Forge worktree folder of a task in Finder. */
   reveal(id: number): void;
-  /** Opens the Forge worktree folder of a task on this Mac. */
   openFolder(id: number): void;
   release(on: boolean, url: string): void;
   script(name: string): void;
@@ -251,7 +248,6 @@ export interface Acts {
   send(id: number, service: Service): void;
   connect(form: Form): void;
   disconnect(service: Service): void;
-  /** Saves or clears the optional default signature of a connected mail account. */
   signature(service: Service, text: string): void;
   /** Stops any AI or check subprocess currently running for this project. */
   stop(): void;
@@ -374,7 +370,7 @@ export function ended({ facts, ends = {} }: State): Facts {
   };
 }
 
-const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const failed = (error: unknown) => trouble('failed', words(error));
 
 /** Opens a project. `app` is what the page asks: `window.gritship`, or a stand-in in a test. */
@@ -1077,7 +1073,6 @@ export interface Works {
   reading: boolean;
 }
 
-/** Which agents work now. */
 export function working({ facts, doing }: State): Works {
   return {
     helm: facts.helm?.busy === true || doing.helm === 'look',

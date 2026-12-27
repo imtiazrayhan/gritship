@@ -4,6 +4,7 @@ import type { Project as Shared } from '../../shared/project';
 import type { UsageSummary } from '../../shared/usage';
 import { GONE, problem } from './adding';
 import { CommandPalette } from './CommandPalette';
+import { words } from './desk';
 import { meant } from './keys';
 import { PreferencesScreen } from './PreferencesScreen';
 import { Project } from './Project';
@@ -13,7 +14,6 @@ import { Shell } from './Shell';
 import { Outside, Side } from './Sidebar';
 import { ToolsScreen } from './ToolsScreen';
 
-const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const LAST_PROJECT_KEY = 'gritship:last-project';
 
 function readLastProject(): string | null {
@@ -236,11 +236,10 @@ export function App() {
   }
 
   const open = route.at === 'project' ? route : null;
-  const project = projects?.find(({ name }) => name === open?.name);
-  if (open && project) {
+  if (open && activeProject) {
     return (
       <>
-        <Project key={project.name} project={project} ai={ai} place={open.place} />
+        <Project key={activeProject.name} project={activeProject} ai={ai} place={open.place} />
         {palette}
       </>
     );

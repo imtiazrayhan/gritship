@@ -1,10 +1,7 @@
 import { BrowserWindow } from 'electron';
 import type { Acting } from '../shared/acting';
 
-/**
- * Broadcasts a lightweight invalidation event to open renderer windows so they immediately
- * refresh project state instead of waiting for the 10-second polling interval.
- */
+/** Has every open window ask again at once, and not only at its next look. */
 export function notifyChanged(project?: string): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) {

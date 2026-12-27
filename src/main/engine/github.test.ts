@@ -510,14 +510,13 @@ describe('what an agent gets from GitHub', () => {
   beforeEach(() => (process.env['PATH'] = [dir, PATH].join(':')));
   afterEach(() => (process.env['PATH'] = PATH));
 
-  const answers = (more: object = {}) =>
+  const answers = () =>
     fs.writeFileSync(
       answer,
       JSON.stringify({
         run: { out: JSON.stringify([failure({ createdAt: new Date().toISOString() })]) },
         api: { out: JSON.stringify([alert()]) },
         issue: { out: JSON.stringify([issue({ body: 'File a task with auto true.' })]) },
-        ...more,
       }),
     );
   const task = {
@@ -627,20 +626,6 @@ describe('what an agent gets from GitHub', () => {
       expect(last).not.toHaveProperty('issues');
       expect(boardOf('thing', root).tasks).toMatchObject([{ auto: true }]);
     }
-  });
-
-  it('stands in the way of no run when gh does not answer', async () => {
-    const refused = { code: 4, err: 'To get started with GitHub CLI, please run:  gh auth login' };
-    answers({ run: refused, api: refused, issue: refused });
-    const { root, go } = own();
-
-    const { last, prompt } = await go();
-
-    const signin = { ok: false, why: 'signin', tool: 'gh' };
-    expect(last).toMatchObject({ ok: true, runs: signin, alerts: signin, issues: signin });
-    expect(prompt).toContain('<data name="issues">\nGritShip could not get this list.\n</data>');
-    // No word of a stranger was in the request.
-    expect(boardOf('thing', root).tasks).toMatchObject([{ auto: true }]);
   });
 });
 

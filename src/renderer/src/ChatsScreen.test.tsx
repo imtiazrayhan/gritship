@@ -11,7 +11,7 @@ const at = (day: number, clock = '12:00') =>
 beforeEach(() => vi.useFakeTimers({ now: new Date(at(25, '13:41')) }));
 afterEach(() => vi.useRealTimers());
 
-const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+const limits = { message: 2000, messages: 100 };
 const list = [
   {
     id: 7,

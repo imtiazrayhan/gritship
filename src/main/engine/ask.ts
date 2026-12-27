@@ -127,8 +127,8 @@ export interface Io {
   unfit(engine: EngineName, job: Job): Promise<string | null>;
   /** Why an engine is not asked again. One object lives for one run, so the next run asks again. */
   down: Partial<Record<EngineName, string>>;
-  /** Remembers a folder, and returns the way to put it back. */
-  keep(cwd: string): Promise<Restore>;
+  /** Remembers a folder, and returns the way to put it back. Without this, only one model edits. */
+  keep?: (cwd: string) => Promise<Restore>;
   log(message: string): void;
   /**
    * Optional hook called once for each job that a tool was started for, also one that failed or
@@ -137,7 +137,6 @@ export interface Io {
   onUsage?: (engine: EngineName, usage: Usage | null) => void;
   /** Optional hook called each time a tool says, while it works on a job, what it does now. */
   onAction?: (engine: EngineName, action: Action) => void;
-  /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
   onWeek?: (engine: EngineName, week: Week) => void;
   /** Whether the limit of a tool is known to be used up now. Without this, none is known. */
   spent?: (engine: EngineName) => boolean;
@@ -218,6 +217,13 @@ export function engineFor(model: string): EngineName {
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
+
+/** The answer that something was not done, and why. */
+export const not = <Why extends string>(why: Why, detail: string | null = null) => ({
+  ok: false as const,
+  why,
+  detail,
+});
 
 /**
  * Why a value does not have the shape of a schema, or null when it has.
@@ -347,7 +353,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         }
       : job;
     const guide = skill ? ` with the skill ${skill.name}` : '';
-    if (job.edit && job.cwd && models.length > 1) {
+    if (io.keep && job.edit && job.cwd && models.length > 1) {
       back = await io.keep(job.cwd).catch((error: unknown) => {
         io.log(
           `the folder could not be remembered, so only the first model is asked: ${reason(error)}`,

@@ -6,7 +6,6 @@ import type { Stat } from './Parts';
 import { blocked } from './reading';
 import { halt, listed, parted, starts, told, type Now } from './running';
 import { when } from './telling';
-import './agents.css';
 
 /** The agent that finds the work: its runs, its switch, and the button that has it run. */
 export function RadarScreen({ desk, state, ai }: Screen) {

@@ -117,19 +117,8 @@
   flex-wrap: wrap;
 }
 
-.work .path,
-.work .lines {
-  min-width: 0;
-}
-
 .work .path {
   flex: 1;
-  font:
-    12.5px/20px ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  overflow-wrap: anywhere;
 }
 
 .work .lines {
@@ -156,11 +145,6 @@
   gap: 12px;
   padding: 6px 12px;
   border-radius: 6px;
-  list-style: none;
-}
-
-.files summary::-webkit-details-marker {
-  display: none;
 }
 
 .files summary::before {
@@ -262,11 +246,6 @@
   text-transform: uppercase;
 }
 
-/* A letter alone can be changed only in a block. */
-.checks .lines {
-  display: block;
-}
-
 .checks .failed {
   color: var(--no);
 }
@@ -361,7 +340,6 @@
 
 .inline-field select {
   padding: 4px 8px;
-  font-size: 13px;
 }
 
 .check {
@@ -369,7 +347,6 @@
   align-items: center;
   gap: 7px;
   font-size: 13px;
-  color: var(--ink);
 }
 
 .check input {
@@ -491,17 +468,6 @@
   background: var(--over);
 }
 
-.change-row-wrap {
-  display: flex;
-  align-items: center;
-}
-
-.change-row-wrap > a.line {
-  flex: 1;
-  min-width: 0;
-}
-
 .pr-btn {
   margin-right: 14px;
-  white-space: nowrap;
 }

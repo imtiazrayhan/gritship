@@ -15,7 +15,6 @@ import { short } from './profile';
 export const TITLE = 200;
 export const BODY = 6000;
 
-/** The name of the program. */
 export const GH = 'gh';
 
 /** How gh is started, whatever it is asked. */
@@ -80,7 +79,7 @@ export const limited = (said: string): boolean =>
   /HTTP 429|rate.?limit|abuse detection/i.test(plain(said));
 
 /** Why there is no pull request, from how gh ended and from its own words. */
-export function refusal(code: number, words: string): Unopened {
+export function refusal(code: number, words: string): Exclude<Unopened, 'tool'> {
   if (limited(words)) return 'failed';
   const said = plain(words);
   // gh ends with 4 when it has no sign-in. To a sign-in that may not see a repo, GitHub says

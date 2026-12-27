@@ -311,7 +311,7 @@ export function none(tab: (typeof DRAFTS)[number]): string {
 }
 
 /** What the user did with a draft. */
-export function verdict(as: Closed['as']): string {
+function verdict(as: Closed['as']): string {
   return as === 'sent' ? 'Sent' : 'Dismissed';
 }
 

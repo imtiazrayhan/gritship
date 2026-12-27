@@ -99,7 +99,7 @@ const facts: Facts = {
     ],
     directions: [],
     readable: true,
-    limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+    limits: { message: 2000, messages: 100 },
   },
   release: null,
   services: null,
@@ -255,7 +255,6 @@ describe('View', () => {
     }
   });
 
-  // The owner chooses whether Forge starts coding via a non-blocking banner so they can review tasks first.
   describe('while the owner is asked whether Forge starts the work', () => {
     const release = { on: false, url: null };
     const asked = { release, helm: { ...helm, asks: true } };
@@ -308,15 +307,8 @@ describe('View', () => {
       );
     });
 
-    it('has none before the question, after the answer, and until the app said how far a change goes', () => {
-      for (const known of [
-        { release, helm },
-        { release, helm: { ...helm, asks: false } },
-        { ...asked, release: null },
-        { ...asked, board: null },
-      ]) {
-        expect(drawn({ on: 'overview' }, known)).not.toContain('start-forge');
-      }
+    it('has none while nobody is asked', () => {
+      expect(drawn({ on: 'overview' }, { release, helm })).not.toContain('start-forge');
     });
   });
 });

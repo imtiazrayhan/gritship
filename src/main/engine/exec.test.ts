@@ -22,10 +22,6 @@ describe('exec', () => {
     vi.unstubAllEnvs();
   });
 
-  it('returns what the program wrote and its exit code', async () => {
-    expect(await sh('echo out; echo err >&2')).toEqual({ code: 0, out: 'out\n', err: 'err\n' });
-  });
-
   it('says why a program failed without a secret that it printed', async () => {
     const key = `ghp_${'a1B2'.repeat(9)}`;
 
@@ -62,7 +58,8 @@ describe('exec', () => {
 
     expect(did).toEqual({ code: 0, out: '89XY', err: 'hijZ' });
     // Without a limit all of it is kept.
-    expect((await sh('printf 0123456789')).out).toBe('0123456789');
+    const all = { code: 0, out: '0123456789', err: 'broken\n' };
+    expect(await sh('printf 0123456789; echo broken >&2')).toEqual(all);
   });
 
   it('keeps the beginning too when it is told how much, and says where the middle is missing', async () => {
@@ -376,7 +373,6 @@ describe('exec', () => {
       expect(resA.code).toBe(130);
       expect(resA.err).toContain('Stopped by user.');
       await expect.poll(() => alive(childPid)).toBe(false);
-      // Other scope completes normally.
       expect((await b).out).toBe('ok\n');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

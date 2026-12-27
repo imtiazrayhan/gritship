@@ -8,7 +8,6 @@ import type {
   Board,
   Closed,
   Listed,
-  Note,
   Priority,
   Ran,
   Task,
@@ -20,6 +19,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
+import { dated } from './adding';
 import { currentLocale, useSystemClock } from './locale';
 import { blocked, trouble } from './reading';
 import type { TASKS } from './route';
@@ -104,13 +104,7 @@ export const hour = (time: string): string => clock(`2026-01-01T${time}:00.000Z`
 
 /** A moment as the screen shows it. `zone` is its time zone: the Mac's own without it. */
 export function moment(at: string, zone?: string): string {
-  const day = new Intl.DateTimeFormat(currentLocale(), {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: zone,
-  }).format(new Date(at));
-  return `${day} at ${clock(at, zone)}`;
+  return `${dated(at, zone)} at ${clock(at, zone)}`;
 }
 
 /** How the last run of Radar ended. */
@@ -134,7 +128,8 @@ export function advised(list: Listed): string {
     return `Radar got ${many(list.got)} about the packages of the lockfile.${rest}`;
   }
   const tool = list.tool ?? 'The tool of the project';
-  const why: Record<Unanswered, string> & Partial<Record<Unlisted, string>> = {
+  const why: Record<Exclude<Unanswered, 'signin' | 'access' | 'off'>, string> &
+    Partial<Record<Unlisted, string>> = {
     lockfile: 'The repo has no lockfile of npm, pnpm, yarn or bun.',
     tools: list.tool
       ? `The project installs its packages with ${tool}, and GritShip found no ${tool} on this Mac.`
@@ -145,12 +140,9 @@ export function advised(list: Listed): string {
     refused: `${tool} asked the package registry and got no list back.`,
     unreadable: `GritShip could not read a list in what ${tool} printed.`,
     failed: 'GritShip could not run the look-up.',
-    // The registry asks for no sign-in, so these are only in a file that was changed by hand.
-    signin: 'GritShip could not run the look-up.',
-    access: 'GritShip could not run the look-up.',
-    off: 'GritShip could not run the look-up.',
   };
-  // A reason of the mail can only be in a file that was changed by hand too.
+  // The registry asks for no sign-in, so one of those reasons, or one of the mail, can only be in a
+  // file that was changed by hand.
   return `Radar got no list of security advisories. ${why[list.why] ?? why.failed}`;
 }
 
@@ -235,12 +227,6 @@ export function ending(closed: Closed, zone?: string): string {
   return closed.as === 'done'
     ? `Closed as done on ${when}.`
     : `Closed as not wanted on ${when}. Radar, Beacon and your own agents do not file it again.`;
-}
-
-/** Who wrote a comment, and when. */
-export function signed(note: Pick<Note, 'at' | 'by'>, zone?: string): string {
-  const who = { helm: 'Helm', forge: 'Forge', beacon: 'Beacon', you: 'You' }[note.by ?? 'you'];
-  return `${who}, on ${moment(note.at, zone)}`;
 }
 
 /** The number of closed tasks, as the row says that holds them. */

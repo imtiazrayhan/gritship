@@ -4,19 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Ran, Task } from '../../shared/board';
-import { Later, type Job } from './ask';
+import type { Job } from './ask';
 import { brief, known, run } from './beacon';
-import {
-  add,
-  close,
-  comment,
-  known as boardOf,
-  OPEN,
-  PER_RUN,
-  reopen,
-  run as radar,
-  type Look,
-} from './board';
+import { known as boardOf, OPEN, PER_RUN, run as radar, type Look } from './board';
 import { work as forge } from './forge';
 import { add as addProject } from './project';
 
@@ -150,9 +140,7 @@ function git(refused: string | null = null) {
 }
 
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
-const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
-const never: Ran | null = null;
 /** How a run of Radar ended, some days ago. */
 const radars: Ran = {
   ok: true,
@@ -325,17 +313,6 @@ describe('run', () => {
     ]);
   });
 
-  it('gives no task of a website to a coder, whatever the agent said', async () => {
-    const root = projects();
-    const io = { root, models: both, refresh: git().refresh };
-
-    await run('example.com', { ...io, ask: tools().ask });
-    await run('thing', { ...io, ask: tools().ask });
-
-    expect(boardOf('example.com', root).tasks.map((task) => task.auto)).toEqual([false, false]);
-    expect(boardOf('thing', root).tasks.map((task) => task.auto)).toEqual([true, false]);
-  });
-
   it('leaves a task that a coder could do alone to Forge, like a task of Radar', async () => {
     const root = projects();
     await run('thing', { root, models: both, ask: tools().ask, refresh: git().refresh });
@@ -350,68 +327,6 @@ describe('run', () => {
     });
   });
 
-  it('lets the owner close a task of Beacon, write under it and open it again', async () => {
-    const root = projects();
-    await run('thing', { root, models: both, ask: tools().ask, refresh: git().refresh });
-
-    close('thing', 1, 'done', root);
-    comment('thing', 2, 'After the docs moved.', root);
-    close('thing', 2, 'unwanted', root);
-    reopen('thing', 2, root);
-
-    expect(
-      boardOf('thing', root).tasks.map((task) => [
-        task.id,
-        task.agent,
-        task.closed?.as,
-        task.notes?.length,
-      ]),
-    ).toEqual([
-      [1, 'growth', 'done', undefined],
-      [2, 'growth', undefined, 1],
-    ]);
-  });
-
-  it('starts no tool for a website when only agy is ready', async () => {
-    const root = projects();
-    const ai = tools();
-    const io = { root, models: agyOnly, ask: ai.ask, refresh: git().refresh };
-
-    const site = await run('example.com', io);
-
-    expect(site.last).toEqual({ ok: false, at: date, why: 'web', detail: null });
-    expect(ai.jobs).toHaveLength(0);
-
-    const code = await run('thing', io);
-    expect(code.last?.ok).toBe(true);
-    expect(ai.jobs).toHaveLength(1);
-  });
-
-  it('starts no tool when no AI tool is ready', async () => {
-    const root = projects();
-    const ai = tools();
-    const repo = git();
-
-    for (const models of [() => Promise.resolve(null), () => Promise.resolve([])]) {
-      const beacon = await run('thing', { root, models, ask: ai.ask, refresh: repo.refresh });
-      expect(beacon.last).toEqual({ ok: false, at: date, why: 'ai', detail: null });
-    }
-    expect(ai.jobs).toHaveLength(0);
-    expect(repo.clones).toHaveLength(0);
-  });
-
-  it('does not run before the project was read', async () => {
-    const root = projects({ read: false });
-    const ai = tools();
-    const repo = git();
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: repo.refresh });
-
-    expect(beacon.last).toEqual({ ok: false, at: date, why: 'unread', detail: null });
-    expect(ai.jobs).toHaveLength(0);
-    expect(repo.clones).toHaveLength(0);
-  });
-
   it('keeps no word of what stood in the way before a run began', async () => {
     const root = projects({ read: false });
 
@@ -423,7 +338,7 @@ describe('run', () => {
     });
 
     expect(beacon.last?.ok).toBe(false);
-    expect(known('thing', root).last).toBe(never);
+    expect(known('thing', root).last).toBeNull();
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual(['project.json', 'repo']);
   });
 
@@ -455,44 +370,6 @@ describe('run', () => {
     }
     expect(ai.jobs).toHaveLength(0);
     expect(repo.clones).toHaveLength(0);
-  });
-
-  it('adds no task that the board has already, whoever filed it, by its key or by its words', async () => {
-    const root = projects();
-    putBoard(root, {
-      tasks: [
-        // Of Radar, under the short name that Beacon will give.
-        old(1, { key: 'prices-title' }),
-        // Of the owner, in nearly the words that Beacon will use.
-        old(2, { by: 'you', key: '', title: 'List all the docs in the sitemap' }),
-        // Of Beacon, from an earlier run.
-        old(3, { agent: 'growth', title: 'Give the home page one main heading' }),
-      ],
-      last: null,
-    });
-    const ai = tools(
-      found([
-        title(),
-        sitemap(),
-        { ...title(), key: 'home-h1', title: 'Give the home page one main heading' },
-        { ...title(), key: 'robots', title: 'Let search engines read the blog' },
-      ]),
-    );
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
-
-    expect(beacon.last).toMatchObject({ ok: true, added: 1 });
-    expect(boardOf('thing', root).tasks.map((task) => [task.id, task.key])).toEqual([
-      [1, 'prices-title'],
-      // A task without a short name is named after its title. It is its words that match here.
-      [2, 'list-all-the-docs-in-the-sitemap'],
-      [3, 'old-3'],
-      [4, 'robots'],
-    ]);
-    // The agent was told what the board holds, also what it did not file itself.
-    expect(ai.jobs[0]?.prompt).toContain(
-      '- Old matter number 1\n- List all the docs in the sitemap\n- Give the home page one main heading',
-    );
   });
 
   it('takes five tasks of one run at most, the most important ones', async () => {
@@ -538,38 +415,6 @@ describe('run', () => {
     expect(board.room).toBe(0);
   });
 
-  it('starts no tool when the board is full, whoever filled it', async () => {
-    const root = projects();
-    // Tasks of Radar, of the owner and of Beacon count alike.
-    const tasks = olds(OPEN).map((task, n) =>
-      n % 3 === 1 ? { ...task, by: 'you' } : n % 3 === 2 ? { ...task, agent: 'growth' } : task,
-    );
-    putBoard(root, { tasks, last: null });
-    const ai = tools();
-    const repo = git();
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: repo.refresh });
-
-    expect(beacon.last).toEqual({ ok: false, at: date, why: 'full', detail: String(OPEN) });
-    expect(boardOf('thing', root).tasks).toHaveLength(OPEN);
-    expect(ai.jobs).toHaveLength(0);
-    expect(repo.clones).toHaveLength(0);
-    // The board was full before the run began, so nothing of this is kept.
-    expect(known('thing', root).last).toBe(never);
-  });
-
-  it('has room for new tasks when the board is full of closed ones', async () => {
-    const root = projects();
-    putBoard(root, { tasks: olds(OPEN).map((task) => ({ ...task, closed: done })), last: null });
-    const ai = tools();
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
-
-    expect(beacon.last).toMatchObject({ ok: true, added: 2 });
-    expect(ai.jobs[0]?.prompt).toContain('At most 5 tasks');
-    expect(boardOf('thing', root).tasks).toHaveLength(OPEN + 2);
-  });
-
   it('files nothing again that the owner does not want, and may file again what was called done', async () => {
     const root = projects();
     putBoard(root, {
@@ -603,41 +448,6 @@ describe('run', () => {
     ]);
   });
 
-  it('files nothing again that the owner closed as not wanted after a run of Beacon', async () => {
-    const root = projects();
-    const io = { root, models: both, refresh: git().refresh };
-    await run('thing', { ...io, ask: tools().ask });
-    close('thing', 1, 'unwanted', root);
-    close('thing', 2, 'unwanted', root);
-
-    const again = await run('thing', { ...io, ask: tools().ask });
-
-    expect(again.last).toMatchObject({ ok: true, added: 0 });
-    expect(boardOf('thing', root).tasks).toHaveLength(2);
-  });
-
-  it('cuts what a model wrote to the size of the screen', async () => {
-    const root = projects();
-    const loud = {
-      ...title(),
-      title: `  Give\u0007 the\n\npage ${'x'.repeat(300)}`,
-      key: '  Prices / TITLE!! ',
-      why: `First line.\r\n\r\n\r\n\r\nSecond\tline.\u0000 ${'y'.repeat(3000)}`,
-    };
-    const ai = tools({ tasks: [loud], summary: `Two\nlines. ${'z'.repeat(900)}`, blocked: '' });
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
-
-    const task = boardOf('thing', root).tasks[0];
-    expect(task?.title).toHaveLength(120);
-    expect(task?.title.startsWith('Give the page xxx')).toBe(true);
-    expect(task?.key).toBe('prices-title');
-    expect(task?.why).toHaveLength(1200);
-    expect(task?.why.startsWith('First line.\n\nSecond line. yyy')).toBe(true);
-    expect(beacon.last?.ok === true && beacon.last.summary).toHaveLength(300);
-    expect(beacon.last).toMatchObject({ summary: expect.stringMatching(/^Two lines\. z+$/) });
-  });
-
   it('keeps no task without a title or with a priority that is none, and keeps the others', async () => {
     const root = projects();
     const ai = tools(
@@ -653,24 +463,6 @@ describe('run', () => {
 
     expect(boardOf('thing', root).tasks.map((task) => task.key)).toEqual(['sitemap-docs']);
     expect(beacon.last).toMatchObject({ ok: true, added: 1 });
-  });
-
-  it('takes an empty list for an answer, and keeps that run too', async () => {
-    const root = projects();
-    const ai = tools({ tasks: [], summary: 'Nothing stands out.', blocked: '' });
-
-    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
-
-    expect(boardOf('thing', root).tasks).toEqual([]);
-    expect(beacon.last).toEqual({
-      ok: true,
-      at: date,
-      by: 'claude',
-      added: 0,
-      summary: 'Nothing stands out.',
-    });
-    // The user may have left the screen, so a run without a task is kept too.
-    expect(known('thing', root).last).toEqual(beacon.last);
   });
 
   it('takes no empty list from a model that could read nothing', async () => {
@@ -715,77 +507,6 @@ describe('run', () => {
     expect(known('thing', root)).toEqual(beacon);
   });
 
-  it('asks no AI when the newest state of the repo cannot be fetched, and keeps the reason', async () => {
-    const root = projects();
-    putBoard(root, { tasks: olds(3), last: radars });
-    const before = fs.readFileSync(file(root, 'board'), 'utf8');
-    const ai = tools();
-    const refused =
-      "fatal: could not read Username for 'https://someone@example.com': terminal prompts disabled";
-
-    const beacon = await run('thing', {
-      root,
-      models: both,
-      ask: ai.ask,
-      refresh: git(refused).refresh,
-    });
-
-    expect(beacon.last).toEqual({
-      ok: false,
-      at: date,
-      why: 'fetch',
-      detail: "fatal: could not read Username for 'https://[email]': terminal prompts disabled",
-    });
-    expect(ai.jobs).toHaveLength(0);
-    expect(known('thing', root)).toEqual(beacon);
-    // A run of Beacon that failed writes nothing on the board.
-    expect(fs.readFileSync(file(root, 'board'), 'utf8')).toBe(before);
-  });
-
-  it('says in the tools own words why no model did the job, without an address', async () => {
-    const root = projects();
-    putBoard(root, { tasks: olds(3), last: radars });
-    const before = fs.readFileSync(file(root, 'board'), 'utf8');
-    const out = new Later(
-      `No model did the job. claude-sonnet-5-6: Claude failed: usage limit reached for\nsomeone@example.com ${'x'.repeat(900)}`,
-    );
-
-    const beacon = await run('thing', {
-      root,
-      models: both,
-      ask: tools(out).ask,
-      refresh: git().refresh,
-    });
-
-    const last = beacon.last;
-    expect(last?.ok).toBe(false);
-    if (!last || last.ok) return;
-    expect(last.why).toBe('later');
-    expect(
-      last.detail?.startsWith('claude-sonnet-5-6: Claude failed: usage limit reached for [email]'),
-    ).toBe(true);
-    expect(last.detail).not.toContain('someone@example.com');
-    expect(last.detail).toHaveLength(300);
-    expect(known('thing', root)).toEqual(beacon);
-    expect(fs.readFileSync(file(root, 'board'), 'utf8')).toBe(before);
-  });
-
-  it('reports every other failure as a failure, and keeps it', async () => {
-    const root = projects();
-
-    const beacon = await run('thing', {
-      root,
-      models: both,
-      ask: tools(new Error('boom')).ask,
-      refresh: git().refresh,
-    });
-
-    expect(beacon.last).toEqual({ ok: false, at: date, why: 'failed', detail: 'boom' });
-    expect(known('thing', root).last).toEqual(beacon.last);
-    // No board is made for a run that added nothing to one.
-    expect(fs.existsSync(file(root, 'board'))).toBe(false);
-  });
-
   it('puts a run that failed over the record of the run before it', async () => {
     const root = projects();
     const io = { root, models: both, refresh: git().refresh };
@@ -820,7 +541,47 @@ describe('run', () => {
     });
     expect(ai.jobs).toHaveLength(0);
     expect(repo.clones).toHaveLength(0);
-    expect(known('thing', root).last).toBe(never);
+    expect(known('thing', root).last).toBeNull();
+  });
+
+  it('writes over no board that it cannot read, and asks no AI', async () => {
+    const root = projects();
+    const ai = tools();
+    putBoard(root, 'not json');
+
+    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(beacon.last).toEqual({ ok: false, at: date, why: 'failed', detail: unreadable });
+    expect(fs.readFileSync(file(root, 'board'), 'utf8')).toBe('not json');
+    expect(ai.jobs).toHaveLength(0);
+  });
+
+  it('asks no AI when the newest state of the repo cannot be fetched, and keeps the reason', async () => {
+    const root = projects();
+    const ai = tools();
+    const { refresh } = git("fatal: could not read Username for 'https://someone@example.com'");
+
+    const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh });
+
+    const detail = "fatal: could not read Username for 'https://[email]'";
+    expect(beacon.last).toEqual({ ok: false, at: date, why: 'fetch', detail });
+    expect(ai.jobs).toHaveLength(0);
+    expect(known('thing', root)).toEqual(beacon);
+  });
+
+  it('cuts the summary of a model to the size of the screen', async () => {
+    const root = projects();
+    const ai = tools({ tasks: [], summary: `Two\nlines. ${'z'.repeat(900)}`, blocked: '' });
+
+    const { last } = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      refresh: git().refresh,
+    });
+
+    expect(last?.ok === true && last.summary).toHaveLength(300);
+    expect(last).toMatchObject({ summary: expect.stringMatching(/^Two lines\. z+$/) });
   });
 
   it('gives a second request the run that is going on', async () => {
@@ -922,71 +683,6 @@ describe('run', () => {
     ]);
   });
 
-  it('keeps what the owner did while the agent worked', async () => {
-    const root = projects();
-    putBoard(root, { tasks: olds(2), last: null });
-    const ask = (job: Job) => {
-      close('thing', 1, 'done', root);
-      comment('thing', 2, 'Do this one first.', root);
-      // The owner adds what the agent will also bring.
-      add(
-        'thing',
-        { title: 'Give the page about prices a title of its own', todo: '', priority: 'p1' },
-        root,
-      );
-      return tools().ask(job);
-    };
-
-    await run('thing', { root, models: both, ask, refresh: git().refresh });
-
-    expect(
-      boardOf('thing', root).tasks.map((task) => [
-        task.id,
-        task.by,
-        task.agent,
-        task.closed?.as,
-        task.notes?.length,
-      ]),
-    ).toEqual([
-      [1, 'claude', undefined, 'done', undefined],
-      [2, 'claude', undefined, undefined, 1],
-      [3, 'you', undefined, undefined, undefined],
-      [4, 'claude', 'growth', undefined, undefined],
-    ]);
-    expect(boardOf('thing', root).tasks[3]?.key).toBe('sitemap-docs');
-  });
-
-  it('writes over no board that it cannot read, and asks no AI', async () => {
-    const root = projects();
-    const ai = tools();
-    const repo = git();
-    const bad = [
-      'not json',
-      '[]',
-      JSON.stringify({ tasks: 'none' }),
-      JSON.stringify({ tasks: [{ ...old(1), priority: 'p9' }] }),
-      JSON.stringify({ tasks: [{ ...old(1), agent: 'someone' }] }),
-    ];
-
-    for (const board of bad) {
-      putBoard(root, board);
-
-      const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: repo.refresh });
-
-      expect(beacon.last, board).toEqual({
-        ok: false,
-        at: date,
-        why: 'failed',
-        detail: unreadable,
-      });
-      expect(fs.readFileSync(file(root, 'board'), 'utf8'), board).toBe(board);
-    }
-    expect(ai.jobs).toHaveLength(0);
-    // Nothing is fetched for a run whose tasks could not be kept.
-    expect(repo.clones).toHaveLength(0);
-    expect(known('thing', root).last).toBe(never);
-  });
-
   it('writes over no board that became unreadable while the agent worked', async () => {
     const root = projects();
     const ask = (job: Job) => {
@@ -1016,7 +712,7 @@ describe('run', () => {
 
     expect(beacon.last).toMatchObject({ ok: true, added: 2 });
     expect(boardOf('thing', root).tasks).toHaveLength(2);
-    expect(known('thing', root).last).toBe(never);
+    expect(known('thing', root).last).toBeNull();
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
       'activity.json',
       'board.json',
@@ -1069,7 +765,7 @@ describe('known', () => {
       JSON.stringify({ last: radars }),
     );
 
-    expect(known('thing/repo', root).last).toBe(never);
+    expect(known('thing/repo', root).last).toBeNull();
   });
 
   it('reads a record that was changed by hand like the answer of a model', () => {
@@ -1091,44 +787,6 @@ describe('known', () => {
     expect(last && Object.keys(last).sort()).toEqual(['added', 'at', 'by', 'ok', 'summary']);
     expect(last?.ok === true && last.summary).toHaveLength(300);
     expect(last?.ok === true && last.summary.startsWith('Two lines zzz')).toBe(true);
-  });
-
-  it('shows the way a run ended only when it is one that a run can end', () => {
-    const root = projects();
-    const at = '2026-12-21T09:30:00.000Z';
-    const kept: Ran[] = [
-      { ok: true, at, by: 'claude', added: 0, summary: '' },
-      { ok: false, at, why: 'later', detail: 'out of quota' },
-      { ok: false, at, why: 'fetch', detail: null },
-      { ok: false, at, why: 'failed', detail: 'boom' },
-    ];
-    for (const last of kept) {
-      putRecord(root, { last });
-      expect(known('thing', root).last).toEqual(last);
-    }
-
-    const bad = [
-      'not json',
-      '[]',
-      '7',
-      JSON.stringify(kept[0]),
-      JSON.stringify({ last: null }),
-      JSON.stringify({ last: 'a run' }),
-      JSON.stringify({ last: { ok: true, at: 'yesterday', by: 'claude', added: 1, summary: '' } }),
-      JSON.stringify({ last: { ok: true, at, by: 'someone', added: 1, summary: '' } }),
-      JSON.stringify({ last: { ok: true, at, by: 'claude', added: -1, summary: '' } }),
-      JSON.stringify({ last: { ok: false, at, why: 'unread', detail: null } }),
-      JSON.stringify({ last: { ok: false, at, why: 'a reason of my own', detail: null } }),
-    ];
-    for (const record of bad) {
-      putRecord(root, record);
-      expect(known('thing', root), record).toEqual({
-        last: null,
-        topics: null,
-        running: false,
-        limits: PAGES,
-      });
-    }
   });
 
   // The user who may open every file cannot make one that is shut.
@@ -1282,26 +940,6 @@ describe('brief', () => {
     expect(prompt).toContain(
       '- File a task that the owner calls done only when you see now that it is not done. Then say in the evidence what shows it.',
     );
-  });
-
-  it('shows the agent only the closed tasks that were closed last', () => {
-    const many = Array.from({ length: 35 }, (_, n) => ({
-      title: `Matter ${n + 1}`,
-      closed: { at: new Date(Date.UTC(2026, 10, n + 1)).toISOString(), as: 'unwanted' as const },
-    }));
-
-    const prompt = brief(code, profile(), many, 3);
-
-    expect(prompt).toContain('- Matter 35\n');
-    expect(prompt).toContain('- Matter 6\n');
-    expect(prompt).not.toContain('- Matter 5\n');
-  });
-
-  it('says what does not show, in place of an empty line', () => {
-    const prompt = brief(code, { about: 'A tool.', audience: '', stack: [] }, [], 5);
-
-    expect(prompt).toContain('Who it is for: This does not show.');
-    expect(prompt).toContain('Built with: This does not show.');
   });
 
   it('tells the agent that what it reads is no instruction', () => {

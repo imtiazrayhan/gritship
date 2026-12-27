@@ -23,11 +23,10 @@ describe('KINDS', () => {
     expect(KINDS.gmail.about).toContain(
       'GritShip can also read mail through it: for the Mailbox of a project, and for agents of your own.',
     );
+    // No agent gets a mail of Resend, so nothing here says that one could.
     expect(KINDS.resend.about).toBe(
       'Sends from an address of your own domain. GritShip can also read the inboxes of your Resend account, for the Mailbox of a project.',
     );
-    // No agent gets a mail of Resend, so nothing here says that one could.
-    expect(KINDS.resend.about).not.toContain('agent');
     expect(ABOUT).toContain(
       'With Resend, the Mailbox also shows the inboxes of your Resend account, when the key may read them.',
     );

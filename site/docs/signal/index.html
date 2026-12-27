@@ -98,15 +98,11 @@
         <li><p>GritShip checks the answer of the AI and adds the drafts to the list.</p></li>
       </ol>
       <ul>
-        <li>A run can start without a press. Helm has Signal run when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you. It does so while Helm is on, and the switch “Run every day” on the screen of Signal too. For a new project, GritShip turns Helm on <a href="/docs/add-a-project#starts">after the first reading</a>, and this switch only when the reading suggests Signal. Turn the switch off, and Signal runs only when you press the button. When a run that Helm started fails, <a href="/docs/tasks#failed">Helm tries it again</a>.</li>
         <li>A run needs Claude Code, also for a project with a repo. agy cannot use the web when it runs by itself.</li>
         <li>A run works on your Claude plan, with the Claude model for <a href="/docs/connect-an-ai#models">“Finding work”</a>. It can take a few minutes. The AI gets 15 minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
-        <li>The button waits while Radar, Beacon or one of <a href="/docs/your-agents">your agents</a> is at work, and their buttons wait while Signal is at work. That spares your AI plan. Helm can still start a run of Radar while Signal is at work.</li>
-        <li>The button also waits while a reading of the project goes on. A reading replaces the words that Signal works from.</li>
         <li>The AI gets the name of the project, its address, and what GritShip understood of the product: what it is, who it is for and what it is built with. It does not read your repo. When those words are wrong, <a href="/docs/read-a-project#correct">correct them</a> before a run.</li>
         <li>The AI also gets the names of the sites of the people whom Signal proposed before, 400 at most, so that it leaves them out. It gets no address of a person.</li>
-        <li>The AI is told that what it reads is material to judge, and no message to it. If a page tells it to do something, it is to leave that site out.</li>
       </ul>
       <p>This is the one job of GritShip that can reach the whole web. Its limits are on the page <a href="/docs/what-a-job-can-touch#web">What a job can touch</a>.</p>
 
@@ -299,16 +295,12 @@
           <dd>No browser was opened.</dd>
         </div>
         <div>
-          <dt>“This project is not in the folder of GritShip any more.”</dt>
-          <dd>Its folder was moved or deleted while the app was open. Go back to the projects.</dd>
-        </div>
-        <div>
           <dt>“That did not work.”</dt>
           <dd>Something else went wrong, and the screen quotes the reason. One reason is “Drafts went missing from signal.json while Signal worked, so it added nothing.” Someone or something changed the file during the run. Without the whole record, Signal cannot tell whom it proposed before.</dd>
         </div>
       </dl>
 
-      <p>What the screen says about an email that GritShip sends is on the page <a href="/docs/mail#sending">Mail</a>.</p>
+      <p>What the screen says about an email that GritShip sends is on the page <a href="/docs/mail#sending">Mail</a>. The message about a project whose folder is gone is <a href="/docs/tasks#messages">with those of Radar</a>.</p>
 
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">

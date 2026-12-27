@@ -34,13 +34,11 @@
   .drafts > .columns,
   .mailbox > .columns {
     flex-direction: column;
-    flex-wrap: wrap;
   }
 
   .drafts > .columns > div,
   .mailbox > .columns > div {
     flex-basis: auto;
-    min-width: 0;
   }
 
   .drafts > .columns > div:last-child,

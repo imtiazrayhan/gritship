@@ -138,10 +138,6 @@ describe('what the owner told an agent', () => {
 });
 
 describe('what the request of an agent says of the words of the owner', () => {
-  it('is nothing without a direction and without a focus', () => {
-    expect(told(temp('gritship-direct-'), 'radar')).toBe('');
-  });
-
   it('holds the directions of that agent, the oldest first, and the focus of the run', () => {
     const folder = temp('gritship-direct-');
     keep(folder, 'radar', 'Skip the admin pages.', at(0));

@@ -29,7 +29,6 @@ const engineSplit = ({ byEngine }: UsageBucket): string => {
   return parts.length > 0 ? parts.join(' · ') : 'No runs yet';
 };
 
-/** Calm AI plan usage summary showing runs, tokens, and cache efficiency. */
 export function PlanUsage({ usage }: { usage: UsageSummary }) {
   const projects = Object.entries(usage.byProject).sort((a, b) => b[1].runs - a[1].runs);
   return (
@@ -81,15 +80,29 @@ export interface Tools {
   said: string | null;
   /** Looks again, or has agy tested. Only that test uses the plan of the user. */
   ask: (what: 'check' | 'test') => void;
-  /** False on first run before the user has added any project. */
   hasProjects?: boolean;
-  /** Aggregate local AI plan usage across today and the last 7 days. */
   usage?: UsageSummary | null;
 }
 
 /** Whether a tool can be given jobs. */
-export function Readiness({ card }: { card: Card }) {
+function Readiness({ card }: { card: Card }) {
   return card.ready ? 'Ready' : <Badge tone="grey">Not ready</Badge>;
+}
+
+/** Each tool with its readiness alone, for the screens of the settings. */
+export function ToolList({ ai }: { ai: AiState }) {
+  return (
+    <dl className="pairs ends">
+      {[claudeCard(ai.claude), agyCard(ai.agy)].map((card) => (
+        <div key={card.name}>
+          <dt>{card.name}</dt>
+          <dd>
+            <Readiness card={card} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** One tool: how it stands, and what is left to do for it. */
@@ -126,13 +139,7 @@ function Tool({ card, asking, test }: { card: Card; asking: Tools['asking']; tes
 }
 
 /** Which model does which work. With one tool there is none that could take over. */
-function Work({
-  models,
-  open = false,
-}: {
-  models: NonNullable<AiState['models']>;
-  open?: boolean;
-}) {
+function Work({ models, open }: { models: NonNullable<AiState['models']>; open: boolean }) {
   const all = turns(models);
   const two = all.some(({ then }) => then);
   const name = (model: string) => <span className="mono">{model}</span>;
