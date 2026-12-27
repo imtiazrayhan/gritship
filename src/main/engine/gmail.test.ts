@@ -8,7 +8,7 @@ import type { Project } from '../../shared/project';
 import { add, known, reads, run } from './agents';
 import type { Job } from './ask';
 import { known as boardOf } from './board';
-import { mails } from './gmail';
+import { mails, termsOf } from './gmail';
 import { NO_TEXT } from './mail';
 
 const made: string[] = [];
@@ -130,16 +130,30 @@ describe('the mails that name the product', () => {
   it('are looked for by the name of the project and by the host of its site', async () => {
     const terms = async (site?: string) => {
       const { project, at, inbox, asked } = own(undefined, site ? { repo: false, site } : {});
-      await mails(inbox)(site ? { ...project, name: 'shop', site } : project, at);
+      await mails(inbox)(site ? { ...project, name: 'parcel', site } : project, at);
       return asked;
     };
 
     expect(await terms()).toEqual([['thing']]);
-    expect(await terms('https://www.example.com/shop')).toEqual([['shop', 'example.com']]);
+    expect(await terms('https://www.example.com/shop')).toEqual([['parcel', 'example.com']]);
     // A project that has the name of its site asks for one word.
     const { project, at, inbox, asked } = own(undefined, { repo: false });
     await mails(inbox)(project, at);
     expect(asked).toEqual([['example.com']]);
+  });
+
+  it('are not looked for by a name that many other things have too', () => {
+    const { project, at } = own();
+    for (const name of ['app', 'Docs', 'website', 'dashboard', 'api', 'x']) {
+      // The live page tells the product apart. Without one there is nothing to look for.
+      expect(termsOf({ ...project, name }, at), name).toEqual([]);
+    }
+    fs.writeFileSync(
+      path.join(at, 'release.json'),
+      JSON.stringify({ on: false, url: 'https://www.parcel.example/app' }),
+    );
+    expect(termsOf({ ...project, name: 'app' }, at)).toEqual(['parcel.example']);
+    expect(termsOf(project, at)).toEqual(['thing', 'parcel.example']);
   });
 
   it('are not read while the switch of the project is off', async () => {

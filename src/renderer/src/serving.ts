@@ -140,7 +140,7 @@ function given(words: Words, list: Listed, who: string): string {
 export const UNREAD: Record<Unfetched, string> = {
   none: 'Gmail is not connected any more. Go to Settings and connect it.',
   terms:
-    'GritShip had no word to look for: the name of the project needs two letters or more, and has to begin with a letter or a number.',
+    'GritShip had no word to look for: the name of the project is too short or too common. Go to Settings and set the live website URL.',
   locked:
     'GritShip could not read the app password. The key for it is in your keychain. If macOS asks whether GritShip may use the keychain, allow it. If that does not help, go to Settings and connect Gmail again.',
   signin:
