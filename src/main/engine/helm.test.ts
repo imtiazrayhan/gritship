@@ -7,6 +7,7 @@ import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task, Trial } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
 import type { Draft, Signal, Sought } from '../../shared/signal';
+import { known as activityOf } from './activity';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
@@ -32,6 +33,7 @@ import {
   turnSignal,
   watch,
 } from './helm';
+import { EACH } from './log';
 import { read } from './profile';
 import { known as signalOf, run as runSignal } from './signal';
 
@@ -1416,6 +1418,34 @@ describe('round with Forge', () => {
     forged('thing', 1, null, '', root);
     const helm = await round('thing', ioOf(root, forge, { now: later(10) }), false);
 
+    expect(forge.got).toEqual([1]);
+    expect(helm.forge.next).toBeNull();
+  });
+
+  it('drops the old starts that nothing rests on, and never one that keeps a task from a second time', async () => {
+    const root = projects();
+    putBoard(root, [ready(1), ready(2, { priority: 'p1', added: ago(9000) })]);
+    // Tries of long ago for which no AI could work, and work on a task that is not on the board.
+    const tries = Array.from({ length: EACH + 30 }, (_, n) => ({
+      task: 500 + n,
+      at: ago(8000 - n),
+    }));
+    // The owner discarded the change of task 2, so only this start says that Forge worked on it.
+    const kept = start(8500, 2);
+    const list = [kept, start(8400, 400), ...tries];
+    const forge = smith(root);
+    set(root, { starts: list, contentStarts: list });
+
+    await round('thing', ioOf(root, forge), false);
+
+    expect(forge.got).toEqual([1]);
+    const newest = [...tries, { task: 1, at: noon.toISOString(), ended: true }].slice(-EACH);
+    expect(saved(root)).toMatchObject({ starts: [kept, ...newest], contentStarts: list });
+    expect((saved(root) as { starts: unknown[] }).starts).toHaveLength(EACH + 1);
+    // What the log shows of Helm is as long as before.
+    const gave = activityOf('thing', root).filter(({ did }) => did === 'gave');
+    expect(gave).toHaveLength(EACH);
+    const helm = await round('thing', ioOf(root, forge, { now: later(24 * 60) }), false);
     expect(forge.got).toEqual([1]);
     expect(helm.forge.next).toBeNull();
   });

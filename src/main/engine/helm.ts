@@ -29,6 +29,7 @@ import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
+import { EACH } from './log';
 import {
   able,
   data,
@@ -880,7 +881,8 @@ async function giveTask(
   if (!force && pause(saved.rounds, io.now(), roundField)) return null;
   const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
   if (todayOf(starts, io.now()) >= PACE.day) return null;
-  const task = pick(boardOf(project.name, io.root).tasks, starts, kind);
+  const { tasks } = boardOf(project.name, io.root);
+  const task = pick(tasks, starts, kind);
   if (!task) return null;
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
@@ -890,7 +892,13 @@ async function giveTask(
     const latest = load(folder);
     const list = kind === 'content' ? (latest.contentStarts ?? []) : latest.starts;
     const others = list.filter((one) => one.task !== start.task || one.at !== start.at);
-    const updated = to ? [...others, to] : others;
+    const all = to ? [...others, to] : others;
+    // The newest ones are for the limit of a day and for the log. An older one is needed only while
+    // it keeps its task from being given a second time.
+    const updated = all.filter(
+      (one, at) =>
+        at >= all.length - EACH || (one.ended && tasks.some(({ id }) => id === one.task)),
+    );
     if (kind === 'content') {
       const next = { ...latest };
       if (updated.length) next.contentStarts = updated;
