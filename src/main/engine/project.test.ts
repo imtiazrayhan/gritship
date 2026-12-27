@@ -39,6 +39,8 @@ function origin(): string {
   git('config', 'user.email', 'test@example.com');
   // A developer's own setting must not ask for a key here.
   git('config', 'commit.gpgsign', 'false');
+  // A commit would start a cleanup that goes on after it, and that writes into `.git/objects`.
+  git('config', 'maintenance.auto', 'false');
   fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n');
   git('add', '-A');
   git('commit', '--quiet', '-m', 'first');

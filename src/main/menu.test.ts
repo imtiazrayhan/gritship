@@ -108,4 +108,17 @@ describe('the menu of the icon in the menu bar', () => {
     (items.find((i) => i.label === 'Desktop notifications')?.click as (() => void) | undefined)?.();
     expect(notifications).toHaveBeenCalledWith(false);
   });
+
+  it('leads to the AI tools while agy waits for its limits test', () => {
+    const tools = vi.fn();
+    const line = (untried?: boolean) =>
+      menuItems({ helm: 1, login: null, untried }, { ...none, tools }).find(
+        (item) => item.label === 'agy waits for its limits test',
+      );
+
+    expect(line()).toBeUndefined();
+    expect(line(false)).toBeUndefined();
+    (line(true)?.click as (() => void) | undefined)?.();
+    expect(tools).toHaveBeenCalledOnce();
+  });
 });

@@ -102,6 +102,7 @@
 
       <h2 id="checks">What the app checks</h2>
       <p>When the app opens, each time you open this screen, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
+      <p>When you close the window and open it again, your project shows at once. GritShip goes on from what the tools said last, and asks them again meanwhile. The first window after a start waits for the tools, and so does one after an answer that no tool is ready. GritShip keeps that last answer in memory only, until you quit it.</p>
 
       <h3>Claude Code</h3>
       <dl class="says">
@@ -144,6 +145,7 @@
         </div>
       </dl>
       <p>agy is ready when it is signed in and the installed version has passed the limits test.</p>
+      <p>GritShip also asks the tools before each run of an agent and before each answer in a chat, with one exception. When agy has said that it is signed in, GritShip uses that yes for 5 minutes and does not ask for it again, because that question goes over the network and takes more than a second. This screen always asks anew, and another answer here ends the 5 minutes at once. So after you sign out of agy, open this screen once. Until then, work can still go to agy and fail.</p>
 
       <h3>When a tool is not ready</h3>
       <p>Below these rows the screen says what to do next. When that is a command, the screen shows it with a “Copy” button. Run the command in Terminal, then press “Check again”.</p>
@@ -175,7 +177,9 @@
           <dd>For example, your Google plan is out of quota. Nothing is put down, and you can run the test again.</dd>
         </div>
       </dl>
-      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
+      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The same version, installed again, counts as a new one. Until the test has passed, Claude Code does all the work, on your Claude plan. When Claude Code is not ready, no work runs.</p>
+      <p>GritShip tells you when an agy that had jobs waits for its test. The menu of its <a href="/docs/download#work">icon in the menu bar</a> then has the line “agy waits for its limits test”. When a job starts and agy is signed in, a notification says it too: once for each version, and once more after you quit GritShip and open it again. The switch “Desktop notifications” turns the notification off, and the line stays. A click on either one opens this screen. GritShip does not start the test for you, because it uses your Google plan.</p>
+      <p>In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
       <p>Once a tool is ready, the screen lists which models do which work, in the order that they are tried.</p>
@@ -204,7 +208,7 @@
         <li>GritShip never asks for the sign-in of an AI tool, and has no field for one. You sign in to a tool in Terminal, and the tool keeps that sign-in itself.</li>
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
         <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen, writes neither to a file, and knows them no more after you quit.</li>
-        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and writes it to no file.</li>
+        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
         <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run, and with it <code>ANTHROPIC_AUTH_TOKEN</code>, <code>ANTHROPIC_BASE_URL</code> and every variable whose name begins with <code>CLAUDE_CODE_USE_</code>, which would have Claude Code work for another account or another provider. For agy it takes out <code>GEMINI_API_KEY</code>, <code>GOOGLE_API_KEY</code> and <code>ANTHROPIC_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
       </ul>

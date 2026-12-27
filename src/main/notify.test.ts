@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeNote, summarizeRewatch } from './notify';
+import { routeOf } from '../renderer/src/route';
+import { summarizeNote, summarizeRewatch, untriedNotice } from './notify';
 
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -95,5 +96,25 @@ describe('summarizeRewatch', () => {
       body: 'Task 7 was released before GritShip was closed. Its live page gives no answer now, and the release was not undone.',
       hash: '#/p/my%20app/tasks/7',
     });
+  });
+});
+
+describe('untriedNotice', () => {
+  it('says who does the work while agy waits for its test, and leads to the AI tools', () => {
+    const notice = untriedNotice(true);
+
+    expect(notice).toEqual({
+      title: 'agy waits for its limits test',
+      body: 'It gets no jobs until then, so all work runs on your Claude plan. Run the test under "AI tools".',
+      hash: '#/tools',
+    });
+    expect(routeOf(notice.hash)).toEqual({ at: 'tools' });
+  });
+
+  it('does not say that work goes on when Claude Code is not ready', () => {
+    const { body } = untriedNotice(false);
+
+    expect(body).toContain('all work has stopped');
+    expect(body).not.toContain('Claude plan');
   });
 });

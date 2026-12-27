@@ -59,7 +59,10 @@ function useArrival(screen: string | null) {
 
 export function App() {
   const asked = useRoute();
-  const [ai, setAi] = useState<AiState | null>(null);
+  const [last, setLast] = useState<AiState | null>(null);
+  const [fresh, setFresh] = useState<AiState | null>(null);
+  // What the tools said last only stands in until they have answered this page.
+  const ai = fresh ?? last;
   const [asking, setAsking] = useState<'check' | 'test' | null>('check');
   const [fault, setFault] = useState<string | null>(null);
   const [projects, setProjects] = useState<Shared[] | null>(null);
@@ -72,7 +75,7 @@ export function App() {
     setFault(null);
     try {
       const tools = window.gritship.ai;
-      setAi(await (what === 'test' ? tools.testAgy() : tools.state()));
+      setFresh(await (what === 'test' ? tools.testAgy() : tools.state()));
     } catch (error) {
       setFault(`The tools could not be checked: ${words(error)}`);
     } finally {
@@ -88,11 +91,19 @@ export function App() {
     }
   }, []);
 
-  // The app finds the programs of the Mac while it answers this one, so nothing is asked before.
-  useEffect(() => void ask('check'), [ask]);
+  // The app finds the programs of the Mac while it answers `state` for the first time. Until then
+  // `known` is null, so the page asks for nothing else before.
+  useEffect(() => {
+    void window.gritship.ai
+      .known()
+      .then(setLast)
+      .catch(() => {});
+    void ask('check');
+  }, [ask]);
 
   const route = shown(asked, ai, fault !== null);
   const known = ai !== null;
+  const answered = fresh !== null;
   const landed = useRef(false);
   useEffect(() => {
     // Wait until projects load on fresh launch so returning users reopen their last project directly.
@@ -118,7 +129,8 @@ export function App() {
     if (known) void load();
   }, [known, load, route?.at]);
   useEffect(() => {
-    if (!known || route?.at !== 'tools') return;
+    // Not from what the tools said last: the page asks them already then.
+    if (!answered || route?.at !== 'tools') return;
     void window.gritship.usage
       .known()
       .then(setUsage)
@@ -127,9 +139,9 @@ export function App() {
     // asks again. Without an answer, the screen keeps what it had.
     void window.gritship.ai
       .state()
-      .then(setAi)
+      .then(setFresh)
       .catch(() => {});
-  }, [known, route?.at]);
+  }, [answered, route?.at]);
   useArrival(route && screenOf(route));
 
   const activeProject =

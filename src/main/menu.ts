@@ -20,6 +20,8 @@ export interface Shown {
   projects?: readonly ProjectSummary[];
   /** Whether desktop notifications are enabled. */
   notifications?: boolean;
+  /** Whether agy gets no jobs until its installed version is tested, though it had some before. */
+  untried?: boolean;
 }
 
 /** What a click in the menu does. */
@@ -30,11 +32,12 @@ export interface Does {
   openProject?: (name: string) => void;
   pauseAll?: () => void;
   notifications?: (on: boolean) => void;
+  tools?: () => void;
 }
 
 /** The menu of the icon in the menu bar. With no window open, it is the only way to GritShip. */
 export function menuItems(
-  { helm, login, waiting, working, projects, notifications }: Shown,
+  { helm, login, waiting, working, projects, notifications, untried }: Shown,
   does: Does,
 ): MenuItemConstructorOptions[] {
   const count = helm === 0 ? 'no project' : helm === 1 ? 'one project' : `${helm} projects`;
@@ -66,6 +69,9 @@ export function menuItems(
             enabled: false,
           },
         ]
+      : []),
+    ...(untried && does.tools
+      ? [{ label: 'agy waits for its limits test', click: () => does.tools?.() }]
       : []),
     ...projectItems,
     { type: 'separator' },
