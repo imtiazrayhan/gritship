@@ -208,7 +208,7 @@
         </table>
       </div>
       <ul>
-        <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web.</li>
+        <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. The <a href="/docs/tasks#second">code review</a> goes to Claude Code first.</li>
         <li>“Code review” goes the other way round. It is the second reading of a change: the change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
         <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
         <li>When a tool said that the limit of your plan is used up, its models go last until the time at which that limit starts again. So a job does not begin with a tool that can do nothing now. GritShip keeps this in memory only.</li>
