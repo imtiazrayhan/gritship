@@ -100,10 +100,10 @@ export function totalWaiting(
   );
 }
 
-/** A task with the change that Forge made for it. */
+/** A task with the change that Forge or Beacon made for it. */
 export type ChangedTask = Task & { forged: Extract<Forged, { ok: true }> };
 
-/** The tasks with a change of Forge, open and closed, the newest change first. */
+/** The tasks with a change of Forge or Beacon, open and closed, the newest change first. */
 export function changes(tasks: readonly Task[]): ChangedTask[] {
   return tasks
     .filter((task): task is ChangedTask => task.forged?.ok === true)
@@ -122,12 +122,13 @@ export interface Push {
   day: number;
 }
 
-/** The ends of the work of Forge that left a branch on GitHub. */
+/** The ends of the work of Forge or Beacon that left a branch on GitHub. */
 const PUSHED: readonly End[] = ['pushed', 'unreleased', 'released', 'broke', 'failing'];
 
 /**
- * The changes that got to GitHub, each task once a day. The log has the ones that Forge pushed by
- * itself. A push with the button is only on its task, until Forge works on that task again.
+ * The changes that got to GitHub, each task once a day. The log has the ones of Forge and Beacon
+ * that GritShip pushed by itself. A push with the button is only on its task, until an agent works on
+ * that task again.
  */
 export function pushes(tasks: readonly Task[], log: readonly Entry[] | null): Push[] {
   const ends = (log ?? []).filter(

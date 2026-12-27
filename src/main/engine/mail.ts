@@ -2,8 +2,9 @@
 // of Gmail comes in: the newest mail for an agent, and the conversations of the Mailbox. These are
 // the only two secrets that GritShip holds: an app password of Gmail, and an API key of Resend.
 // The page sends a secret here once. From then on it is on the disk, encrypted with a key that is
-// in the keychain of the Mac. It is read again for one email, or for one look at the mail, and
-// goes to one server.
+// in the keychain of the Mac. It is read again for one email, or for one look at the mail, and goes
+// only to the service that it is for: an app password to the two servers of Gmail, one to send and
+// one to read, and an API key to the one of Resend.
 //
 // No secret is in an answer, in a reason, in a log, or in a program that GritShip starts. What a
 // server or a library says can hold anything, so none of it leaves this file: it becomes one of

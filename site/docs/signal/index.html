@@ -102,9 +102,10 @@
         <li>A run works on your Claude plan, with the Claude model for <a href="/docs/connect-an-ai#models">“Finding work”</a>. It can take a few minutes. The AI gets 15 minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The AI gets the name of the project, its address, and what GritShip understood of the product: what it is, who it is for and what it is built with. It does not read your repo. When those words are wrong, <a href="/docs/read-a-project#correct">correct them</a> before a run.</li>
-        <li>The AI also gets the names of the sites of the people whom Signal proposed before, 400 at most, so that it leaves them out. It gets no address of a person.</li>
+        <li>The AI also gets <a href="/docs/chat#directions">your directions</a> for Signal and for all agents, and the message with which you started the run in a chat.</li>
+        <li>The AI gets the names of the sites of the people whom Signal proposed before, 400 at most, so that it leaves them out. It gets no address of a person.</li>
       </ul>
-      <p>This is the one job of GritShip that can reach the whole web. Its limits are on the page <a href="/docs/what-a-job-can-touch#web">What a job can touch</a>.</p>
+      <p>This is one of the two jobs of GritShip that can reach the whole web. The other one is <a href="/docs/tasks#new-pages">the look for new pages</a> in a run of Beacon. The limits of both are on the page <a href="/docs/what-a-job-can-touch#web">What a job can touch</a>.</p>
 
       <h2 id="looks-for">Whom Signal looks for</h2>
       <p>The AI is told to look for two kinds of people:</p>
@@ -177,7 +178,7 @@
         </div>
         <div>
           <dt>“Edit”</dt>
-          <dd>You change the subject and the text of a draft that waits. “Save draft” keeps them. The limits of the lengths hold for you too. What you write is not checked for links and addresses, because the words are yours. Text that you typed and did not save stays while you look at another screen, until you close the window.</dd>
+          <dd>You change the subject and the text of a draft that waits. “Save draft” keeps them. The limits of the lengths hold for you too: GritShip does not save a longer draft, and says how many letters it has. What you write is not checked for links and addresses, because the words are yours. Text that you typed and did not save stays while you look at another screen, until you close the window.</dd>
         </div>
         <div>
           <dt>“Open in your mail program”</dt>

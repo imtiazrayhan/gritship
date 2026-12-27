@@ -1,6 +1,6 @@
 // What the app's main process and its page tell each other about the mail connections of the
 // owner: Gmail, Resend, or both. The page sends the secret of a connection once, and no answer
-// holds one. Types only: the page gets no code from here.
+// holds one.
 
 /** What can send an email for the owner. */
 export type Service = 'gmail' | 'resend';

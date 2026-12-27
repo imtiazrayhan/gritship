@@ -65,7 +65,7 @@ export interface Answered {
   task: number;
   /** True when the answer is a question that the task waits on. */
   asks: boolean;
-  /** Whether Helm also changed the task, or split it. Null for an answer from before this was kept. */
+  /** Whether Helm also changed the task, or split it. Null when the log has no line for the answer. */
   changed: boolean | null;
 }
 

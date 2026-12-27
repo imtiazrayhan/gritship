@@ -57,7 +57,8 @@ export function ForgeScreen({ desk, state }: Screen) {
   const pull = ({ forged }: Task) =>
     forged?.ok && forged.opened?.ok ? forged.opened.number : null;
 
-  // The screen of the changes counts the same for code tasks, plus code tasks that stopped without a change.
+  // Only code tasks count here, also the ones that stopped without a change. The screen of the changes
+  // counts the content tasks of Beacon too, and no task without a change.
   const halted = tasks.filter(
     (task) =>
       workerOf(task) === 'forge' &&

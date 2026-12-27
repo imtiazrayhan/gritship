@@ -182,10 +182,6 @@
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">
         <div>
-          <dt>“Write a few words first.”</dt>
-          <dd>The message was empty.</dd>
-        </div>
-        <div>
           <dt>“The agent still answers your last message.”</dt>
           <dd>A chat takes one message at a time. Send the next one when the answer is there.</dd>
         </div>
@@ -206,6 +202,10 @@
           <dd>You quit GritShip before the answer was there, or it could not write the answer into its file. Your message stays in the chat.</dd>
         </div>
         <div>
+          <dt>“The run of Radar was cut off. GritShip may have been closed meanwhile.”</dt>
+          <dd>GritShip was closed before the run ended. Send the message again to start a new run.</dd>
+        </div>
+        <div>
           <dt>“No new run: Radar runs already. Send this again when that run has ended.”</dt>
           <dd>The run that goes on does not have your message, and an agent does one run at a time.</dd>
         </div>
@@ -219,7 +219,7 @@
         </div>
         <div>
           <dt>“Forge did not begin on task 14. …”</dt>
-          <dd>The words after it are those of <a href="/docs/tasks#messages">the button of Forge</a>: Forge works on another task, the task is closed, or no AI tool is ready.</dd>
+          <dd>The words after it are those of <a href="/docs/tasks#forge-messages">the button of Forge</a>: Forge works on another task, the task is closed, or no AI tool is ready.</dd>
         </div>
         <div>
           <dt>“The file chat.json in the folder of this project cannot be read, so no message can be sent.”</dt>
@@ -230,7 +230,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>You cannot remove a chat, rename one or search in the chats from the app. An answer shows when it is complete, and not word by word. You cannot stop an answer that is being written. An agent cannot write to you first: it answers a message. A chat has one agent, so two agents cannot answer in one chat. Helm does no round for a message. A message cannot hold a file or a picture.</p>
+        <p>You cannot remove a chat, rename one or search in the chats from the app. An answer shows when it is complete, and not word by word. The chat has no button that stops an answer. An agent cannot write to you first: it answers a message. A chat has one agent, so two agents cannot answer in one chat. Helm does no round for a message. A message cannot hold a file or a picture.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">
