@@ -140,7 +140,7 @@
       </ul>
 
       <h3>What GritShip cannot check</h3>
-      <p>GritShip opens no page of a person. So it cannot tell whether the page shows the address, or whether mail reaches it. Each draft that waits says so: “GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.”</p>
+      <p>GritShip does not verify the email address or test delivery. Check the contact page before sending. For resource pitches it can read the proposed article separately to check for a backlink.</p>
       <p>GritShip also cannot tell whether the words of a draft are true, or whether the words that it quotes stand on the page. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
@@ -167,7 +167,14 @@
           <dd>Plain text in English. The AI is told to write 85 words at most, to quote something that the person wrote, to ask for one thing, to make it easy to say no, and to promise nothing. It puts no name at the end, because you sign the email.</dd>
         </div>
       </dl>
-      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub. When the repo is private, other people cannot open that link. Then press “Edit” and put in another one.</p>
+      <p>With “Find opportunities for Beacon” on, <a href="/docs/services#pulse">Pulse</a> can give Signal one public HTTPS page from the matching live hostname. Both the page and one search term must have gained at least three clicks and 20% each, with at least 100 impressions for the term in each week. Signal considers the current opportunity and comparisons ending within 14 days of the latest search data. It receives only the URL. The search term, totals and Google key stay out of the request.</p>
+      <p>Signal asks the AI to read the resource and suggest it only where it fills a gap in a publisher’s article. Check the page and the proposed fit before sending. At most one draft per run can use that resource. A pending draft blocks another for that URL, and a sent or dismissed draft blocks it for 28 days from creation. Signal counts these drafts by their original purpose even if you edit the message. Sent counts reflect mail sent or marked sent. They cannot tell you whether a publisher added the link.</p>
+      <h3 id="backlinks">Did the article link back?</h3>
+      <p>For a resource pitch with a valid article URL, Signal reads that public HTTPS page on the contact’s site from your Mac before saving the draft. If it finds the resource link already there, it skips the pitch. The contact page can be different from the article. Older drafts without an article have no checks.</p>
+      <p>On Signal runs at least 7 and 28 days after you send or mark the draft sent, Signal revisits up to three due articles. If both checks are overdue, it records only the later one. The draft shows the actual dates. Dismissing a draft or removing the resource line before sending stops follow-up. Edits made outside GritShip are invisible to it. Turning off scheduled Signal runs leaves manual runs available.</p>
+      <p>Signal looks for a direct link to the exact resource URL, ignoring fragments. It reads up to 2 MiB of static HTML without following redirects or running scripts. A blocked request, redirect, incomplete response or unreadable page is inconclusive. A link inserted by JavaScript may be missed. A new link means it was absent at drafting and present at the latest check. That does not establish what caused it or whether it brought visitors.</p>
+      <p>Signal gives other resources priority when two sent pitches for the same URL in the past 90 days had no link at drafting or at the 28-day check, and no follow-up in that group found a link. A missing baseline or an inconclusive final check does not count against the resource.</p>
+      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub or the exact public resource supplied by Pulse. When the repo is private, other people cannot open that link. Then press “Edit” and put in another one.</p>
 
       <h2 id="act">What you can do with a draft</h2>
       <p>All of this works while Signal runs, and a run keeps what you did meanwhile.</p>

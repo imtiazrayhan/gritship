@@ -82,6 +82,7 @@
         <a href="#looks-for">What Radar looks for</a>
         <a href="#task">What a task holds</a>
         <a href="#act">What you can do with a task</a>
+        <a href="#strategy">The 30-day plan</a>
         <a href="#helm">Helm</a>
         <a href="#forge">Forge</a>
         <a href="#beacon">Beacon</a>
@@ -247,6 +248,33 @@
       </dl>
       <p>What you typed stays while you look at another screen. It goes when you send it, when you press “Cancel”, and when you close the window.</p>
 
+      <h2 id="strategy">The 30-day plan</h2>
+      <p>Open the plan from Overview or go to Helm. After the project reading, Helm builds a plan using files on your Mac. It needs no analytics connection and starts no extra AI job. You can also ask Helm about the plan in chat, which uses your usual AI tool.</p>
+      <p>Helm groups open work that has no completed change by its task key, title and kind. Build covers the core product, Acquire covers discovery, Activate covers getting to first use and Retain covers repeat use. These are estimates. The board still controls which tasks are available to an agent.</p>
+      <p>The first priority is an urgent task. Helm then considers urgent errors, a current finding tied to your active product goal, a missed weekly search goal, other findings from <a href="/docs/services#outcomes">connected services</a>, repeated check failures, search opportunities and the stage suggested by the <a href="/docs/read-a-project#answer">project reading</a>. In development Helm favors Build, at launch Acquire, during growth Activate and at maturity Retain. If the stage is unknown, the highest priority task guides the plan. With no other evidence, start by checking the core workflow.</p>
+      <p>The plan shows which agent gets the first turn when enabled and due. The following signals guide the target shares before Helm considers work already done. Radar investigates product changes. Among eligible signup, first-use and week-two return declines, Helm compares the drop in percentage points. A fall from 45% to 25% is a 20-point drop. An active goal takes precedence over a larger routine decline. A direct measurement can move a task ahead of equally urgent work.</p>
+      <p>With <a href="/docs/services#pulse">Pulse</a> opportunities on and a matching live site, a falling page can move Beacon first. A growing page eligible for outreach can move Signal first. Helm checks draft capacity, repeat pitches and <a href="/docs/signal#backlinks">recent backlink results</a>. A search task tied to the current page can move ahead of other content at the same priority. Missing or stale search data gives no preference. This changes order only. Other agents still get their usual turns when due and within limits.</p>
+      <p>The window begins today in UTC. Three seven-day periods and a final nine-day period each show up to three tasks. The remaining tasks stay on the board. These are suggestions, not reserved start dates. Helm recalculates them as work changes. You can change a task’s priority, say you do not want it or give the agents <a href="/docs/chat#directions">directions</a>. The plan cannot turn on an agent, approve work or override quiet hours.</p>
+      <h3 id="budget">Weekly work budget</h3>
+      <p>In Helm’s 30-day plan, open “Allocation since” to see target shares, counts and actual shares since Monday at 00:00 UTC. Each project starts with budgeting on. Turning it off restores ordinary priority ordering while keeping the counts, so you can resume during the week. It works without integrations.</p>
+      <p>Helm counts tasks it starts with Forge and Beacon together. The <a href="/docs/read-a-project#answer">project reading</a> supplies the stage. Without evidence of a stage, Helm uses the default row. These starting shares are estimates.</p>
+      <table>
+        <thead><tr><th>Stage</th><th>Build</th><th>Acquire</th><th>Activate</th><th>Retain</th></tr></thead>
+        <tbody>
+          <tr><th>Unknown</th><td>40%</td><td>30%</td><td>15%</td><td>15%</td></tr>
+          <tr><th>Development</th><td>70%</td><td>10%</td><td>15%</td><td>5%</td></tr>
+          <tr><th>Launch</th><td>35%</td><td>40%</td><td>20%</td><td>5%</td></tr>
+          <tr><th>Growth</th><td>25%</td><td>30%</td><td>25%</td><td>20%</td></tr>
+          <tr><th>Maturity</th><td>25%</td><td>20%</td><td>15%</td><td>40%</td></tr>
+        </tbody>
+      </table>
+      <p>A fresh measurement that sets the focus can add five percentage points to that objective. The most recent winning experiment in the past 30 days can add ten points to its objective. When both signals apply, Helm gives the winner up to five points first, then up to five to the measured focus. Helm takes those points from the largest remaining shares and leaves at least 5% for every objective. Missing evidence adds nothing.</p>
+      <p>Helm moves at most ten percentage points in total per week, including changes in stage. Moving five points from Build to Acquire uses five of the ten. A large shift can take several weeks. Opening the plan previews the next allocation without spending the allowance. Switching the budget off and on preserves the current week’s progress.</p>
+      <p>Among otherwise equal tasks, Helm favors the objective furthest below its target for the next start. Every tenth start favors the oldest eligible task outside the focus at that priority. Urgent work, interrupted changes, owner decisions and retry rules keep precedence. A start counts even when a model defers the work. An attempt that never starts is normally removed.</p>
+      <p>Discovery has its own counts. The preferred agent gets a 60% target and the other two get 20% each. Radar is the default. Helm considers the largest shortfall first, then checks each agent’s switch, schedule and limits. Urgent problems restore the usual Radar-first order. A recorded run counts even if it failed. Custom agents keep their schedules.</p>
+      <p>Shares are flexible. A project with only development tasks can spend all its starts on development. Helm recalculates targets as evidence changes and resets usage each Monday. Counts cover work dispatched by Helm, including manual check-ins. They do not measure tokens, dollars or processing time. The budget cannot increase daily caps, bypass provider limits, send email or approve a release.</p>
+      <p>Open “Lessons from past work” to see up to twelve recent records. A failed check can still guide a retry after the board shows a newer result. A merge and a release that passed a live check are separate outcomes. A later change in a metric does not establish what caused it. Experiment decisions are available while their history is connected. See <a href="/docs/files-on-your-mac#memory">what is saved</a>.</p>
+
       <h2 id="helm">Helm</h2>
       <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Run Helm check-in”, the switches “Run on autopilot” and <a href="#quiet">“Quiet hours”</a>, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
       <h3>What a round does</h3>
@@ -255,8 +283,8 @@
         <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues or mails are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
         <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Question for you”, and your next comment is the answer. When Helm can name the likely answers, two to four of them stand under the question, with a button for each. A click sends that answer as your comment.</p></li>
-        <li><p>Then Helm <a href="#runs">has Radar run</a>, while the switch of Radar is on and when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list, and <a href="#left-out">a run that would get nothing new</a> is left out.</p></li>
-        <li><p>After Radar, Helm <a href="#runs">has Beacon run, and then Signal</a>, while the switch of each is on and when a run is due. A rule decides that too.</p></li>
+        <li><p>Then Helm checks which agents are due, starting with the preference in the <a href="#strategy">30-day plan</a>. By default Helm <a href="#runs">has Radar run</a> first, while the switch of Radar is on and when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list, and <a href="#left-out">a run that would get nothing new</a> is left out.</p></li>
+        <li><p>Helm also <a href="#runs">has Beacon and Signal run</a>, while the switch of each is on and when a run is due. A rule decides that too.</p></li>
         <li><p>Then Helm has <a href="/docs/your-agents#starts">your own agents</a> run, the ones for which you chose that and whose run is due.</p></li>
         <li><p>Last, Helm <a href="#give">gives Forge one task</a> and <a href="#give-content">Beacon one content task</a>, while the switch for each is on.</p></li>
       </ol>
@@ -282,7 +310,7 @@
       <h3 id="give">Helm gives Forge tasks</h3>
       <p>For a project with a repo, the screen of Forge has the switch “Take tasks from Helm”. It is off at first. For a new project GritShip <a href="/docs/add-a-project#ask">asks you once</a>, and a yes turns it on. It does something only while Helm is on too. With both on, Helm gives <a href="#forge">Forge</a> one task in each round, and you press no button. Turn it off, and Forge works only on a task on which you press the button.</p>
       <ul>
-        <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one, and the oldest among equals. A rule decides that, and no AI. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
+        <li><strong>The most important task first.</strong> Helm takes an open task that <a href="#task">Forge could do alone</a> and has not worked on yet: the most important one first. To break a tie it favors a direct link to a current measurement, then the <a href="#strategy">current focus</a>, then the oldest task. A task that waits for Helm is not given, and neither is one on which Helm asks you something.</li>
         <li><strong>Never a task from a run that got issues or mails.</strong> Strangers can write both. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
         <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, with <a href="#pull">a pull request</a>, before a person read the change. Any other change waits for you on its task.</li>
         <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
@@ -467,6 +495,15 @@
       </ul>
       <p id="no-test">A check can end well and run no test: each test is skipped, or a filter names none. Such an end proves nothing. GritShip sees this in what Vitest, Jest, Mocha, the test runner of Node.js, Playwright, AVA, tape, uvu and Bun print, and the task then says it under <a href="#first">what to look at first</a>. In a repo without tests it says nothing of the kind.</p>
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
+
+      <h3 id="regression">How a fix stays tested</h3>
+      <p>When Radar identifies a code defect in a repository, Forge asks for a new test alongside the fix. The task shows the test file and whether the original code reproduced the failure. GritShip checks that the test passed with the fix, runs the original test suite without the fix and then adds just the new test to another copy of the original code. Only an assertion failure in that file counts as a reproduction.</p>
+      <p>This works with JavaScript and TypeScript test suites that report passing files and assertion failures by name. For direct Vitest commands GritShip can request verbose output. A missing test, a failure on the unchanged project or an unclear result leaves the release for review. After an automatic release, GritShip checks that subsequent changes still include the same test and report it passing. Intentionally changing a protected test also requires review.</p>
+
+      <h3 id="prevention">Where else could this happen?</h3>
+      <p>After a verified fix merges or passes its release checks, Radar uses a regular repository scan to look for the same cause elsewhere. It reads the regression test, searches for related code and traces what happens with the same input. This requires no new service. Runs that include material from strangers skip this step.</p>
+      <p>Open the original task to see the result. The number of matching lines counts places where a name appeared in JavaScript or TypeScript code. Many of those places may be correct. Before adding a related defect, GritShip checks that the verified test is unchanged and the reported name occurs at the cited file and line in Git. The new task records the input and the expected and actual behavior. Forge must reproduce that defect with its own test before automatic release.</p>
+      <p>Radar investigates one fix per eligible scan and can add one related task. It leaves inconclusive searches for a later scan and respects work you already declined.</p>
 
       <h3 id="fix">When a check fails</h3>
       <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and what it printed, or the beginning and the end of that when it is long. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>

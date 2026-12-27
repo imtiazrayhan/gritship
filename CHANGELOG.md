@@ -4,6 +4,41 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Helm starts weekly task budgets from project maturity. Fresh readings and recent experiment wins can shift up to ten percentage points in total per UTC week. The allocation panel shows the stage, evidence and remaining flexibility.
+
+- Helm balances weekly task starts and discovery runs against the current focus and recent experiment results. The 30-day plan shows target and actual shares. Weekly work budgeting starts on and can be switched off per project.
+
+- Helm uses fresh product, search and outreach evidence to prioritize due agents and equally urgent tasks. The 30-day plan explains which agent goes first. Signup, activation and retention declines are compared in percentage points after urgent issues and active goals.
+
+- Signal checks public articles for resource links before saving a pitch and again after sending. The draft shows each result. Two unsuccessful 28-day checks can shift outreach to other pages.
+
+- Signal can draft a pitch for a growing public page during its usual run. Pulse supplies only the URL. Signal counts these drafts separately and leaves sending to you.
+
+- Beacon checks existing guides against the product. With Search Console, Pulse flags declining pages and growing topics, tracks up to three content changes and shows recent results. Beacon can use earlier page click comparisons without receiving search terms.
+
+- Product outcomes ranks signup and activation opportunities using goals, observed declines and traffic. Newly authorized growth experiments plan sample sizes, monitor early errors and conflicting assignments, and record the rollout decision, evidence and task. Existing activation authorizations keep their scope.
+
+- Radar follows up on verified fixes after merge or release. It looks for the same cause elsewhere in the repository, checks the reported location against Git and links related work from the original task.
+
+- Forge adds regression tests for repository defects identified by Radar. It checks each test against the original code and the fix. Later automatic releases wait for review if a protected test changes, disappears or lacks a reported pass.
+
+- Radar checks public HTTPS pages in a private browser by default. Compare two desktop and narrow-screen runs, run again without AI or switch checks off in Radar.
+
+- Helm now explains its 30-day focus, groups proposed work by week and shows lessons from earlier attempts. Among equally urgent, eligible tasks it favors direct measurement links and then work that supports the focus. Ask Helm about the plan in chat.
+- Project readings can surface market, value, alternatives, stage and supporting evidence. Radar can refresh these details during repository reviews. A local history preserves earlier failed checks across retries.
+
+- Repository projects now show prioritized findings, changes that passed tests and releases that passed live checks in Overview without analytics setup. Radar looks for obstacles from discovery through repeat use. Unused setup forms stay folded in Settings. A recent release can suggest one relevant measurement service, with a 30-day dismissal.
+
+- Automatic activation experiments for repo projects with PostHog flag management access. GritShip can design an onboarding test, check the code and release, launch a 50/50 split, promote a winner or restore control, and use past outcomes in future investigations. Settings and Overview show progress, history and a stop control. Existing read-only connections retain their permissions.
+
+- Product outcomes in Settings and Overview. Connected PostHog, Stripe and Sentry accounts refresh automatically during Helm rounds. Track a goal against a baseline, follow a 50/50 PostHog experiment and see how a metric moved after linked work shipped.
+- Radar investigates declines and missed targets using aggregate readings. Helm favors matching tasks among equally eligible choices. Failed and stale readings stop influencing priorities.
+
+- Search opportunities are on by default when you connect Search Console. Turn them off in Settings to keep only site totals. Pulse ranks declines in click-through rate and checks the page and search term again after a linked merge or release. Existing approval and release rules still apply.
+- Pulse in Settings and Overview. Connect Google Search Console to compare the last two complete seven-day periods of web search data and set a weekly click goal. Pulse checks daily while Helm runs, flags stale or incomplete data and keeps the last successful reading if Google cannot answer.
+
 ## 0.4.0 - 2026-12-27
 
 ### Changed
