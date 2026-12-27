@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
 import { stopScope } from './exec';
-import { git, hooksOf, inClone } from './git';
+import { git, hooksOf, inClone, withCloneLock } from './git';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -189,7 +189,8 @@ export type Newest = { ok: true; commit: string } | { ok: false; why: string };
 
 /**
  * Fetches the state that the repo of a clone has on GitHub now, whatever branch is the main one
- * there, and names its commit. The folder of the clone stays as it is.
+ * there, and names its commit. The folder of the clone stays as it is. The caller holds the lock of
+ * the clone: another fetch between the two steps takes away what this one is to name.
  */
 export async function newest(clone: string): Promise<Newest> {
   const fetched = await inClone(clone, ['fetch', '--quiet', 'origin', 'HEAD'], 300_000);
@@ -212,7 +213,8 @@ export async function newest(clone: string): Promise<Newest> {
  * and otherwise what git said.
  *
  * The clone belongs to the agents, so nothing of worth is lost when it is set to a new state.
- * Its own settings are trusted: git wrote them when the app cloned it.
+ * Its own settings are trusted: git wrote them when the app cloned it. The caller holds the lock of
+ * the clone.
  */
 async function renew(clone: string): Promise<string | null> {
   const got = await newest(clone);
@@ -254,12 +256,13 @@ const renewing = new Map<string, Promise<string | null>>();
 /**
  * Brings a clone to the state that its repo has on GitHub now, as `renew` does. Several agents
  * read the same clone, and git lets only one program at a time set its files. So a second
- * request for a clone gets the one that is going on.
+ * request for a clone gets the one that is going on, and what Forge or Beacon does in the clone
+ * is done first.
  */
 export function refresh(clone: string): Promise<string | null> {
   let going = renewing.get(clone);
   if (!going) {
-    going = renew(clone).finally(() => renewing.delete(clone));
+    going = withCloneLock(clone, () => renew(clone)).finally(() => renewing.delete(clone));
     renewing.set(clone, going);
   }
   return going;

@@ -1,4 +1,4 @@
-// How GritShip starts git. Nothing else in the app does. A commit and a push are the owner's own:
+// How GritShip starts git, and who works on a clone. Nothing else in the app starts git. A commit and a push are the owner's own:
 // git makes them with their name, their hooks and their signature. All else that git does here is
 // work of GritShip on folders of its own, and no hook of the owner runs for it.
 import os from 'node:os';
@@ -100,3 +100,25 @@ export const inClone = (
     hooks: hooksOf(clone),
     ...how,
   });
+
+/** The end of the last piece of work on each clone. */
+const cloneLocks = new Map<string, Promise<unknown>>();
+
+/**
+ * Does a piece of work on a clone after all the ones that were asked for before it. The agents read
+ * one clone, and the work folders of Forge and Beacon share its `.git`. A second fetch there empties
+ * the file that says what the first one fetched, and a git that finds a lock of another one fails.
+ *
+ * The work must not ask for the same clone again: it would wait for its own end.
+ */
+export async function withCloneLock<T>(clone: string, fn: () => Promise<T>): Promise<T> {
+  const mine = (cloneLocks.get(clone) ?? Promise.resolve()).then(fn);
+  // Work that fails does not hold up the next one.
+  const tail = mine.catch(() => {});
+  cloneLocks.set(clone, tail);
+  try {
+    return await mine;
+  } finally {
+    if (cloneLocks.get(clone) === tail) cloneLocks.delete(clone);
+  }
+}

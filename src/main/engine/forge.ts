@@ -59,7 +59,7 @@ import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
 import { told } from './direct';
 import { halted, Stopped, withScope } from './exec';
-import { git, inClone, type How } from './git';
+import { git, inClone, withCloneLock, type How } from './git';
 import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
@@ -136,21 +136,6 @@ function ours(admin: string, work: string): boolean {
   } catch {
     // No record, or no folder.
     return false;
-  }
-}
-
-/** Per-clone queue so concurrent Forge and Beacon worktrees never collide on shared `.git` locks. */
-const cloneLocks = new Map<string, Promise<unknown>>();
-
-async function withCloneLock<T>(clone: string, fn: () => Promise<T>): Promise<T> {
-  const prev = cloneLocks.get(clone) ?? Promise.resolve();
-  const mine = prev.then(fn);
-  const tail = mine.catch(() => {});
-  cloneLocks.set(clone, tail);
-  try {
-    return await mine;
-  } finally {
-    if (cloneLocks.get(clone) === tail) cloneLocks.delete(clone);
   }
 }
 

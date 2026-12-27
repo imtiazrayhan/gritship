@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { git, inClone } from './git';
+import { currentScope, withScope } from './exec';
+import { git, inClone, withCloneLock } from './git';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -158,5 +159,45 @@ describe('git', () => {
     vi.stubEnv('GIT_CONFIG_VALUE_0', 'theirs too');
     expect((await git(read, 30_000)).out.trim()).toBe('theirs too');
     expect((await git(read, 30_000, { plain: true })).code).toBe(1);
+  });
+});
+
+describe('withCloneLock', () => {
+  /** Work that says when it began and ended. */
+  const work =
+    (order: string[], name: string, fails = false) =>
+    async () => {
+      order.push(`${name} begins in ${currentScope() ?? 'none'}`);
+      await new Promise((done) => setTimeout(done, 5));
+      order.push(`${name} ends`);
+      if (fails) throw new Error(name);
+      return name;
+    };
+
+  it('does one piece of work after the other on a clone, each in the scope of the one who asked', async () => {
+    const order: string[] = [];
+    const all = await Promise.allSettled([
+      withScope('one', () => withCloneLock('/clone', work(order, 'a', true))),
+      withScope('two', () => withCloneLock('/clone', work(order, 'b'))),
+      withCloneLock('/clone', work(order, 'c')),
+    ]);
+
+    expect(order).toEqual([
+      ...['a begins in one', 'a ends'],
+      ...['b begins in two', 'b ends'],
+      ...['c begins in none', 'c ends'],
+    ]);
+    // Only the one that failed hears of it.
+    expect(all.map(({ status }) => status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+  });
+
+  it('lets work on another clone go on beside it', async () => {
+    const order: string[] = [];
+    await Promise.all([
+      withCloneLock('/clone', work(order, 'a')),
+      withCloneLock('/other', work(order, 'b')),
+    ]);
+
+    expect(order.slice(0, 2)).toEqual(['a begins in none', 'b begins in none']);
   });
 });

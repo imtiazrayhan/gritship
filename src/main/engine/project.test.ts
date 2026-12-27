@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withCloneLock } from './git';
 import {
   add,
   answers,
@@ -572,6 +573,41 @@ describe('refresh', () => {
     commit(from, 'NEWER.md', 'newer\n');
     expect(await refresh(clone)).toBeNull();
     expect(fs.readFileSync(path.join(clone, 'NEWER.md'), 'utf8')).toBe('newer\n');
+  });
+
+  // Forge fetches into the same clone. Of two fetches at once, one empties the file that says what
+  // the other one got, and that one then cannot name it.
+  it('waits for the work of Forge on the same clone, and not for work on another', async () => {
+    const { from, clone } = await cloned();
+    const other = await cloned();
+    commit(from, 'NEW.md', 'new\n');
+    let end = () => {};
+    const forge = withCloneLock(clone, () => new Promise<void>((done) => (end = done)));
+
+    const waits = refresh(clone);
+    // Another clone is brought up to date three times meanwhile, which takes longer than once.
+    for (let times = 0; times < 3; times++) expect(await refresh(other.clone)).toBeNull();
+    expect(fs.existsSync(path.join(clone, 'NEW.md'))).toBe(false);
+    end();
+
+    await forge;
+    expect(await waits).toBeNull();
+    expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
+  });
+
+  it('fails neither one when an agent and Forge fetch at the same time', async () => {
+    const { clone } = await cloned();
+    const said: unknown[] = [];
+
+    // The second one begins a little later each time, so that it meets each step of the first.
+    for (let late = 0; late < 60; late += 4) {
+      const agent = refresh(clone);
+      await new Promise((done) => setTimeout(done, late));
+      const forge = withCloneLock(clone, () => newest(clone));
+      said.push(await agent, (await forge).ok);
+    }
+
+    expect(new Set(said)).toEqual(new Set([null, true]));
   });
 
   it('follows a repo whose history was written anew, or whose main branch got another name', async () => {

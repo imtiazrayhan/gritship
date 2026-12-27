@@ -40,6 +40,7 @@ import {
   type Io,
 } from './forge';
 import { ENDS } from './helm';
+import { refresh } from './project';
 import type { Form } from './pull';
 import { LOOKS, PACE, STRIKES } from './release';
 
@@ -5267,6 +5268,41 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     // Discard works on Beacon content task cleanly too.
     expect(await discard('thing', 2, at.root)).toMatchObject({ ok: true });
     expect(at.task(2)?.forged).toBeUndefined();
+  });
+
+  // The three share one `.git`: each fetch, each work folder and each push goes through it.
+  it('lets Forge, Beacon and an agent that reads the clone work at the same time', async () => {
+    const at = projects([old(1, { kind: 'code' }), contentTask(2)]);
+    signed();
+    const ask: Io['ask'] = (job) => {
+      if (job.skill === 'review') {
+        return Promise.resolve({ value: { right: true, found: [] }, by: 'agy' });
+      }
+      (job.skill === 'content' ? writeGuide : fixLink)(job.cwd ?? '');
+      return Promise.resolve({ value: said(), by: 'claude' });
+    };
+    const io = { root: at.root, models: team(['gemini-4-neon-high']), ask, open: gh().open };
+    let ended = false;
+    const read = async () => {
+      const all: unknown[] = [];
+      while (!ended) all.push(await refresh(at.clone));
+      return all;
+    };
+
+    const reads = read();
+    const [code, content] = await Promise.all([
+      work('thing', 1, { ...io, check: checks().check }),
+      workBeacon('thing', 2, { ...io, check: checks().check }),
+    ]);
+    ended = true;
+
+    expect([code.ok, content.ok]).toEqual([true, true]);
+    for (const id of [1, 2]) {
+      expect(at.task(id)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
+    }
+    const all = await reads;
+    expect(all.length).toBeGreaterThan(1);
+    expect(new Set(all)).toEqual(new Set([null]));
   });
 
   it('has Beacon go on with a content change of its own that a check fails on, while Forge is free', async () => {
