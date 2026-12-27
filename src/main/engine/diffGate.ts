@@ -79,7 +79,8 @@ export function touches(out: string): Touch[] | null {
 
   // Read line by line and by the counts in the heads. A line of a file can look like the head
   // of a patch, and it then stays a line of that file.
-  const rows = out.slice(at).split('\n');
+  if (!out.endsWith('\n')) return null;
+  const rows = out.slice(at, -1).split('\n');
   let row = 0;
   for (const touch of found) {
     // A file that became a link, or the other way round, is shown as one that is gone and a new one.
@@ -97,8 +98,7 @@ export function touches(out: string): Touch[] | null {
         const lastNow = now + Number(head[4] ?? 1);
         while (old < lastOld || now < lastNow) {
           const text = rows[row];
-          // What follows the last line break is no line.
-          if (text === undefined || row === rows.length - 1) return null;
+          if (text === undefined) return null;
           row += 1;
           if (text.startsWith('+')) touch.added.push({ n: now++, text: text.slice(1) });
           else if (text.startsWith('-')) touch.removed.push({ n: old++, text: text.slice(1) });
@@ -111,7 +111,7 @@ export function touches(out: string): Touch[] | null {
       touch.patch += rows.slice(from, row).join('\n') + '\n';
     }
   }
-  return rows.slice(row).join('') ? null : found;
+  return row === rows.length ? found : null;
 }
 
 const nameOf = (file: string) => path.posix.basename(file).toLowerCase();

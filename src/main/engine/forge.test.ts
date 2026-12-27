@@ -1754,7 +1754,8 @@ describe('the second reading', () => {
     expect(job?.prompt).toContain('You are the second reader of GritShip');
     expect(job?.prompt).toContain('<data name="task">\nTitle: Fix the link number 1\n');
     expect(job?.prompt).toContain('The owner: Use /docs.');
-    expect(job?.prompt).toContain('Forge: I changed the link in README.md to /docs.');
+    // It judges the change, and not what the one who made it says of it.
+    expect(job?.prompt).not.toContain('I changed the link in README.md to /docs.');
     expect(job?.prompt).toContain('<data name="changed files">\nREADME.md\n</data>');
     expect(job?.prompt).toContain('-See /doc.\n+See /docs.');
     expect(job?.prompt).toContain(
@@ -2160,6 +2161,76 @@ describe('the second reading', () => {
     );
     expect(prompt.length).toBeLessThan(READ + 12_000);
     expect(prompt.split('y'.repeat(99)).length).toBeLessThan(900);
+  });
+
+  it('gets the code first, no file with secrets, and the lines that use what the change altered', async () => {
+    const at = projects();
+    const put = (dir: string, file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    };
+    put(at.from, 'src/price.ts', 'export function price(a: number) {\n  return a;\n}\n');
+    put(
+      at.from,
+      'src/car t.ts',
+      "import { price } from './price';\nexport const sum = price(1);\n",
+    );
+    put(at.from, 'package-lock.json', '{}\n');
+    gitIn(at.from, 'add', '-A');
+    gitIn(at.from, 'commit', '--quiet', '-m', 'a shop');
+    const ai = acts(
+      {
+        edit: (dir) => {
+          fixLink(dir);
+          put(dir, '.env.local', 'NAME=hidden\n');
+          put(dir, 'package-lock.json', '{ "made": "by a tool" }\n');
+          put(dir, 'src/price.ts', 'export function price(a: number) {\n  return a * 2;\n}\n');
+        },
+      },
+      { value: fine },
+    );
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+
+    const prompt = ai.jobs[1]?.prompt ?? '';
+    expect(prompt).toContain(
+      '<data name="used by">\nprice:\nsrc/car t.ts:2: export const sum = price(1);\nsrc/car t.ts:1: import { price }',
+    );
+    expect(prompt.indexOf('+  return a * 2;')).toBeGreaterThan(0);
+    expect(prompt.indexOf('+  return a * 2;')).toBeLessThan(prompt.indexOf('+See /docs.'));
+    expect(prompt).not.toContain('NAME=hidden');
+    expect(prompt).not.toContain('by a tool');
+    expect(prompt).toContain('\n.env.local (not shown, since it is there to hold secrets.');
+    expect(prompt).toContain('\npackage-lock.json (not shown, since a tool writes it)');
+  });
+
+  it('gets all that the work did, also after the owner pushed a part of it', async () => {
+    const at = projects();
+    signed();
+    await work('thing', 1, {
+      root: at.root,
+      models,
+      ask: acts({ edit: fixLink }, { value: said({ summary: '', blocked: 'No idea.' }) }).ask,
+      check: inTurn(failed).check,
+    });
+    await publish('thing', 1, at.root);
+    const more = (dir: string) => fs.writeFileSync(path.join(dir, 'more.txt'), 'more\n');
+    const ai = acts({ edit: more }, { value: fine });
+
+    await goOn('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(failed, passed).check,
+    });
+
+    expect(ai.jobs[1]?.prompt).toContain('+more\n');
+    expect(ai.jobs[1]?.prompt).toContain('-See /doc.\n+See /docs.');
   });
 
   it('is told how many changed files the list leaves out', async () => {
