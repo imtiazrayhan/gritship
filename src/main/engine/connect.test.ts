@@ -72,15 +72,40 @@ function claude({ help = HELP, auth = SIGNED_IN, code = 0 } = {}) {
 
 const QUOTA = 'Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-27T09:30:41Z\n';
 
-/** A program that answers the two questions that agy is asked. */
-function agy({ usage = QUOTA, code = 0 } = {}) {
+/**
+ * A program that answers the two questions that agy is asked. The quota list is asked for as
+ * JSON, and as text when that JSON says nothing. With a `code`, agy fails and says `usage`.
+ */
+function agy({ usage = QUOTA, code = 0, json = '' } = {}) {
   const tool = program('agy', [
     "  --version) echo '1.6.4' ;;",
-    `  usage) echo asked >> "$dir/asks"; cat "$dir/usage"; exit ${code} ;;`,
+    '  usage) if [ "$2" = --json ]; then',
+    `      echo asked >> "$dir/asks"; cat "$dir/json"; [ ${code} = 0 ] || cat "$dir/usage" >&2`,
+    '    else',
+    '      echo asked >> "$dir/texts"; cat "$dir/usage"',
+    `    fi; exit ${code} ;;`,
   ]);
   fs.writeFileSync(path.join(tool.dir, 'usage'), usage);
+  fs.writeFileSync(path.join(tool.dir, 'json'), json);
+  fs.writeFileSync(path.join(tool.dir, 'texts'), '');
   return tool;
 }
+
+/** The quota list of agy as JSON, in the form that version 1.5.22 printed. */
+const quotas = (...groups: object[]) =>
+  JSON.stringify({
+    conversation_id: '',
+    status: 'SUCCESS',
+    response: 'the list as text',
+    command: { name: 'usage', data: { groups } },
+  });
+const bucket = (id: string, window: string, left: unknown, at?: string) => ({
+  id,
+  name: 'Limit Remaining',
+  window,
+  remaining_fraction: left,
+  ...(at ? { reset_time: at } : {}),
+});
 
 /** What an agy version that keeps to its limits does with the six test jobs. */
 function safe(count = { runs: 0 }): Run {
@@ -267,6 +292,111 @@ describe('agyState', () => {
 
     expect(down).toMatchObject({ signedIn: null, said: 'connection reset', ready: false });
     expect(empty).toMatchObject({ signedIn: null, said: 'No quota data.', ready: false });
+  });
+});
+
+describe('agyState, with an agy that gives its quota list as JSON', () => {
+  const WEEKLY = '2030-01-08T09:30:41Z';
+  const HOURS = '2030-01-02T05:00:00Z';
+  const during = Date.parse('2030-01-02T01:00:00Z');
+  const look = async (tool: ReturnType<typeof agy>) => ({
+    ...(await agyState(tool.bin, temp('gritship-state-'))),
+    texts: tool.seen('texts'),
+  });
+
+  afterEach(() => noteSpent('agy', null));
+
+  it('reads the weekly limit for Gemini from it, and does not ask for the text', async () => {
+    const json = quotas(
+      { name: 'Claude and GPT models', buckets: [bucket('3p-weekly', 'weekly', 0.5, WEEKLY)] },
+      {
+        name: 'Gemini Models',
+        buckets: [
+          bucket('gemini-5h', '5h', 0.94, HOURS),
+          bucket('gemini-weekly', 'weekly', 0.43, WEEKLY),
+        ],
+      },
+    );
+
+    expect(await look(agy({ json }))).toMatchObject({
+      signedIn: true,
+      said: null,
+      week: { used: 57, resets: '2030-01-08T09:30:41.000Z' },
+      texts: '',
+    });
+    expect(spent('agy', during)).toBe(false);
+  });
+
+  it('names no time for a limit that nothing was used of yet, and no limit without a share', async () => {
+    const group = (...buckets: object[]) => quotas({ name: 'Gemini Models', buckets });
+    const untouched = group(bucket('gemini-weekly', 'weekly', 1, '1970-01-01T00:00:00Z'));
+    const none = group({ id: 'gemini-weekly', window: 'weekly' });
+    const wrong = group(bucket('gemini-weekly', 'weekly', 43, WEEKLY));
+
+    expect((await look(agy({ json: untouched }))).week).toEqual({ used: 0, resets: null });
+    expect(await look(agy({ json: none }))).toMatchObject({ signedIn: true, week: null });
+    expect(await look(agy({ json: wrong }))).toMatchObject({ signedIn: true, week: null });
+  });
+
+  it('takes an account of a company, whose limits agy does not name, for signed in', async () => {
+    const json = quotas({
+      name: 'Gemini Models',
+      description: 'Contact your administrator for usage details.',
+      buckets: [],
+    });
+
+    expect(await look(agy({ json }))).toMatchObject({
+      signedIn: true,
+      said: null,
+      week: null,
+      texts: '',
+    });
+  });
+
+  it('knows until when a limit for Gemini is used up, and forgets it when it is not', async () => {
+    const list = (hours: number, weekly: number) =>
+      quotas({
+        name: 'Gemini Models',
+        buckets: [
+          bucket('gemini-5h', '5h', hours, HOURS),
+          bucket('gemini-weekly', 'weekly', weekly, WEEKLY),
+        ],
+      });
+
+    await look(agy({ json: list(0, 0.4) }));
+    expect(spent('agy', during)).toBe(true);
+    expect(spent('agy', Date.parse(HOURS))).toBe(false);
+    // With both used up, agy works again when the later one starts anew.
+    await look(agy({ json: list(0, 0) }));
+    expect(spent('agy', Date.parse(HOURS))).toBe(true);
+    await look(agy({ json: list(0.2, 0.4) }));
+    expect(spent('agy', during)).toBe(false);
+  });
+
+  it('asks for the text when the JSON is not in a form that it knows', async () => {
+    for (const json of ['{"groups":[]}', 'not json', '', quotas()]) {
+      expect(await look(agy({ json }))).toMatchObject({
+        signedIn: true,
+        week: { used: 0, resets: '2026-12-27T09:30:41.000Z' },
+        texts: 'asked',
+      });
+    }
+  });
+
+  it('asks once when it fails, and says it in the words of agy and never as JSON', async () => {
+    const usage = 'Please sign in to view account usage.\n';
+    const json = '{"status":"ERROR"}';
+
+    expect(await look(agy({ json, usage, code: 1 }))).toMatchObject({
+      signedIn: false,
+      said: 'Please sign in to view account usage.',
+      week: null,
+      texts: '',
+    });
+    expect(await look(agy({ json, usage: '', code: 1 }))).toMatchObject({
+      signedIn: null,
+      said: null,
+    });
   });
 });
 
@@ -550,7 +680,8 @@ describe('modelsNow', () => {
       '    fi',
       '    echo "$said" ;;',
     ]);
-    fs.writeFileSync(path.join(slow.dir, 'usage'), QUOTA);
+    const list = quotas({ name: 'Gemini Models', buckets: [bucket('gemini-5h', '5h', 1)] });
+    fs.writeFileSync(path.join(slow.dir, 'usage'), list);
     const one = await alone(slow);
 
     const older = one.models();
