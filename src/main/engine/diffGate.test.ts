@@ -233,6 +233,21 @@ const stops = (files: Files, more?: Partial<Parameters<typeof weigh>[0]>) =>
 const json = (all: object) => JSON.stringify(all, null, 2);
 
 describe('weigh', () => {
+  it('holds an experiment missing its flag, strict variant check or tests of both arms', () => {
+    const experiment = 'gritship-activation-0123456789abcdef';
+    const use = "const show = posthog.getFeatureFlag('" + experiment + "') === 'variant'";
+    const check = "for (const arm of ['control','variant']) assertWorks(arm)";
+    const gate = (source: string, tests: string) =>
+      stops({ 'src/app.ts': ['', source], 'src/app.test.ts': ['', tests] }, { experiment });
+    expect(gate(use, check)).toEqual([]);
+    for (const source of [
+      use.replace(experiment, 'another'),
+      use.replace('===', '!=='),
+      use.split(' ===')[0]!,
+    ])
+      expect(gate(source, check)).toContain('push');
+    expect(gate(use, 'test()')).toContain('push');
+  });
   it('lets the usual work of an agent go all the way', () => {
     const page = (more = '') =>
       `<html>\n<link rel="canonical" href="https://example.com/a">\n<script type="application/ld+json">\n${json({ '@context': 'https://schema.org', '@type': 'Article', headline: 'A "b" & c' })}\n</script>${more}</html>`;

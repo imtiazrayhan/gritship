@@ -366,6 +366,7 @@ export const whole = ({ file }: Touch): boolean =>
 
 /** What a decision needs to know of a change. */
 export interface Change {
+  experiment?: string | undefined;
   touched: readonly Touch[];
   /** The text of each file that `whole` asks for. Null where there is none. */
   texts: ReadonlyMap<string, { was: string | null; is: string | null }>;
@@ -426,6 +427,27 @@ export function weigh(change: Change): Held[] {
   const left = touched.filter(({ how }) => how !== 'D');
   const kept = left.map(({ file }) => file);
   const code = touched.filter(({ file }) => !prose(file) && !locked(file));
+
+  if (change.experiment) {
+    // A missing or disabled flag must leave the control intact. The reviewer still
+    // needs to check semantics, but a task description alone is never sufficient.
+    const added = (one: Touch) => one.added.map((line) => line.text).join('\n');
+    const key = change.experiment;
+    const guardedVariant = code.some(
+      (one) =>
+        !testing(one.file) && added(one).includes(key) && /===\s*['"]variant['"]/.test(added(one)),
+    );
+    const covered = code.some(
+      (one) =>
+        testing(one.file) &&
+        /['"]variant['"]/.test(added(one)) &&
+        /['"]control['"]/.test(added(one)),
+    );
+    if (!guardedVariant || !covered)
+      push.push(
+        'This experiment needs a strict variant check with its assigned flag and tests for both control and variant.',
+      );
+  }
 
   // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
   hold(
