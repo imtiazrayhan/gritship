@@ -563,7 +563,8 @@ describe('modelsNow', () => {
       /** How often agy was asked for its quota list, which is its answer about the sign-in. */
       asks: () => {
         const file = path.join(tool.dir, 'asks');
-        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
+        // Each question ends its line. One that was stopped can leave the file without a line.
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').length - 1 : 0;
       },
     };
   }
@@ -780,7 +781,7 @@ describe('what the app hears when a job starts and agy waits for its test', () =
       update: () => fs.appendFileSync(tool.bin, '# another version\n'),
       record: path.join(state, 'agy-limits.json'),
       /** How often agy was asked for its quota list, which is its answer about the sign-in. */
-      asks: () => fs.readFileSync(path.join(tool.dir, 'asks'), 'utf8').trim().split('\n').length,
+      asks: () => fs.readFileSync(path.join(tool.dir, 'asks'), 'utf8').split('\n').length - 1,
     };
   }
 
