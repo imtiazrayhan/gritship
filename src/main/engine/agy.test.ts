@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { stand as program } from '../../../test/stand';
 import {
   acted,
   agy,
@@ -51,10 +52,9 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
   const bin = path.join(dir, 'agy');
   const seen = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
   fs.writeFileSync(path.join(dir, 'answer'), stream(result));
-  fs.writeFileSync(
+  program(
     bin,
     [
-      '#!/bin/sh',
       `dir='${dir}'`,
       'printf "%s\\n" "$@" > "$dir/args"',
       'cat > "$dir/input"',
@@ -64,7 +64,6 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
       `exit ${code}`,
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   const args = () => seen('args').split('\n').slice(0, -1);
   return {

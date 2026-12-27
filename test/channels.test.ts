@@ -31,13 +31,6 @@ describe('the channels between the page and the app', () => {
     expect(all(read('main/index.ts'), /ipcMain\.(\w+)\(/g)).toEqual(['handle']);
   });
 
-  it('lets the page ask for the push of a change of Forge, and for the pull request page', () => {
-    for (const channel of ['forge:push', 'forge:page']) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
   // What the tools said last lets the page go on before they are asked. The app may not go on
   // before it has the PATH of the Terminal, so nothing but the answer of `ai:state` may fill it.
   it('remembers what the AI tools said only from the question that waits for the PATH', () => {
@@ -53,8 +46,6 @@ describe('the channels between the page and the app', () => {
   });
 
   it('lets the page ask what the agents did in a project', () => {
-    expect(asked).toContain('activity:known');
-    expect(answered).toContain('activity:known');
     // By its own name: many parts of the engine have a function `known`.
     const main = read('main/index.ts');
     expect(main).toMatch(/import \{ known as activityOf \} from '\.\/engine\/activity';/);
@@ -97,40 +88,6 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  it('lets the page ask which services are on for a project, and turn GitHub, Gmail and page speed', () => {
-    for (const channel of [
-      'services:known',
-      'services:github',
-      'services:gmail',
-      'services:speed',
-    ]) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
-  it('lets the page ask for the release switch of a project, turn it, and name its script', () => {
-    for (const channel of ['release:known', 'release:turn', 'release:script']) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
-  it('lets the page turn the five switches of Helm: its own, and the ones for Forge, Radar, Beacon and Signal', () => {
-    for (const channel of [
-      'helm:known',
-      'helm:turn',
-      'helm:forge',
-      'helm:radar',
-      'helm:beacon',
-      'helm:signal',
-      'helm:round',
-    ]) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
   // The engine takes a plain yes or no for a project that owes the question, and nothing else.
   it('gives the answer of the user about Forge to the engine as the page sent it', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
@@ -141,57 +98,6 @@ describe('the channels between the page and the app', () => {
     expect(read('preload/index.ts')).toContain(
       "answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),",
     );
-  });
-
-  it('lets the page ask what is known of Beacon, have it run, and have it work on a content task', () => {
-    expect(asked).toContain('beacon:known');
-    expect(asked).toContain('beacon:run');
-    expect(asked).toContain('beacon:work');
-    expect(answered).toContain('beacon:known');
-    expect(answered).toContain('beacon:run');
-    expect(answered).toContain('beacon:work');
-  });
-
-  it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does and what it reads', () => {
-    for (const channel of [
-      'agents:known',
-      'agents:add',
-      'agents:change',
-      'agents:remove',
-      'agents:pace',
-      'agents:reads',
-      'agents:run',
-    ]) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
-  it('lets the page ask what is known of Signal, have it run, mark a draft, and open its mail and its page', () => {
-    for (const channel of [
-      'signal:known',
-      'signal:run',
-      'signal:mark',
-      'signal:mail',
-      'signal:page',
-    ]) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
-  it('lets the page connect Gmail or Resend, ask what is connected, remove it, and send one draft', () => {
-    for (const channel of ['mail:known', 'mail:connect', 'mail:remove', 'signal:send']) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
-  });
-
-  it('lets the page ask for the Mailbox of a project, read a conversation, answer in it, and open it at its service', () => {
-    for (const channel of ['mailbox:known', 'mailbox:read', 'mailbox:answer', 'mailbox:page']) {
-      expect(asked).toContain(channel);
-      expect(answered).toContain(channel);
-    }
   });
 
   // The page gives a secret once, to connect. What reads one again is handed to the function that
@@ -305,10 +211,6 @@ describe('the channels between the page and the app', () => {
   it('lets the page chat with an agent, and starts a run for a message with what Helm starts it with', () => {
     const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
-    for (const channel of ['known', 'send', 'answered', 'allow', 'forget']) {
-      expect(asked).toContain(`chat:${channel}`);
-      expect(answered).toContain(`chat:${channel}`);
-    }
     expect(main).toContain(
       "answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));",
     );

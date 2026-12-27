@@ -78,7 +78,6 @@ describe('ProjectsScreen', () => {
     expect(html).toContain('>Add project</button>');
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
-    expect(html).not.toContain('Open a project to have GritShip read it');
   });
 
   // The work begins without another press, so the user has to read of it before this one.

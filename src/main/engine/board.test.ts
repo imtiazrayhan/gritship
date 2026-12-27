@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   Changed,
   Checks,
@@ -1204,6 +1204,44 @@ describe('known', () => {
       putBoard(root, { tasks: [], last: { ...last, advisories } });
       expect(known('thing', root).last, JSON.stringify(advisories)).toEqual(last);
     }
+  });
+
+  // The page asks every ten seconds, and each look asks for the board six times.
+  it('checks the tasks of a board again only when the text of its file changed', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(3), last: null });
+    const text = fs.readFileSync(boardFile(root), 'utf8');
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const first = known('thing', root);
+      expect(known('thing', root)).toEqual(first);
+      expect(known('thing', root)).toEqual(first);
+      expect(parse.mock.calls.filter(([raw]) => raw === text)).toHaveLength(1);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('gives each one who asks a board of its own', () => {
+    const root = projects();
+    putBoard(root, { tasks: olds(3), last: null });
+    const first = known('thing', root);
+    first.tasks.pop();
+    Object.assign(first.tasks[0] as Task, { title: 'Changed by the one who asked' });
+
+    expect(known('thing', root).tasks).toEqual(olds(3));
+  });
+
+  it('knows a change by hand, also one that leaves the file as long as it was', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { title: 'The first words' })], last: null });
+    expect(known('thing', root).tasks[0]?.title).toBe('The first words');
+
+    putBoard(root, { tasks: [old(1, { title: 'Other words 123' })], last: null });
+    expect(known('thing', root).tasks[0]?.title).toBe('Other words 123');
+
+    fs.rmSync(boardFile(root));
+    expect(known('thing', root).tasks).toEqual([]);
   });
 });
 
