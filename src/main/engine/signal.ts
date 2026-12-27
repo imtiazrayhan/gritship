@@ -21,6 +21,7 @@ import type {
   Sent,
   Signal,
   Sought,
+  Tried,
   Unsent,
   Unsought,
 } from '../../shared/signal';
@@ -362,7 +363,7 @@ export function brief(
   ].join('\n\n');
 }
 
-/** The shape of a draft in signal.json. A draft that waits lacks the last field. */
+/** The shape of a draft in signal.json. The last two fields are not on every draft. */
 const SAVED: Schema = {
   type: 'object',
   properties: {
@@ -385,6 +386,12 @@ const SAVED: Schema = {
         through: { type: 'string', enum: ['gmail', 'resend'] },
       },
       required: ['at', 'as'],
+      additionalProperties: false,
+    },
+    tried: {
+      type: 'object',
+      properties: { at: text, through: { type: 'string', enum: ['gmail', 'resend'] } },
+      required: ['at', 'through'],
       additionalProperties: false,
     },
   },
@@ -435,6 +442,12 @@ function draftOf(value: unknown): Draft | null {
     const { at, as, through } = value['closed'] as Closed;
     if (!isDate(at)) return null;
     draft.closed = { at, as, ...(through && { through }) };
+  }
+  if (value['tried'] !== undefined) {
+    const { at, through } = value['tried'] as Tried;
+    // Left out, it would make the draft look like one that never went to a server.
+    if (!isDate(at)) return null;
+    draft.tried = { at, through };
   }
   return draft;
 }
@@ -682,8 +695,12 @@ const running = new Map<string, Promise<Sought>>();
 
 const signalOf = (folder: string, now: Date, last?: Sought): Signal => {
   const saved = load(folder);
+  const project = { name: path.basename(folder) };
   return {
-    drafts: saved?.drafts ?? [],
+    // While an email is on its way, its try stands on the record already and has no end yet.
+    drafts: (saved?.drafts ?? []).map((draft) =>
+      outgoing.get(nameOf(project, draft)) === 'busy' ? untried(draft) : draft,
+    ),
     last: last ?? saved?.last ?? null,
     running: running.has(folder),
     room: saved ? roomOf(saved.drafts, now) : 0,
@@ -748,14 +765,39 @@ const outgoing = new Map<string, 'busy' | 'unwritten'>();
 
 /**
  * The name of a draft among all others, the same each time that it is asked for. The number
- * alone is none: it begins at 1 again when the record is deleted. The name goes to Resend, so it
- * says nothing of the person.
+ * alone is none: it begins at 1 again when the record is deleted. With `words` it names the email
+ * and not only the draft: Resend refuses other words under a name that it knows. That name goes to
+ * Resend, so it says nothing of the person.
  */
-const nameOf = (project: Project, { id, added, email }: Draft) =>
+const nameOf = (
+  project: Pick<Project, 'name'>,
+  { id, added, email }: Draft,
+  ...words: readonly string[]
+) =>
   crypto
     .createHash('sha256')
-    .update(JSON.stringify([project.name, id, added, email]))
+    .update(JSON.stringify([project.name, id, added, email, ...words]))
     .digest('hex');
+
+/** A draft without its try: the try did not go out, or the draft is closed. */
+function untried(draft: Draft): Draft {
+  const rest = { ...draft };
+  delete rest.tried;
+  return rest;
+}
+
+/**
+ * How long after the first try the same words can go to Resend again, in milliseconds. Resend
+ * keeps the name of an email for 24 hours, and sends nothing twice under one name. This is an hour
+ * less, so that no email reaches it too late.
+ */
+const AGAIN = 23 * 60 * 60 * 1000;
+
+/** True when one more try cannot make a second email. Gmail has nothing that would keep it from one. */
+function harmless({ at, through }: Tried, service: Service, now: Date): boolean {
+  const since = now.getTime() - Date.parse(at);
+  return through === 'resend' && service === 'resend' && since >= 0 && since < AGAIN;
+}
 
 /**
  * Writes down how a draft that waits ended. The record is read and written in one step, so a run
@@ -772,7 +814,7 @@ function close(project: Project, root: string, id: unknown, closed: Closed): Mar
     if (draft.closed) return not('closed', draft.closed.as);
     // Only the sending itself ends a draft that is on its way.
     if (!closed.through && outgoing.get(nameOf(project, draft)) === 'busy') return not('busy');
-    save(folder, { ...record, drafts: record.drafts.with(at, { ...draft, closed }) });
+    save(folder, { ...record, drafts: record.drafts.with(at, { ...untried(draft), closed }) });
     // From here on the record itself keeps the draft from going out.
     outgoing.delete(nameOf(project, draft));
     return { ok: true, signal: signalOf(folder, new Date(closed.at)) };
@@ -782,9 +824,29 @@ function close(project: Project, root: string, id: unknown, closed: Closed): Mar
 }
 
 /**
+ * Puts a try on the record of a draft that waits, or takes it away again. Null when that is done,
+ * and else the reason why not.
+ */
+function trying(project: Project, root: string, id: unknown, tried: Tried | null): string | null {
+  const folder = path.join(root, project.name);
+  try {
+    const record = load(folder);
+    const at = record?.drafts.findIndex((draft) => draft.id === id) ?? -1;
+    const draft = record?.drafts[at];
+    if (!record || !draft) return 'The draft is not in signal.json any more.';
+    const next = tried ? { ...draft, tried } : untried(draft);
+    save(folder, { ...record, drafts: record.drafts.with(at, next) });
+    return null;
+  } catch (error) {
+    return short(reason(error));
+  }
+}
+
+/**
  * Updates the subject and body of a waiting draft so the owner can personalize wording or add a
  * sign-off before sending. Validates length and plain-text constraints without touching closed or
- * outgoing drafts.
+ * outgoing drafts. A draft of which nobody can tell whether it went out is changed only with
+ * `unsent`, the word of the owner that it did not. Then it can be sent like any other.
  */
 export function edit(
   name: unknown,
@@ -812,8 +874,14 @@ export function edit(
     const draft = record.drafts[at];
     if (!draft) return not('gone');
     if (draft.closed) return not('closed', draft.closed.as);
-    if (outgoing.get(nameOf(project, draft)) === 'busy') return not('busy');
-    save(folder, { ...record, drafts: record.drafts.with(at, { ...draft, subject, body }) });
+    const held = outgoing.get(nameOf(project, draft));
+    if (held === 'busy') return not('busy');
+    if (held) return not('failed', 'This email went out, so its words stay as they are.');
+    if (draft.tried && words['unsent'] !== true) {
+      return not('failed', 'First say whether this email went out.');
+    }
+    const next = { ...untried(draft), subject, body };
+    save(folder, { ...record, drafts: record.drafts.with(at, next) });
     return { ok: true, signal: signalOf(folder, now) };
   } catch (error) {
     return not('failed', short(reason(error)));
@@ -843,7 +911,7 @@ export function mark(
 /** Gives one email to the server of a connection, as `post` in mail.ts does. Null when the server took it. */
 export type Post = (
   service: Service,
-  mail: Pick<Draft, 'subject' | 'body'> & { to: string },
+  mail: Pick<Draft, 'subject' | 'body'> & { to: string; tried?: string },
   once: string,
 ) => Promise<Unposted | null>;
 
@@ -851,7 +919,9 @@ export type Post = (
  * Sends one draft that waits through a connection of the owner, and writes down that it was sent.
  * The page names the draft and the connection, and gives no part of the email: it goes out as it
  * is on the disk. While it is on its way, the same draft is not sent a second time. When it did
- * not go out, or when nobody can tell, the draft waits as before.
+ * not go out, the draft waits as before. When nobody can tell, the draft waits with that try on its
+ * record, and is not sent again before the owner has looked. The try is written down before the
+ * email goes, so that the record has it also when the app is closed before an answer came.
  */
 export async function send(
   name: unknown,
@@ -869,21 +939,33 @@ export async function send(
   const draft = record.drafts.find((one) => one.id === id);
   if (!draft) return not('gone');
   if (draft.closed) return not('closed', draft.closed.as);
-  const once = nameOf(project, draft);
-  const held = outgoing.get(once);
+  const key = nameOf(project, draft);
+  const held = outgoing.get(key);
   if (held) return not(held);
-  outgoing.set(once, 'busy');
-  const mail = { to: draft.email, subject: draft.subject, body: draft.body };
+  const { email: to, subject, body, tried } = draft;
+  const start = now();
+  if (tried && !harmless(tried, service, start)) return not('unsure', tried.through);
+  if (!tried) {
+    const fault = trying(project, root, id, { at: start.toISOString(), through: service });
+    if (fault) return not('failed', fault);
+  }
+  outgoing.set(key, 'busy');
+  const mail = { to, subject, body, ...(tried && { tried: tried.at }) };
   // A failure without a reason can come after the email went out as well as before.
-  const why = await post(service, mail, once).catch(() => 'unsure' as const);
+  const why = await post(service, mail, nameOf(project, draft, subject, body)).catch(
+    () => 'unsure' as const,
+  );
   if (why) {
-    outgoing.delete(once);
+    // An earlier try stays: that nothing went out now says nothing of it. When the record cannot
+    // be written, this one stays too, and the owner looks once for nothing.
+    if (why !== 'unsure' && !tried) trying(project, root, id, null);
+    outgoing.delete(key);
     return not(why);
   }
   const closed: Closed = { at: now().toISOString(), as: 'sent', through: service };
   const did = close(project, root, id, closed);
   if (did.ok) return did;
-  outgoing.set(once, 'unwritten');
+  outgoing.set(key, 'unwritten');
   return not('unwritten');
 }
 
@@ -903,16 +985,16 @@ const field = (words: string) => encodeURIComponent(words.replace(/\p{Cs}/gu, '\
 
 /**
  * The `mailto:` link that opens a waiting draft in the mail program of the owner, or null. A
- * draft that was sent, or that GritShip sends now, has no link, so that it cannot go to the same
- * person twice, and one that was dismissed is not wanted. Of the address only a plus sign is
- * written as a code, because some mail programs read one as a space: `addressOf` let nothing
- * else pass that means something in a link.
+ * draft that was sent, that GritShip sends now, or that can have gone out in an earlier try has no
+ * link, so that it cannot go to the same person twice, and one that was dismissed is not wanted.
+ * Of the address only a plus sign is written as a code, because some mail programs read one as a
+ * space: `addressOf` let nothing else pass that means something in a link.
  */
 export function letter(name: unknown, id: unknown, root = projectsRoot): string | null {
   const found = draftAt(name, id, root);
-  if (!found || found.draft.closed) return null;
+  if (!found || found.draft.closed || found.draft.tried) return null;
   const { project, draft } = found;
-  if (outgoing.get(nameOf(project, draft)) === 'busy') return null;
+  if (outgoing.has(nameOf(project, draft))) return null;
   // The lines of a mail end with two characters.
   const body = draft.body.replaceAll('\n', '\r\n');
   const to = draft.email.replaceAll('+', '%2B');

@@ -1023,6 +1023,27 @@ describe('post', () => {
     expect((JSON.parse(asked[0]?.body ?? '') as { from: string }).from).not.toMatch(/[\r\n]/);
   });
 
+  it('gives an email that was tried before to nobody but Resend, through the connection of that try', async () => {
+    const { smtp, letters } = await gmail();
+    const { asked, api: address } = await resend();
+    await connect(google, { ...io, smtp });
+    await connect(api, io);
+    const to = { ...io, smtp, api: address };
+    const tried = new Date(at.getTime() + 60_000).toISOString();
+
+    expect(await post('gmail', { ...mail, tried }, once, to)).toBe('unsure');
+    expect(letters).toEqual([]);
+    expect(await post('resend', { ...mail, tried }, once, to)).toBeNull();
+    expect(asked).toHaveLength(1);
+    // The word about the first try is for GritShip alone.
+    expect(asked[0]?.body).not.toContain('tried');
+
+    // Connected again since, maybe with a key of another account.
+    await connect(api, { ...io, now: () => new Date(at.getTime() + 120_000) });
+    expect(await post('resend', { ...mail, tried }, once, to)).toBe('unsure');
+    expect(asked).toHaveLength(1);
+  });
+
   it('sends nothing without a connection, or without its secret', async () => {
     expect(await post('gmail', mail, once, io)).toBe('none');
     await connect(api, io);

@@ -468,6 +468,11 @@ export interface Mail {
   to: string;
   subject: string;
   body: string;
+  /**
+   * When this email was given to a server before, as an ISO date, where nobody can tell whether it
+   * went out then. Not there for the first try.
+   */
+  tried?: string;
 }
 
 /** The mail that an email answers: its name among all mails, and the names of those before it. */
@@ -515,7 +520,9 @@ function sendable({ to, subject, body }: Mail): boolean {
 /**
  * Gives one email to the server of a connection. Null when the server took it. For every reason
  * but `unsure`, the email did not go out. `once` names this email among all others: Resend sends
- * nothing twice under one name. Gmail has nothing like it.
+ * nothing twice under one name. Gmail has nothing like it. An email that was tried before goes only
+ * to Resend, and only through the connection of that try: the account of another key does not know
+ * the name, and would send the email again.
  */
 export async function post(
   service: Service,
@@ -527,6 +534,10 @@ export async function post(
   const kept = load(at.root)[service];
   if (!kept) return 'none';
   if (!sendable(mail)) return 'draft';
+  if (mail.tried !== undefined) {
+    const same = Date.parse(kept.added) <= Date.parse(mail.tried);
+    if (service !== 'resend' || !same) return 'unsure';
+  }
   let secret: string;
   try {
     secret = await at.unseal(Buffer.from(kept.secret, 'base64'));

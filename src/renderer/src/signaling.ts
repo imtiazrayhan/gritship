@@ -243,11 +243,32 @@ export function unsent(service: Service, why: Unsent, detail: string | null): st
         `The connection did not prove that it leads to ${name}, so GritShip did not use it. Something in your network can stand in between. Try another network.`,
       );
     case 'unsure':
-      return `GritShip cannot tell whether this email went out. No clear answer came from ${name}. Look ${gmail ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you try again. If the email is there, press "I sent it".${gmail ? '' : ' For 24 hours after the first try, Resend does not send this draft a second time.'}`;
+      // The app names the connection of an earlier try, where that is why nothing was sent now.
+      if (detail === (gmail ? 'resend' : 'gmail')) return unsent(detail, why, null);
+      return `GritShip cannot tell whether this email went out. No clear answer came from ${name}. Look ${gmail ? 'in the Sent folder of Gmail' : 'at your emails at resend.com/emails'} before you try again. If the email is there, press "I sent it". If it is not there, press "It did not go out".${gmail ? '' : ' For 23 hours after the first try you can also press "Send with Resend" again: Resend sends the same email only once.'}`;
     case 'unwritten':
       return 'The email went out, but GritShip could not write that into the file signal.json. Do not send it again. Press "I sent it" when the file can be written.';
   }
 }
+
+/**
+ * What there is to say of the sending of a draft. `posted` is what came of the last press. That
+ * nobody can tell whether the email went out stands on the record of the draft, so it is said for
+ * as long as it stands there, and no longer.
+ */
+export function standing({ tried, closed }: Draft, posted: Line | undefined): Line[] {
+  if (closed) return [];
+  const unclear = (service: Service) => unsent(service, 'unsure', null);
+  const last = posted && ![unclear('gmail'), unclear('resend')].includes(posted.text);
+  return [
+    ...(last ? [posted] : []),
+    ...(tried ? [{ text: unclear(tried.through), problem: true }] : []),
+  ];
+}
+
+/** True when a press can send a draft through a connection: see `harmless` in the engine. */
+export const sends = ({ tried }: Draft, service: Service) =>
+  !tried || (tried.through === 'resend' && service === 'resend');
 
 /** Why the app opened no mail program for a draft, or no page. */
 export function unopened(what: 'mail' | 'page'): string {

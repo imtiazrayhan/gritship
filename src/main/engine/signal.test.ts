@@ -1298,22 +1298,152 @@ describe('send', () => {
     expect(fs.statSync(file(root)).mode & 0o777).toBe(0o600);
   });
 
-  it('leaves the draft waiting when it did not go out, or when nobody can tell', async () => {
+  it('leaves the draft waiting as before when it did not go out', async () => {
     const root = waiting();
-    const before = fs.readFileSync(file(root), 'utf8');
-    for (const why of ['none', 'locked', 'draft', 'signin', 'offline', 'unsure'] as const) {
+    const before = known('thing', root, noon);
+    for (const why of ['none', 'locked', 'draft', 'signin', 'offline'] as const) {
       const { post } = way(why);
       expect(await send('thing', 1, 'resend', post, root, now)).toEqual({
         ok: false,
         why,
         detail: null,
       });
+      expect(known('thing', root, noon)).toEqual(before);
     }
-    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
     // Each try was free to be made again.
     expect(
       after(await send('thing', 1, 'resend', way().post, root, now)).drafts[0]?.closed?.as,
     ).toBe('sent');
+  });
+
+  /** A record on which nobody can tell whether draft 1 went out. */
+  const unclear = async (service: 'gmail' | 'resend', at = now) => {
+    const root = waiting();
+    await send('thing', 1, service, way('unsure').post, root, at);
+    return root;
+  };
+  const later = (hours: number) => () => new Date(noon.getTime() + hours * 3_600_000);
+
+  it('writes down that nobody can tell whether a draft went out', async () => {
+    const root = await unclear('gmail');
+
+    const tried = { at: noon.toISOString(), through: 'gmail' } as const;
+    expect(known('thing', root, noon).drafts).toEqual([old(1, { tried }), old(2)]);
+  });
+
+  it('sends a draft of an unclear try no second time, through neither connection', async () => {
+    const root = await unclear('gmail');
+    const { got, post } = way();
+    for (const service of ['gmail', 'resend'] as const) {
+      // The page is told which connection the unclear try went through.
+      expect(await send('thing', 1, service, post, root, later(48))).toEqual({
+        ok: false,
+        why: 'unsure',
+        detail: 'gmail',
+      });
+    }
+    expect(got).toEqual([]);
+    // No mail program gets it either.
+    expect(letter('thing', 1, root)).toBeNull();
+    expect(letter('thing', 2, root)).not.toBeNull();
+  });
+
+  it('gives the same words to Resend again within its 24 hours, when it sends nothing twice', async () => {
+    const root = await unclear('resend');
+    const { got, post } = way('offline', 'unsure', null);
+
+    // What did not go out now says nothing of the first try.
+    expect(await send('thing', 1, 'resend', post, root, later(1))).toMatchObject({
+      why: 'offline',
+    });
+    expect(known('thing', root, noon).drafts[0]?.tried?.at).toBe(noon.toISOString());
+    // The 24 hours count from the first try.
+    expect(await send('thing', 1, 'resend', post, root, later(2))).toMatchObject({ why: 'unsure' });
+    expect(known('thing', root, noon).drafts[0]?.tried?.at).toBe(noon.toISOString());
+    expect(await send('thing', 1, 'gmail', post, root, later(2))).toMatchObject({ why: 'unsure' });
+    expect(got).toHaveLength(2);
+
+    const did = after(await send('thing', 1, 'resend', post, root, later(22)));
+    expect(did.drafts[0]).toEqual(
+      old(1, { closed: { at: later(22)().toISOString(), as: 'sent', through: 'resend' } }),
+    );
+    expect(new Set(got.map(([, , once]) => once)).size).toBe(1);
+    // The connection has to be the one of the first try, and only mail.ts knows since when it is there.
+    expect(got.map(([, mail]) => mail.tried)).toEqual(Array(3).fill(noon.toISOString()));
+  });
+
+  it('gives Resend nothing again once it can have forgotten the first try', async () => {
+    const root = await unclear('resend');
+    const { got, post } = way();
+    for (const at of [later(23), later(24), later(-1)]) {
+      expect(await send('thing', 1, 'resend', post, root, at)).toMatchObject({ why: 'unsure' });
+    }
+    expect(got).toEqual([]);
+  });
+
+  it('knows of a try also when the app was closed before an answer came', async () => {
+    const root = waiting();
+    const { ends, post } = slow();
+    const going = send('thing', 1, 'gmail', post, root, now);
+
+    // On the disk before the server has the email. The page is told that it is on its way.
+    const saved = JSON.parse(fs.readFileSync(file(root), 'utf8')) as { drafts: Draft[] };
+    expect(saved.drafts[0]?.tried).toEqual({ at: noon.toISOString(), through: 'gmail' });
+    expect(known('thing', root, noon).drafts[0]).toEqual(old(1));
+
+    ends[0]?.(null);
+    expect(after(await going).drafts[0]?.tried).toBeUndefined();
+  });
+
+  it('gives no server an email when the try cannot be written down first', async () => {
+    const root = waiting();
+    const { got, post } = way();
+    fs.chmodSync(path.join(root, 'thing'), 0o500);
+    try {
+      expect(await send('thing', 1, 'gmail', post, root, now)).toMatchObject({
+        ok: false,
+        why: 'failed',
+      });
+    } finally {
+      fs.chmodSync(path.join(root, 'thing'), 0o700);
+    }
+    expect(got).toEqual([]);
+    // Nothing went out, so the draft is free to be sent.
+    expect((await send('thing', 1, 'gmail', post, root, now)).ok).toBe(true);
+  });
+
+  it('sends a draft again after the owner looked and said that it did not go out', async () => {
+    const root = await unclear('resend');
+    const words = { subject: 'Other words', body: 'Hello again.' };
+    // New words alone say nothing of the first try.
+    expect(edit('thing', 1, words, root, noon)).toMatchObject({ ok: false, why: 'failed' });
+    expect(known('thing', root, noon).drafts[0]?.subject).toBe(old(1).subject);
+
+    const said = after(edit('thing', 1, { ...words, unsent: true }, root, noon));
+    expect(said.drafts[0]).toEqual(old(1, words));
+    const { got, post } = way('unsure');
+    await send('thing', 1, 'resend', post, root, now);
+    const first = way('unsure');
+    await send('thing', 1, 'resend', first.post, waiting(), now);
+    // Resend refuses other words under a name that it knows.
+    expect(got[0]?.[2]).not.toBe(first.got[0]?.[2]);
+  });
+
+  it('closes a draft of an unclear try with what the owner says of it', async () => {
+    for (const as of ['sent', 'dismissed'] as const) {
+      const root = await unclear('gmail');
+      expect(after(mark('thing', 1, as, root, noon)).drafts[0]).toEqual(
+        old(1, { closed: { at: noon.toISOString(), as } }),
+      );
+    }
+  });
+
+  it('trusts no record with a try that does not show', () => {
+    const root = projects();
+    for (const tried of [{ at: 'yesterday', through: 'gmail' }, { at: ago(1) }, 'gmail']) {
+      put(root, { drafts: [{ ...old(1), tried }], last: null });
+      expect(known('thing', root, noon).readable).toBe(false);
+    }
   });
 
   it('refuses a second send of a draft while the first goes on, and lets another draft go', async () => {
@@ -1392,6 +1522,10 @@ describe('send', () => {
     put(root, whole);
     expect(await send('thing', 1, 'gmail', post, root, now)).toEqual(unwritten);
     expect(ends).toHaveLength(1);
+    expect(letter('thing', 1, root)).toBeNull();
+    // It went out with the words that it has, whatever the owner says of it.
+    const words = { subject: 'Other words', body: 'Hello again.', unsent: true };
+    expect(edit('thing', 1, words, root, noon)).toMatchObject({ ok: false, why: 'failed' });
     expect(after(mark('thing', 1, 'sent', root, noon)).drafts[0]?.closed?.as).toBe('sent');
   });
 
