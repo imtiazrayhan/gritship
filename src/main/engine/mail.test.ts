@@ -25,6 +25,7 @@ import {
   remove,
   respond,
   setSignature,
+  senders,
   thread,
   threads,
   type Io,
@@ -952,6 +953,102 @@ describe('post through Gmail', () => {
     expect(said).toEqual([]);
     await close();
     expect(await post('gmail', mail, once, { ...io, smtp })).toBe('offline');
+  });
+});
+
+function projectMail(project: string) {
+  const dir = path.join(io.root, 'projects', project);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'project.json'),
+    JSON.stringify({ site: 'https://example.com/' }),
+  );
+  return { ...io, project };
+}
+
+describe('project Resend', () => {
+  it('does not inherit a saved key and never sends for an unconnected project', async () => {
+    const a = projectMail('alpha');
+    const b = projectMail('beta');
+    await connect(api, io);
+    expect(known(io.root, 'alpha')).toEqual([]);
+    await connect({ ...api, address: 'a@example.com' }, a);
+    expect(known(io.root, 'beta')).toEqual([]);
+    expect(await checked(b)).toEqual([]);
+    expect(await post('resend', mail, once, b)).toBe('none');
+    expect(await threads(['example'], () => true, b)).toEqual({ ok: false, why: 'none' });
+    expect(known(io.root)[0]?.address).toBe(api.address);
+    expect(await connect(api, { ...io, project: '../alpha' })).toEqual({
+      ok: false,
+      why: 'failed',
+    });
+  });
+
+  it('copies a chosen encrypted key, with independent senders, signatures and removal', async () => {
+    const a = projectMail('alpha');
+    const b = projectMail('beta');
+    await connect(api, a);
+    setSignature('resend', 'Alpha', io.root, 'alpha');
+    const options = senders('beta', io.root);
+    expect(options).toEqual([
+      { project: 'alpha', address: api.address, name: '', added: at.toISOString() },
+    ]);
+    const reuse = options[0]!;
+    expect(await connect({ ...api, secret: '', reuse }, b)).toMatchObject({
+      ok: true,
+      connections: [{ address: api.address }],
+    });
+    expect(known(io.root, 'beta')[0]?.signature).toBeUndefined();
+    const other = 'other@example.net';
+    await connect({ ...api, secret: '', address: other, reuse }, b);
+    setSignature('resend', 'Beta', io.root, 'beta');
+    expect(known(io.root, 'alpha')[0]?.signature).toBe('Alpha');
+    remove('resend', io.root, 'alpha');
+    expect(known(io.root, 'alpha')).toEqual([]);
+    expect(await connect({ ...api, secret: '', reuse }, b)).toMatchObject({ ok: false });
+    expect(known(io.root, 'beta')[0]?.signature).toBe('Beta');
+    const server = await resend();
+    expect(await post('resend', mail, once, { ...b, api: server.api })).toBeNull();
+    expect(server.asked[0]?.headers.authorization).toBe('Bearer ' + KEY);
+    expect(JSON.parse(server.asked[0]!.body).from).toBe(other);
+  });
+
+  it('keeps Gmail shared while editing a project sender with its own saved key', async () => {
+    const a = projectMail('alpha');
+    projectMail('beta');
+    await signedIn();
+    await connect(api, a);
+    const reuse = senders('alpha', io.root)[0]!;
+    expect(reuse.project).toBe('alpha');
+    const changed = await connect({ ...api, secret: '', reuse, address: 'updated@example.net' }, a);
+    expect(changed).toMatchObject({
+      ok: true,
+      connections: [{ service: 'gmail' }, { service: 'resend', address: 'updated@example.net' }],
+    });
+    expect(known(io.root, 'beta')).toEqual(known(io.root));
+    expect(known(io.root)).toMatchObject([{ service: 'gmail' }]);
+    expect(await connect({ ...api, secret: '', reuse }, a)).toEqual({ ok: false, why: 'changed' });
+    expect(
+      await connect({ ...api, secret: '', reuse: { ...reuse, project: '../alpha' } }, a),
+    ).toEqual({ ok: false, why: 'changed' });
+  });
+
+  it('offers the old Preferences key explicitly and supports a separate account', async () => {
+    const a = projectMail('alpha');
+    const b = projectMail('beta');
+    await connect(api, io);
+    const reuse = senders('alpha', io.root)[0]!;
+    expect(reuse.project).toBeNull();
+    await connect({ ...api, secret: '', reuse }, a);
+    const second = KEY + 'second';
+    await connect({ ...api, secret: second }, b);
+    remove('resend', io.root);
+    const server = await resend();
+    for (const current of [a, b]) await post('resend', mail, once, { ...current, api: server.api });
+    expect(server.asked.map((x) => x.headers.authorization)).toEqual([
+      'Bearer ' + KEY,
+      'Bearer ' + second,
+    ]);
   });
 });
 
@@ -2418,6 +2515,22 @@ describe('the inboxes of Resend', () => {
   const paths = (asked: Asked[]) => asked.map(({ method, path }) => `${method} ${path}`);
 
   beforeEach(() => connect(api, io));
+
+  it('limits project reads and replies to the selected sender even with a shared key', async () => {
+    const local = projectMail('alpha');
+    await connect({ ...api, address: 'support@mail.example.com' }, local);
+    const { at, asked } = await serving();
+    const scoped = { ...at, project: 'alpha' };
+    const found = await threads(terms, whole, scoped);
+    expect(found).toMatchObject({ ok: true, conversations: [{ id: uid(1) + ':' + uid(11) }] });
+    const other = uid(2) + ':' + uid(21);
+    expect(await thread(other, terms, whole, scoped)).toEqual({ ok: false, why: 'gone' });
+    expect(await respond(other, 'sam@example.net', 'Thanks', terms, whole, scoped)).toEqual({
+      ok: false,
+      why: 'gone',
+    });
+    expect(asked.every((x) => x.method === 'GET' && !x.path?.includes(uid(2)))).toBe(true);
+  });
 
   describe('threads', () => {
     it('lists all of an inbox at the site of the product, and of another inbox what names a term', async () => {

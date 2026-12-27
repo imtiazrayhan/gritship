@@ -47,8 +47,8 @@ export const KINDS: Record<Service, Kind> = {
   resend: {
     name: 'Resend',
     about:
-      'Sends from an address of your own domain. GritShip can also read the inboxes of your Resend account, for the Mailbox of a project.',
-    how: `You need an API key of Resend. ${RESEND} A key that may only send is enough to send. To read your inboxes in the Mailbox, the key needs full access, and such a key can change everything in your Resend account. The sender address must be on a domain that you verified at resend.com/domains.`,
+      'Choose a sender for this project. With read access, Mailbox checks only the Resend inbox matching this address.',
+    how: `You need an API key of Resend. ${RESEND} A key that may only send is enough to send. To read the selected inbox in Mailbox, the key needs full access, and such a key can change everything in your Resend account. The sender address must be on a domain that you verified at resend.com/domains.`,
     address: 'Sender address',
     example: 'you@your-product.com',
     secret: 'API key',
@@ -56,13 +56,13 @@ export const KINDS: Record<Service, Kind> = {
     open: 'GritShip did not test this key when you connected it. The first email that you send shows whether it works.',
     wait: 'GritShip stores the key…',
     remove:
-      '"Remove" deletes the API key from this Mac. It stays valid at Resend until you delete it there.',
+      'Remove this saved key from App Preferences. Projects keep their copies. Revoke the key at Resend to stop all use.',
   },
 };
 
 /** What a mail connection is for, said above both. */
 export const ABOUT =
-  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product. It shows them to you in the Mailbox of a project, when you open that screen. An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent. With Resend, the Mailbox also shows the inboxes of your Resend account, when the key may read them. A connection is for all your projects.';
+  'Connect Gmail or Resend to send the drafts of Signal from GritShip. This is optional: without it you send a draft from your own mail program. Through Gmail, GritShip can also read the mails that name a product. It shows them to you in the Mailbox of a project, when you open that screen. An agent of your own gets them only where you switch Gmail on for a project and choose it for the agent. With Resend, Mailbox reads only the selected sender’s inbox when the key allows it. Gmail is shared across projects. Resend is optional for each project.';
 
 /** What happens with a secret, said before the user gives one. */
 export const KEEPING =
@@ -80,6 +80,8 @@ function reason(service: Service, why: Unconnected): string {
   const { name } = KINDS[service];
   const gmail = service === 'gmail';
   switch (why) {
+    case 'changed':
+      return 'The saved Resend key changed. Reopen Settings and choose a key again.';
     case 'address':
       return 'GritShip cannot send from this address. Write one email address, such as you@example.com.';
     case 'name':
@@ -91,7 +93,7 @@ function reason(service: Service, why: Unconnected): string {
     case 'keychain':
       return `GritShip could not encrypt the ${gmail ? 'app password' : 'API key'} with your keychain. If macOS asks whether GritShip may use the keychain, allow it. Then try again.`;
     case 'file':
-      return 'GritShip does not read the file ~/.gritship/mail.json, because somebody else can have written it: it is a link, or other users of this Mac can change it. Delete the file, then connect again.';
+      return 'Check the mail.json file for this connection. It is a link or other users can change it.';
     case 'signin':
       return gmail
         ? `Gmail did not take this sign-in. Usually what you typed is not an app password, or 2-Step Verification is off. ${GOOGLE} Check the address too.`

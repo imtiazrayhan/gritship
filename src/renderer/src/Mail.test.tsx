@@ -33,6 +33,43 @@ const buttons = (html: string) =>
   );
 
 describe('Account', () => {
+  it('offers new or saved keys and keeps a reused sender editable without a password', () => {
+    const sender = {
+      project: 'Alpha',
+      name: 'Sam',
+      address: 'sam@example.org',
+      added: connection.added,
+    };
+    const picker = {
+      project: 'Beta',
+      sources: [sender, { ...sender, project: null }],
+      choose: () => {},
+      selected: undefined,
+    };
+    const html = drawn({ service: 'resend', picker });
+    expect(html).toContain('Not connected');
+    expect(html).toContain('Enter a new API key');
+    expect(html).toContain('Alpha · sam@example.org');
+    expect(html).toContain('App Preferences · sam@example.org');
+    expect(html).toContain('type="password"');
+    const reused = drawn({ service: 'resend', picker: { ...picker, selected: sender } });
+    expect(reused).not.toContain('type="password"');
+    expect(reused).toContain('value="sam@example.org"');
+    expect(reused).toContain('Connect to this project');
+    const fields = {
+      elements: {
+        namedItem: (key: string) => ({ value: key === 'name' ? 'Taylor' : 'beta@example.org' }),
+      },
+    };
+    expect(typed(fields as unknown as HTMLFormElement, 'resend', sender)).toEqual({
+      service: 'resend',
+      secret: '',
+      reuse: sender,
+      address: 'beta@example.org',
+      name: 'Taylor',
+    });
+  });
+
   it('asks for an address, a secret that nobody can read on the screen, and a name', () => {
     for (const service of ['gmail', 'resend'] as const) {
       const html = drawn({ service });

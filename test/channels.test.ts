@@ -142,15 +142,21 @@ describe('the channels between the page and the app', () => {
 
     // `vault` is named where it is written, in these two channels, in the run of an agent of the
     // owner, in the doors of the Mailbox, three for each service, and for Pulse and product outcomes outside mail.
-    expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
+    expect(main).toContain(
+      "answer('mail:connect', (form, project) => connectMail(form, { ...vault, project }));",
+    );
     expect(main).toMatch(
-      /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
+      /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, \{ \.\.\.vault, project: name \}\)\),?\s+\);/,
     );
     expect(main).toMatch(
       /const startAgent = \(name: unknown, id: unknown\) =>\s+runAgent\(name, id, \{ inbox: \(terms\) => readMail\(terms, vault\) \}\);/,
     );
     expect(main).toMatch(
-      /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+resend: \{\s+list: \(terms, whole\) => threads\(terms, whole, vault\),\s+read: \(id, terms, whole\) => thread\(id, terms, whole, vault\),\s+answer: \(id, to, text, terms, whole\) => respond\(id, to, text, terms, whole, vault\),\s+\},\s+\};/,
+      /const doors = \(project: unknown\): Doors => \(\{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+resend: \{\s+list: \(terms, whole\) => threads\(terms, whole, \{ \.\.\.vault, project \}\),\s+read: \(id, terms, whole\) => thread\(id, terms, whole, \{ \.\.\.vault, project \}\),\s+answer: \(id, to, text, terms, whole\) =>\s+respond\(id, to, text, terms, whole, \{ \.\.\.vault, project \}\),\s+\},\s+\}\);/,
+    );
+    expect(main).toContain("answer('mailbox:known', (name) => mailboxOf(name, doors(name)));");
+    expect(main).toContain(
+      "answer('mailbox:read', (name, service, id) => talk(name, service, id, doors(name)));",
     );
     expect(main).toContain('const searchPulse = pulse(vault);');
     expect(main).toContain('const productOutcomes = outcomes(vault);');
@@ -158,7 +164,7 @@ describe('the channels between the page and the app', () => {
     expect(main.match(/\bvault\b/g)).toHaveLength(12);
     // The door that sends an answer is used in one channel, with what the page gave and no more.
     expect(main).toMatch(
-      /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\),?\s+\);/,
+      /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\(name\)\),?\s+\);/,
     );
     expect(main.match(/\banswerTalk\b/g)).toHaveLength(2);
     expect(main.match(/\banswerMail\b/g)).toHaveLength(2);

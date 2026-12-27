@@ -519,7 +519,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       (services) => set({ facts: { ...state.facts, services } }),
       () => {},
     );
-    void app.mail.known().then(
+    void app.mail.known(name).then(
       (mail) => set({ facts: { ...state.facts, mail } }),
       // Without them the page is as it is for a user who connected none.
       () => set({ facts: { ...state.facts, mail: [] } }),
@@ -941,7 +941,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         ['mail', () => ({ at: form.service, text: BROKEN })],
         async () => {
           const older = (state.facts.mail ?? []).some(({ service }) => service === form.service);
-          const did = await app.mail.connect(form);
+          const did = await app.mail.connect(form, name);
           if (did.ok) joined(did.connections);
           else say('mail', { at: form.service, text: snag(form.service, did.why, older) });
         },
@@ -949,14 +949,14 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     // `doing.mail` stands for a sign-in, and the card says so. A removal is done at once.
     disconnect: (service) => {
       say('mail', null);
-      void app.mail.remove(service).then(
+      void app.mail.remove(service, name).then(
         (mail) => joined(mail),
         () => say('mail', { at: service, text: BROKEN }),
       );
     },
     signature: (service, text) => {
       say('mail', null);
-      void app.mail.signature(service, text).then(
+      void app.mail.signature(service, text, name).then(
         (mail) => take({ mail }),
         () => say('mail', { at: service, text: BROKEN }),
       );

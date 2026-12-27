@@ -145,6 +145,27 @@ describe('openDesk', () => {
     expect(desk.now().facts.mail).toEqual([]);
   });
 
+  it('names the active project when looking up, connecting, signing and removing Resend', async () => {
+    const mail = {
+      known: vi.fn(async () => []),
+      connect: vi.fn(async () => ({ ok: true, connections: [] })),
+      signature: vi.fn(async () => []),
+      remove: vi.fn(async () => []),
+    };
+    const desk = openDesk(project, app({ mail }));
+    desk.listen(() => {});
+    await settle();
+    expect(mail.known).toHaveBeenCalledWith(project.name);
+    const form: Form = { service: 'resend', address: 'a@example.org', name: '', secret: 'secret' };
+    desk.acts.connect(form);
+    await settle();
+    desk.acts.signature('resend', 'Thanks');
+    desk.acts.disconnect('resend');
+    expect(mail.connect).toHaveBeenCalledWith(form, project.name);
+    expect(mail.signature).toHaveBeenCalledWith('resend', 'Thanks', project.name);
+    expect(mail.remove).toHaveBeenCalledWith('resend', project.name);
+  });
+
   it('keeps no secret of a mail form, whether the connection was made or not', async () => {
     const seen: string[] = [];
     const connect = vi.fn(() => Promise.reject(new Error('the server said s3cret-word')));
@@ -153,7 +174,7 @@ describe('openDesk', () => {
     const form = { service: 'gmail', address: 'a@example.com', name: '', secret: 's3cret-word' };
     desk.acts.connect(form as Form);
     await settle();
-    expect(connect).toHaveBeenCalledWith(form);
+    expect(connect).toHaveBeenCalledWith(form, project.name);
     expect(desk.now().said.mail).toEqual({ at: 'gmail', text: BROKEN });
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.join()).not.toContain('s3cret-word');
