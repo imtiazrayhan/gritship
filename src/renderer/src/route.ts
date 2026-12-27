@@ -18,6 +18,8 @@ export const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[
 /** What names a conversation at its service, as far as an address can hold it. The app checks the rest. */
 const TALK = /^[\w.:-]{1,120}$/;
 
+const MEASUREMENTS = ['posthog', 'stripe', 'sentry', 'search'] as const;
+export type Measurement = (typeof MEASUREMENTS)[number];
 /** A screen of one project. */
 export type Place =
   /**
@@ -39,7 +41,7 @@ export type Place =
   | { on: 'new-agent' }
   | { on: 'chats' }
   | { on: 'chat'; id: number }
-  | { on: 'settings' };
+  | { on: 'settings'; connect?: Measurement };
 
 export type Route =
   | { at: 'projects' }
@@ -70,8 +72,11 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       return { on: 'tasks', tab: oneOf(TASKS, asked.get('tab')) ?? 'open' };
     }
     case 'changes':
-    case 'settings':
       return { on: first };
+    case 'settings': {
+      const connect = oneOf(MEASUREMENTS, asked.get('connect'));
+      return connect ? { on: first, connect } : { on: first };
+    }
     case 'drafts': {
       const tab = oneOf(DRAFTS, asked.get('tab')) ?? 'waiting';
       return { on: 'drafts', tab, id: numbered(second) };
@@ -150,8 +155,9 @@ function pathOf(place: Place): string {
     case 'new-agent':
       return '/agents/new';
     case 'changes':
+      return '/changes';
     case 'settings':
-      return `/${place.on}`;
+      return place.connect ? '/settings?connect=' + place.connect : '/settings';
   }
 }
 

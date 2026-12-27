@@ -73,6 +73,8 @@ describe('SettingsScreen', () => {
     expect(titles(drawn())).toEqual([
       'What GritShip understood',
       'Suggested agents',
+      'Product outcomes',
+      'Pulse · Organic search',
       'Mail',
       'Services',
       'Project',
@@ -146,6 +148,8 @@ describe('SettingsScreen', () => {
 
     expect(titles(html)).toEqual([
       'What GritShip understood',
+      'Product outcomes',
+      'Pulse · Organic search',
       'Mail',
       'Services',
       'Project',
@@ -297,4 +301,13 @@ describe('SettingsScreen', () => {
     );
     expect(part(html, 'Project')).toContain('>Remove project</button>');
   });
+});
+
+it('keeps optional mail and service forms folded until a connection or setting is in use', () => {
+  expect(drawn({ known: { services: { github: false, gmail: false, speed: false } } })).toContain(
+    '<details class="shut optional-services">',
+  );
+  expect(drawn({ known: { mail: [gmail] } })).toContain(
+    '<details class="shut optional-services" open="">',
+  );
 });

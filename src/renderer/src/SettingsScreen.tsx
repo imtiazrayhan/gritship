@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Helm } from '../../shared/helm';
 import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Desk, Screen } from './desk';
 import { Facts } from './Facts';
+import { OutcomesPanel } from './OutcomesPanel';
+import { PulsePanel } from './PulsePanel';
 import { Mail } from './Mail';
 import { Badge, Columns, Head, More, Panel, PLAIN, Said } from './Parts';
 import { AGAIN, blocked, BUILT, byline, follows, promise, READING } from './reading';
-import { hashOf } from './route';
+import { hashOf, type Measurement } from './route';
 import { Services } from './Services';
 import { ToolList } from './ToolsScreen';
 import './settings.css';
@@ -272,7 +274,23 @@ function RemoveProject({
 }
 
 /** What GritShip understood, the mail connections, the services and the project itself. */
-export function SettingsScreen({ desk, state, ai }: Screen) {
+export function SettingsScreen({
+  desk,
+  state,
+  ai,
+  connect,
+}: Screen & { connect?: Measurement | undefined }) {
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!connect) return;
+    // App resets the new screen to its top after the child effects.
+    const frame = requestAnimationFrame(() => {
+      const summary = target.current?.querySelector<HTMLElement>('details[open] > summary');
+      (summary ?? target.current)?.scrollIntoView({ block: 'start' });
+      summary?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [connect]);
   const { project, acts } = desk;
   const { facts, doing, said } = state;
   const { profile, helm, release, services, mail } = facts;
@@ -334,30 +352,52 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
             )}
             {/* A turn of a switch says nothing when it worked. */}
             <Said line={said.helm?.problem ? said.helm : null} />
-            <Mail
-              connections={mail}
-              busy={doing.mail ?? null}
-              said={said.mail ?? null}
-              connect={acts.connect}
-              remove={acts.disconnect}
-              signature={acts.signature}
-            />
-            {/* Without the connections the switch of Gmail would say that there is none. */}
-            {services && mail && (
-              <Panel title="Services">
-                <Services
-                  services={services}
-                  repo={project.repo !== null}
-                  page={project.repo ? (release?.url ?? null) : project.site}
-                  released={project.repo !== null && release?.on === true}
-                  connected={mail.some(({ service }) => service === 'gmail')}
-                  doing={doing.services === true}
-                  said={said.services ?? null}
-                  turn={acts.serve}
-                  time={acts.speed}
-                />
-              </Panel>
-            )}
+            <div ref={connect && connect !== 'search' ? target : undefined}>
+              <OutcomesPanel
+                key={project.name}
+                name={project.name}
+                settings
+                preferred={connect === 'search' ? undefined : connect}
+              />
+            </div>
+            <div ref={connect === 'search' ? target : undefined}>
+              <PulsePanel
+                key={project.name}
+                name={project.name}
+                settings
+                expand={connect === 'search'}
+              />
+            </div>
+            <details
+              className="shut optional-services"
+              open={!!mail?.length || !!services?.github || !!services?.gmail || !!services?.speed}
+            >
+              <summary>Mail and other services · Optional</summary>
+              <Mail
+                connections={mail}
+                busy={doing.mail ?? null}
+                said={said.mail ?? null}
+                connect={acts.connect}
+                remove={acts.disconnect}
+                signature={acts.signature}
+              />
+              {/* Without the connections the switch of Gmail would say that there is none. */}
+              {services && mail && (
+                <Panel title="Services">
+                  <Services
+                    services={services}
+                    repo={project.repo !== null}
+                    page={project.repo ? (release?.url ?? null) : project.site}
+                    released={project.repo !== null && release?.on === true}
+                    connected={mail.some(({ service }) => service === 'gmail')}
+                    doing={doing.services === true}
+                    said={said.services ?? null}
+                    turn={acts.serve}
+                    time={acts.speed}
+                  />
+                </Panel>
+              )}
+            </details>
           </>
         }
         side={

@@ -38,6 +38,8 @@ const places: [Place, string][] = [
   [{ on: 'agent', who: 4 }, '/agents/4'],
   [{ on: 'new-agent' }, '/agents/new'],
   [{ on: 'settings' }, '/settings'],
+  [{ on: 'settings', connect: 'stripe' }, '/settings?connect=stripe'],
+  [{ on: 'settings', connect: 'search' }, '/settings?connect=search'],
 ];
 
 describe('the address of a screen', () => {

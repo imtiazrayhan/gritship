@@ -6,6 +6,7 @@ import { changes } from './counting';
 import { working, type Screen } from './desk';
 import { Every, Give } from './Lead';
 import { Badge, Panel, Rows, Two, type Stat } from './Parts';
+import { PulsePanel } from './PulsePanel';
 import { blocked } from './reading';
 import { to } from './route';
 import { listed, nextOf, parted, passed } from './running';
@@ -108,26 +109,29 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       said={[...open, ...faults]}
       more={more}
       below={
-        contentList.length > 0 && (
-          <Panel title="Latest content changes">
-            <Rows
-              head={['Change', 'Checks', 'Pull request']}
-              cols="minmax(0, 1fr) 144px 88px"
-              items={contentList.map((task) => ({
-                key: task.id,
-                href: to(project.name, { on: 'task', id: task.id }),
-                cells: [
-                  <Two title={task.title} sub={`Task ${task.id}`} />,
-                  checks(task),
-                  pull(task),
-                ],
-              }))}
-            />
-            <a className="foot" href={to(project.name, { on: 'changes' })}>
-              Show all changes
-            </a>
-          </Panel>
-        )
+        <>
+          <PulsePanel name={project.name} key={project.name} tasks={tasks} />
+          {contentList.length > 0 && (
+            <Panel title="Latest content changes">
+              <Rows
+                head={['Change', 'Checks', 'Pull request']}
+                cols="minmax(0, 1fr) 144px 88px"
+                items={contentList.map((task) => ({
+                  key: task.id,
+                  href: to(project.name, { on: 'task', id: task.id }),
+                  cells: [
+                    <Two key="change" title={task.title} sub={`Task ${task.id}`} />,
+                    checks(task),
+                    pull(task),
+                  ],
+                }))}
+              />
+              <a className="foot" href={to(project.name, { on: 'changes' })}>
+                Show all changes
+              </a>
+            </Panel>
+          )}
+        </>
       }
       action={
         <button

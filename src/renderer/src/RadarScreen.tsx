@@ -1,3 +1,4 @@
+import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { AgentScreen } from './AgentScreen';
 import { dayOf, filed, runsOf, type Run } from './counting';
 import { working, type Screen } from './desk';
@@ -69,6 +70,7 @@ export function RadarScreen({ desk, state, ai }: Screen) {
     <AgentScreen
       desk={desk}
       state={state}
+      below={<BrowserChecksPanel key={project.name} name={project.name} />}
       who="radar"
       name="Radar"
       sub="Looks at the product as it is now and adds what is worth doing as tasks."
