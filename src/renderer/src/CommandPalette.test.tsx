@@ -16,6 +16,11 @@ const beta: Project = {
   site: 'https://beta.example/',
 };
 
+const drawn = () =>
+  renderToStaticMarkup(
+    <CommandPalette open={true} projects={[alpha, beta]} activeProject={alpha} close={() => {}} />,
+  );
+
 describe('CommandPalette', () => {
   it('builds project screens, agents, project switches, and global destinations', () => {
     const items = buildCommands([alpha, beta], alpha);
@@ -53,17 +58,25 @@ describe('CommandPalette', () => {
       ),
     ).toBe('');
 
-    const html = renderToStaticMarkup(
-      <CommandPalette
-        open={true}
-        projects={[alpha, beta]}
-        activeProject={alpha}
-        close={() => {}}
-      />,
-    );
+    const html = drawn();
     expect(html).toContain('aria-label="Command palette"');
     expect(html).toContain('Add new task');
     expect(html).toContain('Switch project: beta');
     expect(html).toContain('⌘N');
+  });
+
+  // The field keeps the focus, and names the row that Enter opens.
+  it('is a field with a list of choices, and no choice holds a button', () => {
+    const html = drawn();
+    const field = /<input[^>]*>/.exec(html)?.[0] ?? '';
+    const [, controls] = /aria-controls="([^"]*)"/.exec(field) ?? [];
+    const [, active] = /aria-activedescendant="([^"]*)"/.exec(field) ?? [];
+    const choices = [...html.matchAll(/<li id="([^"]*)" role="option" aria-selected="([^"]*)"/g)];
+
+    expect(field).toContain('role="combobox" aria-expanded="true"');
+    expect(html).toMatch(new RegExp(`<ul id="${controls}"[^>]* role="listbox" aria-label="[^"]+"`));
+    expect(choices).toHaveLength(buildCommands([alpha, beta], alpha).length);
+    expect(choices.filter(([, , on]) => on === 'true').map(([, id]) => id)).toEqual([active]);
+    expect(html).not.toContain('<button');
   });
 });

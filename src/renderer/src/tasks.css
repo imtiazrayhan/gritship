@@ -332,7 +332,6 @@
   gap: 7px;
   font-size: 13px;
   color: var(--ink);
-  cursor: pointer;
 }
 
 .check input {
@@ -409,6 +408,12 @@
 .task-row-wrap:hover .quick-acts,
 .task-row-wrap:focus-within .quick-acts {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-acts {
+    transition: none;
+  }
 }
 
 .quick-btn {
