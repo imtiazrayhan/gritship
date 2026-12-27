@@ -21,6 +21,15 @@ export interface Profile {
   about: string;
   /** Who it is for. The user can correct it. */
   audience: string;
+  /** What the project itself supports. Older readings omit this. */
+  intelligence?: {
+    value: string;
+    market: string;
+    advantage: string;
+    alternatives: string;
+    stage: 'development' | 'launch' | 'growth' | 'maturity' | 'unknown';
+    evidence: string;
+  };
   /** What it is built with. Empty when that did not show. */
   stack: string[];
   /** Every agent of the app, in the order shown. */
