@@ -77,6 +77,11 @@ export interface Step {
    * a step says nothing about the change, and the checks after it ran.
    */
   alone?: true;
+  /**
+   * There on a step that ended well without one test, although the repo has a file with tests:
+   * each was skipped, or none was chosen. Such a step does not prove that the change works.
+   */
+  empty?: true;
 }
 
 /** Why no check ran on a change. */

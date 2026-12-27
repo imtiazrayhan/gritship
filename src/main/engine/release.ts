@@ -11,6 +11,7 @@ import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { halted } from './exec';
+import { ask, only, visit, type Asking } from './outer';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -92,16 +93,26 @@ export function namePage(folder: string, url: unknown): boolean {
  * True when a page answers as it does for a visitor: with the page, also after the site sent
  * the visitor on. An error page is no answer, and neither is a page that asks for a sign-in.
  * Nothing of the page is read or kept.
+ *
+ * The host of the address is called wherever it is. The owner named it, and in a private network
+ * with names of its own it can have an address of that network. A release must not be undone for
+ * that. A page that sends its visitors to a machine of such a network does not answer.
  */
-export async function fine(url: string, timeout = 15_000): Promise<boolean> {
+export async function fine(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
-    return response.ok;
+    const status = await visit(url, { timeout, known: known ?? only(url) });
+    return status >= 200 && status < 300;
   } catch {
     return false;
   }
 }
+
+/** The same for a page that the owner names now. That one has to be on the internet itself. */
+const fineOutside = (url: string) => fine(url, undefined, () => false);
 
 /**
  * True when this Mac reaches the internet now. GitHub is asked, because an undo of a release
@@ -121,14 +132,17 @@ export async function online(url = 'https://github.com/', timeout = 10_000): Pro
   }
 }
 
-/** Where a page sends a visitor on to, or null when it sends the visitor nowhere. */
-export async function onward(url: string, timeout = 15_000): Promise<string | null> {
+/**
+ * Where a page sends a visitor on to, or null when it sends the visitor nowhere. No machine in
+ * the network of this Mac is asked: a site can name one as its next page.
+ */
+export async function onward(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<string | null> {
   try {
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
-    return response.status >= 300 && response.status < 400
-      ? response.headers.get('location')
-      : null;
+    return (await ask(url, { timeout, known })).onward;
   } catch {
     return null;
   }
@@ -213,7 +227,7 @@ export async function turn(
   url: unknown,
   io: Partial<Io> = {},
 ): Promise<Turned> {
-  const { root = projectsRoot, look = fine } = io;
+  const { root = projectsRoot, look = fineOutside } = io;
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);
@@ -257,7 +271,7 @@ export function choose(name: unknown, script: unknown, root = projectsRoot): Tur
  * If Auto-deploy is currently on, verifies the new URL answers before switching.
  */
 export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}): Promise<Turned> {
-  const { root = projectsRoot, look = fine } = io;
+  const { root = projectsRoot, look = fineOutside } = io;
   const project = find(name, root);
   if (!project) return { ok: false, why: 'unknown', release: OFF };
   const folder = path.join(root, project.name);

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -10,17 +10,21 @@ import {
   check,
   FREE,
   gate,
+  HELD,
   installer,
   KNOWN,
   listenersOf,
   marksOf,
+  openGate,
   plan,
   rules,
   shut,
   switched,
   tidy,
   tools,
+  type Gate,
   type Installer,
+  type Live,
   type Manager,
   type Shut,
   type Tools,
@@ -583,7 +587,7 @@ describe('rules', () => {
 
     expect(text).toContain('(deny default)\n');
     expect(text).toContain(
-      '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))',
+      '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/Library/Application Support") (subpath "/opt/homebrew/var") (subpath "/usr/local/var") (subpath "/opt/homebrew/etc") (subpath "/usr/local/etc"))',
     );
     // The folders above the box can be asked for, and not listed.
     expect(text).toContain(
@@ -594,6 +598,23 @@ describe('rules', () => {
     // One service of the system is open, and no other.
     expect(text.match(/mach-lookup/g)).toHaveLength(1);
     expect(text).not.toMatch(/allow default|job-creation|appleevent|lsopen/);
+  });
+
+  it('lets no step ask what another program was started with', () => {
+    for (const phase of ['check', 'live', 'install', 'audit'] as const) {
+      const rows = rules({ ...base, phase, port: 50123 }).split('\n');
+      // The last line that fits a question counts, so the order is a part of the rule. The own
+      // programs stay open to a step: node ends at once when it cannot ask about itself.
+      const from = rows.indexOf('(allow sysctl-read)');
+      expect(rows.slice(from, from + 5)).toEqual([
+        '(allow sysctl-read)',
+        '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+        '(deny process-info*)',
+        '(allow process-info* (target same-sandbox))',
+        '(allow process-info-listpids)',
+      ]);
+      expect(rows.filter((row) => /sysctl|process-info/.test(row))).toHaveLength(5);
+    }
   });
 
   it('lets a check start programs, and gives it no network while the taken ports are not known', () => {
@@ -740,7 +761,8 @@ describe('rules', () => {
     ] as const) {
       const rows = rules({ ...audit, installer }).split('\n');
       const of = (word: string) => rows.filter((row) => row.startsWith(`(allow ${word}`));
-      expect(of('process')).toEqual([`(allow process-exec (literal "${start}"))`]);
+      expect(of('process-exec')).toEqual([`(allow process-exec (literal "${start}"))`]);
+      expect(of('process-fork')).toEqual([]);
       expect(of('network')).toEqual(['(allow network-outbound (remote tcp "localhost:50123"))']);
       // The copy itself is read, and never changed.
       expect(of('file-write*')).toEqual([
@@ -994,6 +1016,34 @@ describe('check', () => {
     expect(did.ran && did.steps[0]).not.toHaveProperty('alone');
   });
 
+  it('marks a script that ended well and ran no test, in a repo that has some', async () => {
+    const none = '      Tests  3 skipped (3)\n';
+    const tested = repoOf({
+      'package.json': pack({ lint: 'eslint .', test: 'vitest run' }),
+      'package-lock.json': lock,
+      'src/a.test.ts': '',
+    });
+    const emptyOf = async (end: Partial<ExecResult>, fill = tested, live?: Live) => {
+      const did = await check(fill, runner({ test: end }).io, live);
+      return did.ran ? did.steps.filter((step) => step.empty).map((step) => step.name) : null;
+    };
+
+    expect(await emptyOf({ out: none })).toEqual(['test']);
+    // Jest prints on the other stream.
+    expect(await emptyOf({ err: 'No tests found, exiting with code 0\n' })).toEqual(['test']);
+    const live = { script: 'test', url: 'https://thing.example/', hosts: ['thing.example:443'] };
+    expect(await emptyOf({ out: none }, tested, live)).toEqual(['test']);
+
+    // A test ran, the script is no tool for tests, or it failed.
+    expect(await emptyOf({ out: '      Tests  1 passed | 3 skipped (4)\n' })).toEqual([]);
+    expect(await emptyOf({ out: 'ok\n' })).toEqual([]);
+    expect(await emptyOf({ code: 1, out: none })).toEqual([]);
+    // There is no test that could run.
+    expect(await emptyOf({ out: none }, full)).toEqual([]);
+    // The start is missing, and it can name a test that ran.
+    expect(await emptyOf({ out: none.padStart(200_000, 'x\n') })).toEqual([]);
+  });
+
   it('writes no failure down for a check that the owner stopped', async () => {
     // 130 is how a program ends that the Stop button of the project stopped.
     const { steps, io } = runner({ lint: { code: 130, err: 'Stopped by user.' } });
@@ -1072,7 +1122,14 @@ describe('check', () => {
         'yarn.lock',
         '# yarn lockfile v1\n',
         node,
-        () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+        // Two installs of yarn 1 at once break each other's downloads. This one waits for the other.
+        (cache: string) => [
+          'install',
+          '--frozen-lockfile',
+          '--ignore-scripts',
+          '--mutex',
+          `file:${cache}/.turn`,
+        ],
         'yarn',
       ],
       ['yarn.lock', yarn4, node, () => ['install', '--immutable', '--mode=skip-build'], null],
@@ -1108,6 +1165,30 @@ describe('check', () => {
       expect(fs.readdirSync(io.caches)).toEqual(own ? [own] : []);
       expect(fs.readdirSync(io.temp)).toEqual([]);
     }
+  });
+
+  it('lets a yarn before 4 through the gate without its word, and no other tool', async () => {
+    const late = {
+      'package.json': pack({ test: 'x' }),
+      'yarn.lock': '__metadata:\n  version: 8\n',
+    };
+    const freed = async (major: number, files: Record<string, string> = late) => {
+      const { io } = runner();
+      let free = 0;
+      const door = { port: 50123, pass: 'word', close: () => {}, free: () => void free++ };
+      await check(repoOf(files), {
+        ...io,
+        installer: installerOf(io.installer, { major }),
+        gate: () => Promise.resolve(door),
+      });
+      return free;
+    };
+
+    expect(await freed(2)).toBe(1);
+    expect(await freed(3)).toBe(1);
+    expect(await freed(4)).toBe(0);
+    expect(await freed(1, { ...late, 'yarn.lock': '# yarn lockfile v1\n' })).toBe(0);
+    expect(await freed(10, { 'package.json': pack({ test: 'x' }), 'pnpm-lock.yaml': 'x' })).toBe(0);
   });
 
   it('switches the scripts off by the older name of the option for yarn 2', async () => {
@@ -1552,6 +1633,24 @@ describe('check', () => {
       });
     });
 
+    it('does not say that a script failed when the site has an address in the network of this Mac', async () => {
+      const failed = { 'test:live': { code: 1, err: 'fetch failed' } };
+      const tried = async (inner: boolean, how: typeof failed | undefined) => {
+        const { steps, io } = runner(how);
+        const door = { port: 50123, pass: 'word', close: () => {}, inner: () => inner };
+        const did = await check(files, { ...io, gate: () => Promise.resolve(door) }, live);
+        // Both steps that have a gate get its word.
+        expect(steps.map((step) => step.pass)).toEqual(['word', 'word']);
+        return did;
+      };
+
+      const did = await tried(true, failed);
+      expect(did).toMatchObject({ ran: false, why: 'failed' });
+      expect(!did.ran && did.detail).toMatch(/network of this Mac/);
+      expect(await tried(false, failed)).toMatchObject({ ran: true, steps: [{ ok: false }] });
+      expect(await tried(true, undefined)).toMatchObject({ ran: true, steps: [{ ok: true }] });
+    });
+
     it('says that the script did not run when the commit has none of that name', async () => {
       const without: Record<string, string>[] = [{ lint: 'eslint .' }, { 'test:live': ' ' }];
       for (const scripts of without) {
@@ -1712,7 +1811,14 @@ async function serving(word: string) {
   return { port: (server.address() as net.AddressInfo).port, close: () => server.close() };
 }
 
-/** Says to a gate what a client of https says to a proxy, and returns what comes back. */
+/** A gate that also passes calls on to this Mac, where the servers of a test stand in for far hosts. */
+const near = (...hosts: string[]) =>
+  openGate(hosts, { dial: (host, port) => net.connect(port, host) });
+/** What a client of https says to a proxy for a way to a host. */
+const connectTo = (host: string, { pass }: Pick<Gate, 'pass'>) =>
+  `CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\nProxy-Authorization: Basic ${Buffer.from(`x:${pass}`).toString('base64')}\r\n\r\n`;
+
+/** Says something to a gate, and returns what comes back. */
 function through(port: number, first: string, then = '', host = '127.0.0.1'): Promise<string> {
   return new Promise((resolve) => {
     let got = '';
@@ -1738,17 +1844,16 @@ describe.skipIf(!online)('gate', () => {
   it('passes a connection on to its host, and to no other', async () => {
     const far = await serving('far');
     const other = await serving('other');
-    const door = await gate(`127.0.0.1:${far.port}`);
-    const ask = (host: string) => `CONNECT ${host} HTTP/1.1\r\nHost: ${host}\r\n\r\n`;
+    const door = await near(`127.0.0.1:${far.port}`);
 
     try {
-      expect(await through(door.port, ask(`127.0.0.1:${far.port}`), 'hello')).toBe(
+      expect(await through(door.port, connectTo(`127.0.0.1:${far.port}`, door), 'hello')).toBe(
         'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
       );
-      expect(await through(door.port, ask(`127.0.0.1:${other.port}`), 'hello')).toBe(
+      expect(await through(door.port, connectTo(`127.0.0.1:${other.port}`, door), 'hello')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
-      expect(await through(door.port, ask('registry.npmjs.org:443'), 'hello')).toBe(
+      expect(await through(door.port, connectTo('registry.npmjs.org:443', door), 'hello')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
       // A request that is no tunnel is not sent on, to its host or to any other.
@@ -1764,12 +1869,104 @@ describe.skipIf(!online)('gate', () => {
     }
   });
 
+  it('passes nothing on for a program that does not have its word', async () => {
+    const far = await serving('far');
+    const host = `127.0.0.1:${far.port}`;
+    const door = await near(host);
+    // The gate of a second check that runs at the same time.
+    const second = await near(host);
+
+    try {
+      expect(second.pass).not.toBe(door.pass);
+      expect(door.pass).toMatch(/^[\da-f]{32}$/);
+      for (const ask of [
+        `CONNECT ${host} HTTP/1.1\r\n\r\n`,
+        connectTo(host, second),
+        connectTo(host, { pass: '' }),
+      ]) {
+        expect(await through(door.port, ask, 'hello')).toMatch(
+          /^HTTP\/1\.1 407 [^\r]+\r\nProxy-Authenticate: Basic [^\r]+\r\n\r\n$/,
+        );
+      }
+      expect(door.met()).toBeNull();
+      expect(await through(door.port, connectTo(host, door), 'hello')).toMatch(/far:hello$/);
+      // For a tool that cannot say the word. The host is still the only one.
+      door.free();
+      expect(await through(door.port, `CONNECT ${host} HTTP/1.1\r\n\r\n`, 'hello')).toMatch(
+        /far:hello$/,
+      );
+      expect(await through(door.port, 'CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toMatch(/ 403 /);
+      expect(await through(second.port, `CONNECT ${host} HTTP/1.1\r\n\r\n`)).toMatch(/ 407 /);
+    } finally {
+      door.close();
+      second.close();
+      far.close();
+    }
+  });
+
+  it('passes nothing on to this Mac or to its network, also when a name leads there', async () => {
+    const far = await serving('far');
+    const hosts = [`localhost:${far.port}`, `127.0.0.1:${far.port}`];
+
+    try {
+      for (const host of hosts) {
+        const door = await gate(host);
+        expect(door.inner()).toBe(false);
+        expect(await through(door.port, connectTo(host, door), 'hello'), host).toBe('');
+        expect([door.met(), door.inner()]).toEqual([false, true]);
+        door.close();
+
+        const says = await auditGate(host);
+        expect(await through(says.port, connectTo(host, says), 'hello'), host).toBe(
+          'HTTP/1.1 502 Bad Gateway\r\n\r\n',
+        );
+        says.close();
+      }
+    } finally {
+      far.close();
+    }
+  });
+
+  it('gives up on a host that does not answer', async () => {
+    // A call that nobody ever takes.
+    const dial = () => new net.Socket();
+    const door = await openGate(['far.example:443'], { dial, wait: 100 });
+
+    try {
+      expect(await through(door.port, connectTo('far.example:443', door))).toBe('');
+      expect([door.met(), door.inner()]).toEqual([false, false]);
+    } finally {
+      door.close();
+    }
+  });
+
+  it('holds so many connections at a time, and no more', async () => {
+    const door = await near('far.example:443');
+    const taken: net.Socket[] = [];
+    const take = () =>
+      new Promise<net.Socket>((ready) => {
+        const socket = net.connect(door.port, '127.0.0.1', () => ready(socket));
+        socket.on('error', () => {});
+      });
+
+    try {
+      for (let n = 0; n < HELD; n++) taken.push(await take());
+      const plain = 'GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n';
+      expect(await through(door.port, plain)).not.toContain('403');
+      taken[0]?.destroy();
+      await expect.poll(() => through(door.port, plain)).toContain('403');
+    } finally {
+      for (const socket of taken) socket.destroy();
+      door.close();
+    }
+  });
+
   it('opens to each host that it is given, and to no other', async () => {
     const far = await serving('far');
     const also = await serving('also');
     const other = await serving('other');
-    const door = await gate(`127.0.0.1:${far.port}`, `127.0.0.1:${also.port}`);
-    const ask = (port: number) => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`;
+    const door = await near(`127.0.0.1:${far.port}`, `127.0.0.1:${also.port}`);
+    const ask = (port: number) => connectTo(`127.0.0.1:${port}`, door);
 
     try {
       const open = 'HTTP/1.1 200 Connection Established\r\n\r\n';
@@ -1788,8 +1985,8 @@ describe.skipIf(!online)('gate', () => {
 
   it('lets nothing through once it is closed, and ends what was open', async () => {
     const far = await serving('far');
-    const door = await gate(`127.0.0.1:${far.port}`);
-    const ask = `CONNECT 127.0.0.1:${far.port} HTTP/1.1\r\n\r\n`;
+    const door = await near(`127.0.0.1:${far.port}`);
+    const ask = connectTo(`127.0.0.1:${far.port}`, door);
     // A tunnel that stays open: nothing is said through it.
     const open = through(door.port, ask);
     await new Promise((wait) => setTimeout(wait, 200));
@@ -1811,7 +2008,7 @@ describe.skipIf(!online)('gate', () => {
 
   it.skipIf(!outer)('is open to this Mac alone, and to no computer on its network', async () => {
     const door = await gate();
-    const ask = 'CONNECT example.com:443 HTTP/1.1\r\n\r\n';
+    const ask = connectTo('example.com:443', door);
 
     try {
       expect(await through(door.port, ask)).toBe('HTTP/1.1 403 Forbidden\r\n\r\n');
@@ -1825,8 +2022,8 @@ describe.skipIf(!online)('gate', () => {
     const far = await serving('far');
     const gone = await serving('gone');
     gone.close();
-    const door = await gate(`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`);
-    const ask = (port: number) => through(door.port, `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`);
+    const door = await near(`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`);
+    const ask = (port: number) => through(door.port, connectTo(`127.0.0.1:${port}`, door));
 
     try {
       expect(door.met()).toBeNull();
@@ -1850,8 +2047,11 @@ describe.skipIf(!online)('gate', () => {
     const far = await serving('far');
     const gone = await serving('gone');
     gone.close();
-    const door = await auditGate(`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`);
-    const ask = (port: number) => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`;
+    const door = await openGate([`127.0.0.1:${far.port}`, `127.0.0.1:${gone.port}`], {
+      says: true,
+      dial: (host, port) => net.connect(port, host),
+    });
+    const ask = (port: number) => connectTo(`127.0.0.1:${port}`, door);
 
     try {
       expect(await through(door.port, ask(gone.port))).toBe('HTTP/1.1 502 Bad Gateway\r\n\r\n');
@@ -1870,10 +2070,10 @@ describe.skipIf(!online)('gate', () => {
 
     try {
       // No tunnel to the registry is opened here: a test asks nothing of the internet.
-      expect(await through(door.port, 'CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toBe(
+      expect(await through(door.port, connectTo('example.com:443', door))).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
-      expect(await through(door.port, 'CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n')).toBe(
+      expect(await through(door.port, connectTo('registry.npmjs.org:80', door))).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
     } finally {
@@ -1971,7 +2171,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     fs.writeFileSync(canary, 'secret');
     // As a program of the user would run before a check begins.
     const before = await serving('before');
-    const door = await gate(`127.0.0.1:${before.port}`);
+    const door = await near(`127.0.0.1:${before.port}`);
     const args = [outside, canary, String(before.port), String(door.port)];
     const close = () => {
       door.close();
@@ -2046,6 +2246,96 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
   }, 60_000);
 
+  // Asks the kernel for the arguments and the environment of one process, by both of its names.
+  // Says only whether a word is in them. Each Mac has perl, and node cannot ask such a thing.
+  const PEEK = `
+    my ($pid, $word) = @ARGV;
+    for my $what (49, 38) {
+      my $size = pack('Q', 1048576);
+      my $said = "\\0" x 1048576;
+      my $did = syscall(202, pack('i3', 1, $what, $pid), 3, $said, $size, 0, 0);
+      print index(substr($said, 0, unpack('Q', $size)), $word) >= 0 ? 'seen' : 'nothing', ' ';
+    }
+  `;
+
+  it('keeps from a script of the repo what another program was started with', async () => {
+    const word = `harmless-${String(process.pid)}-${String(Date.now())}`;
+    // Not a program of macOS: the kernel never tells the environment of one of those.
+    const other = spawn(found.node, ['-e', 'setTimeout(() => {}, 60_000)'], {
+      env: { WORD: word },
+      stdio: 'ignore',
+    });
+    const peek = ['/usr/bin/perl', '-e', PEEK, String(other.pid), word];
+    // What the script may ask about: the programs that it started itself.
+    const own = `
+      const net = require('net'), cp = require('child_process');
+      const list = (what) => cp.spawnSync('/usr/sbin/lsof', ['-nP', '-t', ...what], { encoding: 'utf8' }).stdout.trim();
+      const server = net.createServer().listen(0, '127.0.0.1', () => {
+        const mine = list(['-iTCP:' + server.address().port, '-sTCP:LISTEN']) === String(process.pid);
+        console.log(mine, list(['-p', process.argv[2]]) === '');
+        server.close();
+      });
+    `;
+    const dir = base(own);
+    const step = { base: dir, tools: found, cache: cache(), minutes: 1 };
+
+    try {
+      // Without the sandbox the word is there. So the question is the right one.
+      await expect
+        .poll(() => spawnSync(peek[0] ?? '', peek.slice(1), { encoding: 'utf8' }).stdout)
+        .toBe('seen seen ');
+      for (const phase of ['check', 'live'] as const) {
+        const did = await shut({ ...step, phase, cmd: peek, port: 50123 });
+        expect([phase, did.err, did.out]).toEqual([phase, '', 'nothing nothing ']);
+      }
+      const did = await shut({
+        ...step,
+        phase: 'check',
+        cmd: [found.node, 'probe.cjs', String(other.pid)],
+      });
+      expect([did.err, did.out]).toEqual(['', 'true true\n']);
+    } finally {
+      other.kill();
+    }
+  }, 60_000);
+
+  it('closes the settings of Homebrew to a check, but for what its programs start with', async () => {
+    const script = `
+      const fs = require('fs'), cp = require('child_process');
+      const attempt = (to) => { try { to(); return 'ok'; } catch (error) { return error.code || 'failed'; } };
+      const etc = process.argv[2];
+      console.log(JSON.stringify({
+        list: attempt(() => fs.readdirSync(etc)),
+        git: attempt(() => cp.execFileSync('git', ['init', '--quiet', 'made'], { stdio: 'pipe' })),
+        shared: attempt(() => fs.readdirSync('/Library/Application Support')),
+        tls: require('tls').rootCertificates.length > 0,
+        // By way of a link, and by the path that it has behind the link.
+        certs: attempt(() => fs.readFileSync(fs.realpathSync(etc + '/openssl@3/cert.pem'))),
+        keys: attempt(() => fs.readdirSync(etc + '/openssl@3/private')),
+      }));
+    `;
+    const etc = '/opt/homebrew/etc';
+    const did = await shut({
+      phase: 'check',
+      base: base(script),
+      cmd: [found.node, 'probe.cjs', etc],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+    });
+
+    expect(did.err).toBe('');
+    const there = fs.existsSync(`${etc}/openssl@3/cert.pem`);
+    expect(JSON.parse(did.out)).toEqual({
+      list: 'EPERM',
+      git: 'ok',
+      shared: 'EPERM',
+      tls: true,
+      certs: there ? 'ok' : 'ENOENT',
+      keys: 'EPERM',
+    });
+  }, 60_000);
+
   it('lets the test of the live site reach its gate, and no other port of this Mac', async () => {
     const dir = base(PROBE);
     const at = await world();
@@ -2091,16 +2381,37 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     const show = `console.log(JSON.stringify(Object.entries(process.env).filter(([name]) => /url|proxy/i.test(name)).sort()))`;
     const step = { base: base(show), tools: found, cache: cache(), minutes: 1 };
     const cmd = [found.node, 'probe.cjs'];
-    const read = async (more: Pick<Shut, 'phase' | 'port' | 'url'>) =>
+    const read = async (more: Pick<Shut, 'phase' | 'port' | 'pass' | 'url'>) =>
       JSON.parse((await shut({ ...step, cmd, ...more })).out) as unknown;
 
-    expect(await read({ phase: 'live', port: 50123, url: 'https://thing.example/' })).toEqual([
-      ['HTTPS_PROXY', 'http://127.0.0.1:50123'],
+    const door = { port: 50123, pass: 'word' };
+    expect(await read({ phase: 'live', ...door, url: 'https://thing.example/' })).toEqual([
+      ['HTTPS_PROXY', 'http://x:word@127.0.0.1:50123'],
       ['LIVE_URL', 'https://thing.example/'],
       ['NODE_USE_ENV_PROXY', '1'],
-      ['https_proxy', 'http://127.0.0.1:50123'],
+      ['https_proxy', 'http://x:word@127.0.0.1:50123'],
     ]);
     expect(await read({ phase: 'check' })).toEqual([]);
+  }, 60_000);
+
+  it('keeps the first error too where a step says how much of the end it needs', async () => {
+    const dir = base(
+      `process.stdout.write('the first error\\n' + 'x'.repeat(20000) + '\\nthe end');`,
+    );
+
+    const did = await shut({
+      phase: 'check',
+      base: dir,
+      cmd: [found.node, 'probe.cjs'],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+      last: 9000,
+    });
+
+    expect(did.out).toMatch(/^the first error\nx+\n.*left out.*\nx+\nthe end$/);
+    // So nobody takes it for all that was printed.
+    expect(did.out.length).toBeGreaterThan(9000);
   }, 60_000);
 
   it('stops what a check left running, and keeps only the beginning and the end of what it printed', async () => {
@@ -2382,7 +2693,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
 
     for (const { install, run, dir } of [pnpm, one, four, two, bun]) {
       // Only the install knows the way to the gate, and it can start no second program.
-      expect(install.env['HTTPS_PROXY']).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(install.env['HTTPS_PROXY']).toMatch(/^http:\/\/x:[\da-f]{32}@127\.0\.0\.1:\d+$/);
       expect(run.env['HTTPS_PROXY']).toBeUndefined();
       expect([install.start, run.start]).toEqual(['EPERM', 'ok']);
       // A script of the repo finds the tool by its name.
