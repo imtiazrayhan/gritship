@@ -19,10 +19,7 @@ jobs:
   # within one. More jobs would save little time, and each costs one more minute.
   check:
     name: Lint and build
-    # The repo is private, and a minute on a Mac costs many times a minute on Linux. So the checks
-    # run on Linux. A test that needs a Mac skips itself there: the sandbox, launchd, plutil and
-    # the Electron of a Mac. Those run on the Mac of whoever changes the code, and in release.yml
-    # before an app is made.
+    # Mac-only tests for the sandbox, launchd, plutil and Electron run locally and in release.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

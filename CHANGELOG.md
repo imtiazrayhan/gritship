@@ -4,8 +4,12 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-27
+
 ### Changed
 
+- GritShip is open source under [GNU GPL version 3](LICENSE). You can build the Mac app from source and [contribute](CONTRIBUTING.md) fixes, tests, docs and improvements to the agents.
+- [Download the Mac app](https://github.com/imtiazrayhan/gritship/releases/latest) for free without an invitation. Each release links to its source code.
 - Beacon gets the names of the files in the repo for its work on a content task. On agy a job has no search, so Beacon could open only the files that the task named.
 
 ### Fixed

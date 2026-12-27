@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 const site = fileURLToPath(new URL('../site', import.meta.url));
 const ORIGIN = 'https://www.gritship.com';
+const REPO = 'https://github.com/imtiazrayhan/gritship';
 
 /** Every page of the site, as a path inside site/: `index.html`, `docs/index.html`. */
 function pagesIn(folder = ''): string[] {
@@ -47,9 +48,6 @@ const linksOf = (html: string) =>
 
 /** The one address that the site writes to. */
 const MAIL = 'mailto:hello@gritship.com';
-
-/** The page with the form for an invitation. test/invite.test.ts reads the form itself. */
-const FORM = '/invite';
 
 /** A link that opens a mail leads to no page. */
 const isMail = (link: string) => link.startsWith('mailto:');
@@ -129,22 +127,34 @@ describe('the website', () => {
     expect(loose).toEqual([]);
   });
 
-  // The repo is private. A link to it shows a visitor a page that is not found.
-  it('links to no page of the repo', () => {
-    expect(pages.filter((page) => read(page).includes('github.com/imtiazrayhan'))).toEqual([]);
+  it('links to the project and explains how to run it from source without an invitation', () => {
+    const home = read('index.html');
+    const download = read('docs/download/index.html');
+    expect(linksOf(home)).toContain(REPO);
+    expect(linksOf(home)).toContain('/docs/download#source');
+    expect(linksOf(read('docs/index.html'))).toContain('/docs/download#source');
+    expect(linksOf(read('invite/index.html'))).toContain('/docs/download#source');
+    expect(linksOf(download)).toContain(REPO);
+    expect(download).toContain(`git clone ${REPO}.git`);
+    expect(download).toContain('npm ci');
+    expect(download).toContain('npm run dev');
+    expect(download).toContain('npm run dist');
+    for (const page of pages) {
+      expect(read(page), page).not.toMatch(/by invitation only/i);
+    }
   });
 
-  // GritShip is by invitation only, and a visitor asks for an invitation with the form. The pages
-  // of the form itself do not lead to it again.
-  it('leads from every page to the form for an invitation, and writes every mail to one address', () => {
+  it('leads from every page to the latest Mac release and keeps mail on one address', () => {
     for (const page of pages) {
       const html = read(page);
-      const asks = all(html, /href="([^"]*)"[^>]*>Request an invitation<\/a>/g);
-      if (!page.startsWith('invite/')) expect(asks.length, page).toBeGreaterThan(0);
-      expect(
-        asks.filter((link) => link !== FORM),
-        page,
-      ).toEqual([]);
+      expect(linksOf(html), page).toContain(`${REPO}/releases/latest`);
+      expect(linksOf(html), page).not.toContain('/invite');
+      for (const link of linksOf(html).filter((url) => url.includes('github.com/imtiazrayhan'))) {
+        expect(
+          [REPO, `${REPO}/releases/latest`, `${REPO}/blob/main/CONTRIBUTING.md`],
+          page,
+        ).toContain(link);
+      }
       for (const mail of linksOf(html).filter(isMail)) expect(mail.split('?')[0], page).toBe(MAIL);
     }
   });

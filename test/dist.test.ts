@@ -12,8 +12,11 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file: string) => fs.readFileSync(root + file, 'utf8');
 
 const settings = read('electron-builder.yml');
-const { dependencies, productName, scripts, version } = JSON.parse(read('package.json')) as {
+const { dependencies, license, productName, scripts, version } = JSON.parse(
+  read('package.json'),
+) as {
   dependencies: Record<string, string>;
+  license: string;
   productName?: string;
   scripts: Record<string, string>;
   version: string;
@@ -24,6 +27,15 @@ const valuesOf = (name: string) =>
   [...settings.matchAll(new RegExp(`^[ -]*${name}: *(.+)$`, 'gm'))].map((found) => found[1]);
 
 describe('the app for download', () => {
+  it('ships the same GPLv3 license as the source', () => {
+    const lock = JSON.parse(read('package-lock.json')) as { packages: { '': { license: string } } };
+    expect(license).toBe('GPL-3.0-only');
+    expect(lock.packages[''].license).toBe(license);
+    expect(settings).toContain('\n  - LICENSE\n');
+    expect(read('LICENSE')).toMatch(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
+    expect(read('LICENSE')).toContain('END OF TERMS AND CONDITIONS');
+  });
+
   it('has one id that stays', () => {
     // macOS keeps the settings of an app under its id. With another id it is another app.
     expect(valuesOf('appId')).toEqual(['com.gritship.app']);
@@ -152,7 +164,6 @@ describe('the page "Download the app"', () => {
   it('names the file and the id as they are, and the README the command', () => {
     // electron-builder names the file after the product, the version and the kind of Mac.
     expect(page).toContain(`${productName}-1.2.0-${valuesOf('arch')[0]}.dmg`);
-    // The code is closed, so the page names no command. Who has the code reads the README.
     expect(read('README.md')).toContain('npm run dist');
     expect(page).toContain(`~/Library/Preferences/${valuesOf('appId')[0]}.plist`);
     expect(page).toContain(`~/Library/Application Support/${productName}`);
@@ -174,6 +185,10 @@ describe('the release on GitHub', () => {
 
   it('starts from a version tag and from nothing else', () => {
     expect(release).toMatch(/^on:\n {2}push:\n {4}tags: \['v\*'\]\n\n/m);
+  });
+
+  it('points each Mac download to the source at its own tag', () => {
+    expect(release).toContain('https://github.com/$GH_REPO/tree/$GITHUB_REF_NAME');
   });
 
   it('goes on only when the tag is the version of package.json', () => {

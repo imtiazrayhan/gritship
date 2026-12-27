@@ -76,6 +76,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ./*.dmg \
             --verify-tag \
             --title "GritShip $GITHUB_REF_NAME" \
-            --notes "The app for a Mac with Apple silicon. The project has no Apple Developer ID, so macOS does not open the app at first. How to open it: https://www.gritship.com/docs/download
+            --notes "Download the **.dmg** under Assets for an Apple silicon Mac running macOS 13 or newer. GritShip is free and open source under GPLv3. The app uses your own AI plan.
 
-          What changed: https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md"
+          GritShip has no Apple Developer ID and the app is not notarized. [Read the installation guide](https://www.gritship.com/docs/download) before opening it.
+
+          [Source for this release](https://github.com/$GH_REPO/tree/$GITHUB_REF_NAME) · [Changes](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CHANGELOG.md) · [Contribute](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/CONTRIBUTING.md)"

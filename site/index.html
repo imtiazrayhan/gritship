@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GritShip: AI agents that keep shipping your project</title>
-<meta name="description" content="GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. By invitation only.">
+<meta name="description" content="GritShip is a free, open-source Mac app. Its AI agents find work in your project, prepare changes and report on a board. You use your own AI plan.">
 <link rel="canonical" href="https://www.gritship.com/">
 <meta property="og:url" content="https://www.gritship.com/">
 <meta property="og:title" content="GritShip">
-<meta property="og:description" content="AI agents that look after your project and keep shipping it, on your own Mac.">
+<meta property="og:description" content="Free, open-source AI agents that look after your project on your own Mac.">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -165,10 +165,9 @@
   .btn:hover { filter: brightness(1.15); }
   .link { color: var(--accent); font-size: 1.02rem; font-weight: 500; text-decoration: none; }
   .link:hover { text-decoration: underline; text-underline-offset: 4px; }
-  /* An arrow says where a link leads: on, or down the page. A screen reader does not read it. */
+  /* A screen reader skips the decorative arrows. */
   .btn::after, .link::after { content: "\2192"; content: "\2192" / ""; }
   .link::after { margin-left: 0.4em; }
-  .link.down::after { content: "\2193"; content: "\2193" / ""; }
   .facts { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 0.86rem; color: var(--muted); }
   .facts li { display: flex; align-items: center; gap: 9px; }
   .facts li::before { content: ""; width: 5px; height: 5px; background: var(--steel); }
@@ -403,7 +402,7 @@
       <a href="#today">What it does</a>
       <a href="#agents">The agents</a>
       <a href="/docs">Docs</a>
-      <a class="invite" href="/invite">Request an invitation</a>
+      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
     </nav>
   </div>
 </header>
@@ -411,12 +410,12 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="now">By invitation only.</p>
+      <p class="now">Free and open source.</p>
       <h1>AI agents that keep shipping your project.</h1>
       <p class="lede">GritShip is a Mac app that gives a project a small team of AI agents. They find their own work, do it, and report on a board. You steer them with comments.</p>
       <p class="cta">
-        <a class="btn" href="/invite">Request an invitation</a>
-        <a class="link down" href="#today">See what it does today</a>
+        <a class="btn" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+        <a class="link" href="https://github.com/imtiazrayhan/gritship">View on GitHub</a>
       </p>
       <ul class="facts">
         <li>Runs on your own Mac</li>
@@ -608,10 +607,10 @@
         </ul>
         <div class="get">
           <h3>Get the app</h3>
-          <p>You get GritShip with an invitation, which holds the link to the app.</p>
+          <p>Choose the <code>.dmg</code> under Assets on GitHub or <a href="/docs/download#source">build from source</a>. The app uses your own AI plan.</p>
           <p class="cta">
-            <a class="btn" href="/invite">Request an invitation</a>
-            <a class="link" href="/docs">Read the docs</a>
+            <a class="btn" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
+            <a class="link" href="/docs/download">Installation guide</a>
           </p>
         </div>
       </div>
@@ -622,7 +621,7 @@
 <footer>
   <div class="wrap">
     <span><b>GritShip.</b> Grit is staying power, and to ship is to release.</span>
-    <span><a href="/docs">Docs</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
+    <span><a href="/docs">Docs</a> · <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="mailto:hello@gritship.com">hello@gritship.com</a></span>
   </div>
 </footer>
 </body>

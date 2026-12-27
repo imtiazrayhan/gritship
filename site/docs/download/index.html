@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download the app · GritShip docs</title>
-<meta name="description" content="GritShip for Macs with Apple silicon, as one file to download. How to get it, how to open an app that macOS does not know, how to update it, and how to remove it.">
+<meta name="description" content="Download GritShip for Apple silicon or run it from source. Learn how to open, update and remove the free, open-source Mac app.">
 <link rel="canonical" href="https://www.gritship.com/docs/download">
 <meta property="og:url" content="https://www.gritship.com/docs/download">
 <meta property="og:title" content="Download the app · GritShip docs">
-<meta property="og:description" content="GritShip for Macs with Apple silicon, as one file to download. How to get it, how to open an app that macOS does not know, how to update it, and how to remove it.">
+<meta property="og:description" content="Download GritShip for Apple silicon or run it from source. Learn how to open, update and remove the free, open-source Mac app.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -39,7 +39,7 @@
     </a>
     <nav aria-label="Main">
       <a class="on" href="/docs">Docs</a>
-      <a class="invite" href="/invite">Request an invitation</a>
+      <a class="invite" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
     </nav>
   </div>
 </header>
@@ -75,11 +75,12 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · Start</p>
       <h1>Download the app</h1>
-      <p class="lede">GritShip is one file to download, for Macs with Apple silicon. Your invitation holds the link to it. macOS does not know who made the app, so it does not open it at first. This page says how you open it, and what you trust when you do.</p>
+      <p class="lede">GritShip is free and open source. <a href="https://github.com/imtiazrayhan/gritship/releases/latest">Download the latest Mac release</a> or <a href="#source">run it from source</a>. The download has no Apple Developer ID and is not notarized. Read <a href="#why">why macOS asks</a> before opening it.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#need">What you need</a>
         <a href="#get">Get the app</a>
+        <a href="#source">Run from source</a>
         <a href="#open">Open it the first time</a>
         <a href="#why">Why macOS asks</a>
         <a href="#work">Keep it at work</a>
@@ -93,16 +94,25 @@
         <li><strong>macOS 13 or newer.</strong></li>
         <li><strong>git.</strong> A Mac offers to install it the first time that you use the command in Terminal.</li>
         <li><strong>One AI tool, installed and signed in:</strong> Claude Code, or Google’s Antigravity tool (agy). The app opens without one. Nothing but the screen “AI tools” works until one is ready. See <a href="/docs/connect-an-ai">Connect an AI</a>.</li>
-        <li><strong>Node.js, only for the checks of a project.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. It also finds the ones that your Terminal finds, such as those of nvm or fnm: at its start, the app asks your shell for its <code>PATH</code>, for the program that holds your SSH keys, and for the certificates of a company network, where you have set them. Your shell has 5 seconds for the answer. When no <code>PATH</code> comes, GritShip asks once more in a simpler way, for two and a half seconds. Without an answer, the app goes on with the usual places. When you install another version of Node.js, quit GritShip and open it again.</li>
+        <li><strong>Node.js for development and project checks.</strong> GritShip runs <a href="/docs/tasks#checks">the checks</a> with the node and npm of your Mac. It finds them where Homebrew and the installer from nodejs.org put them. It also finds the ones that your Terminal finds, such as those of nvm or fnm: at its start, the app asks your shell for its <code>PATH</code>, for the program that holds your SSH keys, and for the certificates of a company network, where you have set them. Your shell has 5 seconds for the answer. When no <code>PATH</code> comes, GritShip asks once more in a simpler way, for two and a half seconds. Without an answer, the app goes on with the usual places. When you install another version of Node.js, quit GritShip and open it again.</li>
       </ul>
 
       <h2 id="get">Get the app</h2>
       <ol class="steps">
-        <li><p>Open the link in your invitation. Without an invitation there is no file to download. To ask for one, <a href="/invite">fill in the form</a>.</p></li>
-        <li><p>Download the file. Its name holds the version: version 1.2.0 is <code>GritShip-1.2.0-arm64.dmg</code>. It has about 120 MB, and the app in it takes about 270 MB on the disk.</p></li>
+        <li><p>Open the <a href="https://github.com/imtiazrayhan/gritship/releases/latest">latest GritShip release on GitHub</a>. Under <strong>Assets</strong>, choose the file ending in <code>-arm64.dmg</code>.</p></li>
+        <li><p>Download the file. For example, a release of version 1.2.0 would be named <code>GritShip-1.2.0-arm64.dmg</code>. The download is about 120 MB and the installed app takes about 270 MB.</p></li>
         <li><p>Open the file. A window shows GritShip and the folder Applications. Drag GritShip onto that folder.</p></li>
         <li><p>Close the window. In the Finder, eject the disk whose name begins with “GritShip”.</p></li>
       </ol>
+
+      <h2 id="source">Run from source</h2>
+      <p>Use Git and Node.js 22.12 or newer. These commands download <a href="https://github.com/imtiazrayhan/gritship">the source from GitHub</a>, install the packages in the lockfile and open the development app.</p>
+      <pre tabindex="0"><code>git clone https://github.com/imtiazrayhan/gritship.git
+cd gritship
+npm ci
+npm run dev</code></pre>
+      <p>Adding a project starts a review on your own AI plan. To build the installer instead, quit the development app and run <code>npm run dist</code>. Look for the <code>.dmg</code> in <code>dist/</code>.</p>
+      <p>GritShip uses the GNU General Public License, version 3. The <a href="https://github.com/imtiazrayhan/gritship/blob/main/CONTRIBUTING.md">contribution guide</a> explains how to test a change and send a pull request.</p>
 
       <h2 id="open">Open it the first time</h2>
       <p>These are the steps of macOS 26. They can differ a little in another version. Apple describes them in <a href="https://support.apple.com/guide/mac-help/mh40616/mac">Open a Mac app from an unknown developer</a>.</p>
@@ -113,12 +123,12 @@
         <li><p>macOS asks once more. Confirm that you want to open the app, and type the password of your Mac when macOS asks for it.</p></li>
       </ol>
       <p>macOS remembers this. From then on, GritShip opens like any other app. While no AI tool is ready, it shows <a href="/docs/connect-an-ai">the screen “AI tools”</a>.</p>
-      <p>When macOS says that the app is damaged, do not open it. The file was changed or did not arrive whole. Delete it, and download it again from the link in your invitation.</p>
+      <p>When macOS says that the app is damaged, do not open it. The file was changed or did not arrive whole. Delete it and <a href="#get">download it again</a>.</p>
 
       <h2 id="why">Why macOS asks</h2>
       <p>Apple gives an ID to developers who pay a yearly fee. They sign their apps with it, and Apple checks such an app for known malware. Apple calls that check notarization. GritShip does not have that ID. So the app has a signature that names nobody, and Apple has not checked it. This is what that means for you:</p>
       <ul>
-        <li><strong>macOS cannot tell you who made the file.</strong> The signature shows damage, and nothing more. Someone else could change the app and sign it in the same way. So take the file only from the link in your invitation.</li>
+        <li><strong>macOS cannot tell you who made the file.</strong> The signature shows damage, and nothing more. Someone else could change the app and sign it in the same way. Use only the official GritShip release on GitHub or build from source you trust.</li>
         <li><strong>Nobody at Apple has looked for malware in it.</strong> Apple warns that <a href="https://support.apple.com/en-us/102445">an app without that check can harm your Mac</a>. Open it only when you trust GritShip.</li>
       </ul>
 
@@ -143,7 +153,7 @@
       <p>GritShip does not look for a new version, and it does not update itself. “About GritShip” in the menu of the app says which version you have.</p>
       <ol class="steps">
         <li><p>Choose “Quit GritShip” in the menu of its icon in the menu bar. To close its window is not enough. Work that goes on is stopped. When GritShip asks, wait until the push or the release has ended.</p></li>
-        <li><p>Download the new file from the link in your invitation, open it, and drag GritShip onto the folder Applications. Choose “Replace” when the Finder asks.</p></li>
+        <li><p>Download the new <code>.dmg</code> from <a href="https://github.com/imtiazrayhan/gritship/releases/latest">GitHub Releases</a>, open it, and drag GritShip to Applications. Choose “Replace” when the Finder asks.</p></li>
         <li><p>Open GritShip. macOS does not know the new version either, so expect <a href="#open">the steps of the first time</a> again. When you connected mail, it can also <a href="/docs/mail#keychain">ask about the keychain</a>.</p></li>
       </ol>
       <p>Your projects stay. They are not in the app, but in <a href="/docs/files-on-your-mac">folders of their own</a>.</p>
