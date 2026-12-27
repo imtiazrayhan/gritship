@@ -91,8 +91,9 @@ describe('look', () => {
     project('a');
     const none = program('no-xcode', 'exit 2');
 
-    // The stand-in for git is the one of this Mac, and it is not asked.
-    const found = await look(root, on({ dirs: ['/usr/bin', bin], xcode: none }));
+    // The git here is the real one, and it is not asked. The stand-ins come first: a Linux machine
+    // can have a real gh beside that git.
+    const found = await look(root, on({ dirs: [bin, '/usr/bin'], xcode: none }));
     expect(found.map(({ commands }) => commands)).toEqual([['xcode-select --install']]);
   });
 
