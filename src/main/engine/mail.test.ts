@@ -17,14 +17,11 @@ import {
   connect,
   conversation,
   conversations,
-  GMAIL,
-  INBOX,
   known,
   NO_TEXT,
   post,
   read,
   remove,
-  RESEND,
   respond,
   setSignature,
   thread,
@@ -101,6 +98,8 @@ async function gmail(more: SMTPServerOptions = {}) {
     secure: true,
     ...cert,
     logger: false,
+    // It would wait 100 ms before each greeting, to catch a sender that speaks too early.
+    greetingDelay: 0,
     onAuth: ({ username, password }, session, done) => {
       said.push({ user: username, pass: password, host: session.hostNameAppearsAs });
       if (password === PASS) done(null, { user: username });
@@ -314,7 +313,8 @@ async function untouched() {
   vi.useRealTimers();
   for (const { said, open } of inboxes.splice(0)) {
     expect(writes(said), 'nothing in the mailbox is changed').toEqual([]);
-    await vi.waitFor(() => expect(open(), 'the connection is closed').toBe(0));
+    // It closes a moment after the first look, so the usual 50 ms to the next one are only a wait.
+    await vi.waitFor(() => expect(open(), 'the connection is closed').toBe(0), { interval: 5 });
   }
 }
 
@@ -365,6 +365,9 @@ async function inbox(mails: Mailed[] = [], other: Record<string, string | null> 
   };
   const server = tls.createServer(cert, (line) => {
     lines.add(line);
+    // An answer is two short writes. Without this, Linux holds the second one back for 40 ms, until
+    // the client confirms the first, and that adds up to half a minute for this file.
+    line.setNoDelay(true);
     line.on('close', () => lines.delete(line)).on('error', () => {});
     const say = (row: string) => line.write(`${row}\r\n`, 'latin1');
     if (other['greeting'] !== null) say('* OK Gimap ready');
@@ -467,14 +470,6 @@ const forms = (secret: string) => [
   Buffer.from(secret).toString('base64').replace(/=+$/, ''),
   Buffer.from(secret).toString('hex'),
 ];
-
-describe('the servers', () => {
-  it('are the real ones, written into the code', () => {
-    expect(GMAIL).toEqual({ host: 'smtp.gmail.com', port: 465 });
-    expect(INBOX).toEqual({ host: 'imap.gmail.com', port: 993 });
-    expect(RESEND).toBe('https://api.resend.com/emails');
-  });
-});
 
 describe('connect', () => {
   it('signs in to Gmail, sends nothing, and keeps the connection', async () => {

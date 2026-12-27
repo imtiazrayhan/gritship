@@ -18,6 +18,12 @@ import type { UsageSummary } from './usage';
 /** Everything that the page can ask the app for. */
 export interface Bridge {
   ai: {
+    /**
+     * What the tools said last, while the app runs. No tool is asked. Null before their first
+     * answer, and while no tool is ready.
+     */
+    known(): Promise<AiState | null>;
+    /** Asks each tool about itself, each time. This can take seconds. */
     state(): Promise<AiState>;
     /** Runs agy's limits test: six small jobs on the user's Google plan. */
     testAgy(): Promise<AiState>;

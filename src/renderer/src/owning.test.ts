@@ -4,13 +4,11 @@ import type { AiState } from '../../shared/ai';
 import type { Board, Ran, Task, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import {
-  called,
   full,
   halt,
   halted,
   hints,
   intro,
-  offer,
   outcome,
   paced,
   pledge,
@@ -261,14 +259,6 @@ describe('reason', () => {
       'The board is full with 40 open tasks. Close some, and your agents can add more.',
     );
     expect(reason('unread', null)).toContain('your agents work from what GritShip understood');
-  });
-});
-
-describe('called and offer', () => {
-  it('set a name apart in a sentence, and say what the button of an agent does', () => {
-    expect(called('Check the docs')).toBe('"Check the docs"');
-    expect(offer(false)).toBe('Run it now');
-    expect(offer(true)).toBe('It is at work…');
   });
 });
 

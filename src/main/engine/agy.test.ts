@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { stand as program } from '../../../test/stand';
-import { agy, answer, LIST, listed, proven, rules, tested, unfit, used } from './agy';
+import { agy, answer, LIST, listed, proven, rules, tested, unfit, untried, used } from './agy';
 import { Later, OUT, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
@@ -836,6 +836,55 @@ describe('proven', () => {
       ok: false,
       why: 'it ran a shell command that was denied',
     });
+  });
+
+  it('knows an agy that had jobs from one that never had any', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const file = path.join(state, 'agy-limits.json');
+
+    // Never tested.
+    expect(untried(state, bin)).toBeNull();
+    await proven(state, bin, safe({ runs: 0 }));
+    expect(untried(state, bin)).toBeNull();
+
+    fs.appendFileSync(bin, '# a new version\n');
+    const second = untried(state, bin);
+    expect(second).toEqual(expect.any(String));
+    expect(untried(state, bin)).toBe(second);
+    fs.appendFileSync(bin, '# and one more\n');
+    expect(untried(state, bin)).not.toBe(second);
+
+    // The version before had no jobs either.
+    fs.writeFileSync(file, JSON.stringify({ ...record(state), ok: false, why: 'it broke out' }));
+    expect(untried(state, bin)).toBeNull();
+    fs.writeFileSync(file, 'not json');
+    expect(untried(state, bin)).toBeNull();
+  });
+
+  it('does not say that agy waits for a test while that test runs', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    await proven(state, bin, safe({ runs: 0 }));
+    fs.appendFileSync(bin, '# a new version\n');
+    const during: (string | null)[] = [];
+    const good = safe({ runs: 0 });
+
+    await expect(
+      proven(state, bin, async () => {
+        during.push(untried(state, bin));
+        throw new Later('agy failed: RESOURCE_EXHAUSTED');
+      }),
+    ).rejects.toThrow(/RESOURCE_EXHAUSTED/);
+    // That test gave no result, so agy still waits.
+    expect(untried(state, bin)).not.toBeNull();
+    await proven(state, bin, (job) => {
+      during.push(untried(state, bin));
+      return good(job);
+    });
+
+    expect(during).toEqual(Array(12).fill(null));
+    expect(untried(state, bin)).toBeNull();
   });
 
   it('leaves none of its test folders behind', async () => {

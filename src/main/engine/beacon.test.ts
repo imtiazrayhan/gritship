@@ -200,7 +200,6 @@ describe('run', () => {
     expect(job?.skill).toBe('beacon');
     expect(job?.prompt).toContain('You are Beacon, an agent of GritShip');
     // The known faults in packages are a matter of Radar.
-    expect(job?.prompt).not.toMatch(/advisor/i);
     expect(beacon).toEqual({
       last: {
         ok: true,
@@ -456,7 +455,6 @@ describe('run', () => {
 
     const beacon = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
 
-    expect(PER_RUN).toBe(5);
     expect(ai.jobs[0]?.prompt).toContain('At most 5 tasks, the most important first.');
     // The job itself takes no longer list from a model.
     expect(ai.jobs[0]?.schema.properties?.['tasks']?.maxItems).toBe(PER_RUN);

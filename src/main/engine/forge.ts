@@ -55,7 +55,7 @@ import {
   workerOf,
 } from './board';
 import { check, type Asked, type Live } from './check';
-import { aiState } from './connect';
+import { modelsNow } from './connect';
 import { told } from './direct';
 import { exec, withScope } from './exec';
 import { note } from './log';
@@ -566,7 +566,7 @@ export interface Io {
 
 /** The strong models write code, and a change is read by a model that did not write it. */
 const team = async (): Promise<Team | null> => {
-  const all = (await aiState()).models;
+  const all = await modelsNow();
   return all && { coder: all.coder, reviewer: all.reviewer };
 };
 

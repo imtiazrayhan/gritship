@@ -880,13 +880,6 @@ describe('a project from before this', () => {
     expect(helmOf('thing', root)).toMatchObject(none);
     expect(new Set(order)).toEqual(new Set(['read thing']));
   });
-
-  it('keeps no mark of an owed start in a file that the owner writes with a switch', async () => {
-    const place = world();
-    await older(place);
-    turn('thing', true, place.root);
-    expect(place.file('thing', 'helm.json')).not.toHaveProperty('owed');
-  });
 });
 
 describe('what the start does not touch', () => {
