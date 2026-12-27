@@ -1093,7 +1093,14 @@ describe('check', () => {
         'yarn.lock',
         '# yarn lockfile v1\n',
         node,
-        () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+        // Two installs of yarn 1 at once break each other's downloads. This one waits for the other.
+        (cache: string) => [
+          'install',
+          '--frozen-lockfile',
+          '--ignore-scripts',
+          '--mutex',
+          `file:${cache}/.turn`,
+        ],
         'yarn',
       ],
       ['yarn.lock', yarn4, node, () => ['install', '--immutable', '--mode=skip-build'], null],

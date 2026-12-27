@@ -196,7 +196,15 @@ const HOW: Record<Other, How> = {
   'yarn 1': {
     program: 'yarn',
     names: ['yarn'],
-    install: () => ['install', '--frozen-lockfile', '--ignore-scripts'],
+    // Forge and Beacon can install at the same moment. Two installs of yarn 1 break each other's
+    // downloads, so the second one waits for the first. The other tools are made for that.
+    install: ({ cache }) => [
+      'install',
+      '--frozen-lockfile',
+      '--ignore-scripts',
+      '--mutex',
+      `file:${path.join(cache, '.turn')}`,
+    ],
     atInstall: ({ cache }) => ({ YARN_CACHE_FOLDER: cache }),
     // The setting yarnPath names a yarn in the repo, which would run in the place of this one.
     env: () => ({ YARN_IGNORE_PATH: '1' }),
