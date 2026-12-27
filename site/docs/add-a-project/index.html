@@ -154,7 +154,7 @@
           </thead>
           <tbody>
             <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 10 minutes, starts the other agents, and answers what you write under a task.</td><td>“Run on autopilot” on the screen of Helm. This stops all the agents.</td></tr>
-            <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open.</td><td>“Run every day” on the screen of Radar.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. In a project with a repo, Helm <a href="/docs/tasks#left-out">leaves out a run</a> that would get nothing new.</td><td>“Run every day” on the screen of Radar.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks, proposes new pages about once a week, and handles open content tasks that it can finish alone.</td><td>“Run every week” on the screen of Beacon.</td></tr>
             <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web, and writes drafts of emails, about once a day while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Nothing, until <a href="#ask">you say that it starts</a>. After that it changes the code for a task, on a branch of its own, for 3 tasks a day at most. Only for a project with a repo.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
@@ -185,6 +185,7 @@
       <ul>
         <li><strong>To stop all of it,</strong> turn “Run on autopilot” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. When that job is the work of Forge, it can still end with a pull request. To cut the job off, press “Stop” on the screen of the agent that is at work. That ends all work that goes on for the project. While Helm is off, GritShip does not ask about Forge either.</li>
         <li><strong>To stop one agent,</strong> turn its switch off. You can still start its work with the button on its screen, and the work of Forge with the button on a task.</li>
+        <li><strong>To have nothing start at certain hours,</strong> such as at night, turn “Quiet hours” on, on the screen of Helm. <a href="/docs/tasks#quiet">Helm starts nothing by itself</a> between the two times that stand there.</li>
         <li><strong>To have no agent start,</strong> quit GritShip while it still reads the project. Nothing starts then until you press “Read the project” and that reading ends well.</li>
       </ul>
       <p>A project that you added with an older GritShip stays as it was. To read it again turns no switch. Its switch for Radar is on, because Helm always had Radar run there.</p>
@@ -230,6 +231,10 @@
         <div>
           <dt>“Another project is being added.”</dt>
           <dd>Wait until it is done.</dd>
+        </div>
+        <div>
+          <dt>“Less than 2 GB is free on this Mac. Free some space, then try again.”</dt>
+          <dd>GritShip cloned nothing. This comes only for a repo: a website needs no clone.</dd>
         </div>
         <div>
           <dt>“That did not work.”</dt>

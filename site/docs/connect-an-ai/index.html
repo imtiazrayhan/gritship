@@ -160,7 +160,7 @@
         <li><strong>gh, the command-line tool of GitHub, with a sign-in.</strong> Without it GritShip makes no pull request for the changes that it pushes. It is also needed <a href="/docs/services#on">to read GitHub</a>.</li>
         <li><strong>Node.js with npm,</strong> when a repo here has a <code>package.json</code>. Without it GritShip cannot run <a href="/docs/tasks#checks">the checks</a> of that project.</li>
         <li><strong>The tool that installs the packages of a repo here:</strong> pnpm, yarn or bun, where the repo uses one of them.</li>
-        <li><strong>Space on the disk.</strong> The panel says when less than 2 GB is free.</li>
+        <li><strong>Space on the disk.</strong> The panel says when less than 2 GB is free. Until more is free, GritShip begins no clone, no work of Forge or Beacon on a task, and no check.</li>
       </ul>
       <p>Without a project with a repo, only the space on the disk counts. GritShip looks when you open the screen and when you press “Check again”. While something is left, it also looks when you come back to the window. It installs nothing itself and changes no setting.</p>
 
