@@ -139,7 +139,7 @@ a:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 2px solid v
 @media (forced-colors: active) {
   .doc h1 { background: none; -webkit-text-fill-color: currentColor; }
 }
-.lede { margin-top: 18px; font-size: 1.2rem; line-height: 1.42; letter-spacing: -0.012em; color: var(--muted); text-wrap: pretty; }
+.doc .lede { margin-top: 18px; font-size: 1.2rem; line-height: 1.42; letter-spacing: -0.012em; color: var(--muted); text-wrap: pretty; }
 /* A line above a section shows where it begins. */
 .doc h2 { margin-top: 52px; padding-top: 30px; border-top: 1px solid var(--line); font-size: 1.44rem; line-height: 1.18; letter-spacing: -0.034em; font-weight: 700; text-wrap: balance; }
 .doc h3 { margin-top: 34px; font-size: 1.06rem; line-height: 1.3; letter-spacing: -0.024em; font-weight: 600; }
@@ -247,7 +247,7 @@ td code { white-space: nowrap; }
 .doc .pager a:hover { color: var(--accent); }
 .pager span { display: block; margin-bottom: 4px; font: 500 0.8rem/1.4 var(--sans); letter-spacing: 0; word-spacing: 0; color: var(--accent); }
 .pager .next { grid-column: 2; text-align: right; }
-.fix { margin-top: 26px; font-size: 0.86rem; color: var(--muted); }
+.doc .fix { margin-top: 26px; font-size: 0.86rem; color: var(--muted); }
 
 footer { margin-top: 96px; border-top: 1px solid var(--line); }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 22px; padding-bottom: 40px; font-size: 0.86rem; color: var(--muted); }
@@ -265,7 +265,7 @@ footer a:hover { color: var(--ink); }
   footer { margin-top: 48px; }
 }
 @media (max-width: 760px) {
-  .wrap { padding: 0 24px; }
+  .wrap { padding-left: 24px; padding-right: 24px; }
 }
 @media (max-width: 520px) {
   /* The button for an invitation needs the room. The list of the docs leads to every page. */
