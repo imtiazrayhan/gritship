@@ -61,6 +61,21 @@ export function summarizeNote(projectName: string, entry: Logged): Notice | null
   return null;
 }
 
+/**
+ * Says that agy gets no jobs until the owner has its installed version tested. `claude` is true
+ * when Claude Code is ready, and so does all the work meanwhile. No word says that agy was
+ * updated: the same version, installed again, waits for the test too.
+ */
+export function untriedNotice(claude: boolean): Notice {
+  return {
+    title: 'agy waits for its limits test',
+    body: claude
+      ? 'It gets no jobs until then, so all work runs on your Claude plan. Run the test under "AI tools".'
+      : 'It gets no jobs until then. Claude Code is not ready either, so all work has stopped. See "AI tools".',
+    hash: '#/tools',
+  };
+}
+
 /** Displays a native macOS notification if supported and navigates on click. */
 export function deliverNotice(notice: Notice, onClick: (hash: string) => void): void {
   if (!Notification.isSupported()) return;

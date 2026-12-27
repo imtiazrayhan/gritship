@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
-import { agyBin, agyState as agyStateDir, proven, tested } from './agy';
+import { agyBin, agyState as agyStateDir, proven, tested, untried } from './agy';
 import { isRecord } from './ask';
 import { claudeBin } from './claude';
 import { exec, type ExecResult } from './exec';
@@ -100,7 +100,9 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
   const fields = isRecord(status) ? status : {};
   const loggedIn = fields['loggedIn'];
   const plan = fields['subscriptionType'];
-  const signedIn = typeof loggedIn === 'boolean' ? loggedIn : null;
+  // When Stop ended `--help` (130), nothing is known: a Claude Code that is signed in must not
+  // look too old for a job.
+  const signedIn = typeof loggedIn === 'boolean' && help.code !== 130 ? loggedIn : null;
   return {
     version: versionIn(version.out),
     current,
@@ -169,15 +171,18 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
 /**
  * Whether agy can be given a job now. Only its yes about the sign-in is used again. The version
  * is still looked at each time: a job for one that was not tested would start the limits test.
+ * Null when nobody can say that the limits test is all that is missing: agy gave no clear yes
+ * about the sign-in, it was removed, or the question was stopped.
  */
-async function agyReady(bin: string, state: string): Promise<boolean> {
+async function agyReady(bin: string, state: string): Promise<boolean | null> {
   if (!asked.yes || asked.bin !== bin || Date.now() - asked.at >= YES) {
-    return (await agyState(bin, state)).ready;
+    const { signedIn, ready } = await agyState(bin, state);
+    return signedIn ? ready : null;
   }
-  if (!fs.existsSync(bin)) return false;
+  if (!fs.existsSync(bin)) return null;
   // Also what a press of Stop ends here, so that agy does not count as ready after it.
   const version = await question(bin, ['--version']);
-  return version.code === 0 && tested(state, bin)?.ok === true;
+  return version.code === 0 ? tested(state, bin)?.ok === true : null;
 }
 
 /**
@@ -208,6 +213,18 @@ export async function aiState(
   return { claude, agy, models: modelsFor(claude.ready, agy.ready) };
 }
 
+let tell: (claude: boolean) => void = () => {};
+// The last version of agy that `tell` was called for.
+let told: string | null = null;
+
+/**
+ * Has the app hear once of each version of agy that gets no jobs until it is tested, though one
+ * before it had them. It also hears whether Claude Code is ready, and so does the work instead.
+ */
+export function onUntried(listener: typeof tell): void {
+  tell = listener;
+}
+
 /**
  * The models for a job, from the tools that are ready now. It gives the models alone and no
  * state of the tools: without a question to agy there is no weekly limit to show.
@@ -217,7 +234,16 @@ export async function modelsNow(
   state = agyStateDir,
 ): Promise<Models | null> {
   const [claude, agy] = await Promise.all([claudeState(bins.claude), agyReady(bins.agy, state)]);
-  return modelsFor(claude.ready, agy);
+  // Without a clear answer of Claude Code, nobody can say who does the work. The next job looks
+  // again.
+  const clear = claude.version === null || claude.signedIn !== null;
+  const version = clear && agy === false ? untried(state, bins.agy) : null;
+  if (version && version !== told) {
+    // Noted before anything else happens: two jobs can start at the same moment.
+    told = version;
+    tell(claude.ready);
+  }
+  return modelsFor(claude.ready, agy === true);
 }
 
 let testing: Promise<AiState> | null = null;

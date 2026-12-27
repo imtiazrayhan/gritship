@@ -13,6 +13,7 @@ import {
   modelsFor,
   modelsNow,
   noteWeek,
+  onUntried,
   testAgy,
   weekSeen,
 } from './connect';
@@ -562,5 +563,199 @@ describe('testAgy', () => {
     expect(count.runs).toBe(6);
     expect(second).toBe(first);
     expect(first.agy.ready).toBe(true);
+  });
+});
+
+describe('what the app hears when a job starts and agy waits for its test', () => {
+  const OUT = { usage: 'You are not signed in. Run agy login.\n', code: 1 };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    onUntried(() => {});
+  });
+
+  /** A Mac on which agy had jobs until now. `heard` is what the app was told. */
+  async function mac({ claude: own = claude().bin, agy: tool = agy(), passed = true } = {}) {
+    const bins = { claude: own, agy: tool.bin };
+    const state = temp('gritship-state-');
+    if (passed) await testAgy(bins, state, safe());
+    const heard: boolean[] = [];
+    onUntried((ready) => heard.push(ready));
+    return {
+      bins,
+      state,
+      heard,
+      job: () => modelsNow(bins, state),
+      page: () => aiState(bins, state),
+      update: () => fs.appendFileSync(tool.bin, '# another version\n'),
+      record: path.join(state, 'agy-limits.json'),
+      /** How often agy was asked for its quota list, which is its answer about the sign-in. */
+      asks: () => fs.readFileSync(path.join(tool.dir, 'asks'), 'utf8').trim().split('\n').length,
+    };
+  }
+
+  it('is one word for each version, also when two jobs start at once', async () => {
+    const { job, page, update, heard } = await mac();
+    expect(await job()).toEqual(modelsFor(true, true));
+    expect(heard).toEqual([]);
+
+    update();
+    // The page shows it by itself.
+    await page();
+    expect(heard).toEqual([]);
+    expect(await Promise.all([job(), job()])).toEqual(Array(2).fill(modelsFor(true, false)));
+    expect(heard).toEqual([true]);
+    await job();
+    expect(heard).toEqual([true]);
+
+    update();
+    await Promise.all([job(), job()]);
+    expect(heard).toEqual([true, true]);
+  });
+
+  it('is the same word when the yes about the sign-in is a remembered one', async () => {
+    const { job, update, heard, asks } = await mac();
+    // The look after the limits test asked, and that yes counts for 5 minutes.
+    expect(asks()).toBe(1);
+
+    update();
+    expect(await Promise.all([job(), job()])).toEqual(Array(2).fill(modelsFor(true, false)));
+    expect(heard).toEqual([true]);
+    update();
+    await job();
+    expect(heard).toEqual([true, true]);
+    expect(asks()).toBe(1);
+
+    // And when agy is asked again.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 });
+    update();
+    await job();
+    expect(heard).toEqual([true, true, true]);
+    expect(asks()).toBe(2);
+  });
+
+  it('is one word when two jobs get their answers in the same step', async () => {
+    // Two real programs never end that close together, so nothing is started here.
+    const says: Record<string, string> = { '--help': HELP, auth: SIGNED_IN, usage: QUOTA };
+    vi.resetModules();
+    vi.doMock('./exec', () => ({
+      exec: (_: string, [asked = '']: string[]) =>
+        Promise.resolve({ code: 0, out: says[asked] ?? '1.6.4', err: '' }),
+    }));
+    try {
+      const fresh = await import('./connect');
+      const state = temp('gritship-state-');
+      fs.writeFileSync(path.join(state, 'agy-limits.json'), '{"version":"1-1","ok":true}');
+      const bins = { claude: claude().bin, agy: agy().bin };
+      const heard: boolean[] = [];
+      fresh.onUntried((ready) => heard.push(ready));
+
+      await Promise.all([fresh.modelsNow(bins, state), fresh.modelsNow(bins, state)]);
+
+      expect(heard).toEqual([true]);
+    } finally {
+      vi.doUnmock('./exec');
+      vi.resetModules();
+    }
+  });
+
+  it.each([
+    ['agy', '--version'],
+    ['claude', '--help'],
+    ['claude', 'auth'],
+  ] as const)('is nothing when Stop ended the question "%s %s"', async (tool, question) => {
+    const { bins, job, update, heard } = await mac();
+    update();
+    const whole = fs.readFileSync(bins[tool], 'utf8');
+    const held = path.join(path.dirname(bins[tool]), 'held');
+    fs.writeFileSync(
+      bins[tool],
+      whole.replace('case', `[ "$1" = ${question} ] && { : > "$dir/held"; sleep 30; }\ncase`),
+    );
+
+    const stopped = withScope('shop', job);
+    await vi.waitFor(() => expect(fs.existsSync(held)).toBe(true), 5_000);
+    // The other questions get their answers meanwhile.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(stopScope('shop')).toBe(true);
+    await stopped;
+    expect(heard).toEqual([]);
+
+    // The next job says it.
+    fs.writeFileSync(bins[tool], whole);
+    await job();
+    expect(heard).toEqual([true]);
+  });
+
+  it('is nothing until Claude Code gives a clear answer too', async () => {
+    const own = claude({ auth: 'Error: slow network\n', code: 1 });
+    const { job, update, heard } = await mac({ claude: own.bin });
+    update();
+    await job();
+    expect(heard).toEqual([]);
+
+    fs.writeFileSync(path.join(own.dir, 'auth'), JSON.stringify({ loggedIn: false }));
+    await job();
+    expect(heard).toEqual([false]);
+  });
+
+  it('is nothing for an agy that had no jobs before', async () => {
+    const never = await mac({ passed: false });
+    await never.job();
+    expect(never.heard).toEqual([]);
+
+    const failed = await mac();
+    fs.writeFileSync(failed.record, JSON.stringify({ version: '1-1', ok: false, why: 'it broke' }));
+    await failed.job();
+    expect(failed.heard).toEqual([]);
+  });
+
+  it.each([
+    ['is signed out', OUT],
+    ['gives no clear answer', { usage: 'connection reset\n', code: 1 }],
+  ])('is nothing while agy %s', async (_, answer) => {
+    const { job, update, heard } = await mac({ agy: agy(answer) });
+    update();
+
+    await job();
+
+    expect(heard).toEqual([]);
+  });
+
+  it('says that Claude Code does not do the work when it is not ready', async () => {
+    const { job, update, heard } = await mac({ claude: '/no/claude' });
+    update();
+
+    expect(await job()).toBeNull();
+
+    expect(heard).toEqual([false]);
+  });
+
+  it('is nothing while the limits test runs, and after it passed', async () => {
+    const { bins, state, job, update, heard } = await mac();
+    update();
+    const good = safe();
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+
+    const test = testAgy(bins, state, async (one) => {
+      await held;
+      return good(one);
+    });
+    expect(await job()).toEqual(modelsFor(true, false));
+    go();
+    await test;
+    expect(await job()).toEqual(modelsFor(true, true));
+
+    expect(heard).toEqual([]);
+  });
+
+  it('is nothing once agy was removed, though its record is still there', async () => {
+    const { bins, job, heard } = await mac();
+    fs.rmSync(bins.agy);
+
+    expect(await job()).toEqual(modelsFor(true, false));
+
+    expect(heard).toEqual([]);
   });
 });

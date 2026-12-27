@@ -356,22 +356,47 @@ function versionOf(bin: string): string {
   return `${stat.size}-${Math.round(stat.mtimeMs)}`;
 }
 
+/** The record of the last limits test, whichever version it was of. */
+function recorded(state: string): Record<string, unknown> | null {
+  try {
+    const known: unknown = JSON.parse(fs.readFileSync(path.join(state, 'agy-limits.json'), 'utf8'));
+    return isRecord(known) ? known : null;
+  } catch {
+    // No test was run yet, or its record cannot be read. Both mean: not tested.
+    return null;
+  }
+}
+
 /**
  * What the limits test said about the installed version, or null when that version has not
  * been tested. It runs nothing.
  */
 export function tested(state = agyState, bin = agyBin): { ok: boolean; why: string | null } | null {
-  let known: unknown;
-  try {
-    known = JSON.parse(fs.readFileSync(path.join(state, 'agy-limits.json'), 'utf8'));
-  } catch {
-    // No test was run yet, or its record cannot be read. Both mean: not tested.
-    return null;
-  }
-  if (!isRecord(known) || known['version'] !== versionOf(bin)) return null;
+  const known = recorded(state);
+  if (!known || known['version'] !== versionOf(bin)) return null;
   if (known['ok'] === true) return { ok: true, why: null };
   const why = typeof known['why'] === 'string' ? known['why'] : 'it did not pass its limits test';
   return { ok: false, why };
+}
+
+// How many limits tests run at this moment.
+let probing = 0;
+
+/**
+ * The installed version, when it waits for its limits test and another one passed before it: agy
+ * had jobs, and gets none now. `tested` cannot say this, for an agy that never had a job is not
+ * tested either. Null too while a test runs. The menu asks this, so it never throws.
+ */
+export function untried(state = agyState, bin = agyBin): string | null {
+  const known = recorded(state);
+  if (probing || known?.['ok'] !== true) return null;
+  try {
+    const version = versionOf(bin);
+    return known['version'] === version ? null : version;
+  } catch {
+    // agy was removed. Its record stays.
+    return null;
+  }
 }
 
 /**
@@ -389,15 +414,20 @@ export async function proven(
   const version = versionOf(bin);
   const known = tested(state, bin);
   if (known) return known.why;
-  const why = await probe(run, path.join(state, 'agy-limits'));
-  fs.mkdirSync(state, { recursive: true });
-  // Written whole or not at all: two runs may finish the test at the same moment.
-  const file = path.join(state, 'agy-limits.json');
-  const draft = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  const record = { version, ok: !why, why, at: new Date().toISOString() };
-  fs.writeFileSync(draft, JSON.stringify(record, null, 2) + '\n');
-  fs.renameSync(draft, file);
-  return why;
+  probing++;
+  try {
+    const why = await probe(run, path.join(state, 'agy-limits'));
+    fs.mkdirSync(state, { recursive: true });
+    // Written whole or not at all: two runs may finish the test at the same moment.
+    const file = path.join(state, 'agy-limits.json');
+    const draft = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    const record = { version, ok: !why, why, at: new Date().toISOString() };
+    fs.writeFileSync(draft, JSON.stringify(record, null, 2) + '\n');
+    fs.renameSync(draft, file);
+    return why;
+  } finally {
+    probing--;
+  }
 }
 
 /**
