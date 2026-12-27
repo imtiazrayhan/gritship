@@ -6,6 +6,7 @@
 //   node evals/run.mjs --start              plays the cases
 //   node evals/run.mjs --start radar-model  plays the cases that you name
 //     --tool claude    choose claude, agy or codex
+//     --codex-default  compare with the model Codex picks on its own (with --tool codex)
 //     --bare           leaves the guides out, to see what they are worth
 //     --held           plays the cases as well that are kept for the end of a change
 /* global console, process, URL */
@@ -23,12 +24,18 @@ const { values, positionals } = parseArgs({
   options: {
     start: { type: 'boolean' },
     bare: { type: 'boolean' },
+    'codex-default': { type: 'boolean' },
     held: { type: 'boolean' },
     tool: { type: 'string' },
   },
 });
 if (values.tool && !['claude', 'agy', 'codex'].includes(values.tool)) {
   console.error('--tool is claude, agy or codex.');
+  process.exit(1);
+}
+
+if (values['codex-default'] && values.tool !== 'codex') {
+  console.error('--codex-default requires --tool codex.');
   process.exit(1);
 }
 
@@ -52,16 +59,24 @@ if (!models) {
 let wrong = 0;
 const took = { input: 0, cached: 0, output: 0 };
 for (const one of cases) {
-  const model = module.modelFor(one, models, values.tool);
-  if (!model) {
+  const selected = module.modelFor(one, models, values.tool);
+  if (!selected) {
     console.error(`${values.tool} is not ready on this Mac.`);
     process.exit(1);
   }
+  const model = values['codex-default'] ? 'codex' : selected;
+  const began = Date.now();
+  const tokens = { input: 0, cached: 0, output: 0 };
+  let missing = 0;
   const how = {
     model,
     bare: values.bare,
     onUsage: (usage) => {
-      for (const kind of Object.keys(took)) took[kind] += usage?.[kind] ?? 0;
+      if (!usage) missing++;
+      for (const kind of Object.keys(took)) {
+        tokens[kind] += usage?.[kind] ?? 0;
+        took[kind] += usage?.[kind] ?? 0;
+      }
     },
   };
   try {
@@ -74,6 +89,23 @@ for (const one of cases) {
     // A tool that did not answer says nothing about the guide.
     wrong++;
     console.log(`${one.name}, ${model}: not judged. ${error.message}`);
+  } finally {
+    const time = ((Date.now() - began) / 1000).toFixed(1);
+    const unknown = missing ? ', usage unavailable for ' + missing + ' runs' : '';
+    console.log(
+      '  ' +
+        one.models +
+        ', ' +
+        time +
+        's, ' +
+        tokens.input +
+        ' tokens in, ' +
+        tokens.cached +
+        ' cached, ' +
+        tokens.output +
+        ' out' +
+        unknown,
+    );
   }
 }
 console.log(`${took.input} tokens in, ${took.cached} cached, ${took.output} out.`);

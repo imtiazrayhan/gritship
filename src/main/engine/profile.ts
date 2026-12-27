@@ -278,9 +278,11 @@ export interface Io {
 }
 
 /** The models that find work also do the first reading: it asks for judgement, not for code. */
-export const readers = async (): Promise<readonly string[] | null> => {
+export const readers = async (
+  work: 'board' | 'quick' = 'board',
+): Promise<readonly string[] | null> => {
   const all = await modelsNow();
-  return all && spare(all.board);
+  return all && spare(all[work] ?? all.board);
 };
 
 /**

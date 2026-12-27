@@ -37,9 +37,24 @@ You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool ins
 
 1. Install Node.js and run `npm install -g @openai/codex` in Terminal. Run `codex login` and choose **Sign in with ChatGPT**. GritShip checks `codex login status` and skips API-key logins.
 2. [Run GritShip from source](#run-from-source). Open **AI tools**, press **Check again**, then **Use Codex**. This choice applies to every project on this Mac, including autopilot. Turn it off on the same screen.
-3. Add a Git repository. Codex uses its default model for project reading, chat, planning and changes. Claude Code or Gemini gets first choice for review when available. Website-only projects, Signal and Beacon’s web searches still need Claude Code.
+3. Add a Git repository. Codex can read the project, answer chats, plan work and make changes. Claude Code or Gemini gets first choice for review when available. Website-only projects, Signal and Beacon’s web searches still need Claude Code.
 
-Codex receives the request and the files it reads, including any GitHub or mail context you enabled for that agent. GritShip runs `codex exec` in a separate folder with the shell, web search and plugins disabled. A local Node.js helper gives it only the file tools for that job. GritShip counts tokens and runs locally. Codex does not report a weekly percentage with the job, so the 85% autopilot pause cannot apply to that plan. When Codex reports a usage limit, GritShip tries the other available tools first.
+Codex receives the request and the files it reads, including any GitHub or mail context you enabled for that agent. GritShip runs `codex exec` in a separate folder with the shell, web search and plugins disabled. A local Node.js helper gives it only the file tools for that job. GritShip counts tokens and runs locally. Once you opt in, it also asks the CLI which models and reasoning levels your account offers and whether it has a weekly limit. This check sends no project data and starts no AI job.
+
+## How GritShip chooses a model
+
+Source builds show the current order in **AI tools**. GritShip uses the kind of job and the limits reported by the installed tools. The choice happens on your Mac and costs no model tokens.
+
+| Work | Codex CLI | Claude Code | Antigravity |
+| --- | --- | --- | --- |
+| Beacon’s short search phrases | GPT-6 Luna | Haiku 5.5 | Gemini Helium Low |
+| Project reading, chat and planning | Account default | Sonnet 5.6 | Gemini Neon Medium |
+| Ordinary content drafts | GPT-6.1 Terra | Sonnet 5.6 | Gemini Neon Medium |
+| Code, high-priority content, corrections and review | GPT-6.3 Astra | Opus 5.6 | Gemini Neon High |
+
+Codex uses its account default when it cannot confirm the model and effort level for a job. If a light model returns an unusable list of phrases, GritShip can try one stronger model on that plan before moving on. Changes keep their checks and a separate review. GritShip asks a different tool to review whenever one is available.
+
+At **70%** of a reported weekly limit, GritShip favors other ready plans for work they can do. At **85%**, autopilot leaves the rest of that plan to you. You can still start work yourself. If a tool reports no weekly usage, GritShip waits for a limit notice before moving it back.
 
 ## Run from source
 
@@ -62,7 +77,7 @@ To make a Mac installer, quit the development app and run `npm run dist`. The `.
 4. **The agents that find work start by themselves.** After the reading, GritShip switches on Helm, and of Radar, Beacon and Signal the ones that the reading suggests. Helm has them work one after the other, and goes on with that by itself. This uses your AI plan every day. An agent that the reading does not suggest stays off until you turn its switch on.
 5. **You say whether Forge starts.** Forge is the agent that changes code, and Beacon changes pages and texts for content tasks. When the first round of the others is over and a task is open, GritShip shows an inline banner once, for a project with a repo for which the reading suggests Forge. With "Start both now", Helm gives Forge a task at once when one fits, and 3 a day at most, and it does the same for Beacon with content tasks. When no check fails because of such a change, it passes AI code review, and nothing in it waits for your look, GritShip pushes its branch to GitHub and opens a pull request before you read it. Nothing is merged, unless you switch auto-deploy on. With "Leave both off", the two work only on a task on which you press the button. Where Helm does not have Beacon run, the question is about Forge alone.
 
-To stop all of this for a project, turn "Autopilot" off on Overview or the screen of Helm, press "Stop all running jobs", or pause all autopilot from the menu bar. That button ends all the work that goes on in the project, and not only the program that runs: no other model takes the job, and a round of Helm starts nothing more. Radar, Beacon, Signal and Forge also have a switch each on Overview and on their own screens. When a tool reports that 85% of the weekly limit of an AI plan is used, Helm starts nothing by itself on that plan until the limit starts again, and what you start yourself still runs. Claude Code says that share only with a job, so after a start of GritShip it is not known until the first one. The other project screens unlock once the initial project scan finishes. [Add a project](https://www.gritship.com/docs/add-a-project) in the docs says what each agent does without a press.
+To stop all of this for a project, turn "Autopilot" off on Overview or the screen of Helm, press "Stop all running jobs", or pause all autopilot from the menu bar. That button ends all the work that goes on in the project, and not only the program that runs: no other model takes the job, and a round of Helm starts nothing more. Radar, Beacon, Signal and Forge also have a switch each on Overview and on their own screens. When a tool reports that at least 85% of the weekly limit of an AI plan is used, Helm starts nothing by itself on that plan until the limit starts again, and what you start yourself still runs. Claude Code says that share only with a job, so after a start of GritShip it is not known until the first one. The other project screens unlock once the initial project scan finishes. [Add a project](https://www.gritship.com/docs/add-a-project) in the docs says what each agent does without a press.
 
 ## The agents
 
@@ -119,7 +134,7 @@ node test/plant.mts faults.mjs  # breaks lines of the code, each in a copy, and 
 Two things are run by hand, and one folder is kept as it is:
 
 - `node test/smoke.mts dist/mac-arm64/GritShip.app` starts the app that `npm run dist` made, and looks whether it draws its window. The app gets a home folder of its own, so it finds no project and no AI tool, and starts no work.
-- `node evals/run.mjs` says which small cases it would have an AI play, to see whether a change to a guide or to a request makes the work of an agent better. With `--start` it plays them, on your own AI plan.
+- `node evals/run.mjs` says which small cases it would have an AI play, to see whether a change to a guide or to a request makes the work of an agent better. With `--start` it plays them on your own AI plan and reports each case’s grade, elapsed time and tokens. To compare routing with the account default, repeat the same cases with `--tool codex` and then `--tool codex --codex-default`. Both runs use your plan when you add `--start`.
 - `test/saved` holds the files of a project as version 0.2.0 kept them, and `test/saved.test.ts` reads them with the code of today. Do not change these files. When the form of a file changes, the new version gets a folder of its own beside them.
 
 The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.

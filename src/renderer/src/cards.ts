@@ -132,7 +132,8 @@ export function codexCard(state: CodexState): Card {
     card.command = 'npm install -g @openai/codex';
   } else {
     card.rows.push({ label: 'Installed', value: 'Version ' + state.version, ok: state.current });
-    card.rows.push({ ...signedInRow(state.signedIn), label: 'ChatGPT sign-in' });
+    card.rows.push({ ...signedInRow(state.signedIn, state.plan), label: 'ChatGPT sign-in' });
+    if (state.week) card.rows.push(weekRow(state.week));
     if (!state.current) {
       card.todo = 'Update Codex CLI to run restricted jobs, then check again.';
       card.command = 'codex update';
@@ -144,26 +145,33 @@ export function codexCard(state: CodexState): Card {
       card.command = 'codex login';
     } else {
       card.todo = state.enabled
-        ? 'Codex goes first for new repository jobs. Turning it off leaves running jobs alone.'
-        : 'Turn on Codex to use it first for repository jobs across all projects, including autopilot.';
+        ? 'Codex is available for repository jobs. Turning it off leaves running jobs alone.'
+        : 'Turn on Codex for repository jobs across all projects, including autopilot.';
     }
   }
   return card;
 }
 
 /** What the screen says below the tools, and whether the user may go on. */
-export function outlook({ claude, agy, codex }: AiState): { canContinue: boolean; note: string } {
-  if (codex?.ready) {
-    const review = claude.ready
-      ? 'Claude Code goes first for review and handles web jobs.'
-      : (agy.ready ? 'Gemini goes first for review. ' : '') + 'Web jobs wait for Claude Code.';
-    return { canContinue: true, note: 'Codex goes first for repository work. ' + review };
-  }
-  if (claude.ready && agy.ready) {
-    return {
-      canContinue: true,
-      note: 'Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. Code review goes to Claude Code first.',
-    };
+export function outlook({ claude, agy, codex, models }: AiState): {
+  canContinue: boolean;
+  note: string;
+} {
+  if (codex?.ready || (claude.ready && agy.ready)) {
+    const first = models?.board[0];
+    const tool = first?.startsWith('claude-')
+      ? 'Claude Code'
+      : first?.startsWith('gemini-') || !codex?.ready
+        ? 'Gemini'
+        : 'Codex';
+    const web = claude.ready ? 'Claude Code handles web jobs.' : 'Web jobs wait for Claude Code.';
+    const review =
+      claude.ready && agy.ready && !codex?.ready && tool === 'Gemini'
+        ? ' Code review goes to Claude Code first.'
+        : [claude, agy, codex].filter((one) => one?.ready).length > 1
+          ? ' A different tool gets first choice for review.'
+          : '';
+    return { canContinue: true, note: tool + ' goes first for repository work. ' + web + review };
   }
   if (claude.ready) {
     return {
@@ -193,7 +201,9 @@ export function turns(models: Models): { work: string; first: string; then: stri
     then: rest.map(label).join(', then '),
   });
   return [
+    ...(models.quick ? [line('Search phrases', models.quick)] : []),
     line('Finding work', models.board),
+    ...(models.quick ? [line('Content drafts', models.draft ?? models.board)] : []),
     line('Writing changes', models.coder),
     line('Code review', models.reviewer),
   ];

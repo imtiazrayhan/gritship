@@ -166,10 +166,14 @@ const halts = (name: string, fault: string, pace: Pace): string =>
 const PLANS = { claude: 'Claude', agy: 'Gemini', codex: 'Codex' } as const;
 
 /** How much is used of the plans of which Helm leaves the rest to the user. */
-const spent = ({ plans: [one, other] }: Saving): string =>
-  one
-    ? `${PLANS[one.tool]}'s weekly limit is ${one.used}% used${other ? `, and ${PLANS[other.tool]}'s ${other.used}%` : ''}`
-    : '';
+const spent = ({ plans }: Saving): string =>
+  plans
+    .map(({ tool, used }, index) => {
+      if (!index) return PLANS[tool] + "'s weekly limit is " + used + '% used';
+      const join = index === plans.length - 1 ? ', and ' : ', ';
+      return join + PLANS[tool] + "'s " + used + '%';
+    })
+    .join('');
 
 /** What Helm does not do because of that, and until when: `what` is "starts no run of Radar". */
 const saving = (what: string, saves: Saving, zone?: string): string =>

@@ -17,8 +17,12 @@ import { readPrefs } from '../prefs';
 import { ENGINES, engineFor, isRecord, type EngineName } from './ask';
 import { claudeBin, surroundings as claudeAround } from './claude';
 import { surroundings as codexAround } from './codex';
+import { codexPlan, type CodexPlan } from './codexPlan';
 import { exec, findProgram, halted, type ExecResult } from './exec';
+import { modelsFor } from './models';
 import { redact } from './redact';
+
+export { modelsFor };
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
 const QUICK = 20_000;
@@ -391,9 +395,14 @@ const installed = (): Bins => ({
   enabled: readPrefs().codex === true,
 });
 
+// A limits lookup can go to the network. Reuse it briefly between jobs, but
+// always check login and the owner's choice first. The tools screen asks anew.
+let lastCodex: { bin: string; version: string; at: number; info: CodexPlan } | undefined;
+
 /** Login status can contain part of an API key. Keep only the answer about ChatGPT. */
 export async function codexState(
   { codex, node, enabled = false }: Bins = installed(),
+  reuse = false,
 ): Promise<CodexState> {
   const base = {
     version: null,
@@ -432,32 +441,41 @@ export async function codexState(
       : status === 'Not logged in' || status?.startsWith('Logged in using an API key')
         ? false
         : null;
-  return {
-    ...base,
-    version: versionIn(version.out),
-    current,
-    signedIn,
-    ready: enabled && !!node && current && signedIn === true,
-  };
+  const ready = enabled && !!node && current && signedIn === true;
+  const state = { ...base, version: versionIn(version.out), current, signedIn, ready };
+  if (!ready) {
+    lastCodex = undefined;
+    if (!enabled || signedIn === false) delete seen.codex;
+    return state;
+  }
+  const now = Date.now();
+  if (
+    reuse &&
+    lastCodex?.bin === codex &&
+    lastCodex.version === state.version &&
+    now - lastCodex.at < YES
+  ) {
+    const { available, plan } = lastCodex.info;
+    return { ...state, available, plan, week: weekSeen(now, 'codex') };
+  }
+  lastCodex = undefined;
+  const info = await codexPlan(codex);
+  if (!info) return { ...state, week: weekSeen(now, 'codex') };
+  lastCodex = { bin: codex, version: state.version, at: now, info };
+  if (info.week) noteWeek(info.week, now, 'codex');
+  else if (info.week === null) delete seen.codex;
+  if (info.until) noteSpent('codex', info.until);
+  return { ...state, available: info.available, plan: info.plan, week: weekSeen(now, 'codex') };
 }
 
-/** Enabling Codex puts it first for project work. The reviewer prefers another tool. */
-export function modelsFor(claude: boolean, agy: boolean, codex = false): Models | null {
-  const board: string[] = [];
-  const coder: string[] = [];
-  if (codex) {
-    board.push('codex');
-    coder.push('codex');
-  }
-  if (agy) {
-    board.push('gemini-4-neon-medium');
-    coder.push('gemini-4-neon-high');
-  }
-  if (claude) {
-    board.push('claude-sonnet-5-6');
-    coder.push('claude-opus-5-6');
-  }
-  return board.length ? { board, coder, reviewer: [...coder].reverse() } : null;
+/** Both the tools screen and a job use the same ranking and forget expired windows. */
+function choices(claude: ClaudeState, agy: boolean, codex: CodexState | null): Models | null {
+  const now = Date.now();
+  return modelsFor(claude.ready, agy, codex?.ready, {
+    available: codex?.available,
+    used: Object.fromEntries(ENGINES.map((tool) => [tool, weekSeen(now, tool)?.used])),
+    spent: (tool) => spent(tool, now),
+  });
 }
 
 /** All tools, each asked anew. For the page, and after the limits test. */
@@ -468,7 +486,7 @@ export async function aiState(bins = installed(), state = agyStateDir): Promise<
     codexState(bins),
   ]);
   noteReady(claude.ready, agy.ready, Date.now(), codex.ready);
-  return { claude, agy, codex, models: modelsFor(claude.ready, agy.ready, codex.ready) };
+  return { claude, agy, codex, models: choices(claude, agy.ready, codex) };
 }
 
 let tell: (claude: boolean, codex: boolean) => void = () => {};
@@ -491,7 +509,7 @@ export async function modelsNow(bins = installed(), state = agyStateDir): Promis
   const [claude, agy, codex] = await Promise.all([
     claudeState(bins.claude),
     agyReady(bins.agy, state),
-    bins.enabled ? codexState(bins) : null,
+    bins.enabled ? codexState(bins, true) : null,
   ]);
   const open = codex?.ready === true;
   // Without a clear answer of Claude Code, nobody can say who does the work. The next job looks
@@ -505,7 +523,7 @@ export async function modelsNow(bins = installed(), state = agyStateDir): Promis
   }
   // Questions that the Stop button ended say nothing about the tools.
   if (!halted()) noteReady(claude.ready, agy === true, Date.now(), open);
-  return modelsFor(claude.ready, agy === true, open);
+  return choices(claude, agy === true, codex);
 }
 
 let testing: Promise<AiState> | null = null;

@@ -182,6 +182,77 @@ describe('ask', () => {
     expect((await ask({ ...job, model: 'claude-sonnet-5-6' }, io(engines))).by).toBe('claude');
   });
 
+  it.each([
+    ['claude-haiku-5-5', 'claude-sonnet-5-6'],
+    ['gemini-helium-low', 'gemini-4-neon-medium'],
+    ['gpt-6-luna', 'codex'],
+  ])(
+    'steps up from %s only for a rejected answer and counts both attempts',
+    async (model, next) => {
+      const seen: string[] = [];
+      const usage: Usage[] = [];
+      const answer: Io['engines']['claude'] = async (given) => {
+        seen.push(given.model);
+        return { value: { ok: given.model === next }, usage: { input: 5, cached: 0, output: 2 } };
+      };
+      const run = io(
+        { agy: answer, claude: answer },
+        {
+          engines: { agy: answer, claude: answer, codex: answer },
+          onUsage: (_, count) => {
+            if (count) usage.push(count);
+          },
+        },
+      );
+      const got = await ask(
+        {
+          ...job,
+          model: [model],
+          check: (value) => ((value as { ok: boolean }).ok ? null : 'empty'),
+        },
+        run,
+      );
+      expect(seen).toEqual([model, next]);
+      expect(got).toEqual({ value: { ok: true }, by: engineFor(model) });
+      expect(usage).toHaveLength(2);
+    },
+  );
+
+  it('does not expand an explicitly pinned evaluation into a second job', async () => {
+    const seen: string[] = [];
+    const run = io({
+      agy: answers({}),
+      claude: async ({ model }) => {
+        seen.push(model);
+        return { value: {}, usage: null };
+      },
+    });
+    await expect(ask({ ...job, model: 'claude-haiku-5-5' }, run)).rejects.toThrow(/No model/);
+    expect(seen).toEqual(['claude-haiku-5-5']);
+  });
+
+  it('never repeats a failed tool or steps up more than once per quick job', async () => {
+    const seen: string[] = [];
+    const answer: Io['engines']['claude'] = async (given) => {
+      seen.push(given.model);
+      if (given.model === 'gemini-helium-low')
+        throw Object.assign(new Later('quota'), { out: 'limit' });
+      return { value: {}, usage: null };
+    };
+    const run = io(
+      { agy: answer, claude: answer },
+      { engines: { agy: answer, claude: answer, codex: answer } },
+    );
+    const model = ['gemini-helium-low', 'claude-haiku-5-5', 'gpt-6-luna'];
+    await expect(ask({ ...job, model }, run)).rejects.toThrow(/No model/);
+    expect(seen).toEqual([
+      'gemini-helium-low',
+      'claude-haiku-5-5',
+      'claude-sonnet-5-6',
+      'gpt-6-luna',
+    ]);
+  });
+
   it('moves to the next model when one fails or answers in the wrong shape', async () => {
     const claude = answers({ ok: true });
     const agyDoes = [

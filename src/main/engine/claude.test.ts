@@ -171,6 +171,17 @@ describe('claude', () => {
     ]);
   });
 
+  it.each([
+    ['claude-haiku-5-5', 'low'],
+    ['claude-sonnet-5-6', 'medium'],
+  ])('chooses effort for %s without changing the tools', async (model, level) => {
+    const program = stand();
+    await claude({ ...job, model }, program.bin);
+    const args = program.args();
+    expect(args[args.indexOf('--effort') + 1]).toBe(level);
+    expect(args[args.indexOf('--model') + 1]).toBe(model);
+  });
+
   it('starts Claude Code in restricted mode, with the tools of the job and no others', async () => {
     const program = stand();
 

@@ -120,6 +120,32 @@ describe('what is wrong with an answer', () => {
     ]);
   });
 
+  it('checks that a small job returned generic phrases about the product', async () => {
+    expect(
+      await answered('beacon-phrases', () => ({ seeds: ['online menu', 'menu maker'] })),
+    ).toEqual([]);
+    expect(await answered('beacon-phrases', () => ({ seeds: ['Menuwise'] }))).toEqual([
+      'no phrase about menus',
+      'not a short generic phrase: menuwise',
+    ]);
+  });
+
+  it('grades changes against the original routes without running generated code', async () => {
+    const write = (extra: boolean) => (job: Job) => {
+      const dir = path.join(job.cwd ?? '', 'src');
+      fs.copyFileSync(path.join(dir, 'routes.json'), path.join(dir, 'menu.json'));
+      if (extra) fs.writeFileSync(path.join(dir, 'legacy.json'), '{}');
+      return { summary: 'Done.', verify: '', blocked: '' };
+    };
+    expect(await answered('forge-routes', write(false))).toEqual([]);
+    expect(await answered('forge-routes', write(true))).toEqual([
+      'another file was changed: src/legacy.json',
+    ]);
+    expect(
+      await answered('forge-routes', () => ({ summary: '', verify: '', blocked: 'Cannot' })),
+    ).toEqual(['the work was blocked', 'a menu action is missing or has the wrong path']);
+  });
+
   it('is what a content task broke, praised or made up', async () => {
     const write = (change: (page: string) => string) => (job: Job) => {
       const file = path.join(job.cwd ?? '', 'docs/export.md');
@@ -178,8 +204,15 @@ describe('the count', () => {
     const models = { board: ['gemini-fast', 'claude-fast'], coder: ['gemini-strong'] };
     expect(modelFor(caseOf('radar-model'), models)).toBe('gemini-fast');
     expect(modelFor(caseOf('radar-model'), models, 'claude')).toBe('claude-fast');
-    expect(modelFor(caseOf('content-edit'), models, 'claude')).toBeNull();
-    expect(modelFor(caseOf('content-edit'), { ...models, coder: ['codex'] }, 'codex')).toBe(
+    expect(modelFor(caseOf('beacon-phrases'), { ...models, quick: ['gpt-6-luna'] }, 'codex')).toBe(
+      'gpt-6-luna',
+    );
+    expect(modelFor(caseOf('content-edit'), models, 'claude')).toBe('claude-fast');
+    expect(modelFor(caseOf('content-edit'), { ...models, draft: ['gpt-6.1-terra'] }, 'codex')).toBe(
+      'gpt-6.1-terra',
+    );
+    expect(modelFor(caseOf('forge-routes'), models, 'claude')).toBeNull();
+    expect(modelFor(caseOf('forge-routes'), { ...models, coder: ['codex'] }, 'codex')).toBe(
       'codex',
     );
   });
@@ -196,6 +229,13 @@ describe('the command', () => {
     const { status, stderr } = run({ CI: 'true' }, '--start');
     expect(status).toBe(1);
     expect(stderr).toContain('never run in CI');
+  });
+
+  it('requires Codex explicitly even for a baseline comparison and honors the dry run', () => {
+    expect(run({ CI: '' }, '--codex-default', '--tool', 'agy').status).toBe(1);
+    const dry = run({ CI: '' }, '--codex-default', '--tool', 'codex', 'beacon-phrases');
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toMatch(/2 to 3 jobs[^]*Nothing was started/);
   });
 
   it('says how many jobs it would start, and starts none by itself', () => {

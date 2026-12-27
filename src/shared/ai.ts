@@ -40,6 +40,9 @@ export interface CodexState extends ToolState {
   enabled: boolean;
   current: boolean;
   node: boolean;
+  /** The plan and model choices the CLI reported after opt-in. */
+  plan?: string | null;
+  available?: string[];
 }
 
 export interface AgyState extends ToolState {
@@ -52,7 +55,7 @@ export interface AgyState extends ToolState {
 export type Role = 'board' | 'coder' | 'reviewer';
 
 /** The models of each role, in the order tried. */
-export type Models = Record<Role, string[]>;
+export type Models = Record<Role, string[]> & { quick?: string[]; draft?: string[] };
 
 export interface AiState {
   claude: ClaudeState;

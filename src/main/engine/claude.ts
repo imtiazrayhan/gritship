@@ -16,6 +16,7 @@ import {
   type Usage,
 } from './ask';
 import { exec } from './exec';
+import { effort } from './models';
 import { redact } from './redact';
 
 /** Where Claude Code's own installer puts the program. */
@@ -45,12 +46,6 @@ function allowed(tools: readonly string[], sites?: readonly string[]): string {
     ...(tools.includes('WebFetch') ? sites.map((site) => `WebFetch(domain:${site})`) : []),
   ].join(',');
 }
-
-/**
- * How much a model thinks before it answers. This is what Claude Code does by itself today. It is
- * named here so that a later version with another level does not change what a job takes of the plan.
- */
-const EFFORT = 'medium';
 
 /** A line of what Claude Code printed, when it is a record. */
 function record(line: string): Record<string, unknown> | null {
@@ -283,7 +278,7 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
       '--model',
       model,
       '--effort',
-      EFFORT,
+      effort(model),
       // A line for each step, and the answer as the last one. Only this form has the line
       // about the limits of the plan. Claude Code gives it to a job only together with --verbose.
       '--output-format',

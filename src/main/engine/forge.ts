@@ -675,6 +675,8 @@ function vague(value: unknown): string | null {
 export interface Team {
   /** They write a change, and correct it. */
   coder: readonly string[];
+  /** First drafts of ordinary content. Corrections always go back to the coding tier. */
+  draft?: readonly string[];
   /** They read a change after it was made. Empty: nobody does. */
   reviewer: readonly string[];
 }
@@ -719,7 +721,13 @@ export interface Io {
 /** The strong models write code, and a change is read by a model that did not write it. */
 const team = async (): Promise<Team | null> => {
   const all = await modelsNow();
-  return all && { coder: spare(all.coder), reviewer: spare(all.reviewer) };
+  return (
+    all && {
+      coder: spare(all.coder),
+      draft: spare(all.draft ?? all.board),
+      reviewer: spare(all.reviewer),
+    }
+  );
 };
 
 const asking =
@@ -753,7 +761,7 @@ async function attempt(
   folder: string,
   id: number,
   commit: string,
-  models: readonly string[],
+  models: Team,
   io: Io,
   worker: Worker,
 ): Promise<{ did: Forged; words: string; mark: string }> {
@@ -769,7 +777,10 @@ async function attempt(
       prompt: directed(folder, brief(project, task, undefined, worker), worker, task),
       schema: SHAPE,
       check: unsaid,
-      model: models,
+      model:
+        worker === 'beacon' && task.priority !== 'p1'
+          ? (models.draft ?? models.coder)
+          : models.coder,
       // File tools only. Without a shell no command of the repo is run, and nothing is pushed.
       tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
       cwd: work,
@@ -1236,14 +1247,12 @@ async function once(
   const work = workOf(folder, id);
   const stamp = markWorker(worker);
   // What stands in the way before the work begins is said at once, and not kept.
-  let models: readonly string[];
-  let readers: readonly string[];
+  let team: Team;
   let commit = '';
   try {
     const all = await io.models();
     if (!all?.coder.length) return no('ai');
-    models = all.coder;
-    readers = all.reviewer;
+    team = all;
     if (!fs.existsSync(clone)) return no('failed', 'The clone of the repo is not in the folder.');
     // Asked before an AI works: without room its change could not be written or checked.
     if (await io.full()) return no('space');
@@ -1260,6 +1269,7 @@ async function once(
 
   // From here the work takes minutes, and the user may have left the screen. How it ends is
   // kept on the task.
+  const { coder: models, reviewer: readers } = team;
   now.began = true;
   now.time = io.time();
   const over = () => (now.time?.minutes() ?? 0) >= LASTS;
@@ -1269,7 +1279,7 @@ async function once(
   let mark = from?.mark ?? '';
   try {
     if (!from) {
-      ({ did, words, mark } = await attempt(project, folder, id, commit, models, io, worker));
+      ({ did, words, mark } = await attempt(project, folder, id, commit, team, io, worker));
     }
   } catch (error) {
     did = {

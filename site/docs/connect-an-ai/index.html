@@ -96,7 +96,7 @@
           </thead>
           <tbody>
             <tr><th scope="row">Claude Code</th><td>Anthropic</td><td>Claude</td><td>Yes</td></tr>
-            <tr><th scope="row">Codex CLI (source builds)</th><td>OpenAI</td><td>Codex default</td><td>No</td></tr>
+            <tr><th scope="row">Codex CLI (source builds)</th><td>OpenAI</td><td>GPT</td><td>No</td></tr>
             <tr><th scope="row">Antigravity (agy)</th><td>Google</td><td>Gemini</td><td>Not when it runs by itself</td></tr>
           </tbody>
         </table>
@@ -110,8 +110,8 @@
         <li>Run <code>codex login</code> and choose “Sign in with ChatGPT”. GritShip checks <code>codex login status</code>. An API-key login cannot be used.</li>
         <li>Restart GritShip after installing the tools. Open “AI tools”, press “Check again”, then “Use Codex”. This opts in every project on this Mac, including autopilot. “Turn off Codex” stops new Codex jobs and lets running ones finish.</li>
       </ol>
-      <p>Codex uses the default model for your account. The <a href="/docs/what-a-job-can-touch#codex">file tools for a Codex job</a> let it work with a repository. The request, files it reads and any GitHub or email context you enabled for the agent go to OpenAI.</p>
-      <p>“AI plan usage” counts Codex jobs and tokens. Codex does not report a weekly percentage with a job, so Helm cannot pause this plan at 85%. If Codex reports a usage limit, other ready providers go first for the next 10 minutes.</p>
+      <p>GritShip asks Codex for the models and reasoning levels your account offers. If it cannot confirm a choice, Codex uses the account default. The <a href="/docs/what-a-job-can-touch#codex">file tools for a Codex job</a> let it work with a repository. The request, files it reads and any GitHub or email context you enabled for the agent go to OpenAI.</p>
+      <p>“AI plan usage” counts Codex jobs and tokens. When Codex reports a weekly limit, “AI tools” shows it and Helm pauses automatic work on this plan at 85%. Without that reading, Helm cannot tell how much of the week is left.</p>
 
       <h2 id="checks">What the app checks</h2>
       <p>When the app opens, each time you open this screen, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
@@ -206,25 +206,26 @@
       <p>In one case the test starts without the button: there is a new version of agy between the moment that GritShip finds it ready and the moment that a job goes to it. A job of GritShip never makes agy update itself, but an agy that you use in Terminal can. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
-      <p>The screen lists the models in the order GritShip tries them. With Codex on, it goes first for repository work and last for review. With only Codex, it also reviews changes in a fresh job. The table shows the order with Codex off.</p>
+      <p>In source builds, GritShip picks a model on your Mac from the kind of job and the tools that are ready. It uses no AI tokens to make that choice. “AI tools” lists the current order.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Which models do which work">
         <table>
           <thead>
-            <tr><th scope="col">Work</th><th scope="col">Claude Code and agy</th><th scope="col">Only Claude Code</th><th scope="col">Only agy</th></tr>
+            <tr><th scope="col">Work</th><th scope="col">Codex CLI</th><th scope="col">Claude Code</th><th scope="col">Antigravity</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Finding work</th><td><code>gemini-4-neon-medium</code>, then <code>claude-sonnet-5-6</code></td><td><code>claude-sonnet-5-6</code></td><td><code>gemini-4-neon-medium</code></td></tr>
-            <tr><th scope="row">Writing changes</th><td><code>gemini-4-neon-high</code>, then <code>claude-opus-5-6</code></td><td><code>claude-opus-5-6</code></td><td><code>gemini-4-neon-high</code></td></tr>
-            <tr><th scope="row">Code review</th><td><code>claude-opus-5-6</code>, then <code>gemini-4-neon-high</code></td><td><code>claude-opus-5-6</code></td><td><code>gemini-4-neon-high</code></td></tr>
+            <tr><th scope="row">Search phrases</th><td>GPT-6 Luna</td><td>Haiku 5.5</td><td>Gemini Helium Low</td></tr>
+            <tr><th scope="row">Finding work and chat</th><td>Account default</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
+            <tr><th scope="row">Content drafts</th><td>GPT-6.1 Terra</td><td>Sonnet 5.6</td><td>Gemini Neon Medium</td></tr>
+            <tr><th scope="row">Writing changes and code review</th><td>GPT-6.3 Astra</td><td>Opus 5.6</td><td>Gemini Neon High</td></tr>
           </tbody>
         </table>
       </div>
       <ul>
-        <li>With Codex off and both other tools ready, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. The <a href="/docs/tasks#second">code review</a> goes to Claude Code first.</li>
-        <li>“Code review” goes the other way round. It is the second reading of a change: the change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
-        <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
-        <li>When a tool said that the limit of your plan is used up, its models go last until the time at which that limit starts again. So a job does not begin with a tool that can do nothing now. GritShip keeps this in memory only.</li>
-        <li>Jobs that need the web wait for Claude Code.</li>
+        <li>Beacon asks a light model for a few starting phrases. If the list fails validation, GritShip can try a stronger model on that plan once. The search itself needs Claude Code, as does any job that reads the web.</li>
+        <li>Codex can use a writing model for an ordinary first draft. High-priority drafts and all corrections use the models for writing changes.</li>
+        <li>When all three tools are ready, the usual order for repository work is Codex, Gemini, then Claude Code. For <a href="/docs/tasks#second">review</a>, GritShip reverses that preference and tries a different tool from the writer first. With one tool, a fresh job reviews the change.</li>
+        <li>At 70% of a reported weekly limit, GritShip gives other ready plans priority. If all are at 70% or more, it favors the lowest share used. At <a href="/docs/tasks#weekly-limit">85%</a>, autopilot leaves the rest of the week on that plan for you. You can still start work yourself.</li>
+        <li>A job moves on if a tool is unavailable, fails or gives an unusable answer. A plan that has reached its limit goes last until it resets, or for ten minutes when the tool gives no time.</li>
       </ul>
       <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, of <a href="/docs/tasks#beacon">Beacon</a> and of <a href="/docs/your-agents">your own agents</a>, do the jobs of <a href="/docs/tasks#helm">Helm</a>, and answer in <a href="/docs/chat">a chat</a>. Of these models, only the one of Claude Code does the runs of <a href="/docs/signal">Signal</a> and <a href="/docs/tasks#new-pages">the look of Beacon for new pages</a>, because both search the web. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>, and of <a href="/docs/tasks#beacon">Beacon</a> on a content task. The models for “Code review” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
 
@@ -234,7 +235,7 @@
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
         <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen and where Helm waits for the limit, writes neither to a file, and knows them no more after you quit.</li>
         <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and where Helm waits for it, and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
-        <li>For Codex, GritShip keeps only your choice to use it and local usage counts. It never shows the raw login status.</li>
+        <li>After you enable Codex, GritShip asks the local CLI for its model list and plan limits over standard input and output. This starts no AI job. It can reuse the answer for five minutes between jobs. Only your choice to use Codex and local usage counts are saved. The screen shows a recognized plan name and weekly limit when available.</li>
         <li>When Claude Code or agy gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
         <li>An API key in your environment is not used. A tool gets <a href="/docs/what-a-job-can-touch#every">a short, fixed list of names</a> out of your environment, and no other. <code>OPENAI_API_KEY</code>, <code>CODEX_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> and what would have Claude Code work for another account or another provider are not among them. So the work goes to your plan, and none is billed to a key.</li>
       </ul>

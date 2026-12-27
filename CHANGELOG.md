@@ -7,6 +7,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 ### Added
 
 - Connect OpenAI’s Codex CLI with your ChatGPT sign-in. Choose **Use Codex** in **AI tools** to give it repository work, including chat, changes and review. GritShip counts runs and tokens locally. Web jobs still use Claude Code.
+- GritShip selects a model for each kind of job and gives other ready plans priority at 70% of a reported weekly limit. **AI tools** shows the order. Codex can now report its available models and weekly limit, so the existing 85% autopilot pause applies when that limit is known.
 
 ## 0.5.0 - 2026-12-27
 
