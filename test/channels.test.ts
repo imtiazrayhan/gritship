@@ -14,6 +14,8 @@ const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((
 const asked = all(read('preload/index.ts'), /ipcRenderer\.invoke\(\s*'([^']+)'/g);
 /** The channels that the main process answers on, each after a check of who asks. */
 const answered = all(read('main/index.ts'), /\banswer\(\s*'([^']+)'/g);
+// A comment can hold the same words, so only the code is read.
+const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 
 describe('the channels between the page and the app', () => {
   it('answers every question that the page can ask, and no other', () => {
@@ -50,8 +52,6 @@ describe('the channels between the page and the app', () => {
   // What the tools said last lets the page go on before they are asked. The app may not go on
   // before it has the PATH of the Terminal, so nothing but the answer of `ai:state` may fill it.
   it('remembers what the AI tools said only from the question that waits for the PATH', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toContain("answer('ai:known', () => tools.known());");
     expect(main).toMatch(
       /answer\('ai:state', async \(\) => \{\s+await path;\s+return tools\.state\(\);\s+\}\);/,
@@ -63,7 +63,6 @@ describe('the channels between the page and the app', () => {
 
   it('lets the page ask what the agents did in a project', () => {
     // By its own name: many parts of the engine have a function `known`.
-    const main = read('main/index.ts');
     expect(main).toMatch(/import \{ known as activityOf \} from '\.\/engine\/activity';/);
     expect(main).toMatch(/answer\('activity:known', \(name\) => activityOf\(name\)\);/);
   });
@@ -72,9 +71,6 @@ describe('the channels between the page and the app', () => {
   // makes each address that it gets, from the name of a project and a number, and the page of
   // the app gives no part of one. Only an address of the web or of a mail gets out.
   it('opens no address outside the app but the four that the engine makes itself', () => {
-    // A comment can hold the same words, so only the code is read.
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(all(main, /\bshell\.(\w+)\(/g)).toEqual(['openExternal']);
     // The import and that one use: nothing takes `shell` under another name.
     expect(main.match(/\bshell\b/g)).toHaveLength(2);
@@ -106,15 +102,11 @@ describe('the channels between the page and the app', () => {
 
   // Electron grants a page all that it asks for when nobody listens.
   it('shuts in the session of the page before there is a window', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toMatch(/function start\(\): void \{\s+shutIn\(session\.defaultSession\);/);
   });
 
   // The engine takes a plain yes or no for a project that owes the question, and nothing else.
   it('gives the answer of the user about Forge to the engine as the page sent it', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toContain("answer('helm:answer', (name, start) => agree(name, start));");
     // The import and that one use: nothing else in the app can agree for the user.
     expect(main.match(/\bagree\b/g)).toHaveLength(2);
@@ -127,8 +119,6 @@ describe('the channels between the page and the app', () => {
   // gives an email to a server and to the ones that read the mail of the owner, and to nothing
   // else, so no answer to the page can hold one.
   it('can read a secret of the owner for four uses only: to send a draft, to read the inbox for an agent, to read the Mailbox, and to send an answer from it', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     // The import, and the three calls inside `vault`.
     expect(all(main, /\bsafeStorage\.(\w+)\(/g)).toEqual([
       'isAsyncEncryptionAvailable',
@@ -167,8 +157,6 @@ describe('the channels between the page and the app', () => {
 
   // The engine has a run of its own for each way to begin one, and that one can read no mail.
   it('has an agent of the owner run with the inbox, whoever starts it: the page, or Helm', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toContain("answer('agents:run', (name, id) => startAgent(name, id));");
     expect(main).toMatch(
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
@@ -188,8 +176,6 @@ describe('the channels between the page and the app', () => {
   // A project that is added starts by itself. Its first round is one of Helm like any other, so it
   // needs the same three. `add` and `read` of the engine's other files start nothing.
   it('starts a new project from the main process, with what each round of Helm gets', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toMatch(/import \{ add, known, read \} from '\.\/engine\/start';/);
     expect(main).toContain(
       'const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };',
@@ -205,8 +191,6 @@ describe('the channels between the page and the app', () => {
   });
 
   it('gives the address of the live page to the engine as the page sent it, with the switch', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toContain(
       "answer('services:speed', (name, on, url) => turnSpeed(name, on, url));",
     );
@@ -218,8 +202,6 @@ describe('the channels between the page and the app', () => {
   // The run of Radar in the engine can measure nothing by itself: a window takes Electron. The test
   // above holds that Helm starts Radar with it too, by hand and by its timer.
   it('has Radar run with what measures the live page, whoever starts it: the page, or Helm', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toMatch(/import \{ measure \} from '\.\/speed';/);
     expect(main).toContain('const startRadar = (name: unknown) => radar(name, { measure });');
     expect(main).toContain("answer('board:run', (name) => startRadar(name));");
@@ -234,8 +216,6 @@ describe('the channels between the page and the app', () => {
   // measures the live page, asks a search engine and reads the inbox like any other. The tests
   // above and below hold that nothing starts an agent in another way.
   it('lets the page chat with an agent, and starts a run for a message with what Helm starts it with', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toContain(
       "answer('chat:send', (name, to, text) => sendChat(name, to, text, alone.helm));",
     );
@@ -252,8 +232,6 @@ describe('the channels between the page and the app', () => {
   // the check of the pages alone. The same holds for what looks at the live site. The tests above
   // hold that Helm and a new project start Beacon with both too.
   it('has Beacon run with what asks a search engine and what looks at the live site, whoever starts it: the page, or Helm', () => {
-    const main = read('main/index.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-
     expect(main).toMatch(/import \{ suggest \} from '\.\/engine\/suggest';/);
     expect(main).toMatch(/import \{ site \} from '\.\/engine\/seo';/);
     expect(main).toContain(

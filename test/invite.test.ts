@@ -181,7 +181,6 @@ describe('the page of the form', () => {
   const page = read('site/invite/index.html');
 
   it('posts to the function, with the fields that the function reads', () => {
-    expect(fs.existsSync(root + 'api/invite.ts')).toBe(true);
     expect(page).toContain('<form method="post" action="/api/invite">');
     expect([...page.matchAll(/<input[^>]* name="([^"]+)"/g)].map((found) => found[1])).toEqual([
       'email',

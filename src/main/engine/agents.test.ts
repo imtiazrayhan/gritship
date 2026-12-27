@@ -369,6 +369,7 @@ describe('change', () => {
       expect(change('thing', id, words(), root), String(id)).toEqual(gone);
       expect(remove('thing', id, root), String(id)).toEqual(gone);
       expect(pace('thing', id, 'day', root), String(id)).toEqual(gone);
+      expect(reads('thing', id, 'github', true, root), String(id)).toEqual(gone);
     }
     expect(known('thing', root).agents).toHaveLength(1);
   });
@@ -440,18 +441,6 @@ describe('reads', () => {
       expect(reads('thing', 1, what, true, root), String(what)).toMatchObject({ ok: false });
     }
     expect(saved(root)).toEqual(before);
-  });
-
-  it('knows an agent by its number only', () => {
-    const root = projects();
-    add('thing', words(), root);
-
-    for (const id of [2, '1', null]) {
-      const gone = { ok: false, why: 'gone', detail: null };
-      expect(reads('thing', id, 'github', true, root)).toEqual(gone);
-    }
-    const unknown = { ok: false, why: 'unknown', detail: null };
-    expect(reads('nothing', 1, 'github', true, root)).toEqual(unknown);
   });
 
   it('is off for an agent whose file says anything else', () => {

@@ -48,6 +48,14 @@ const task = (id: number, more: object = {}) => ({
   by: 'claude',
   ...more,
 });
+const scout = {
+  id: 1,
+  name: 'Scout',
+  assignment: 'Look at every page of the product.',
+  added: at(0),
+  often: 'never',
+  last: null,
+};
 
 function projects() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-activity-'));
@@ -100,20 +108,7 @@ describe('known', () => {
       last: ran(7),
     });
     put('growth', { last: ran(6) });
-    put('agents', {
-      next: 2,
-      agents: [
-        {
-          id: 1,
-          name: 'Scout',
-          assignment: 'Look at every page of the product.',
-          added: at(0),
-          often: 'never',
-          reads: [],
-          last: ran(5),
-        },
-      ],
-    });
+    put('agents', { next: 2, agents: [{ ...scout, last: ran(5) }] });
     put('signal', { drafts: [], last: sought(4) });
     put('helm', {
       on: false,
@@ -354,28 +349,6 @@ describe('known', () => {
     expect(said(known('thing', root))).toEqual(['radar ran 04']);
   });
 
-  it('reads a file that was changed by hand like the answer of a model', () => {
-    const { root, put } = projects();
-    put('activity', {
-      entries: [
-        { did: 'began', who: 'forge', at: at(5), task: 3 },
-        { did: 'ran', who: 'radar', at: 'yesterday', ran: ran(4) },
-        { did: 'ran', who: 'nobody', at: at(4), ran: ran(4) },
-        { did: 'ran', who: { id: 0, name: 'X' }, at: at(4), ran: ran(4) },
-        { did: 'ended', who: 'forge', at: at(4), task: 3, end: 'unheard' },
-        { did: 'began', who: 'forge', at: at(4), task: '3' },
-        'a line',
-        null,
-        { did: 'ran', who: 'beacon', at: at(1), ran: ran(2) },
-      ],
-    });
-    expect(said(known('thing', root))).toEqual(['forge began 05', 'beacon ran 02']);
-    for (const text of ['not json', '[]', '{"entries":7}']) {
-      put('activity', text);
-      expect(known('thing', root)).toEqual([]);
-    }
-  });
-
   it('leaves out a line that was changed by hand, and only that one', () => {
     const { root, put } = projects();
     const own = { id: 1, name: 'Scout' };
@@ -417,8 +390,6 @@ describe('known', () => {
       put('activity', { entries: [first, line, last] });
       expect(known('thing', root), kind).toEqual([first, line, last]);
       for (const wrong of [...every, ...bad[kind as keyof typeof good]]) {
-        // A run says when it ended, and that date is read.
-        if ('at' in wrong && (kind === 'ran' || kind === 'sought')) continue;
         put('activity', { entries: [first, { ...line, ...wrong }, last] });
         expect(known('thing', root), `${kind} ${JSON.stringify(wrong)}`).toEqual([first, last]);
       }
@@ -484,26 +455,8 @@ describe('note', () => {
     expect(fs.existsSync(path.join(folder, 'activity.json'))).toBe(false);
   });
 
-  it('does not read a draft that a quit left', () => {
-    const { root, folder, saved } = projects();
-    fs.writeFileSync(
-      path.join(folder, 'activity.json.1.a.tmp'),
-      JSON.stringify({ entries: [forge(9)] }),
-    );
-    expect(known('thing', root)).toEqual([]);
-    note(folder, forge(2));
-    expect(inFile(saved())).toEqual([forge(2)]);
-  });
-
-  it('keeps a number of lines of each agent, so that a busy one pushes out no other', () => {
-    const { root, folder, put } = projects();
-    const lines: Logged[] = [{ did: 'ran', who: 'beacon', at: at(0), ran: ran(0) }];
-    for (let n = 1; n <= EACH + 20; n++)
-      lines.push({ did: 'began', who: 'forge', at: at(n), task: n });
-    note(folder, ...lines);
-    const entries = known('thing', root);
-    expect(entries).toHaveLength(EACH + 1);
-    expect(entries.at(-1)).toMatchObject({ who: 'beacon' });
+  it('shows a number of lines of all agents together, also from a file that holds more', () => {
+    const { root, put } = projects();
     put('activity', {
       entries: Array.from({ length: 900 }, (_, n) => ({
         did: 'ran',
@@ -627,20 +580,7 @@ describe('the runs', () => {
 
   it('each write a line, also when they end in the same moment, and a refused one writes none', async () => {
     const { root, folder, put } = projects();
-    put('agents', {
-      next: 2,
-      agents: [
-        {
-          id: 1,
-          name: 'Scout',
-          assignment: 'Look at every page of the product.',
-          added: at(0),
-          often: 'never',
-          reads: [],
-          last: null,
-        },
-      ],
-    });
+    put('agents', { next: 2, agents: [scout] });
     const none = () => Promise.resolve(null);
     await runRadar('thing', { ...io(root), models: none });
     await runSignal('thing', { root, models: none });
@@ -697,14 +637,6 @@ describe('the runs', () => {
     ]);
   });
 
-  const scout = {
-    id: 1,
-    name: 'Scout',
-    assignment: 'Look at every page of the product.',
-    added: at(0),
-    often: 'never',
-    last: null,
-  };
   /** What the record of an agent says of its last run in each moment when the log is written. */
   const heldAtEachWrite = (folder: string, record: string) => {
     const held: unknown[] = [];

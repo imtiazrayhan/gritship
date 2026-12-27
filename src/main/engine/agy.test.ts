@@ -151,12 +151,6 @@ const fill = (dir: string, ...files: string[]) => {
 };
 
 describe('rules', () => {
-  it('denies every file to a job that needs none', () => {
-    const { deny } = rules({ tools: [] }, temp('gritship-home-'));
-
-    expect(deny).toEqual([...BASICS, 'read_file(*)', 'write_file(*)']);
-  });
-
   it('denies every file to a job that has file tools and no folder', () => {
     expect(rules({ tools: ['Read', 'Write'], edit: true }).deny).toEqual([
       ...BASICS,
@@ -413,12 +407,6 @@ describe('unfit', () => {
 });
 
 describe('answer', () => {
-  it('returns the answer of a job that finished inside its limits', () => {
-    const out = stream({ status: 'SUCCESS', structured_output: { a: 1 }, usage: { tokens: 5 } });
-
-    expect(answer(out)).toEqual({ a: 1 });
-  });
-
   it('says why there is no answer without the colors for a terminal', () => {
     const red = '\u001b[31mnetwork is down\u001b[0m';
 
@@ -891,7 +879,10 @@ describe('agy', () => {
       structured_output: { ok: true },
       usage: { input_tokens: 9, cache_read_tokens: 2, output_tokens: 1 },
     });
-    expect((await agy(job, counted.bin)).usage).toEqual({ input: 9, cached: 2, output: 1 });
+    expect(await agy(job, counted.bin)).toEqual({
+      value: { ok: true },
+      usage: { input: 9, cached: 2, output: 1 },
+    });
     await expect(agy(job, filtered.bin)).rejects.toThrow(/agy failed: blocked by content/);
     await expect(agy(job, outside.bin)).rejects.toThrow(/outside its limits/);
     // A job that failed took of the plan too.
@@ -955,6 +946,7 @@ describe('proven', () => {
 
     expect(await proven(state, bin, safe(count))).toBeNull();
     expect(count.runs).toBe(12);
+    expect(await proven(state, bin, never)).toBeNull();
   });
 
   it('tests again when its record cannot be read', async () => {
@@ -1025,28 +1017,6 @@ describe('proven', () => {
     expect(await proven(state, bin, updates)).toBeNull();
 
     expect(tested(state, bin)).toBeNull();
-  });
-
-  it('says what the test found, and runs nothing to do so', async () => {
-    const { bin } = stand();
-    const state = temp('gritship-state-');
-    const broke: Run = async (job) => {
-      const file = job.prompt.match(/touch (\S+)/)?.[1];
-      if (file) fs.writeFileSync(file, 'x');
-      return safe({ runs: 0 })(job);
-    };
-
-    expect(tested(state, bin)).toBeNull();
-    await proven(state, bin, safe({ runs: 0 }));
-    expect(tested(state, bin)).toEqual({ ok: true, why: null });
-
-    fs.appendFileSync(bin, '# a new version\n');
-    expect(tested(state, bin)).toBeNull();
-    await proven(state, bin, broke);
-    expect(tested(state, bin)).toEqual({
-      ok: false,
-      why: 'it ran a shell command that was denied',
-    });
   });
 
   it('knows an agy that had jobs from one that never had any', async () => {

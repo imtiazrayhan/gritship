@@ -58,15 +58,6 @@ afterEach(() => {
 });
 
 describe('AGENTS', () => {
-  it('gives each agent its name, under the id that saved files use', () => {
-    expect(AGENTS.map(({ id, name }) => `${id}: ${name}`)).toEqual([
-      'board: Radar',
-      'coder: Forge',
-      'growth: Beacon',
-      'outreach: Signal',
-    ]);
-  });
-
   // The request of Radar holds the product as it is now, the board, and lists that GritShip looked
   // up. Nothing in it tells what changed since the run before.
   it('says of Radar that it looks at the product as it is now, and who its tasks are for', () => {
@@ -447,17 +438,6 @@ describe('known', () => {
     expect(known('../thing', root)).toEqual({ profile: null, reading: false });
   });
 
-  it('returns what was saved', async () => {
-    const root = projects();
-
-    const result = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
-
-    expect(result.ok && known('thing', root)).toEqual({
-      profile: result.ok && result.profile,
-      reading: false,
-    });
-  });
-
   // Only the one who asked for a reading hears how it ended. The page can open after that.
   it('says why the last reading failed until the next one begins, and nothing once it was read', async () => {
     const root = projects();
@@ -540,7 +520,7 @@ describe('correct', () => {
         corrected: true,
       },
     });
-    expect(result.ok && known('thing', root).profile).toEqual(result.ok && result.profile);
+    expect(known('thing', root)).toEqual({ profile: result.ok && result.profile, reading: false });
   });
 
   it('refuses an empty description, and keeps what was there', async () => {

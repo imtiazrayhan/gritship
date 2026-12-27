@@ -111,15 +111,15 @@ describe('sweep', () => {
     fs.symlinkSync(mine, path.join(left, 'mine'));
     fs.utimesSync(left, at, at);
     // A file with such a name is none of the folders either.
-    fs.writeFileSync(path.join(io.temp, 'gritship-keep-aB3xYz'), 'x');
-    fs.utimesSync(path.join(io.temp, 'gritship-keep-aB3xYz'), at, at);
+    fs.writeFileSync(path.join(io.temp, 'gritship-limits-aB3xYz'), 'x');
+    fs.utimesSync(path.join(io.temp, 'gritship-limits-aB3xYz'), at, at);
 
     expect(await sweep(io)).toEqual([left]);
 
     expect(fs.readFileSync(path.join(mine, 'box', 'file'), 'utf8')).toBe('x');
     expect(fs.readdirSync(io.temp).sort()).toEqual([
       'gritship-check-aB3xYz',
-      'gritship-keep-aB3xYz',
+      'gritship-limits-aB3xYz',
     ]);
   });
 

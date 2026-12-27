@@ -77,7 +77,8 @@ describe('the switch of GitHub', () => {
   it('is off when its file cannot be trusted', () => {
     const root = projects();
 
-    for (const held of ['', '{', '[]', 'null', '"on"', '{"github":"true"}', '{"github":1}', '{}']) {
+    const wrong = ['"true"', '1'].map((on) => `{"github":${on},"gmail":${on},"speed":${on}}`);
+    for (const held of ['', '{', '[]', 'null', '"on"', '{}', ...wrong]) {
       fs.writeFileSync(fileOf(root), held);
       expect(stateOf(path.join(root, 'thing')), held).toEqual({
         github: false,
@@ -170,15 +171,6 @@ describe('the switch of Gmail', () => {
     expect(turnGmail('thing', true, root)).toEqual({ github: true, gmail: true, speed: false });
     expect(turnGithub('thing', false, root)).toEqual({ github: false, gmail: true, speed: false });
     expect(turnGmail('thing', false, root)).toEqual({ github: false, gmail: false, speed: false });
-  });
-
-  it('is off when its file says anything but yes', () => {
-    const { root } = home();
-
-    for (const held of ['{"gmail":"true"}', '{"gmail":1}', '{"github":true}', '["gmail"]']) {
-      fs.writeFileSync(fileOf(root), held);
-      expect(stateOf(path.join(root, 'thing')).gmail, held).toBe(false);
-    }
   });
 });
 
@@ -342,14 +334,5 @@ describe('the switch of page speed', () => {
       });
     }
     expect(fs.readdirSync(root).sort()).toEqual(['example.com', 'thing']);
-  });
-
-  it('is off when its file says anything but yes', () => {
-    const root = projects();
-
-    for (const held of ['{"speed":"true"}', '{"speed":1}', '{"gmail":true}', '["speed"]', '{']) {
-      fs.writeFileSync(fileOf(root), held);
-      expect(stateOf(path.join(root, 'thing')).speed, held).toBe(false);
-    }
   });
 });

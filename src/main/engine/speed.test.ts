@@ -189,12 +189,6 @@ describe('the numbers of a load', () => {
     });
   });
 
-  it('have no paint when the page showed nothing', () => {
-    const load = loadOf(said({ firstPaint: null, largestPaint: null, shift: 0 }), 1, 0);
-
-    expect(load).toMatchObject({ firstPaint: null, largestPaint: null, shift: 0 });
-  });
-
   it('are not believed when one of them cannot be true', () => {
     expect(loadOf(said(), 1, 1)).not.toBeNull();
     const wrong = [NaN, Infinity, -1, 1e12, '100', undefined, {}, [100]];

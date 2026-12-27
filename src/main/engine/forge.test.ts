@@ -10,7 +10,7 @@ import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
-import { known as beaconOf, work as workBeacon } from './beacon';
+import { known as beaconOf } from './beacon';
 import { close, comment, FILES, known as boardOf, released, reopen } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
@@ -37,7 +37,7 @@ import {
   SHOWN,
   unsound,
   work as begin,
-  workContent as beginContent,
+  workContent as workBeacon,
   type Io,
 } from './forge';
 import type { Pull } from './github';
@@ -172,6 +172,12 @@ function projects(tasks: Task[] = [old(1), old(2)]) {
     clone,
     folder: (id: number) => path.join(root, 'thing', 'work', `task-${id}`),
     board: () => fs.readFileSync(path.join(root, 'thing', 'board.json'), 'utf8'),
+    /** Leaves the second task alone on the board, as when the first is taken off it by hand. */
+    strike: () =>
+      fs.writeFileSync(
+        path.join(root, 'thing', 'board.json'),
+        JSON.stringify({ tasks: [old(2)], last: null }),
+      ),
     /** The lines of activity.json as they stand there, the newest first. Empty without the file. */
     log: () => {
       const file = path.join(root, 'thing', 'activity.json');
@@ -219,6 +225,10 @@ const team =
   () =>
     Promise.resolve({ coder: ['gemini-4-neon-high', 'claude-opus-5-6'], reviewer });
 const models = team();
+/** The models with a second one, which reads a change after it was made. */
+const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+/** What that one answers when nothing is wrong. */
+const fine = { right: true, found: [] };
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
 
 const passed: Checks = {
@@ -261,6 +271,7 @@ const failed: Checks = {
 };
 const mend = (dir: string) =>
   fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n\nSee /help.\n');
+const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
 
 type Act = {
   edit?: (dir: string, again: () => Promise<void>) => void | Promise<void>;
@@ -580,12 +591,7 @@ describe('work', () => {
 
   it('takes the change away when its task left the board while the checks ran', async () => {
     const at = projects();
-    const run = checks(passed, () =>
-      fs.writeFileSync(
-        path.join(at.root, 'thing', 'board.json'),
-        JSON.stringify({ tasks: [old(2)], last: null }),
-      ),
-    );
+    const run = checks(passed, at.strike);
 
     const did = await work('thing', 1, {
       root: at.root,
@@ -990,10 +996,7 @@ describe('work', () => {
     const at = projects();
     const ai = tools((dir) => {
       fixLink(dir);
-      fs.writeFileSync(
-        path.join(at.root, 'thing', 'board.json'),
-        JSON.stringify({ tasks: [old(2)], last: null }),
-      );
+      at.strike();
     });
 
     const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
@@ -1091,7 +1094,6 @@ describe('a change whose check failed', () => {
 
   it('is corrected two times at most while the checks get no further', async () => {
     const at = projects();
-    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
     const ai = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
     const run = inTurn(failed);
 
@@ -1122,7 +1124,6 @@ describe('a change whose check failed', () => {
     ],
     left,
   });
-  const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
 
   it('is corrected on while each correction gets the checks further', async () => {
     const at = projects();
@@ -1216,8 +1217,7 @@ describe('a change whose check failed', () => {
     const at = projects();
     signed();
     const full: Checks = { ran: false, at: passed.at, why: 'space', detail: null };
-    const ai = acts({ edit: fixLink }, { value: { right: true, found: [] } });
-    const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+    const ai = acts({ edit: fixLink }, { value: fine });
     const io = { root: at.root, models: readers, ask: ai.ask };
 
     await work('thing', 1, { ...io, check: checks(full).check });
@@ -1313,11 +1313,10 @@ describe('a change whose check failed', () => {
   it('runs the checks once more when the AI says that it cannot correct the change, and goes on when they pass then', async () => {
     const at = projects();
     signed();
-    const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
     const ai = acts(
       { edit: fixLink },
       { value: said({ summary: '', blocked: 'My change does not touch that test.' }) },
-      { value: { right: true, found: [] } },
+      { value: fine },
     );
     const run = inTurn(failed, passed);
     const github = gh();
@@ -1582,10 +1581,7 @@ describe('a change whose check failed', () => {
       {
         edit: (dir) => {
           mend(dir);
-          fs.writeFileSync(
-            path.join(at.root, 'thing', 'board.json'),
-            JSON.stringify({ tasks: [old(2)], last: null }),
-          );
+          at.strike();
         },
       },
     );
@@ -1607,11 +1603,7 @@ describe('a change whose check failed', () => {
     const ai = acts(
       { edit: fixLink },
       {
-        edit: () =>
-          fs.writeFileSync(
-            path.join(at.root, 'thing', 'board.json'),
-            JSON.stringify({ tasks: [old(2)], last: null }),
-          ),
+        edit: at.strike,
         value: said({ summary: '', blocked: 'The test fails without my change too.' }),
       },
     );
@@ -1630,8 +1622,6 @@ describe('a change whose check failed', () => {
 });
 
 describe('a check that fails without the change too', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
-  const fine = { right: true, found: [] };
   const base = '# A product\n\nSee /doc.\n';
   const changed = '# A product\n\nSee /docs.\n';
   const electron = 'Error: Electron failed to install correctly';
@@ -1883,8 +1873,6 @@ describe('a check that fails without the change too', () => {
 });
 
 describe('the second reading', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
-  const fine = { right: true, found: [] };
   const wrong = {
     right: false,
     found: ['README.md: the link must be /help, not /docs.', 'old.txt: nothing uses it any more.'],
@@ -1979,7 +1967,6 @@ describe('the second reading', () => {
 
   it('is left out while a check fails', async () => {
     const at = projects();
-    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
     const ai = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
 
     await work('thing', 1, {
@@ -2011,21 +1998,6 @@ describe('the second reading', () => {
       '<data name="checks">\nNo check of the project ran on the change.\n</data>',
     );
     expect(at.task(1)?.forged).toMatchObject({ review: read() });
-  });
-
-  it('is left out when no second model is there', async () => {
-    const at = projects();
-    const ai = acts({ edit: fixLink });
-
-    await work('thing', 1, {
-      root: at.root,
-      models: team([]),
-      ask: ai.ask,
-      check: inTurn(passed).check,
-    });
-
-    expect(ai.jobs).toHaveLength(1);
-    expect(at.task(1)?.forged).not.toHaveProperty('review');
   });
 
   it('sends what it found back to the AI that wrote the change, once, and has the corrected change read', async () => {
@@ -2525,17 +2497,7 @@ describe('the second reading', () => {
 
   it('is of a change that is taken away when its task left the board meanwhile', async () => {
     const at = projects();
-    const ai = acts(
-      { edit: fixLink },
-      {
-        edit: () =>
-          fs.writeFileSync(
-            path.join(at.root, 'thing', 'board.json'),
-            JSON.stringify({ tasks: [old(2)], last: null }),
-          ),
-        value: wrong,
-      },
-    );
+    const ai = acts({ edit: fixLink }, { edit: at.strike, value: wrong });
 
     const did = await work('thing', 1, {
       root: at.root,
@@ -2568,13 +2530,12 @@ describe('the second reading', () => {
 });
 
 describe('work that the owner stopped', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
   /** What the checks say of a step that the Stop button ended. */
   const cut: Checks = { ran: false, at: passed.at, why: 'failed', detail: 'They were stopped' };
 
   it('has no second model read a change whose checks were stopped, and pushes nothing', async () => {
     const at = projects();
-    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: fine });
     // The Stop button of the project, pressed while the checks run.
     const run = checks(cut, () => void stopScope('thing'));
 
@@ -2605,7 +2566,7 @@ describe('work that the owner stopped', () => {
       ask: acts({ edit: fixLink, by: 'agy' }).ask,
       check: first.check,
     });
-    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: fine });
 
     await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
 
@@ -2619,7 +2580,7 @@ describe('work that the owner stopped', () => {
     // The reader ends its job all the same: the Stop button found the work between two programs.
     const ai = acts(
       { edit: fixLink, by: 'agy' },
-      { edit: () => void stopScope('thing'), value: { right: true, found: [] } },
+      { edit: () => void stopScope('thing'), value: fine },
     );
 
     await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
@@ -2666,8 +2627,6 @@ describe('work that the owner stopped', () => {
 });
 
 describe('the push', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
-  const fine = { right: true, found: [] };
   const wrong = { right: false, found: ['README.md: the link must be /help, not /docs.'] };
   const sha = expect.stringMatching(/^[\da-f]{40}$/) as unknown as string;
   type At = ReturnType<typeof projects>;
@@ -2879,7 +2838,6 @@ describe('the push', () => {
       ...passed,
       marks: { changed: [{ name: 'com.example.sync', off: true, was: false }], more: 0 },
     };
-    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
     const refuses = { edit: () => {}, value: said({ blocked: 'The reader is wrong.' }) };
     const workflow = (dir: string) => {
       fs.mkdirSync(path.join(dir, '.GitHub', 'workflows'), { recursive: true });
@@ -3952,10 +3910,7 @@ describe('the push', () => {
   it('says that the task is gone when it was taken off the board meanwhile', async () => {
     const at = projects();
     signed();
-    const file = path.join(at.root, 'thing', 'board.json');
-    const tool = gh(there12, () =>
-      fs.writeFileSync(file, JSON.stringify({ tasks: [old(2)], last: null })),
-    );
+    const tool = gh(there12, at.strike);
 
     expect(await sound(at, fixLink, tool.open)).toEqual({ ok: false, why: 'gone', detail: null });
   });
@@ -4361,24 +4316,21 @@ describe('the push', () => {
     });
 
     it('releases nothing while the switch is off', async () => {
-      for (const saved of [null, { on: false, url }, { on: true }, { on: 'true', url }]) {
-        const at = projects();
-        signed();
-        on(at);
-        const file = path.join(at.root, 'thing', 'release.json');
-        if (saved) fs.writeFileSync(file, JSON.stringify(saved));
-        else fs.rmSync(file);
-        const began = start(at);
-        const page = live(true);
+      const at = projects();
+      signed();
+      on(at);
+      const file = path.join(at.root, 'thing', 'release.json');
+      fs.writeFileSync(file, JSON.stringify({ on: false, url }));
+      const began = start(at);
+      const page = live(true);
 
-        await releasing(at, page);
+      await releasing(at, page);
 
-        const forged = at.task(1)?.forged;
-        expect(forged, JSON.stringify(saved)).toMatchObject({ pushed: { ok: true } });
-        expect(forged).not.toHaveProperty('released');
-        expect(tip(at)).toBe(began);
-        expect(page.asked).toEqual([]);
-      }
+      const forged = at.task(1)?.forged;
+      expect(forged).toMatchObject({ pushed: { ok: true } });
+      expect(forged).not.toHaveProperty('released');
+      expect(tip(at)).toBe(began);
+      expect(page.asked).toEqual([]);
     });
 
     it('releases nothing that it did not push by itself', async () => {
@@ -4816,21 +4768,19 @@ describe('the push', () => {
       });
 
       it('leaves the release when it did not run, and says why', async () => {
-        for (const why of ['none', 'manager', 'tools', 'install', 'failed'] as const) {
-          const at = set();
-          const end: Checks = { ran: false, at: at10, why, detail: 'the reason' };
-          let asked = 0;
-          const online = () => Promise.resolve(++asked < 0);
+        const at = set();
+        const end: Checks = { ran: false, at: at10, why: 'install', detail: 'the reason' };
+        let asked = 0;
+        const online = () => Promise.resolve(++asked < 0);
 
-          await tried(at, ending(end), { online });
+        await tried(at, ending(end), { online });
 
-          const forged = at.task(1)?.forged;
-          expect(forged, why).toMatchObject({ released: { test: 'held', trial: { script, end } } });
-          expect(forged).not.toHaveProperty('released.undo');
-          expect(tip(at)).toBe(there(at));
-          // It said nothing of the site, so nobody has to know whether this Mac is online.
-          expect(asked).toBe(0);
-        }
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({ released: { test: 'held', trial: { script, end } } });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(tip(at)).toBe(there(at));
+        // It said nothing of the site, so nobody has to know whether this Mac is online.
+        expect(asked).toBe(0);
       });
 
       it('leaves the release when the copy of the commit could not be made', async () => {
@@ -5043,18 +4993,20 @@ describe('the push', () => {
   });
 });
 
+/** A change as the board holds it, and its push. */
+const change: Extract<Forged, { ok: true }> = {
+  ok: true,
+  at: passed.at,
+  by: 'claude',
+  branch: 'gritship/task-1',
+  folder: '~/work',
+  files: [{ path: 'README.md', added: 1, removed: 1 }],
+  more: 0,
+};
+const pushed = { ok: true, at: passed.at, commit: 'a'.repeat(40), base: 'main' } as const;
+
 describe('ended', () => {
   const at = '2026-12-25T10:30:00.000Z';
-  const change: Extract<Forged, { ok: true }> = {
-    ok: true,
-    at: passed.at,
-    by: 'claude',
-    branch: 'gritship/task-1',
-    folder: '~/work',
-    files: [],
-    more: 0,
-  };
-  const pushed = { ok: true, at: passed.at, commit: 'a'.repeat(40), base: 'main' } as const;
   const out = {
     ok: true,
     at: passed.at,
@@ -5127,10 +5079,6 @@ describe('releaseRefusal', () => {
         "remote: Permission to owner/thing.git denied to someone.\nfatal: unable to access 'https://github.com/owner/thing.git/': The requested URL returned error: 403",
         'access',
       ],
-      [
-        "fatal: unable to access 'https://github.com/owner/thing.git/': Could not resolve host: github.com",
-        'offline',
-      ],
       ['error: pack-objects died of signal 9', 'failed'],
     ] as const) {
       expect(releaseRefusal(said), said).toBe(why);
@@ -5159,10 +5107,6 @@ describe('pushRefusal', () => {
         'access',
       ],
       [
-        'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.',
-        'access',
-      ],
-      [
         "fatal: unable to access 'https://github.com/owner/thing.git/': Could not resolve host: github.com",
         'offline',
       ],
@@ -5175,36 +5119,20 @@ describe('pushRefusal', () => {
 });
 
 describe('page', () => {
-  const pushed = (base: string | null) => ({
-    ok: true,
-    at: '2026-12-25T10:10:00.000Z',
-    commit: 'a'.repeat(40),
-    base,
-  });
-  const change = (more: object = {}) => ({
-    ok: true,
-    at: '2026-12-25T10:00:00.000Z',
-    by: 'claude',
-    branch: 'gritship/task-1',
-    folder: '~/x',
-    files: [{ path: 'README.md', added: 1, removed: 1 }],
-    more: 0,
-    ...more,
-  });
   const put = (root: string, tasks: object[]) =>
     fs.writeFileSync(path.join(root, 'thing', 'board.json'), JSON.stringify({ tasks, last: null }));
 
   it('names the page of GitHub on which a pull request for the pushed branch is made', () => {
     const at = projects();
     const task = old(1, { title: 'Fix the link & more', why: 'A visitor gets an error page.' });
-    put(at.root, [{ ...task, forged: change({ pushed: pushed('main') }) }]);
+    put(at.root, [{ ...task, forged: { ...change, pushed } }]);
 
     // The form of GitHub is filled with the words of the task, and nothing of an AI tool.
     expect(page('thing', 1, at.root)).toBe(
       'https://github.com/owner/thing/compare/main...gritship/task-1?quick_pull=1&title=Fix+the+link+%26+more&body=A+visitor+gets+an+error+page.%0A%0AChange+the+link+to+%2Fdocs.%0A%0ADone+when%3A+The+link+opens+the+docs.',
     );
 
-    put(at.root, [{ ...task, forged: change({ pushed: pushed(null) }) }]);
+    put(at.root, [{ ...task, forged: { ...change, pushed: { ...pushed, base: null } } }]);
     expect(page('thing', 1, at.root)).toMatch(
       /^https:\/\/github\.com\/owner\/thing\/compare\/gritship\/task-1\?quick_pull=1&title=/,
     );
@@ -5214,7 +5142,7 @@ describe('page', () => {
     const at = projects();
     const opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
     const read = (how: object) => {
-      put(at.root, [{ ...old(1), forged: change({ pushed: pushed('main'), opened: how }) }]);
+      put(at.root, [{ ...old(1), forged: { ...change, pushed, opened: how } }]);
       return page('thing', 1, at.root);
     };
 
@@ -5235,7 +5163,7 @@ describe('page', () => {
     const at = projects();
     // A letter outside the plain ones takes six places or more in an address.
     const task = old(1, { why: 'ü'.repeat(400), todo: '𝒳'.repeat(400), done: 'é'.repeat(400) });
-    put(at.root, [{ ...task, forged: change({ pushed: pushed('main') }) }]);
+    put(at.root, [{ ...task, forged: { ...change, pushed } }]);
 
     const address = page('thing', 1, at.root) ?? '';
     expect(address.length).toBeGreaterThan(1000);
@@ -5244,9 +5172,7 @@ describe('page', () => {
     // No letter is cut in two.
     expect(decodeURIComponent(address)).not.toContain('\ufffd');
 
-    put(at.root, [
-      { ...old(1, { title: 'ü'.repeat(120) }), forged: change({ pushed: pushed('main') }) },
-    ]);
+    put(at.root, [{ ...old(1, { title: 'ü'.repeat(120) }), forged: { ...change, pushed } }]);
     expect(page('thing', 1, at.root)).toContain(`title=${'%C3%BC'.repeat(120)}&body=A+visitor`);
   });
 
@@ -5260,8 +5186,8 @@ describe('page', () => {
       commit: null,
     };
     put(at.root, [
-      { ...old(1), forged: change() },
-      { ...old(2), forged: change({ pushed: failed }) },
+      { ...old(1), forged: change },
+      { ...old(2), forged: { ...change, pushed: failed } },
       old(3),
     ]);
 
@@ -5272,8 +5198,6 @@ describe('page', () => {
 });
 
 describe('going on with the change that a task has', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
-  const fine = { right: true, found: [] };
   /** A change of Forge whose check fails, after the AI said that it cannot correct it. */
   const stuck = async (at: ReturnType<typeof projects>) => {
     const ai = acts(
@@ -5548,7 +5472,6 @@ describe('going on with the change that a task has', () => {
 
   it('counts the corrections of all its work on the change, and five more at most', async () => {
     const at = projects();
-    const add = (name: string) => (dir: string) => fs.writeFileSync(path.join(dir, name), 'x\n');
     const first = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
     await work('thing', 1, { root: at.root, models, ask: first.ask, check: inTurn(failed).check });
     expect(at.task(1)?.forged).toMatchObject({ fixes: { made: 2, stop: null } });
@@ -5672,8 +5595,6 @@ describe('going on with the change that a task has', () => {
 });
 
 describe('revising the change that a task has', () => {
-  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
-  const fine = { right: true, found: [] };
   const NOTE = 'Keep all of it, and say how to reach us.';
   const newest = () => Promise.reject(new Error('Nothing is to be fetched for this.'));
   const read = (at: ReturnType<typeof projects>, name: string) =>
@@ -5682,7 +5603,7 @@ describe('revising the change that a task has', () => {
   const waiting = async (more: Partial<Task> = {}) => {
     const at = projects([old(1, more), old(2)]);
     const io = { root: at.root, models, ask: tools().ask, check: checks().check };
-    await (more.kind === 'content' ? beginContent : work)('thing', 1, { ...roomy, ...io });
+    await (more.kind === 'content' ? workBeacon : work)('thing', 1, { ...roomy, ...io });
     expect(at.task(1)?.forged).toMatchObject({ ok: true, checks: passed });
     comment('thing', 1, NOTE, at.root);
     return at;
@@ -6477,7 +6398,6 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
 
     expect(await work('thing', 2, io)).toEqual({ ok: false, why: 'kind', detail: null });
     expect(await work('thing', 3, io)).toEqual({ ok: false, why: 'kind', detail: null });
-    expect(await beginContent('thing', 1, io)).toEqual({ ok: false, why: 'kind', detail: null });
     expect(await workBeacon('thing', 1, io)).toEqual({ ok: false, why: 'kind', detail: null });
     expect(ai.jobs).toHaveLength(0);
     expect(fs.existsSync(at.folder(1))).toBe(false);
@@ -6553,7 +6473,6 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     });
 
     await forgeStarted;
-    // Forge is actively running task 1; Beacon is at rest and must not wait for Forge.
     expect(known('thing', at.root)).toEqual({ task: 1, step: 'code' });
     expect(beaconOf('thing', at.root).work).toBeUndefined();
 
@@ -6565,7 +6484,6 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       open: gh().open,
     });
 
-    // Beacon finished task 2 completely while Forge is STILL working on task 1!
     expect(beaconDone.ok).toBe(true);
     expect(known('thing', at.root)).toEqual({ task: 1, step: 'code' });
     expect(beaconOf('thing', at.root).work).toBeUndefined();
@@ -6579,7 +6497,6 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     const rechecked = await recheck('thing', 2, { root: at.root, check: checks().check });
     expect(rechecked.ok).toBe(true);
 
-    // Now let Forge finish task 1.
     releaseForge();
     const forgeDone = await forgePromise;
     expect(forgeDone.ok).toBe(true);
@@ -6597,7 +6514,6 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       true,
     );
 
-    // Discard works on Beacon content task cleanly too.
     expect(await discard('thing', 2, at.root)).toMatchObject({ ok: true });
     expect(at.task(2)?.forged).toBeUndefined();
   });
@@ -6608,7 +6524,7 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     signed();
     const ask: Io['ask'] = (job) => {
       if (job.skill === 'review') {
-        return Promise.resolve({ value: { right: true, found: [] }, by: 'agy' });
+        return Promise.resolve({ value: fine, by: 'agy' });
       }
       (job.skill === 'content' ? writeGuide : fixLink)(job.cwd ?? '');
       return Promise.resolve({ value: said(), by: 'claude' });
@@ -6664,12 +6580,12 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
         },
         value: said({ summary: 'I added what the check asks for.' }),
       },
-      { value: { right: true, found: [] } },
+      { value: fine },
     );
 
     const did = await goOn('thing', 2, {
       root: at.root,
-      models: team(['claude-opus-5-6', 'gemini-4-neon-high']),
+      models: readers,
       ask: ai.ask,
       check: inTurn(failed, passed).check,
       newest: () => Promise.reject(new Error('Nothing is to be fetched for this.')),

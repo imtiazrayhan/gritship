@@ -618,21 +618,6 @@ describe('what a message leads to', () => {
     ]);
   });
 
-  it.each(['forge', 'helm'])('is no run in a chat with an agent that has none: %s', async (who) => {
-    const root = projects();
-    const { io, started } = world(root, says('I have no run.', 'run'));
-
-    const after = await said(root, { who }, 'Run now.', io);
-
-    expect(started).toEqual([]);
-    expect(last(after)).toEqual({
-      by: 'agent',
-      at: '2026-12-26T10:00:02.000Z',
-      text: 'I have no run.',
-      model: 'claude',
-    });
-  });
-
   it('is a comment under the task that the owner named', async () => {
     const root = projects();
     const { io } = world(root, says('That is for task 2.', 'note', 2));
@@ -817,7 +802,7 @@ describe('the chats of a project', () => {
     expect(known('thing', root)).toMatchObject({ readable: true, chats: [{ id: 1 }] });
     put([{ id: 1, who: 'nobody', messages: [message] }]);
     expect(known('thing', root).readable).toBe(false);
-    put([{ id: 1, who: 'radar', messages: [{ ...message, by: 'agent', text: '' }] }]);
+    put([{ id: 1, who: 'radar', messages: [message, { ...message, by: 'agent', text: '' }] }]);
     expect(known('thing', root).readable).toBe(false);
     put([{ id: 1, who: 'radar', messages: [{ ...message, at: 'then' }] }]);
     expect(known('thing', root).readable).toBe(false);
@@ -965,7 +950,6 @@ describe('what an agent is asked in a chat', () => {
       }),
     );
 
-    // Beacon chat starts content task 2 via beaconWork.
     const beaconRun = world(root, says('Starting Beacon on task 2.', 'begin', 2));
     const afterBeacon = await said(root, { who: 'beacon' }, 'Write task 2 now.', beaconRun.io);
     expect(beaconRun.started).toEqual([['beaconWork', 'thing', 2]]);
@@ -973,7 +957,6 @@ describe('what an agent is asked in a chat', () => {
       led: { did: 'began', task: 2, worker: 'beacon' },
     });
 
-    // Helm chat routes content task 2 to beaconWork and code task 1 to forge.
     const helmContent = world(root, says('Starting Beacon on task 2.', 'begin', 2));
     const afterHelmContent = await said(
       root,

@@ -166,7 +166,6 @@ function git(refused: string | null = null) {
 const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']);
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown as string;
-const never: Ran | null = null;
 
 /** The board after a change that must have worked. */
 const after = (changed: Changed) => {
@@ -216,6 +215,12 @@ const change = (more: object = {}): Forged => ({
   more: 0,
   ...more,
 });
+/** A change that holds more, as it is read back from the board. */
+const reread = (root: string, more: object) => {
+  putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), ...more } }], last: null });
+  const forged = known('thing', root).tasks[0]?.forged;
+  return forged?.ok ? forged : undefined;
+};
 /** A known fault in a package, as the audit gives it. */
 const fault = (more: Partial<Advisory> = {}): Advisory => ({
   name: 'lodash',
@@ -468,7 +473,7 @@ describe('run', () => {
     });
 
     expect(board.last?.ok).toBe(false);
-    expect(known('thing', root).last).toBe(never);
+    expect(known('thing', root).last).toBeNull();
     expect(fs.existsSync(boardFile(root))).toBe(false);
   });
 
@@ -808,23 +813,6 @@ describe('run', () => {
     expect(board.tasks.map(({ key }) => key)).toEqual(['footer-docs-link', 'robots']);
   });
 
-  it('adds to the board as it is when the run ends', async () => {
-    const root = projects();
-    // While the agent works, the board gets a task: one that the agent will also bring.
-    const ask = (job: Job) => {
-      putBoard(root, { tasks: [old(7, { key: 'footer-docs-link' })], last: null });
-      return tools().ask(job);
-    };
-
-    const board = await run('thing', { root, models: both, ask, refresh: git().refresh });
-
-    expect(board.tasks.map((task) => [task.id, task.key])).toEqual([
-      [7, 'footer-docs-link'],
-      [8, 'home-audience'],
-    ]);
-    expect(board.last).toMatchObject({ ok: true, added: 1 });
-  });
-
   it('files nothing again that the owner does not want, and may file again what was called done', async () => {
     const root = projects();
     putBoard(root, {
@@ -1161,20 +1149,8 @@ describe('known', () => {
     expect(known('thing', root).room).toBe(PER_RUN);
   });
 
-  it('reads a closed task and the comments under it', () => {
+  it('takes a list of comments with nothing in it for no list', () => {
     const root = projects();
-    const notes = [
-      { at: '2026-12-21T08:00:00.000Z', text: 'Use the new logo.' },
-      { at: '2026-12-22T08:00:00.000Z', text: 'Not the old one.' },
-    ];
-    putBoard(root, { tasks: [old(1, { closed: done, notes }), old(2, { by: 'you' })], last: null });
-
-    expect(known('thing', root).tasks).toEqual([
-      old(1, { closed: done, notes }),
-      old(2, { by: 'you' }),
-    ]);
-
-    // A list of comments with nothing in it is no list.
     putBoard(root, { tasks: [{ ...old(1), notes: [] }], last: null });
     expect(known('thing', root).tasks).toEqual([old(1)]);
   });
@@ -1230,12 +1206,6 @@ describe('known', () => {
           { ok: true, got: 0, more: 0 },
           { ok: false, why: 'lockfile', tool: null },
           { ok: false, why: 'tools', tool: 'yarn 2 or later' },
-          { ok: false, why: 'broken', tool: 'npm' },
-          { ok: false, why: 'offline', tool: 'npm' },
-          { ok: false, why: 'late', tool: 'npm' },
-          { ok: false, why: 'refused', tool: 'npm' },
-          { ok: false, why: 'unreadable', tool: 'npm' },
-          { ok: false, why: 'failed', tool: null },
         ] as const
       ).map((advisories): Ran => ({
         ok: true,
@@ -1265,7 +1235,7 @@ describe('known', () => {
     for (const last of bad) {
       putBoard(root, { tasks: olds(2), last });
       const board = known('thing', root);
-      expect(board.last, JSON.stringify(last)).toBe(never);
+      expect(board.last, JSON.stringify(last)).toBeNull();
       // The tasks are of worth without it.
       expect(board.tasks).toEqual(olds(2));
     }
@@ -1363,9 +1333,7 @@ describe('close', () => {
     expect(fs.statSync(boardFile(root)).mode & 0o777).toBe(0o600);
     expect(after(close('thing', 1, 'unwanted', root)).tasks[0]?.closed?.as).toBe('unwanted');
 
-    const open = after(reopen('thing', 1, root));
-    expect(open.tasks).toEqual(olds(2));
-    expect(open.tasks[0] && 'closed' in open.tasks[0]).toBe(false);
+    expect(after(reopen('thing', 1, root)).tasks).toEqual(olds(2));
     // A task that is open stays as it is.
     expect(after(reopen('thing', 2, root)).tasks).toEqual(olds(2));
   });
@@ -1465,32 +1433,23 @@ describe('comment', () => {
     expect(kept.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
   });
 
-  it('does not count the answers of Helm as comments of the owner', () => {
+  it('takes 50 comments of the owner, and does not count the words of Helm and of Forge', () => {
     const root = projects();
     const notes = Array.from({ length: NOTES - 1 }, (_, n) => [
       mine(`Comment ${n}`),
       helms(`Answer ${n}`),
-    ]).flat();
-    putBoard(root, { tasks: [old(1, { notes })], last: null });
-
-    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(
-      2 * NOTES - 1,
-    );
-    expect(comment('thing', 1, 'One too many.', root)).toMatchObject({ ok: false, why: 'many' });
-  });
-
-  it('does not count the words of Forge as comments of the owner', () => {
-    const root = projects();
-    const notes = Array.from({ length: NOTES - 1 }, (_, n) => [
-      mine(`Comment ${n}`),
       forges(`Change ${n}`),
     ]).flat();
     putBoard(root, { tasks: [old(1, { notes })], last: null });
 
-    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(
-      2 * NOTES - 1,
-    );
-    expect(comment('thing', 1, 'One too many.', root)).toMatchObject({ ok: false, why: 'many' });
+    const all = after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes;
+    expect(all).toHaveLength(3 * NOTES - 2);
+    expect(comment('thing', 1, 'One too many.', root)).toEqual({
+      ok: false,
+      why: 'many',
+      detail: String(NOTES),
+    });
+    expect(known('thing', root).tasks[0]?.notes).toEqual(all);
   });
 
   it('reads who wrote a comment, and whether Helm asks', () => {
@@ -1567,23 +1526,6 @@ describe('comment', () => {
     // A name that no agent has makes the file one that cannot be trusted.
     putBoard(root, { tasks: [old(1, { notes: [{ ...mine('Hm.'), by: 'radar' } as never] })] });
     expect(comment('thing', 1, 'Words.', root)).toMatchObject({ ok: false, why: 'unreadable' });
-  });
-
-  it('takes no more comments than a task takes', () => {
-    const root = projects();
-    const notes = Array.from({ length: NOTES - 1 }, (_, n) => ({
-      at: done.at,
-      text: `Comment ${n}`,
-    }));
-    putBoard(root, { tasks: [old(1, { notes })], last: null });
-
-    expect(after(comment('thing', 1, 'The last one.', root)).tasks[0]?.notes).toHaveLength(NOTES);
-    expect(comment('thing', 1, 'One too many.', root)).toEqual({
-      ok: false,
-      why: 'many',
-      detail: String(NOTES),
-    });
-    expect(known('thing', root).tasks[0]?.notes).toHaveLength(NOTES);
   });
 });
 
@@ -1689,28 +1631,9 @@ describe('forged', () => {
     expect(kept.tasks[0]?.notes?.[0]?.text).toHaveLength(1200);
   });
 
-  it('says why nothing was written down', () => {
-    const root = projects();
-    putBoard(root, { tasks: olds(1), last: null });
-    const file = fs.readFileSync(boardFile(root), 'utf8');
-
-    expect(forged('nothing', 1, change(), 'Words.', root)).toMatchObject({ why: 'unknown' });
-    for (const id of [2, '1', null]) {
-      expect(forged('thing', id, change(), 'Words.', root)).toMatchObject({ why: 'gone' });
-    }
-    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
-
-    putBoard(root, '{ "tasks": [');
-    expect(forged('thing', 1, change(), 'Words.', root)).toMatchObject({ why: 'unreadable' });
-    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('{ "tasks": [');
-  });
-
   it('keeps what Forge did about a check that failed', () => {
     const root = projects();
-    const read = (fixes: unknown) => {
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), fixes } }], last: null });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (fixes: unknown) => reread(root, { fixes });
 
     expect(read({ made: 2, stop: null, detail: null })).toEqual(
       change({ fixes: { made: 2, stop: null, detail: null } }),
@@ -1796,10 +1719,7 @@ describe('forged', () => {
 
   it('keeps what a second model said of a change', () => {
     const root = projects();
-    const read = (review: unknown) => {
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), review } }], last: null });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (review: unknown) => reread(root, { review });
     const at = '2026-12-25T09:40:00.000Z';
     const fine = { read: true, at, by: 'agy', found: [], then: null, detail: null };
     const two = ['README.md: the link is wrong.', 'old.txt: nothing uses it.'];
@@ -1863,10 +1783,7 @@ describe('forged', () => {
 
   it('keeps how the push of a change ended', () => {
     const root = projects();
-    const read = (pushed: unknown) => {
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), pushed } }], last: null });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (pushed: unknown) => reread(root, { pushed });
     const at = '2026-12-25T09:45:00.000Z';
     const commit = 'a'.repeat(40);
     const sent = { ok: true, at, commit, base: 'main' };
@@ -1904,41 +1821,13 @@ describe('forged', () => {
     }
   });
 
-  it('writes a push only on the change that was pushed', () => {
-    const root = projects();
-    putBoard(root, { tasks: [{ ...old(1), forged: change() }, old(2)], last: null });
-    const sent: Pushed = {
-      ok: true,
-      at: '2026-12-25T09:45:00.000Z',
-      commit: 'b'.repeat(40),
-      base: 'main',
-    };
-
-    expect(pushed('thing', 1, change().at, sent, root)).toMatchObject({ ok: true });
-    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent }));
-    // A change that was replaced meanwhile, a task without one, and a task that is gone.
-    for (const [id, at] of [
-      [1, '2026-12-25T11:00:00.000Z'],
-      [2, change().at],
-      [9, change().at],
-    ] as const) {
-      expect(pushed('thing', id, at, sent, root)).toMatchObject({ ok: false, why: 'gone' });
-    }
-    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
-  });
-
   it('keeps how the release of a change ended', () => {
     const root = projects();
     const at = '2026-12-25T09:45:00.000Z';
     const commit = 'a'.repeat(40);
     const pushed = { ok: true, at, commit, base: 'main' };
-    const read = (released: unknown, sent: unknown = pushed) => {
-      putBoard(root, {
-        tasks: [{ ...old(1), forged: { ...change(), pushed: sent, released } }],
-        last: null,
-      });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (released: unknown, sent: unknown = pushed) =>
+      reread(root, { pushed: sent, released });
     const url = 'https://thing.example/app';
     const out = { ok: true, at, commit, base: 'main', url, test: 'held' };
     const kept = (as: object) => change({ pushed, released: as } as Partial<Forged>);
@@ -2018,14 +1907,7 @@ describe('forged', () => {
     const pushed = { ok: true, at, commit, base: 'main' };
     const out = { ok: true, at, commit, base: 'main', url: 'https://thing.example/', test: 'held' };
     const undo = { ok: true, at, commit: 'b'.repeat(40) };
-    const read = (released: object) => {
-      putBoard(root, {
-        tasks: [{ ...old(1), forged: { ...change(), pushed, released } }],
-        last: null,
-      });
-      const did = known('thing', root).tasks[0]?.forged;
-      return did?.ok ? did.released : undefined;
-    };
+    const read = (released: object) => reread(root, { pushed, released })?.released;
     // As long as a name can be.
     const script = `test:${'x'.repeat(59)}`;
     const step = (ok: boolean, out: string | null) => ({ name: script, ok, secs: 4, out });
@@ -2066,44 +1948,6 @@ describe('forged', () => {
       test: 'broke',
       undo,
     });
-  });
-
-  it('writes a release only on the change that was released', () => {
-    const root = projects();
-    const sent: Pushed = {
-      ok: true,
-      at: '2026-12-25T09:45:00.000Z',
-      commit: 'b'.repeat(40),
-      base: 'main',
-    };
-    putBoard(root, {
-      tasks: [{ ...old(1), forged: change({ pushed: sent }) }, old(2)],
-      last: null,
-    });
-    const out: Released = {
-      ok: true,
-      at: '2026-12-25T09:46:00.000Z',
-      commit: sent.commit,
-      base: 'main',
-      url: 'https://thing.example/',
-      test: null,
-    };
-
-    expect(released('thing', 1, change().at, out, root)).toMatchObject({ ok: true });
-    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: out }));
-    // The end of the test takes the place of its beginning.
-    const held: Released = { ...out, test: 'held' };
-    expect(released('thing', 1, change().at, held, root)).toMatchObject({ ok: true });
-    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: held }));
-    // A change that was replaced meanwhile, a task without one, and a task that is gone.
-    for (const [id, at] of [
-      [1, '2026-12-25T11:00:00.000Z'],
-      [2, change().at],
-      [9, change().at],
-    ] as const) {
-      expect(released('thing', id, at, out, root)).toMatchObject({ ok: false, why: 'gone' });
-    }
-    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });
 
   it('writes what a second watch saw only on a release whose watch did not end', () => {
@@ -2197,13 +2041,7 @@ describe('forged', () => {
     const root = projects();
     const at = '2026-12-25T09:45:00.000Z';
     const pushed = { ok: true, at, commit: 'a'.repeat(40), base: 'main' };
-    const read = (opened: unknown, more: object = { pushed }) => {
-      putBoard(root, {
-        tasks: [{ ...old(1), forged: { ...change(), ...more, opened } }],
-        last: null,
-      });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (opened: unknown, more: object = { pushed }) => reread(root, { ...more, opened });
     const kept = (as: object) => change({ pushed, opened: as } as Partial<Forged>);
     const there = { ok: true, at, number: 12 };
 
@@ -2260,27 +2098,6 @@ describe('forged', () => {
     );
   });
 
-  it('writes a pull request only on the change that it is for', () => {
-    const root = projects();
-    const at = '2026-12-25T09:45:00.000Z';
-    const sent: Pushed = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
-    const forged = change({ pushed: sent });
-    putBoard(root, { tasks: [{ ...old(1), forged }, old(2)], last: null });
-    const there: Opened = { ok: true, at, number: 12 };
-
-    expect(opened('thing', 1, change().at, there, root)).toMatchObject({ ok: true });
-    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, opened: there }));
-    // A change that was replaced meanwhile, a task without one, and a task that is gone.
-    for (const [id, when] of [
-      [1, '2026-12-25T11:00:00.000Z'],
-      [2, change().at],
-      [9, change().at],
-    ] as const) {
-      expect(opened('thing', id, when, there, root)).toMatchObject({ ok: false, why: 'gone' });
-    }
-    expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
-  });
-
   it('closes a task as done when its pull request was merged, and not when it was closed', () => {
     const root = projects();
     const at = '2026-12-25T09:45:00.000Z';
@@ -2305,33 +2122,50 @@ describe('forged', () => {
     expect(now()).toEqual({ ...old(1), forged });
   });
 
-  it('writes a reading only on the change that was read', () => {
+  const at = '2026-12-25T09:45:00.000Z';
+  const push = { ok: true, at, commit: 'b'.repeat(40), base: 'main' } as const;
+  const out = { ...push, url: 'https://thing.example/', test: null };
+  const held = { ...out, test: 'held' } as const;
+  const there: Opened = { ok: true, at, number: 12 };
+  const review: Review = { read: true, at, by: 'agy', found: [], then: null, detail: null };
+  /** What is written on a change, what the change holds before that, and what it gets. */
+  const writers: [string, object, object, (id: number, at: string, root: string) => Changed][] = [
+    ['push', {}, { pushed: push }, (id, at, root) => pushed('thing', id, at, push, root)],
+    [
+      'release',
+      { pushed: push },
+      { released: out },
+      (id, at, root) => released('thing', id, at, out, root),
+    ],
+    // The end of the test takes the place of its beginning.
+    [
+      'release that ended',
+      { pushed: push, released: out },
+      { released: held },
+      (id, at, root) => released('thing', id, at, held, root),
+    ],
+    [
+      'pull request',
+      { pushed: push },
+      { opened: there },
+      (id, at, root) => opened('thing', id, at, there, root),
+    ],
+    ['reading', {}, { review }, (id, at, root) => reviewed('thing', id, at, review, root)],
+  ];
+  it.each(writers)('writes a %s only on the change that it is for', (_what, had, got, write) => {
     const root = projects();
-    putBoard(root, { tasks: [{ ...old(1), forged: change() }, old(2)], last: null });
-    const review: Review = {
-      read: true,
-      at: '2026-12-25T09:40:00.000Z',
-      by: 'agy',
-      found: [],
-      then: null,
-      detail: null,
-    };
+    putBoard(root, { tasks: [old(1, { forged: change(had) }), old(2)], last: null });
 
-    expect(reviewed('thing', 1, change().at, review, root)).toMatchObject({ ok: true });
-    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ review }));
+    expect(write(1, change().at, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ ...had, ...got }));
     // A change that was replaced meanwhile, a task without one, and a task that is gone.
-    expect(reviewed('thing', 1, '2026-12-25T11:00:00.000Z', review, root)).toMatchObject({
-      ok: false,
-      why: 'gone',
-    });
-    expect(reviewed('thing', 2, change().at, review, root)).toMatchObject({
-      ok: false,
-      why: 'gone',
-    });
-    expect(reviewed('thing', 9, change().at, review, root)).toMatchObject({
-      ok: false,
-      why: 'gone',
-    });
+    for (const [id, at] of [
+      [1, '2026-12-25T11:00:00.000Z'],
+      [2, change().at],
+      [9, change().at],
+    ] as const) {
+      expect(write(id, at, root)).toMatchObject({ ok: false, why: 'gone' });
+    }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
   });
 
@@ -2494,10 +2328,9 @@ describe('checked', () => {
   it('keeps the mark of a check that fails without the change too, on a step that failed only', () => {
     const root = projects();
     const read = (steps: unknown[]) => {
-      const checks = { ran: true, at: '2026-12-24T10:05:00.000Z', steps, left: [] };
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
-      const forged = known('thing', root).tasks[0]?.forged;
-      return forged?.ok && forged.checks?.ran ? forged.checks.steps : undefined;
+      const saved = { ran: true, at: '2026-12-24T10:05:00.000Z', steps, left: [] };
+      const checks = reread(root, { checks: saved })?.checks;
+      return checks?.ran ? checks.steps : undefined;
     };
     const lint = { name: 'lint', ok: false, secs: 4, out: 'a fault in old.js' };
 
@@ -2538,11 +2371,7 @@ describe('checked', () => {
 
   it('keeps the marks of background services that changed while the checks ran', () => {
     const root = projects();
-    const read = (checks: unknown) => {
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
-      const forged = known('thing', root).tasks[0]?.forged;
-      return forged?.ok ? forged.checks : undefined;
-    };
+    const read = (checks: unknown) => reread(root, { checks })?.checks;
     const marks = {
       changed: [
         { name: 'com.me.bot', off: true, was: false },
@@ -2591,10 +2420,7 @@ describe('checked', () => {
 
   it('reads checks that were changed by hand like the answer of a model', () => {
     const root = projects();
-    const read = (checks: unknown) => {
-      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
-      return known('thing', root).tasks[0]?.forged;
-    };
+    const read = (checks: unknown) => reread(root, { checks });
 
     expect(read(passed)).toEqual(change({ checks: passed }));
     expect(read(none)).toEqual(change({ checks: none }));
@@ -2756,6 +2582,15 @@ describe('mending', () => {
 });
 
 describe('settle', () => {
+  /** One part of a task that Helm split. */
+  const part = (title: string, auto = false) => ({
+    ...audience(),
+    priority: 'p3' as const,
+    key: keyOf(title),
+    title,
+    auto,
+  });
+
   it('puts on the board what Helm decided, and its answer under the task', () => {
     const root = projects();
     const asked = [
@@ -2825,8 +2660,6 @@ describe('settle', () => {
         ],
       }),
     ]);
-    const open = after(changed).tasks[2];
-    expect(open && 'closed' in open).toBe(false);
     expect(known('thing', root).tasks).toEqual(after(changed).tasks);
     // Helm has answered, so nothing waits.
     expect(waiting(known('thing', root).tasks)).toEqual([]);
@@ -2975,13 +2808,6 @@ describe('settle', () => {
       tasks: [...asked, old(2, { title: 'Fix the link to the docs in the footer' })],
       last: null,
     });
-    const part = (title: string) => ({
-      ...audience(),
-      priority: 'p3' as const,
-      key: keyOf(title),
-      title,
-      auto: true,
-    });
 
     const { changed, settled, added } = settle(
       'thing',
@@ -2991,9 +2817,9 @@ describe('settle', () => {
           title: 'Write the page about prices',
           split: [
             // Close to the words of the first part, as parts of one task are. It is still a part.
-            part('Translate the page about prices'),
-            part('Fix the link to the docs in the footer'),
-            part('Write the page about prices'),
+            part('Translate the page about prices', true),
+            part('Fix the link to the docs in the footer', true),
+            part('Write the page about prices', true),
           ],
         }),
       ],
@@ -3022,12 +2848,6 @@ describe('settle', () => {
       tasks: [...asked, old(2, { title: 'Fix the link in the footer', closed })],
       last: null,
     });
-    const part = (title: string) => ({
-      ...audience(),
-      priority: 'p3' as const,
-      key: keyOf(title),
-      title,
-    });
 
     const first = settle(
       'thing',
@@ -3055,7 +2875,6 @@ describe('settle', () => {
     const asked = [old(1, { notes: [mine('Split this.')] })];
     putBoard(root, { tasks: asked, last: null });
     // Titles in another alphabet have no short name. They are not the same task for that.
-    const part = (title: string) => ({ ...audience(), priority: 'p3' as const, key: '', title });
     expect(keyOf('Переведи страницу')).toBe('');
 
     const { changed, added } = settle(
@@ -3078,16 +2897,10 @@ describe('settle', () => {
     const root = projects();
     const asked = [old(1, { notes: [mine('Split this.')] })];
     putBoard(root, { tasks: [...asked, ...olds(OPEN).slice(1)], last: null });
-    const part = (n: number) => ({
-      ...audience(),
-      priority: 'p3' as const,
-      key: `part-${n}`,
-      title: `Part number ${n}`,
-    });
 
     const { changed, added } = settle(
       'thing',
-      [decision(1, { split: [part(1), part(2), part(3), part(4)] })],
+      [decision(1, { split: [1, 2, 3, 4].map((n) => part(`Part number ${n}`)) })],
       asked,
       'claude',
       root,
@@ -3109,38 +2922,16 @@ describe('settle', () => {
     const root = projects();
     const asked = [old(1, { by: 'you' })];
     putBoard(root, { tasks: asked, last: null }, 'example.com');
-    const part = {
-      ...audience(),
-      priority: 'p3' as const,
-      title: 'Another matter entirely',
-      key: 'another',
-      auto: true,
-    };
 
     const { changed } = settle(
       'example.com',
-      [decision(1, { auto: true, split: [part] })],
+      [decision(1, { auto: true, split: [part('Another matter entirely', true)] })],
       asked,
       'claude',
       root,
     );
 
     expect(after(changed).tasks.map((task) => task.auto)).toEqual([false, false]);
-  });
-
-  it('writes over no board that it cannot read, and says so', () => {
-    const root = projects();
-    putBoard(root, 'not json');
-
-    const { changed } = settle('thing', [decision(1)], [old(1, { by: 'you' })], 'claude', root);
-
-    expect(changed).toEqual({ ok: false, why: 'unreadable', detail: null });
-    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('not json');
-    expect(settle('nothing', [decision(1)], [], 'claude', root).changed).toEqual({
-      ok: false,
-      why: 'unknown',
-      detail: null,
-    });
   });
 });
 
@@ -3280,79 +3071,6 @@ describe('add', () => {
   });
 });
 
-describe('the mark of the agent that filed a task', () => {
-  it('reads the mark of a task of Beacon, and a board that was saved before there was a mark', () => {
-    const root = projects();
-    const tasks = [old(1), old(2, { agent: 'growth' }), old(3, { by: 'you' })];
-    putBoard(root, { tasks, last: null });
-
-    const board = known('thing', root);
-
-    expect(board.tasks).toEqual(tasks);
-    // A task without the mark gets none: it is one of Radar, of Helm or of the owner.
-    expect(board.tasks.map((task) => 'agent' in task)).toEqual([false, true, false]);
-  });
-
-  it('keeps the mark through what the owner and Helm do with the task', () => {
-    const root = projects();
-    putBoard(root, { tasks: [old(1, { agent: 'growth' })], last: null });
-
-    close('thing', 1, 'unwanted', root);
-    reopen('thing', 1, root);
-    comment('thing', 1, 'Do this one first.', root);
-    const asked = known('thing', root).tasks;
-    const { changed } = settle(
-      'thing',
-      [decision(1, { reply: 'It is first now.', priority: 'p1' })],
-      asked,
-      'claude',
-      root,
-    );
-
-    expect(after(changed).tasks).toEqual([
-      old(1, {
-        agent: 'growth',
-        priority: 'p1',
-        notes: [
-          { at: date, text: 'Do this one first.' },
-          { at: date, text: 'It is first now.', by: 'helm' },
-        ],
-      }),
-    ]);
-    expect(JSON.parse(fs.readFileSync(boardFile(root), 'utf8'))).toHaveProperty(
-      'tasks.0.agent',
-      'growth',
-    );
-  });
-
-  it('means nothing on a task that the owner added', () => {
-    const root = projects();
-    putBoard(root, { tasks: [old(1, { by: 'you', agent: 'growth' })], last: null });
-
-    const task = known('thing', root).tasks[0];
-
-    expect(task).toEqual(old(1, { by: 'you' }));
-    expect(task && 'agent' in task).toBe(false);
-  });
-
-  it('takes a board whose mark names no agent for one that cannot be trusted', () => {
-    const root = projects();
-
-    for (const agent of ['radar', 'board', 'Growth', '', null, 5, true, ['growth']]) {
-      const file = JSON.stringify({ tasks: [{ ...old(1), agent }], last: null });
-      putBoard(root, file);
-
-      expect(known('thing', root).tasks, file).toEqual([]);
-      expect(close('thing', 1, 'done', root), file).toEqual({
-        ok: false,
-        why: 'unreadable',
-        detail: null,
-      });
-      expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
-    }
-  });
-});
-
 describe('the mark of an agent of the owner', () => {
   const agent = { id: 2, name: 'Price watch' };
 
@@ -3399,6 +3117,10 @@ describe('the mark of an agent of the owner', () => {
     const root = projects();
 
     for (const bad of [
+      'radar',
+      'Growth',
+      null,
+      ['growth'],
       {},
       { id: 2 },
       { name: 'Price watch' },

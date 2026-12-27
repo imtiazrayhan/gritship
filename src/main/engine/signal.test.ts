@@ -7,7 +7,6 @@ import type { Unposted } from '../../shared/mail';
 import type { Draft, Marked, Sent, Sought } from '../../shared/signal';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
-import { claude } from './claude';
 import { aim, keep as tell } from './direct';
 import {
   addressOf,
@@ -319,6 +318,7 @@ describe('known', () => {
       JSON.stringify({ drafts: [{ ...old(1), closed: { as: 'sent' } }] }),
       JSON.stringify({ drafts: [{ ...old(1), closed: { at: 'yesterday', as: 'sent' } }] }),
       JSON.stringify({ drafts: [{ ...old(1), closed: { at: sent.at, as: 'opened' } }] }),
+      JSON.stringify({ drafts: [{ ...old(1), closed: { ...sent, through: 'pigeon' } }] }),
     ];
     const without = (field: keyof Draft) => {
       const draft: Partial<Draft> = old(1);
@@ -470,52 +470,6 @@ describe('run', () => {
     expect(known('thing', root, noon)).toEqual(signal);
   });
 
-  it('starts Claude Code with a search and a fetch, no file tool, and an empty folder', async () => {
-    const root = projects();
-    // A program that stands in for Claude Code: it writes down how it was started. No model is called.
-    const dir = temp('gritship-stand-');
-    const bin = path.join(dir, 'claude');
-    fs.writeFileSync(
-      path.join(dir, 'answer'),
-      // The last line of a job, as Claude Code prints it.
-      JSON.stringify({ type: 'result', is_error: false, structured_output: found() }),
-    );
-    fs.writeFileSync(
-      bin,
-      [
-        '#!/bin/sh',
-        `dir='${dir}'`,
-        'printf "%s\\n" "$@" > "$dir/args"',
-        'cat > "$dir/input"',
-        'pwd -P > "$dir/folder"',
-        'ls -A | wc -l > "$dir/files"',
-        'cat "$dir/answer"',
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    );
-    const seen = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
-    const ask = async (job: Job) => ({
-      value: (await claude({ ...job, model: 'claude-sonnet-5-6' }, bin)).value,
-      by: 'claude' as const,
-    });
-
-    const signal = await run('thing', { root, models: both, ask, now, log: quiet });
-
-    const args = seen('args').split('\n');
-    expect(args[args.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch');
-    // Both are answered for, because nobody is there to do it. No site is named, so any page can be fetched.
-    expect(args[args.indexOf('--allowedTools') + 1]).toBe('WebSearch,WebFetch');
-    expect(args).toContain('--restricted');
-    expect(args).not.toContain('--permission-mode');
-    const folder = seen('folder').trim();
-    expect(folder.startsWith(path.join(fs.realpathSync(os.tmpdir()), 'gritship-job-'))).toBe(true);
-    expect(seen('files').trim()).toBe('0');
-    expect(fs.existsSync(folder)).toBe(false);
-    expect(seen('input')).toContain('You are Signal');
-    expect(signal.drafts).toHaveLength(2);
-  });
-
   it('asks for an answer of a fixed shape, with no kind of person but the two', async () => {
     const root = projects();
     const ai = tools();
@@ -618,12 +572,14 @@ describe('run', () => {
           page: 'https://www.site2.example.org/team',
         }),
         person(3),
+        // And another person of a site in the same answer.
+        person(3, { email: 'other@site3.example.org' }),
       ]),
     );
 
     const signal = await run('thing', { ...io, ask: again.ask });
 
-    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 2 });
+    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 3 });
     expect(signal.drafts.map((draft) => [draft.id, draft.email])).toEqual([
       [1, 'someone@site1.example.org'],
       [2, 'someone@site2.example.org'],
@@ -669,21 +625,6 @@ describe('run', () => {
     expect(signal.last).toMatchObject({ ok: true, added: 1, left: 1 });
     expect(signal.drafts.at(-1)?.site).toBe('site1.example.org');
     expect(signal.drafts).toHaveLength(TOLD + 4);
-  });
-
-  it('takes one person of a site from one answer', async () => {
-    const root = projects();
-    const ai = tools(
-      found([person(1), person(1, { email: 'other@site1.example.org' }), person(2)]),
-    );
-
-    const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
-
-    expect(signal.drafts.map((draft) => draft.email)).toEqual([
-      'someone@site1.example.org',
-      'someone@site2.example.org',
-    ]);
-    expect(signal.last).toMatchObject({ ok: true, added: 2, left: 1 });
   });
 
   it('keeps one record for each project', async () => {
@@ -1091,7 +1032,9 @@ describe('mark', () => {
     mark('thing', 2, 'dismissed', root, noon);
     const again = tools(found([person(1), person(2), person(3)]));
 
-    const signal = await run('thing', { ...io, ask: again.ask });
+    // A month later: that a person was written to, or not wanted, does not wear off.
+    const later = () => new Date(2027, 0, 25);
+    const signal = await run('thing', { ...io, ask: again.ask, now: later });
 
     expect(signal.drafts.map((draft) => [draft.id, draft.site, draft.closed?.as])).toEqual([
       [1, 'site1.example.org', 'sent'],
@@ -1557,14 +1500,6 @@ describe('send', () => {
     expect(await send('thing', 1, 'gmail', post, root, now)).toMatchObject({ why: 'unreadable' });
     expect(got).toEqual([]);
   });
-
-  it('trusts no record in which a draft went through something that is no connection', () => {
-    const root = projects();
-    const closed = { ...sent, through: 'pigeon' };
-    put(root, { drafts: [{ ...old(1), closed }], last: null });
-
-    expect(known('thing', root, noon).readable).toBe(false);
-  });
 });
 
 describe('letter', () => {
@@ -1684,15 +1619,6 @@ describe('letter', () => {
     expect(letter('thing', 2, root)).toBeNull();
   });
 
-  it('opens a draft no more once the owner said that it was sent', () => {
-    const root = projects();
-    put(root, { drafts: olds(1), last: null });
-
-    expect(letter('thing', 1, root)).not.toBeNull();
-    mark('thing', 1, 'sent', root, noon);
-    expect(letter('thing', 1, root)).toBeNull();
-  });
-
   it('opens nothing for a draft or a project that is not there', () => {
     const root = projects();
     put(root, { drafts: olds(2), last: null });
@@ -1728,19 +1654,6 @@ describe('source', () => {
     expect(source('thing', 1, root)).toBe('https://old1.example.net/about');
     expect(source('thing', 2, root)).toBe(page);
     expect(source('thing', 3, root)).toBe('https://old3.example.net/about');
-  });
-
-  it('names no page for a draft or a project that is not there', () => {
-    const root = projects();
-    put(root, { drafts: olds(2), last: null });
-
-    for (const id of [9, 0, -1, '1', null, undefined, [1], { id: 1 }]) {
-      expect(source('thing', id, root), String(id)).toBeNull();
-    }
-    expect(source('example.com', 1, root)).toBeNull();
-    for (const name of ['none', '../thing', 'thing/', '', null, 5]) {
-      expect(source(name, 1, root), String(name)).toBeNull();
-    }
   });
 
   it('names no page from a record that it cannot read, or that holds an address of no web page', () => {

@@ -167,7 +167,7 @@ describe('suggest', () => {
       'not json',
       JSON.stringify({ phrases: [] }),
       JSON.stringify(['a']),
-      'x'.repeat(20_001),
+      JSON.stringify(['a', ['x'.repeat(20_001)]]),
       named('TypeError'),
     ];
     for (const fault of faults) {

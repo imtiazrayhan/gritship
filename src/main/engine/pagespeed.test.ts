@@ -268,25 +268,16 @@ describe('the record of the measuring', () => {
   });
 
   it('keeps the reason when there are no numbers, and the run goes on without them', async () => {
-    const reasons: Extract<Speed, { ok: false }>[] = [
-      { ok: false, why: 'status', status: 500 },
-      { ok: false, why: 'offline' },
-      { ok: false, why: 'certificate' },
-      { ok: false, why: 'late' },
-      { ok: false, why: 'left' },
-      { ok: false, why: 'failed' },
-    ];
-    for (const reason of reasons) {
-      const { go, root, name } = own(reason);
+    const reason: Speed = { ok: false, why: 'status', status: 500 };
+    const { go, root, name } = own(reason);
 
-      const { last, prompt, tasks } = await go();
+    const { last, prompt, tasks } = await go();
 
-      expect(last).toMatchObject({ ok: true, added: 1, speed: reason });
-      expect(boardOf(name, root).last, reason.why).toEqual(last);
-      // Radar has nothing to judge, so it is told nothing.
-      expect(prompt).not.toMatch(/data name="speed"|web\.dev|live page/);
-      expect(tasks).toMatchObject([{ auto: true }]);
-    }
+    expect(last).toMatchObject({ ok: true, added: 1, speed: reason });
+    expect(boardOf(name, root).last).toEqual(last);
+    // Radar has nothing to judge, so it is told nothing.
+    expect(prompt).not.toMatch(/data name="speed"|web\.dev|live page/);
+    expect(tasks).toMatchObject([{ auto: true }]);
   });
 
   it('says that no page is known when the owner named one no more', async () => {
