@@ -87,7 +87,10 @@ interface Words {
   access?: string;
 }
 
-const GITHUB: Record<Exclude<Subject, 'advisories' | 'mails' | 'speed' | 'phrases'>, Words> = {
+const GITHUB: Record<
+  Exclude<Subject, 'advisories' | 'mails' | 'speed' | 'phrases' | 'site'>,
+  Words
+> = {
   runs: {
     one: 'one failed run',
     many: 'failed runs',

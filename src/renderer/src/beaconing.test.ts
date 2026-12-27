@@ -218,7 +218,7 @@ describe('halt', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'Beacon fetches the newest state of the repo, has an AI read its pages, and adds at most 5 tasks to the list: search improvements to pages that exist. This check changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.',
+      'Beacon fetches the newest state of the repo, has an AI read its pages, and adds at most 5 tasks to the list: search improvements to pages that exist. This check changes no file and runs no command of the repo, and it searches nothing on the web. If you set a live website URL, GritShip first looks for faults in its robots file, its sitemap and a few of its pages, without an AI. A run works on your AI plan and can take a few minutes.',
     );
     expect(pledge(code, 1)).toContain(
       'adds at most one task to the list: a search improvement to a page that exists. This check changes',
@@ -227,10 +227,10 @@ describe('pledge', () => {
 
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
-      'Beacon has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list: search improvements to pages that exist. A run works on your Claude plan and can take a few minutes.',
+      'Beacon has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list: search improvements to pages that exist. GritShip first looks for faults in the robots file, the sitemap and a few of the pages, without an AI. A run works on your Claude plan and can take a few minutes.',
     );
     expect(pledge(site, 1)).toContain(
-      'adds at most one task to the list: a search improvement to a page that exists. A run',
+      'adds at most one task to the list: a search improvement to a page that exists. GritShip first',
     );
   });
 });
@@ -291,6 +291,19 @@ describe('outcome', () => {
 
   it('shows the moment in the time zone of the Mac', () => {
     expect(outcome(good, 'Asia/Dhaka')).toContain('on 25 December 2026 at 16:02,');
+    const after = (site: Listed) => outcome({ ...good, summary: '', site }, 'UTC').split('. ')[1];
+    expect(after({ ok: true, got: 0, more: 0 })).toBe(
+      'GritShip found no fault on the live site before that.',
+    );
+    expect(after({ ok: true, got: 1, more: 0 })).toBe(
+      'GritShip found one fault on the live site before that, and gave it to Beacon.',
+    );
+    expect(after({ ok: true, got: 12, more: 2 })).toBe(
+      'GritShip found 14 faults on the live site before that, and gave 12 of them to Beacon.',
+    );
+    expect(after({ ok: false, why: 'offline', tool: null })).toBe(
+      'GritShip could not look at the live site, so Beacon worked without that.',
+    );
     expect(outcome(good, 'America/Los_Angeles')).toContain('on 25 December 2026 at 02:02,');
   });
 

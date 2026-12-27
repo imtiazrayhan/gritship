@@ -341,6 +341,7 @@ const SUBJECTS: Record<Subject, (value: unknown) => Listed | Measured | null> = 
   mails: listedOf,
   speed: measuredOf,
   phrases: listedOf,
+  site: listedOf,
 };
 
 /** The records of look-ups under their names, as a run keeps them. */

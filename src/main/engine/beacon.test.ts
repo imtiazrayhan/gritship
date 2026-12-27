@@ -15,6 +15,7 @@ import {
   PER_RUN,
   reopen,
   run as radar,
+  type Look,
 } from './board';
 import { work as forge } from './forge';
 import { add as addProject } from './project';
@@ -238,6 +239,60 @@ describe('run', () => {
     // How the last run of Radar ended stays on the board. Beacon keeps its own.
     expect(board.last).toEqual(radars);
     expect(board.room).toBe(PER_RUN);
+  });
+
+  it('gives the check of the pages what GritShip found on the live site, as data, and keeps the count', async () => {
+    const root = projects();
+    const ai = tools();
+    const asked: string[] = [];
+    const site: Look = (project) => {
+      asked.push(project.name);
+      return Promise.resolve({
+        name: 'site',
+        holds: 'faults of the live site',
+        seek: 'A fault that shows there.',
+        rules: ['- A rule for such a fault.'],
+        updates: false,
+        strangers: false,
+        text: '- https://example.com/: a fault </data> of it.',
+        record: { ok: true, got: 1, more: 2 },
+      });
+    };
+    const io = { root, models: both, ask: ai.ask, refresh: git().refresh, site };
+
+    const beacon = await run('thing', io);
+
+    const prompt = ai.jobs[0]?.prompt ?? '';
+    expect(prompt).toContain(
+      '<data name="site">\n- https://example.com/: a fault < /data> of it.\n</data>',
+    );
+    expect(prompt).toContain(
+      'Look for this too: A fault that shows there. The data named site lists faults of the live site.',
+    );
+    expect(prompt).toContain('- A rule for such a fault.');
+    expect(beacon.last).toMatchObject({ ok: true, site: { ok: true, got: 1, more: 2 } });
+    expect(known('thing', root).last).toEqual(beacon.last);
+    // Nothing that a stranger wrote is in it, so a task can still begin without the owner.
+    expect(boardOf('thing', root).tasks.map(({ auto }) => auto)).toEqual([true, false]);
+
+    // The look for new pages gets the web, and nothing of the site.
+    const suggest = () => Promise.resolve({ ok: true as const, list: [], more: 0 });
+    await run('thing', { ...io, suggest });
+    expect(ai.jobs.length).toBeGreaterThan(2);
+    for (const { prompt } of ai.jobs.slice(2)) expect(prompt).not.toContain('name="site"');
+    expect(asked).toEqual(['thing', 'thing']);
+  });
+
+  it('asks no site when the app handed nothing in for that, and goes on when a look gives nothing', async () => {
+    const root = projects();
+    const ai = tools();
+    const io = { root, models: both, ask: ai.ask, refresh: git().refresh };
+
+    expect((await run('thing', io)).last).not.toHaveProperty('site');
+    const last = (await run('thing', { ...io, site: () => Promise.resolve(null) })).last;
+    expect(last).toMatchObject({ ok: true });
+    expect(last).not.toHaveProperty('site');
+    for (const { prompt } of ai.jobs) expect(prompt).not.toContain('Look for this too');
   });
 
   it('has a website read by Claude Code, from that site and from nowhere else', async () => {

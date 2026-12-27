@@ -451,9 +451,11 @@ export type Unrun =
  * main branch. `alerts`: the open alerts of Dependabot. `issues`: the open issues. `mails` comes
  * from Gmail: the newest mails that name the product. `speed` comes from no service: GritShip
  * loads the live page once and measures it. `phrases` comes from the autocomplete of a search
- * engine: what people type after a few words about the product.
+ * engine: what people type after a few words about the product. `site` comes from the live site
+ * itself: the faults that GritShip finds in its robots file, its sitemap and a few of its pages.
  */
-export type Subject = 'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed' | 'phrases';
+export type Subject =
+  'advisories' | 'runs' | 'alerts' | 'issues' | 'mails' | 'speed' | 'phrases' | 'site';
 
 /** Why a tool on this Mac gave no list of something that GritShip looks up. */
 export type Unanswered =
