@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import type { Own, Priority, TaskKind } from '../../shared/board';
 import type { Desk, Screen } from './desk';
 import { Head, Panel, Said } from './Parts';
 import { rank, refused } from './planning';
 import { to } from './route';
+import { spot, useTyped, without } from './typed';
 import './tasks.css';
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
@@ -12,15 +13,18 @@ const KINDS: readonly { value: TaskKind; label: string }[] = [
   { value: 'content', label: 'Content (Beacon)' },
 ];
 
-/** Adds a task of the user, optionally marks it ready and starts Forge (code) or Beacon (content), and opens it. */
+/**
+ * Adds a task of the user, optionally marks it ready and starts Forge (code) or Beacon (content), and
+ * opens it. True when it was added.
+ */
 export async function add(
   { project, acts }: Desk,
   own: Own,
   options: { auto?: boolean; startForge?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const here = location.hash;
   const id = await acts.addTask(own);
-  if (id === null) return;
+  if (id === null) return false;
   if (project.repo && (options.auto || options.startForge)) {
     await acts.editTask(id, { auto: true });
   }
@@ -30,16 +34,24 @@ export async function add(
   }
   // The user can be on another screen by now, and stays there.
   if (location.hash === here) location.hash = to(project.name, { on: 'task', id });
+  return true;
 }
+
+/** The form before the user typed or chose something. */
+const BLANK = {
+  title: '',
+  todo: '',
+  priority: 'p2' as Priority,
+  kind: 'code' as TaskKind,
+  auto: false,
+  startNow: false,
+};
 
 /** The form for a task of the user. */
 export function NewTaskScreen({ desk, state }: Screen) {
-  const [title, setTitle] = useState('');
-  const [todo, setTodo] = useState('');
-  const [priority, setPriority] = useState<Priority>('p2');
-  const [kind, setKind] = useState<TaskKind>('code');
-  const [auto, setAuto] = useState(false);
-  const [startNow, setStartNow] = useState(false);
+  const [typed, setTyped] = useTyped(spot(desk.project.name, 'new task'), BLANK);
+  const { title, todo, priority, kind, auto, startNow } = typed;
+  const change = (more: Partial<typeof BLANK>) => setTyped((now) => ({ ...now, ...more }));
   const why = state.said.task;
   const hasRepo = Boolean(desk.project.repo);
   const worker = kind === 'content' ? 'Beacon' : 'Forge';
@@ -48,7 +60,9 @@ export function NewTaskScreen({ desk, state }: Screen) {
     event.preventDefault();
     const own: Own =
       hasRepo && kind === 'content' ? { title, todo, priority, kind } : { title, todo, priority };
-    void add(desk, own, { auto: hasRepo && auto, startForge: hasRepo && startNow });
+    void add(desk, own, { auto: hasRepo && auto, startForge: hasRepo && startNow }).then(
+      (added) => added && setTyped(without(typed, BLANK)),
+    );
   };
 
   return (
@@ -65,7 +79,7 @@ export function NewTaskScreen({ desk, state }: Screen) {
             id="own-title"
             maxLength={120}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => change({ title: event.target.value })}
           />
           <label htmlFor="own-todo">More about it, if you like</label>
           <textarea
@@ -73,14 +87,14 @@ export function NewTaskScreen({ desk, state }: Screen) {
             rows={5}
             maxLength={1200}
             value={todo}
-            onChange={(event) => setTodo(event.target.value)}
+            onChange={(event) => change({ todo: event.target.value })}
           />
           <label htmlFor="own-priority">Priority</label>
           <select
             id="own-priority"
             value={priority}
             onChange={(event) =>
-              setPriority(PRIORITIES.find((one) => one === event.target.value) ?? 'p2')
+              change({ priority: PRIORITIES.find((one) => one === event.target.value) ?? 'p2' })
             }
           >
             {PRIORITIES.map((one) => (
@@ -96,7 +110,9 @@ export function NewTaskScreen({ desk, state }: Screen) {
                 id="own-kind"
                 value={kind}
                 onChange={(event) =>
-                  setKind(KINDS.find((one) => one.value === event.target.value)?.value ?? 'code')
+                  change({
+                    kind: KINDS.find((one) => one.value === event.target.value)?.value ?? 'code',
+                  })
                 }
               >
                 {KINDS.map((one) => (
@@ -110,10 +126,9 @@ export function NewTaskScreen({ desk, state }: Screen) {
                   <input
                     type="checkbox"
                     checked={auto || startNow}
-                    onChange={(event) => {
-                      setAuto(event.target.checked);
-                      if (!event.target.checked) setStartNow(false);
-                    }}
+                    onChange={({ target: { checked } }) =>
+                      change({ auto: checked, startNow: checked && startNow })
+                    }
                   />
                   <span>{`${worker} can do this alone`}</span>
                 </label>
@@ -121,10 +136,9 @@ export function NewTaskScreen({ desk, state }: Screen) {
                   <input
                     type="checkbox"
                     checked={startNow}
-                    onChange={(event) => {
-                      setStartNow(event.target.checked);
-                      if (event.target.checked) setAuto(true);
-                    }}
+                    onChange={({ target: { checked } }) =>
+                      change({ startNow: checked, auto: checked || auto })
+                    }
                   />
                   <span>{`Start ${worker} immediately after adding`}</span>
                 </label>

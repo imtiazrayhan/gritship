@@ -170,7 +170,8 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
           }
         />
       ) : (
-        // Another screen begins with nothing that was typed, or opened, on the last one.
+        // Another screen begins with nothing that was opened on the last one. What was typed there is
+        // in typed.ts.
         <Fragment key={screenOf({ at: 'project', name: project.name, place })}>
           {drawn(land, screen)}
         </Fragment>

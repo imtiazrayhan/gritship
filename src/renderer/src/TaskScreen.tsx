@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
 import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
@@ -22,6 +22,7 @@ import { to } from './route';
 import { Standing } from './Standing';
 import { hint } from './steering';
 import { day } from './telling';
+import { spot, useTyped, without } from './typed';
 import { Next, Work } from './Work';
 import './tasks.css';
 
@@ -38,6 +39,9 @@ const PARTS = [
   ['todo', 'What to do'],
   ['done', 'Done when'],
 ] as const;
+
+/** A part of a task that the user can write in place of the agent. */
+type Part = 'title' | 'why' | 'todo' | 'done';
 
 const MARKS = { done: <Icon name="check" size={13} />, bad: <Icon name="warn" size={13} /> };
 
@@ -61,6 +65,7 @@ function Strip({ stages }: { stages: readonly Stage[] }) {
 
 /** The form for a comment. It empties when the comment was added. */
 function Say({
+  at,
   id,
   heard,
   locked,
@@ -68,6 +73,8 @@ function Say({
   comment,
   look,
 }: {
+  /** Where what is typed is kept. */
+  at: string;
   id: number;
   /** Who reads the comment. */
   heard: string;
@@ -77,14 +84,14 @@ function Say({
   comment: Desk['acts']['comment'];
   look?: Desk['acts']['look'];
 }) {
-  const [words, setWords] = useState('');
+  const [words, setWords] = useTyped(at, '');
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (await comment(id, words)) setWords('');
+    if (await comment(id, words)) setWords(without(words, ''));
   };
   const sendAndAsk = async () => {
     if (await comment(id, words)) {
-      setWords('');
+      setWords(without(words, ''));
       look?.();
     }
   };
@@ -128,11 +135,12 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   const { board, forge, beacon, helm, release } = facts;
   const task = board?.tasks.find((one) => one.id === id);
   const back = { href: to(project.name, { on: 'tasks', tab: 'open' }), text: 'Tasks' };
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(task?.title ?? '');
-  const [why, setWhy] = useState(task?.why ?? '');
-  const [todo, setTodo] = useState(task?.todo ?? '');
-  const [done, setDone] = useState(task?.done ?? '');
+  // Null while the form is shut. It holds only the parts that the user changed: Helm can have
+  // changed another part since the form was opened, and saving must not undo that.
+  const [edit, setEdit] = useTyped<Partial<Record<Part, string>> | null>(
+    spot(project.name, 'task', id, 'edit'),
+    null,
+  );
 
   if (!task) {
     return (
@@ -170,17 +178,11 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   const waiting = waitsForYou(facts).filter((one) => one.id !== task.id);
   const nextWaiting = waiting[0] ?? null;
 
-  const openEdit = () => {
-    setTitle(task.title);
-    setWhy(task.why);
-    setTodo(task.todo);
-    setDone(task.done);
-    setEditing(true);
-  };
-
+  const { title, why, todo, done } = { ...task, ...edit };
+  const change = (more: Partial<Record<Part, string>>) => setEdit((now) => ({ ...now, ...more }));
   const saveEdit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await acts.editTask(id, { title, why, todo, done })) setEditing(false);
+    if (edit && (await acts.editTask(id, edit))) setEdit(without(edit, null));
   };
 
   const canLook = Boolean(ai.models) && !busy.helm && !busy.reading;
@@ -239,15 +241,20 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               right={
                 <div className="row">
                   <Standing task={task} facts={facts} />
-                  {!task.closed && !editing && (
-                    <button type="button" className="button" disabled={locked} onClick={openEdit}>
+                  {!task.closed && !edit && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={locked}
+                      onClick={() => setEdit({})}
+                    >
                       Edit
                     </button>
                   )}
                 </div>
               }
             >
-              {editing && !task.closed ? (
+              {edit && !task.closed ? (
                 <form
                   className="body words"
                   aria-label="Edit task"
@@ -258,7 +265,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     id="edit-title"
                     maxLength={120}
                     value={title}
-                    onChange={(event) => setTitle(event.target.value)}
+                    onChange={(event) => change({ title: event.target.value })}
                     disabled={locked}
                   />
                   <label htmlFor="edit-why">Why it matters</label>
@@ -267,7 +274,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     rows={2}
                     maxLength={1200}
                     value={why}
-                    onChange={(event) => setWhy(event.target.value)}
+                    onChange={(event) => change({ why: event.target.value })}
                     disabled={locked}
                   />
                   <label htmlFor="edit-todo">What to do</label>
@@ -276,7 +283,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     rows={4}
                     maxLength={1200}
                     value={todo}
-                    onChange={(event) => setTodo(event.target.value)}
+                    onChange={(event) => change({ todo: event.target.value })}
                     disabled={locked}
                   />
                   <label htmlFor="edit-done">Done when</label>
@@ -285,7 +292,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     rows={2}
                     maxLength={1200}
                     value={done}
-                    onChange={(event) => setDone(event.target.value)}
+                    onChange={(event) => change({ done: event.target.value })}
                     disabled={locked}
                   />
                   <div className="row">
@@ -296,7 +303,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     >
                       Save changes
                     </button>
-                    <button type="button" className="button" onClick={() => setEditing(false)}>
+                    <button type="button" className="button" onClick={() => setEdit(null)}>
                       Cancel
                     </button>
                   </div>
@@ -430,6 +437,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               </ol>
             )}
             <Say
+              at={spot(project.name, 'task', id, 'comment')}
               id={id}
               heard={hint(helm?.on === true, worker)}
               locked={locked}

@@ -30,6 +30,7 @@ import {
   verdict,
 } from './forging';
 import { Bullets, More, Panel } from './Parts';
+import { spot, useTyped, without } from './typed';
 
 /** Shows the end of what a check printed first: the end says how it went. */
 const toEnd = (box: HTMLPreElement | null) => {
@@ -184,8 +185,11 @@ export function Work({
   // A change is gone for good with its folder, so the button asks once more.
   const [sure, setSure] = useState(false);
   const [copiedBranch, setCopiedBranch] = useState(false);
-  const [revising, setRevising] = useState(false);
-  const [note, setNote] = useState('');
+  // What the agent should change. Null while its form is shut.
+  const [note, setNote] = useTyped<string | null>(
+    spot(project.name, 'task', task.id, 'revise'),
+    null,
+  );
   const who = worker === 'beacon' ? 'Beacon' : 'Forge';
   const did = task.forged;
   const can = able(task, project);
@@ -292,30 +296,25 @@ export function Work({
                   Open folder
                 </button>
               )}
-              {revise && can && !stop && !revising && (
+              {revise && can && !stop && note === null && (
                 <button
                   type="button"
                   className="button"
                   disabled={busy}
-                  onClick={() => setRevising(true)}
+                  onClick={() => setNote('')}
                 >
                   {`Revise with ${who}`}
                 </button>
               )}
             </div>
           )}
-          {revising && revise && (
+          {note !== null && revise && can && change && (
             <form
               className="words revise-box"
               onSubmit={(event: FormEvent) => {
                 event.preventDefault();
                 if (!note.trim()) return;
-                void revise(note).then((ok) => {
-                  if (ok) {
-                    setNote('');
-                    setRevising(false);
-                  }
-                });
+                void revise(note).then((ok) => ok && setNote(without<string | null>(note, null)));
               }}
             >
               <label htmlFor={`revise-${task.id}`}>{`What should ${who} change?`}</label>
@@ -332,14 +331,7 @@ export function Work({
                 <button type="submit" className="button primary" disabled={busy || !note.trim()}>
                   {`Send note & re-run ${who}`}
                 </button>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => {
-                    setRevising(false);
-                    setNote('');
-                  }}
-                >
+                <button type="button" className="button" onClick={() => setNote(null)}>
                   Cancel
                 </button>
               </div>

@@ -17,6 +17,7 @@ import {
   sender,
   titled,
 } from './signaling';
+import { spot, useTyped, without } from './typed';
 
 /** What the user can do with a draft. The app is told its number, and never an address. */
 interface Acts {
@@ -82,6 +83,7 @@ export function Confirm({
  * only, and nothing in it is a link.
  */
 export function Letter({
+  project,
   draft,
   last,
   locked,
@@ -94,6 +96,8 @@ export function Letter({
   edit,
   send,
 }: Acts & {
+  /** The name of the project that the draft belongs to. */
+  project: string;
   draft: Draft;
   /** How the last run of Signal ended. A draft that it added and that waits is new. */
   last: Sought | null;
@@ -107,9 +111,12 @@ export function Letter({
 }) {
   // The connection of the first press. The second press is in the part that this opens.
   const [asked, setAsked] = useState<Service | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [subject, setSubject] = useState(draft.subject);
-  const [body, setBody] = useState(draft.body);
+  // Null while the form is shut.
+  const [words, setWords] = useTyped<{ subject: string; body: string } | null>(
+    spot(project, 'draft', draft.id),
+    null,
+  );
+  const { subject, body } = words ?? draft;
   const [copied, setCopied] = useState(false);
   const connection = connections.find(({ service }) => service === asked);
   const asking = !draft.closed && connection && !locked;
@@ -118,8 +125,8 @@ export function Letter({
 
   const saveEdit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!edit) return;
-    if (await edit(draft.id, { subject, body })) setEditing(false);
+    if (!edit || !words) return;
+    if (await edit(draft.id, words)) setWords(without(words, null));
   };
 
   const copy = () => {
@@ -175,7 +182,7 @@ export function Letter({
             </dd>
           </div>
         </dl>
-        {editing && !draft.closed ? (
+        {words && !draft.closed ? (
           <form className="mail words" aria-label="Edit email" onSubmit={(e) => void saveEdit(e)}>
             <label htmlFor={`draft-subject-${draft.id}`}>Subject</label>
             <input
@@ -183,7 +190,7 @@ export function Letter({
               type="text"
               maxLength={90}
               value={subject}
-              onChange={(event) => setSubject(event.target.value)}
+              onChange={(event) => setWords({ ...words, subject: event.target.value })}
               disabled={locked}
             />
             <label htmlFor={`draft-body-${draft.id}`}>Message</label>
@@ -192,7 +199,7 @@ export function Letter({
               rows={8}
               maxLength={1000}
               value={body}
-              onChange={(event) => setBody(event.target.value)}
+              onChange={(event) => setWords({ ...words, body: event.target.value })}
               disabled={locked}
             />
             <div className="row">
@@ -208,20 +215,14 @@ export function Letter({
                   type="button"
                   className="button"
                   disabled={locked}
-                  onClick={() => setBody((prev) => `${prev.trimEnd()}\n\n${savedSignature}`)}
+                  onClick={() =>
+                    setWords({ ...words, body: `${body.trimEnd()}\n\n${savedSignature}` })
+                  }
                 >
                   Add signature
                 </button>
               )}
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  setSubject(draft.subject);
-                  setBody(draft.body);
-                  setEditing(false);
-                }}
-              >
+              <button type="button" className="button" onClick={() => setWords(null)}>
                 Cancel
               </button>
             </div>
@@ -237,10 +238,8 @@ export function Letter({
                     className="button"
                     disabled={locked}
                     onClick={() => {
-                      setSubject(draft.subject);
-                      setBody(draft.body);
                       setAsked(null);
-                      setEditing(true);
+                      setWords({ subject: draft.subject, body: draft.body });
                     }}
                   >
                     Edit
@@ -254,7 +253,7 @@ export function Letter({
             <p>{draft.body}</p>
           </div>
         )}
-        {!draft.closed && !editing && (
+        {!draft.closed && !words && (
           <div className="row">
             <button
               type="button"
