@@ -473,12 +473,6 @@ export interface Rules {
 }
 
 /**
- * The ports that macOS picks from for a program that asks for a free one, as a server of a test
- * does. A port that a repo names by its number is outside of them most of the time, and stays shut.
- */
-export const FREE = { first: 49152, last: 65535 } as const;
-
-/**
  * Reads what netstat prints of the TCP sockets of this Mac: the ports on which a program
  * listens. null when the list has a form that GritShip does not know: a port that was not read
  * must not look like a free one.
@@ -591,22 +585,19 @@ export function rules({ phase, box, cache, tools, installer, port, home, busy }:
     );
   }
   if (phase === 'check' && busy) {
-    // A test starts a server on a free port of this Mac and calls it. The rules can name one
-    // port or all of them, and a line that refuses one port takes nothing out of a line that
-    // opens all. So each free port gets a word of its own. A port on which a program listens
-    // gets none: a database or a browser there would take orders from a check.
-    const free: string[] = [];
-    for (let one = FREE.first; one <= FREE.last; one++) {
-      if (!busy.has(one)) free.push(`(remote tcp "localhost:${String(one)}")`);
-    }
+    // A test starts a server on a port of this Mac and calls it. A port on which a program
+    // listens stays shut: a database or a browser there would take orders from a check. The last
+    // line that fits a call counts, so these lines come after the one that opens all. They hold
+    // because the rules deny everything first: under `(allow default)` macOS 26 lets a call to
+    // some of the refused ports through.
+    // The free ports are not named one by one: the sandbox then needs seconds to read its rules,
+    // each time that a check starts.
     lines.push(
       '(allow network-bind (local ip "localhost:*"))',
       '(allow network-inbound (local ip "localhost:*"))',
+      '(allow network-outbound (remote tcp "localhost:*"))',
+      ...[...busy].map((one) => `(deny network-outbound (remote tcp "*:${String(one)}"))`),
     );
-    // The sandbox does not take a line that names all of them: it gave up at 8000 on macOS 26.
-    for (let from = 0; from < free.length; from += 1024) {
-      lines.push(`(allow network-outbound ${free.slice(from, from + 1024).join(' ')})`);
-    }
   }
   if (phase === 'install' || phase === 'audit') {
     if (typeof port !== 'number' || !Number.isInteger(port)) {
