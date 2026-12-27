@@ -21,12 +21,19 @@
   padding-top: 8px;
 }
 
-.strategy summary {
+.strategy .shut > summary {
+  width: 100%;
+  font-size: 14px;
   font-weight: 500;
+  color: var(--ink);
 }
 
-.strategy summary:hover {
+.strategy .shut > summary:hover {
   color: var(--link);
+}
+
+.strategy .shut .shut {
+  margin-left: 16px;
 }
 
 .strategy ul {

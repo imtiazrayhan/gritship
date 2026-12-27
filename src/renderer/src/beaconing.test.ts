@@ -97,7 +97,7 @@ const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares
 const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';
 /** What the second part of a run does, where nothing is in its way. */
 const SEEKS =
-  'After that check Beacon looks for pages that the product lacks. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most 3 pages to the list. Each one is a task that waits for you: Beacon writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.';
+  'For new pages, GritShip sends product keywords to Google or DuckDuckGo for suggestions. Claude Code searches the web on your Claude plan using the project description, without accessing files. It proposes up to 3 pages. Search volume is unknown. You approve each page before Beacon writes it.';
 /** A page that Beacon proposed: its task waits for the user. */
 const proposal = (id: number, more: Partial<Task> = {}) =>
   task(id, { agent: 'growth', outside: { able: true }, ...more });
@@ -149,19 +149,19 @@ describe('halt', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'Beacon fetches the newest state of the repo, has an AI read its pages, and adds at most 5 tasks to the list: search improvements to pages that exist. This check changes no file and runs no command of the repo, and it searches nothing on the web. If you set a live website URL, GritShip first looks for faults in its robots file, its sitemap and a few of its pages, without an AI. A run works on your AI plan and can take a few minutes.',
+      'Beacon reviews the latest code and adds up to 5 tasks to improve existing pages in search results. This step edits no files, runs no repo commands and skips web searches. With a live URL, GritShip first checks robots.txt, the sitemap and sample pages without AI. Allow a few minutes on your AI plan.',
     );
     expect(pledge(code, 1)).toContain(
-      'adds at most one task to the list: a search improvement to a page that exists. This check changes',
+      'adds up to one task to improve existing pages in search results. This step edits no files',
     );
   });
 
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
-      'Beacon has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list: search improvements to pages that exist. GritShip first looks for faults in the robots file, the sitemap and a few of the pages, without an AI. A run works on your Claude plan and can take a few minutes.',
+      'Claude Code reads only this website. Beacon adds up to 3 tasks to improve existing pages in search results. GritShip first checks robots.txt, the sitemap and sample pages without AI. Allow a few minutes on your Claude plan.',
     );
     expect(pledge(site, 1)).toContain(
-      'adds at most one task to the list: a search improvement to a page that exists. GritShip first',
+      'adds up to one task to improve existing pages in search results. GritShip first',
     );
   });
 });
@@ -302,14 +302,12 @@ describe('seeks', () => {
 
   it('says what the look for new pages does, what goes to a search engine, and that each page waits', () => {
     expect(seeks(now())).toBe(SEEKS);
-    expect(seeks(now({ limits: { run: 1, waiting: 3 } }))).toContain(
-      'adds at most one page to the list',
-    );
+    expect(seeks(now({ limits: { run: 1, waiting: 3 } }))).toContain('proposes up to one page.');
   });
 
   it('says that only Claude Code can search the web, and that a run is the check alone then', () => {
     expect(seeks(now({ ai: ai(false, true) }))).toBe(
-      'After that check Beacon looks for pages that the product lacks, but not now. Only Claude Code can search the web, and Claude Code is not ready. A run is the check alone.',
+      'Beacon will only check existing pages. Only Claude Code can search the web, and Claude Code is not ready.',
     );
   });
 
@@ -317,12 +315,12 @@ describe('seeks', () => {
     const waits = board([proposal(1), proposal(2), proposal(3)], 5);
 
     expect(seeks(now({ board: waits }))).toBe(
-      'After that check Beacon looks for pages that the product lacks, but not now. 3 pages that it proposed are open on the list. It looks again when fewer than 3 are open.',
+      'Beacon has 3 pages awaiting review. It proposes more when fewer than 3 are open.',
     );
     expect(
       seeks(now({ board: board([proposal(1)], 5), limits: { run: 3, waiting: 1 } })),
     ).toContain(
-      'one page that it proposed is open on the list. It looks again when fewer than 1 are open.',
+      'Beacon has one page awaiting review. It proposes more when fewer than 1 are open.',
     );
   });
 
@@ -430,6 +428,8 @@ describe('told, of the look for new pages', () => {
       line(pledge(code, 5)),
       line(seeks(now({ board: waits }))),
     ]);
-    expect(told(now({ board: waits }), 'UTC')[2]?.text).toContain('but not now');
+    expect(told(now({ board: waits }), 'UTC')[2]?.text).toContain(
+      '3 pages awaiting review. It proposes more when fewer than 3 are open.',
+    );
   });
 });

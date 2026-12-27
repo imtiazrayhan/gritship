@@ -309,7 +309,7 @@ export function PulsePanel({
   return (
     <Panel
       title="Pulse · Organic search"
-      right={!settings && <a href={to(name, { on: 'settings' })}>Settings</a>}
+      right={!settings && <a href={to(name, { on: 'settings', tab: 'metrics' })}>Settings</a>}
     >
       {report &&
         (tasks ? (

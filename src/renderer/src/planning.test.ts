@@ -110,33 +110,29 @@ describe('held', () => {
 describe('pledge', () => {
   it('says what a run does with a repo, and how much it may add', () => {
     expect(pledge(code, 5)).toBe(
-      'Radar fetches the newest state of the repo, has an AI read it, and adds at most 5 tasks to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list. A run works on your AI plan and can take a few minutes.',
+      'Radar fetches the latest code for AI review and adds at most 5 tasks. It edits no files and runs no repo commands. GritShip checks lockfile packages with the registry for known vulnerabilities. This can take a few minutes on your AI plan.',
     );
-    expect(pledge(code, 1)).toContain('adds at most one task to the list');
+    expect(pledge(code, 1)).toContain('adds at most one task. It edits no files');
   });
 
   it('says what gh reads for the run where GitHub is switched on', () => {
     expect(pledge(code, 5, true)).toContain(
-      'and Radar gets the list. gh reads the failed runs and the open Dependabot alerts of the repo on GitHub for it too. A run works on your AI plan',
+      'known vulnerabilities. On GitHub, gh reads the failed runs and open Dependabot alerts. This can take a few minutes on your AI plan',
     );
   });
 
   it('says that the live page is measured, for a repo and for a website, where that is on', () => {
     const page =
-      ' GritShip also loads the live page once, measures it, and Radar gets the numbers. A run works on your';
+      ' GritShip also loads the live page once to measure speed. This can take a few minutes on your';
 
-    expect(pledge(code, 5, true, true)).toContain(
-      `alerts of the repo on GitHub for it too.${page} AI plan`,
-    );
-    expect(pledge(site, 5, false, true)).toContain(
-      `adds at most 5 tasks to the list.${page} Claude plan`,
-    );
+    expect(pledge(code, 5, true, true)).toContain(`open Dependabot alerts.${page} AI plan`);
+    expect(pledge(site, 5, false, true)).toContain(`adds at most 5 tasks.${page} Claude plan`);
     expect(pledge(site, 5, false, false)).not.toContain('live page');
   });
 
   it('says that a website is read by Claude Code, and no other site with it', () => {
     expect(pledge(site, 3)).toBe(
-      'Radar has Claude Code read pages of this website, and of no other site, and adds at most 3 tasks to the list. A run works on your Claude plan and can take a few minutes.',
+      'Claude Code reads only this website. Radar adds at most 3 tasks. This can take a few minutes on your Claude plan.',
     );
   });
 });

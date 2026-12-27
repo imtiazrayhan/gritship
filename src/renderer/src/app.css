@@ -219,6 +219,7 @@ h1:focus {
   height: 100vh;
   padding: 46px 12px 20px;
   overflow-y: auto;
+  scroll-padding-bottom: 52px;
   background: var(--card);
   -webkit-app-region: drag;
 }
@@ -298,6 +299,27 @@ h1:focus {
   color: var(--muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Keep all five agents above the pinned Settings link in a short window. */
+@media (max-height: 740px) {
+  .side {
+    gap: 10px;
+  }
+
+  .side a:not(.brand) {
+    padding-block: 4px;
+  }
+
+  .side .label {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .side .label:not(:last-child) .role {
+    display: none;
+  }
 }
 
 .side p {

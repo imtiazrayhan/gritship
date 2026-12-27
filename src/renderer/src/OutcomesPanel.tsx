@@ -928,7 +928,7 @@ export function OutcomesPanel({
   return (
     <Panel
       title="Product outcomes"
-      right={!settings && <a href={to(name, { on: 'settings' })}>Settings</a>}
+      right={!settings && <a href={to(name, { on: 'settings', tab: 'metrics' })}>Settings</a>}
     >
       <div className="body">
         {unavailable && (

@@ -38,6 +38,9 @@ const places: [Place, string][] = [
   [{ on: 'agent', who: 4 }, '/agents/4'],
   [{ on: 'new-agent' }, '/agents/new'],
   [{ on: 'settings' }, '/settings'],
+  [{ on: 'settings', tab: 'agents' }, '/settings?tab=agents'],
+  [{ on: 'settings', tab: 'metrics' }, '/settings?tab=metrics'],
+  [{ on: 'settings', tab: 'connections' }, '/settings?tab=connections'],
   [{ on: 'settings', connect: 'stripe' }, '/settings?connect=stripe'],
   [{ on: 'settings', connect: 'search' }, '/settings?connect=search'],
 ];
@@ -89,6 +92,11 @@ describe('the address of a screen', () => {
       expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
+    expect(place('settings?tab=unknown')).toEqual({ on: 'settings' });
+    expect(place('settings?tab=agents&connect=search')).toEqual({
+      on: 'settings',
+      connect: 'search',
+    });
     // A conversation is named by its service and by what the service calls it. Half of that, or
     // a sign that no service uses, names none.
     for (const rest of [
@@ -196,6 +204,9 @@ describe('screenOf', () => {
   const of = (place: Place) => screenOf({ at: 'project', name: 'thing', place });
 
   it('is the same for every view of one screen', () => {
+    expect(of({ on: 'settings', tab: 'agents' })).toBe(of({ on: 'settings' }));
+    expect(of({ on: 'settings', tab: 'metrics' })).toBe(of({ on: 'settings' }));
+    expect(of({ on: 'settings', tab: 'connections' })).toBe(of({ on: 'settings' }));
     expect(of({ on: 'tasks', tab: 'closed' })).toBe(of({ on: 'tasks', tab: 'open' }));
     expect(of({ on: 'drafts', tab: 'sent', id: 3 })).toBe(
       of({ on: 'drafts', tab: 'waiting', id: null }),

@@ -103,6 +103,17 @@ describe('the screen of Signal', () => {
     ]);
   });
 
+  it('shows what the first run will do in place of an empty history, keeping errors at the top', () => {
+    const fresh = { log: [], signal: { ...signal, last: null } };
+    const html = drawn(fresh, { said: { signal: 'Try again.' } });
+    expect(open(html)).toEqual([['note problem', 'Try again.']]);
+    expect(html).toMatch(/Numbers.*Before the first run.*A run sends nothing/);
+    expect(html).not.toContain('Latest runs');
+    expect(drawn({ ...fresh, signal: { ...fresh.signal, running: true } })).not.toContain(
+      'Before the first run',
+    );
+  });
+
   it('counts nothing before the app said what is known', () => {
     expect(drawn({ signal: null })).not.toContain('Numbers');
     expect(drawn({ signal: null })).toMatch(/<h1[^>]*>.*Signal<\/h1>/);

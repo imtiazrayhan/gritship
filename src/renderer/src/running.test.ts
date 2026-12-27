@@ -51,7 +51,7 @@ describe('what is said of Radar', () => {
 
     expect(run).toContain('and added 2 tasks. It said: "Two faults."');
     expect(faults).toBe('Radar got one security advisory about the packages of the lockfile.');
-    expect(does).toMatch(/^Radar fetches the newest state of the repo.* adds at most 5 tasks/);
+    expect(does).toMatch(/^Radar fetches the latest code for AI review and adds at most 5 tasks/);
     expect(rest).toEqual([]);
   });
 

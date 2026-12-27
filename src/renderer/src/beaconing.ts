@@ -71,14 +71,11 @@ export function halt({ project, ai, board, radar, signal, own, reading }: Now): 
 
 /** What a run does, said before the user starts one. `room` is the number of tasks that it may add. */
 export function pledge(project: Project, room: number): string {
-  const most = `at most ${count(room)}`;
-  const kind =
-    room === 1
-      ? 'a search improvement to a page that exists'
-      : 'search improvements to pages that exist';
+  const work = `adds up to ${count(room)} to improve existing pages in search results.`;
+  const check = 'GritShip first checks robots.txt, the sitemap and sample pages without AI.';
   return project.repo
-    ? `Beacon fetches the newest state of the repo, has an AI read its pages, and adds ${most} to the list: ${kind}. This check changes no file and runs no command of the repo, and it searches nothing on the web. If you set a live website URL, GritShip first looks for faults in its robots file, its sitemap and a few of its pages, without an AI. A run works on your AI plan and can take a few minutes.`
-    : `Beacon has Claude Code read pages of this website, and of no other site, and adds ${most} to the list: ${kind}. GritShip first looks for faults in the robots file, the sitemap and a few of the pages, without an AI. A run works on your Claude plan and can take a few minutes.`;
+    ? `Beacon reviews the latest code and ${work} This step edits no files, runs no repo commands and skips web searches. With a live URL, ${check} Allow a few minutes on your AI plan.`
+    : `Claude Code reads only this website. Beacon ${work} ${check} Allow a few minutes on your Claude plan.`;
 }
 
 const pages = (count: number) => (count === 1 ? 'one page' : `${count} pages`);
@@ -92,15 +89,14 @@ const NO_SEARCH = 'Only Claude Code can search the web, and Claude Code is not r
  * is a task of Beacon that waits for the user, and no other task of Beacon does.
  */
 export function seeks({ ai, board, limits }: Pick<Now, 'ai' | 'board' | 'limits'>): string {
-  const then = 'After that check Beacon looks for pages that the product lacks';
-  if (!ai.claude.ready) return `${then}, but not now. ${NO_SEARCH} A run is the check alone.`;
+  if (!ai.claude.ready) return `Beacon will only check existing pages. ${NO_SEARCH}`;
   const open = board.tasks.filter(
     ({ agent, outside, closed }) => agent === 'growth' && outside && !closed,
   ).length;
   if (open >= limits.waiting) {
-    return `${then}, but not now. ${pages(open)} that it proposed ${open === 1 ? 'is' : 'are'} open on the list. It looks again when fewer than ${limits.waiting} are open.`;
+    return `Beacon has ${pages(open)} awaiting review. It proposes more when fewer than ${limits.waiting} are open.`;
   }
-  return `${then}. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most ${pages(limits.run)} to the list. Each one is a task that waits for you: Beacon writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.`;
+  return `For new pages, GritShip sends product keywords to Google or DuckDuckGo for suggestions. Claude Code searches the web on your Claude plan using the project description, without accessing files. It proposes up to ${pages(limits.run)}. Search volume is unknown. You approve each page before Beacon writes it.`;
 }
 
 /** Why a run of Beacon added nothing. */

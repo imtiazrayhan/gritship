@@ -99,7 +99,7 @@
         <li><strong>Gmail</strong> sends from your Gmail address. GritShip can also read mail through it: <a href="#read">for an agent</a>, where you switch that on, and for <a href="#mailbox">the Mailbox</a>, when you open it. The secret is an app password of Google.</li>
         <li><strong>Resend</strong> sends from an address of your own domain. With a key that may read, GritShip also shows the selected Resend inbox in <a href="#mailbox-resend">the Mailbox</a>. No agent gets a mail of Resend. The secret is an API key of Resend.</li>
       </ul>
-      <p>Gmail is shared across projects. Resend starts disconnected in each project. To choose a sender, open the project, then “Settings” → “Mail and other services” → “Connect Resend”.</p>
+      <p>Gmail is shared across projects. Resend starts disconnected in each project. To choose a sender, open the project, then “Settings” → “Mail &amp; services” → “Connect Resend”.</p>
       <p>For both kinds you can also give your name. The reader of an email then sees it beside the address.</p>
 
       <h2 id="gmail">Connect Gmail</h2>
@@ -107,7 +107,7 @@
       <ol class="steps">
         <li><p>Switch on 2-Step Verification for your Google account. Google gives no app password without it.</p></li>
         <li><p>Open <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, and make an app password. Give it a name that you know again, such as GritShip.</p></li>
-        <li><p>In GritShip, open “Connect Gmail”. Type your Gmail address and the app password. The spaces between the letters do not matter.</p></li>
+        <li><p>In your project, choose “Settings” → “Mail &amp; services” → “Connect Gmail”. Type your Gmail address and the app password. The spaces between the letters do not matter.</p></li>
         <li><p>Press “Connect”. GritShip signs in once to the server of Gmail that sends, to test the app password. It sends nothing and reads nothing. It stores the connection only when that worked.</p></li>
       </ol>
       <p>Google does not offer app passwords for every account. Google names these cases: the account belongs to a company or a school, its 2-Step Verification uses security keys only, or it has Advanced Protection.</p>
@@ -214,7 +214,7 @@
       <p>The box empties when Gmail took the answer, and the screen says “Your answer went to” with the address. When it says “GritShip cannot tell whether your answer went out.”, the line broke after the answer was given to Gmail. Look in the Sent folder of Gmail, or at <a href="https://resend.com/emails">resend.com/emails</a>, before you send it again, so that nobody gets it twice. For 24 hours, Resend does not send the same words to the same mail a second time. For every other message, nothing went out, and your words are still in the box.</p>
 
       <h2 id="remove">Remove a connection</h2>
-      <p>In Settings → Mail, press “Remove” beside Resend to delete this project’s connection and key. Other projects and App Preferences keep their copies. Removing a saved Resend key in App Preferences leaves project copies intact. Removing Gmail disconnects it for all projects. Drafts stay in place.</p>
+      <p>In Settings → Mail &amp; services, press “Remove” beside Resend to delete this project’s connection and key. Other projects and App Preferences keep their copies. Removing a saved Resend key in App Preferences leaves project copies intact. Removing Gmail disconnects it for all projects. Drafts stay in place.</p>
       <p>The secret still works until you delete it where it came from. Delete an app password at <a href="https://myaccount.google.com/apppasswords">myaccount.google.com/apppasswords</a>, and an API key at <a href="https://resend.com/api-keys">resend.com/api-keys</a>.</p>
       <p>The entry “GritShip Safe Storage” stays in your keychain. It holds only the key, and no secret of your mail. When both connections are gone, you can delete it in the app Keychain Access.</p>
       <p>To put a new secret in the place of an old one, you do not have to remove anything. Open “Connect again” and type the new one. The old connection stays until the new one is stored.</p>

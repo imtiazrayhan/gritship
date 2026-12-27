@@ -157,6 +157,19 @@ const buttons = (html: string) =>
   );
 
 describe('ToolsScreen', () => {
+  it('has one way forward and keeps detailed model routing available on demand', () => {
+    for (const hasProjects of [false, true]) {
+      const html = drawn({ hasProjects });
+      expect(html.match(/href="#\/projects"/g)).toHaveLength(1);
+      expect(html).toMatch(
+        /<details class="shut"><summary>Show model routing<\/summary>.*gemini-a/,
+      );
+      expect(html.indexOf(outlook(both).note)).toBeLessThan(html.indexOf('class="tools"'));
+    }
+    const setup = drawn({ ai: none });
+    expect(setup.indexOf(outlook(none).note)).toBeLessThan(setup.indexOf('class="tools"'));
+  });
+
   it('says whose tools these are, and shows how each of the two stands', () => {
     const html = drawn();
 
@@ -164,7 +177,7 @@ describe('ToolsScreen', () => {
     expect(part(html, 'Claude Code')).toEqual([
       'Claude Code',
       'Ready',
-      'The tool of Anthropic. It can read the web.',
+      'Anthropic’s tool for code and web research.',
       'Installed',
       'Version 2.4.1',
       'Signed in',

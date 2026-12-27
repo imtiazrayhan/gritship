@@ -4,7 +4,18 @@ import { runsOf } from './counting';
 import type { Screen } from './desk';
 import { Folded } from './Folded';
 import { Now } from './Now';
-import { Columns, Elapsed, Head, Panel, Rows, Said, Stats, Stop, type Stat } from './Parts';
+import {
+  Columns,
+  Elapsed,
+  Head,
+  Panel,
+  Paragraphs,
+  Rows,
+  Said,
+  Stats,
+  Stop,
+  type Stat,
+} from './Parts';
 import { to, type Who } from './route';
 import { atWork, since } from './surveying';
 import { found, line, result, when } from './telling';
@@ -20,6 +31,7 @@ export function AgentScreen({
   name,
   sub,
   numbers,
+  beforeFirstRun,
   said,
   more = [],
   none,
@@ -33,6 +45,8 @@ export function AgentScreen({
   sub?: string;
   /** Empty until the app said them. */
   numbers: readonly Stat[];
+  /** When the first run is available, put its explanation in the empty history panel. */
+  beforeFirstRun?: boolean;
   /** What goes on, why the agent cannot run, or what a run that the user asked for came to. */
   said?: Line | readonly Line[] | null;
   /** What else is known of the last run and the next one. It is folded away. */
@@ -49,10 +63,16 @@ export function AgentScreen({
   const { log, agents } = state.facts;
   const unread = state.said.log;
   const runs = runsOf(log, who, agents);
+  const lines = [said ?? [], unread ? { text: unread, problem: true } : []].flat();
+  const intro = beforeFirstRun && !runs.length ? lines.filter((line) => !line.problem) : [];
   const wide = (
     <>
-      <Panel title="Latest runs">
-        {runs.length > 0 ? (
+      <Panel title={intro.length ? 'Before the first run' : 'Latest runs'}>
+        {intro.length ? (
+          <div className="body">
+            <Paragraphs texts={intro.map((line) => line.text)} />
+          </div>
+        ) : runs.length > 0 ? (
           <Rows
             head={['When', 'Result', 'What it found']}
             cols="96px 110px minmax(0, 1fr)"
@@ -94,7 +114,7 @@ export function AgentScreen({
       {(typeof who !== 'number' || running) && (
         <Now state={state} only={typeof who === 'number' ? 'own' : who} />
       )}
-      <Said line={[said ?? [], unread ? { text: unread, problem: true } : []].flat()} />
+      <Said line={intro.length ? lines.filter((line) => line.problem) : lines} />
       {numbers.length > 0 && <Stats items={numbers} />}
       {switches ? (
         <Columns

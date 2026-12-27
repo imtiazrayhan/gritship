@@ -73,8 +73,9 @@ export function RadarScreen({ desk, state, ai }: Screen) {
       below={<BrowserChecksPanel key={project.name} name={project.name} />}
       who="radar"
       name="Radar"
-      sub="Looks at the product as it is now and adds what is worth doing as tasks."
+      sub="Finds bugs and security issues and adds tasks to the board."
       numbers={numbers}
+      beforeFirstRun={!!now && !now.board.last && !now.atWork && !stop}
       said={[...open, ...faults]}
       more={more}
       action={

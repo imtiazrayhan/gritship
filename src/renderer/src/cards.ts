@@ -48,7 +48,7 @@ function weekRow(week: Week, zone?: string, from = ''): Row {
 export function claudeCard(state: ClaudeState, zone?: string): Card {
   const card: Card = {
     name: 'Claude Code',
-    about: 'The tool of Anthropic. It can read the web.',
+    about: 'Anthropic’s tool for code and web research.',
     rows: [],
     ready: state.ready,
     todo: null,
@@ -81,7 +81,7 @@ export function claudeCard(state: ClaudeState, zone?: string): Card {
 export function agyCard(state: AgyState, zone?: string): Card {
   const card: Card = {
     name: 'Antigravity (agy)',
-    about: 'The tool of Google, for Gemini. It cannot read the web when it runs by itself.',
+    about: 'Runs Google’s Gemini for repo work. Web research requires Claude Code.',
     rows: [],
     ready: state.ready,
     todo: null,
@@ -189,8 +189,7 @@ export function outlook({ claude, agy, codex, models }: AiState): {
 }
 
 /** Said under the title: whose tools these are, and what GritShip does not see. */
-export const LEAD =
-  'The agents of GritShip work with an AI tool that is installed on this Mac, on your own plan. GritShip starts the tool. It never sees your sign-in.';
+export const LEAD = 'GritShip runs tools on this Mac on your own plan. It never sees your sign-in.';
 
 /** The model that each kind of work goes to first, and the ones that take over when it cannot. */
 export function turns(models: Models): { work: string; first: string; then: string }[] {

@@ -141,6 +141,27 @@ describe('the tasks', () => {
     expect(lit(drawn('closed'))).toEqual(['All']);
   });
 
+  it('keeps search visible and names the active filter even when the choices are closed', () => {
+    const html = drawn('open');
+    expect(html).toContain('aria-expanded="false" aria-controls="task-filters"');
+    expect(html).toMatch(/aria-label="Filter tasks".*id="task-filters"[^>]*hidden=""/);
+    expect(html).not.toContain('Clear filters');
+    left.set(false, true);
+    const expanded = drawn('open');
+    expect(expanded).toContain('aria-expanded="true" aria-controls="task-filters"');
+    expect(expanded).toContain('role="group" aria-label="Quick filters"><button');
+    left.clear();
+    left.set('all', 'from:Radar');
+    const byRadar = drawn('open');
+    expect(byRadar).toMatch(/aria-controls="task-filters".*?From Radar<\/button>/);
+    expect(rows(byRadar).map(([, id]) => id)).toEqual(['2', '1', '8']);
+    left.set('', 'no results here');
+    const empty = drawn('open');
+    expect(empty).toContain('No tasks match this filter.');
+    expect(empty).toContain('>Clear filters</button>');
+    expect(drawn('open', [])).not.toContain('task-filters');
+  });
+
   it('renders search box, filter chips, and inline quick Done/Dismiss buttons on open tasks', () => {
     const html = renderToStaticMarkup(
       <TasksScreen
