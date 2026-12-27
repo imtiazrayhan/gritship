@@ -4,7 +4,6 @@
 // does nothing itself. What is kept as a direction, written under a task or added as a task is
 // always the message as the owner wrote it, and never words of a model. A task that only the
 // agent named is touched after the owner pressed a button.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents } from '../../shared/agents';
@@ -29,6 +28,7 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
+import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
   able,
@@ -231,16 +231,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, saved: Saved): void {
-  // Written whole or not at all: the page may ask for the chats in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    // The owner can write anything here, so only the user of this Mac reads it.
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The answers that are being written, by project folder and number of the chat. */

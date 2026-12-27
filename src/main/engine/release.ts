@@ -4,12 +4,12 @@
 // the owner names the page. The owner can also name a script of the repo that then tests the
 // live site. No AI is asked here, and no AI can turn the switch or name the script: its file is
 // outside the folder of every job.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -63,15 +63,7 @@ export const livePage = (project: Project, folder: string): string | null =>
   project.repo ? stateOf(folder).url : project.site;
 
 function save(folder: string, release: Release): void {
-  // Written whole or not at all: Forge may read it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(release, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), release);
 }
 
 /**

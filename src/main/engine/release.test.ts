@@ -13,6 +13,7 @@ import {
   hosts,
   known,
   LOOKS,
+  namePage,
   online,
   onward,
   PACE,
@@ -78,7 +79,27 @@ describe('the release switch', () => {
     expect(did).toEqual({ ok: true, release });
     expect(live.asked).toEqual(['https://www.thing.example/app']);
     expect(at.saved()).toEqual(release);
+    expect(fs.statSync(at.file).mode & 0o777).toBe(0o600);
     expect(known('thing', at.root)).toEqual(release);
+  });
+
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', async () => {
+    const at = projects();
+    const url = 'https://thing.example/';
+    await turn('thing', true, url, { root: at.root, look: page().look });
+    choose('thing', 'test:live', at.root);
+    const before = at.saved();
+    // The page and the script are there, and this moment nothing can open the file.
+    fs.chmodSync(at.file, 0o000);
+
+    expect(known('thing', at.root)).toEqual({ on: false, url: null });
+    const off = turn('thing', false, url, { root: at.root, look: page().look });
+    await expect(off).rejects.toThrow('release.json cannot be read');
+    expect(() => namePage(path.dirname(at.file), url)).toThrow('release.json cannot be read');
+
+    fs.chmodSync(at.file, 0o600);
+    expect(at.saved()).toEqual(before);
   });
 
   it('takes a name without https in front as a page on the web', async () => {

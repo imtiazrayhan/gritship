@@ -545,6 +545,21 @@ describe('note', () => {
     expect(known('thing', root)).toEqual(lines);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('keeps the lines of a file that may not be opened', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { folder, saved } = projects();
+    const file = path.join(folder, 'activity.json');
+    note(folder, forge(1));
+    fs.chmodSync(file, 0o000);
+
+    note(folder, forge(2));
+
+    expect(logged).toHaveBeenCalledWith('activity: The file activity.json cannot be read.');
+    fs.chmodSync(file, 0o600);
+    expect(inFile(saved())).toEqual([forge(1)]);
+  });
+
   it('is for the eyes of the user alone, leaves no draft, and never throws', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { folder } = projects();

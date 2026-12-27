@@ -1,11 +1,11 @@
 // The activity log of a project: the file activity.json in its folder. This file only writes and
 // reads it. What the lines mean is in activity.ts, which asks every agent for its record. The
 // agents write here, so this file asks none of them.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Logged } from '../../shared/activity';
 import { isRecord } from './ask';
+import { write } from './atomic';
 
 /**
  * The lines that are kept of one agent, and of all together. Each agent has its own number, so
@@ -44,7 +44,8 @@ const isLine = (value: unknown): value is { at: string; who: unknown } =>
 
 /**
  * The lines of a project folder, unread. A file that is not there or that cannot be read counts
- * as empty, like helm.json: no limit and no rule rests on it.
+ * as empty, like helm.json: no limit and no rule rests on it. One that cannot be opened keeps its
+ * lines: `write` puts nothing in its place.
  */
 export function load(folder: string): { at: string; who: unknown }[] {
   try {
@@ -71,17 +72,8 @@ export function onNote(listener: (folder: string, lines: readonly Logged[]) => v
  */
 export function note(folder: string, ...lines: readonly Logged[]): void {
   if (!lines.length) return;
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
-    try {
-      const entries = kept([...lines, ...load(folder)]);
-      // The words of a run of Signal can name a person, so only the user of this Mac reads them.
-      fs.writeFileSync(draft, JSON.stringify({ entries }, null, 2) + '\n', { mode: 0o600 });
-      fs.renameSync(draft, fileOf(folder));
-    } finally {
-      // Gone already when the file got its name. In a folder that cannot be reached this fails too.
-      fs.rmSync(draft, { force: true });
-    }
+    write(fileOf(folder), { entries: kept([...lines, ...load(folder)]) });
     for (const listener of listeners) {
       try {
         listener(folder, lines);

@@ -556,6 +556,20 @@ describe('connect', () => {
     expect(known(io.root).map((one) => one.service)).toEqual(['gmail', 'resend']);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', async () => {
+    const { smtp } = await gmail();
+    await connect(google, { ...io, smtp });
+    const before = fs.readFileSync(file(), 'utf8');
+    // The connection to Gmail is there, and this moment nothing can open the file.
+    fs.chmodSync(file(), 0o000);
+
+    expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+
+    fs.chmodSync(file(), 0o600);
+    expect(fs.readFileSync(file(), 'utf8')).toBe(before);
+  });
+
   it('stores nothing when this Mac cannot encrypt, and signs in nowhere', async () => {
     const { smtp, said } = await gmail();
     const { asked, api: address } = await resend();

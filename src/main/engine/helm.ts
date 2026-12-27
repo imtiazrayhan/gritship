@@ -3,7 +3,6 @@
 // one task, each by a rule and behind a switch of its own. It has each agent of the owner run as
 // often as the owner chose for it. Helm itself changes only the board. What an AI answers for it is
 // outside text: it is checked, cut to size and kept as words. None of it is run.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents, Often } from '../../shared/agents';
@@ -27,6 +26,7 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
 import {
@@ -599,15 +599,7 @@ function save(folder: string, saved: Saved): void {
   // Made of a file that could not be opened. Written, it would turn the switches of the owner
   // off and take the rounds away.
   if (saved.shut) return console.error('helm: The file helm.json cannot be read.');
-  // Written whole or not at all: the page may ask for it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /**

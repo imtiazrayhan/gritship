@@ -646,6 +646,7 @@ describe('run', () => {
       last: beacon.last,
       topics: null,
     });
+    expect(fs.statSync(file(root, 'growth')).mode & 0o777).toBe(0o600);
     expect(JSON.parse(fs.readFileSync(file(root, 'board'), 'utf8'))).toHaveProperty('last', radars);
 
     // A run of Radar after it keeps the tasks of Beacon, their mark and the record of Beacon.
@@ -1068,6 +1069,29 @@ describe('known', () => {
         limits: PAGES,
       });
     }
+  });
+
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no record that it may not open', async () => {
+    const root = projects();
+    const at = '2026-12-21T09:30:00.000Z';
+    const ended = { ok: true, at, by: 'claude', added: 1, summary: 'One page.' };
+    const before = JSON.stringify({ last: ended, topics: ended });
+    putRecord(root, before);
+    // Both ends are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root, 'growth'), 0o000);
+
+    const done = await run('thing', {
+      root,
+      models: () => Promise.resolve(['claude-x']),
+      ask: () => Promise.resolve({ value: found(), by: 'claude', model: 'claude-x' }),
+      refresh: () => Promise.resolve(null),
+    });
+
+    // The run counts all the same, and its tasks are on the board.
+    expect(done.last).toMatchObject({ ok: true, added: 2 });
+    fs.chmodSync(file(root, 'growth'), 0o600);
+    expect(fs.readFileSync(file(root, 'growth'), 'utf8')).toBe(before);
   });
 
   it('puts the next run over a record that cannot be read: it holds nothing of worth', async () => {

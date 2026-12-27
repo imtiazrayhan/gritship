@@ -3,7 +3,6 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Answered } from '../../shared/activity';
@@ -48,6 +47,7 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { write } from './atomic';
 import { told as directed } from './direct';
 import { withScope } from './exec';
 import { note } from './log';
@@ -731,15 +731,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, board: Saved): void {
-  // Written whole or not at all: the page may ask for the board in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(board, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the board got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), board);
 }
 
 /** Outside text in a prompt is fenced, so that the model can tell it from its assignment. */

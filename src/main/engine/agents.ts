@@ -10,7 +10,6 @@
 //
 // The record of these agents is agents.json. No AI can add an agent, change one or have Helm
 // start it: the file is outside the folder of every job.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -28,6 +27,7 @@ import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { withScope } from './exec';
 import {
   data,
@@ -237,15 +237,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, saved: Saved): void {
-  // Written whole or not at all: the page may ask for it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The runs that are going on, by project folder and number of the agent. Radar and Beacon have their own. */

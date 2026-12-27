@@ -1,11 +1,11 @@
 // What the owner told an agent in a chat for all its later runs: the file directions.json of a
 // project folder. Each direction is a message of the owner as it was written. No model writes
 // here, so no text of a stranger gets into the request of a run on this way.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Direction, Named, Undone } from '../../shared/chat';
 import { isRecord } from './ask';
+import { write } from './atomic';
 
 /** The directions that one agent keeps. Each one is in every request of the agent. */
 export const EACH = 10;
@@ -74,15 +74,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, saved: Saved): void {
-  // Written whole or not at all: a run may read the file in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The directions of a project folder, the oldest first, or null when the file cannot be read. */

@@ -1242,6 +1242,8 @@ describe('close', () => {
     putBoard(root, { tasks: olds(2), last: null });
 
     close('thing', 1, 'done', root);
+    // A file that others could read is closed to them at the next change.
+    expect(fs.statSync(boardFile(root)).mode & 0o777).toBe(0o600);
     expect(after(close('thing', 1, 'unwanted', root)).tasks[0]?.closed?.as).toBe('unwanted');
 
     const open = after(reopen('thing', 1, root));

@@ -41,6 +41,7 @@ import {
   type Unposted,
 } from '../../shared/mail';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { isDate, lines } from './board';
 import { line } from './profile';
 import { projectsRoot } from './project';
@@ -154,16 +155,8 @@ function save(root: string, saved: Saved): void {
     fs.rmSync(fileOf(root), { force: true });
     return;
   }
-  fs.mkdirSync(root, { recursive: true });
-  // Written whole or not at all, and only the user of this Mac reads it.
-  const whole = `${fileOf(root)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(whole, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(whole, fileOf(root));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(whole, { force: true });
-  }
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  write(fileOf(root), saved);
 }
 
 /** The connections as the page may know them. Each field is named, so that no secret slips in. */

@@ -92,6 +92,7 @@ describe('what the owner told an agent', () => {
     () => {
       const folder = temp('gritship-direct-');
       expect(keep(folder, 'radar', 'Skip the admin pages.', at(0))).toBeNull();
+      expect(fs.statSync(file(folder)).mode & 0o777).toBe(0o600);
       const before = fs.readFileSync(file(folder), 'utf8');
       // The directions are there, and this moment nothing can open the file.
       fs.chmodSync(file(folder), 0o000);
