@@ -100,6 +100,7 @@ describe('ranNone', () => {
     const began = Date.now();
     expect(ranNone(`Tests ${'1 passed '.repeat(20_000)}`)).toBe(false);
     expect(ranNone(`${`Tests ${'1 '.repeat(140)}\n`.repeat(700)}`)).toBe(false);
+    expect(ranNone(`Tests${' '.repeat(140)}${'9'.repeat(140)}x\n`.repeat(700))).toBe(false);
     expect(Date.now() - began).toBeLessThan(2_000);
   });
 });
