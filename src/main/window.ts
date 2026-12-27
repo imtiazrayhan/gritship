@@ -1,13 +1,18 @@
-import type { BrowserWindowConstructorOptions } from 'electron';
+import type { BrowserWindowConstructorOptions, Session } from 'electron';
 
-/** The settings of the app's one window. */
-export function windowOptions(preloadPath: string): BrowserWindowConstructorOptions {
+/** The background of the page, as `--bg` in src/renderer/src/app.css has it. */
+export const PAPER = { light: '#f3f4f7', dark: '#08090a' } as const;
+
+/** The settings of the app's one window. `dark` says whether macOS shows its dark colors. */
+export function windowOptions(preloadPath: string, dark: boolean): BrowserWindowConstructorOptions {
   return {
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
     title: 'GritShip',
+    // The window is there before the page has painted. Without this it is white until then.
+    backgroundColor: dark ? PAPER.dark : PAPER.light,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     webPreferences: {
@@ -20,6 +25,30 @@ export function windowOptions(preloadPath: string): BrowserWindowConstructorOpti
       webSecurity: true,
     },
   };
+}
+
+/**
+ * Shuts in the session that the page runs in. Electron grants a page whatever it asks for when
+ * nobody listens: the camera, the location, notifications. The page of the app needs one thing, to
+ * put text on the clipboard for a button "Copy". It downloads nothing either.
+ */
+export function shutIn(own: Session): void {
+  const may = (permission: string) => permission === 'clipboard-sanitized-write';
+  own.setPermissionRequestHandler((_contents, permission, answer) => answer(may(permission)));
+  own.setPermissionCheckHandler((_contents, permission) => may(permission));
+  own.on('will-download', (event) => event.preventDefault());
+}
+
+/**
+ * True for an address that the browser or the mail program of the user opens. macOS starts a
+ * program for any other kind too: a file, or whatever an app on this Mac takes for itself.
+ */
+export function opensOutside(address: string): boolean {
+  try {
+    return ['https:', 'http:', 'mailto:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
 }
 
 /** True when a navigation would only reload the page that the window already shows. */

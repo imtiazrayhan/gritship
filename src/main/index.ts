@@ -1,5 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  safeStorage,
+  session,
+  shell,
+  Tray,
+} from 'electron';
 import { basename, join } from 'node:path';
+import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -113,7 +125,7 @@ import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
 import { takePath } from './terminal';
 import { summarizeProjects } from './trayState';
-import { isAppPage, staysOnPage, windowOptions } from './window';
+import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
 
 // electron-vite sets this address while `npm run dev` runs.
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -121,13 +133,45 @@ const pageFile = join(__dirname, '../renderer/index.html');
 // macOS starts the app this way at login: it works, and no window opens.
 const hidden = startsHidden(process.argv);
 
+const crashed = crashLog(join(app.getPath('userData'), 'crashes.jsonl'), app.getVersion());
+
+// The app goes on after an error that nobody caught, as Electron has it too. But Electron opens a
+// box for it, and until somebody clicks that away the whole app stands still, with every job and
+// with the watch that undoes a release that broke. An end of the app would break off the same
+// work. Going on spoils nothing: a job reads its files again before it changes one, and writes it
+// whole or not at all, so what is wrong in memory after an error does not get to the disk.
+process.on('uncaughtException', (error) => {
+  console.error('app:', error);
+  crashed('error', told(error));
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('app:', reason);
+  crashed('promise', told(reason));
+});
+
 function createWindow(hash?: string): BrowserWindow {
-  const mainWindow = new BrowserWindow(windowOptions(join(__dirname, '../preload/index.js')));
+  const mainWindow = new BrowserWindow(
+    windowOptions(join(__dirname, '../preload/index.js'), nativeTheme.shouldUseDarkColors),
+  );
 
   // The page is the app's own code. It must not open other windows or load another address.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!staysOnPage(mainWindow.webContents.getURL(), url)) event.preventDefault();
+  });
+
+  const next = crashes();
+  const reload = () => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.reload();
+  };
+  mainWindow.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    crashed('page', { reason, exitCode });
+    // Not in the event itself: Electron still takes the old page down then.
+    if (next() === 'load') return void setImmediate(reload);
+    void dialog.showMessageBox(mainWindow, STUCK).then(({ response }) => {
+      if (response === STUCK.defaultId) reload();
+      else if (!mainWindow.isDestroyed()) mainWindow.destroy();
+    });
   });
 
   if (devServerUrl) {
@@ -232,10 +276,11 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
 /**
  * Opens an address in the program of the user that it is for: the browser, or the mail program.
  * False when there is none to open. Nothing else here opens an address, and the engine makes
- * each one that this gets: the page of the app gives no part of it.
+ * each one that this gets: the page of the app gives no part of it. Some come out of a file that
+ * can be changed by hand, or from an AI, so the kind of address is looked at once more here.
  */
 async function open(address: string | null): Promise<boolean> {
-  if (!address) return false;
+  if (!address || !opensOutside(address)) return false;
   await shell.openExternal(address);
   return true;
 }
@@ -291,6 +336,8 @@ const tidyWork = (name: unknown) =>
     .catch((error: unknown) => console.error('forge:', error));
 
 function start(): void {
+  shutIn(session.defaultSession);
+
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
   void reap()
@@ -529,7 +576,17 @@ if (app.requestSingleInstanceLock()) {
     // macOS can start the app at login while it runs already. Nobody asked for a window then.
     if (!startsHidden(argv)) showWindow();
   });
-  void app.whenReady().then(start);
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error: unknown) => {
+      // Half started, the app would run without a window and without its icon in the menu bar.
+      // Nobody could see it, or end it.
+      console.error('app:', error);
+      crashed('error', told(error));
+      dialog.showErrorBox(...UNSTARTED);
+      app.quit();
+    });
 } else {
   app.quit();
 }
