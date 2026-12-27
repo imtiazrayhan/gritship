@@ -99,6 +99,7 @@
       </ol>
       <ul>
         <li>A run can start without a press. Helm has Signal run when the last run is 24 hours old, or when Signal never ran, and only while fewer than 5 drafts wait for you. It does so while Helm is on, and the switch “Run every day” on the screen of Signal too. For a new project, GritShip turns Helm on <a href="/docs/add-a-project#starts">after the first reading</a>, and this switch only when the reading suggests Signal. Turn the switch off, and Signal runs only when you press the button. When a run that Helm started fails, <a href="/docs/tasks#failed">Helm tries it again</a>.</li>
+        <li>After five days in which nobody did anything in the project, <a href="/docs/tasks#idle">Helm starts no run</a> until you do something there.</li>
         <li>A run needs Claude Code, also for a project with a repo. agy cannot use the web when it runs by itself.</li>
         <li>A run works on your Claude plan, with the Claude model for <a href="/docs/connect-an-ai#models">“Finding work”</a>. It can take a few minutes. The AI gets 15 minutes at most.</li>
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
