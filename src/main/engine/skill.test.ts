@@ -166,6 +166,16 @@ describe('sort', () => {
   });
 });
 
+/** A guide without the blocks of examples in it. */
+const plain = (guide: string) => guide.replace(/^ *(```|~~~)[^]*?^ *\1.*$/gm, '');
+
+/** Every text of every skill of the app, with its name. */
+const all = () =>
+  names().flatMap((name) => {
+    const { guide = '', files = {} } = skill(name) ?? {};
+    return Object.entries({ [`${name}/SKILL.md`]: guide, ...files });
+  });
+
 describe('the skills of the app', () => {
   // This is what holds a skill to its size: a guide or a file that is too long fails here.
   it('can all be used', () => {
@@ -178,12 +188,52 @@ describe('the skills of the app', () => {
   });
 
   // A file that its guide does not name is one that no job ever reads. A name without a file
-  // sends a job to read what is not there.
+  // sends a job to read what is not there. A name in an example is no name of a file.
   it('each name their other files in the guide, and no file that is not there', () => {
     for (const name of names()) {
       const { guide = '', files = {} } = skill(name) ?? {};
-      const named = new Set([...guide.matchAll(/`([\w./-]+\.md)`/g)].map(([, file]) => file));
+      const own = plain(guide);
+      const named = new Set([...own.matchAll(/`([\w./-]+\.md)`/g)].map(([, file]) => file));
       expect([...named].sort(), name).toEqual(Object.keys(files).sort());
+      // Without the marks, the test above does not see a name, and a wrong one stays.
+      const loose = [...own.matchAll(/(?<![`\w./-])references\/[\w./-]*\w/g)].map(([file]) => file);
+      expect(loose, name).toEqual([]);
+    }
+  });
+
+  // What an editor does not show can hold words that only the AI reads, and nobody who looks at a
+  // change to a guide would see them.
+  it('hold no letter that an editor does not show', () => {
+    for (const [file, held] of all()) {
+      expect(held.match(/[\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\P{Cc}\n]/gu), file).toBeNull();
+    }
+  });
+
+  // A guide goes to every Mac. A folder of the one who wrote it is on none of them.
+  it('name no place of one Mac', () => {
+    for (const [file, held] of all()) {
+      expect(held, file).not.toMatch(/\/Users\/|\/home\/|\/private\/|\/tmp\/|(?<![\w`])~\/\w/);
+    }
+  });
+
+  // Every run of an agent carries its guide whole, and the plan of the owner pays for it. The most
+  // that a guide may have is far above what one needs. These numbers are a little above what each
+  // has. Raise one on purpose, for words that are worth it in every run.
+  it('are not longer than they were without anyone deciding it', () => {
+    const most: Record<string, number> = {
+      agents: 3700,
+      beacon: 6500,
+      content: 3400,
+      forge: 3300,
+      helm: 2700,
+      radar: 6100,
+      review: 4800,
+      signal: 3900,
+      topics: 5400,
+    };
+    expect(Object.keys(most).sort()).toEqual(names().sort());
+    for (const [name, letters] of Object.entries(most)) {
+      expect([...(skill(name)?.guide ?? '')].length, name).toBeLessThanOrEqual(letters);
     }
   });
 
