@@ -350,7 +350,7 @@ describe('audit', () => {
     }: { met?: boolean | null; major?: number | null } = {},
   ) {
     const steps: (Shut & { files: string[] })[] = [];
-    const gates = { reach: [] as string[][], closed: 0 };
+    const gates = { reach: [] as string[][], closed: 0, freed: 0 };
     const io: Io = {
       tools: () => found,
       installer: (name, node): Installer => ({
@@ -362,7 +362,9 @@ describe('audit', () => {
       }),
       gate: (...hosts) => {
         gates.reach.push(hosts);
-        return Promise.resolve({ port: 50123, close: () => void gates.closed++, met: () => met });
+        const close = () => void gates.closed++;
+        const free = () => void gates.freed++;
+        return Promise.resolve({ port: 50123, pass: 'word', close, free, met: () => met });
       },
       shut: (step) => {
         const repo = path.join(step.base, 'box', 'repo');
@@ -391,8 +393,9 @@ describe('audit', () => {
       cmd: ['/bin/node', '/lib/npm-cli.js', 'audit', '--json', '--package-lock-only'],
       minutes: 1,
       port: 50123,
+      pass: 'word',
     });
-    expect(gates).toEqual({ reach: [[]], closed: 1 });
+    expect(gates).toEqual({ reach: [[]], closed: 1, freed: 0 });
     expect(fs.readdirSync(io.temp)).toEqual([]);
   });
 
@@ -402,7 +405,8 @@ describe('audit', () => {
       const { io, steps, gates } = runner({}, { major });
       await audit(cloneOf({ 'package.json': '{}', [file]: body }), io);
       const [step] = steps;
-      return { cmd: step?.cmd.slice(-7).join(' '), env: step?.env, reach: gates.reach[0] };
+      const { freed } = gates;
+      return { cmd: step?.cmd.slice(-7).join(' '), env: step?.env, reach: gates.reach[0], freed };
     };
 
     expect(await asked('pnpm-lock.yaml', "lockfileVersion: '9.0'\n")).toMatchObject({
@@ -422,15 +426,18 @@ describe('audit', () => {
     expect(two).toMatchObject({
       cmd: '/bin/node /own/cli.js npm audit --all --recursive --json',
       reach: [],
+      // It cannot say the word of the gate.
+      freed: 1,
     });
     // yarn 2 ends at a setting that it does not know.
     expect(Object.keys(two.env ?? {})).toEqual(['YARN_INSTALL_STATE_PATH']);
     expect((await asked('yarn.lock', yarnrc, 3)).env).toMatchObject({
       YARN_NPM_AUDIT_REGISTRY: 'https://registry.npmjs.org',
     });
-    expect((await asked('yarn.lock', yarnrc, 4)).cmd).toBe(
-      '/own/cli.js npm audit --all --recursive --json --no-deprecations',
-    );
+    expect(await asked('yarn.lock', yarnrc, 4)).toMatchObject({
+      cmd: '/own/cli.js npm audit --all --recursive --json --no-deprecations',
+      freed: 0,
+    });
   });
 
   it('gives the tool the files that name packages, and no code and no settings of the repo', async () => {

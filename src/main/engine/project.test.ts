@@ -7,6 +7,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exec, withScope } from './exec';
 import { withCloneLock } from './git';
+import { only } from './outer';
 import {
   add,
   answers,
@@ -422,6 +423,24 @@ describe('add', () => {
     expect(fs.existsSync(root)).toBe(false);
   });
 
+  it('adds no website with a name that no computer of the internet has, and asks for none', async () => {
+    const root = freshRoot();
+    const asked: string[] = [];
+    const reach = async (url: string) => asked.push(url) > 0;
+
+    for (const link of [
+      'http://app.localhost:3000/',
+      'https://nas.local/',
+      'https://metadata.google.internal/',
+      'https://router.home.arpa/',
+    ]) {
+      expect(await add(link, { root, reach }), link).toMatchObject({ ok: false, why: 'link' });
+    }
+
+    expect(asked).toEqual([]);
+    expect(fs.existsSync(root)).toBe(false);
+  });
+
   it('does not add a website twice, and takes no folder of another project', async () => {
     const root = freshRoot();
     const reach = async () => true;
@@ -704,6 +723,15 @@ describe('list', () => {
     expect(list(root).map((project) => project.name)).toEqual(['example.com']);
   });
 
+  it("keeps a project with a name of the user's own network, which an earlier version added", () => {
+    const root = freshRoot();
+    fs.mkdirSync(path.join(root, 'nas.local'), { recursive: true });
+    const saved = { repo: null, site: 'https://nas.local/' };
+    fs.writeFileSync(path.join(root, 'nas.local', 'project.json'), JSON.stringify(saved));
+
+    expect(list(root)).toMatchObject([{ name: 'nas.local', site: 'https://nas.local/' }]);
+  });
+
   it('trusts an address in project.json only in the form that the app writes', () => {
     const root = freshRoot();
     const write = (name: string, saved: unknown) => {
@@ -818,8 +846,8 @@ describe.skipIf(!online)('answers', () => {
     const fine = await serve(200);
     const refuses = await serve(403);
 
-    expect(await answers(fine.url)).toBe(true);
-    expect(await answers(refuses.url)).toBe(true);
+    expect(await answers(fine.url, 2000, only(fine.url))).toBe(true);
+    expect(await answers(refuses.url, 2000, only(refuses.url))).toBe(true);
 
     fine.close();
     refuses.close();
@@ -829,8 +857,24 @@ describe.skipIf(!online)('answers', () => {
     const gone = await serve(200);
     gone.close();
 
-    expect(await answers(gone.url, 2000)).toBe(false);
+    expect(await answers(gone.url, 2000, only(gone.url))).toBe(false);
     expect(await answers('https://no-such-host.invalid/', 2000)).toBe(false);
+  });
+
+  it('asks no program of this Mac, also when a name leads there', async () => {
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.end('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+
+    expect(await answers(`http://127.0.0.1:${port}/`, 2000)).toBe(false);
+    expect(await answers(`http://localhost:${port}/`, 2000)).toBe(false);
+    expect(asked).toEqual([]);
+
+    server.close();
   });
 });
 

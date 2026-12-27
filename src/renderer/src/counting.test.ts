@@ -104,6 +104,14 @@ describe('standing', () => {
       text: 'Change to review',
       tone: 'blue',
     });
+    const pull = { ok: true, at: at(20), number: 7 } as const;
+    expect(of({ forged: made({ opened: pull }) })?.text).toBe('Change to review');
+    const shut = { ...pull, end: { as: 'closed', at: at(21) } } as const;
+    expect(of({ forged: made({ opened: shut }) })).toEqual({
+      kind: 'change',
+      text: 'Pull request closed',
+      tone: 'blue',
+    });
     // A check that fails on the repo without the change too is no failed check of the change.
     expect(of({ forged: made({ checks: aside }) })).toEqual({
       kind: 'change',
@@ -341,6 +349,10 @@ describe('steps', () => {
       'Opened: done',
       'Off: open',
     ]);
+    const end = (as: 'merged' | 'closed') =>
+      of(made({ review, pushed, opened: { ...opened, end: { as, at: at(21) } } }))[3];
+    expect(end('merged')).toBe('Merged: done');
+    expect(end('closed')).toBe('Closed: bad');
     expect(of(made({ checks: aside, review, pushed, opened }))).toEqual([
       '1 file: done',
       'Passed in part: done',
@@ -364,6 +376,14 @@ describe('steps', () => {
     ]);
     expect(of(made({ review: { ...review, found: ['x', 'y'], then: 'same' } }))[2]).toBe(
       '2 found: bad',
+    );
+    // What still stands after the correction counts, and not what the first reading found.
+    const fixed = { ...review, found: ['x', 'y'], then: 'fixed' as const };
+    const again = { read: true as const, at: at(20), by: 'agy' as const, found: ['z'] };
+    expect(of(made({ review: { ...fixed, again } }))[2]).toBe('1 found: bad');
+    expect(of(made({ review: { ...fixed, left: [2] } }))[2]).toBe('1 found: bad');
+    expect(of(made({ review: { ...fixed, again: { ...again, found: [] } } }))[2]).toBe(
+      '2 corrected: done',
     );
   });
 

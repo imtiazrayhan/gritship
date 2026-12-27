@@ -1,5 +1,5 @@
 // gh, the command-line tool of GitHub, holds the sign-in of the user, and it can do on GitHub
-// whatever the user can. GritShip has it write one thing, a pull request, and read three things
+// whatever the user can. GritShip has it write one thing, a pull request, and read four things
 // about a repo. These tests read the code of the app's main process and hold it to that. No
 // program is started.
 import fs from 'node:fs';
@@ -63,8 +63,8 @@ describe('gh', () => {
     ]);
   });
 
-  it('reads three things, by a list of fixed words', () => {
-    // The whole list. The two names in it are the only words that do not stand here.
+  it('reads four things, by a list of fixed words', () => {
+    // The whole list. The three names in it are the only words that do not stand here.
     const list = /const ASKS = \{([^]*?)\n\};/.exec(github)?.[1]?.replace(/\s+/g, ' ').trim();
     expect(list).toBe(
       [
@@ -74,16 +74,19 @@ describe('gh', () => {
         '`repos/${repo}/dependabot/alerts?state=open&per_page=100`, ],',
         "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
         "...['--json', 'author,body,createdAt,labels,number,title'], ],",
+        "pull: (repo: string, which: string) => [ ...['pr', 'view', which, '--repo', repo],",
+        "...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'], ],",
       ].join(' '),
     );
     // gh gets words of that list and no others, and it is started as it is for a pull request.
     expect(github).toMatch(/await exec\(bin, args, \{ \.\.\.START, last: LONG \}\)/);
     expect(github.match(/(?<!function )\bread\([^,]*/g)).toEqual([
+      'read(ASKS.pull(`${to.owner}/${to.repo}`',
       'read(ASKS.runs(repo',
       'read(ASKS.alerts(repo)',
       'read(ASKS.issues(repo)',
     ]);
-    expect(github.match(/\bASKS\b/g)).toHaveLength(4);
+    expect(github.match(/\bASKS\b/g)).toHaveLength(5);
   });
 
   it('is asked by the screen of the AI tools only whether it has a sign-in', () => {

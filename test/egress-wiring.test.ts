@@ -1,0 +1,114 @@
+// GritShip itself talks to few other computers, and each place that does was judged for it: where
+// it goes, what it sends, and that a page of the web cannot send it into the network of the user.
+// This test reads the code of the app and names those places. A new one fails here until it was
+// judged too. No request is made. The programs that the app starts, such as git and the AI tools,
+// are not in it, and neither is the website: the one request of `api/` has a test of its own.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const src = fileURLToPath(new URL('../src', import.meta.url));
+
+/** The modules that reach nobody. One that is not here is a way out until somebody judged it. */
+const QUIET = new Set([
+  ...['node:async_hooks', 'node:child_process', 'node:crypto', 'node:fs', 'node:os', 'node:path'],
+  ...['node:stream', 'node:events', 'node:url', 'node:util'],
+  ...['react', 'react-dom', 'react-dom/client'],
+  // Its ways out have names, which are below.
+  'electron',
+]);
+
+/** What reaches another computer without a module of its own, in Node.js, a page and Electron. */
+const NAMES = new Set([
+  ...['fetch', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'XMLHttpRequest'],
+  ...['RTCPeerConnection', 'sendBeacon', 'importScripts'],
+  ...['autoUpdater', 'downloadURL', 'loadURL', 'openExternal', 'resolveHost', 'setProxy'],
+]);
+
+/** The ways out that a file of the app uses, by the names of its code. Its texts do not count. */
+function waysOf(file: string): Set<string> {
+  const text = fs.readFileSync(path.join(src, file), 'utf8');
+  const ways = new Set<string>();
+  const module = (name: ts.Node | undefined) => {
+    if (!name || !ts.isStringLiteralLike(name)) return;
+    if (!name.text.startsWith('.') && !QUIET.has(name.text)) ways.add(name.text);
+  };
+  const read = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && NAMES.has(node.text)) ways.add(node.text);
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) module(node.moduleSpecifier);
+    if (ts.isImportDeclaration(node) && /^['"]electron['"]$/.test(node.moduleSpecifier.getText())) {
+      // This one has the name of a module of Node.js, so it counts only where it comes from Electron.
+      if (/\bnet\b/.test(node.importClause?.getText() ?? '')) ways.add('net of electron');
+    }
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        node.expression.getText() === 'require')
+    ) {
+      module(node.arguments[0]);
+    }
+    ts.forEachChild(node, read);
+  };
+  read(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  return ways;
+}
+
+const files = fs
+  .readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+  .sort();
+
+describe('the ways out of the app to other computers', () => {
+  it('are these, in these files', () => {
+    const found: Record<string, string[]> = {};
+    for (const file of files) for (const way of waysOf(file)) (found[way] ??= []).push(file);
+
+    expect(files.length).toBeGreaterThan(100);
+    expect(found).toEqual({
+      // Resend, GitHub alone (is this Mac online?), and what people type into a search engine.
+      fetch: ['main/engine/mail.ts', 'main/engine/release.ts', 'main/engine/suggest.ts'],
+      // The gate of a step, the requests for a page that a user or a site names, and what Beacon
+      // gets of the live page that the owner named. That one asks the hosts of that page alone.
+      'node:http': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/seo.ts'],
+      'node:https': ['main/engine/outer.ts', 'main/engine/seo.ts'],
+      // The second one asks for the records of the domain that the owner sends mail from.
+      'node:dns': ['main/engine/domain.ts', 'main/engine/outer.ts'],
+      // The last two ask only whether a text is a number of a computer.
+      'node:net': [
+        'main/engine/check.ts',
+        'main/engine/outer.ts',
+        'main/engine/project.ts',
+        'main/engine/speed.ts',
+      ],
+      // Gmail.
+      imapflow: ['main/engine/mail.ts'],
+      'nodemailer/lib/mail-composer': ['main/engine/mail.ts'],
+      'nodemailer/lib/smtp-connection': ['main/engine/mail.ts'],
+      // The page of the app itself, and the live page that is measured.
+      loadURL: ['main/index.ts', 'main/speed.ts'],
+      resolveHost: ['main/speed.ts'],
+      // A link that the user pressed, in their own browser.
+      openExternal: ['main/index.ts'],
+    });
+  });
+
+  it('are not opened by the two files that only look at a number', () => {
+    for (const file of ['main/engine/project.ts', 'main/engine/speed.ts']) {
+      const code = fs.readFileSync(path.join(src, file), 'utf8');
+      expect([...new Set(code.match(/\bnet\.\w+/g))], file).toEqual(['net.isIP']);
+    }
+  });
+
+  it('go through the look at the address when the web names the page', () => {
+    const of = (file: string) => fs.readFileSync(path.join(src, file), 'utf8');
+    // The one `fetch` of a release asks GitHub, by an address that stands in the code.
+    expect(of('main/engine/release.ts').match(/\bfetch\(/g)).toHaveLength(1);
+    expect(of('main/engine/release.ts')).toMatch(
+      /function online\(url = 'https:\/\/github\.com\/'[^]*?await fetch\(url, \{\s*method: 'HEAD',\s*redirect: 'manual'/,
+    );
+    // An engine that sends the app on to another address is not followed.
+    expect(of('main/engine/suggest.ts')).toMatch(/await get\(url, \{ redirect: 'error'/);
+  });
+});

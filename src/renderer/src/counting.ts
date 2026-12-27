@@ -66,6 +66,9 @@ export function standing(
         };
   }
   if (failing(did.checks)) return { kind: 'check', text: 'Check failed', tone: 'amber' };
+  if (did.opened?.ok && did.opened.end?.as === 'closed') {
+    return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
+  }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
   return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
 }
@@ -239,17 +242,26 @@ function checked(checks: Checks | undefined): Stands {
 function read(review: ChangedTask['forged']['review']): Stands {
   if (!review) return YET;
   if (!review.read) return { text: 'Failed', state: 'bad' };
-  const { found, then } = review;
+  const { found, then, left, again } = review;
   if (!found.length) return { text: 'Nothing found', state: 'done' };
-  return then === 'fixed'
-    ? { text: `${found.length} corrected`, state: 'done' }
-    : { text: `${found.length} found`, state: 'bad' };
+  if (then !== 'fixed') return { text: `${found.length} found`, state: 'bad' };
+  // What still stands after the correction: what the agent did not follow, or what a reader of
+  // the corrected change found.
+  const open = left?.length ?? (again?.read ? again.found.length : 0);
+  return open
+    ? { text: `${open} found`, state: 'bad' }
+    : { text: `${found.length} corrected`, state: 'done' };
 }
 
 function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
   // The main branch has the change, so GitHub has nothing to pull.
   if (released?.ok) return { text: 'Not needed', state: 'open' };
-  // GritShip asks GitHub once. The user can have merged it since, so this does not say "Open".
+  if (opened?.ok && opened.end) {
+    return opened.end.as === 'merged'
+      ? { text: 'Merged', state: 'done' }
+      : { text: 'Closed', state: 'bad' };
+  }
+  // The user can have merged it since the last look at GitHub, so this does not say "Open".
   if (opened?.ok) return { text: 'Opened', state: 'done' };
   if (!pushed) return YET;
   if (!pushed.ok) return { text: 'Not pushed', state: 'bad' };

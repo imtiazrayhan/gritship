@@ -15,6 +15,7 @@ import type {
   Fixes,
   Limits,
   Forged,
+  Held,
   Listed,
   Mark,
   Marks,
@@ -24,6 +25,7 @@ import type {
   Priority,
   Pushed,
   Ran,
+  Reading,
   Records,
   Released,
   Review,
@@ -41,6 +43,7 @@ import type {
   Unlisted,
   Unopened,
   Unpushed,
+  Unread,
   Unreleased,
   Unrun,
   Worker,
@@ -436,6 +439,8 @@ export function checksOf(value: unknown): Checks | null {
         out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
         // Only a step that failed can fail without the change too.
         ...(!one['ok'] && one['alone'] === true ? { alone: true as const } : {}),
+        // And only one that ended well can have run no test.
+        ...(one['ok'] && one['empty'] === true ? { empty: true as const } : {}),
       });
     }
     if (!steps.length) return null;
@@ -457,40 +462,76 @@ export function checksOf(value: unknown): Checks | null {
   };
 }
 
+/** What the owner looks at first in a change, as it was saved. What does not show is left out. */
+const heldOf = (value: unknown): Held[] =>
+  (Array.isArray(value) ? (value as unknown[]) : [])
+    .flatMap((one): Held[] => {
+      const said = isRecord(one) ? line(one['said'], 500) : '';
+      const stops = isRecord(one) ? one['stops'] : null;
+      return said && (stops === 'push' || stops === 'release') ? [{ stops, said }] : [];
+    })
+    .slice(0, 30);
+
 /** What Forge did for a task, as it was saved. Null when it does not show. */
 const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
   const made = count(value['made']) ?? 0;
-  const stop = UNFIXED.find((one) => one === value['stop']) ?? null;
+  const stop = ([...UNFIXED, 'round'] as const).find((one) => one === value['stop']) ?? null;
   const flaky = line(value['flaky'], 64);
   // No correction and nothing that stood in its way says nothing.
   if (!made && !stop && !flaky) return null;
   return { made, stop, detail: line(value['detail'], 300) || null, ...(flaky ? { flaky } : {}) };
 }
 
-function reviewOf(value: unknown): Review | null {
+/** One reading of a change, as it was saved. Null when it does not show. */
+function readingOf(value: unknown): Reading | Unread | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, by, why } = value;
-  const detail = line(value['detail'], 300) || null;
   if (value['read'] === true) {
     if (by !== 'agy' && by !== 'claude') return null;
     const found = (Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
       .map((one) => lines(one, 600))
       .filter(Boolean)
       .slice(0, FOUND);
-    // Nothing follows from a reading that found nothing.
-    const then = found.length
-      ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
-      : null;
-    return { read: true, at, by, found, then, detail: then ? detail : null };
+    // git names a tree as it names a commit.
+    const tree = commitName(value['tree']);
+    return { read: true, at, by, found, ...(tree ? { tree } : {}) };
   }
   if (value['read'] !== false || (why !== 'later' && why !== 'failed')) return null;
-  return { read: false, at, why, detail };
+  return { read: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
-const UNPUSHED: readonly Unpushed[] = ['identity', 'access', 'offline', 'moved', 'failed'];
+function reviewOf(value: unknown): Review | null {
+  const first = readingOf(value);
+  if (!first?.read || !isRecord(value)) return first?.read ? null : first;
+  // Nothing follows from a reading that found nothing.
+  const then = first.found.length
+    ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
+    : null;
+  const left = (Array.isArray(value['left']) ? (value['left'] as unknown[]) : [])
+    .map(count)
+    .filter((one): one is number => one !== null && one >= 1 && one <= first.found.length);
+  // Only a corrected change is read again.
+  const again = then === 'fixed' ? readingOf(value['again']) : null;
+  return {
+    ...first,
+    then,
+    detail: then ? line(value['detail'], 300) || null : null,
+    ...(then === 'fixed' && left.length ? { left } : {}),
+    ...(again ? { again } : {}),
+  };
+}
+
+const UNPUSHED: readonly Unpushed[] = [
+  'identity',
+  'access',
+  'offline',
+  'moved',
+  'secret',
+  'failed',
+];
 
 /**
  * The name of a branch as GitHub gave it, or null. The name becomes part of a web address and
@@ -611,9 +652,11 @@ function openedOf(value: unknown): Opened | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, number } = value;
   if (value['ok'] === true) {
-    return typeof number === 'number' && Number.isSafeInteger(number) && number > 0
-      ? { ok: true, at, number }
-      : null;
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+    const end = value['end'];
+    return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
+      ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
+      : { ok: true, at, number };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;
@@ -639,6 +682,7 @@ export function forgedOf(value: unknown): Forged | null {
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
+    const held = heldOf(value['held']);
     const pushed = pushedOf(value['pushed']);
     // Only a change that is on GitHub can be released.
     const released = pushed?.ok ? releasedOf(value['released']) : null;
@@ -658,6 +702,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
+      ...(held.length ? { held } : {}),
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
       ...(opened ? { opened } : {}),
@@ -836,7 +881,7 @@ export const noPackage = (all: readonly Looked[]) =>
  */
 export function material(
   profile: Pick<Profile, 'about' | 'audience' | 'stack'>,
-  board: readonly Pick<Task, 'title' | 'closed'>[],
+  board: readonly Pick<Task, 'title' | 'closed' | 'notes'>[],
 ): string[] {
   const shut = (as: NonNullable<Task['closed']>['as']) =>
     board
@@ -845,6 +890,12 @@ export function material(
       .slice(-TOLD);
   const listed = (heading: string, tasks: readonly Pick<Task, 'title'>[]) =>
     tasks.length ? [heading, ...tasks.map(({ title }) => `- ${title}`)].join('\n') : '';
+  // What the owner wrote last under a task that they do not want is most often why. It keeps an
+  // agent from the same idea in another form, where the title alone keeps it from the one task.
+  const why = ({ title, notes }: Pick<Task, 'title' | 'notes'>) => {
+    const last = line(notes?.findLast((note) => !note.by)?.text, 200);
+    return { title: last ? `${title} (the owner wrote: ${last})` : title };
+  };
   return [
     data(
       'product',
@@ -861,7 +912,7 @@ export function material(
           'Open:',
           board.filter((task) => !task.closed),
         ),
-        listed('The owner does not want these:', shut('unwanted')),
+        listed('The owner does not want these:', shut('unwanted').map(why)),
         listed('Done, the owner says:', shut('done')),
       ]
         .filter(Boolean)
@@ -1031,13 +1082,16 @@ async function work(
     ? // A page could talk a job on the web into passing on what it was told, and a title of
       // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
       // web and of no other. Nothing is filed twice all the same: that is looked at below.
-      before.tasks.filter(
-        ({ agent, outside }) =>
-          outside &&
-          (typeof mark === 'object' && typeof agent === 'object'
-            ? agent.id === mark.id
-            : agent === mark),
-      )
+      // What the owner wrote under them is not for a job that a page can talk to.
+      before.tasks
+        .filter(
+          ({ agent, outside }) =>
+            outside &&
+            (typeof mark === 'object' && typeof agent === 'object'
+              ? agent.id === mark.id
+              : agent === mark),
+        )
+        .map((task) => ({ ...task, notes: [] }))
     : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
       // task is still not filed twice: that is looked at below, without an AI.
       before.tasks.filter((task) => strangers || !task.outside);
@@ -1473,6 +1527,32 @@ export function opened(
   );
 }
 
+/**
+ * Writes on a task what became of the pull request for the change that was made at `at`. A task
+ * whose pull request was merged is done, so it closes as well. The owner can open it again.
+ */
+export function followed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  pull: Extract<Opened, { ok: true }>,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? {
+            ...task,
+            forged: { ...task.forged, opened: pull },
+            ...(pull.end?.as === 'merged' && !task.closed
+              ? { closed: { at: now(), as: 'done' as const } }
+              : {}),
+          }
+        : not('gone'),
+    ),
+  );
+}
+
 /** Writes on a task what a second model said of the change that Forge made at `at`. */
 export function reviewed(
   name: unknown,
@@ -1485,6 +1565,23 @@ export function reviewed(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, review: redacted(review) } }
+        : not('gone'),
+    ),
+  );
+}
+
+/** Writes on a task what the owner looks at first in the change that was made at `at`. */
+export function weighed(
+  name: unknown,
+  id: unknown,
+  at: string,
+  held: Held[],
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, held } }
         : not('gone'),
     ),
   );
@@ -1520,7 +1617,7 @@ export function mending(
       auto: true,
       why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it, and releases none by itself.`,
       evidence:
-        'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. The end of what it printed is on this task.',
+        'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. What it printed is on this task.',
       todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. When it fails only because of what a check of GritShip cannot do, change nothing and say what the script needs.',
       done: `The script "${script}" passes when GritShip runs the checks.`,
       added: now(),
