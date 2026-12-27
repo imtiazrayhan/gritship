@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ANSWER, type Fetched } from '../../shared/mail';
 import {
   answer,
+  checked,
   connect,
   conversation,
   conversations,
@@ -444,6 +445,7 @@ beforeEach(() => {
     smtp: { host: '127.0.0.1', port: 1 },
     imap: { host: '127.0.0.1', port: 1 },
     api: 'http://127.0.0.1:1/emails',
+    lacking: () => Promise.resolve([]),
     now: () => at,
     ...vault(),
   };
@@ -688,6 +690,45 @@ describe('connect', () => {
     await post('gmail', mail, once, { ...io, smtp });
 
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('the DNS records of the sender', () => {
+  it('are looked at once Resend is connected, by the domain of the address, and not for Gmail', async () => {
+    const { smtp } = await gmail();
+    const looked: string[] = [];
+    const lacking = (domain: string) => {
+      looked.push(domain);
+      return Promise.resolve(['dmarc' as const]);
+    };
+    const did = await connect(api, { ...io, lacking });
+
+    expect(did).toMatchObject({ ok: true, connections: [{ service: 'resend', lacks: ['dmarc'] }] });
+    expect(looked).toEqual(['mail.example.com']);
+    expect(known(io.root)[0]?.lacks).toEqual(['dmarc']);
+    // It is not kept: the owner can add the record at any moment.
+    expect(fs.readFileSync(file(), 'utf8')).not.toContain('dmarc');
+
+    await connect(google, { ...io, smtp, lacking });
+    expect(looked).toHaveLength(1);
+    expect(known(io.root).map(({ lacks }) => lacks)).toEqual([undefined, ['dmarc']]);
+    // The owner added the record since.
+    const now = await checked({ root: io.root, lacking: () => Promise.resolve([]) });
+    expect(now).toEqual(known(io.root));
+    expect(now.some((one) => 'lacks' in one)).toBe(false);
+  });
+
+  it('stand in the way of no connection when the look breaks', async () => {
+    const lacking = () => Promise.reject(new Error('no network'));
+    const did = await connect(api, { ...io, lacking });
+
+    expect(did).toMatchObject({ ok: true, connections: [{ service: 'resend' }] });
+    expect(JSON.stringify(did)).not.toContain('lacks');
+  });
+
+  it('are not looked at without a connection to Resend', async () => {
+    const lacking = () => Promise.reject(new Error('nobody may ask'));
+    expect(await checked({ root: io.root, lacking })).toEqual([]);
   });
 });
 

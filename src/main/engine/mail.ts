@@ -29,6 +29,7 @@ import {
   type Connection,
   type Conversation,
   type Fetched,
+  type Lack,
   type Listed,
   type Message,
   type Opened,
@@ -42,6 +43,7 @@ import {
 } from '../../shared/mail';
 import { isRecord } from './ask';
 import { isDate, lines } from './board';
+import { lacking } from './domain';
 import { wordsOf } from './html';
 import { line } from './profile';
 import { projectsRoot } from './project';
@@ -87,6 +89,8 @@ export interface Io extends Vault {
   imap: Io['smtp'];
   /** The address of Resend that takes an email. */
   api: string;
+  /** The DNS records that a domain lacks. It gets the domain of the sender, and no secret. */
+  lacking: (domain: string) => Promise<Lack[]>;
   now: () => Date;
 }
 
@@ -97,6 +101,7 @@ const real = (io: Vault & Partial<Io>): Io => ({
   smtp: GMAIL,
   imap: INBOX,
   api: RESEND,
+  lacking,
   now: () => new Date(),
   ...io,
 });
@@ -167,25 +172,52 @@ function save(root: string, saved: Saved): void {
   }
 }
 
+/**
+ * What the last look at the DNS records of each domain missed. The owner can change them at any
+ * time, so no file keeps it.
+ */
+const looks = new Map<string, Lack[]>();
+
+const domainOf = (address: string) => address.slice(address.lastIndexOf('@') + 1);
+
+/**
+ * Looks which DNS records the domain of the connected Resend lacks. With Gmail the records are
+ * those of Google, or of a company that sends through it.
+ */
+async function inspect({ resend }: Saved, lacking: Io['lacking']): Promise<void> {
+  if (!resend) return;
+  const domain = domainOf(resend.address);
+  // It is advice. Whatever goes wrong with it, the connection stands.
+  looks.set(domain, await lacking(domain).catch(() => []));
+}
+
 /** The connections as the page may know them. Each field is named, so that no secret slips in. */
 const shown = (saved: Saved): Connection[] =>
   SERVICES.flatMap((service) => {
     const one = saved[service];
-    return one
-      ? [
-          {
-            service,
-            address: one.address,
-            name: one.name,
-            added: one.added,
-            ...(one.signature ? { signature: one.signature } : {}),
-          },
-        ]
-      : [];
+    if (!one) return [];
+    const lacks = service === 'resend' ? looks.get(domainOf(one.address)) : [];
+    return [
+      {
+        service,
+        address: one.address,
+        name: one.name,
+        added: one.added,
+        ...(one.signature ? { signature: one.signature } : {}),
+        ...(lacks?.length ? { lacks } : {}),
+      },
+    ];
   });
 
 /** The connections of the owner, without their secrets. */
 export const known = (root = home): Connection[] => shown(load(root));
+
+/** The same, after a new look at the DNS records of the sender. That can take three seconds. */
+export async function checked(io: Partial<Pick<Io, 'root' | 'lacking'>> = {}) {
+  const at = { root: home, lacking, ...io };
+  await inspect(load(at.root), at.lacking);
+  return known(at.root);
+}
 
 /** Saves or clears the optional default signature of an existing mail connection. */
 export function setSignature(service: unknown, signature: unknown, root = home): Connection[] {
@@ -457,6 +489,7 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
       },
     };
     save(at.root, saved);
+    if (service === 'resend') await inspect(saved, at.lacking);
     return { ok: true, connections: shown(saved) };
   } catch {
     // The error of a library can hold what it was given, so it is told to nobody.
