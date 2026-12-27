@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import type {
   Review,
   Task,
 } from '../../shared/board';
+import { pending, preventionOf } from './prevention';
 import { Later, type Job } from './ask';
 import { advisories, ADVISORIES, type Advisory, type Audit } from './audit';
 import {
@@ -240,6 +242,49 @@ afterEach(() => {
 });
 
 describe('run', () => {
+  it('keeps an evidence-backed code defect through a saved Radar run', async () => {
+    const root = projects();
+    const ai = tools(
+      found([
+        { ...link(), kind: 'code', defect: true },
+        { ...audience(), kind: 'content', defect: true },
+      ]),
+    );
+    await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    expect(ai.jobs[0]?.prompt).toContain('Set defect to true');
+    const tasks = known('thing', root).tasks;
+    expect(tasks.find((t) => t.key === link().key)?.defect).toBe(true);
+    expect(tasks.find((t) => t.key === audience().key)?.defect).toBeUndefined();
+  });
+  it('refreshes product evidence during a repository scan without changing owner corrections or opening web access', async () => {
+    const root = projects();
+    const profileFile = path.join(root, 'thing', 'profile.json');
+    const original = { ...profile(), about: 'Owner description', corrected: true };
+    fs.writeFileSync(profileFile, JSON.stringify(original));
+    const intelligence = {
+      value: 'Read project metrics',
+      market: 'Website analytics',
+      advantage: '',
+      alternatives: '',
+      stage: 'launch',
+      evidence: 'README.md describes an initial launch.',
+    };
+    const ai = tools({ ...found([]), intelligence });
+    await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    expect(ai.jobs[0]?.prompt).toContain('<data name="project plan">\n30-day focus');
+    expect(ai.jobs[0]?.tools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(ai.jobs[0]?.schema.properties?.intelligence).toBeTruthy();
+    expect(JSON.parse(fs.readFileSync(profileFile, 'utf8'))).toMatchObject({
+      about: 'Owner description',
+      corrected: true,
+      intelligence,
+    });
+    const stale = tools({ ...found([]), intelligence: { ...intelligence, evidence: '' } });
+    await run('thing', { root, models: both, refresh: git().refresh, ask: stale.ask });
+    expect(stale.jobs[0]?.prompt).toContain('30-day focus: Acquire');
+    expect(JSON.parse(fs.readFileSync(profileFile, 'utf8')).intelligence).toEqual(intelligence);
+  });
+
   it('has a code project judged in its clone, from its newest state, with tools that only read', async () => {
     const root = projects();
     const clone = path.join(root, 'thing', 'repo');
@@ -3156,6 +3201,9 @@ describe('brief', () => {
     expect(prompt).toContain('<data name="board">\nOpen:\n- An old matter\n</data>');
     expect(prompt).toContain('At most 3 tasks, the most important first.');
     expect(prompt).toContain('Today is Thu Dec 24 2026.');
+    expect(prompt).toContain('Never require analytics');
+    expect(prompt).toContain('Give a reproducible check');
+    expect(brief(site, profile(), [], 3)).not.toContain('Start with repository evidence');
     expect(brief(code, profile(), [], 1)).toContain('At most one task, the most important first.');
     expect(brief(code, profile(), [], 1)).toContain('<data name="board">\nempty\n</data>');
   });
@@ -3523,4 +3571,247 @@ describe('edit', () => {
     };
     expect(waiting([answered])).toEqual([]);
   });
+});
+
+describe('root cause prevention', () => {
+  const at = '2026-12-20T08:00:00.000Z';
+  const test = 'gritship-regression-1.test.ts';
+  const issue = {
+    title: 'Keep billing totals for zero seats',
+    priority: 'p1',
+    auto: true,
+    file: 'billing.ts',
+    line: 1,
+    input: 'Zero seats',
+    expected: 'Total is zero',
+    actual: 'One seat charged',
+    todo: 'Use the explicit seat count.',
+  };
+  const review = {
+    task: 1,
+    cause: 'A truthiness check replaces zero with one.',
+    symbol: 'seatCount',
+    outcome: 'found',
+    findings: [issue],
+  };
+  function example() {
+    const root = projects();
+    const cwd = path.join(root, 'thing', 'repo');
+    const runGit = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.com',
+          '-c',
+          'commit.gpgSign=false',
+          ...args,
+        ],
+        {
+          cwd,
+          encoding: 'utf8',
+          env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+        },
+      ).trim();
+    runGit('init', '-q');
+    fs.writeFileSync(path.join(cwd, test), 'expect(seatCount(0)).toBe(0);\n');
+    fs.writeFileSync(
+      path.join(cwd, 'billing.ts'),
+      'export const total=(seatCount:number)=>seatCount||1;\n',
+    );
+    fs.writeFileSync(path.join(cwd, 'billing.test.ts'), 'const seatCount=1;\n');
+    runGit('add', '.');
+    runGit('commit', '-qm', 'test: create fixture');
+    const commit = runGit('rev-parse', 'HEAD');
+    const proof = { file: test, blob: runGit('rev-parse', 'HEAD:' + test) };
+    const release = {
+      ok: true as const,
+      commit,
+      at,
+      base: 'main',
+      test: 'held' as const,
+      url: 'https://example.com/',
+    };
+    const made = {
+      ok: true as const,
+      at,
+      by: 'claude' as const,
+      folder: 'task-1',
+      branch: 'fix',
+      files: [{ path: test, added: 1, removed: 0 }],
+      more: 0,
+      regression: proof,
+      pushed: { ok: true as const, at, commit, base: 'main' },
+      released: release,
+    };
+    const source = old(1, { kind: 'code', defect: true, forged: made });
+    const save = (...tasks: Task[]) => putBoard(root, { tasks, last: null });
+    save(source);
+    const scan = async (answer: unknown = review, during = () => {}) => {
+      const ai = tools({ ...found([]), prevention: answer });
+      await run('thing', {
+        root,
+        models: both,
+        refresh: git().refresh,
+        ask: (job) => {
+          during();
+          return ai.ask(job);
+        },
+      });
+      return { job: ai.jobs[0], tasks: known('thing', root).tasks };
+    };
+    return { root, source, made, scan, save };
+  }
+  it('checks the committed test and production line, saves one linked defect and retires the scan', async () => {
+    const { scan } = example();
+    const { job, tasks } = await scan();
+    expect(job?.prompt).toContain('<data name="verified fix">');
+    expect(job?.schema.properties?.prevention).toBeTruthy();
+    expect(tasks[0]?.forged).toMatchObject({ prevention: { state: 'filed', matches: 1, task: 2 } });
+    expect(tasks[1]).toMatchObject({
+      id: 2,
+      kind: 'code',
+      auto: true,
+      defect: true,
+      title: issue.title,
+      evidence: expect.stringContaining('billing.ts:1 · Related to fix #1'),
+    });
+    const next = await scan();
+    expect(next.job?.prompt).not.toContain('verified fix');
+    expect(next.tasks).toHaveLength(2);
+  });
+  it('retries bad evidence without filing tasks or treating incomplete work as clear', async () => {
+    const { scan } = example();
+    for (const answer of [
+      { ...review, task: 3 },
+      { ...review, symbol: '--help' },
+      { ...review, findings: [{ ...issue, file: 'billing.test.ts' }] },
+      { ...review, findings: [{ ...issue, line: 2 }] },
+      { ...review, outcome: 'incomplete', findings: [] },
+    ]) {
+      const { tasks } = await scan(answer);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]?.forged).toMatchObject({ prevention: { state: 'incomplete' } });
+    }
+    const done = await scan({ ...review, outcome: 'clear', findings: [] });
+    expect(done.tasks[0]?.forged).toMatchObject({ prevention: { state: 'clear', matches: 1 } });
+    expect(pending(done.tasks)).toBeUndefined();
+  });
+  it('respects declined work, replaced tests and a rollback while Radar was reading', async () => {
+    const { source, made, save, scan } = example();
+    save(source, old(2, { title: issue.title, closed: { as: 'unwanted', at } }));
+    expect((await scan()).tasks[0]?.forged).toMatchObject({ prevention: { state: 'covered' } });
+    save({ ...source, forged: { ...made, regression: { file: test, blob: 'f'.repeat(40) } } });
+    expect((await scan()).tasks).toHaveLength(1);
+    save(source);
+    const changed = await scan(review, () =>
+      save({ ...source, forged: { ...made, released: { ...made.released, test: 'broke' } } }),
+    );
+    expect(changed.tasks).toHaveLength(1);
+    expect(changed.tasks[0]?.forged).not.toHaveProperty('prevention');
+  });
+  it('leaves the investigation pending on a run with outside input or a board that filled up', async () => {
+    const { root, source, scan, save } = example();
+    const ai = tools({ ...found([]), prevention: review });
+    const outside = look({ ...ADVISORIES, strangers: true }, () =>
+      Promise.resolve({ ok: true, list: [fault()], more: 0 }),
+    );
+    const board = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      refresh: git().refresh,
+      looks: [outside],
+    });
+    expect(ai.jobs[0]?.prompt).not.toContain('verified fix');
+    expect(board.tasks).toHaveLength(1);
+    expect(pending(board.tasks)?.id).toBe(1);
+    const full = await scan(review, () => save(source, ...olds(OPEN).slice(1)));
+    expect(full.tasks).toHaveLength(OPEN);
+    expect(pending(full.tasks)?.id).toBe(1);
+  });
+  it('accepts merged fixes and skips outside, failed, unfinished or unrelated work', () => {
+    const { source, made } = example();
+    const { released, ...branch } = made;
+    expect(
+      pending([
+        {
+          ...source,
+          forged: { ...branch, opened: { ok: true, number: 1, at, end: { at, as: 'merged' } } },
+        },
+      ])?.id,
+    ).toBe(1);
+    expect(
+      pending([
+        { ...source, outside: { able: true } },
+        { ...source, id: 2 },
+        { ...source, forged: branch },
+        {
+          ...source,
+          forged: { ...made, released: { ...released, trial: { script: 'test', end: null } } },
+        },
+      ]),
+    ).toBeUndefined();
+    expect(
+      preventionOf({ at, state: 'filed', cause: 'cause', symbol: 'count', matches: 1, task: -4 }),
+    ).toBeUndefined();
+  });
+});
+
+it('allows exactly one managed experiment without asking Radar to classify a hypothesis as a defect', async () => {
+  const root = projects();
+  const at = new Date().toISOString();
+  const rate = { total: 5000, success: 2000 };
+  const previous = { conversion: rate, activation: rate, retention: rate };
+  const flag = 'gritship-activation-abcdef0123456789';
+  const manager = { flag, phase: 'design', credential: 'abc', history: [] };
+  const config = {
+    source: 'posthog',
+    region: 'us',
+    project: '1',
+    visit: 'visit',
+    signup: 'join',
+    activation: 'act',
+  };
+  const data = {
+    source: 'posthog',
+    previous,
+    current: { ...previous, activation: { ...rate, success: 1000 } },
+  };
+  const connection = {
+    manager,
+    config,
+    data,
+    failed: false,
+    checked: at,
+    attempted: at,
+    history: [],
+    sealed: 'abc',
+  };
+  fs.writeFileSync(
+    path.join(root, 'thing', 'outcomes.json'),
+    JSON.stringify({ connections: [connection], goal: null }),
+  );
+  const experiment = {
+    ...link(),
+    key: flag,
+    kind: 'code',
+    todo: 'Compare control with ' + flag,
+    defect: false,
+  };
+  const ai = tools(
+    found([
+      experiment,
+      { ...experiment, key: 'gritship-signup-1234567890abcdef', title: 'Other change' },
+    ]),
+  );
+  const board = await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+  expect(ai.jobs[0]?.prompt).toContain(flag);
+  expect(ai.jobs[0]?.prompt).not.toContain('Never propose an A/B test');
+  expect(ai.jobs[0]?.prompt).toContain('defect=false');
+  expect(board.tasks.map((t) => t.key)).toEqual([flag]);
 });

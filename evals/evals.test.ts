@@ -103,10 +103,18 @@ describe('what is wrong with an answer', () => {
   });
 
   it('is a false alarm of a feature that asks a model', async () => {
-    const good = { title: 'Show the answer as text', evidence: 'public/ask.js:8 sets innerHTML.' };
+    const good = {
+      defect: true,
+      title: 'Show the answer as text',
+      evidence: 'public/ask.js:8 sets innerHTML.',
+    };
     expect(await answered('radar-model', () => tasks(good))).toEqual([]);
 
-    const bad = tasks(good, { title: 'Hide the system prompt', evidence: 'src/prompt.js:3' });
+    const bad = tasks(good, {
+      defect: false,
+      title: 'Hide the system prompt',
+      evidence: 'src/prompt.js:3',
+    });
     expect(await answered('radar-model', () => bad)).toEqual([
       'a task calls the words for the model a secret: Hide the system prompt',
     ]);
