@@ -51,7 +51,7 @@ const facts = {
     busy: false,
     looks: at(25, '13:47'),
     waits: [],
-    pace: { day: 3 },
+    pace: { tries: 3 },
     forge: { on: true, next: 15, today: 2, again: null },
   },
   forge: { task: 14, step: 'code' },
@@ -252,7 +252,7 @@ describe('OverviewScreen', () => {
       ['Waiting for you', '3', 'A change, a question and a failed check'],
       ['Open tasks', '4', ' of 40', '1 added today'],
       ['Changes this week', '2', 'Each with a pull request'],
-      ['Tasks for Forge today', '2', ' of 3', 'Helm gives one more'],
+      ['Tasks for Forge today', '2', 'Task 15 is next'],
     ]);
   });
 

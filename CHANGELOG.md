@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- Helm can now assign Forge and Beacon more than three tasks a day. Each can take one eligible task per round. Today’s count shows activity, and Helm still pauses new automatic work on a plan at 85% of its reported weekly limit.
 - Choose a project from the top of the sidebar to open its Overview directly. **All projects** shows totals and a row for each project, with the form for a new project below the list.
 
 ### Fixed

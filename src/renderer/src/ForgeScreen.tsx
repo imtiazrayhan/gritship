@@ -78,7 +78,6 @@ export function ForgeScreen({ desk, state }: Screen) {
           {
             name: 'Tasks from Helm today',
             value: helm.forge.today,
-            of: helm.pace.day,
             words: spare(helm, helm.forge.on),
           },
           // Without the log nobody can say how many it was.

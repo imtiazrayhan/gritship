@@ -21,7 +21,6 @@ const pace = {
   retry: 30,
   tries: 3,
   once: 5,
-  day: 3,
 };
 const tasks = [
   { id: 1, title: 'Fix the login' },

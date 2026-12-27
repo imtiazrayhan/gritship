@@ -50,7 +50,7 @@ describe('the screen of Helm', () => {
   it('has the three numbers of Helm', () => {
     expect(numbers(drawn({ helm: { ...helm, waits: [12, 9] } }))).toEqual([
       ['Next look', 'In 6 minutes', 'Every 10 minutes'],
-      ['Tasks for Forge today', '2 of 3', 'Helm gives one more'],
+      ['Tasks for Forge today', '2', 'Task 3 is next'],
       ['Comments to answer', '2', 'On tasks 9 and 12'],
     ]);
   });
@@ -86,7 +86,7 @@ describe('the screen of Helm', () => {
     const all = drawn({ helm: { ...helm, forge, saves } });
     expect(numbers(all).slice(0, 2)).toEqual([
       ['Next look', day, used],
-      ['Tasks for Forge today', '2 of 3', 'Helm waits for the weekly limit'],
+      ['Tasks for Forge today', '2', 'Helm waits for the weekly limit'],
     ]);
     // Once is enough.
     expect(whole(all).split(used)).toHaveLength(2);

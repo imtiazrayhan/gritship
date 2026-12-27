@@ -235,7 +235,7 @@ export function Give({
   return (
     <Extra
       title={content ? WRITES : TAKES}
-      words={share(helm.pace, worker)}
+      words={share(worker)}
       label={`Helm gives ${content ? 'Beacon content tasks' : 'Forge tasks'} of this project by itself`}
       on={on}
       turning={doing === (content ? 'content' : 'give')}

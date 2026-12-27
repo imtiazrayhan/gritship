@@ -40,7 +40,7 @@ const ended = (end: Ended['end'], more: Partial<Ended> = {}): Ended => ({
 const facts = (more: Partial<Record<keyof Facts, unknown>> = {}) =>
   ({
     board: { tasks: [] },
-    helm: { pace: { day: 3 } },
+    helm: {},
     forge: { task: null, step: null },
     signal: { drafts: [] },
     log: [],
@@ -185,8 +185,8 @@ describe('a line of the log', () => {
       task: 9,
       nth: 2,
     });
-    expect(says(gave(25))).toBe('Gave Forge a task, 2 of 3 today.');
-    expect(says(gave(24))).toBe('Gave Forge a task, 2 of 3 that day.');
+    expect(says(gave(25))).toBe('Gave Forge a task (2 today).');
+    expect(says(gave(24))).toBe('Gave Forge a task (2 that day).');
     expect(says(gave(25), facts({ helm: null }))).toBe('Gave Forge a task.');
   });
 });
@@ -284,7 +284,7 @@ describe('a round of Helm', () => {
 
     expect(says(began, known)).toBe('Started the work. An AI is writing the content.');
     expect(says({ did: 'gave', who: 'helm', to: 'beacon', at: at(25), task: 2, nth: 1 })).toBe(
-      'Gave Beacon a task, 1 of 3 today.',
+      'Gave Beacon a task (1 today).',
     );
     expect(says(ended('waits', { who: 'beacon' }))).toBe('Changed the content. It waits for you.');
   });

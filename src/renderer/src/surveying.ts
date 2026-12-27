@@ -155,11 +155,9 @@ export function gives({ on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>):
   if (!forge.on) return 'Helm gives Forge no tasks';
   if (forge.stopped) return failedFor(pace);
   if (held(forge)) return LIMIT;
-  const left = pace.day - forge.today;
-  if (left < 1) return 'No more today';
   if (forge.next === null) return 'No open task fits now';
   if (forge.again) return `Helm waits until ${clock(forge.again)}`;
-  return `Helm gives ${left === 1 ? 'one' : left} more`;
+  return `Task ${forge.next} is next`;
 }
 
 /** Tasks by their numbers, with the first ones named and the rest counted. */

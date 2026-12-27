@@ -151,7 +151,7 @@ export function question({
   release,
 }: Facts): { title: string; lines: Line[]; who: 'Forge' | 'both'; later: string } | null {
   if (!helm?.asks || !board || !release) return null;
-  const { forge, pace } = helm;
+  const { forge } = helm;
   const plain = (text: string): Line => ({ text, problem: false });
   const found = board.tasks.filter(({ by }) => by !== 'you').length;
   const open = board.tasks.filter(({ closed }) => !closed).length;
@@ -160,17 +160,17 @@ export function question({
     : `The list has ${open === 1 ? 'one open task' : `${open} open tasks`}.`;
   const takes =
     forge.next === null
-      ? `There is no task that Forge can do alone now. It takes the next one that it can, up to ${pace.day} a day.`
-      : `Forge takes the most important task that it can do alone now, and then up to ${pace.day} a day.`;
+      ? 'Forge has no task it can do alone yet. It can take one per round as work becomes available.'
+      : 'Forge takes the most important task it can do alone now, then up to one per round.';
   const both = helm.beacon.on;
   const writes = both
-    ? ` Beacon does the same with the content tasks, such as a page or a title, with up to ${pace.day} a day of its own.`
+    ? ' Beacon can also take one content task per round, such as writing a page or editing a title.'
     : '';
   const pushes = `When no check fails because of a change, ${both ? 'Forge or Beacon' : 'Forge'} pushes a branch to GitHub`;
   return {
     title: 'Start the work?',
     lines: [
-      plain(`${have} ${takes}${writes} This is on your AI plan.`),
+      plain(`${have} ${takes}${writes} This uses your AI plan. There is no daily task limit.`),
       // The user can have switched the release on already. Then a change does not stop there.
       ...(release.on
         ? [plain(`${pushes}.`), caution(release.url, release.script)]

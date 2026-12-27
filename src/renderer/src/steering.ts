@@ -249,7 +249,7 @@ export function errand(on: boolean, pace: Pace, worker: Worker = 'forge'): strin
       ? ['content task', 'write or edit the content']
       : ['task', 'change the code'];
   return [
-    `${who} one task in each round: the most important open ${kind} that ${name} could do alone and has not worked on yet. It does so at most ${pace.day} times a day, and gives each task once. After that, only you can have ${name} work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits ${pace.retry} minutes. It gives ${name} that task again after the tasks that were not tried yet.`,
+    `${who} one task per round. It picks the most important open ${kind} ${name} can do alone. Once ${name} works on a task, only you can ask it to work on it again. If no AI can do the work, Helm waits ${pace.retry} minutes before trying again. Tasks it has yet to try come first. When a tool reports that 85% or more of its weekly limit is used, Helm pauses new automatic work on that plan.`,
     `${name} then works as it does after a press on its button. It fetches the newest state of the repo and has an AI ${does}, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, ${WITH_GH}. Any other change waits for you on its task.`,
     `All of this is on your AI plan. A round goes on until ${name} is done, and what you write meanwhile waits for the next round.`,
   ];
@@ -315,12 +315,8 @@ export function ahead(
   if (!on) return `Helm is off, so it gives ${name} no task now.`;
   const giving = giver(helm, worker);
   if (giving?.stopped) return halts(name, giving.stopped, pace);
-  // Before the number of the day, which would promise a task for tomorrow.
   const saves = giving && held(giving);
   if (saves) return saving(`gives ${name} no task`, saves, zone);
-  if (giving && giving.today >= pace.day) {
-    return `Helm gave ${name} ${often(giving.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
-  }
   if (!giving || giving.next === null) {
     const kind = worker === 'beacon' ? 'content task' : 'task';
     return `No open ${kind} fits now. Helm gives ${name} only a ${kind} that ${name} could do alone and has not worked on yet, and that waits neither for Helm nor for you.`;
@@ -331,7 +327,7 @@ export function ahead(
     : giving.again
       ? `At the last try, ${name} did no work, so Helm waits. It gives ${name} ${next} by itself after ${clock(giving.again, zone)}, and at once when you have it look now.`
       : `Next, Helm gives ${name} ${next}.`;
-  return `${said} It gave ${name} ${often(giving.today)} so far today, and it does so ${pace.day} times a day at most.`;
+  return `${said} It gave ${name} ${often(giving.today)} so far today.`;
 }
 
 /** How many tasks wait for Helm. */
@@ -556,8 +552,8 @@ export const TAKES = 'Take tasks from Helm';
 export const WRITES = 'Take content tasks from Helm';
 
 /** What Helm does while the switch for Forge is on, or the one for the content tasks of Beacon. */
-export const share = (pace: Pace, worker: Worker = 'forge'): string =>
-  `The most important ${worker === 'beacon' ? 'content task' : 'task'} that ${AGENT[worker]} can do alone, ${pace.day} a day at most.`;
+export const share = (worker: Worker = 'forge'): string =>
+  `Each round, Helm picks the most important ${worker === 'beacon' ? 'content task' : 'task'} ${AGENT[worker]} can do alone.`;
 
 /** What Forge does with a change while the release switch is on. Without a live page it cannot be turned on. */
 export const further = ({ on, url }: Release): string =>
@@ -595,11 +591,10 @@ export const runs = (
 
 /**
  * False while the switch for Forge, or the one for the content tasks of Beacon, can do nothing.
- * `ahead` says why, and that must be seen. That the tasks of the day are given is no such reason:
- * the switch did its work.
+ * `ahead` says why, and that must be seen.
  */
 export function gets(
-  { on, pace, ...helm }: Pick<Helm, 'on' | 'forge' | 'content' | 'pace'>,
+  { on, ...helm }: Pick<Helm, 'on' | 'forge' | 'content'>,
   smith: Forge,
   worker: Worker = 'forge',
 ): boolean {
@@ -610,14 +605,15 @@ export function gets(
       giving !== undefined &&
       !giving.stopped &&
       !held(giving) &&
-      (giving.today >= pace.day || (giving.next !== null && giving.again === null)))
+      giving.next !== null &&
+      giving.again === null)
   );
 }
 
 /** Said in short where Helm starts an agent no more, because it failed again and again. */
 export const failedFor = (pace: Pace): string => `Helm stopped after ${pace.tries} failures`;
 
-/** What Helm can still give Forge today. `gives` is true when it gives Forge tasks. */
+/** The next task for Forge or why it waits. */
 export function spare(
   { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
   gives: boolean,
@@ -626,11 +622,9 @@ export function spare(
   if (!on) return 'Helm is off';
   if (forge.stopped) return failedFor(pace);
   if (held(forge)) return LIMIT;
-  const left = pace.day - forge.today;
-  if (left <= 0) return 'Helm gives the next one tomorrow';
   if (forge.next === null) return 'No open task fits now';
   if (forge.again) return 'Helm waits after a try that failed';
-  return left === 1 ? 'Helm gives one more' : `Helm gives ${left} more at most`;
+  return `Task ${forge.next} is next`;
 }
 
 /** What Helm waits for while the Mac holds its look back. */
