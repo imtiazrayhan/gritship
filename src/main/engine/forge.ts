@@ -88,7 +88,7 @@ import {
   sweep,
   type Camera,
 } from './pictures';
-import { find, line, live, short } from './profile';
+import { load as profileOf, productContext, find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
@@ -745,7 +745,14 @@ const asking =
  * started for is not in it: such a run can go on beside the work on a task.
  */
 const directed = (folder: string, request: string, worker: Worker, task: Task) =>
-  [request, assignment(folder, task), told(folder, worker, false)].filter(Boolean).join('\n\n');
+  [
+    request,
+    assignment(folder, task),
+    task.outside ? '' : productContext(profileOf(folder)),
+    told(folder, worker, false),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
 /**
  * The agent that a task is with now. A change stays with the one that made it, also when its task

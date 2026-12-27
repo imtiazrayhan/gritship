@@ -13,7 +13,7 @@ import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
-import type { Profile, Read } from '../../shared/profile';
+import type { ProfileEdit, Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
 import type { Services } from '../../shared/services';
@@ -190,7 +190,7 @@ export interface State {
 /** What the user can have done. A promise of a boolean is true when it was done, so that a form knows when to empty. */
 export interface Acts {
   read(): void;
-  correct(words: { about: string; audience: string }): void;
+  correct(words: ProfileEdit): void;
   radar(): void;
   beacon(): void;
   signal(): void;

@@ -19,7 +19,7 @@ import type {
   Service,
 } from './mail';
 import type { Prefs } from './prefs';
-import type { Known, Read } from './profile';
+import type { ProfileEdit, Known, Read } from './profile';
 import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
 import type { Services, Timed } from './services';
@@ -70,7 +70,7 @@ export interface Bridge {
      */
     read(name: string, going?: boolean): Promise<Read>;
     /** Saves the user's own words for what the product is and who it is for. */
-    correct(name: string, words: { about: string; audience: string }): Promise<Read>;
+    correct(name: string, words: ProfileEdit): Promise<Read>;
     /** Stops any AI or check subprocess currently running for this project. */
     stop(name: string): Promise<boolean>;
     /** Removes a project folder from GritShip. Never touches the user's repo or own folder. */

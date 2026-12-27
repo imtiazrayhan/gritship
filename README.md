@@ -105,6 +105,12 @@ Choose **All projects** in the same menu to see how many items need your attenti
 - **Tasks** keeps search beside the list views. Choose **Filter** to narrow the list by priority, type or agent. The button shows the active filter even when the choices are closed.
 - **Settings** opens on **Project**. Use **Agents** for recommendations after the first scan, **Metrics** for product outcomes and search, and **Mail & services** for email, GitHub and page speed.
 
+## Product brief
+
+In a repository’s **Settings → Project**, expand **Product brief**. Record the core workflow, features, business model, customer friction, constraints and reasons for decisions. A scan can suggest facts with sources. Use a suggestion or write your own words, then save. Later scans refresh the suggestions and preserve saved facts. Clear a field and save to remove it.
+
+The brief stays in the local profile and goes to your AI provider as context for Helm’s board work, Radar, Forge and Beacon on the repository. It grants no permissions. GritShip omits it from web searches, custom agents and jobs based on incoming issues or mail. Leave out personal details and secrets.
+
 ## The agents
 
 Five ready-made agents come first, for a code project. Helm leads the other four:

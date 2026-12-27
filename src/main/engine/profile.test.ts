@@ -127,6 +127,38 @@ describe('product intelligence', () => {
     });
   });
 
+  it('persists owner-approved facts across scans while keeping model suggestions separate', async () => {
+    const root = projects();
+    const proposed = { workflow: 'Open the dashboard', features: 'Visit counts' };
+    const scan = () =>
+      read('thing', {
+        root,
+        models: both,
+        refresh: fresh,
+        ask: tools({
+          ...good(),
+          brief: { workflow: 'Injected' },
+          intelligence: { ...intelligence, suggestions: proposed },
+        }).ask,
+      });
+    await scan();
+    const first = known('thing', root).profile;
+    expect(first?.intelligence?.suggestions).toEqual(proposed);
+    expect(first?.brief).toBeUndefined();
+    const words = { about: 'Updated', audience: 'Team' };
+    const brief = { workflow: 'Create a site', decisions: 'No third-party analytics' };
+    expect(correct('thing', { ...words, brief }, root).ok).toBe(true);
+    expect(correct('thing', { ...words, brief: { workflow: 'x'.repeat(501) } }, root).ok).toBe(
+      false,
+    );
+    expect(correct('thing', { ...words, brief: { workflow: 42 } }, root).ok).toBe(false);
+    expect(correct('thing', words, root).ok).toBe(true);
+    await scan();
+    expect(known('thing', root).profile?.brief).toEqual(brief);
+    expect(correct('thing', { ...words, brief: {} }, root).ok).toBe(true);
+    expect(known('thing', root).profile?.brief).toBeUndefined();
+  });
+
   it('keeps owner edits when the saved stage is invalid', async () => {
     const root = projects();
     await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });

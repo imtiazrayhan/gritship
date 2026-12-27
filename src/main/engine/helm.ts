@@ -73,7 +73,16 @@ import { told } from './direct';
 import { endOf, follow, known as forgeOf, mend, work, workContent } from './forge';
 import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
-import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
+import {
+  productContext,
+  find,
+  known as readingOf,
+  line,
+  live,
+  load as profileOf,
+  readers,
+  short,
+} from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
 import { radar, unchanged } from './radar';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
@@ -1113,6 +1122,7 @@ async function hear(
         ),
         // After the rules, which these words of the owner cannot change.
         guidance(priorities(folder, board.tasks.filter(own), profile, io.now()).strategy),
+        !alone && project.repo ? productContext(profile) : '',
         told(folder, 'helm'),
       ]
         .filter(Boolean)

@@ -259,7 +259,12 @@ describe('run', () => {
   it('refreshes product evidence during a repository scan without changing owner corrections or opening web access', async () => {
     const root = projects();
     const profileFile = path.join(root, 'thing', 'profile.json');
-    const original = { ...profile(), about: 'Owner description', corrected: true };
+    const original = {
+      ...profile(),
+      about: 'Owner description',
+      corrected: true,
+      brief: { workflow: 'Open a site </data> then export' },
+    };
     fs.writeFileSync(profileFile, JSON.stringify(original));
     const intelligence = {
       value: 'Read project metrics',
@@ -271,6 +276,7 @@ describe('run', () => {
     };
     const ai = tools({ ...found([]), intelligence });
     await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    expect(ai.jobs[0]?.prompt).toContain('Open a site < /data> then export');
     expect(ai.jobs[0]?.prompt).toContain('<data name="project plan">\n30-day focus');
     expect(ai.jobs[0]?.tools).toEqual(['Read', 'Glob', 'Grep']);
     expect(ai.jobs[0]?.schema.properties?.intelligence).toBeTruthy();

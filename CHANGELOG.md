@@ -6,6 +6,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Save a product brief in project settings. Review suggestions separately and keep approved facts when the project is read again.
+
 - Helm explains the estimates it uses to break ties between tasks in the weekly plan.
 
 - Forge distinguishes page availability from a matching deployment using the live page’s `X-GritShip-Commit` header. It can recover confirmation after a delayed deployment or an interrupted watch.

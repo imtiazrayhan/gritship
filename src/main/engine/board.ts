@@ -76,7 +76,7 @@ import { research } from './impact';
 import { note } from './log';
 import { remember } from './memory';
 import { guidance, plan } from './strategy';
-import { intelligenceShape, revise } from './profile';
+import { intelligenceShape, revise, productContext, suggestBrief } from './profile';
 import { invented } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -1272,6 +1272,10 @@ export function request(
     !as && !strangers ? browserGuidance(project, folder) : '',
     !as && !strangers && project.repo
       ? 'Set defect to true only for code tasks with concrete evidence of reachable incorrect behavior. Name the input, expected and actual outcomes in evidence. Features, speculative risks and coverage gaps are false. If the repository supports a fresh product reading, include intelligence. Describe value for the user, market segment, documented alternatives and advantage. Give the files and observations in evidence. Use unknown for stage unless the product documents development, launch, growth or maturity. Leave unsupported fields empty. Never infer adoption from marketing claims. Do no outside research.'
+      : '',
+    !as && !strangers && project.repo ? suggestBrief : '',
+    !web && !strangers && project.repo && (!as || as.agent === 'growth')
+      ? productContext(profile)
       : '',
     // The plan is evidence for choosing work. Only the owner writes directions.
     !web && !strangers && (!as || as.agent === 'growth')
