@@ -16,10 +16,12 @@ Layout: `src/main` is the app's main process, `src/preload` is the bridge to the
 - Install: `npm install`
 - Run: `npm run dev`
 - Test: `npm test`
+- Test one file: `npm test -- src/main/engine/board.test.ts`
 - Lint: `npm run lint`
 - Type check: `npm run typecheck`
 - Build: `npm run build`
 - Make the app: `npm run dist`
+- Break lines of the code on purpose and see whether a test notices: `node test/plant.mts faults.mjs`. It works in copies, several side by side, and stops at the first test that fails. Use it in place of a loop of your own. The type `Fault` in that file says what a fault is.
 
 # Work method
 - Read the related code before you change it.
@@ -39,6 +41,15 @@ Layout: `src/main` is the app's main process, `src/preload` is the bridge to the
 - Do not delete or weaken a test to make it pass.
 - Run test and lint before you say that a task is complete.
 - Show the results. If you did not run a test, tell me.
+
+# Cost of the checks
+A full run of the tests takes more than a minute and many cores of the Mac, and other sessions run their checks at the same time.
+- While you work, run only the test files of the code that you change. Run `npm test` in full one time, when the work is complete.
+- `npm run build` runs the type check. Do not run `npm run typecheck` before it.
+- Run one check at a time. Do not start a check while another check of yours runs.
+- A subagent runs only the test files of its own change. The session that started the subagents runs the full checks one time, after the last of them.
+- Do not guess with `sleep` how long a check takes. Run it in the foreground, or wait for its end.
+- When a test fails by its timeout, run its file alone before you change code. On a busy Mac a test can fail that passes alone.
 
 # Dependencies and license
 - Ask before you add a dependency.

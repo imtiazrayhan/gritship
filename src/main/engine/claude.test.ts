@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stand as program } from '../../../test/stand';
 import { Later, type Job } from './ask';
 import { claude } from './claude';
 
@@ -43,10 +44,9 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     path.join(dir, 'answer'),
     typeof answer === 'string' ? answer : ending(answer as object),
   );
-  fs.writeFileSync(
+  program(
     bin,
     [
-      '#!/bin/sh',
       `dir='${dir}'`,
       'printf "%s\\n" "$@" > "$dir/args"',
       'cat > "$dir/input"',
@@ -57,7 +57,6 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
       `exit ${code}`,
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   return {
     bin,

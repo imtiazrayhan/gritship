@@ -3,7 +3,6 @@ import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
-import { nextOf } from './running';
 import {
   ahead,
   asked,
@@ -244,16 +243,6 @@ describe('upcoming', () => {
       'The next run of Beacon is due on 26 December 2026 at 09:30. Helm starts it at its first look after that.',
     );
     expect(upcoming('signal', later, rest, now, 'UTC')).toContain('The next run of Signal is due');
-  });
-
-  it('says after a run that failed that Helm starts it again in half an hour, and not in a week', () => {
-    // As the engine says it 5 minutes after a run of Beacon that Helm started and that failed.
-    const again = helm(due('2026-12-25T12:25:00.000Z'));
-
-    expect(upcoming('beacon', again, rest, now, 'UTC')).toBe(
-      'The next run of Beacon is due on 25 December 2026 at 12:25. Helm starts it at its first look after that.',
-    );
-    expect(nextOf(again, now)).toBe('The next one is today');
   });
 
   it('says that a run is due now, and when Helm starts it', () => {

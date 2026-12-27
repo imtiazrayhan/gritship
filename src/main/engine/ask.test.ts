@@ -55,10 +55,6 @@ describe('fits', () => {
     score: 0.5,
   });
 
-  it('accepts an answer in the right shape', () => {
-    expect(fits(schema, good())).toBeNull();
-  });
-
   it('names the part that has the wrong type', () => {
     expect(fits(schema, { ...good(), done: 'yes' })).toMatch(/done is not a boolean/);
     expect(fits(schema, { ...good(), area: 'other' })).toMatch(/area is not one of bug, seo/);

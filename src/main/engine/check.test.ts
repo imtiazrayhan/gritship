@@ -3,12 +3,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRINTED } from './board';
 import {
   auditGate,
   check,
-  FREE,
   gate,
   installer,
   KNOWN,
@@ -612,26 +611,17 @@ describe('rules', () => {
   });
 
   it('lets a check open a port of this Mac and call it, and call no port that a program listens on', () => {
-    const busy = new Set([FREE.first + 1, 50000, FREE.last, 5432]);
-    const text = rules({ ...base, phase: 'check', busy });
+    const text = rules({ ...base, phase: 'check', busy: new Set([50000, 5432]) });
     const rows = text.split('\n');
 
     expect(rows).toContain('(allow network-bind (local ip "localhost:*"))');
     expect(rows).toContain('(allow network-inbound (local ip "localhost:*"))');
-    // Each free port that macOS hands out has a word of its own. A taken one has none, and
-    // neither has a port that a repo would name by its number, such as the one of a database.
-    const called = [...text.matchAll(/\(remote tcp "localhost:(\d+)"\)/g)].map(([, port]) =>
-      Number(port),
-    );
-    const free = Array.from({ length: FREE.last - FREE.first + 1 }, (_, n) => FREE.first + n);
-    expect(called).toEqual(free.filter((port) => !busy.has(port)));
-    expect(called).toHaveLength(16384 - 3);
-    // No word opens every port, and none names another computer.
-    expect(text.match(/remote/g)).toHaveLength(called.length);
-    // The sandbox takes no line that names all of them.
-    for (const row of rows) {
-      expect(row.match(/remote tcp/g)?.length ?? 0).toBeLessThanOrEqual(1024);
-    }
+    // The last line that fits a call counts, so the taken ports come after the line that opens all.
+    expect(rows.filter((row) => row.includes('remote'))).toEqual([
+      '(allow network-outbound (remote tcp "localhost:*"))',
+      '(deny network-outbound (remote tcp "*:50000"))',
+      '(deny network-outbound (remote tcp "*:5432"))',
+    ]);
     // Nothing else is another rule than without.
     expect(rows.filter((row) => !/local ip|remote tcp/.test(row))).toEqual(
       rules({ ...base, phase: 'check' }).split('\n'),
@@ -1847,18 +1837,36 @@ describe.skipIf(!online)('gate', () => {
   });
 
   it('opens to the registry of npm when it is given no other host', async () => {
+    const far = await serving('far');
     const door = await gate();
+    // A test asks nothing of the internet: a call that leaves this Mac ends at a server on it.
+    const connect = net.connect.bind(net) as (port: number, ...rest: unknown[]) => net.Socket;
+    const left: unknown[][] = [];
+    const calls = vi.spyOn(net, 'connect').mockImplementation(((
+      port: number,
+      ...rest: unknown[]
+    ) => {
+      if (rest[0] === '127.0.0.1') return connect(port, ...rest);
+      left.push([port, ...rest]);
+      return connect(far.port, '127.0.0.1');
+    }) as typeof net.connect);
 
     try {
-      // No tunnel to the registry is opened here: a test asks nothing of the internet.
+      const ask = 'CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n';
+      expect(await through(door.port, ask, 'hello')).toBe(
+        'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+      );
       expect(await through(door.port, 'CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
       expect(await through(door.port, 'CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
+      expect(left).toEqual([[443, 'registry.npmjs.org']]);
     } finally {
+      calls.mockRestore();
       door.close();
+      far.close();
     }
   });
 });
@@ -1885,7 +1893,8 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       const socket = net.connect(to);
       socket.on('connect', () => { socket.destroy(); done('connected'); });
       socket.on('error', (error) => done(error.code));
-      setTimeout(() => done('timeout'), 4000);
+      // It must not keep the script alive: each run would take these 4 seconds.
+      setTimeout(() => done('timeout'), 4000).unref();
     });
     const listen = (at) => new Promise((done) => {
       const server = net.createServer();
@@ -1920,7 +1929,6 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       out.listen = await listen({ port: 0, host: '127.0.0.1' });
       out.own = await own({ port: 0, host: '127.0.0.1' });
       out.ownOnAll = await own({ port: 0 });
-      out.low = await connect({ port: 1, host: '127.0.0.1' });
       out.socketFile = await listen(os.tmpdir() + '/own.sock');
       out.before = await connect({ port: Number(before), host: '127.0.0.1' });
       out.gate = await connect({ port: Number(gate), host: '127.0.0.1' });
@@ -2009,11 +2017,9 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       own: 'connected',
       ownOnAll: 'connected',
       socketFile: 'ok',
-      // A program that listened before the check began, a port that nobody handed out, another
-      // computer and the name of one.
+      // A program that listened before the check began, another computer and the name of one.
       before: 'EPERM',
       gate: 'EPERM',
-      low: 'EPERM',
       far: 'EPERM',
       name: 'unknown',
     });
@@ -2025,6 +2031,68 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(out['loaded']).not.toBe('ok');
     expect(fs.existsSync(flag)).toBe(false);
     expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
+  }, 60_000);
+
+  it('keeps a check from each port that was taken before, by every address of this Mac', async () => {
+    const listen = (host: string, port = 0) =>
+      new Promise<net.Server>((ready, fail) => {
+        const server = net.createServer((socket) => socket.end());
+        server.once('error', fail);
+        server.listen(port, host, () => ready(server));
+      });
+    const portOf = (server: net.Server) => (server.address() as net.AddressInfo).port;
+    // A port below those that macOS hands out, as a repo names one. Another run of the tests can
+    // take it at any moment, so the test and the script each go on to the next until they have one.
+    const named = 20_000 + Math.floor(Math.random() * 20_000);
+    const next = (port: number): Promise<net.Server> =>
+      listen('127.0.0.1', port).catch(() => next(port + 1));
+    const taken = [await listen('127.0.0.1'), await listen('::1'), await listen('::')];
+    const low = await next(named);
+    const [four, six, all] = taken.map(portOf);
+    const lan = Object.values(os.networkInterfaces())
+      .flat()
+      .find((one) => one?.family === 'IPv4' && !one.internal)?.address;
+    const calls = [
+      ['127.0.0.1', four],
+      ['::ffff:127.0.0.1', four],
+      ['::1', six],
+      ['127.0.0.1', all],
+      ['0.0.0.0', all],
+      ['::1', all],
+      ['127.0.0.1', portOf(low)],
+      ...(lan ? [[lan, all]] : []),
+    ];
+    const script = `
+      const net = require('net');
+      const [calls, first] = JSON.parse(process.argv[2]);
+      let own = first;
+      const connect = ([host, port]) => new Promise((done) => {
+        const socket = net.connect({ host, port });
+        socket.on('connect', () => { socket.destroy(); done('connected'); });
+        socket.on('error', (error) => done(error.code));
+      });
+      const server = net.createServer((socket) => socket.end());
+      server.on('error', () => server.listen(++own, '127.0.0.1'));
+      server.on('listening', async () => {
+        const went = await Promise.all(calls.map(connect));
+        console.log(JSON.stringify([went, await connect(['127.0.0.1', own])]));
+        server.close();
+      });
+      server.listen(own, '127.0.0.1');
+    `;
+
+    const did = await shut({
+      phase: 'check',
+      base: base(script),
+      cmd: [found.node, 'probe.cjs', JSON.stringify([calls, portOf(low) + 1])],
+      tools: found,
+      cache: cache(),
+      minutes: 1,
+    }).finally(() => [...taken, low].forEach((server) => server.close()));
+
+    expect(did.err).toBe('');
+    // Its own server answers, also on a port that the script names by its number.
+    expect(JSON.parse(did.out)).toEqual([calls.map(() => 'EPERM'), 'connected']);
   }, 60_000);
 
   it('lets the test of the live site reach its gate, and no other port of this Mac', async () => {

@@ -79,6 +79,7 @@ npm test         # runs the tests
 npm run lint     # ESLint and Prettier
 npm run build    # type check, then a production build in out/
 npm run dist     # the build, packed into a .dmg in dist/; publishes nothing
+node test/plant.mts faults.mjs  # breaks lines of the code, each in a copy, and says which ones no test notices
 ```
 
 The app's code is in `src/`. The website is in `site/`: the landing page, and the docs in `site/docs`. Its pages are written by hand, with no build step. `test/site.test.ts` checks that their links lead somewhere.
