@@ -44,6 +44,14 @@ function allowed(tools: readonly string[], sites?: readonly string[]): string {
   ].join(',');
 }
 
+/**
+ * How much a model thinks before it answers. The names of the Gemini models hold their level, and
+ * a model of Claude gets the level of the one that does the same work: Opus writes and reads
+ * code, and Sonnet does the work on the board. Without a level both would think at `medium`, and
+ * a later Claude Code can have another one.
+ */
+const effortOf = (model: string) => (model.includes('opus') ? 'high' : 'medium');
+
 /** A line of what Claude Code printed, when it is a record. */
 function record(line: string): Record<string, unknown> | null {
   try {
@@ -262,6 +270,8 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
       // The servers of a company start with every job. Their tools are taken out by name.
       ...(fs.existsSync(managed) ? ['--disallowedTools', 'mcp__*'] : ['--strict-mcp-config']),
       '--no-session-persistence',
+      // A request is a request, also when its first letter is a slash.
+      '--disable-slash-commands',
       // Nobody is there to answer, so whatever would ask for permission is refused.
       '--permission-prompts',
       'none',
@@ -272,6 +282,8 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
       ...dirs.flatMap((dir) => ['--add-dir', dir]),
       '--model',
       model,
+      '--effort',
+      effortOf(model),
       // A line for each step, and the answer as the last one. Only this form has the line
       // about the limits of the plan. Claude Code gives it to a job only together with --verbose.
       '--output-format',
