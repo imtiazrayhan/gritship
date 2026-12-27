@@ -23,8 +23,19 @@ export type Undone =
   | 'many'
   /** The message is too long for it. `detail` is the number of letters that it may have. */
   | 'long'
-  /** The task has as many comments of the owner as it may have. `detail` is that number. */
+  /**
+   * The task has as many comments of the owner as it may have, or the agent may add nothing more to
+   * what is open already. `detail` is that number.
+   */
   | 'full'
+  /** The run would have to read or search the web, and Claude Code is not ready. */
+  | 'web'
+  /** The project was not read yet, so no run can begin. */
+  | 'unread'
+  /** The file signal.json cannot be read, so Signal does not begin. */
+  | 'unreadable'
+  /** Signal proposed as many people today as it may in a day. `detail` is that number. */
+  | 'day'
   /** Anything else. `detail` holds the reason. */
   | 'failed'
   | Unstarted;
@@ -38,9 +49,11 @@ export type Led =
   | { did: 'kept'; all?: true }
   /**
    * A run of the agent began, with the message as what it looks at first. `ended` is the moment
-   * that its tasks or drafts carry. It is not there while the agent runs.
+   * that its tasks or drafts carry. It is not there while the agent runs. `proposed` is the moment
+   * that the new pages of Beacon carry: it looks for them in a job of its own, after the check of
+   * the pages. Omitted for a run without such a look, or whose look failed.
    */
-  | { did: 'ran'; ended?: string }
+  | { did: 'ran'; ended?: string; proposed?: string }
   /** The message stands under this task as a comment of the owner. */
   | { did: 'noted'; task: number }
   /** The message is a new task of the owner. */

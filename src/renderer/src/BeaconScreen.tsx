@@ -4,7 +4,7 @@ import { AgentScreen } from './AgentScreen';
 import { halt, offer, told, type Line, type Now } from './beaconing';
 import { changes } from './counting';
 import { working, type Screen } from './desk';
-import { Every } from './Lead';
+import { Every, Give } from './Lead';
 import { Badge, Panel, Rows, Two, type Stat } from './Parts';
 import { blocked } from './reading';
 import { to } from './route';
@@ -95,6 +95,9 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       ]
     : [];
 
+  /** What both switches are told. */
+  const given = { release: project.repo ? facts.release : null, doing: doing.helm ?? null };
+
   return (
     <AgentScreen
       desk={desk}
@@ -139,14 +142,25 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       }
       switches={
         helm && (
-          <Every
-            which="beacon"
-            helm={helm}
-            release={project.repo ? facts.release : null}
-            doing={doing.helm ?? null}
-            works={{ atWork: works.beacon, stop: blocked(project, ai) }}
-            run={acts.turn}
-          />
+          <>
+            <Every
+              which="beacon"
+              {...given}
+              helm={helm}
+              works={{ atWork: works.beacon, stop: blocked(project, ai) }}
+              run={acts.turn}
+            />
+            {helm.beacon.on && (
+              <Give
+                worker="beacon"
+                {...given}
+                helm={helm}
+                smith={beacon?.work ?? { task: null, step: null }}
+                tasks={facts.board?.tasks ?? []}
+                give={(on) => acts.turn('content', on)}
+              />
+            )}
+          </>
         )
       }
     />

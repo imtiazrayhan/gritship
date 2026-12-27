@@ -114,6 +114,11 @@ export interface Bridge {
     radar(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Beacon run for a project by itself, while Helm is on too. */
     beacon(name: string, on: boolean): Promise<Helm>;
+    /**
+     * Switches on or off that Helm gives Beacon content tasks of a project by itself. It does so
+     * only while Helm and the switch for the runs of Beacon are on too.
+     */
+    content(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
     /**
@@ -123,8 +128,9 @@ export interface Bridge {
     quiet(name: string, quiet: Quiet | null): Promise<Helm>;
     /**
      * Says whether Forge starts the work of a new project, where `asks` says that the owner is to be
-     * asked. A yes switches on that Helm gives Forge tasks, and Helm gives it one at once. The first
-     * answer settles the question. Any other changes nothing.
+     * asked. A yes switches on that Helm gives Forge tasks, and Beacon content tasks where Helm has
+     * Beacon run, and Helm gives them one at once. The first answer settles the question. Any other
+     * changes nothing.
      */
     answer(name: string, start: boolean): Promise<Helm>;
     /**
@@ -132,7 +138,10 @@ export interface Bridge {
      * Helm has other agents work: the round ends when the last of them is done.
      */
     round(name: string): Promise<Helm>;
-    /** Turns Helm autopilot off across every project. Returns how many projects were paused. */
+    /**
+     * Turns Helm autopilot off across every project. Returns how many projects were paused, and
+     * rejects with the names of those for which Helm can still be on.
+     */
     pauseAll(): Promise<number>;
   };
   forge: {
@@ -147,6 +156,11 @@ export interface Bridge {
      * the change while one fails because of it, on the user's plan. This can take minutes.
      */
     mend(name: string, id: number): Promise<Forging>;
+    /**
+     * Has the agent that made the change of a task revise it, as the newest words of the user under
+     * the task ask, on the user's plan. The change stays when that fails. This can take minutes.
+     */
+    revise(name: string, id: number): Promise<Forging>;
     /** Takes the change of a task away: its folder, its branch and its line on the task. */
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */
@@ -195,7 +209,7 @@ export interface Bridge {
     speed(name: string, on: boolean, url: string): Promise<Timed>;
   };
   release: {
-    /** Whether Forge releases by itself for a project, and the live page that it tests then. */
+    /** Whether Forge and Beacon release by themselves for a project, and the live page that it tests then. */
     known(name: string): Promise<Release>;
     /**
      * Switches the release on or off for a project. To switch it on, GritShip looks at the

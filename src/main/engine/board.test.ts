@@ -774,12 +774,14 @@ describe('run', () => {
     // The models are asked for first, so the job is given a moment later.
     await expect.poll(() => jobs.length).toBe(1);
     expect(known('thing', root).running).toBe(true);
+    expect(known('thing', root).since).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(known('example.com', root).running).toBe(false);
     answer({ value: found(), by: 'claude' });
 
     expect(await one).toEqual(await two);
     expect(jobs).toHaveLength(1);
     expect(known('thing', root).running).toBe(false);
+    expect(known('thing', root)).not.toHaveProperty('since');
     expect(known('thing', root).tasks).toHaveLength(2);
   });
 
@@ -1741,6 +1743,33 @@ describe('forged', () => {
       { made: 0, stop: null },
       { made: 1.5 },
       { stop: 'tired' },
+    ]) {
+      expect(read(bad)).toEqual(change());
+    }
+  });
+
+  it('keeps why a change was not revised', () => {
+    const root = projects();
+    const read = (unrevised: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), unrevised } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const at = '2026-12-25T10:20:00.000Z';
+
+    for (const stop of ['blocked', 'same', 'later', 'failed'] as const) {
+      const none = { at, stop, detail: 'claude: out of quota' };
+      expect(read(none)).toEqual(change({ unrevised: none }));
+    }
+    expect(read({ at, stop: 'same' })).toEqual(
+      change({ unrevised: { at, stop: 'same', detail: null } }),
+    );
+    // Changed by hand: without a date or a reason it says nothing, and the change stays.
+    for (const bad of [
+      'no',
+      { stop: 'same' },
+      { at },
+      { at, stop: 'marks' },
+      { at: 'x', stop: 'same' },
     ]) {
       expect(read(bad)).toEqual(change());
     }
@@ -2870,6 +2899,39 @@ describe('settle', () => {
       old(2, { by: 'you' }),
       old(3),
     ]);
+  });
+
+  it('leaves a task alone that the owner changed while Helm worked', () => {
+    const root = projects();
+    const notes = [mine('First.')];
+    const ids = [1, 2, 3, 4, 5];
+    const now = [
+      old(1, { notes, title: 'My own title' }),
+      old(2, { notes, priority: 'p3' }),
+      old(3, { notes, kind: 'content' }),
+      old(4, { notes, auto: true }),
+      old(5, { notes, closed: done }),
+    ];
+    putBoard(root, { tasks: now, last: null });
+
+    const { changed, settled } = settle(
+      'thing',
+      ids.map((id) =>
+        decision(id, {
+          title: 'The title of Helm',
+          priority: 'p1',
+          kind: 'code',
+          auto: false,
+          status: 'open',
+        }),
+      ),
+      ids.map((id) => old(id, { notes })),
+      'claude',
+      root,
+    );
+
+    expect(settled).toBe(0);
+    expect(after(changed).tasks).toEqual(now);
   });
 
   it('settles a task under which Forge or Beacon wrote while Helm worked', () => {

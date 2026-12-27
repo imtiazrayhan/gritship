@@ -56,7 +56,7 @@ export const LEAD =
 
 /** Said under the form: what a new project starts without another press, and what never happens by itself. */
 export const STARTS =
-  'GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before Forge changes code and opens pull requests on your repo, and nothing is merged.';
+  'GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before an agent changes files and opens pull requests on your repo, and nothing is merged.';
 
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
 export const dated = (at: string, zone?: string): string =>

@@ -43,6 +43,7 @@ import {
   type Filer,
   type Look,
   type Looked,
+  going,
 } from './board';
 import { alerts, issues, runs } from './github';
 import { mails, type Inbox } from './gmail';
@@ -127,7 +128,7 @@ export function brief(
 }
 
 /** One agent as agents.json holds it. */
-type Held = Omit<Agent, 'running'>;
+type Held = Omit<Agent, 'running' | 'since'>;
 
 /** What agents.json holds. */
 interface Saved {
@@ -237,7 +238,7 @@ function save(folder: string, saved: Saved): void {
 }
 
 /** The runs that are going on, by project folder and number of the agent. Radar and Beacon have their own. */
-const running = new Map<string, Promise<Ran>>();
+const running = new Map<string, { since: string; done: Promise<Ran> }>();
 const keyOf = (folder: string, id: number) => path.join(folder, String(id));
 
 /** `ended` is how a run ended just now. The file does not know of one that never began. */
@@ -247,7 +248,7 @@ function agentsOf(folder: string, ended?: { id: number; last: Ran }): Agents {
     agents: (saved?.agents ?? []).map((agent) => ({
       ...agent,
       last: ended?.id === agent.id ? ended.last : agent.last,
-      running: running.has(keyOf(folder, agent.id)),
+      ...going(running.get(keyOf(folder, agent.id))),
     })),
     readable: saved !== null,
     limits: LIMITS,
@@ -422,13 +423,14 @@ export async function run(
   const agent = load(folder)?.agents.find((one) => one.id === id);
   if (!agent) return agentsOf(folder);
   const key = keyOf(folder, agent.id);
-  let going = running.get(key);
-  if (!going) {
+  let now = running.get(key);
+  if (!now) {
     const looks = [...(agent.github ? at.looks : []), ...(agent.gmail ? [mails(at.inbox)] : [])];
-    going = withScope(project.name, () =>
+    const done = withScope(project.name, () =>
       once(project, folder, { ...at, looks }, filer(agent)),
     ).finally(() => running.delete(key));
-    running.set(key, going);
+    now = { since: new Date().toISOString(), done };
+    running.set(key, now);
   }
-  return agentsOf(folder, { id: agent.id, last: await going });
+  return agentsOf(folder, { id: agent.id, last: await now.done });
 }

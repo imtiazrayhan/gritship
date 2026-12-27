@@ -254,15 +254,16 @@ export interface Helm {
   agents: { id: number; next: Due }[];
   forge: Giving;
   /**
-   * Whether Helm gives Beacon content tasks for this project by itself, and what comes next.
-   * Controlled by Beacon's autopilot switch. Present when relevant on repo projects.
+   * Whether Helm gives Beacon content tasks for this project by itself, and what comes next. On only
+   * while the switch for the runs of Beacon is on too. Present when relevant on repo projects.
    */
   content?: Giving;
   pace: Pace;
   /** There only while the first run of a new project goes on, waits for its turn, or is asked about. */
   first?: First;
   /**
-   * There only for a new project whose owner did not say yet whether Forge starts the work. True
+   * There only for a new project whose owner did not say yet whether Forge starts the work, and
+   * Beacon the content work where Helm has it run. True
    * while the owner is to be asked: the first round is over, and a task is open.
    */
   asks?: boolean;

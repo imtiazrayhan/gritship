@@ -268,13 +268,22 @@ describe('View', () => {
         expect(html.match(/class="panel start-forge"/g), name).toHaveLength(1);
         expect(title(html), name).toEqual([name]);
         const box = banner(html);
-        expect(filled(box), name).toEqual([['Start Forge now', true]]);
+        // Helm has Beacon run here, so the answer is for its content tasks too.
+        expect(filled(box), name).toEqual([['Start both now', true]]);
         expect(
           [...box.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, words]) => words),
-        ).toEqual(['Start Forge now', 'Leave Forge off']);
+        ).toEqual(['Start both now', 'Leave both off']);
         expect(box).toContain('href="#/p/thing/tasks"');
         expect(box).toContain('Review tasks first');
       }
+    });
+
+    it('names Forge alone where Helm does not have Beacon run', () => {
+      const off = { ...asked, helm: { ...asked.helm, beacon: { ...helm.beacon, on: false } } };
+      const box = banner(drawn({ on: 'overview' }, off));
+      expect(box).toContain('Start Forge now');
+      expect(box).toContain('Leave Forge off');
+      expect(box).not.toContain('Beacon');
     });
 
     it('names the banner by its title, and has it described by what follows from a yes', () => {

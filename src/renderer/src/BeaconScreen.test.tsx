@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../shared/activity';
 import type { Ran } from '../../shared/board';
+import type { Helm } from '../../shared/helm';
 import {
   at,
   filled,
@@ -90,7 +91,7 @@ describe('the screen of Beacon', () => {
 
   it('has the switch with which Helm starts it, and says in the open why that does nothing', () => {
     const html = drawn(known);
-    expect(switches(html)).toEqual([['Helm has Beacon run for this project by itself', true]]);
+    expect(switches(html)[0]).toEqual(['Helm has Beacon run for this project by itself', true]);
     expect(seen(html)).toContain('Run every week');
     expect(seen(html)).toContain('Helm starts Beacon when its last run is 7 days old.');
     expect(seen(html)).not.toContain('The next run of Beacon is due on');
@@ -98,6 +99,23 @@ describe('the screen of Beacon', () => {
 
     const off = drawn({ ...known, helm: { ...helm, on: false } });
     expect(seen(off)).toContain('Helm is off, so it starts no run of Beacon now.');
+  });
+
+  it('has a switch of its own for the content tasks, with the warning that a change can go live', () => {
+    const label = 'Helm gives Beacon content tasks of this project by itself';
+    const content = { on: true, next: null, today: 0, again: null };
+    const live = { on: true, url: 'https://thing.example/' };
+    const lead = (more: Partial<Helm>) => ({ ...known, helm: { ...helm, ...more } });
+
+    expect(switches(drawn(known))[1]).toEqual([label, false]);
+    expect(seen(drawn(known))).toContain('Take content tasks from Helm');
+    expect(whole(drawn(known))).toContain('pushes its branch to GitHub');
+    expect(switches(drawn(lead({ content })))[1]).toEqual([label, true]);
+    expect(seen(drawn({ ...known, release: live }))).toContain('Caution: the release is switched');
+    // Without its runs Helm gives it nothing, and a website has no such task.
+    const none = { ...helm.beacon, on: false };
+    expect(switches(drawn(lead({ beacon: none })))).toHaveLength(1);
+    expect(switches(drawn(known, { project: website }))).toHaveLength(1);
   });
 
   it('lists its runs, and folds away how the last one ended and what a run does', () => {

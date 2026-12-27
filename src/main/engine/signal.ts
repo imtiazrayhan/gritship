@@ -27,7 +27,7 @@ import type {
 } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { write } from './atomic';
-import { data, isDate, lines, object, text } from './board';
+import { data, going, isDate, lines, object, text } from './board';
 import { told } from './direct';
 import { withScope } from './exec';
 import { note } from './log';
@@ -710,7 +710,7 @@ async function once(project: Project, folder: string, io: Io): Promise<Sought> {
 }
 
 /** The runs that are going on, by project folder. */
-const running = new Map<string, Promise<Sought>>();
+const running = new Map<string, { since: string; done: Promise<Sought> }>();
 
 const signalOf = (folder: string, now: Date, last?: Sought): Signal => {
   const saved = load(folder);
@@ -722,7 +722,7 @@ const signalOf = (folder: string, now: Date, last?: Sought): Signal => {
       ...(!draft.closed && !linkOf(draft).whole && { long: true as const }),
     })),
     last: last ?? saved?.last ?? null,
-    running: running.has(folder),
+    ...going(running.get(folder)),
     room: saved ? roomOf(saved.drafts, now) : 0,
     readable: saved !== null,
     limits: LIMITS,
@@ -761,14 +761,15 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
   const project = find(name, at.root);
   if (!project) return nothing(no(at.now(), 'unknown'));
   const folder = path.join(at.root, project.name);
-  let going = running.get(folder);
-  if (!going) {
-    going = withScope(project.name, () => once(project, folder, at)).finally(() =>
+  let now = running.get(folder);
+  if (!now) {
+    const done = withScope(project.name, () => once(project, folder, at)).finally(() =>
       running.delete(folder),
     );
-    running.set(folder, going);
+    now = { since: at.now().toISOString(), done };
+    running.set(folder, now);
   }
-  return signalOf(folder, at.now(), await going);
+  return signalOf(folder, at.now(), await now.done);
 }
 
 const not = <Why extends Unsent>(why: Why, detail: string | null = null) => ({

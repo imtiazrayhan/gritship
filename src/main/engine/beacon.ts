@@ -26,6 +26,7 @@ import {
   type Filer,
   type Look,
   type Looked,
+  going,
 } from './board';
 import { withScope } from './exec';
 import { knownFor, workContent } from './forge';
@@ -164,7 +165,7 @@ interface Given {
 type Ended = { last: Ran; topics: Ran | null };
 
 /** The runs that are going on, by project folder. Radar has its own, and can run meanwhile. */
-const running = new Map<string, Promise<Ended>>();
+const running = new Map<string, { since: string; done: Promise<Ended> }>();
 
 const nothing = (last: Ran | null): Beacon => ({
   last,
@@ -215,21 +216,22 @@ export async function run(name: unknown, io: Partial<Io & Given> = {}): Promise<
     return nothing({ ok: false, at: new Date().toISOString(), why: 'unknown', detail: null });
   }
   const folder = path.join(at.root, project.name);
-  let going = running.get(folder);
-  if (!going) {
-    going = withScope(project.name, () => both(project, folder, at)).finally(() =>
+  let now = running.get(folder);
+  if (!now) {
+    const done = withScope(project.name, () => both(project, folder, at)).finally(() =>
       running.delete(folder),
     );
-    running.set(folder, going);
+    now = { since: new Date().toISOString(), done };
+    running.set(folder, now);
   }
   // What stood in the way before a part began is said here, and is not in the file. A look that
   // did not begin at all says nothing new: the file has how the last one ended.
-  const { last, topics } = await going;
+  const { last, topics } = await now.done;
   const active = knownFor('beacon', project.name, at.root);
   return {
     last,
     topics: topics ?? load(folder).topics,
-    running: running.has(folder),
+    ...going(running.get(folder)),
     ...(active.task !== null ? { work: active } : {}),
     limits: LIMITS,
   };
@@ -249,7 +251,7 @@ export function known(name: unknown, root = projectsRoot): Beacon {
   const active = knownFor('beacon', project.name, root);
   return {
     ...load(folder),
-    running: running.has(folder),
+    ...going(running.get(folder)),
     ...(active.task !== null ? { work: active } : {}),
     limits: LIMITS,
   };

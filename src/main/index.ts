@@ -56,6 +56,7 @@ import {
   preview,
   publish,
   recheck,
+  revise,
   rewatch,
   work,
 } from './engine/forge';
@@ -69,6 +70,7 @@ import {
   tick,
   turn,
   turnBeacon,
+  turnContent,
   turnForge,
   turnRadar,
   turnSignal,
@@ -334,7 +336,14 @@ function freshMenu(): void {
       show: () => void showWindow(),
       openProject: (projectName) => void showWindow(`#/p/${encodeURIComponent(projectName)}`),
       pauseAll: () => {
-        pauseAll();
+        try {
+          pauseAll();
+        } catch (error) {
+          dialog.showErrorBox(
+            'GritShip could not pause every project.',
+            error instanceof Error ? error.message : String(error),
+          );
+        }
         freshMenu();
       },
       notifications: (on) => {
@@ -546,6 +555,7 @@ function start(): void {
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:radar', (name, on) => turnRadar(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
+  answer('helm:content', (name, on) => turnContent(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
   // Two times of the day are taken, or null, and nothing else.
   answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
@@ -554,14 +564,17 @@ function start(): void {
     round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),
   );
   answer('helm:pause-all', () => {
-    const paused = pauseAll();
-    freshMenu();
-    return paused;
+    try {
+      return pauseAll();
+    } finally {
+      freshMenu();
+    }
   });
   answer('forge:known', (name) => forgeOf(name));
   answer('forge:work', (name, id) => work(name, id));
   answer('forge:check', (name, id) => recheck(name, id));
   answer('forge:mend', (name, id) => mend(name, id));
+  answer('forge:revise', (name, id) => revise(name, id));
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));

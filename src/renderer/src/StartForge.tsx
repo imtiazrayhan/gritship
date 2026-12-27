@@ -5,7 +5,8 @@ import { to } from './route';
 import { question } from './starting';
 
 /**
- * Non-blocking decision banner asking once whether Forge starts coding on a new project.
+ * Non-blocking decision banner asking once whether Forge starts coding on a new project, and Beacon
+ * writing where Helm has it run.
  * Users can browse tasks first without dismissing or accidentally answering with Escape.
  */
 export function StartForge({ desk, state }: Pick<Screen, 'desk' | 'state'>) {
@@ -49,7 +50,7 @@ function Banner({
             disabled={doing.answer}
             onClick={() => answer(true)}
           >
-            Start Forge now
+            {`Start ${asked.who} now`}
           </button>
           <a className="button" href={to(desk.project.name, { on: 'tasks', tab: 'open' })}>
             Review tasks first
@@ -60,7 +61,7 @@ function Banner({
             disabled={doing.answer}
             onClick={() => answer(false)}
           >
-            Leave Forge off
+            {`Leave ${asked.who} off`}
           </button>
         </div>
       </div>

@@ -60,7 +60,7 @@ function Came({
             href: to(project.name, { on: 'drafts', tab: 'waiting', id: draft.id }),
             cells: [<Two title={draft.subject} sub={`Draft for ${draft.site}`} />],
           }))
-        : added(board?.tasks ?? [], chat.who, led.ended).map((one) => ({
+        : added(board?.tasks ?? [], chat.who, led.ended, led.proposed).map((one) => ({
             key: one.id,
             href: to(project.name, { on: 'task', id: one.id }),
             cells: [<Two title={one.title} sub={`Task ${one.id}, ${one.priority}`} />],
@@ -73,7 +73,7 @@ function Came({
       </div>
     );
   }
-  const line = came(led, name);
+  const line = came(led, name, chat.who);
   if (!line) return null;
   const works =
     led.did === 'began' &&

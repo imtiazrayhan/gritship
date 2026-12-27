@@ -1,7 +1,7 @@
 // The shared pieces, drawn as text without a window. They hold the markup that the tests of the
 // parts read: how a switch is written, which class a line has, and what is a link.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Badge,
   By,
@@ -275,10 +275,22 @@ describe('the small pieces', () => {
     );
   });
 
-  it('formats and renders an elapsed live run clock', () => {
+  it('write a time in a short form', () => {
     expect(formatElapsed(0)).toBe('0s');
     expect(formatElapsed(45_000)).toBe('45s');
     expect(formatElapsed(135_000)).toBe('2m 15s');
-    expect(renderToStaticMarkup(<Elapsed since={1000} />)).toContain('Running · 0s');
+  });
+
+  // The screen can be opened long after the job began, and then the clock does not start at 0.
+  it('say how long a job goes on, and no time while nobody knows when it began', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T13:41:00.000Z') });
+    const clock = (since?: string) => renderToStaticMarkup(<Elapsed since={since} />);
+    try {
+      expect(clock('2026-12-25T13:30:00.000Z')).toContain('>Running · 11m 0s<');
+      expect(clock('2026-12-25T13:41:00.000Z')).toContain('>Running · 0s<');
+      expect(clock()).toContain('>Running<');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

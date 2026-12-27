@@ -26,6 +26,7 @@ import {
   Rows,
   Said,
   Stats,
+  Stop,
   Two,
 } from './Parts';
 import { filer } from './planning';
@@ -178,11 +179,7 @@ export function OverviewScreen({
   return (
     <>
       <Head title="Overview" sub={today()}>
-        {anyWorking && typeof desk.acts?.stop === 'function' && (
-          <button type="button" className="button" onClick={desk.acts.stop}>
-            Stop running job
-          </button>
-        )}
+        {anyWorking && typeof desk.acts?.stop === 'function' && <Stop stop={desk.acts.stop} />}
         {known && (
           // The filled button of this screen is the one that sends a message.
           <a className="button" href={to(project.name, { on: 'new-task' })}>

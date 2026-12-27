@@ -123,6 +123,10 @@ describe('standing', () => {
       text: 'Forge stopped',
       tone: 'amber',
     });
+    // Helm never takes such a task, so a try for which no AI was there leaves it with the user.
+    expect(of({ outside: { able: true }, auto: false, forged: stopped('later') })?.kind).toBe(
+      'approval',
+    );
     expect(of({ outside: { able: true }, auto: false })).toEqual({
       kind: 'approval',
       text: 'Needs approval',

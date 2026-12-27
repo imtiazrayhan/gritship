@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Entry } from '../../shared/activity';
-import type { Task } from '../../shared/board';
+import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Release } from '../../shared/release';
@@ -32,6 +32,7 @@ import {
   touched,
   upcoming,
   wrong,
+  WRITES,
   type Timer,
 } from './steering';
 import { gist, when } from './telling';
@@ -95,12 +96,15 @@ interface Told {
    */
   release: Release | null;
   /** What the user asked for and what is on its way: a turn of one of the switches, or a look. */
-  doing: 'turn' | 'give' | Timer | 'quiet' | 'look' | null;
+  doing: 'turn' | 'give' | 'content' | Timer | 'quiet' | 'look' | null;
 }
 
 /** True when Helm gives Forge tasks. */
 const gives = ({ helm, release }: Pick<Told, 'helm' | 'release'>) =>
   release !== null && helm.forge.on;
+/** True when Helm gives Beacon content tasks. */
+const writes = ({ helm, release }: Pick<Told, 'helm' | 'release'>) =>
+  release !== null && helm.content?.on === true;
 /** True while a round goes on, also one that the user asked for a moment ago. */
 const atWork = ({ helm, doing }: Pick<Told, 'helm' | 'doing'>) => helm.busy || doing === 'look';
 
@@ -118,7 +122,7 @@ export function Going({
   const quiet = (text: string): Line => ({ text, problem: false });
   const waits = partly(told.helm, gives(told));
   const line = [
-    ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm)))] : []),
+    ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm), writes(told)))] : []),
     ...(stop ? [quiet(stop)] : []),
     ...(waits ? [quiet(waits)] : []),
     ...(said ? [said] : []),
@@ -142,7 +146,7 @@ export function Itself({ turn, ...told }: Told & { turn: (on: boolean) => void }
       <More>
         {[
           duty(helm.pace, helm.radar.on),
-          rhythm(helm.on, helm.pace, gives(told), timed(helm), helm.radar.on),
+          rhythm(helm.on, helm.pace, gives(told), timed(helm), helm.radar.on, writes(told)),
           queue(helm.waits.length, helm.pace),
         ].map((text) => (
           <p className="about" key={text}>
@@ -211,16 +215,18 @@ export function Hours({
 }
 
 /**
- * The switch with which Helm gives Forge tasks. On the screen of Forge. It draws nothing without
- * the release switch.
+ * The switch with which Helm gives Forge tasks, on the screen of Forge, or Beacon content tasks, on
+ * the screen of Beacon. It draws nothing without the release switch.
  */
 export function Give({
+  worker = 'forge',
   smith,
   tasks,
   give,
   ...told
 }: Told & {
-  /** What Forge does now, also when the user started it. */
+  worker?: Worker;
+  /** What that agent does now, also when the user started it. */
   smith: Forge;
   /** The tasks on the board. Helm names a task by its number. */
   tasks: readonly Pick<Task, 'id' | 'title'>[];
@@ -229,18 +235,20 @@ export function Give({
   const { helm, release, doing } = told;
   if (!release) return null;
   const limit = caution(release.on ? release.url : null, release.script);
+  const content = worker === 'beacon';
+  const on = content ? writes(told) : gives(told);
 
   return (
     <Extra
-      title={TAKES}
-      words={share(helm.pace)}
-      label="Helm gives Forge tasks of this project by itself"
-      on={gives(told)}
-      turning={doing === 'give'}
+      title={content ? WRITES : TAKES}
+      words={share(helm.pace, worker)}
+      label={`Helm gives ${content ? 'Beacon content tasks' : 'Forge tasks'} of this project by itself`}
+      on={on}
+      turning={doing === (content ? 'content' : 'give')}
       turn={give}
-      next={ahead(helm, smith, tasks)}
-      able={gets(helm, smith)}
-      long={[...errand(gives(told), helm.pace), ...(limit.problem ? [] : [limit.text])]}
+      next={ahead(helm, smith, tasks, undefined, worker)}
+      able={gets(helm, smith, worker)}
+      long={[...errand(on, helm.pace, worker), ...(limit.problem ? [] : [limit.text])]}
     >
       {limit.problem && <p className="note problem">{limit.text}</p>}
     </Extra>
@@ -270,7 +278,13 @@ export function Every({
       turn={(on) => run(which, on)}
       next={upcoming(which, { ...helm, busy: atWork(told) }, works)}
       able={runs(which, helm, works)}
-      long={routine(which, helm[which].on, helm.pace, gives(told))}
+      long={routine(
+        which,
+        helm[which].on,
+        helm.pace,
+        gives(told),
+        told.release ? writes(told) : undefined,
+      )}
     />
   );
 }

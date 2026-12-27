@@ -13,7 +13,17 @@ import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
 import { noteReady, noteWeek } from './connect';
-import { agree, known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
+import {
+  agree,
+  known as helmOf,
+  PACE,
+  tick,
+  turn,
+  turnBeacon,
+  turnContent,
+  turnForge,
+  turnRadar,
+} from './helm';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
 import { known as releaseOf } from './release';
@@ -608,6 +618,82 @@ describe('the question whether Forge starts the work', () => {
     expect(now().first).toBeUndefined();
     expect(now().forge.on).toBe(false);
     expect(worked()).toBe(0);
+  });
+
+  /** Beacon files one content task that it can do alone, and does it when it gets it. */
+  const writer = async (link = REPO) => {
+    const place = world();
+    const { root, order } = place;
+    const beacon = async (name: string) => {
+      order.push(`beacon ${name}`);
+      const { tasks, last } = boardOf(name, root);
+      const page = { ...tasks[0]!, id: 9, key: 't-9', kind: 'content' as const, auto: true };
+      place.put(name, 'board.json', { tasks: [...tasks, page], last });
+      place.put(name, 'growth.json', { last: ranNow() });
+      return Promise.resolve(beaconOf(name, root));
+    };
+    const beaconWork = (name: string, id: number) => {
+      order.push(`content ${name}`);
+      const did: Forged = {
+        ...({ ok: true, at: new Date().toISOString(), by: 'claude', branch: 'b' } as const),
+        ...{ folder: '~/x', files: [{ path: 'a.html', added: 1, removed: 0 }], more: 0 },
+      };
+      const noted = forged(name, id, did, '', root, 'beacon');
+      if (!noted.ok) throw new Error(noted.why);
+      return Promise.resolve({ ok: true as const, board: noted.board });
+    };
+    const io = { ...place.io.helm, root, beacon, beaconWork };
+    await add(link, { ...place.io, helm: io });
+    await place.over('thing');
+    return {
+      ...place,
+      say: (start: boolean) => agree('thing', start, io),
+      now: () => helmOf('thing', root),
+      wrote: () => order.filter((what) => what === 'content thing').length,
+      looks: async () => {
+        for (let day = 0; day < 4; day++) await tick({ ...io, now: days(day) });
+      },
+    };
+  };
+
+  it('is for the content work of Beacon too, which gets no task before a yes or after a no', async () => {
+    const { say, now, wrote, looks, order } = await writer();
+    expect(order).toContain('beacon thing');
+    await looks();
+    expect(wrote()).toBe(0);
+    expect(now()).toMatchObject({ asks: true, beacon: { on: true }, content: { on: false } });
+
+    say(false);
+    await looks();
+
+    expect(wrote()).toBe(0);
+    // Its look for work goes on.
+    expect(now()).toMatchObject({ beacon: { on: true }, content: { on: false } });
+  });
+
+  it('has Beacon begin at once after a yes, beside Forge', async () => {
+    const { say, now, wrote, order } = await writer();
+
+    expect(say(true)).toMatchObject({ forge: { on: true }, content: { on: true } });
+
+    await vi.waitFor(() => expect(now().rounds).toHaveLength(2));
+    expect(order).toContain('forge thing');
+    expect(wrote()).toBe(1);
+    expect(now().rounds[0]).toMatchObject({ forge: { task: 1 }, content: { task: 9 } });
+  });
+
+  it('gives Beacon no task where the owner switched its runs off before the yes', async () => {
+    const { say, now, wrote, looks, root } = await writer();
+    turnBeacon('thing', false, root);
+
+    say(true);
+    await looks();
+
+    expect(wrote()).toBe(0);
+    // Turned on again, its runs are no yes to the work.
+    turnBeacon('thing', true, root);
+    expect(now()).toMatchObject({ beacon: { on: true }, content: { on: false } });
+    expect(turnContent('thing', true, root).content?.on).toBe(true);
   });
 
   it.each([

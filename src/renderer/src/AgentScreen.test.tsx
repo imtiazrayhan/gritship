@@ -155,7 +155,7 @@ describe('the screen of an agent', () => {
             facts: {
               board,
               log,
-              beacon: { running: true },
+              beacon: { running: true, since: new Date(Date.now() - 65_000).toISOString() },
               forge: { task: null, step: null },
             },
             doing: {},
@@ -167,6 +167,8 @@ describe('the screen of an agent', () => {
         numbers={[]}
       />,
     );
-    expect(html).toContain('>Stop</button>');
+    // It ends the work of the other agents too, and says so.
+    expect(html).toContain('>Stop all running jobs</button>');
+    expect(html).toContain('>Running · 1m 5s<');
   });
 });

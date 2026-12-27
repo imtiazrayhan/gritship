@@ -40,6 +40,7 @@ import type {
   Pictures,
   Unfixed,
   Unpictured,
+  Unrevised,
   Unchecked,
   Undone,
   Unforged,
@@ -534,7 +535,8 @@ function picturesOf(value: unknown): Pictures | null {
 }
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
-const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
+const UNREVISED: readonly Unrevised['stop'][] = ['blocked', 'same', 'later', 'failed'];
+const UNFIXED: readonly Unfixed[] = [...UNREVISED, 'marks', 'time'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
@@ -544,6 +546,12 @@ function fixesOf(value: unknown): Fixes | null {
   // No correction and nothing that stood in its way says nothing.
   if (!made && !stop && !flaky) return null;
   return { made, stop, detail: line(value['detail'], 300) || null, ...(flaky ? { flaky } : {}) };
+}
+
+function unrevisedOf(value: unknown): Unrevised | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const stop = UNREVISED.find((one) => one === value['stop']);
+  return stop ? { at: value['at'], stop, detail: line(value['detail'], 300) || null } : null;
 }
 
 /** One reading of a change, as it was saved. Null when it does not show. */
@@ -742,6 +750,7 @@ export function forgedOf(value: unknown): Forged | null {
     // Checks that do not show are only left out. The change is worth more than their record.
     const checks = checksOf(value['checks']);
     const fixes = fixesOf(value['fixes']);
+    const unrevised = unrevisedOf(value['unrevised']);
     const review = reviewOf(value['review']);
     const held = heldOf(value['held']);
     const pictures = picturesOf(value['pictures']);
@@ -763,6 +772,7 @@ export function forgedOf(value: unknown): Forged | null {
       more: count(value['more']) ?? 0,
       ...(checks ? { checks } : {}),
       ...(fixes ? { fixes } : {}),
+      ...(unrevised ? { unrevised } : {}),
       ...(review ? { review } : {}),
       ...(held.length ? { held } : {}),
       ...(pictures ? { pictures } : {}),
@@ -1340,14 +1350,18 @@ export async function once(
 }
 
 /** The runs that are going on, by project folder. */
-const running = new Map<string, Promise<Ran>>();
+const running = new Map<string, { since: string; done: Promise<Ran> }>();
+
+/** What the page gets of a run: whether one goes on, and since when. */
+export const going = (run: { since: string } | undefined): { running: boolean; since?: string } =>
+  run ? { running: true, since: run.since } : { running: false };
 
 const boardOf = (folder: string, last?: Ran): Board => {
   const saved = load(folder) ?? { tasks: [], last: null };
   return {
     tasks: saved.tasks,
     last: last ?? saved.last,
-    running: running.has(folder),
+    ...going(running.get(folder)),
     room: roomOf(saved.tasks),
     limits: LIMITS,
   };
@@ -1377,14 +1391,15 @@ export async function run(name: unknown, io: Partial<Io> & Extra = {}): Promise<
   const project = find(name, at.root);
   if (!project) return nothing(no('unknown'));
   const folder = path.join(at.root, project.name);
-  let going = running.get(folder);
-  if (!going) {
-    going = withScope(project.name, () => once(project, folder, at)).finally(() =>
+  let now = running.get(folder);
+  if (!now) {
+    const done = withScope(project.name, () => once(project, folder, at)).finally(() =>
       running.delete(folder),
     );
-    running.set(folder, going);
+    now = { since: new Date().toISOString(), done };
+    running.set(folder, now);
   }
-  return boardOf(folder, await going);
+  return boardOf(folder, await now.done);
 }
 
 /** The board of a project as it is now. It asks no AI. */
@@ -1841,9 +1856,9 @@ const PARTS = 3;
 
 /**
  * Puts on the board what Helm decided about the tasks that it was asked about, and its answer
- * under each. `asked` are those tasks as Helm saw them. A task that the owner wrote under since
- * then is left for the next round: Helm did not see those words. `by` is the tool that did
- * Helm's job.
+ * under each. `asked` are those tasks as Helm saw them. A task that the owner wrote under or
+ * changed since then is left for the next round: Helm did not see that. `by` is the tool that
+ * did Helm's job.
  */
 export function settle(
   name: unknown,
@@ -1866,6 +1881,7 @@ export function settle(
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
       if (talkOf(task).length !== talkOf(seen).length) continue;
+      if (wordsIn(task) !== wordsIn(seen)) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,

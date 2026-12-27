@@ -1161,6 +1161,8 @@ export async function check(
         // A script that fails without the change too says nothing about the change. When that
         // cannot be learned, the failure counts as one of the change.
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;
+        // The stop ended that run too, so nobody knows whether the change broke the check.
+        if (halted()) return stopped();
         steps.push({
           name,
           ok,

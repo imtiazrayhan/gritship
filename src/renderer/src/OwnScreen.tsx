@@ -81,6 +81,7 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
             {...its}
             helm={helm}
             gives={project.repo !== null && helm?.forge.on === true}
+            writes={project.repo !== null && helm?.content?.on === true}
             limits={agents.limits}
             services={services}
             locked={state.doing.tend !== undefined}

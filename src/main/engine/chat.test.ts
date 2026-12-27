@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Task } from '../../shared/board';
-import type { Chats, Message } from '../../shared/chat';
+import type { Beacon } from '../../shared/beacon';
+import type { Board, Ran, Task } from '../../shared/board';
+import type { Chats, Message, Named } from '../../shared/chat';
 import type { Forging } from '../../shared/forge';
+import type { Signal } from '../../shared/signal';
 import { add as addAgent, known as agentsOf, remove as removeAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as boardOf, NOTES } from './board';
@@ -546,10 +548,57 @@ describe('what a message leads to', () => {
     await new Promise((done) => setImmediate(done));
     expect(last(after)).toMatchObject({ led: { did: 'ran' } });
     expect(last(known('thing', root))).toMatchObject({
-      led: { did: 'ran', ended: '2026-12-26T10:00:03.000Z' },
+      led: { did: 'ran', ended: '2026-12-26T10:00:02.000Z' },
     });
     // The words were for that run. The next one of Radar is not told them.
     expect(told(path.join(root, 'thing'), 'radar')).toBe('');
+  });
+
+  describe('and when the run is over', () => {
+    const ran = (at: string, more: object = {}) =>
+      ({ ok: true, at, by: 'claude', added: 1, summary: '', ...more }) as Ran;
+    const led = async (who: Named, more: Partial<Io>) => {
+      const root = projects();
+      const { io } = world(root, says('I look now.', 'run'));
+      await said(root, { who }, 'Look for something new now.', { ...io, ...more });
+      await new Promise((done) => setImmediate(done));
+      // As the file has it, after a start of the app too.
+      return last(known('thing', root));
+    };
+    const at = '2026-12-26T10:05:00.000Z';
+    const later = '2026-12-26T10:09:00.000Z';
+    const beacon = (end: object) => ({ beacon: () => Promise.resolve(end as Beacon) });
+
+    it('keeps the moment of the new pages of Beacon beside that of the check', async () => {
+      const both = await led('beacon', beacon({ last: ran(at), topics: ran(later) }));
+      expect(both).toMatchObject({ led: { did: 'ran', ended: at, proposed: later } });
+    });
+
+    // Beacon then says how its last look ended, and the pages of that one are not of this run.
+    it('keeps no moment of an older look, and none of one that failed', async () => {
+      const old = await led('beacon', beacon({ last: ran(later), topics: ran(at) }));
+      expect(old).toHaveProperty('led', { did: 'ran', ended: later });
+      const failed = { ok: false, at: later, why: 'later', detail: null };
+      const half = await led('beacon', beacon({ last: ran(at), topics: failed }));
+      expect(half).toHaveProperty('led', { did: 'ran', ended: at });
+    });
+
+    it('says why, when it never began', async () => {
+      const no = (why: string, detail: string | null = null) => ({ ok: false, at, why, detail });
+      const refused = { did: 'not', what: 'run', task: null };
+      const radar = { radar: () => Promise.resolve({ last: no('full', '40') } as Board) };
+      expect(await led('radar', radar)).toHaveProperty('led', {
+        ...refused,
+        ...{ why: 'full', detail: '40' },
+      });
+      for (const why of ['day', 'unreadable', 'web', 'unread']) {
+        const signal = { signal: () => Promise.resolve({ last: no(why, '5') } as Signal) };
+        expect(await led('signal', signal)).toHaveProperty('led', { ...refused, why, detail: '5' });
+      }
+      // This one began. Its agent keeps the reason, and the chat leads to it.
+      const broke = { radar: () => Promise.resolve({ last: no('later', 'busy') } as Board) };
+      expect(await led('radar', broke)).toHaveProperty('led', { did: 'ran', ended: at });
+    });
   });
 
   it('is a run of an agent of the owner', async () => {

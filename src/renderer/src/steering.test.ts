@@ -163,12 +163,14 @@ describe('rhythm, busy and idle with Beacon and Signal', () => {
 
 describe('routine', () => {
   it('says all that follows from the switch for Beacon, before the user turns it on', () => {
-    expect(routine('beacon', false, pace)).toEqual([
+    expect(routine('beacon', false, pace, false, false)).toEqual([
       'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
-      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
-      'While this switch is on and Helm is on, Helm also gives Beacon open content tasks that Beacon can do alone, without waiting for Forge.',
+      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. After that it looks for pages that the product lacks: GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type, and Claude Code searches the web, on your Claude plan. Each page that it proposes waits for you. A run changes nothing of the product.',
+      'Whether Helm also gives Beacon content tasks to work on, the switch "Take content tasks from Helm" says. It is here while this one is on.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
+    // A website has no content task.
+    expect(routine('beacon', false, pace).join(' ')).not.toContain('content');
     expect(routine('beacon', false, { ...pace, beacon: 14 })[0]).toContain('is 14 days old');
     expect(routine('beacon', false, { ...pace, retry: 45, tries: 4 })[0]).toContain(
       'after 45 minutes. After 4 tries',
@@ -187,14 +189,17 @@ describe('routine', () => {
   });
 
   it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
-    const words = routine('beacon', true, pace, true);
+    const words = routine('beacon', true, pace, true, false);
 
     expect(words).toHaveLength(5);
     expect(words[3]).toBe(
       'Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.',
     );
+    expect(routine('beacon', true, pace, true, true)[3]).toBe(
+      'Helm gives Forge or Beacon tasks too, so Forge or Beacon can begin on a task of Beacon before you read it.',
+    );
     // Signal files no task.
-    expect(routine('signal', true, pace, true)).toEqual(routine('signal', true, pace));
+    expect(routine('signal', true, pace, true, true)).toEqual(routine('signal', true, pace));
   });
 
   it('says that Signal searches the whole web by itself, and that no email is sent', () => {
@@ -348,18 +353,21 @@ describe('coming', () => {
     );
   });
 
-  it('says on the switch of Beacon that it gets no content task any more', () => {
+  it('says on the switch for the content tasks of Beacon that it gets none any more', () => {
     const due = { on: true, next: { ok: true, at: null } as const };
     const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };
     const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due, content };
     const works = { atWork: false, stop: null };
+    const all = { ...helm, forge: { ...content, stopped: 'EPERM' } };
+    const rest = { task: null, step: null };
 
-    expect(upcoming('beacon', helm, works)).toMatch(
-      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\. .* Beacon has not run/,
+    expect(ahead(all, rest, [], 'UTC', 'beacon')).toMatch(
+      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\./,
     );
-    expect(runs('beacon', helm, works)).toBe(false);
-    expect(upcoming('radar', helm, works)).not.toContain('Beacon');
-    expect(runs('radar', helm, works)).toBe(true);
+    expect(gets(all, rest, 'beacon')).toBe(false);
+    // That fault keeps Helm from none of its runs.
+    expect(upcoming('beacon', helm, works)).toMatch(/^Beacon has not run/);
+    expect(runs('beacon', helm, works)).toBe(true);
   });
 });
 
@@ -430,24 +438,56 @@ describe('a weekly limit that Helm leaves to the user', () => {
     }
   });
 
-  it('is said on the switch of Beacon when only a content task waits for it', () => {
-    const said = (content: Giving, saves?: Saving) => {
-      const all = helm({ content, beacon: due(saves) });
-      return [runs('beacon', all, free), upcoming('beacon', all, free, new Date(at), 'UTC')];
+  it('is said on the switch for the content tasks of Beacon when only such a task waits for it', () => {
+    const said = (content: Giving) => {
+      const all = helm({ content, forge: giving({ today: 3 }) });
+      return [gets(all, calm, 'beacon'), ahead(all, calm, [], 'UTC', 'beacon')];
     };
-    const task =
-      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.";
 
     expect(said(giving({ saves: claude }))).toEqual([
       false,
-      `${task} Beacon has not run for this project yet. Helm starts its first run at its next look.`,
+      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.",
     ]);
-    // No task is there, or the limit is said of the run already.
-    expect(said(giving({ saves: claude, next: null }))[0]).toBe(true);
-    expect(said(giving({ saves: claude }), claude)).toEqual([
-      false,
+    // No task is there that the limit holds back.
+    expect(said(giving({ saves: claude, next: null }))[1]).toMatch(
+      /^No open content task fits now\. Helm gives Beacon only a content task that Beacon could do alone/,
+    );
+    const beacon = helm({ beacon: due(claude) });
+    expect(runs('beacon', beacon, free)).toBe(false);
+    expect(upcoming('beacon', beacon, free, new Date(at), 'UTC')).toBe(
       "Claude's weekly limit is 87% used. Helm starts no run of Beacon before Monday at 09:00.",
-    ]);
+    );
+  });
+
+  it('names Beacon beside Forge in what Helm does, only while it gets content tasks', () => {
+    expect(rhythm(true, pace, true, [], false, true)).toContain(
+      'only when a task waits for it or it gives Forge or Beacon a task.',
+    );
+    expect(rhythm(true, pace, false, ['Beacon'], true, true)).toContain(
+      'a run of Radar or Beacon is due, or it gives Beacon a task.',
+    );
+    expect(busy(false, [], true)).toContain('much longer when it gives Beacon a task');
+    expect(idle(0, true, [], false, true)).toBe(
+      'Helm looked. No task waits for it, and it gave Forge or Beacon no task.',
+    );
+    for (const words of [rhythm(true, pace, true), busy(true), idle(0, true)]) {
+      expect(words).not.toContain('Beacon');
+    }
+  });
+
+  it('says of the content tasks of Beacon that they are pushed and get a pull request', () => {
+    const words = errand(false, pace, 'beacon').join(' ');
+    expect(words).toContain(
+      'Helm gives Beacon one task in each round: the most important open content task',
+    );
+    expect(words).toContain('at most 3 times a day');
+    expect(words).toContain('pushes its branch to GitHub. No person reads it before that.');
+    expect(words).toContain('GritShip also makes the pull request');
+    expect(words).not.toContain('Forge');
+    const smith = { task: 4, step: 'code' } as const;
+    expect(ahead(helm({}), smith, [], 'UTC', 'beacon')).toBe(
+      'Beacon works on task 4 now: an AI writes the content. Helm gives it no other task before that is done.',
+    );
   });
 
   it('is said beside the next look when all waits, and else only what waits is named', () => {
@@ -492,7 +532,7 @@ describe('errand', () => {
   it('says all that follows from the switch, before the user turns it on', () => {
     expect(errand(false, pace)).toEqual([
       'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most 3 times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits 30 minutes. It gives Forge that task again after the tasks that were not tried yet.',
-      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When every check passed, the second reading left nothing to correct and there is nothing in the change for you to look at first, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
+      'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
       'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
     ]);
     const other = errand(false, { ...pace, day: 5, retry: 45 })[0];
@@ -516,7 +556,7 @@ describe('errand', () => {
 describe('caution', () => {
   it('says plainly that a change goes live without the user when the release is on', () => {
     expect(caution('https://thing.example/')).toEqual({
-      text: 'Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
+      text: 'Caution: the release is switched on for this project. A change that is pushed like this goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. So it goes live with no step of yours. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
       problem: true,
     });
   });

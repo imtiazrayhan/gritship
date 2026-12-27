@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents that find work start by themselves</a>, each only when it is suggested. GritShip <a href="/docs/add-a-project#ask">asks you</a> before Forge changes code.</p>
+      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents that find work start by themselves</a>, each only when it is suggested. GritShip <a href="/docs/add-a-project#ask">asks you</a> before an agent changes files.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
@@ -171,7 +171,7 @@
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
       <h2 id="agents">The four agents</h2>
-      <p>The AI says for each agent whether it fits the product as it is now. In a new project, the first reading that ends well decides what starts. Radar, Beacon and Signal <a href="/docs/add-a-project#starts">start by themselves</a>, each only when it is suggested. GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>, and only when Forge is suggested. An agent with the label “Not suggested” stays off until you turn its switch on. A later reading turns no switch.</p>
+      <p>The AI says for each agent whether it fits the product as it is now. In a new project, the first reading that ends well decides what starts. Radar, Beacon and Signal <a href="/docs/add-a-project#starts">start by themselves</a>, each only when it is suggested. GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>, and only when Forge is suggested. The answer is also for the work of Beacon on content tasks. An agent with the label “Not suggested” stays off until you turn its switch on. A later reading turns no switch.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="The four agents">
         <table>
           <thead>
@@ -179,8 +179,8 @@
           </thead>
           <tbody>
             <tr><th scope="row"><span class="agent a-board"><span>Radar</span></span></th><td>Looks at the product as it is now, decides what is worth doing next, and files that as tasks for Forge or for the owner.</td><td>The product is still being worked on.</td></tr>
-            <tr><th scope="row"><span class="agent a-coder"><span>Forge</span></span></th><td>Takes a task, changes the code in the repo, runs the checks of the project, and releases the change.</td><td>The repo holds the code of the product.</td></tr>
-            <tr><th scope="row"><span class="agent a-growth"><span>Beacon</span></span></th><td>Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.</td><td>The product has public pages that people could find through a search engine.</td></tr>
+            <tr><th scope="row"><span class="agent a-coder"><span>Forge</span></span></th><td>Takes a code task, changes the code in the repo, runs the checks of the project, and releases the change.</td><td>The repo holds the code of the product.</td></tr>
+            <tr><th scope="row"><span class="agent a-growth"><span>Beacon</span></span></th><td>Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks.</td><td>The product has public pages that people could find through a search engine.</td></tr>
             <tr><th scope="row"><span class="agent a-outreach"><span>Signal</span></span></th><td>Finds people whose site could link to the product, or whose own product fits together with it, and drafts one email for each. The owner sends it.</td><td>The product is public and would gain from links or partners.</td></tr>
           </tbody>
         </table>
@@ -188,7 +188,7 @@
       <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it and does not start.</p>
       <div class="note">
         <p class="label">What works today</p>
-        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when <a href="/docs/tasks#give">Helm gives it a task</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a>, and <a href="/docs/tasks#new-pages">proposes new pages</a>, when you ask it to, or when Helm starts it. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when Helm starts it. You send it. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
+        <p>Of these four, Radar works, and Forge works on one task at a time, when you ask it to or when <a href="/docs/tasks#give">Helm gives it a task</a>: it <a href="/docs/tasks#forge">changes the code for the task</a>, the checks of the project run on the change, and its branch goes to GitHub with a pull request. It <a href="/docs/tasks#release">releases</a> only where you switched that on. Beacon has its first version: it <a href="/docs/tasks#beacon">adds search improvements to the tasks</a>, and <a href="/docs/tasks#new-pages">proposes new pages</a>, when you ask it to, or when Helm starts it. It also <a href="/docs/tasks#beacon">writes the content for a content task</a> as Forge changes code, when you ask it to, or when Helm gives it the task. Signal has its first version too: it <a href="/docs/signal">finds people and drafts an email for each</a> when you ask it to, or when Helm starts it. You send it. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
       </div>
 
       <h2 id="messages">What the screen can say</h2>

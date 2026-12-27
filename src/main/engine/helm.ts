@@ -211,7 +211,7 @@ export function brief(
     } ${
       givesContent
         ? 'Beacon handles content tasks (new pages, blog posts, docs pages, page copy, titles and descriptions) independently of Forge, and GritShip also gives Beacon open content tasks with a yes for auto by itself.'
-        : 'Beacon handles content tasks (new pages, blog posts, docs pages, page copy, titles and descriptions) independently of Forge when the owner starts it or switches Beacon autopilot on.'
+        : 'Beacon handles content tasks (new pages, blog posts, docs pages, page copy, titles and descriptions) independently of Forge when the owner starts it.'
     } Never say that something was done to the product. Never say that something will be done to it either.`,
     [
       'Rules:',
@@ -535,6 +535,12 @@ interface Saved {
   radar: boolean;
   /** True when Helm has Beacon run. */
   beacon: boolean;
+  /**
+   * True when Helm gives Beacon content tasks too, while `beacon` is on. That work is pushed like
+   * the one of Forge, so the owner says yes to it apart from the runs, which change nothing. A
+   * file from before this switch does not say it. The yes to Forge counts then.
+   */
+  content: boolean;
   /** True when Helm has Signal run. */
   signal: boolean;
   rounds: Round[];
@@ -715,7 +721,7 @@ function load(folder: string): Saved {
   }
   if (!isRecord(saved)) {
     return {
-      ...{ on: false, forge: false, radar: true, beacon: false, signal: false },
+      ...{ on: false, forge: false, radar: true, beacon: false, content: false, signal: false },
       ...{ rounds: [], starts: [], tries: [] },
       ...(shut ? { shut: true } : {}),
     };
@@ -729,6 +735,10 @@ function load(folder: string): Saved {
     forge: saved['forge'] === true,
     radar: saved['radar'] === undefined || saved['radar'] === true,
     beacon: saved['beacon'] === true,
+    content:
+      saved['content'] === undefined
+        ? saved['forge'] === true && saved['beacon'] === true
+        : saved['content'] === true,
     signal: saved['signal'] === true,
     rounds: listOf(saved['rounds'])
       .map(roundOf)
@@ -794,8 +804,9 @@ const fits = (profile: Profile | null, id: AgentId): boolean =>
 
 /**
  * Switches Helm on for a new project that was read, with its switch for each agent that finds work
- * and that the reading suggests. Forge changes code and opens pull requests, so it stays off, and
- * the owner is to be asked first. False when no start is owed, and then nothing is written.
+ * and that the reading suggests. Forge changes code and opens pull requests, and Beacon does so
+ * with content, so that work stays off, and the owner is to be asked first. False when no start
+ * is owed, and then nothing is written.
  */
 export function begin(project: Project, folder: string): boolean {
   const { owed, ...saved } = load(folder);
@@ -807,6 +818,7 @@ export function begin(project: Project, folder: string): boolean {
     forge: false,
     radar: fits(profile, 'board'),
     beacon: fits(profile, 'growth'),
+    content: false,
     signal: fits(profile, 'outreach'),
     ...(project.repo && fits(profile, 'coder') ? { asks: true } : {}),
   });
@@ -1040,7 +1052,7 @@ async function hear(
           asked,
           board.tasks.filter(own),
           !alone && saved.on && saved.forge,
-          !alone && saved.on && saved.beacon,
+          !alone && saved.on && saved.beacon && saved.content,
         ),
         // After the rules, which these words of the owner cannot change.
         told(folder, 'helm'),
@@ -1068,7 +1080,7 @@ async function hear(
         detail: changed.why === 'unreadable' ? unreadable : changed.detail,
       };
     }
-    // The owner wrote under every one of the tasks meanwhile. The next round answers.
+    // The owner wrote under or changed every one of the tasks meanwhile. The next round answers.
     return settled ? { ok: true, by: answer.by, settled, added } : null;
   } catch (error) {
     // The owner stopped the job. Nothing failed, so no failure is on the screen, and Helm does
@@ -1100,7 +1112,7 @@ async function giveTask(
   // had the project read again while Helm dealt with the rest.
   const next = () => {
     const saved = load(folder);
-    const enabled = kind === 'content' ? saved.beacon : saved.forge;
+    const enabled = kind === 'content' ? saved.beacon && saved.content : saved.forge;
     if (!saved.on || !enabled || !project.repo) return null;
     const busy =
       kind === 'content'
@@ -1386,6 +1398,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const wantForge = after.forge;
   const wantContent =
     after.beacon &&
+    after.content &&
     project.repo !== null &&
     nextFor(folder, boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
   const give = (kind: TaskKind) =>
@@ -1428,6 +1441,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     forge,
     radar,
     beacon,
+    content,
     signal,
     rounds,
     starts,
@@ -1502,7 +1516,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     (beacon || contentNext !== null || contentToday > 0 || contentAgain !== null)
       ? {
           content: {
-            on: beacon,
+            on: beacon && content,
             next: contentNext?.id ?? null,
             today: contentToday,
             again: contentAgain,
@@ -1601,7 +1615,12 @@ export function anew(name: unknown, id: unknown, root = projectsRoot): void {
 }
 
 /** Turns one of the switches of a project. Only a plain yes switches it on. */
-function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: string): Helm {
+function set(
+  name: unknown,
+  what: 'on' | 'forge' | 'content' | Timer,
+  to: unknown,
+  root: string,
+): Helm {
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
@@ -1625,18 +1644,31 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
 export const turn = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'on', on, root);
 
-/** Switches Helm autopilot off across every project that has it on. Returns how many were paused. */
+/**
+ * Switches Helm autopilot off across every project that has it on, and takes the start from a new
+ * project that is still read: it would switch Helm on after the pause. Returns how many were
+ * paused. Throws after the last project when Helm can still be on for one, and names it.
+ */
 export function pauseAll(root = projectsRoot): number {
   let paused = 0;
+  const left: string[] = [];
+  let why = '';
   for (const project of list(root)) {
     const folder = path.join(root, project.name);
     const saved = load(folder);
-    if (!saved.on) continue;
+    if (!saved.on && !saved.owed) continue;
     const next = { ...saved, on: false };
     delete next.owed;
-    save(folder, next);
-    paused++;
+    try {
+      save(folder, next);
+      if (saved.on) paused++;
+    } catch (error) {
+      // One project that cannot be written must not keep Helm on in the others.
+      left.push(project.name);
+      why ||= reason(error);
+    }
   }
+  if (left.length) throw new Error(`Helm may still be on for ${left.join(', ')}. ${why}`);
   return paused;
 }
 
@@ -1669,15 +1701,19 @@ export const turnRadar = (name: unknown, on: unknown, root = projectsRoot): Helm
 export const turnBeacon = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'beacon', on, root);
 
+/** Switches on or off that Helm gives Beacon content tasks of a project, while it has Beacon run. */
+export const turnContent = (name: unknown, on: unknown, root = projectsRoot): Helm =>
+  set(name, 'content', on, root);
+
 /** Switches on or off that Helm has Signal run for a project. */
 export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'signal', on, root);
 
 /**
  * Takes the answer of the owner to the question whether Forge starts the work of a new project, and
- * returns what is known of Helm after it. Only a plain yes or no is one, and only the first one
- * while the question is there. After a yes Helm gives Forge a task as soon as it is its turn, and
- * nobody waits for that.
+ * Beacon the content work where Helm has it run. Returns what is known of Helm after it. Only a
+ * plain yes or no is one, and only the first one while the question is there. After a yes Helm
+ * gives both a task as soon as it is its turn, and nobody waits for that.
  */
 export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm {
   const at = whole(io);
@@ -1687,15 +1723,15 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
   const saved = load(folder);
   if (typeof start === 'boolean' && saved.asks && !early(folder)) {
     delete saved.asks;
-    save(folder, { ...saved, forge: start });
+    save(folder, { ...saved, forge: start, content: start && saved.beacon });
     mark(folder, null);
     if (start) {
       void inTurn(folder, async () => {
-        // The owner has just asked for this one, so it does not wait for a weekly limit.
-        const forge = await giveTask('code', project, folder, at, false, () =>
-          Promise.resolve(false),
-        );
-        if (forge) keep(folder, at.now(), { forge });
+        // The owner has just asked for these, so they do not wait for a weekly limit.
+        const give = (kind: TaskKind) =>
+          giveTask(kind, project, folder, at, false, () => Promise.resolve(false));
+        const [forge, content] = await Promise.all([give('code'), give('content')]);
+        if (forge || content) keep(folder, at.now(), { forge, content });
       }).catch((error: unknown) => console.error(`helm: ${project.name}: ${reason(error)}`));
     }
   }

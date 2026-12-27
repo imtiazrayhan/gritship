@@ -309,18 +309,29 @@ export function formatElapsed(ms: number): string {
   return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
 }
 
-/** Live elapsed clock shown beside a Stop button while an agent job is running. */
-export function Elapsed({ since }: { since?: number }) {
-  const [started] = useState(() => since ?? Date.now());
-  const [now, setNow] = useState(() => since ?? Date.now());
+/**
+ * Says that a job goes on, and for how long. `since` is when it began, as an ISO date. Without it
+ * no time is said: the screen can have been opened long after that.
+ */
+export function Elapsed({ since }: { since?: string }) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
   return (
     <span className="elapsed" aria-live="off">
-      {`Running · ${formatElapsed(now - started)}`}
+      {since ? `Running · ${formatElapsed(now - Date.parse(since))}` : 'Running'}
     </span>
+  );
+}
+
+/** Ends the work that goes on in a project. It ends all of it, also what another screen shows. */
+export function Stop({ stop }: { stop: () => void }) {
+  return (
+    <button type="button" className="button" onClick={stop}>
+      Stop all running jobs
+    </button>
   );
 }
 

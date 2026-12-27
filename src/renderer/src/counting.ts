@@ -46,7 +46,8 @@ export function standing(
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
   }
   const did = task.forged;
-  if (!did) {
+  // After a try for which no AI was there, a task stands where it stood before that try.
+  if (!did || (!did.ok && did.why === 'later' && task.outside?.able)) {
     // Proposals (such as Beacon pages or tasks from GitHub issues / Gmail) wait for the user's click.
     if (task.outside?.able) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
     // High-priority findings that Forge or Beacon cannot fix alone also need the user's attention.

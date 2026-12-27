@@ -8,7 +8,7 @@ import type { Run } from './counting';
 import type { Facts, State } from './desk';
 import type { Place } from './route';
 import { count } from './planning';
-import { caution, goes, TAKES } from './steering';
+import { caution, goes, TAKES, WRITES } from './steering';
 import { brief, joined } from './surveying';
 import { found, line } from './telling';
 
@@ -132,14 +132,15 @@ export function meanwhile({ now, over }: First): Line {
 }
 
 /**
- * The question whether Forge starts the work of a new project: a title, what follows from a yes, and
- * where to change it later. Null while nobody is asked, and until the page knows how far a change goes.
+ * The question whether Forge starts the work of a new project, and Beacon the content work where
+ * Helm has it run: a title, what follows from a yes, who starts, and where to change it later. Null
+ * while nobody is asked, and until the page knows how far a change goes.
  */
 export function question({
   board,
   helm,
   release,
-}: Facts): { title: string; lines: Line[]; later: string } | null {
+}: Facts): { title: string; lines: Line[]; who: 'Forge' | 'both'; later: string } | null {
   if (!helm?.asks || !board || !release) return null;
   const { forge, pace } = helm;
   const plain = (text: string): Line => ({ text, problem: false });
@@ -152,16 +153,21 @@ export function question({
     forge.next === null
       ? `There is no task that Forge can do alone now. It takes the next one that it can, up to ${pace.day} a day.`
       : `Forge takes the most important task that it can do alone now, and then up to ${pace.day} a day.`;
-  const pushes = 'When a change passes every check, Forge pushes a branch to GitHub';
+  const both = helm.beacon.on;
+  const writes = both
+    ? ` Beacon does the same with the content tasks, such as a page or a title, with up to ${pace.day} a day of its own.`
+    : '';
+  const pushes = `When no check fails because of a change, ${both ? 'Forge or Beacon' : 'Forge'} pushes a branch to GitHub`;
   return {
     title: 'Start the work?',
     lines: [
-      plain(`${have} ${takes} This is on your AI plan.`),
+      plain(`${have} ${takes}${writes} This is on your AI plan.`),
       // The user can have switched the release on already. Then a change does not stop there.
       ...(release.on
         ? [plain(`${pushes}.`), caution(release.url, release.script)]
         : [plain(`${pushes} and opens a pull request. Nothing is merged.`)]),
     ],
-    later: `You can change this later with the switch "${TAKES}" on the screen of Forge.`,
+    who: both ? 'both' : 'Forge',
+    later: `You can change this later with the switch "${TAKES}" on the screen of Forge${both ? `, and "${WRITES}" on the screen of Beacon` : ''}.`,
   };
 }

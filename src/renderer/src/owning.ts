@@ -65,12 +65,24 @@ export function tasked(ids: readonly number[]): string {
   return `Tasks ${named.join(', ')} and ${rest}`;
 }
 
-/** By which rule Helm starts these agents. `gives` is true when Helm gives Forge tasks. */
-export function rule(gives: boolean): string {
+/** Names in a row: "Radar, Beacon or Signal". */
+export const either = (names: readonly string[]) =>
+  names.join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
+/** The agents that Helm gives tasks: Forge, and Beacon for content. Empty when it gives none. */
+export const given = (gives: boolean, writes: boolean) =>
+  either([...(gives ? ['Forge'] : []), ...(writes ? ['Beacon'] : [])]);
+
+/**
+ * By which rule Helm starts these agents. `gives` is true when Helm gives Forge tasks, and `writes`
+ * when it gives Beacon content tasks.
+ */
+export function rule(gives: boolean, writes: boolean): string {
   const said =
     'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. When a run that Helm started fails, Helm starts it again a few times before the run counts.';
-  return gives
-    ? `${said} Helm gives Forge tasks too, so Forge can begin on a task of such an agent before you read it.`
+  const takers = given(gives, writes);
+  return takers
+    ? `${said} Helm gives ${takers} tasks too, so ${takers} can begin on a task of such an agent before you read it.`
     : said;
 }
 

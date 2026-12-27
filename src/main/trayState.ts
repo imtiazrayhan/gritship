@@ -22,7 +22,8 @@ export function waits(task: Task): boolean {
       (task.priority === 'p1' && task.auto === false && task.by !== 'you')
     );
   }
-  if (!did.ok) return did.why !== 'later';
+  // Helm gives a task again for which no AI was there, but none that a stranger had a part in.
+  if (!did.ok) return did.why !== 'later' || task.outside?.able === true;
   if (failing(did.checks) || !did.released?.ok) return true;
   // The main branch has the change. Only a release that failed is left for the owner.
   return did.released.test === 'broke' || failing(did.released.trial?.end);

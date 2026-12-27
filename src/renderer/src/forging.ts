@@ -54,13 +54,13 @@ export function pledge(
   worker: Worker = 'forge',
 ): string {
   const main = live
-    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
+    ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
     : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
   const opening =
     worker === 'beacon'
       ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
       : 'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own.';
-  const what = `${opening} The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
+  const what = `${opening} The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -341,6 +341,21 @@ export function mended(did: Forged | undefined): string | null {
   return said.join(' ') || null;
 }
 
+/** Why the change is not revised as the owner asked. null when the last revision went well, and without one. */
+export function unrevised(did: Forged | undefined, zone?: string): string | null {
+  const none = did?.ok ? did.unrevised : undefined;
+  if (!did || !none) return null;
+  const who = label(did.worker ?? 'forge');
+  const when = moment(none.at, zone);
+  const why = {
+    blocked: `${who} did not revise the change on ${when}. Its reason is under this task.`,
+    same: `${who} was asked to revise the change on ${when}, and changed no file.`,
+    later: `No AI could revise the change on ${when}${quoted(none.detail)}. Try again later.`,
+    failed: `${who} could not revise the change on ${when}${quoted(none.detail)}.`,
+  }[none.stop];
+  return `${why} The change is as it was before.`;
+}
+
 /** Which tool did a reading. */
 const toolOf = (by: Reading['by']) => (by === 'agy' ? 'Gemini through agy' : 'Claude Code');
 
@@ -461,7 +476,7 @@ export function shipped(
     return {
       said: did.held?.some(({ stops }) => stops === 'push')
         ? `GritShip pushed nothing: there is something in this change to look at first. ${button}`
-        : `GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. ${button}`,
+        : `GritShip pushed nothing. It commits a change and pushes its branch by itself only when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. Look at this change first. ${button}`,
       problem: false,
       sent: false,
     };
@@ -700,12 +715,12 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
+    'a change that GritShip pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url
-    ? `Forge releases by itself for this project: ${what} ${test(release.url)} Switch it off to name another page.`
-    : `With this switch on, Forge releases by itself: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;
+    ? `Forge and Beacon release by themselves for this project: ${what} ${test(release.url)} Switch it off to name another page.`
+    : `With this switch on, Forge and Beacon release by themselves: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;
 }
 
 /** What the script of the owner is and does, said next to its field: one text for each paragraph. */
@@ -716,7 +731,7 @@ export function proof(release: Release): string[] {
   return [
     `${what} GritShip runs it once, when the live page still answered 10 minutes after the release. When the script fails, or takes longer than 5 minutes, GritShip undoes the release. When it could not run, the release stays, and the task says why.`,
     'The script runs on a copy of the released commit, shut in like the checks. It reads no file of yours and gets no secret. Over https it reaches the host of the live page. When the site sends a visitor of that page on to another host, it reaches that one too. It reaches no other computer. The address of the live page is in the variable LIVE_URL. The fetch of Node.js 22.21 or later works there, and so does curl. A test that starts a browser, such as a test of a page with Playwright, does not.',
-    'The script is the one of the released commit. So a change of Forge can also change what the script tests.',
+    'The script is the one of the released commit. So a change of Forge or Beacon can also change what the script tests.',
   ];
 }
 
@@ -726,7 +741,7 @@ export function unturned(why: Unturned): string {
     case 'unknown':
       return trouble(why, null);
     case 'repo':
-      return 'This project has no repo, so Forge has nothing to release.';
+      return 'This project has no repo, so there is nothing to release.';
     case 'link':
       return 'This is not the address of a page on the web. Type one such as www.your-product.com.';
     case 'down':

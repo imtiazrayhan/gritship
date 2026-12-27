@@ -22,6 +22,7 @@ import {
   rest,
   rows,
   mended,
+  unrevised,
   second,
   ship,
   shipped,
@@ -85,7 +86,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -100,7 +101,7 @@ describe('pledge', () => {
     expect(pledge(false, null)).toBe(off);
     expect(on).not.toContain('Nothing reaches the main branch');
     expect(on).toContain(
-      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
+      'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
     );
     // The rest is the same, word for word.
     expect(on.replace(/The release is switched on.*?gh has on this Mac\./, '')).toBe(
@@ -230,7 +231,7 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
@@ -580,7 +581,7 @@ describe('the release', () => {
     const reach =
       'The script runs on a copy of the released commit, shut in like the checks. It reads no file of yours and gets no secret. Over https it reaches the host of the live page. When the site sends a visitor of that page on to another host, it reaches that one too. It reaches no other computer. The address of the live page is in the variable LIVE_URL. The fetch of Node.js 22.21 or later works there, and so does curl. A test that starts a browser, such as a test of a page with Playwright, does not.';
     const whose =
-      'The script is the one of the released commit. So a change of Forge can also change what the script tests.';
+      'The script is the one of the released commit. So a change of Forge or Beacon can also change what the script tests.';
 
     expect(proof({ on: false, url: null })).toEqual([
       `You can name a script of package.json that tests the live site after each release. ${rest}`,
@@ -638,13 +639,13 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
+      'a change that GritShip pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
 
     expect(mandate({ on: false, url: null })).toBe(
-      `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,
+      `With this switch on, Forge and Beacon release by themselves: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,
     );
     expect(mandate({ on: true, url })).toBe(
-      `Forge releases by itself for this project: ${what} GritShip looks at https://thing.example/ before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. Switch it off to name another page.`,
+      `Forge and Beacon release by themselves for this project: ${what} GritShip looks at https://thing.example/ before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. Switch it off to name another page.`,
     );
     // Off with an address that was named before.
     expect(mandate({ on: false, url })).toBe(mandate({ on: false, url: null }));
@@ -657,7 +658,7 @@ describe('the release', () => {
     expect(unturned('down')).toBe(
       'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.',
     );
-    expect(unturned('repo')).toBe('This project has no repo, so Forge has nothing to release.');
+    expect(unturned('repo')).toBe('This project has no repo, so there is nothing to release.');
     expect(unturned('script')).toBe(
       'This is not the name of a script. Type one as it stands in the package.json of the repo, such as test:live. It has at most 64 letters, digits and the signs : _ . - and does not begin with a dash.',
     );
@@ -963,6 +964,33 @@ describe('the checks of the project', () => {
     expect(recheck(undefined)).toBe('Run the checks');
     expect(recheck(all)).toBe('Run the checks again');
     expect(recheck(not('tools'))).toBe('Run the checks again');
+  });
+});
+
+describe('unrevised', () => {
+  const none = (stop: string, detail: string | null = null, more: object = {}) =>
+    unrevised(change({ unrevised: { at, stop, detail }, ...more }), 'UTC');
+
+  it('says why the change is not revised, and that it is as it was', () => {
+    const when = '25 December 2026 at 09:30';
+    expect(none('blocked')).toBe(
+      `Forge did not revise the change on ${when}. Its reason is under this task. The change is as it was before.`,
+    );
+    expect(none('same', null, { worker: 'beacon' })).toBe(
+      `Beacon was asked to revise the change on ${when}, and changed no file. The change is as it was before.`,
+    );
+    expect(none('later', 'claude: out of quota')).toBe(
+      `No AI could revise the change on ${when}: "claude: out of quota". Try again later. The change is as it was before.`,
+    );
+    expect(none('failed', 'boom')).toBe(
+      `Forge could not revise the change on ${when}: "boom". The change is as it was before.`,
+    );
+  });
+
+  it('says nothing without a revision that failed', () => {
+    expect(unrevised(undefined)).toBeNull();
+    expect(unrevised(change())).toBeNull();
+    expect(unrevised(left('blocked'))).toBeNull();
   });
 });
 

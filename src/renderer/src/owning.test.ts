@@ -122,15 +122,21 @@ describe('intro', () => {
 
 describe('rule', () => {
   it('says when Helm starts these agents', () => {
-    expect(rule(false)).toBe(
+    expect(rule(false, false)).toBe(
       'For each agent you choose whether Helm starts it. Helm does that only while it is on. A run is due one day or one week after the last one, and when the agent never ran. When a run that Helm started fails, Helm starts it again a few times before the run counts.',
     );
   });
 
-  it('says that Forge can get a task that nobody read, where Helm gives Forge tasks', () => {
-    expect(rule(true)).toBe(
-      `${rule(false)} Helm gives Forge tasks too, so Forge can begin on a task of such an agent before you read it.`,
+  // Helm gives each of the two its tasks behind a switch of its own.
+  it('says who can get a task that nobody read, where Helm gives tasks', () => {
+    const none = rule(false, false);
+    expect(rule(true, false)).toBe(
+      `${none} Helm gives Forge tasks too, so Forge can begin on a task of such an agent before you read it.`,
     );
+    expect(rule(false, true)).toBe(
+      `${none} Helm gives Beacon tasks too, so Beacon can begin on a task of such an agent before you read it.`,
+    );
+    expect(rule(true, true)).toContain('so Forge or Beacon can begin on a task of such an agent');
   });
 });
 

@@ -21,10 +21,12 @@ import {
   agree,
   anew,
   AT_ONCE,
+  begin,
   brief,
   due,
   inTurn,
   known,
+  owe,
   PACE,
   pauseAll,
   pick,
@@ -33,6 +35,7 @@ import {
   tick,
   turn,
   turnBeacon,
+  turnContent,
   turnForge,
   turnRadar,
   turnSignal,
@@ -1848,6 +1851,7 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
   it('has Beacon go on with its own change too', async () => {
     const { root } = cut({ worker: 'beacon' }, { kind: 'content' });
     turnBeacon('thing', true, root);
+    turnContent('thing', true, root);
     const on = goesOn(root);
     const beacon = () => Promise.resolve(beaconOf('thing', root));
 
@@ -3440,6 +3444,7 @@ describe('turn', () => {
       forge: false,
       radar: true,
       beacon: false,
+      content: false,
       signal: false,
       rounds: [{ ...quiet, ...rounds[0] }],
       starts: [],
@@ -3488,6 +3493,7 @@ describe('turn', () => {
       forge: false,
       radar: true,
       beacon: false,
+      content: false,
       signal: false,
       rounds: [],
       starts: [],
@@ -4539,6 +4545,37 @@ describe('pauseAll', () => {
     expect(known('example.com', root).on).toBe(false);
     expect(pauseAll(root)).toBe(0);
   });
+
+  it('takes the start from a new project that is still read, and does not count it', () => {
+    const root = projects();
+    const folder = path.join(root, 'thing');
+    owe(folder);
+
+    expect(pauseAll(root)).toBe(0);
+
+    // The reading ends after the pause.
+    const project = list(root).find((one) => one.name === 'thing')!;
+    expect(begin(project, folder)).toBe(false);
+    expect(known('thing', root).on).toBe(false);
+  });
+
+  it('goes on after a project whose switch cannot be written, and names that project', () => {
+    const root = projects();
+    turn('example.com', true, root);
+    turn('thing', true, root);
+    const shut = path.join(root, 'example.com');
+    // No file can be made in this folder. It comes before the other one in the list.
+    fs.chmodSync(shut, 0o500);
+
+    try {
+      expect(() => pauseAll(root)).toThrow(/^Helm may still be on for example\.com\./);
+    } finally {
+      fs.chmodSync(shut, 0o700);
+    }
+
+    expect(known('thing', root).on).toBe(false);
+    expect(known('example.com', root).on).toBe(true);
+  });
 });
 
 describe('content task routing and concurrent dispatch in Helm', () => {
@@ -4596,6 +4633,10 @@ describe('content task routing and concurrent dispatch in Helm', () => {
       JSON.stringify({ last: ranAt(1), topics: null }),
     );
     turnBeacon('thing', true, root);
+    // The runs of Beacon change nothing, so their switch is no yes to work that is pushed.
+    await round('thing', io);
+    expect(beaconMock.got).toEqual([]);
+    turnContent('thing', true, root);
 
     const after = await round('thing', io);
     expect(forgeMock.got).toEqual([]);
@@ -4603,6 +4644,46 @@ describe('content task routing and concurrent dispatch in Helm', () => {
     expect(after.rounds[0]?.content).toEqual({ ok: true, task: 1, end: 'waits' });
     expect(after.rounds[0]?.forge).toBeNull();
     expect(after.content).toMatchObject({ on: true, today: 1, next: null });
+  });
+
+  it('tells Helm that Beacon gets content tasks by itself only while it does', async () => {
+    const root = projects();
+    const ai = tools({ tasks: [] });
+    turn('thing', true, root);
+    turnBeacon('thing', true, root);
+    const beacon = () => Promise.resolve(beaconOf('thing', root));
+    const io = { root, models: both, ask: ai.ask, radar: radar(root).start, beacon, now };
+    for (const on of [false, true]) {
+      putBoard(root, [old(1, { by: 'you' })]);
+      turnContent('thing', on, root);
+      await round('thing', io);
+    }
+
+    const words = 'GritShip also gives Beacon open content tasks';
+    expect(ai.jobs.map(({ prompt }) => prompt.includes(words))).toEqual([false, true]);
+  });
+
+  it('gives Beacon content tasks in a project from before that switch only where Forge has tasks too', () => {
+    const root = projects();
+    const put = (saved: object) =>
+      fs.writeFileSync(path.join(root, 'thing', 'helm.json'), JSON.stringify(saved));
+    const on = () => known('thing', root).content?.on;
+
+    put({ on: true, forge: true, beacon: true });
+    expect(on()).toBe(true);
+    put({ on: true, forge: false, beacon: true });
+    expect(on()).toBe(false);
+    // The yes to Forge that comes later is none to Beacon.
+    turnForge('thing', true, root);
+    expect(on()).toBe(false);
+    turnContent('thing', true, root);
+    expect(on()).toBe(true);
+    turnBeacon('thing', false, root);
+    expect(on()).not.toBe(true);
+    for (const content of ['true', 1, null]) {
+      put({ on: true, forge: true, beacon: true, content });
+      expect(on(), String(content)).toBe(false);
+    }
   });
 
   it('dispatches Forge code work and Beacon content work concurrently, even if Forge is busy', async () => {
@@ -4615,6 +4696,7 @@ describe('content task routing and concurrent dispatch in Helm', () => {
     turn('thing', true, root);
     turnForge('thing', true, root);
     turnBeacon('thing', true, root);
+    turnContent('thing', true, root);
 
     const forgeGate = held<Forging>();
     let beaconRanWhileForgePending = false;

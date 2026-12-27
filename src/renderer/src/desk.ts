@@ -91,7 +91,7 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'turn' | 'give' | Timer | 'quiet' | 'look';
+  helm: 'turn' | 'give' | 'content' | Timer | 'quiet' | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -195,7 +195,7 @@ export interface Acts {
   beacon(): void;
   signal(): void;
   /** Turns a switch of Helm: its own, or one with which it has another agent work. */
-  turn(which: 'turn' | 'give' | Timer, on: boolean): void;
+  turn(which: 'turn' | 'give' | 'content' | Timer, on: boolean): void;
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
   look(): void;
@@ -212,7 +212,7 @@ export interface Acts {
    * Has Forge change the code for a task, or only run the checks again, or only push the
    * change. fix: has the agent that made the change go on with it, and correct it.
    */
-  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix'): void;
+  forge(id: number, step: 'code' | 'checks' | 'push' | 'fix' | 'revise'): void;
   /** Has Beacon write or edit content for a content task. */
   beaconWork(id: number): void;
   discard(id: number): void;
@@ -654,7 +654,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           // A round in which Helm did something is in its list. Of any other, the user is told here.
           if (helm.rounds[0]?.at === before) {
             say('helm', {
-              text: idle(helm.waits.length, helm.forge.on, timed(helm), helm.radar.on),
+              text: idle(
+                helm.waits.length,
+                helm.forge.on,
+                timed(helm),
+                helm.radar.on,
+                helm.content?.on,
+              ),
               problem: false,
             });
           }
@@ -711,9 +717,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         checks: app.forge.check,
         push: app.forge.push,
         fix: app.forge.mend,
+        revise: app.forge.revise,
       }[step];
-      // Work that goes on with a change begins with its checks.
-      const shown = step === 'fix' ? 'checks' : step;
+      // Work that goes on with a change begins with its checks, and a revision with the AI.
+      const shown = step === 'fix' ? 'checks' : step === 'revise' ? 'fix' : step;
       // Shown at once. What the page asked before this moment is older than that.
       if (isBeacon) {
         const current = state.facts.beacon;

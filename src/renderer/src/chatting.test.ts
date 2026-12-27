@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
-import type { Led, Message } from '../../shared/chat';
+import type { Led, Message, Partner } from '../../shared/chat';
 import type { Draft } from '../../shared/signal';
 import {
   added,
@@ -99,26 +99,26 @@ describe('what a message led to', () => {
     why: string,
     task: number | null = null,
     detail: string | null = null,
-  ) => came({ did: 'not', what, task, why, detail } as Led, 'Radar');
+  ) => came({ did: 'not', what, task, why, detail } as Led, 'Radar', 'radar');
 
   it('says what was done, and names the task', () => {
-    expect(came({ did: 'kept' }, 'Radar')).toEqual({
+    expect(came({ did: 'kept' }, 'Radar', 'radar')).toEqual({
       text: 'Kept as a direction for Radar',
       problem: false,
       task: null,
     });
-    expect(came({ did: 'noted', task: 9 }, 'Helm')).toEqual({
+    expect(came({ did: 'noted', task: 9 }, 'Helm', 'helm')).toEqual({
       text: 'Written under task 9 as your comment',
       problem: false,
       task: 9,
     });
-    expect(came({ did: 'added', task: 22 }, 'Helm')?.text).toBe('Added as task 22');
-    expect(came({ did: 'began', task: 22 }, 'Forge')?.text).toBe('Forge began on task 22');
+    expect(came({ did: 'added', task: 22 }, 'Helm', 'helm')?.text).toBe('Added as task 22');
+    expect(came({ did: 'began', task: 22 }, 'Forge', 'forge')?.text).toBe('Forge began on task 22');
   });
 
   it('is shown in another way for a run and for a button', () => {
-    expect(came({ did: 'ran' }, 'Radar')).toBeNull();
-    expect(came({ did: 'asks', what: 'begin', task: 22 }, 'Forge')).toBeNull();
+    expect(came({ did: 'ran' }, 'Radar', 'radar')).toBeNull();
+    expect(came({ did: 'asks', what: 'begin', task: 22 }, 'Forge', 'forge')).toBeNull();
     expect(asked({ did: 'asks', what: 'begin', task: 22 })).toBe('Have Forge begin on task 22');
     expect(asked({ did: 'asks', what: 'note', task: 22 })).toBe('Write it under task 22');
   });
@@ -149,6 +149,23 @@ describe('what a message led to', () => {
       'Not added: a task takes at most 1200 letters.',
     );
     expect(not('add', 'failed', null, 'no room')?.text).toBe('Not added as a task: "no room".');
+  });
+
+  it('gives the reason of a run that did not begin in the words of its agent', () => {
+    const run = (who: Partner, name: string, why: string, detail: string | null = null) =>
+      came({ did: 'not', what: 'run', task: null, why, detail } as Led, name, who)?.text;
+
+    expect(run('radar', 'Radar', 'full', '40')).toBe(
+      'No run began. The board is full with 40 open tasks. Close some, and Radar can add more.',
+    );
+    expect(run('beacon', 'Beacon', 'full', '40')).toContain('and Beacon can add more.');
+    expect(run({ id: 4, name: 'Docs' }, 'Docs', 'full', '40')).toContain('your agents can add');
+    expect(run('signal', 'Signal', 'full', '10')).toMatch(/^No run began\. .*10 .*drafts/);
+    expect(run('signal', 'Signal', 'day', '5')).toMatch(/^No run began\. .*tomorrow/);
+    expect(run('signal', 'Signal', 'web')).toContain('Claude Code');
+    // Radar has no limit for a day, so only the reason itself is said.
+    expect(run('radar', 'Radar', 'day', '5')).toBe('No run began: "5".');
+    expect(run('radar', 'Radar', 'failed', 'odd')).toBe('No run began: "odd".');
   });
 
   it('gives the reason of Forge in the words of Forge', () => {
@@ -186,6 +203,14 @@ describe('what a run added', () => {
     expect(ids('forge')).toEqual([]);
   });
 
+  // The new pages come from a job of its own, which ends minutes after the check of the pages.
+  it('is the new pages of Beacon too, which carry a moment of their own', () => {
+    const all = [...tasks, task(7, { agent: 'growth', added: at(26) })];
+    const of = (proposed?: string) => added(all, 'beacon', at(25), proposed).map(({ id }) => id);
+    expect(of(at(26))).toEqual([2, 7]);
+    expect(of()).toEqual([2]);
+  });
+
   it('is the drafts of that moment for Signal', () => {
     const drafts = [
       { id: 1, added: at(25) },
@@ -195,7 +220,7 @@ describe('what a run added', () => {
   });
 
   it('names Beacon for Beacon content starts, approvals, and kind refusals', () => {
-    expect(came({ did: 'began', task: 4, worker: 'beacon' }, 'Beacon')).toEqual({
+    expect(came({ did: 'began', task: 4, worker: 'beacon' }, 'Beacon', 'beacon')).toEqual({
       text: 'Beacon began on task 4',
       problem: false,
       task: 4,
@@ -214,6 +239,7 @@ describe('what a run added', () => {
           detail: null,
         },
         'Forge',
+        'forge',
       ),
     ).toEqual({
       text: 'Forge did not begin on task 4. This is a content task. Beacon handles content tasks, not Forge.',

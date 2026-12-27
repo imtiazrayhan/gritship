@@ -85,7 +85,7 @@ describe('ProjectsScreen', () => {
     for (const html of [drawn({ projects: [] }), drawn()]) {
       const open = html.replace(/<details.*?<\/details>/g, '');
       expect(open).toMatch(
-        /<\/form><p class="about">GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before Forge changes code and opens pull requests on your repo, and nothing is merged.<\/p>/,
+        /<\/form><p class="about">GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before an agent changes files and opens pull requests on your repo, and nothing is merged.<\/p>/,
       );
     }
   });

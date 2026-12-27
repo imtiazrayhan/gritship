@@ -27,6 +27,7 @@ import type {
   Pictures,
   Unfixed,
   Unpictured,
+  Unrevised,
   Unpushed,
   Unread,
   Unreleased,
@@ -139,7 +140,7 @@ const VERDICT = object({
 type Made = Extract<Forged, { ok: true }>;
 
 /** Why Forge is asked to correct its change: a check that failed, or what the second reader found. */
-type Cause = { failed: Step; stale?: boolean } | { found: readonly string[] };
+type Cause = { failed: Step; stale?: boolean } | { found: readonly string[] } | { revise: true };
 
 /** The branch of a task. Its number comes from the board, so the name is safe in a command. */
 export const branchOf = (id: number) => `gritship/task-${id}`;
@@ -322,6 +323,34 @@ async function tree(admin: string, work: string): Promise<string> {
   return did.out.trim();
 }
 
+/**
+ * Makes the change of a task one change again before work goes on with it. A push commits what
+ * is in the folder, and git compares with the last commit. So without this only what came after
+ * the push would count as the change: in the list of its files, and in the undo of a release.
+ * The files stay as they are, and the next push writes them as one commit.
+ */
+async function rejoin(clone: string, work: string, id: number, change: Made): Promise<void> {
+  const { released: out, opened, pushed } = change;
+  // The main branch has this commit. What follows is a change to it, and an undo stops there.
+  const landed =
+    out?.ok && !out.undo?.ok
+      ? out.commit
+      : opened?.ok && opened.end?.as === 'merged'
+        ? pushed?.commit
+        : null;
+  if (landed) await inClone(clone, ['update-ref', baseOf(id), landed]);
+  const base = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${baseOf(id)}^{commit}`]);
+  // A work folder that an earlier version of GritShip made has no such name.
+  if (base.code !== 0) return;
+  const did = await inWork(adminOf(clone, id), work, [
+    'reset',
+    '--quiet',
+    '--soft',
+    base.out.trim(),
+  ]);
+  if (did.code !== 0) throw new Error(fault(did.err) ?? 'git reset failed in the folder.');
+}
+
 /** A task as an AI gets it, and what was written under it. `self` names notes written by the running agent. */
 function asked(task: Task, self: string, who: Worker | 'review' = 'forge'): string[] {
   const WROTE = {
@@ -351,8 +380,9 @@ function asked(task: Task, self: string, who: Worker | 'review' = 'forge'): stri
 }
 
 /**
- * What Forge (code) or Beacon (content) is asked. With `again` it is asked to correct the change
- * that it made: a check of the project failed on it, or the second reader found something in it.
+ * What Forge (code) or Beacon (content) is asked. With `again` it is asked to go on with the change
+ * that it made: a check of the project failed on it, the second reader found something in it, or
+ * the owner wants it revised.
  */
 export function brief(
   project: Project,
@@ -362,6 +392,7 @@ export function brief(
 ): string {
   const failed = again && 'failed' in again ? again.failed : null;
   const found = again && 'found' in again ? again.found : null;
+  const revises = again !== undefined && 'revise' in again;
   const mends = task.repairs;
   const content = worker === 'beacon';
   return [
@@ -383,6 +414,11 @@ export function brief(
               mends.out ?? 'Nothing.',
             ].join('\n'),
           ),
+        ]
+      : []),
+    ...(revises
+      ? [
+          'You worked on this task before. Your change is still in the folder, and what you said about it is in the block named "words under the task". The owner looked at your change and asks you to revise it: the newest words of the owner in that block say what to change. Do that in the change that is there, and leave the rest of it as it is. The owner can have corrected something in the folder by hand. Keep that too.',
         ]
       : []),
     ...(found
@@ -443,9 +479,13 @@ export function brief(
               '- Do not delete, skip or empty a test, and do not change the scripts of package.json or the settings of a tool that checks the code, unless the task asks for exactly that.',
               '- When the second reader is right about nothing, or when you cannot correct what it found, leave every file as it is and say why in blocked.',
             ]
-          : [
-              '- When you cannot do the task as it stands, because it is not clear, because it needs a command to run or an access that you do not have, or because it is too large for one change, put back what you changed and say why in blocked. Half of a task is worse than none of it.',
-            ]),
+          : revises
+            ? [
+                '- When you cannot revise the change as the owner asks, leave every file as it is and say why in blocked. Do not take your change back for that.',
+              ]
+            : [
+                '- When you cannot do the task as it stands, because it is not clear, because it needs a command to run or an access that you do not have, or because it is too large for one change, put back what you changed and say why in blocked. Half of a task is worse than none of it.',
+              ]),
     ].join('\n'),
     [
       `Your answer has ${found ? 'four' : 'three'} parts.`,
@@ -460,9 +500,11 @@ export function brief(
           ]
         : []),
       '- verify: one or two sentences. How the owner can check the change: a command to run, or what to look at. You ran nothing, so do not say that anything passes.',
-      again
-        ? '- blocked: empty when you corrected the change. Otherwise one to three sentences that say why you could not.'
-        : '- blocked: empty when you made the change. Otherwise one to three sentences that say why you could not, and what the owner could change in the task so that you can.',
+      revises
+        ? '- blocked: empty when you revised the change. Otherwise one to three sentences that say why you could not, and what the owner could ask for in its place.'
+        : again
+          ? '- blocked: empty when you corrected the change. Otherwise one to three sentences that say why you could not.'
+          : '- blocked: empty when you made the change. Otherwise one to three sentences that say why you could not, and what the owner could change in the task so that you can.',
     ].join('\n'),
   ].join('\n\n');
 }
@@ -745,11 +787,11 @@ type Mended =
       /** The findings of the second reader that the AI says it did not follow, by their numbers. */
       left: number[];
     }
-  | { stop: Unfixed; detail: string | null; words: string };
+  | { stop: Unrevised['stop']; detail: string | null; words: string };
 
 /**
  * Has the AI correct the change of a task, in the folder that holds it, after a check failed or
- * the second reader found something. `mark` is what the `.git` file of the folder held when the
+ * the second reader found something, or revise it as the owner asks. `mark` is what the `.git` file of the folder held when the
  * folder was new.
  */
 async function correct(
@@ -766,8 +808,25 @@ async function correct(
   const admin = adminOf(cloneOf(folder), task.id);
   const back = () => restore(admin, work, mark);
   const stamp = markWorker(worker);
+  // Before git looks at the folder: the owner can have worked in it since.
+  const strange = unsound(work, mark);
+  if (strange) {
+    const detail = `The folder of the change holds ${strange}, and GritShip did not make it.`;
+    return { stop: 'failed', detail, words: '' };
+  }
+  /** The files of the change as they were checked. */
+  let before = '';
+  /** Leaves the change as it was checked, and in the folder what the owner changed by hand since. */
+  const leave = async () => {
+    await back();
+    await inWork(admin, work, ['read-tree', before]);
+  };
   try {
-    const before = await tree(admin, work);
+    const was = await tree(admin, work);
+    // git does not hold what the owner changed by hand, and `back` writes what git holds.
+    const added = await inWork(admin, work, ['add', '-A']);
+    if (added.code !== 0) throw new Error(fault(added.err) ?? 'git add failed in the folder.');
+    before = was;
     const answer = await io.ask(
       {
         prompt: directed(folder, brief(project, task, cause, worker), worker),
@@ -788,7 +847,7 @@ async function correct(
     const blocked = lines(said['blocked'], 800);
     if (blocked) {
       // It was told to leave every file as it is. That is made sure of here.
-      await back();
+      await leave();
       return { stop: 'blocked', detail: null, words: blocked };
     }
     const planted = unsound(work, mark);
@@ -797,12 +856,13 @@ async function correct(
       return { did, words: '', left: [] };
     }
     const { files, more } = await changed(admin, work);
+    // The same files would fail the same check. What the AI says that it did is not kept then.
+    // Asked before the next question, which removes the folder: these files are the change.
+    if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
     if (!files.length) {
       const did: Forged = { ok: false, at, ...stamp, why: 'empty', detail: null };
       return { did, words: '', left: [] };
     }
-    // The same files would fail the same check. What the AI says that it did is not kept then.
-    if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
     const found = 'found' in cause ? cause.found : [];
     const left = Array.isArray(said['left']) ? (said['left'] as unknown[]) : [];
     return {
@@ -821,7 +881,7 @@ async function correct(
     };
   } catch (error) {
     // A model that failed may have left half a correction in the folder.
-    await back().catch(() => {});
+    if (before) await leave().catch(() => {});
     return {
       stop: error instanceof Later ? 'later' : 'failed',
       detail: short(reason(error).replace(/^No model did the job\. /, '')),
@@ -1121,7 +1181,7 @@ async function once(
   io: Io,
   now: Going,
   worker: Worker,
-  from?: { at: string; mark: string },
+  from?: { change: Made; mark: string; revise: boolean },
 ): Promise<Forging> {
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
@@ -1142,6 +1202,8 @@ async function once(
       const got = await withCloneLock(clone, () => io.newest(clone));
       if (!got.ok) return no('fetch', short(got.why));
       commit = got.commit;
+    } else {
+      await rejoin(clone, work, id, from.change);
     }
   } catch (error) {
     return no('failed', short(reason(error)));
@@ -1192,11 +1254,30 @@ async function once(
     if (!noted.ok && how.ok) await clear();
     return told(noted);
   };
-  let at = from?.at ?? '';
+  let at = from?.change.at ?? '';
   if (did) {
     const first = await keep(did, words);
     if (!first.ok || !did.ok) return first;
     at = did.at;
+  }
+  if (from?.revise) {
+    // Read now: the note of the owner was written just before.
+    const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
+    if (!task) {
+      await clear();
+      return no('gone');
+    }
+    const cause = { revise: true } as const;
+    const revised = await correct(project, folder, task, cause, models, mark, io, worker);
+    if ('stop' in revised) {
+      const { stop, detail } = revised;
+      const unrevised = { at: new Date().toISOString(), stop, detail };
+      const how = { ...from.change, unrevised };
+      return told(forged(project.name, id, how, revised.words, io.root, worker));
+    }
+    const kept = await keep(revised.did, revised.words);
+    if (!kept.ok || !revised.did.ok) return kept;
+    at = revised.did.at;
   }
   // The change is on the board before its checks begin: they take minutes, and the owner can
   // read the change meanwhile.
@@ -1972,7 +2053,20 @@ function markOf(admin: string, work: string): string | null {
  * the change in its folder, and then follows what follows any change: the second reading, the
  * push and the pull request. The folder stays, so the work in it is not done again.
  */
-export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> {
+export const mend = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
+  goOn(name, id, io, false);
+
+/**
+ * Has the agent that made the change of a task revise it in its folder, as the newest words of the
+ * owner under the task ask, and returns the board as it is after that. The checks and all that
+ * follows them come next. A change that could not be revised stays as it is.
+ * Without its folder there is nothing to go on with: GitHub has the change, or it was deleted by
+ * hand. Then the task is worked on anew.
+ */
+export const revise = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
+  goOn(name, id, io, true);
+
+function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Promise<Forging> {
   const root = io.root ?? projectsRoot;
   const project = find(name, root);
   if (!project) return Promise.resolve(no('unknown'));
@@ -1991,12 +2085,13 @@ export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
   const change = task.forged;
   const admin = adminOf(cloneOf(folder), task.id);
   const work = workOf(folder, task.id);
+  if (revise && change?.ok && !fs.existsSync(work)) return workFor(worker, name, id, io);
   const mark = change?.ok && ours(admin, work) ? markOf(admin, work) : null;
   if (!change?.ok || mark === null) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to correct.'));
   }
-  const begun: Going = { id: task.id, step: 'checks' };
-  const from = { at: change.at, mark };
+  const begun: Going = { id: task.id, step: revise ? 'fix' : 'checks' };
+  const from = { change, mark, revise };
   const done = withScope(project.name, () =>
     once(project, folder, task.id, at, begun, worker, from),
   ).finally(() => {
@@ -2004,7 +2099,14 @@ export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
     begun.time?.stop();
     if (!begun.began) return;
     const did = boardOf(project.name, at.root).tasks.find((one) => one.id === task.id)?.forged;
-    note(folder, ended(task.id, did, new Date().toISOString(), worker));
+    // The change is the one from before then. How that ended is in the log already.
+    const none = did?.ok && did.unrevised?.at !== change.unrevised?.at ? did.unrevised : undefined;
+    const now = new Date().toISOString();
+    const why = none?.stop === 'same' ? 'empty' : none?.stop;
+    note(
+      folder,
+      ended(task.id, why ? { ok: false, at: now, why, detail: null } : did, now, worker),
+    );
   });
   going.set(slot, Object.assign(begun, { done }));
   return done;

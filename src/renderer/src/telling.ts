@@ -1,6 +1,7 @@
 // What the page says about the log, about a run, and about when something was. Words only, so they
 // can be tested without a window. The days are those of this Mac.
-import type { Entry } from '../../shared/activity';
+import type { Entry, Finder } from '../../shared/activity';
+import type { Unrun } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { End, Round, Saving } from '../../shared/helm';
 import { reason as beacons } from './beaconing';
@@ -66,12 +67,15 @@ export function result({ did, ran }: Run): string {
   return ran.added === 1 ? `1 ${what}` : `${ran.added} ${what}s`;
 }
 
+/** Why a run that files tasks added none, in the words of its agent. */
+export const unrun = (who: Finder, why: Unrun, detail: string | null): string =>
+  (typeof who === 'object' ? owns : who === 'beacon' ? beacons : radars)(why, detail);
+
 /** What a run found, in the words of the AI that did it, or why it failed. */
 export function found(run: Run): string {
   if (run.ran.ok) return run.ran.summary;
   if (run.did === 'sought') return signals(run.ran.why, run.ran.detail);
-  const reason = typeof run.who === 'object' ? owns : run.who === 'beacon' ? beacons : radars;
-  return reason(run.ran.why, run.ran.detail);
+  return unrun(run.who, run.ran.why, run.ran.detail);
 }
 
 /** What goes on while Forge works. */

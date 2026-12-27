@@ -1,7 +1,7 @@
 import { working, type Screen } from './desk';
 import { Going, Hours, Itself, LookNow, Rounds } from './Lead';
 import { Now } from './Now';
-import { Columns, Head, Panel, Said, Stats } from './Parts';
+import { Columns, Head, Panel, Said, Stats, Stop } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, resting, spare } from './steering';
 import { back, soon } from './telling';
@@ -30,11 +30,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
         dot="helm"
         sub="Reads what you wrote, keeps the board in order, and decides who works next."
       >
-        {works.helm && typeof acts?.stop === 'function' && (
-          <button type="button" className="button" onClick={acts.stop}>
-            Stop
-          </button>
-        )}
+        {works.helm && typeof acts?.stop === 'function' && <Stop stop={acts.stop} />}
         {told && <LookNow {...told} paused={works.reading} look={acts.look} />}
       </Head>
       <Now state={state} only="helm" />

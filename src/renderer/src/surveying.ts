@@ -2,7 +2,7 @@
 // tested without a window. The days are those of this Mac.
 import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
-import type { Task } from '../../shared/board';
+import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
@@ -264,6 +264,27 @@ export function atWork(who: Who, state: State): boolean {
   if (who === 'forge') return works.forge !== null;
   if (who === 'beacon') return works.beacon || works.beaconWork !== null;
   return works[who];
+}
+
+/**
+ * When Forge or Beacon began the work on a task that goes on, as the log has it. Undefined for
+ * checks that run again and for a push, which are no work of an agent.
+ */
+export function began(who: Worker, task: number, log: Facts['log']): string | undefined {
+  const last = log?.find((one) => (one.did === 'began' || one.did === 'ended') && one.who === who);
+  return last?.did === 'began' && last.task === task ? last.at : undefined;
+}
+
+/** When the work began that an agent does now, for the clock on its screen. */
+export function since(who: Who, { facts }: State): string | undefined {
+  const { board, beacon, signal, agents, forge, log } = facts;
+  if (typeof who === 'number') return agents?.agents.find(({ id }) => id === who)?.since;
+  if (who === 'radar') return board?.since;
+  if (who === 'signal') return signal?.since;
+  if (who === 'forge') return forge.task === null ? undefined : began(who, forge.task, log);
+  if (who !== 'beacon') return undefined;
+  const task = beacon?.work?.task;
+  return beacon?.since ?? (task ? began(who, task, log) : undefined);
 }
 
 /** How the work of Forge on a task ended, in a few words. */
