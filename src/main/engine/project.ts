@@ -1,6 +1,7 @@
 // Projects: the products that the agents work on. A project is a folder in
 // ~/.gritship/projects. It holds a project.json and, for a code project, a clone of the repo. The clone belongs to the
 // agents: it is never the folder that the user works in.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -381,31 +382,46 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   }
 }
 
+/** The longest that a removal waits for the programs of the project: they are ended by force before that. */
+const ENDS = 5_000;
+
 /**
  * Safely removes a project folder from GritShip's projects root after stopping any active jobs for
  * it. Only matches an existing project returned by `list(root)` so arbitrary paths can never be
  * deleted. Never touches the user's own GitHub repository or working folder.
+ *
+ * The folder gets another name first, in one step. From then on no agent finds the project, so
+ * none begins anything there. A program that is told to end has a moment for it and can still write
+ * then, so what is left is deleted when the last one is gone.
  */
-export function remove(
+export async function remove(
   name: unknown,
   root = projectsRoot,
-): { ok: true } | { ok: false; why: string } {
+): Promise<{ ok: true } | { ok: false; why: string }> {
   if (typeof name !== 'string' || !name) return { ok: false, why: 'No project named.' };
   const project = list(root).find((one) => one.name === name);
   if (!project) return { ok: false, why: 'This project is not in GritShip any more.' };
-  stopScope(project.name);
   const resolvedRoot = path.resolve(root);
   const folder = path.resolve(resolvedRoot, project.name);
   if (path.dirname(folder) !== resolvedRoot) {
     return { ok: false, why: 'Invalid project folder.' };
   }
+  const gone = path.join(resolvedRoot, `.removed-${crypto.randomUUID()}`);
   try {
-    fs.rmSync(folder, { recursive: true, force: true });
-    return { ok: true };
+    fs.renameSync(folder, gone);
   } catch (error) {
-    return {
-      ok: false,
-      why: error instanceof Error ? error.message : String(error),
-    };
+    return { ok: false, why: error instanceof Error ? error.message : String(error) };
   }
+  // The user can add the same project again in this time. It has the same name, and is left alone.
+  const again = () => fs.existsSync(path.join(folder, 'project.json'));
+  const until = Date.now() + ENDS;
+  while (!again() && stopScope(project.name) && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  // What cannot be deleted is no project any more, and stands in the way of none.
+  const drop = (at: string) =>
+    fs.promises.rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  await drop(gone);
+  if (!again()) await drop(folder);
+  return { ok: true };
 }

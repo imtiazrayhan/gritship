@@ -470,10 +470,10 @@ function start(): void {
     if (stopped) notifyChanged(typeof name === 'string' ? name : undefined);
     return stopped;
   });
-  answer('projects:remove', (name) => {
+  answer('projects:remove', async (name) => {
     const why = typeof name === 'string' ? kept(risks(name)) : null;
     if (why) return { ok: false, why };
-    const res = removeProject(name);
+    const res = await removeProject(name);
     freshMenu();
     return res;
   });
