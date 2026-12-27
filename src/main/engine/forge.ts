@@ -418,6 +418,7 @@ export function brief(
         ? '- Read the existing pages, templates, layouts, and source files that hold the facts before you write. Follow the patterns that the site has.'
         : '- Read the code that you change, and the code that uses it, before you change it. Follow the patterns that the code has.',
       '- Make the smallest change that does the task. Change nothing that the task does not need, and do not tidy up code on the way.',
+      '- This job has no limit of steps, of files that you open or of words. Do not stop early, and do not leave a part of the task out, because of a limit that this request does not name.',
       content
         ? '- When the project has site, link, or build checks covering pages or navigation, update every required link, menu, or sitemap entry so those checks pass. You cannot run them, so edit with care. GritShip runs the checks of the project on your change after you are done.'
         : '- When the project has tests for the code that you change, add or change a test for the new behavior. You cannot run it, so write it with care. GritShip runs the checks of the project on your change after you are done.',
