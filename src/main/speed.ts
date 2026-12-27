@@ -21,9 +21,12 @@ import {
 import type { Speed } from '../shared/speed';
 import {
   AFTER,
+  faultsOf,
   inward,
   LIMIT,
   loadOf,
+  LOOK,
+  missed,
   pageOf,
   READ,
   reasonOf,
@@ -99,6 +102,10 @@ async function visit(page: Page, contents: WebContents, own: Session): Promise<S
   own.webRequest.onSendHeaders(() => {
     requests += 1;
   });
+  let missing = 0;
+  own.webRequest.onCompleted((answer) => {
+    if (missed(answer, page.hosts)) missing += 1;
+  });
 
   // The page itself is not told how many bytes came from another site. Only the debugger knows.
   // Its messages hold more than that, and nothing else is taken from them.
@@ -138,24 +145,29 @@ async function visit(page: Page, contents: WebContents, own: Session): Promise<S
     // A script or a meta tag can send the browser on to a second page of the site. The numbers
     // are those of the last page then, and what was loaded for the one before does not count.
     let there = false;
-    let before = { requests: 0, answers: [] as string[] };
+    let before = { requests: 0, missing: 0, answers: [] as string[] };
     let next = before;
     let timer: NodeJS.Timeout;
 
     // The window is destroyed next, and Electron must not be in an event of that window then.
     const end = (speed: Speed) => setImmediate(resolve, speed);
     const read = async () => {
-      const said: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD, [
-        { code: READ },
-      ]);
+      const ask = (code: string): Promise<unknown> =>
+        contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]);
+      const said = await ask(READ);
+      // Without this the times still count.
+      const seen = await ask(LOOK).catch(() => null);
       for (const id of before.answers) answers.delete(id);
       const bytes = [...answers.values()].reduce((sum, size) => sum + size, 0);
       const load = loadOf(said, requests - before.requests, bytes);
-      end(load ? { ok: true, load } : FAILED);
+      const faults = faultsOf(seen, missing - before.missing);
+      end(load ? { ok: true, load: { ...load, ...(faults && { faults }) } } : FAILED);
     };
 
     contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) next = { requests, answers: [...answers.keys()] };
+      if (isMainFrame && !isSameDocument) {
+        next = { requests, missing, answers: [...answers.keys()] };
+      }
     });
     contents.on('did-navigate', (_event, _url, status) => {
       clearTimeout(timer);
@@ -250,8 +262,9 @@ async function once(url: string): Promise<Speed> {
     // A page can close its window by itself, and then these are gone already.
     if (!contents.isDestroyed()) contents.close();
     if (!window.isDestroyed()) window.destroy();
-    // It counts for the page that is gone.
+    // They count for the page that is gone.
     own.webRequest.onSendHeaders(null);
+    own.webRequest.onCompleted(null);
     await empty(own);
   }
 }
