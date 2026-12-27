@@ -30,6 +30,7 @@ import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
+import { EACH, kept, load as logOf } from './log';
 import {
   able,
   data,
@@ -47,7 +48,7 @@ import {
   type Decision,
 } from './board';
 import { told } from './direct';
-import { endOf, known as forgeOf, work, workContent } from './forge';
+import { endOf, known as forgeOf, mend, work, workContent } from './forge';
 import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
@@ -384,6 +385,41 @@ export function pick(
 }
 
 /**
+ * The task on which the work was cut off after its change was made, because the app was closed: the
+ * log says that the work began and not that it ended. `pick` never names it, since it has a change.
+ * So its checks, the second reading and the push would never come. Asked while the agent is at rest.
+ *
+ * Work that goes on from the change begins anew in the log. When the app is closed in that as well,
+ * the change is older than the work, and it is left to the owner: that work can be what ends the app.
+ */
+function cutOff(
+  folder: string,
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+): Task | null {
+  const who = kind === 'content' ? 'beacon' : 'forge';
+  const line = kept(logOf(folder)).find(
+    (one) => one.who === who && 'did' in one && (one.did === 'began' || one.did === 'ended'),
+  );
+  if (!line || !('did' in line) || line.did !== 'began' || !('task' in line)) return null;
+  const task = tasks.find((one) => one.id === line.task);
+  const change = task?.forged;
+  if (!task || task.closed || !change?.ok || change.pushed) return null;
+  const at = Date.parse(change.at);
+  const given = starts.some((one) => one.ended && one.task === task.id && Date.parse(one.at) >= at);
+  return given || at < Date.parse(line.at) ? null : task;
+}
+
+/** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
+const nextFor = (
+  folder: string,
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+): Task | null => cutOff(folder, tasks, starts, kind) ?? pick(tasks, starts, kind);
+
+/**
  * How many times Helm gave Forge a task today. One that is dated later than today counts as
  * well: a clock that was set back must not give a second helping.
  */
@@ -676,19 +712,47 @@ export function finish(project: Project, folder: string, root: string): void {
   if (!asked(project, folder, root)) mark(folder, null);
 }
 
-/** The end of the last job in the line. */
-let last: Promise<unknown> = Promise.resolve();
+/**
+ * So many projects are at work at the same time by themselves. Every job draws on the plan of the
+ * owner, so they must not pile up. With one place alone, work of Forge that takes an hour, or the
+ * watch of a page after a release, held up all the other projects.
+ */
+const PLACES = 2;
+
+/** The projects that have a job of the line at work, by their folders. */
+const atWork = new Set<string>();
+
+/** The jobs that wait, the first one to begin in front. */
+const queue: { folder: string; begin: () => void }[] = [];
+
+/** Begins the jobs that have a place now. */
+function advance(): void {
+  while (atWork.size < PLACES) {
+    const at = queue.findIndex(({ folder }) => !atWork.has(folder));
+    const [next] = at < 0 ? [] : queue.splice(at, 1);
+    if (!next) return;
+    atWork.add(next.folder);
+    next.begin();
+  }
+}
 
 /**
- * Has a job done after all the ones that GritShip began by itself before it, whatever the project
- * is: two at the same time would both draw on the plan of the owner. A job in the line must not
- * wait for another one that is put there.
+ * Has a job of a project done that GritShip begins by itself, when it is its turn: after the ones
+ * of that project that came before it, and with one other project at work at most. A job in the line
+ * must not wait for another one that is put there.
  */
-export function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const mine = last.then(job);
-  // A job that fails does not hold up the next one.
-  last = mine.catch(() => {});
-  return mine;
+export async function inTurn<T>(folder: string, job: () => Promise<T>): Promise<T> {
+  await new Promise<void>((begin) => {
+    queue.push({ folder, begin });
+    advance();
+  });
+  try {
+    return await job();
+  } finally {
+    // A job that fails does not hold up the next one.
+    atWork.delete(folder);
+    advance();
+  }
 }
 
 /** What Helm did in a project folder: its rounds, and what it gave Forge and Beacon. */
@@ -718,6 +782,8 @@ export interface Io {
   agent: (name: string, id: number) => Promise<Agents>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
+  /** Has the agent that made the change of a task go on from it, and returns how that ended. */
+  mend: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
 }
 
@@ -857,7 +923,9 @@ async function giveTask(
   if (!force && pause(saved.rounds, io.now(), roundField)) return null;
   const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
   if (todayOf(starts, io.now()) >= PACE.day) return null;
-  const task = pick(boardOf(project.name, io.root).tasks, starts, kind);
+  const { tasks } = boardOf(project.name, io.root);
+  const cut = cutOff(folder, tasks, starts, kind);
+  const task = cut ?? pick(tasks, starts, kind);
   if (!task) return null;
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
@@ -867,7 +935,13 @@ async function giveTask(
     const latest = load(folder);
     const list = kind === 'content' ? (latest.contentStarts ?? []) : latest.starts;
     const others = list.filter((one) => one.task !== start.task || one.at !== start.at);
-    const updated = to ? [...others, to] : others;
+    const all = to ? [...others, to] : others;
+    // The newest ones are for the limit of a day and for the log. An older one is needed only while
+    // it keeps its task from being given a second time.
+    const updated = all.filter(
+      (one, at) =>
+        at >= all.length - EACH || (one.ended && tasks.some(({ id }) => id === one.task)),
+    );
     if (kind === 'content') {
       const next = { ...latest };
       if (updated.length) next.contentStarts = updated;
@@ -878,7 +952,7 @@ async function giveTask(
     }
   };
   note(start);
-  const runWorker = kind === 'content' ? io.beaconWork : io.forge;
+  const runWorker = cut ? io.mend : kind === 'content' ? io.beaconWork : io.forge;
   const did = await runWorker(project.name, task.id).catch((error: unknown): Forging => ({
     ok: false,
     why: 'failed',
@@ -891,7 +965,8 @@ async function giveTask(
     note(end === 'later' ? start : { ...start, ended: true });
     return { ok: true, task: task.id, end };
   }
-  note(null);
+  // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
+  note(cut && did.why !== 'ai' && did.why !== 'busy' ? { ...start, ended: true } : null);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
   return { ok: false, task: task.id, why: did.why, detail: did.detail };
@@ -1023,14 +1098,14 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const tell = (did: Partial<First>) => {
     if (early(folder)) mark(folder, did);
   };
-  // One run after the other: two at the same time would both draw on the plan of the owner. A round
-  // that the owner asked for does not wait for what goes on in the other projects.
+  // One run after the other, and beside one other project at most: each draws on the plan of the
+  // owner. A round that the owner asked for does not wait for what goes on in the other projects.
   const step: Step = (now, job) => {
     // The owner stopped the project. What is left of the round would be new work in place of
     // the work that was stopped, so none of it starts.
     if (halted()) return Promise.resolve(null);
     if (force) return job();
-    return inTurn(async () => {
+    return inTurn(folder, async () => {
       // While this waited, the owner may have stopped the project, switched Helm off, or had
       // the project read again.
       if (halted()) return null;
@@ -1079,7 +1154,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const wantContent =
     after.beacon &&
     project.repo !== null &&
-    pick(boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
+    nextFor(folder, boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
   const dispatched =
     wantForge || wantContent
       ? await step(wantForge ? 'forge' : 'beacon', async () => {
@@ -1121,7 +1196,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
   const next = project.repo
-    ? pick(
+    ? nextFor(
+        folder,
         tasks.filter((task) => task.id !== at),
         starts,
         'code',
@@ -1129,7 +1205,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     : null;
   const beaconAt = beaconOf(project.name, root).work?.task ?? null;
   const contentNext = project.repo
-    ? pick(
+    ? nextFor(
+        folder,
         tasks.filter((task) => task.id !== beaconAt),
         contentStarts,
         'content',
@@ -1202,6 +1279,7 @@ function whole(io: Partial<Io>): Io {
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     forge: (project, id) => work(project, id, { root }),
+    mend: (project, id) => mend(project, id, { root }),
     now: () => new Date(),
     ...io,
   };
@@ -1286,8 +1364,8 @@ export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Hel
 /**
  * Takes the answer of the owner to the question whether Forge starts the work of a new project, and
  * returns what is known of Helm after it. Only a plain yes or no is one, and only the first one
- * while the question is there. After a yes Helm gives Forge a task as soon as the job that goes on
- * has ended, and nobody waits for that.
+ * while the question is there. After a yes Helm gives Forge a task as soon as it is its turn, and
+ * nobody waits for that.
  */
 export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm {
   const at = whole(io);
@@ -1300,7 +1378,7 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
     save(folder, { ...saved, forge: start });
     mark(folder, null);
     if (start) {
-      void inTurn(async () => {
+      void inTurn(folder, async () => {
         const forge = await give(project, folder, at, false);
         if (forge) keep(folder, at.now(), { forge });
       }).catch((error: unknown) => console.error(`helm: ${project.name}: ${reason(error)}`));
@@ -1309,30 +1387,23 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
   return helmOf(folder, project, at.root, at.now());
 }
 
-let ticking = false;
-
 /**
- * One look by itself: a round for each project where Helm is on, one after the other, so that
- * no two of them work on the user's plan at the same time. A look that begins while another
- * goes on does nothing.
+ * One look by itself: a round for each project where Helm is on. `inTurn` says how much of them
+ * goes on at the same time. A project whose round still goes on is left alone, and it does not hold
+ * up the look at the others.
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
-  if (ticking) return;
-  ticking = true;
-  try {
-    const root = io.root ?? projectsRoot;
-    for (const project of list(root)) {
-      if (!load(path.join(root, project.name)).on) continue;
-      try {
-        await round(project.name, io, false);
-      } catch (error) {
-        // One project that fails does not hold up the others.
-        console.error(`helm: ${project.name}: ${reason(error)}`);
-      }
+  const root = io.root ?? projectsRoot;
+  const rounds = list(root).map(async ({ name }) => {
+    const folder = path.join(root, name);
+    try {
+      if (load(folder).on && !going.has(folder)) await round(name, io, false);
+    } catch (error) {
+      // One project that fails does not hold up the others.
+      console.error(`helm: ${name}: ${reason(error)}`);
     }
-  } finally {
-    ticking = false;
-  }
+  });
+  await Promise.all(rounds);
 }
 
 /** The wait after the Mac woke until Helm looks: its network takes a moment to come back. */

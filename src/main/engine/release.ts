@@ -10,6 +10,7 @@ import type { Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
 import { write } from './atomic';
+import { halted } from './exec';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -22,6 +23,11 @@ export const LOOKS = 20;
  * proof: a host can drop a look while it puts a release in place.
  */
 export const STRIKES = 4;
+/**
+ * After this many looks in a row without a network, an hour, nobody waits for it any more. The
+ * agent that released can do no other work meanwhile.
+ */
+export const AWAY = 120;
 
 const OFF: Release = { on: false, url: null };
 
@@ -156,22 +162,30 @@ export async function hosts(url: string, ask = onward): Promise<string[]> {
  *
  * A look without an answer counts against the page only when this Mac is online in that moment.
  * A Mac that wakes from its sleep can be without a network for minutes, and a release that did
- * no harm must not be undone for that. While the Mac has no network, the watch waits.
+ * no harm must not be undone for that. While the Mac has no network, the watch waits, for an hour
+ * at most. Then it ends with null: nobody knows how the page is.
+ *
+ * A stop by the owner does not end the watch, for it is what undoes a release that broke. But
+ * without a network it can undo nothing, so after a stop it waits only as long as for a page.
  */
 export async function holds(
   url: string,
   look: (url: string) => Promise<boolean>,
   pause: (ms: number) => Promise<void>,
   isOnline: () => Promise<boolean>,
-): Promise<boolean> {
+): Promise<boolean | null> {
   let missed = 0;
+  let away = 0;
   for (let looks = 1; ; looks++) {
     await pause(PACE);
-    const answered = await look(url);
-    if (answered) missed = 0;
-    else if (await isOnline()) missed++;
-    if (missed >= STRIKES) return false;
-    if (looks >= LOOKS && answered) return true;
+    if (await look(url)) {
+      missed = 0;
+      away = 0;
+      if (looks >= LOOKS) return true;
+    } else if (await isOnline()) {
+      away = 0;
+      if (++missed >= STRIKES) return false;
+    } else if (++away >= (halted() ? STRIKES : AWAY)) return null;
   }
 }
 

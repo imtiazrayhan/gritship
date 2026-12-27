@@ -861,12 +861,17 @@ export function box(temp: string, name: string): string {
   return base;
 }
 
-export function drop(base: string): void {
+/**
+ * Removes such a folder. With the packages of a repo it holds tens of thousands of files, and the
+ * app must not stand still for that. It is forgotten only when it is gone: a quit of the app in
+ * between leaves the rest to `tidy`.
+ */
+export async function drop(base: string): Promise<void> {
   try {
+    await fs.promises.rm(base, { recursive: true, force: true });
     copies.delete(base);
-    fs.rmSync(base, { recursive: true, force: true });
   } catch {
-    // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
+    // `tidy` tries it once more. What cannot be removed at all stays in the temporary folder.
   }
 }
 
@@ -880,7 +885,7 @@ export function tidy(): void {
     try {
       fs.rmSync(base, { recursive: true, force: true });
     } catch {
-      // What cannot be removed stays in the temporary folder, which the Mac empties by itself.
+      // What cannot be removed stays in the temporary folder. A later start tries it again.
     }
   }
   copies.clear();
@@ -1047,6 +1052,6 @@ export async function check(
   } catch (error) {
     return no('failed', short(reason(error)));
   } finally {
-    if (base) drop(base);
+    if (base) await drop(base);
   }
 }

@@ -7,7 +7,6 @@
 // times), has a second model review the change, and commits/pushes/opens a pull request (or
 // releases and live-verifies when auto-release is on).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Ended } from '../../shared/activity';
 import type {
@@ -59,12 +58,13 @@ import {
 import { check, type Asked, type Live } from './check';
 import { modelsNow } from './connect';
 import { told } from './direct';
-import { exec, halted, Stopped, withScope } from './exec';
+import { halted, Stopped, withScope } from './exec';
+import { git, inClone, withCloneLock, type How } from './git';
 import { note } from './log';
 import { find, line, live, short } from './profile';
-import { fault, git, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
+import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
-import { fine, holds, hosts, online, PACE, stateOf } from './release';
+import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -109,16 +109,18 @@ const workOf = (folder: string, id: number) => path.join(folder, 'work', `task-$
 /** Where git keeps its record of the work folder of a task: inside the clone, out of the reach of a job. */
 const adminOf = (clone: string, id: number) => path.join(clone, '.git', 'worktrees', `task-${id}`);
 
-const inClone = (clone: string, args: string[], timeout = 60_000) =>
-  git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
-
 /**
  * git on a work folder. It is told where its record of the folder is. Left to look for it, git
  * would read the `.git` in the folder, and an AI wrote in that folder. A path is taken letter
  * for letter, so a file with a star in its name names only itself.
  */
-const inWork = (admin: string, work: string, args: string[]) =>
-  git(['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args], 120_000);
+const inWork = (admin: string, work: string, args: string[], timeout = 120_000, how: How = {}) =>
+  git(
+    ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
+    timeout,
+    // The record is in `.git/worktrees` of the clone, and the hooks are the ones of the clone.
+    { hooks: path.join(admin, '..', '..', 'hooks'), ...how },
+  );
 
 /** git shows a change by itself here: no program from the settings of the user formats it. */
 const PLAIN = ['--no-renames', '--no-ext-diff', '--no-textconv'];
@@ -137,27 +139,13 @@ function ours(admin: string, work: string): boolean {
   }
 }
 
-/** Per-clone queue so concurrent Forge and Beacon worktrees never collide on shared `.git` locks. */
-const cloneLocks = new Map<string, Promise<unknown>>();
-
-async function withCloneLock<T>(clone: string, fn: () => Promise<T>): Promise<T> {
-  const prev = cloneLocks.get(clone) ?? Promise.resolve();
-  const mine = prev.then(fn);
-  const tail = mine.catch(() => {});
-  cloneLocks.set(clone, tail);
-  try {
-    return await mine;
-  } finally {
-    if (cloneLocks.get(clone) === tail) cloneLocks.delete(clone);
-  }
-}
-
 /**
  * Takes the work folder of a task away, and its branch. The folder is removed by hand and git
  * is then told to forget it: git is never run on what is in the folder. Caller holds clone lock.
  */
 async function dropUnlocked(clone: string, work: string, id: number): Promise<void> {
-  fs.rmSync(work, { recursive: true, force: true });
+  // A copy of a whole repo. The app must not stand still while its files go.
+  await fs.promises.rm(work, { recursive: true, force: true });
   // git that was ended while it made the folder left its record locked, and git forgets no
   // record that is locked. The branch would stay with it, and each later start of the task
   // would end on a branch of that name.
@@ -259,20 +247,10 @@ async function copy(admin: string, work: string, to: string, commit?: string): P
   // hand. So the files of a commit get a list of their own, and the one of the folder stays.
   const index = path.join(admin, 'gritship-index');
   const run = async (args: string[]) => {
-    const did = await exec(
-      'git',
-      ['--literal-pathspecs', `--git-dir=${admin}`, `--work-tree=${work}`, ...args],
-      {
-        cwd: os.tmpdir(),
-        env: {
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_CONFIG_NOSYSTEM: '1',
-          ...(commit ? { GIT_INDEX_FILE: index } : {}),
-        },
-        soft: true,
-        timeout: 300_000,
-      },
-    );
+    const did = await inWork(admin, work, args, 300_000, {
+      plain: true,
+      env: commit ? { GIT_INDEX_FILE: index } : {},
+    });
     if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
   };
   try {
@@ -813,13 +791,18 @@ async function reread(
   }
 }
 
-/** How a script of a project ended on the repo without any change, by folder, script and commit. */
-const alone = new Map<string, { failed: boolean; out: string | null }>();
+/**
+ * How a script of a project ended on the repo without any change, by folder, script and commit. It
+ * holds for an hour. A script can fail there once for a reason that passes, such as a network that
+ * was away, and must not be set aside on every later change for that.
+ */
+const alone = new Map<string, { failed: boolean; out: string | null; until: number }>();
+const ALONE = 60 * 60_000;
 
 /**
  * True when a script of the project fails on the repo without the change of a task too: on the
- * commit that the work folder of the task began from. It is run there once for each commit
- * while the app runs, with no AI. For a script that fails so, the board gets a task to repair it.
+ * commit that the work folder of the task began from. It is run there once an hour at most for each
+ * commit, with no AI. For a script that fails so, the board gets a task to repair it.
  */
 async function failsAlone(
   project: Project,
@@ -851,6 +834,7 @@ async function failsAlone(
   }
   if (!base) return false;
   const key = [folder, script, base].join('\n');
+  for (const [one, { until }] of alone) if (until <= Date.now()) alone.delete(one);
   let known = alone.get(key);
   if (!known) {
     const end = await io.check((to) => copy(adminOf(clone, id), workOf(folder, id), to, base), {
@@ -859,7 +843,7 @@ async function failsAlone(
     const step = end.ran ? end.steps.find((one) => one.name === script) : undefined;
     // A run that did not get to the script says nothing of it.
     if (!step) return false;
-    known = { failed: !step.ok, out: step.out };
+    known = { failed: !step.ok, out: step.out, until: Date.now() + ALONE };
     alone.set(key, known);
   }
   if (known.failed && task.forged?.ok) {
@@ -1458,7 +1442,11 @@ async function release(
       test: null,
     } as const;
     note(out);
-    if (!(await holds(url, io.look, io.pause, io.online))) {
+    const up = await holds(url, io.look, io.pause, io.online);
+    // The network stayed away. The task says that the watch did not end, as after a quit of the
+    // app, and the next start of the app looks at the page once more.
+    if (up === null) return out;
+    if (!up) {
       const why = 'the live page gave no answer after it';
       return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main, why) };
     }
@@ -1520,7 +1508,7 @@ export async function rewatch(
     watches.push(
       holds(began.out.url, io.look, io.pause, io.online).then((up) => {
         const now = last(name);
-        if (now?.task !== began.task || now.at !== began.at) return;
+        if (up === null || now?.task !== began.task || now.at !== began.at) return;
         const seen = { at: new Date().toISOString(), up };
         if (rewatched(name, began.task, began.at, seen, io.root).ok) found(name, began.task, up);
       }),
@@ -1532,7 +1520,8 @@ export async function rewatch(
 /**
  * Runs the script of the owner against the live site, on a copy of the released commit. A script
  * that failed while this Mac had no network says nothing of the site: it runs once more when the
- * network is back, and that result counts.
+ * network is back, and that result counts. When the network stays away for an hour, or the owner
+ * stops the project meanwhile, the script counts as one that did not run.
  */
 async function probe(
   folder: string,
@@ -1553,9 +1542,16 @@ async function probe(
       }));
   const end = await run();
   if (!failing(end) || (await io.online())) return end;
-  do await io.pause(PACE);
-  while (!(await io.online()));
-  return run();
+  for (let away = 0; !halted() && away < AWAY; away++) {
+    await io.pause(PACE);
+    if (await io.online()) return run();
+  }
+  return {
+    ran: false,
+    at: new Date().toISOString(),
+    why: 'failed',
+    detail: 'This Mac had no network',
+  };
 }
 
 /**

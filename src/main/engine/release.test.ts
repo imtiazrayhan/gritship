@@ -6,7 +6,9 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { stopScope, withScope } from './exec';
 import {
+  AWAY,
   choose,
   fine,
   holds,
@@ -625,6 +627,35 @@ describe('holds', () => {
 
     expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBe(true);
     expect(page.looks()).toBe(LOOKS + 31);
+  });
+
+  it('gives up without a word on the page when the network stays away for an hour', async () => {
+    expect((AWAY * PACE) / 60_000).toBe(60);
+    // An hour in one piece. A network that comes back in between begins a new one.
+    const page = watched(false, false, false, true, false);
+    const net = mac(false);
+
+    expect(await holds('https://thing.example/', page.look, page.pause, net.online)).toBeNull();
+    expect(page.looks()).toBe(4 + AWAY);
+  });
+
+  it('waits for no network once the owner stopped the project, and goes on while there is one', async () => {
+    const stopped = (page: ReturnType<typeof watched>, online: () => Promise<boolean>) =>
+      withScope('thing', () => {
+        const look = () => {
+          stopScope('thing');
+          return page.look();
+        };
+        return holds('https://thing.example/', look, page.pause, online);
+      });
+
+    const away = watched(false);
+    expect(await stopped(away, mac(false).online)).toBeNull();
+    expect(away.looks()).toBe(STRIKES);
+    // The watch is what undoes a release that broke. The owner stopped the agents, and not that.
+    const broken = watched(true, false);
+    expect(await stopped(broken, up)).toBe(false);
+    expect(await stopped(watched(true), up)).toBe(true);
   });
 });
 

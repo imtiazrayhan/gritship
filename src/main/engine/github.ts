@@ -9,9 +9,10 @@ import { isRecord } from './ask';
 import { json, UPDATE } from './audit';
 import { branchName, isDate, look, type Found, type Kind, type Look } from './board';
 import { exec, type ExecResult } from './exec';
+import { git } from './git';
 import { line } from './profile';
-import { git, target } from './project';
-import { find, GH, refusal, START } from './pull';
+import { target } from './project';
+import { find, GH, limited, plain, refusal, START } from './pull';
 import { redacted } from './redact';
 import { stateOf } from './services';
 
@@ -54,7 +55,8 @@ const no = (why: Unlisted): Refused => ({ ok: false, why, tool: GH });
 /** Why gh gave no list, from how it ended and from its own words. */
 export function reason({ code, out, err }: ExecResult): Unlisted {
   if (code === 124) return 'late';
-  const said = `${err}\n${out}`;
+  const said = plain(`${err}\n${out}`);
+  if (limited(said)) return 'limit';
   if (/\bdisabled\b|not available for archived/i.test(said)) return 'off';
   // gh ends with 4 when it has no sign-in.
   if (code === 4 || /HTTP 401|gh auth login/i.test(said)) return 'signin';

@@ -39,9 +39,10 @@ import {
   workContent as beginContent,
   type Io,
 } from './forge';
-import { ENDS } from './helm';
+import { ENDS, round, turn, turnForge, turnRadar } from './helm';
+import { refresh } from './project';
 import type { Form } from './pull';
-import { LOOKS, PACE, STRIKES } from './release';
+import { AWAY, LOOKS, PACE, STRIKES } from './release';
 
 const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
 
@@ -1546,6 +1547,37 @@ describe('a check that fails without the change too', () => {
       checks: { steps: [ok('lint'), apart, ok('build')] },
     });
     expect(repair(at)).toHaveLength(1);
+  });
+
+  it('is run there again after an hour, so that one bad moment hides no check for good', async () => {
+    const at = projects([old(1), old(2), old(3)]);
+    let bad = true;
+    // The test needs a network, and there was none when it ran on the repo without the change.
+    const run = scripts((name, readme) =>
+      name === 'test' && (bad || readme === changed) ? 'no network' : null,
+    );
+    const io = { root: at.root, models, check: run.check, ask: tools().ask };
+    const clock = vi.spyOn(Date, 'now');
+    const start = Date.now();
+    try {
+      await work('thing', 1, io);
+      bad = false;
+      clock.mockImplementation(() => start + 59 * 60_000);
+      await work('thing', 2, io);
+      expect(run.runs.map((one) => one.only)).toEqual([null, ['test'], null]);
+
+      clock.mockImplementation(() => start + 61 * 60_000);
+      await work('thing', 3, io);
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(run.runs.slice(3, 5).map((one) => one.only)).toEqual([null, ['test']]);
+    const failed = { name: 'test', ok: false, secs: 1, out: 'no network' };
+    expect(at.task(2)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), { ...failed, alone: true }, ok('build')] },
+    });
+    expect(at.task(3)?.forged).toMatchObject({ checks: { steps: [ok('lint'), failed] } });
   });
 
   it('does not hide a check that fails because of the change', async () => {
@@ -3707,6 +3739,35 @@ describe('the push', () => {
       expect(time.waited).toHaveLength(LOOKS);
     });
 
+    it('ends the work when the network stays away, and leaves the watch to the next start', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const page = live(true, true, false);
+
+      const did = await releasing(at, page, waits(), fixLink, gh().open, () =>
+        Promise.resolve(false),
+      );
+
+      expect(did.ok).toBe(true);
+      expect(known('thing', at.root)).toEqual({ task: null, step: null });
+      const commit = there(at);
+      // Nobody knows how the page is. So nothing is undone, and nothing says that it held.
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, commit, test: null } });
+      expect(at.task(1)?.forged).not.toHaveProperty('released.undo');
+      expect(tip(at)).toBe(commit);
+
+      const io = { root: at.root, pause: waits().pause };
+      const found: unknown[] = [];
+      const tell = (...what: unknown[]) => void found.push(what);
+      // Still no network at the next start: that says nothing either, and the start after it looks.
+      await rewatch(tell, { ...io, look: live(false).look, online: () => Promise.resolve(false) });
+      expect(found).toEqual([]);
+      expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      await rewatch(tell, { ...io, look: live(true).look, online: () => Promise.resolve(true) });
+      expect(found).toEqual([['thing', 1, true]]);
+    });
+
     it('undoes a release when the live page stops answering', async () => {
       const at = projects();
       signed();
@@ -3994,6 +4055,43 @@ describe('the push', () => {
           expect(Object.hasOwn((forged as { released: object }).released, 'undo')).toBe(undone);
           expect(tip(at) === there(at)).toBe(!undone);
         }
+      });
+
+      it('does not wait for more than an hour for the network, and undoes nothing without it', async () => {
+        const at = set();
+        const time = waits();
+        const own = ending(bad);
+
+        await tried(at, own, { pause: time.pause, online: () => Promise.resolve(false) });
+
+        expect(own.got).toHaveLength(1);
+        expect(time.waited).toHaveLength(LOOKS + AWAY);
+        const forged = at.task(1)?.forged;
+        // What the script said without a network is no word on the site.
+        const end = { ran: false, at: date, why: 'failed', detail: 'This Mac had no network' };
+        expect(forged).toMatchObject({ released: { test: 'held', trial: { script, end } } });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(tip(at)).toBe(there(at));
+      });
+
+      it('does not wait for the network once the owner stopped the project', async () => {
+        const at = set();
+        const own = ending(bad);
+        const time = waits();
+
+        await tried(at, own, {
+          pause: time.pause,
+          online: () => {
+            stopScope('thing');
+            return Promise.resolve(false);
+          },
+        });
+
+        expect(own.got).toHaveLength(1);
+        expect(time.waited).toHaveLength(LOOKS);
+        const end = { ran: false, detail: 'This Mac had no network' };
+        expect(at.task(1)?.forged).toMatchObject({ released: { test: 'held', trial: { end } } });
+        expect(tip(at)).toBe(there(at));
       });
 
       it('does not run it when the page broke, and undoes the release as before', async () => {
@@ -4530,6 +4628,59 @@ describe('going on with the change that a task has', () => {
     finish();
 
     expect(await same).toEqual(await first);
+  });
+
+  it('is what Helm has done by itself after the app was closed during the checks', async () => {
+    const at = projects();
+    signed();
+    const folder = path.join(at.root, 'thing');
+    const files = ['board.json', 'activity.json', 'helm.json'].map((name) =>
+      path.join(folder, name),
+    );
+    const says = { fits: true, why: 'It has tests.' };
+    const profile = {
+      ...{ about: 'A tool.', audience: 'People.', stack: ['TypeScript'], by: 'claude' },
+      ...{ read: '2026-12-24T10:00:00.000Z', corrected: false },
+      agents: { board: says, coder: says, growth: says, outreach: says },
+    };
+    fs.writeFileSync(path.join(folder, 'profile.json'), JSON.stringify(profile));
+    turnRadar('thing', false, at.root);
+    for (const which of [turn, turnForge]) which('thing', true, at.root);
+    // What is on the disk while the checks run is what a crash leaves there.
+    let crash: string[] = [];
+    const check: Io['check'] = () => {
+      crash = files.map((file) => fs.readFileSync(file, 'utf8'));
+      return Promise.resolve(passed);
+    };
+    const helm = { root: at.root, models: () => Promise.resolve(['claude-opus-5-6']) };
+    const forge = (name: string, id: number) =>
+      work(name, id, { root: at.root, models, ask: tools().ask, check });
+    await round('thing', { ...helm, forge }, false);
+    files.forEach((file, n) => fs.writeFileSync(file, crash[n] ?? ''));
+    expect(at.task(1)?.forged).not.toHaveProperty('checks');
+    const code = fs.statSync(at.folder(1)).ino;
+
+    const ai = acts({ value: fine });
+    const github = gh();
+    const io = { root: at.root, models: readers, ask: ai.ask, open: github.open, newest };
+    const after = await round(
+      'thing',
+      {
+        ...helm,
+        forge,
+        mend: (name, id) => goOn(name, id, { ...io, check: inTurn(passed).check }),
+      },
+      false,
+    );
+
+    // The change was not made anew. It was checked, read, pushed, and it got its pull request.
+    expect(fs.statSync(at.folder(1)).ino).toBe(code);
+    expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
+    expect(at.task(1)?.forged).toMatchObject({ checks: passed, pushed: { ok: true } });
+    expect(github.got).toHaveLength(1);
+    expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'pushed' });
+    expect(at.log().map(({ did }) => did)).toEqual(['ended', 'began', 'began']);
+    expect(after.forge.next).toBe(2);
   });
 });
 
@@ -5284,6 +5435,41 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     // Discard works on Beacon content task cleanly too.
     expect(await discard('thing', 2, at.root)).toMatchObject({ ok: true });
     expect(at.task(2)?.forged).toBeUndefined();
+  });
+
+  // The three share one `.git`: each fetch, each work folder and each push goes through it.
+  it('lets Forge, Beacon and an agent that reads the clone work at the same time', async () => {
+    const at = projects([old(1, { kind: 'code' }), contentTask(2)]);
+    signed();
+    const ask: Io['ask'] = (job) => {
+      if (job.skill === 'review') {
+        return Promise.resolve({ value: { right: true, found: [] }, by: 'agy' });
+      }
+      (job.skill === 'content' ? writeGuide : fixLink)(job.cwd ?? '');
+      return Promise.resolve({ value: said(), by: 'claude' });
+    };
+    const io = { root: at.root, models: team(['gemini-4-neon-high']), ask, open: gh().open };
+    let ended = false;
+    const read = async () => {
+      const all: unknown[] = [];
+      while (!ended) all.push(await refresh(at.clone));
+      return all;
+    };
+
+    const reads = read();
+    const [code, content] = await Promise.all([
+      work('thing', 1, { ...io, check: checks().check }),
+      workBeacon('thing', 2, { ...io, check: checks().check }),
+    ]);
+    ended = true;
+
+    expect([code.ok, content.ok]).toEqual([true, true]);
+    for (const id of [1, 2]) {
+      expect(at.task(id)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
+    }
+    const all = await reads;
+    expect(all.length).toBeGreaterThan(1);
+    expect(new Set(all)).toEqual(new Set([null]));
   });
 
   it('has Beacon go on with a content change of its own that a check fails on, while Forge is free', async () => {

@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exec, withScope } from './exec';
+import { withCloneLock } from './git';
 import {
   add,
   answers,
@@ -28,6 +29,7 @@ const temp = (name: string) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -365,6 +367,28 @@ describe('add', () => {
     expect(list(root)).toEqual([]);
   });
 
+  // `core.hooksPath` can be the name of a folder in each repo. The hooks in it are then code of the
+  // repo, and git would run them outside the sandbox as soon as the project is added.
+  it('runs no hook of the repo, and none of the owner, when it clones', async () => {
+    const from = origin();
+    const ran = path.join(temp('gritship-ran-'), 'ran');
+    fs.mkdirSync(path.join(from, '.githooks'));
+    commit(from, '.githooks/post-checkout', `#!/bin/sh\necho ran > '${ran}'\nexit 1\n`);
+    fs.chmodSync(path.join(from, '.githooks/post-checkout'), 0o755);
+    commit(from, 'README.md', '# A product with hooks\n');
+    const settings = path.join(temp('gritship-git-'), 'gitconfig');
+    fs.writeFileSync(settings, '[core]\n\thooksPath = .githooks\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', settings);
+
+    const added = await add('github.com/owner/thing', {
+      root: freshRoot(),
+      remotes: () => [from],
+    });
+
+    expect(fs.existsSync(ran)).toBe(false);
+    expect(added.ok).toBe(true);
+  });
+
   it('adds a website that answers', async () => {
     const root = freshRoot();
     const asked: string[] = [];
@@ -516,6 +540,20 @@ describe('refresh', () => {
     expect(readme(clone)).toBe('# A product\n');
   });
 
+  // git that is ended while it sets the files has written some of them, and its list does not name
+  // them. No later git takes such a file away when the repo does not have it any more.
+  it('takes away a file that the repo does not have', async () => {
+    const { from, clone } = await cloned();
+    commit(from, '.gitignore', 'dist/\n');
+    fs.writeFileSync(path.join(clone, 'left.md'), 'of a state that is gone\n');
+    fs.mkdirSync(path.join(clone, 'dist'));
+    fs.writeFileSync(path.join(clone, 'dist', 'left.js'), 'of a state that is gone\n');
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(fs.readdirSync(clone).sort()).toEqual(['.git', '.gitignore', 'README.md']);
+  });
+
   it('gives a second request for the same clone the refresh that is going on', async () => {
     const { from, clone } = await cloned();
     const other = await cloned();
@@ -537,6 +575,41 @@ describe('refresh', () => {
     commit(from, 'NEWER.md', 'newer\n');
     expect(await refresh(clone)).toBeNull();
     expect(fs.readFileSync(path.join(clone, 'NEWER.md'), 'utf8')).toBe('newer\n');
+  });
+
+  // Forge fetches into the same clone. Of two fetches at once, one empties the file that says what
+  // the other one got, and that one then cannot name it.
+  it('waits for the work of Forge on the same clone, and not for work on another', async () => {
+    const { from, clone } = await cloned();
+    const other = await cloned();
+    commit(from, 'NEW.md', 'new\n');
+    let end = () => {};
+    const forge = withCloneLock(clone, () => new Promise<void>((done) => (end = done)));
+
+    const waits = refresh(clone);
+    // Another clone is brought up to date three times meanwhile, which takes longer than once.
+    for (let times = 0; times < 3; times++) expect(await refresh(other.clone)).toBeNull();
+    expect(fs.existsSync(path.join(clone, 'NEW.md'))).toBe(false);
+    end();
+
+    await forge;
+    expect(await waits).toBeNull();
+    expect(fs.readFileSync(path.join(clone, 'NEW.md'), 'utf8')).toBe('new\n');
+  });
+
+  it('fails neither one when an agent and Forge fetch at the same time', async () => {
+    const { clone } = await cloned();
+    const said: unknown[] = [];
+
+    // The second one begins a little later each time, so that it meets each step of the first.
+    for (let late = 0; late < 60; late += 4) {
+      const agent = refresh(clone);
+      await new Promise((done) => setTimeout(done, late));
+      const forge = withCloneLock(clone, () => newest(clone));
+      said.push(await agent, (await forge).ok);
+    }
+
+    expect(new Set(said)).toEqual(new Set([null, true]));
   });
 
   it('follows a repo whose history was written anew, or whose main branch got another name', async () => {

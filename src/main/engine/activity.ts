@@ -71,7 +71,7 @@ function entryOf(value: unknown): Entry | null {
   return null;
 }
 
-/** What Helm gave Forge or Beacon. helm.json holds every one of them, because the limit of a day rests on that. */
+/** What Helm gave Forge or Beacon. helm.json holds as many of them as the log shows of one agent, or more. */
 function gave(starts: ReturnType<typeof pastOf>['starts'], to?: Worker): Gave[] {
   const count = new Map<number, number>();
   return starts.map(({ task, at }) => {

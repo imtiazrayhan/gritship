@@ -568,7 +568,7 @@ export function launched(
         problem: false,
       };
     }
-    const closed = `${pushed} The look at the live page did not end: the app was closed before.`;
+    const closed = `${pushed} The look at the live page did not end: the app was closed, or this Mac had no network for an hour.`;
     const seen = out.seen;
     if (!seen) return { said: `${closed} Look at ${out.url} yourself. ${hand}`, problem: true };
     return seen.up

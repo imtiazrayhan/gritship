@@ -66,12 +66,16 @@ function start(
 
 /**
  * Makes a project from a link, as `add` in project.ts does, and has it start by itself. The answer
- * does not wait for that, and the reading waits for the other jobs that GritShip began by itself.
+ * does not wait for that, and the reading waits for its turn among the jobs that GritShip began by
+ * itself.
  */
 export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   const { root = projectsRoot } = io;
   const added = await addProject(link, { ...io.add, root, prepare: owe });
-  if (added.ok) void start(added.project, root, io, inTurn);
+  if (added.ok) {
+    const folder = path.join(root, added.project.name);
+    void start(added.project, root, io, (job) => inTurn(folder, job));
+  }
   return added;
 }
 

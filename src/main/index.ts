@@ -113,6 +113,7 @@ import {
 } from './engine/signal';
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
+import { sweep } from './engine/sweep';
 import { usageSummary } from './engine/usage';
 import { notifyActing, notifyChanged } from './events';
 import {
@@ -444,6 +445,12 @@ function start(): void {
   void reap()
     .then((ended) => {
       if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
+      // After it, and never before: it says which other GritShip still runs.
+      return sweep();
+    })
+    .then((gone) => {
+      if (gone.length)
+        console.log(`sweep: removed ${gone.length} folders that an earlier start left`);
     })
     .catch((error: unknown) => console.error('exec:', error));
   // From its source code the app has all that the Terminal has that started it. The window does not

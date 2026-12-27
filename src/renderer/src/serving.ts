@@ -128,6 +128,7 @@ function given(words: Words, list: Listed, who: string): string {
     off,
     offline: 'gh could not reach GitHub.',
     late: 'gh did not finish within a minute.',
+    limit: 'GitHub has a limit for requests, and it is reached for now. The next run tries again.',
     unreadable: 'GritShip could not read a list in what gh printed.',
     failed: ended,
     // These are ways in which the look-up of advisories ends. gh ends in none of them, and in none

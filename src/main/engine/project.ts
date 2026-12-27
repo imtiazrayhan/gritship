@@ -1,7 +1,6 @@
 // Projects: the products that the agents work on. A project is a folder in
 // ~/.gritship/projects. It holds a project.json and, for a code project, a clone of the repo. The clone belongs to the
 // agents: it is never the folder that the user works in.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -9,7 +8,8 @@ import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
 import { write } from './atomic';
-import { exec, stopScope } from './exec';
+import { stopScope } from './exec';
+import { git, hooksOf, inClone, withCloneLock } from './git';
 import { redact } from './redact';
 
 /**
@@ -176,19 +176,6 @@ export interface Io {
   prepare: (folder: string) => void;
 }
 
-/** SSH may not ask a question either, when a program here goes to GitHub through it. */
-export const SSH = { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
-
-// Git never asks a question here: exec turns off its prompt.
-export const git = (args: string[], timeout: number) =>
-  exec('git', args, {
-    // Outside any repo, so that no repo's own settings change where git goes.
-    cwd: os.tmpdir(),
-    env: SSH,
-    soft: true,
-    timeout,
-  });
-
 /**
  * What git said went wrong. Git names the fault in a line that begins with `fatal`, and may
  * print advice after it, so that line counts before the last one.
@@ -200,17 +187,13 @@ export const fault = (said: string) =>
     .find((line) => /^(fatal|error):/.test(line))
     ?.slice(0, 200) ?? lastLine(said);
 
-// Git is told where the repo is. Left to look for it, git would take the first repo above the
-// folder when the clone is gone, and that could be the user's own work.
-const inClone = (clone: string, args: string[], timeout: number) =>
-  git([`--git-dir=${path.join(clone, '.git')}`, `--work-tree=${clone}`, ...args], timeout);
-
 /** The newest commit of a repo, or what git said when it could not be fetched. */
 export type Newest = { ok: true; commit: string } | { ok: false; why: string };
 
 /**
  * Fetches the state that the repo of a clone has on GitHub now, whatever branch is the main one
- * there, and names its commit. The folder of the clone stays as it is.
+ * there, and names its commit. The folder of the clone stays as it is. The caller holds the lock of
+ * the clone: another fetch between the two steps takes away what this one is to name.
  */
 export async function newest(clone: string): Promise<Newest> {
   const fetched = await inClone(clone, ['fetch', '--quiet', 'origin', 'HEAD'], 300_000);
@@ -233,7 +216,8 @@ export async function newest(clone: string): Promise<Newest> {
  * and otherwise what git said.
  *
  * The clone belongs to the agents, so nothing of worth is lost when it is set to a new state.
- * Its own settings are trusted: git wrote them when the app cloned it.
+ * Its own settings are trusted: git wrote them when the app cloned it. The caller holds the lock of
+ * the clone.
  */
 async function renew(clone: string): Promise<string | null> {
   const got = await newest(clone);
@@ -243,9 +227,11 @@ async function renew(clone: string): Promise<string | null> {
   // git that is ended while it sets the files leaves its lock in the clone: a stop, the time
   // limit and a quit of the app all end it that way. Each later git then ends on that file.
   if (did.code !== 0 && unlocked(path.join(clone, '.git', 'index.lock'))) did = await set();
-  return did.code === 0
-    ? null
-    : (fault(did.err) ?? 'git could not set the clone to the new state.');
+  if (did.code !== 0) return fault(did.err) ?? 'git could not set the clone to the new state.';
+  // Such a git also leaves files that it wrote and did not list yet, and the agents would read
+  // them as files of the repo. One that cannot be removed now is no reason to read nothing.
+  await inClone(clone, ['clean', '--quiet', '-ffdx'], SET);
+  return null;
 }
 
 /** The longest that git may take to set the files of a clone. */
@@ -273,12 +259,13 @@ const renewing = new Map<string, Promise<string | null>>();
 /**
  * Brings a clone to the state that its repo has on GitHub now, as `renew` does. Several agents
  * read the same clone, and git lets only one program at a time set its files. So a second
- * request for a clone gets the one that is going on.
+ * request for a clone gets the one that is going on, and what Forge or Beacon does in the clone
+ * is done first.
  */
 export function refresh(clone: string): Promise<string | null> {
   let going = renewing.get(clone);
   if (!going) {
-    going = renew(clone).finally(() => renewing.delete(clone));
+    going = withCloneLock(clone, () => renew(clone)).finally(() => renewing.delete(clone));
     renewing.set(clone, going);
   }
   return going;
@@ -340,7 +327,10 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   }
   const from = remote;
   return save(io, name, { repo: address, site: null }, async (draft) => {
-    const cloned = await git(['clone', '--quiet', from, path.join(draft, 'repo')], 600_000);
+    const clone = path.join(draft, 'repo');
+    const cloned = await git(['clone', '--quiet', from, clone], 600_000, {
+      hooks: hooksOf(clone),
+    });
     if (cloned.code === 0) return null;
     const why = gitRefusal(cloned.err, cloned.code === 124);
     return no(why, why === 'failed' ? lastLine(cloned.err) : null);
@@ -409,8 +399,11 @@ export async function remove(
   if (path.dirname(folder) !== resolvedRoot) {
     return { ok: false, why: 'Invalid project folder.' };
   }
-  const gone = path.join(resolvedRoot, `.removed-${crypto.randomUUID()}`);
+  let gone: string;
   try {
+    // An empty folder, whose place the project takes. When the app is ended in between, `sweep`
+    // knows it by its name.
+    gone = fs.mkdtempSync(path.join(resolvedRoot, '.removed-'));
     fs.renameSync(folder, gone);
   } catch (error) {
     return { ok: false, why: error instanceof Error ? error.message : String(error) };
