@@ -55,7 +55,7 @@ import { lastCommit } from './idle';
 import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
-import { radar } from './radar';
+import { radar, unchanged } from './radar';
 import { stateOf as releaseOf } from './release';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 
@@ -351,25 +351,45 @@ const isDue = (next: Due, now: Date): boolean =>
 
 type Scouted = Pick<Board, 'tasks' | 'last' | 'room'>;
 
-/** When the next run of Radar is due: a day after the last one, or sooner while few tasks are open. */
-function scouting({ tasks, last, room }: Scouted, tries: readonly Tries[]): Due {
+/**
+ * When the next run of Radar is due: a day after the last one, or sooner while few tasks are open.
+ * One that Helm left out, at `passed`, counts for that like one that Radar did.
+ */
+function scouting({ tasks, last, room }: Scouted, tries: readonly Tries[], passed?: string): Due {
   if (room === 0) return { ok: false, why: 'full' };
   const open = tasks.filter((task) => !task.closed).length;
-  return after('radar', last, open < PACE.few ? PACE.quiet : PACE.stale, tries);
+  const hours = open < PACE.few ? PACE.quiet : PACE.stale;
+  return after(
+    'radar',
+    last?.ok && leftOut(last, passed) ? { ...last, at: passed } : last,
+    hours,
+    tries,
+  );
 }
 
+/** True when Helm left a run out after the last one that Radar did. */
+const leftOut = (last: Ran | null, passed: string | undefined): passed is string =>
+  passed !== undefined && last !== null && Date.parse(passed) > Date.parse(last.at);
+
 /** True when Radar should run now. */
-export const due = (board: Scouted, now: Date, tries: readonly Tries[] = []): boolean =>
-  isDue(scouting(board, tries), now);
+export const due = (
+  board: Scouted,
+  now: Date,
+  tries: readonly Tries[] = [],
+  passed?: string,
+): boolean => isDue(scouting(board, tries, passed), now);
 
 /** When the next run of such an agent is due, as the records on the disk say now. */
-const NEXT: Record<Timer, (name: string, root: string, tries: readonly Tries[]) => Due> = {
-  radar: (name, root, tries) => scouting(boardOf(name, root), tries),
-  beacon: (name, root, tries) =>
+const NEXT: Record<
+  Timer,
+  (name: string, root: string, saved: Pick<Saved, 'tries' | 'passed'>) => Due
+> = {
+  radar: (name, root, { tries, passed }) => scouting(boardOf(name, root), tries, passed),
+  beacon: (name, root, { tries }) =>
     boardOf(name, root).room === 0
       ? { ok: false, why: 'full' }
       : after('beacon', beaconOf(name, root).last, PACE.beacon * 24, tries),
-  signal: (name, root, tries) => {
+  signal: (name, root, { tries }) => {
     const { drafts, last, readable } = signalOf(name, root);
     if (!readable) return { ok: false, why: 'unreadable' };
     const waits = drafts.filter((draft) => !draft.closed).length;
@@ -528,6 +548,8 @@ interface Saved {
   acted?: string;
   /** Set while the runs wait because that is long ago: when Helm looked for a commit last. */
   idle?: string;
+  /** When Helm left out a run of Radar last, because it would have got nothing new. */
+  passed?: string;
   /**
    * There from the moment when the project is added until it started by itself. It stands beside
    * the switches, so that one write turns them on and takes it away. A project from before there
@@ -713,6 +735,7 @@ function load(folder: string): Saved {
     ...(quiet ? { quiet } : {}),
     ...(isDate(saved['acted']) ? { acted: saved['acted'] } : {}),
     ...(isDate(saved['idle']) ? { idle: saved['idle'] } : {}),
+    ...(isDate(saved['passed']) ? { passed: saved['passed'] } : {}),
     ...(saved['owed'] === true ? { owed: true } : {}),
     // Where Forge has tasks already there is nothing to ask.
     ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
@@ -925,6 +948,8 @@ export interface Io {
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
   mend: (name: string, id: number) => Promise<Forging>;
+  /** True when a run of Radar would get nothing that the last one did not get. It asks no AI. */
+  same: (name: string) => Promise<boolean>;
   /** When somebody else than GritShip made the newest commit since a moment, or null. */
   commit: (clone: string, since: Date, tasks: readonly Task[]) => Promise<string | null>;
   now: () => Date;
@@ -1295,21 +1320,28 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const takes = <T>(who: Timer | 'forge', job: () => Promise<T | null>) =>
     load(folder)[who] ? step(who, job) : null;
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
+  /** True when the owner stopped the project or switched Helm off while GitHub was asked. */
+  const ended = () => halted() || (!force && on && !load(folder).on);
   /** True when a run that is due waits, because nobody works on the project. */
-  const waits = async () => !force && (await isIdle(project, folder, io));
+  const waits = async () => (!force && (await isIdle(project, folder, io))) || ended();
   const scouted = await takes('radar', async () => {
     const board = boardOf(name, io.root);
-    const { radar, tries } = load(folder);
-    return radar && !board.running && due(board, io.now(), tries) && !(await waits())
-      ? attempt('radar', project, folder, io, async () => (await io.radar(name)).last)
-      : null;
+    const { radar, tries, passed } = load(folder);
+    if (!radar || board.running || !due(board, io.now(), tries, passed)) return null;
+    if (await waits()) return null;
+    if (!force && (await io.same(name))) {
+      save(folder, { ...load(folder), passed: io.now().toISOString() });
+      return null;
+    }
+    if (ended()) return null;
+    return attempt('radar', project, folder, io, async () => (await io.radar(name)).last);
   });
   tell({ radar: scouted });
   const radar = begun(scouted, boardOf(name, io.root).last);
   /** When a run of Beacon or Signal is due, where its switch is on. */
   const next = (which: Timer) => {
     const saved = load(folder);
-    return saved[which] ? NEXT[which](name, io.root, saved.tries) : null;
+    return saved[which] ? NEXT[which](name, io.root, saved) : null;
   };
   const looked = await takes('beacon', async () =>
     timely(next('beacon'), project, folder, io) && !(await waits())
@@ -1373,7 +1405,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     quiet,
     asks,
   } = saved;
-  const { tasks } = boardOf(project.name, root);
+  const { tasks, last } = boardOf(project.name, root);
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
   const next = project.repo
@@ -1409,12 +1441,13 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     ...(on && strained ? { strain: strained } : {}),
     ...(quiet ? { quiet } : {}),
     ...(on && rests(saved, now) ? { rests: true } : {}),
+    ...(leftOut(last, saved.passed) ? { passed: saved.passed } : {}),
     ...(on && saved.idle && !alone(project, folder, saved) ? { idle: true } : {}),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
-    radar: { on: radar, next: NEXT.radar(project.name, root, tries) },
-    beacon: { on: beacon, next: NEXT.beacon(project.name, root, tries) },
-    signal: { on: signal, next: NEXT.signal(project.name, root, tries) },
+    radar: { on: radar, next: NEXT.radar(project.name, root, saved) },
+    beacon: { on: beacon, next: NEXT.beacon(project.name, root, saved) },
+    signal: { on: signal, next: NEXT.signal(project.name, root, saved) },
     agents: duesOf(project.name, root, tries),
     forge: {
       on: forge,
@@ -1472,6 +1505,7 @@ function whole(io: Partial<Io>): Io {
     pulls: (project) => follow(project, root),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
+    same: (project) => unchanged(project, { root }),
     commit: lastCommit,
     now: () => new Date(),
     ...io,

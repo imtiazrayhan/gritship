@@ -180,12 +180,15 @@ export function coming(
 /** The same for Radar, Beacon or Signal. The switch of Beacon is for its content tasks too. */
 export function upcoming(
   which: Timer,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle' | 'content' | Timer>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle' | 'passed' | 'content' | Timer>,
   state: { atWork: boolean; stop: string | null },
   now?: Date,
   zone?: string,
 ): string {
   const said = coming(NAMES[which], helm[which].next, helm, state, now, zone);
+  if (which === 'radar' && helm.on && helm.passed) {
+    return `Helm left out a run of Radar on ${moment(helm.passed, zone)}, because nothing that Radar reads had changed. ${said}`;
+  }
   const fault = which === 'beacon' && helm.on ? helm.content?.stopped : undefined;
   return fault ? `${halts('Beacon', fault, helm.pace)} ${said}` : said;
 }

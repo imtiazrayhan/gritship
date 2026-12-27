@@ -355,6 +355,22 @@ describe('coming', () => {
     );
   });
 
+  it('says on the switch of Radar that Helm left a run out, and why', () => {
+    const due = { on: true, next: { ok: true, at: '2026-12-26T10:00:00.000Z' } as const };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due };
+    const passed = '2026-12-25T10:00:00.000Z';
+    const works = { atWork: false, stop: null };
+    const now = new Date('2026-12-25T12:00:00.000Z');
+
+    expect(upcoming('radar', { ...helm, passed }, works, now, 'UTC')).toBe(
+      'Helm left out a run of Radar on 25 December 2026 at 10:00, because nothing that Radar reads had changed. The next run of Radar is due on 26 December 2026 at 10:00. Helm starts it at its first look after that.',
+    );
+    expect(upcoming('beacon', { ...helm, passed }, works, now, 'UTC')).not.toContain('left out');
+    expect(upcoming('radar', { ...helm, on: false, passed }, works, now, 'UTC')).toBe(
+      'Helm is off, so it starts no run of Radar now.',
+    );
+  });
+
   it('says on the switch of Beacon that it gets no content task any more', () => {
     const due = { on: true, next: { ok: true, at: null } as const };
     const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };

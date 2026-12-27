@@ -1053,6 +1053,56 @@ function pathsOf(clone: string): string[] {
   }
 }
 
+/**
+ * What an agent is asked in a run, with what was looked up for it. `strangers` is true when somebody
+ * from outside can have a part in the words, and `hosts` are the only places that it can fetch from.
+ */
+export function request(
+  project: Project,
+  folder: string,
+  profile: Profile,
+  tasks: readonly Task[],
+  found: readonly Looked[],
+  today: Date,
+  as?: Filer,
+): { prompt: string; strangers: boolean; hosts: string[] } {
+  const web = as?.web === true;
+  // On the web a stranger can have a part in every word, whatever was looked up for the job.
+  const strangers = web || found.some((one) => one.strangers && one.text);
+  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
+  const mark = as?.agent;
+  const told = web
+    ? // A page could talk a job on the web into passing on what it was told, and a title of
+      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
+      // web and of no other. Nothing is filed twice all the same: `work` looks at that.
+      // What the owner wrote under them is not for a job that a page can talk to.
+      tasks
+        .filter(
+          ({ agent, outside }) =>
+            outside &&
+            (typeof mark === 'object' && typeof agent === 'object'
+              ? agent.id === mark.id
+              : agent === mark),
+        )
+        .map((task) => ({ ...task, notes: [] }))
+    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
+      // task is still not filed twice: `work` looks at that, without an AI.
+      tasks.filter((task) => strangers || !task.outside);
+  const prompt = [
+    (as?.brief ?? brief)(project, profile, told, roomFor(tasks, as), hosts, today, found),
+    // After the rules, which these words of the owner cannot change. A job on the web gets them
+    // too: the owner wrote them for this agent to work by.
+    directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { prompt, strangers, hosts };
+}
+
+/** The tasks that one run of an agent may add. */
+const roomFor = (tasks: readonly Task[], as?: Filer) =>
+  Math.min(roomOf(tasks), as?.most ?? PER_RUN);
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
@@ -1075,37 +1125,17 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  // On the web a stranger can have a part in every word, whatever was looked up for the job.
-  const strangers = web || found.some((one) => one.strangers && one.text);
-  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
-  const room = (tasks: readonly Task[]) => Math.min(roomOf(tasks), as?.most ?? PER_RUN);
-  const mark = as?.agent;
-  const told = web
-    ? // A page could talk a job on the web into passing on what it was told, and a title of
-      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
-      // web and of no other. Nothing is filed twice all the same: that is looked at below.
-      // What the owner wrote under them is not for a job that a page can talk to.
-      before.tasks
-        .filter(
-          ({ agent, outside }) =>
-            outside &&
-            (typeof mark === 'object' && typeof agent === 'object'
-              ? agent.id === mark.id
-              : agent === mark),
-        )
-        .map((task) => ({ ...task, notes: [] }))
-    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
-      // task is still not filed twice: that is looked at below, without an AI.
-      before.tasks.filter((task) => strangers || !task.outside);
+  const { prompt, strangers, hosts } = request(
+    project,
+    folder,
+    profile,
+    before.tasks,
+    found,
+    new Date(),
+    as,
+  );
   const answer = await ask({
-    prompt: [
-      (as?.brief ?? brief)(project, profile, told, room(before.tasks), hosts, new Date(), found),
-      // After the rules, which these words of the owner cannot change. A job on the web gets them
-      // too: the owner wrote them for this agent to work by.
-      directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+    prompt,
     schema: SHAPE,
     check: web ? unsearched : unread,
     model: able,
@@ -1140,7 +1170,7 @@ async function work(
   // What the owner called done can be found again: then it is not done. What the owner does
   // not want stays away, like what is open.
   const held = board.tasks.filter((task) => task.closed?.as !== 'done');
-  const added = choose(wanted, held, room(board.tasks)).map((task): Task => ({
+  const added = choose(wanted, held, roomFor(board.tasks, as)).map((task): Task => ({
     id: next++,
     ...task,
     ...(as?.kind ? { kind: as.kind } : {}),

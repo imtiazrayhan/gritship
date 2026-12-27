@@ -3015,6 +3015,33 @@ describe('an agent that fails again and again with the same fault', () => {
     expect(await runs(root, [FAULT, FAULT], undefined, 20)).toEqual([20, 21]);
   });
 
+  it('gets tasks on while its changes only wait for the owner, whatever one of its jobs met', async () => {
+    const at2 = at(0).toISOString();
+    const held = [{ stops: 'push', said: 'It changes a script of package.json.' }] as const;
+    const unread = { read: false, at: at2, why: 'failed', detail: FAULT } as const;
+    const none = { ok: false, at: at2, commit: null, detail: 'A key, in a.ts.' } as const;
+    for (const more of [
+      { held: [...held] },
+      { pushed: { ...none, why: 'secret' as const } },
+      { review: unread },
+      { fixes: { made: 1, stop: 'failed' as const, detail: FAULT } },
+      { fixes: { made: 4, stop: 'time' as const, detail: null } },
+    ]) {
+      const root = projects();
+      putBoard(
+        root,
+        [1, 2, 3, 4, 5].map((id) => old(id, { auto: true })),
+      );
+      put(root, 'helm', { on: true, forge: true, radar: false, rounds: [] });
+      const forge = smith(root, change(more));
+      for (const hours of [0, 1, 24, 25, 48]) {
+        await round('thing', { ...ioFor(root, forge), now: () => at(hours) }, false);
+      }
+      expect(forge.got, JSON.stringify(more)).toEqual([1, 2, 3, 4, 5]);
+      expect(known('thing', root).forge.stopped).toBeUndefined();
+    }
+  });
+
   it('is started on after other faults, and after one that passes by itself', async () => {
     const every = async (ends: (string | null)[]) => {
       const root = projects();
@@ -3726,6 +3753,89 @@ describe('the quiet hours', () => {
     expect(saved(root)).not.toHaveProperty('quiet');
     expect(kept.rests).toBe(true);
     expect(setQuiet('nowhere', NIGHT, root)).not.toHaveProperty('quiet');
+  });
+});
+
+describe('a run of Radar that would get nothing new', () => {
+  const at = (hours: number) => new Date(noon.getTime() + hours * 3_600_000);
+  /** A project whose Radar ran at noon and found nothing, and what a run would get. */
+  function world() {
+    const root = projects();
+    const last = { ...twoAdded, added: 0, at: noon.toISOString() };
+    putBoard(root, [], last);
+    turn('thing', true, root);
+    const same = vi.fn<Io['same']>(() => Promise.resolve(true));
+    const got: number[] = [];
+    const look = (hours: number, force = false) =>
+      round(
+        'thing',
+        {
+          ...{ root, models: both, ask: tools({ tasks: [] }).ask, now: () => at(hours), same },
+          radar: (name) => {
+            got.push(hours);
+            return radar(root, { ...last, at: at(hours).toISOString() }).start(name);
+          },
+        },
+        force,
+      );
+    return { root, same, got, look };
+  }
+
+  it('is left out, and the next one is due as after a run', async () => {
+    const { root, same, got, look } = world();
+
+    await look(PACE.quiet - 1);
+    expect(same).not.toHaveBeenCalled();
+    const helm = await look(PACE.quiet);
+
+    expect(got).toEqual([]);
+    expect(same).toHaveBeenCalledExactlyOnceWith('thing');
+    expect(helm.passed).toBe(at(PACE.quiet).toISOString());
+    expect(helm.radar.next).toEqual({ ok: true, at: at(2 * PACE.quiet).toISOString() });
+    // Nothing was done, so there is no round to tell of.
+    expect(helm.rounds).toEqual([]);
+    await look(2 * PACE.quiet - 1);
+    expect(same).toHaveBeenCalledOnce();
+
+    same.mockResolvedValueOnce(false);
+    const ran = await look(2 * PACE.quiet);
+    expect(got).toEqual([2 * PACE.quiet]);
+    expect(ran).not.toHaveProperty('passed');
+    expect(known('thing', root).radar.next).toEqual({
+      ok: true,
+      at: at(3 * PACE.quiet).toISOString(),
+    });
+  });
+
+  it('is done all the same when the owner has Helm look', async () => {
+    const { same, got, look } = world();
+
+    await look(PACE.quiet, true);
+
+    expect(got).toEqual([PACE.quiet]);
+    expect(same).not.toHaveBeenCalled();
+  });
+
+  it('does not begin when the owner switched Helm off while GitHub was asked', async () => {
+    const { root, same, got, look } = world();
+    same.mockImplementationOnce(() => {
+      turn('thing', false, root);
+      return Promise.resolve(false);
+    });
+
+    await look(PACE.quiet);
+
+    expect(got).toEqual([]);
+  });
+
+  it('takes no moment from a file that is none', () => {
+    const { root } = world();
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, passed: 'today' }));
+
+    expect(known('thing', root)).not.toHaveProperty('passed');
+    // One that is older than the last run says nothing any more.
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, passed: ago(3) }));
+    expect(known('thing', root)).not.toHaveProperty('passed');
   });
 });
 

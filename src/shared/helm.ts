@@ -216,6 +216,11 @@ export interface Helm {
   /** There only during these hours, while Helm is on. */
   rests?: true;
   /**
+   * When Helm left out a run of Radar that was due, as an ISO date: nothing that Radar reads had
+   * changed since the last run. There until Radar runs again. The next one is due as after a run.
+   */
+  passed?: string;
+  /**
    * There while Helm starts no run that is due, because nobody but GritShip did anything in the
    * project for days. Tasks that wait for Forge or Beacon still go to them.
    */
