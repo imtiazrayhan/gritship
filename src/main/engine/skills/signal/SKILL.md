@@ -1,6 +1,6 @@
 ---
 name: signal
-description: Where the searches and the fetched pages of Signal end without a mail, and how to keep them few. Which results to pass over at sight, how many pages a site is worth, and the four things that a draft most often gets wrong.
+description: Where the searches and the fetched pages of Signal end without a mail, and how to keep them few. Which results to pass over at sight, how many pages a site is worth, and the five things that a draft most often gets wrong.
 ---
 
 # Signal
