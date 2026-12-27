@@ -21,6 +21,11 @@ export interface ExecOptions {
   input?: string;
   /** Milliseconds before the program, and everything that it started, is stopped. */
   timeout?: number;
+  /**
+   * Milliseconds that a program which is stopped gets to end by itself, before it is ended by
+   * force. Without it, 3 seconds.
+   */
+  grace?: number;
   /** Return a failure as a result. Without it a failure is thrown. */
   soft?: boolean;
   /**
@@ -55,8 +60,17 @@ interface Run {
   stops: number;
 }
 
-// The programs that run now. Each entry stops one, and what that one started.
-const running = new Set<() => void>();
+/** A program that runs, with what it started. */
+interface Program {
+  /** Tells it to end, and ends it by force when it has not ended in time. */
+  stop: () => void;
+  /** Ends it by force, now. */
+  kill: () => void;
+  /** True when nothing of it runs any more. */
+  gone: () => boolean;
+}
+
+const running = new Set<Program>();
 const scopeStore = new AsyncLocalStorage<Run>();
 const scoped = new Map<string, Set<() => void>>();
 /** How often each scope was stopped since the app started. */
@@ -109,8 +123,20 @@ export function stopScope(scope: unknown): boolean {
  */
 export function stopAll(): void {
   quitting = true;
-  for (const stop of running) stop();
+  const all = [...running];
+  for (const { stop } of all) stop();
+  // No timer of an app that quits comes due. So the app waits here, for half a second at most,
+  // until each program has ended by itself, and then ends by force what still runs.
+  const until = Date.now() + QUIT;
+  const still = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < until && all.some(({ gone }) => !gone())) Atomics.wait(still, 0, 0, 20);
+  for (const { kill } of all) kill();
 }
+
+/** How long a program that is stopped has to end by itself, in milliseconds. */
+const GRACE = 3000;
+/** The same for all programs together when the app quits: the owner waits for that. */
+const QUIT = 500;
 
 /** Where the app writes down which programs run, in a folder for each start of the app. */
 export const ledgerRoot = path.join(os.homedir(), '.cache', 'gritship', 'pids');
@@ -257,6 +283,7 @@ export function exec(
     unset = [],
     input,
     timeout = 120_000,
+    grace = GRACE,
     soft = false,
     last,
     sweep = false,
@@ -287,18 +314,33 @@ export function exec(
     let late = false;
     let cancelled = false;
     const kept = (text: string) => (last === undefined ? text : text.slice(-last));
-    const stop = () => {
+    /** True when the signal reached a program of the group. */
+    const signal = (how: NodeJS.Signals | 0) => {
       try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        return child.pid !== undefined && process.kill(-child.pid, how);
       } catch {
         // It ended by itself in the same moment.
+        return false;
       }
+    };
+    let forced: NodeJS.Timeout | undefined;
+    const kill = () => {
+      clearTimeout(forced);
+      signal('SIGKILL');
+    };
+    // A program is told to end before it is ended by force. git then removes its lock files,
+    // which would block the repo for each later git, and a tool can end what it started.
+    const stop = () => {
+      if (forced) return;
+      signal('SIGTERM');
+      forced = setTimeout(kill, grace);
     };
     const cancel = () => {
       cancelled = true;
       stop();
     };
-    running.add(stop);
+    const program: Program = { stop, kill, gone: () => !signal(0) };
+    running.add(program);
     if (scope) {
       let group = scoped.get(scope);
       if (!group) {
@@ -309,7 +351,9 @@ export function exec(
     }
     const release = () => {
       note(child.pid, false);
-      running.delete(stop);
+      // What a stopped program started can run on without its output: it is ended with it.
+      if (forced) kill();
+      running.delete(program);
       if (scope) {
         const group = scoped.get(scope);
         group?.delete(cancel);
@@ -321,7 +365,8 @@ export function exec(
       late = true;
       stop();
     }, timeout);
-    if (sweep) child.on('exit', stop);
+    // By force: the program has ended by itself, and what it left behind was not asked to stay.
+    if (sweep) child.on('exit', kill);
 
     // Decoded as text by the stream, or a character that arrives in two pieces is lost.
     child.stdout.setEncoding('utf8').on('data', (text: string) => (out = kept(out + text)));

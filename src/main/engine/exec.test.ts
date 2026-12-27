@@ -194,6 +194,93 @@ describe('exec', () => {
     }
   });
 
+  // What a program does when it is told to end: git removes its lock files, and a tool can write
+  // down where it was. A program that is ended by force does none of it.
+  const TOLD = 'trap "echo told; exit 0" TERM; while :; do sleep 0.1; done';
+  // It is deaf to the request, and so is what it starts.
+  const DEAF = 'trap "" TERM; sleep 30';
+
+  it('tells a program to end when the owner stops it, and lets it end by itself', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const set = path.join(dir, 'set');
+    try {
+      const script = `trap "echo told; exit 0" TERM; touch "${set}"; while :; do sleep 0.1; done`;
+      const run = withScope('proj-told', () => sh(script, { soft: true }));
+      // Not before the program can hear it.
+      await expect.poll(() => fs.existsSync(set)).toBe(true);
+
+      expect(stopScope('proj-told')).toBe(true);
+
+      expect(await run).toMatchObject({ code: 130, out: 'told\n' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells a program to end when it ran too long, and lets it end by itself', async () => {
+    expect(await sh(TOLD, { soft: true, timeout: 1000 })).toMatchObject({
+      code: 124,
+      out: 'told\n',
+    });
+  });
+
+  it('ends by force a program that does not end when it is told to', async () => {
+    const began = Date.now();
+    const run = withScope('proj-deaf', () => sh(DEAF, { soft: true, grace: 200 }));
+    await expect.poll(() => stopScope('proj-deaf')).toBe(true);
+
+    expect((await run).code).toBe(130);
+    expect(Date.now() - began).toBeLessThan(4000);
+  });
+
+  it('ends by force what a program left running that ended when it was told to', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const pidFile = path.join(dir, 'left.pid');
+    try {
+      // What it starts is deaf, and holds no output open: nothing but force ends it.
+      const script = `(trap "" TERM; exec sleep 30) > /dev/null 2>&1 & echo $! > "${pidFile}"; wait`;
+      const run = withScope('proj-left', () => sh(script, { soft: true }));
+      await expect
+        .poll(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+        .toMatch(/\d+/);
+      const left = Number(fs.readFileSync(pidFile, 'utf8').trim());
+
+      expect(stopScope('proj-left')).toBe(true);
+
+      expect((await run).code).toBe(130);
+      await expect.poll(() => alive(left)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells each program to end when the app quits, and ends by force what does not', async () => {
+    vi.resetModules();
+    const quitting = await import('./exec');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const told = path.join(dir, 'told');
+    const pidFile = path.join(dir, 'deaf.pid');
+    try {
+      const tidy = `trap 'touch "${told}"; exit 0' TERM; while :; do sleep 0.1; done`;
+      void quitting.exec('/bin/sh', ['-c', tidy], { soft: true });
+      void quitting.exec('/bin/sh', ['-c', `echo $$ > "${pidFile}"; ${DEAF}`], { soft: true });
+      await expect
+        .poll(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+        .toMatch(/\d+/);
+      const deaf = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      // The first program has to have set its trap.
+      await new Promise((wait) => setTimeout(wait, 300));
+
+      quitting.stopAll();
+
+      // Both at once, with no wait: the app is gone after this.
+      expect(fs.existsSync(told)).toBe(true);
+      await expect.poll(() => alive(deaf)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('ends a stopped program with an error of its own, unless a failure is asked for as a result', async () => {
     const run = withScope('proj-hard', () => sh('sleep 30'));
     // The program has to be there before it can be stopped.
