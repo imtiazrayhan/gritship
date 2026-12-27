@@ -1522,11 +1522,17 @@ export function checked(
   );
 }
 
+/**
+ * What the owner and Helm wrote under a task. What Forge or Beacon wrote is no word of the owner,
+ * and no answer of Helm to one.
+ */
+const talkOf = ({ notes = [] }: Task) =>
+  notes.filter((note) => note.by !== 'forge' && note.by !== 'beacon');
+
 /** The tasks that wait for Helm: the owner wrote under them last, or added them and Helm has not looked. */
 export function waiting(tasks: readonly Task[]): Task[] {
   return tasks.filter((task) => {
-    // What Forge or Beacon wrote is no word of the owner, and no answer of Helm to one.
-    const last = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
+    const last = talkOf(task).at(-1);
     if (last) return last.by !== 'helm';
     // Added by the owner and closed again before Helm looked: nothing is asked of Helm.
     return task.by === 'you' && !task.closed;
@@ -1597,7 +1603,7 @@ export function settle(
       const task = next[index];
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
-      if ((task.notes?.length ?? 0) !== (seen.notes?.length ?? 0)) continue;
+      if (talkOf(task).length !== talkOf(seen).length) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,

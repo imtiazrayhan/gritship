@@ -2564,6 +2564,28 @@ describe('settle', () => {
     ]);
   });
 
+  it('settles a task under which Forge or Beacon wrote while Helm worked', () => {
+    const root = projects();
+    const words = [mine('Make this the first thing.')];
+    const asked = [old(1, { notes: words }), old(2, { notes: words })];
+    const wrote = (by: 'forge' | 'beacon') => [...words, { ...mine('I began.'), by }];
+    putBoard(root, {
+      tasks: [old(1, { notes: wrote('forge') }), old(2, { notes: wrote('beacon') })],
+      last: null,
+    });
+
+    const both = [decision(1, { priority: 'p1' }), decision(2, { priority: 'p1' })];
+    const { changed, settled } = settle('thing', both, asked, 'claude', root);
+
+    expect(settled).toBe(2);
+    const helm = { at: date, text: 'Noted.', by: 'helm' as const };
+    expect(after(changed).tasks).toEqual([
+      old(1, { priority: 'p1', notes: [...wrote('forge'), helm] }),
+      old(2, { priority: 'p1', notes: [...wrote('beacon'), helm] }),
+    ]);
+    expect(waiting(after(changed).tasks)).toEqual([]);
+  });
+
   it('keeps a closing as it was when Helm names the same one, and changes no word for an empty one', () => {
     const root = projects();
     const asked = [old(1, { closed: done, notes: [mine('Thanks.')] })];
