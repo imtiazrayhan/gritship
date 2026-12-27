@@ -14,6 +14,7 @@ import {
 } from 'electron';
 import { basename, join } from 'node:path';
 import { crashes, crashLog, STUCK, told, UNSTARTED } from './crash';
+import { look } from './doctor';
 import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
@@ -455,6 +456,11 @@ function start(): void {
     return tools.state();
   });
   answer('ai:test-agy', () => testAgy());
+  answer('ai:missing', async () => {
+    // Before that, what the Terminal finds would count as missing.
+    await path;
+    return look();
+  });
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
   // The project then starts by itself, with or without a window.

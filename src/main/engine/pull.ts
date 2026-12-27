@@ -37,13 +37,14 @@ export const START: ExecOptions = {
   timeout: 60_000,
 };
 
-/** Finds gh: on the PATH of the app first, then in the usual places. */
+/** Finds gh, or another program: on the PATH of the app first, then in the usual places. */
 export function find(
   dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
+  name = GH,
 ): string | null {
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, GH);
+    const file = path.join(dir, name);
     try {
       fs.accessSync(file, fs.constants.X_OK);
       if (fs.statSync(file).isFile()) return file;

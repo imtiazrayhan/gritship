@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import type { AiState } from '../../shared/ai';
+import type { Finding } from '../../shared/doctor';
 import type { UsageBucket, UsageSummary } from '../../shared/usage';
 import { agyCard, claudeCard, LEAD, outlook, turns, type Card } from './cards';
 import { Command } from './Command';
@@ -160,6 +162,54 @@ function Work({
   );
 }
 
+/** What else is left to set up on this Mac, one thing in a row. */
+export function Missing({ found }: { found: readonly Finding[] }) {
+  if (!found.length) return null;
+  return (
+    <Panel title="Left to set up on this Mac">
+      {found.map(({ text, commands }) => (
+        <div key={text} className="body">
+          <p>{text}</p>
+          {commands.map((command) => (
+            <Command key={command} text={command} />
+          ))}
+        </div>
+      ))}
+    </Panel>
+  );
+}
+
+/**
+ * Asks what is missing when the screen opens, after each look at the tools, and when the user
+ * comes back from setting something up. While all is in place nothing is asked again.
+ */
+function Setup({ asking }: { asking: Tools['asking'] }) {
+  const [found, setFound] = useState<readonly Finding[]>([]);
+  const [back, setBack] = useState(0);
+  useEffect(() => {
+    if (asking) return;
+    let gone = false;
+    void window.gritship.ai.missing().then(
+      (now) => {
+        if (!gone) setFound(now);
+      },
+      // The tools are what this screen is for. It is whole without this.
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [asking, back]);
+  const left = found.length > 0;
+  useEffect(() => {
+    if (!left) return;
+    const onFocus = () => setBack((times) => times + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [left]);
+  return <Missing found={found} />;
+}
+
 /** The AI tools on this Mac, and which of them does what. */
 export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage = null }: Tools) {
   const next = ai ? outlook(ai) : null;
@@ -210,6 +260,7 @@ export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage =
           </div>
           {ai.models && <Work models={ai.models} open={hasProjects} />}
           {usage && usage.week.runs > 0 && <PlanUsage usage={usage} />}
+          <Setup asking={asking} />
           {!ready && (
             <Said
               line={[

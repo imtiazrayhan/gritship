@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgyState, AiState, ClaudeState } from '../../shared/ai';
 import { agyCard, LEAD, outlook } from './cards';
-import { ToolsScreen } from './ToolsScreen';
+import { Missing, ToolsScreen } from './ToolsScreen';
 
 const claude: ClaudeState = {
   version: '2.4.1',
@@ -208,5 +208,33 @@ describe('ToolsScreen', () => {
     expect(html).toContain('75% cached');
     expect(html).toContain('3 Claude · 2 agy');
     expect(html).toContain('thing');
+  });
+});
+
+describe('what is left to set up on this Mac', () => {
+  const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+
+  it('is one panel with what is missing and what to run for it', () => {
+    const html = renderToStaticMarkup(
+      <Missing
+        found={[
+          { text: 'git has no name.', commands: ['git config --global user.name'] },
+          { text: 'The disk is almost full.', commands: [] },
+        ]}
+      />,
+    );
+
+    expect(words(html)).toEqual([
+      'Left to set up on this Mac',
+      'git has no name.',
+      'git config --global user.name',
+      'Copy',
+      'The disk is almost full.',
+    ]);
+  });
+
+  it('is not there when nothing is missing', () => {
+    expect(renderToStaticMarkup(<Missing found={[]} />)).toBe('');
+    expect(drawn()).not.toContain('Left to set up');
   });
 });
