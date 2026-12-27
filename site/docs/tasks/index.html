@@ -251,14 +251,14 @@
       <p>What you typed stays while you look at another screen. It goes when you send it, when you press “Cancel”, and when you close the window.</p>
 
       <h2 id="helm">Helm</h2>
-      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Run Helm check-in”, the switch “Run on autopilot”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
+      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Run Helm check-in”, the switches “Run on autopilot” and <a href="#quiet">“Quiet hours”</a>, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
       <h3>What a round does</h3>
       <ol class="steps">
         <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the words “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
         <li><p>An AI reads those tasks, your words under them, what GritShip understood of the product, and the titles of the other open tasks. The titles of tasks from a run that got issues or mails are left out. It gets no tool: it cannot open a file, fetch a page or run a command.</p></li>
         <li><p>GritShip checks the answer and puts it on the board. Helm can change the priority of a task, close it as done or as not wanted, open it again, give it better words, and split it into at most 4 tasks. To a task of your own it adds why the task matters and when it is done.</p></li>
-        <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Question for you”, and your next comment is the answer.</p></li>
-        <li><p>Then Helm <a href="#runs">has Radar run</a>, while the switch of Radar is on and when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list.</p></li>
+        <li><p>Helm answers under each task, in the list of your comments. When it cannot tell what you want, it changes nothing and asks. The task then has the label “Question for you”, and your next comment is the answer. When Helm can name the likely answers, two to four of them stand under the question, with a button for each. A click sends that answer as your comment.</p></li>
+        <li><p>Then Helm <a href="#runs">has Radar run</a>, while the switch of Radar is on and when a run is due. A rule decides that, and no AI: the last run is 24 hours old, or it is 6 hours old while fewer than 5 tasks are open, or Radar never ran. Radar is not started for a full list, and <a href="#left-out">a run that would get nothing new</a> is left out.</p></li>
         <li><p>After Radar, Helm <a href="#runs">has Beacon run, and then Signal</a>, while the switch of each is on and when a run is due. A rule decides that too.</p></li>
         <li><p>Then Helm has <a href="/docs/your-agents#starts">your own agents</a> run, the ones for which you chose that and whose run is due.</p></li>
         <li><p>Last, Helm <a href="#give">gives Forge one task</a>, while the switch for that is on.</p></li>
@@ -273,6 +273,7 @@
       <p>To stop one agent, turn off the switch on its own screen.</p>
       <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. After the third failed job in a row it waits one hour, and after each one from then on two hours. Each project has its own switch. When GritShip begins the work by itself, it works for two projects at a time, with one job for each.</p>
       <p id="strain">A look waits while the Mac cannot take more work: while macOS says that the Mac is hot, while it is on battery with 20 percent or less, and while its memory is used up. The screen of Helm then says “Later” at “Next look”, and what Helm waits for, such as “Helm waits until the Mac is cooler”. GritShip asks the Mac again every minute. Helm does not look while the Mac sleeps either. A look that came due in that time comes 30 seconds after the Mac woke. Work that goes on already goes on, and what you start yourself never waits.</p>
+      <p id="quiet">You can also set quiet hours. The screen of Helm has the switch “Quiet hours” for each project, with the times “From” and “To”. It is off at first, and the times are 22:00 and 07:00 until you change them. Between the two, Helm starts nothing by itself, and what you write under a task waits. Work that goes on already goes to its end, and no other part of the round begins after it. What you start yourself runs, also “Run Helm check-in”. The times are those of the clock of your Mac, and they can go over midnight. GritShip still looks in these hours what became of <a href="#pull">a pull request</a>.</p>
       <p>The jobs of Helm run on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
 
       <h3 id="give">Helm gives Forge tasks</h3>
@@ -285,8 +286,9 @@
         <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app. The content tasks that Helm gives <a href="#beacon">Beacon</a> have a count of their own, which is 3 a day too.</li>
         <li><strong>Each task once.</strong> Helm does not give a task again when Forge left no change, or after you discarded the change. Only you can have Forge work on it again, with the button.</li>
         <li><strong>When no AI could do the work, the task is given again.</strong> That is so when your plan is out of quota, for example. Forge then did no work on the task, whether you or Helm had it try. Helm gives such a task again after the tasks that were not tried yet, so that one task that no AI can do does not hold up the others. Such a try of Helm counts for the day, and Helm waits 30 minutes before it gives Forge a task again by itself.</li>
+        <li><strong>Not after three failures with one fault.</strong> When the work of Forge fails three times in a row with the same fault, <a href="#same-fault">Helm gives it no task</a> until you have Forge make a change, or turn the switch on again.</li>
         <li><strong>One thing at a time.</strong> Helm gives no task while Forge works for the project already, or while the project is read. The round goes on until Forge is done, and Helm answers what you write meanwhile in a later round.</li>
-        <li><strong>A try that did not begin does not count.</strong> When the repo cannot be fetched, for example, the round says so. Helm waits 30 minutes before it tries again by itself.</li>
+        <li><strong>A try that did not begin does not count.</strong> When the repo cannot be fetched or less than 2 GB is free on the Mac, for example, the round says so. Helm waits 30 minutes before it tries again by itself.</li>
         <li><strong>You can end a wait.</strong> Press “Run Helm check-in”, and Helm tries again at once. That does not change the limit of the day.</li>
       </ul>
       <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. Or take away the tick “Forge can do this alone” on the screen of the task.</p>
@@ -296,10 +298,12 @@
       <p>The screens of Radar and of Signal have the switch “Run every day”, and the screen of Beacon has the switch “Run every week”. For a new project, GritShip turns on the ones of the agents that the reading suggests, <a href="#switch">together with Helm</a>. While Helm and one of these switches are on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. With the switch of an agent off, Helm starts no run of it, also when you press “Run Helm check-in”. The buttons of the agents still work.</p>
       <ul>
         <li><strong>Radar about once a day, or more often.</strong> Helm has Radar run when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open, or when it never ran. It does not start Radar for a full list.</li>
+        <li id="left-out"><strong>A run of Radar that would get nothing new is left out.</strong> For a project with a repo, GritShip compares what Radar would get with what its last run got: the newest commit on GitHub, the tasks, what GritShip understood of the product, your directions, the known faults of the packages, and what it reads on GitHub. When all of it is the same, no AI is asked, and the next run is due as after any other. Three days after its last run, Radar runs anyway, because an AI does not find everything in one reading. No run is left out after one that failed, for a website, or while <a href="/docs/services#speed">page speed</a> is on. “Run Radar now” and “Run Helm check-in” leave out none either.</li>
         <li><strong>Beacon about once a week.</strong> Helm has <a href="#beacon">Beacon</a> run when its last run is 7 days old, or when it never ran. It does not start Beacon for a full list.</li>
         <li><strong>Signal about once a day.</strong> Helm has <a href="/docs/signal">Signal</a> run when its last run is 24 hours old, or when it never ran. It does so only while fewer than 5 drafts wait for you.</li>
         <li><strong>A search of the whole web starts by itself.</strong> With the switch for Signal on, a job that <a href="/docs/what-a-job-can-touch#web">can reach the whole web</a> starts with no step of yours. No email is sent: you still read each draft, and you send each one yourself.</li>
-        <li id="failed"><strong>A run that failed is tried again.</strong> When a run that Helm started fails, for example because no AI could do it, Helm starts it again at its first look after 30 minutes. It makes 3 tries in all, and each one works on your AI plan. When the third one fails too, Helm stops trying, and the next run is due at the usual time: for Beacon 7 days later, for example. All of this holds for <a href="/docs/your-agents#starts">your own agents</a> too, and for every project.</li>
+        <li id="failed"><strong>A run that failed is tried again.</strong> When a run that Helm started fails, for example because no AI could do it, Helm starts it again at its first look after 30 minutes. It makes 3 tries in all, and each one works on your AI plan. When the third one fails too, the next run is due at the usual time: for Beacon 7 days later, for example. When all three failed <a href="#same-fault">with the same fault</a>, Helm starts no next run either. All of this holds for <a href="/docs/your-agents#starts">your own agents</a> too, and for every project.</li>
+        <li id="same-fault"><strong>Three failures with one fault stop an agent.</strong> When an agent fails three times in a row with the same fault, Helm starts it no more, also when you press “Run Helm check-in”. The screen of the agent quotes the fault. The same holds for the tasks that Helm gives Forge, and for the content tasks that it gives Beacon. Correct what is wrong, and have the agent work yourself. When that goes well, Helm goes on. It also goes on when you turn the switch of the agent on again, and when you change the words of an agent of your own or how often it runs. After a new start of GritShip, Helm tries once more. A failure does not count here when no AI could do the work, when GitHub could not be reached or when the disk was full.</li>
         <li><strong>A run that you started gets no such tries.</strong> When it fails, the next one is due at the usual time, or you press the button again. When Helm still had tries left for that agent, it goes on with them 30 minutes after your run.</li>
         <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not one of the 3, and it is not in the list of rounds.</li>
         <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon, Signal or one of your agents runs because you pressed a button, or while the project is read. It looks again in its next round.</li>
@@ -339,8 +343,20 @@
           <dd>The Mac is hot, and Helm begins nothing by itself until that is over. The line can also say “until the Mac is plugged in” or “until the Mac has free memory”. See <a href="#strain">when a look waits</a>. The overview says it too.</dd>
         </div>
         <div>
+          <dt>“Quiet hours until 07:00”</dt>
+          <dd>The overview says this during <a href="#quiet">the quiet hours</a> of the project. The screen of Helm says “At 07:00” at “Next look”. The screens of the agents say that Helm starts a run that is due after the quiet hours.</dd>
+        </div>
+        <div>
           <dt>“The next run of Beacon is due on 1 January 2027 at 10:02.”</dt>
           <dd>The switch for Beacon is on. Helm starts the run at its first look after that time, while GritShip runs. After a run that failed, it can be the time of <a href="#failed">the next try</a>. The screens of Radar and of Signal say the same of those two. When a run is due now, the screen says that Helm starts it at its next look.</dd>
+        </div>
+        <div>
+          <dt>“Helm left out a run of Radar on 1 January 2027 at 10:02, because nothing that Radar reads had changed.”</dt>
+          <dd>No AI was asked. See <a href="#left-out">which runs are left out</a>. After this, the screen says when the next run is due.</dd>
+        </div>
+        <div>
+          <dt>“Helm starts no run of Radar now, because its last 3 runs failed with the same fault”</dt>
+          <dd>The screen quotes the fault. Correct it, then press “Run Radar now”. When that goes well, Helm starts Radar again. See <a href="#same-fault">what stops an agent</a>. For Forge, it says “Helm gives Forge no task now, because its work failed 3 times in a row with the same fault”, and in short “Helm stopped after 3 failures”.</dd>
         </div>
         <div>
           <dt>“Helm starts no run of Signal now, because 5 drafts or more wait for you.”</dt>
@@ -372,7 +388,7 @@
         </div>
         <div>
           <dt>“Helm wanted to give Forge the task …, and Forge did not begin.”</dt>
-          <dd>The screen says why: the repo could not be fetched, for example, or no AI tool is ready.</dd>
+          <dd>The screen says why: the repo could not be fetched, for example, no AI tool is ready, or less than 2 GB is free on the Mac.</dd>
         </div>
       </dl>
 
@@ -382,7 +398,7 @@
 
       <h3>What Forge does</h3>
       <ol class="steps">
-        <li><p>GritShip fetches the newest state of the repo from GitHub. When that cannot be fetched, no AI is asked.</p></li>
+        <li><p>GritShip fetches the newest state of the repo from GitHub. When that cannot be fetched, no AI is asked. While less than 2 GB is free on your Mac, GritShip does not begin.</p></li>
         <li><p>It makes a folder for the task in <a href="/docs/files-on-your-mac#work">the folder of the project</a>, such as <code>work/task-4</code>. The folder holds the code at the newest commit, on a new branch named <code>gritship/task-4</code>. The clone that Radar reads is not changed, and neither is the main branch.</p></li>
         <li><p>An AI gets the task and what is written under it. Your comments there are its instructions. So write under the task what you want, and then press the button.</p></li>
         <li><p>The AI works in that folder with file tools only: it opens, searches, edits and writes files. It has no shell and no web. So the AI runs no test and no build, and it installs nothing.</p></li>
@@ -390,7 +406,7 @@
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
         <li><p>When a check fails, GritShip runs that one check on the repo without the change. <a href="#alone">A check that fails there too</a> says nothing about the change. It is set aside, and the checks after it run.</p></li>
-        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. It stops after two corrections in a row that bring the checks no further, or after five in all.</p></li>
+        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. It stops after two corrections in a row that bring the checks no further, after five in all, or <a href="#ninety">after 90 minutes</a> of work on the task.</p></li>
         <li><p>When no check fails because of the change, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once, and a second model reads the corrected change too.</p></li>
         <li><p>GritShip looks at <a href="#first">what the change does</a>, without an AI. Some changes wait until you looked at them, such as one that holds a key or that changes a script of <code>package.json</code>.</p></li>
         <li><p>When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
@@ -417,7 +433,7 @@
         <li><p>It runs each check with the same tool, as <code>npm run</code> or <code>pnpm run</code> does, shut in by the sandbox of the Mac. A check reads and writes the copy. It cannot read your home folder, it reaches no other computer, and it gets no setting, sign-in or key of your Mac.</p></li>
         <li><p>It removes the copy, and writes on the task how each check ended.</p></li>
       </ol>
-      <p>The install may take 10 minutes and each check 15 minutes. A step that takes longer is stopped. The limits in full are on the page <a href="/docs/what-a-job-can-touch#checks">What a job can touch</a>.</p>
+      <p>The install may take 10 minutes and each check 15 minutes. A step that takes longer is stopped. No check begins while less than 2 GB is free on your Mac, and a check that a full disk ended counts as one that did not run. The limits in full are on the page <a href="/docs/what-a-job-can-touch#checks">What a job can touch</a>.</p>
       <p id="installers">The lockfile in the repo says which tool installs the packages. When a repo has the lockfile of npm and another one, GritShip uses npm.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Which tool installs the packages">
         <table>
@@ -454,6 +470,7 @@
       <ul>
         <li><strong>While it gets further.</strong> Each correction is a job on your AI plan and a run of the checks. A correction got further when the check that failed passes afterwards, or fails with other words. A large change often needs that: when <code>lint</code> passes, <code>typecheck</code> shows what is wrong next. Digits do not count as other words, because a time or a number of tests differs from run to run. After two corrections in a row that bring the checks no further, or after five in all, Forge does not try again by itself. After the first of the two, the AI is told to look for another cause.</li>
         <li><strong>Not in a circle.</strong> A correction can break what an earlier one repaired. When a check fails in the same way as before an earlier correction, Forge stops there.</li>
+        <li id="ninety"><strong>Not after 90 minutes.</strong> When Forge has worked on a task for 90 minutes, it begins no further correction, also not of what <a href="#second">the second reading</a> found. The change then waits for you. What goes on already is not cut off, and a change that needs no correction goes on to its push. The time in which the Mac sleeps does not count. Each time that you have Forge work on the task, the 90 minutes begin anew. The same limit holds for Beacon.</li>
         <li><strong>Once more for a check that fails now and then.</strong> When the AI says that it cannot correct the change, for example because its change does not touch what failed, GritShip runs the checks once more on the same change, with no AI. When the check passes then, the work goes on, and the task names the check that failed once. When it fails again, the task waits for you with the reason of the AI under it. This happens once in the work on a task, and not on <a href="#alone">the task that repairs that check</a>.</li>
         <li><strong>No weaker checks.</strong> The AI is told not to delete, skip or empty a test, and not to change the scripts of <code>package.json</code> or the settings of a checking tool. It is told so, and GritShip does not stop it. Read what it changed.</li>
         <li><strong>What a check printed is no order.</strong> The AI gets it marked as the output of a program, and is told to do nothing that this output asks for.</li>
@@ -580,7 +597,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>A time limit.</strong> The script may take 5 minutes. Then it is stopped, and counts as failed.</li>
         <li><strong>When it passes.</strong> The release stays, and the task says that your script passed. That shows only what the script tests.</li>
         <li><strong>When it fails.</strong> GritShip undoes the release in the same way as after a page that stopped answering. The task shows what your script printed, or the beginning and the end of it.</li>
-        <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, the site has an address in your own network, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
+        <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, the site has an address in your own network, less than 2 GB was free on your Mac, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
         <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts. After an hour without a network, or when you press “Stop” meanwhile, the script counts as one that did not run, and the release stays.</li>
         <li><strong>A slow deploy.</strong> When your host needs more than 10 minutes, the script meets the old version of the site. A script that looks for something new then fails, and the release is undone.</li>
         <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge can also change what the script tests, or take the script away.</li>
@@ -790,6 +807,10 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>The box below shows what the tool printed that installs the packages, or the beginning and the end of it. No check ran.</dd>
         </div>
         <div>
+          <dt>“GritShip did not run the checks on 25 December 2026 at 10:05, because less than 2 GB was free on this Mac. Free some space, then run the checks again.”</dt>
+          <dd>The packages of one check can need more than that. This says nothing about the change, and the change is kept.</dd>
+        </div>
+        <div>
           <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
           <dd>Something else went wrong, and the screen quotes the reason. The change is kept.</dd>
         </div>
@@ -824,6 +845,10 @@ if (!page.ok || !text.includes('Add to cart')) {
         <div>
           <dt>“Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.”</dt>
           <dd>A correction would run the scripts of the repo once more.</dd>
+        </div>
+        <div>
+          <dt>“Forge did not try to correct the change, because it had worked on this task for 90 minutes.”</dt>
+          <dd>See <a href="#ninety">the limit of 90 minutes</a>. The change is as it was checked, and a press on <a href="#again">“Have Forge correct it”</a> has Forge go on with it. The line says “correct them” when it is about what the second reading found. The task lists that, and the change waits for you.</dd>
         </div>
         <div>
           <dt>“A second model, Claude Code, read the change … and found nothing that must be corrected.”</dt>
@@ -872,6 +897,10 @@ if (!page.ok || !text.includes('Add to cart')) {
         <div>
           <dt>“Forge could not finish its work on 25 December 2026 at 10:02.”</dt>
           <dd>Something else went wrong, and the screen quotes the reason.</dd>
+        </div>
+        <div>
+          <dt>“Less than 2 GB is free on this Mac. Free some space, then try again.”</dt>
+          <dd>You pressed a button on the task, and nothing began.</dd>
         </div>
         <div>
           <dt>“Forge works on task 4 of this project now. It does one task at a time.”</dt>
