@@ -47,7 +47,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
             items={[
               {
                 name: 'Next look',
-                value: works.helm ? 'Now' : soon(told.helm.looks),
+                value: works.helm ? 'Now' : told.helm.strain ? 'Later' : soon(told.helm.looks),
                 words: paced(told.helm),
               },
               // Forge changes code, so without a repo Helm can give it nothing.

@@ -20,6 +20,7 @@ import type {
   Pace,
   Round,
   Started,
+  Strain,
   Timed,
 } from '../../shared/helm';
 import type { AgentId, Profile } from '../../shared/profile';
@@ -47,6 +48,7 @@ import {
 } from './board';
 import { told } from './direct';
 import { endOf, known as forgeOf, work, workContent } from './forge';
+import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
 import { radar } from './radar';
@@ -1093,6 +1095,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
 
 /** When Helm looks next by itself, in milliseconds, or null while nothing has it look. */
 let upcoming: number | null = null;
+/** Why Helm waits with a look that is due, or null. */
+let strained: Strain | null = null;
 
 /** The rounds that are going on, by project folder. */
 const going = new Map<string, Promise<void>>();
@@ -1136,6 +1140,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     on,
     busy: going.has(folder),
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
+    ...(on && strained ? { strain: strained } : {}),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
     radar: { on: radar, next: NEXT.radar(project.name, root, tries) },
@@ -1327,26 +1332,63 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
   }
 }
 
+/** The wait after the Mac woke until Helm looks: its network takes a moment to come back. */
+const WOKEN = 30_000;
+/** The wait until the Mac is asked again, while it holds Helm back. */
+const AGAIN = 60_000;
+
 /**
- * Has Helm look by itself while the app runs: a minute after the start, and then at its
- * pace. Returns the way to stop it.
+ * Has Helm look by itself while the app runs: a minute after the start, and then at its pace.
+ * Returns the way to stop it.
+ *
+ * It does not look while the Mac sleeps. A Mac wakes in its sleep for some seconds, and timers
+ * run then, but a job that began there would lose its network with the next sleep. A look that
+ * came due during the sleep comes soon after it.
+ *
+ * `bears` says why the Mac should get no new work now, or null. Helm waits then, and asks again
+ * every minute. What goes on already goes on, and nothing that the owner starts comes this way.
  */
-export function watch(look: () => unknown = () => void tick()): () => void {
+export function watch(
+  look: () => unknown = () => void tick(),
+  bears?: () => Promise<Strain | null>,
+): () => void {
   const every = PACE.every * 60_000;
-  // Counted anew at each look: the timers stand still while the Mac sleeps, and the clock does not.
-  upcoming = Date.now() + 60_000;
-  const first = setTimeout(() => {
-    // The other timer goes on since the start, which was a minute ago.
-    upcoming = Date.now() + every - 60_000;
+  let timer: NodeJS.Timeout | undefined;
+  // The pace counts from the start, and the first look comes a minute after it.
+  let next = every - 60_000;
+  const plan = (wait: number) => {
+    clearTimeout(timer);
+    upcoming = Date.now() + wait;
+    timer = setTimeout(turn, wait);
+  };
+  const go = (why: Strain | null) => {
+    strained = why;
+    if (why) return plan(AGAIN);
+    plan(next);
+    next = every;
     look();
-  }, 60_000);
-  const rest = setInterval(() => {
-    upcoming = Date.now() + every;
-    look();
-  }, every);
+  };
+  const turn = () => {
+    if (!bears) return go(null);
+    const asked = timer;
+    void bears()
+      .catch(() => null)
+      .then((why) => {
+        // Not when the Mac went to sleep while it was asked, or when nothing looks any more.
+        if (timer === asked) go(why);
+      });
+  };
+  const deaf = onSleep((asleep) => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!asleep) plan(Math.max((upcoming ?? 0) - Date.now(), WOKEN));
+  });
+  plan(60_000);
   return () => {
-    clearTimeout(first);
-    clearInterval(rest);
+    deaf();
+    clearTimeout(timer);
+    timer = undefined;
     upcoming = null;
+    strained = null;
   };
 }

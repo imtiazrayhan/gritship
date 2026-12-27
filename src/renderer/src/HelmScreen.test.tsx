@@ -55,6 +55,16 @@ describe('the screen of Helm', () => {
     ]);
   });
 
+  it('names no time for the next look while the Mac holds it back, and says what Helm waits for', () => {
+    const html = drawn({ helm: { ...helm, strain: 'battery' } });
+
+    expect(numbers(html)[0]).toEqual([
+      'Next look',
+      'Later',
+      'Helm waits until the Mac is plugged in',
+    ]);
+  });
+
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {
     const off = { helm: { ...helm, on: false, looks: null } };
 

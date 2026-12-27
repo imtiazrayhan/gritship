@@ -241,6 +241,7 @@ describe('what an agent did last', () => {
     expect(of('helm', { helm: helm({ busy: true }) })).toBe('Looks at the tasks now');
     expect(of('helm', { helm: helm({ on: false, looks: null }) })).toBe('Off');
     expect(of('helm', { helm: helm({ looks: null }) })).toBe('On');
+    expect(of('helm', { helm: helm({ strain: 'heat' }) })).toBe('Waits until the Mac is cooler');
     expect(of('helm', { helm: null })).toBe('');
   });
 
