@@ -25,7 +25,7 @@ import {
   type Shut,
   type Tools,
 } from './check';
-import type { ExecResult } from './exec';
+import { stopScope, withScope, type ExecResult } from './exec';
 
 const made: string[] = [];
 function temp(name: string): string {
@@ -1009,6 +1009,32 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint']);
   });
 
+  it('starts no step for work that the owner stopped before', async () => {
+    const { steps, io } = runner();
+    // The Stop button of the project, pressed while GritShip asks launchd about its marks: a
+    // question that ends without an answer and without a failure.
+    const launchd = (): Promise<string | null> => {
+      stopScope('thing');
+      return Promise.resolve(null);
+    };
+
+    const did = await withScope('thing', () => check(full, { ...io, launchd }));
+
+    expect(did).toMatchObject({ ran: false, why: 'failed', detail: 'They were stopped' });
+    expect(steps).toEqual([]);
+    // Work on the project that begins afterwards runs its checks as ever.
+    expect(await withScope('thing', () => check(full, io))).toMatchObject({ ran: true });
+  });
+
+  it('says of an install that the owner stopped that the checks were stopped, and not that the install failed', async () => {
+    const { steps, io } = runner({ ci: { code: 130, err: 'Stopped by user.' } });
+
+    const did = await check(full, io);
+
+    expect(did).toEqual({ ran: false, at: date, why: 'failed', detail: 'They were stopped' });
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci']);
+  });
+
   it('runs only the scripts that it is asked for', async () => {
     const { steps, io } = runner();
 
@@ -1492,6 +1518,18 @@ describe('check', () => {
       expect(late).toMatchObject({
         ran: true,
         steps: [{ ok: false, out: 'so far\n\nIt ran for 5 minutes and was stopped.' }],
+      });
+    });
+
+    it('does not say that a script failed that the owner stopped', async () => {
+      // A script that failed has the release undone. One that was stopped shows nothing of the site.
+      const stopped = runner({ 'test:live': { code: 130, err: 'Stopped by user.' } });
+
+      expect(await check(files, stopped.io, live)).toEqual({
+        ran: false,
+        at: date,
+        why: 'failed',
+        detail: 'They were stopped',
       });
     });
 

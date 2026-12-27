@@ -1,4 +1,5 @@
 import type { Week } from '../../shared/ai';
+import { halted, Stopped } from './exec';
 import { guided, lend, type Lent, type Skill } from './skill';
 
 /** Not possible now, and possible later without anyone's help: a model out of quota, an answer in the wrong shape. */
@@ -221,6 +222,9 @@ function reason(error: unknown): string {
  *
  * A job that names a skill gets the guide of that skill in front of its request. The other files
  * of the skill are written into a folder for this job, when it has a tool that reads a file.
+ *
+ * A job that the owner stopped goes to no other model. It ends with `Stopped`, and what the
+ * stopped model changed in the folder is left to the caller.
  */
 export async function ask(job: Job, io: Io): Promise<Answer> {
   const models = typeof job.model === 'string' ? [job.model] : job.model;
@@ -260,6 +264,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
       // How long an answer took and what it took. Empty while the tool gave none.
       let took = '';
       try {
+        if (halted()) throw new Stopped();
         const why = io.down[engine] ?? (await io.unfit(engine, job));
         if (why) {
           tried.push(`${model}: ${why}`);
@@ -278,6 +283,12 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
       } catch (error) {
         // A limit that is used up is one cause of a failure, and then the number counts most.
         if (error instanceof Later && error.week) io.onWeek?.(engine, error.week);
+        // A tool that the Stop button ended has no answer, like one that failed. It did not
+        // fail: no other model takes the job, and the tool is not marked as out.
+        if (error instanceof Stopped || halted()) {
+          io.log(`${model} was stopped${took ? `, after an answer in ${took}` : ''}`);
+          throw error instanceof Stopped ? error : new Stopped();
+        }
         const message = reason(error);
         tried.push(`${model}: ${message}`);
         if (OUT.test(message)) {

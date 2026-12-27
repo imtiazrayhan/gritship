@@ -11,6 +11,7 @@ import { change as reword, known as agentsOf, pace, remove, run as runAgent } fr
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { keep as tell } from './direct';
+import { Stopped, stopScope } from './exec';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
@@ -1756,6 +1757,70 @@ describe('round with Beacon and Signal', () => {
     return { order, io };
   }
 
+  it('takes a job of its own that the owner stopped for no failure, and hears the owner in its next round', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { notes: [mine('Make this the first thing.')] })]);
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, radar: false, rounds: [] }));
+    const scout = radar(root);
+    const stopped = (): Promise<never> => {
+      // The Stop button of the project, pressed while Helm reads what the owner wrote.
+      stopScope('thing');
+      // As the real tools end a job that was stopped.
+      return Promise.reject(new Stopped());
+    };
+
+    const first = await round(
+      'thing',
+      { root, models: both, ask: stopped, radar: scout.start, now },
+      false,
+    );
+    // A job that failed is on the screen as a failure, and Helm waits before it tries again.
+    expect(first.rounds).toEqual([]);
+
+    const ai = tools({ tasks: [entry(1, { reply: 'It is the first thing now.' })] });
+    const next = await round(
+      'thing',
+      { root, models: both, ask: ai.ask, radar: scout.start, now },
+      false,
+    );
+    expect(ai.jobs).toHaveLength(1);
+    expect(next.rounds[0]?.heard).toMatchObject({ ok: true, settled: 1 });
+  });
+
+  it.each([false, true])(
+    'starts nothing more in a round after the owner stopped the project (asked for: %s)',
+    async (force) => {
+      const root = projects();
+      const waits = { auto: true, notes: [mine('Hm.')] };
+      putBoard(root, [old(1, waits), old(2, { auto: true })], null);
+      set(root, { helm: { forge: true } });
+      const { order, io } = crew(root);
+
+      const helm = await round(
+        'thing',
+        {
+          ...io,
+          radar: (name: string) => {
+            // The Stop button of the project, pressed while Radar runs.
+            stopScope('thing');
+            return io.radar(name);
+          },
+        },
+        force,
+      );
+
+      // Beacon, Signal and Forge were due too. Each would be new work on the plan of the owner.
+      expect(order).toEqual(['helm', 'radar']);
+      expect(helm.rounds[0]).toMatchObject({ radar: twoAdded, beacon: null, signal: null });
+      expect(helm.rounds[0]?.forge).toBeNull();
+
+      // The next round is a new one, and does what is still due. Helm answered the owner before.
+      const next = crew(root);
+      await round('thing', next.io, force);
+      expect(next.order).toEqual(['beacon', 'signal', 'forge']);
+    },
+  );
+
   it('has each of them run that is due, one after the other, and gives Forge its task last', async () => {
     const root = projects();
     const waits = { auto: true, notes: [mine('Hm.')] };
@@ -2568,6 +2633,30 @@ describe('a run that Helm started and that failed', () => {
       expect(runs[who].slice(3)).toEqual([pace + 60, pace + 90, pace + 120]);
     },
   );
+
+  it('is not tried again soon when the owner stopped it', async () => {
+    const { runs, look, next } = world(['radar'], () => false);
+    /** A round in which the owner presses the Stop button of the project while Radar runs. */
+    const stopping: typeof round = (name, io = {}, force) =>
+      round(
+        name,
+        {
+          ...io,
+          radar: (project) => {
+            stopScope('thing');
+            return io.radar ? io.radar(project) : Promise.reject(new Error('No Radar.'));
+          },
+        },
+        force,
+      );
+
+    await look(0, { round: stopping });
+    for (let minutes = 10; minutes <= 120; minutes += PACE.every) await look(minutes);
+
+    // A run that failed is tried again after 30 minutes. This one did not fail.
+    expect(runs.radar).toEqual([0]);
+    expect(next('radar')).toBe(PACES.radar * 60);
+  });
 
   it('counts for each agent alone, and leaves the others at their pace', async () => {
     // Beacon fails for ever, Signal once, and the two others never.

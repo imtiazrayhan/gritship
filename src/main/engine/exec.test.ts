@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exec, stopScope, withScope } from './exec';
+import { exec, halted, Stopped, stopScope, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
 
@@ -191,5 +191,38 @@ describe('exec', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('ends a stopped program with an error of its own, unless a failure is asked for as a result', async () => {
+    const run = withScope('proj-hard', () => sh('sleep 30'));
+    // The program has to be there before it can be stopped.
+    await expect.poll(() => stopScope('proj-hard')).toBe(true);
+
+    await expect(run).rejects.toBeInstanceOf(Stopped);
+  });
+
+  it('says to a run that its scope was stopped, from then on and to no other run', async () => {
+    const seen: boolean[] = [];
+    let go = () => {};
+    const waiting = new Promise<void>((resolve) => (go = resolve));
+    const run = withScope('proj-run', async () => {
+      seen.push(halted());
+      await waiting;
+      // After the stop, also when no program of the run ran at that moment.
+      seen.push(halted());
+    });
+    const other = withScope('proj-other', async () => {
+      await waiting;
+      seen.push(halted());
+    });
+
+    expect(stopScope('proj-run')).toBe(false);
+    go();
+    await Promise.all([run, other]);
+
+    expect(seen).toEqual([false, true, false]);
+    // A run that begins after the stop is not stopped, and neither is work outside any scope.
+    expect(withScope('proj-run', () => halted())).toBe(false);
+    expect(halted()).toBe(false);
   });
 });

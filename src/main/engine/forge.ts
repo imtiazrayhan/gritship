@@ -57,7 +57,7 @@ import {
 import { check, type Asked, type Live } from './check';
 import { aiState } from './connect';
 import { told } from './direct';
-import { exec, withScope } from './exec';
+import { exec, halted, Stopped, withScope } from './exec';
 import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, git, gitRefusal, newest, projectsRoot, shown, type Newest } from './project';
@@ -1023,7 +1023,10 @@ async function once(
   // correction gets the checks further, and five times at most.
   let stale = 0;
   let reran = false;
-  for (let rounds = 0; after.ok && rounds < ROUNDS && stale < FIXES;) {
+  // After the owner stopped the project nothing more of this work begins: no correction, no
+  // second reading and no push. Each would be new work in place of the work that was stopped.
+  // `halted` is asked before each of them, since a stop can find the work between two programs.
+  for (let rounds = 0; after.ok && !halted() && rounds < ROUNDS && stale < FIXES;) {
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     const checks = change?.ok ? change.checks : undefined;
@@ -1080,7 +1083,7 @@ async function once(
 
   /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
   async function offered(): Promise<Forging> {
-    if (!after.ok) return after;
+    if (!after.ok || halted()) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !sound(change)) return after;
@@ -1100,7 +1103,7 @@ async function once(
     now.step = 'push';
     const sent = await send(folder, task);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
-    if (!kept.ok || !sent.ok) return kept;
+    if (!kept.ok || !sent.ok || halted()) return kept;
     // Only here, after a push that the agent made by itself, is a change released or gets a pull
     // request. What the owner pushes with the button goes to its branch and no further.
     const to = stateOf(folder);
@@ -1115,7 +1118,7 @@ async function once(
       // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
       if (out.ok) return kept;
     }
-    if (!kept.ok || !project.repo) return kept;
+    if (!kept.ok || !project.repo || halted()) return kept;
     now.step = 'open';
     const form = { head: branchOf(id), base: sent.base, title: task.title, body: wordsFor(task) };
     const made = await io.open(project.repo, form);
@@ -1124,7 +1127,7 @@ async function once(
 
   /** The second reading of a change that no check failed on, and what follows from it. */
   async function second(): Promise<Forging> {
-    if (!after.ok || !readers.length) return after;
+    if (!after.ok || halted() || !readers.length) return after;
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok) return after;
@@ -1351,6 +1354,10 @@ async function release(
     if (!(await io.look(url))) return not('down');
     // Seen before the release, so that the change has no say in what its own test may reach.
     const reach = stateOf(folder).script ? await io.hosts(url) : null;
+    // The owner stopped the project while the page was looked at, where no program runs that
+    // a stop could end. Asked here, the last moment before the main branch is written. After
+    // that the watch goes on whatever the owner stops: it is what undoes a release that broke.
+    if (halted()) return not('failed', new Stopped().message);
     const main = `refs/heads/${sent.base}`;
     const did = await withCloneLock(clone, () =>
       inClone(clone, ['push', '--quiet', 'origin', `${sent.commit}:${main}`], 300_000),

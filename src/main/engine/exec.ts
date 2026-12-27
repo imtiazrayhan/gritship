@@ -39,23 +39,49 @@ export interface ExecResult {
   err: string;
 }
 
+/** The owner stopped the work. Nothing failed, so nothing is tried in its place. */
+export class Stopped extends Error {
+  constructor() {
+    super('It was stopped.');
+  }
+}
+
+/** One run of work in a scope, and how often the scope had been stopped when the run began. */
+interface Run {
+  scope: string;
+  stops: number;
+}
+
 // The programs that run now. Each entry stops one, and what that one started.
 const running = new Set<() => void>();
-const scopeStore = new AsyncLocalStorage<string>();
+const scopeStore = new AsyncLocalStorage<Run>();
 const scoped = new Map<string, Set<() => void>>();
+/** How often each scope was stopped since the app started. */
+const stops = new Map<string, number>();
 let quitting = false;
 
 /**
  * Runs an async operation tagged with a scope (typically a project name) so every child
- * process started inside it can be stopped independently with `stopScope(scope)`.
+ * process started inside it can be stopped independently with `stopScope(scope)`. Each call
+ * is one run of work: `halted()` says inside it whether the scope was stopped since.
  */
 export function withScope<T>(scope: string, fn: () => T): T {
-  return scopeStore.run(scope, fn);
+  return scopeStore.run({ scope, stops: stops.get(scope) ?? 0 }, fn);
 }
 
 /** Returns the active project scope for the current async execution context, if any. */
 export function currentScope(): string | undefined {
-  return scopeStore.getStore();
+  return scopeStore.getStore()?.scope;
+}
+
+/**
+ * True when the scope of this run was stopped after the run began. A stop ends the programs
+ * that run at that moment, and a run of several steps would start the next one in their place.
+ * So a run asks this before it starts a step, and starts none after a stop.
+ */
+export function halted(): boolean {
+  const run = scopeStore.getStore();
+  return run !== undefined && (stops.get(run.scope) ?? 0) !== run.stops;
 }
 
 /**
@@ -64,9 +90,11 @@ export function currentScope(): string | undefined {
  */
 export function stopScope(scope: unknown): boolean {
   if (typeof scope !== 'string' || !scope) return false;
-  const stops = scoped.get(scope);
-  if (!stops || stops.size === 0) return false;
-  for (const stop of [...stops]) stop();
+  // Counted also when no program runs now: a run can be between two of its programs.
+  stops.set(scope, (stops.get(scope) ?? 0) + 1);
+  const programs = scoped.get(scope);
+  if (!programs || programs.size === 0) return false;
+  for (const stop of [...programs]) stop();
   return true;
 }
 
@@ -114,7 +142,7 @@ export function exec(
 
     // Its own process group, so that a timeout stops what the program started as well.
     const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
-    const scope = scopeStore.getStore();
+    const scope = scopeStore.getStore()?.scope;
     let out = '';
     let err = '';
     let late = false;
@@ -174,7 +202,7 @@ export function exec(
       if (quitting) return;
       if (cancelled) {
         if (soft) return resolve({ code: 130, out, err: err || 'Stopped by user.' });
-        return reject(new Error('Stopped by user.'));
+        return reject(new Stopped());
       }
       // A program that a signal ended has no exit code. It still failed.
       const code = late ? 124 : (exit ?? 1);

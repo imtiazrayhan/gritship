@@ -13,6 +13,7 @@ import {
   type Schema,
   type Usage,
 } from './ask';
+import { Stopped, stopScope, withScope } from './exec';
 import type { Skill } from './skill';
 
 describe('engineFor', () => {
@@ -241,6 +242,62 @@ describe('ask', () => {
     expect((await ask(job, run)).by).toBe('claude');
     expect(asked).toBe(1);
     expect(run.down.agy).toMatch(/out of quota/);
+  });
+
+  it('gives a job that the owner stopped to no other model', async () => {
+    const asked: string[] = [];
+    const run = io({
+      agy: async (j) => {
+        asked.push(j.model);
+        // The Stop button ends the tool, and the tool then has no answer.
+        stopScope('thing');
+        throw new Later('agy gave no answer (exit 130): Stopped by user.');
+      },
+      claude: async (j) => (asked.push(j.model), yes),
+    });
+
+    await expect(withScope('thing', () => ask(job, run))).rejects.toBeInstanceOf(Stopped);
+
+    expect(asked).toEqual(['gemini-4-neon-high']);
+    // Nothing is wrong with the tool: the next run asks it again.
+    expect(run.down).toEqual({});
+  });
+
+  it('starts no model for a run that was stopped before the job began', async () => {
+    const asked: string[] = [];
+    const run = io({
+      agy: async (j) => (asked.push(j.model), yes),
+      claude: async (j) => (asked.push(j.model), yes),
+    });
+
+    const stopped = withScope('thing', async () => {
+      stopScope('thing');
+      return ask(job, run);
+    });
+    await expect(stopped).rejects.toBeInstanceOf(Stopped);
+    expect(asked).toEqual([]);
+
+    // The next run of the same project works as ever.
+    expect((await withScope('thing', () => ask(job, run))).by).toBe('agy');
+  });
+
+  it('leaves the folder to the caller when a job that changes files was stopped', async () => {
+    const events: string[] = [];
+    const run = io(
+      {
+        agy: async () => {
+          stopScope('thing');
+          throw new Later('agy gave no answer (exit 130): Stopped by user.');
+        },
+        claude: answers({ ok: true }),
+      },
+      { keep: folder(events) },
+    );
+
+    await expect(withScope('thing', () => ask(edit, run))).rejects.toBeInstanceOf(Stopped);
+
+    // Remembered and let go. Nothing is put back for a next model, since none follows.
+    expect(events).toEqual(['keep /work', 'done']);
   });
 
   it('asks a model again when it only failed one job', async () => {

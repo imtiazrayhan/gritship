@@ -14,6 +14,7 @@ import { known as beaconOf, work as workBeacon } from './beacon';
 import { close, comment, FILES, FOUND, known as boardOf } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
+import { Stopped, stopScope } from './exec';
 import {
   branchOf,
   brief,
@@ -2199,6 +2200,104 @@ describe('the second reading', () => {
   });
 });
 
+describe('work that the owner stopped', () => {
+  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+  /** What the checks say of a step that the Stop button ended. */
+  const cut: Checks = { ran: false, at: passed.at, why: 'failed', detail: 'They were stopped' };
+
+  it('has no second model read a change whose checks were stopped, and pushes nothing', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+    // The Stop button of the project, pressed while the checks run.
+    const run = checks(cut, () => void stopScope('thing'));
+
+    const did = await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+    });
+
+    expect(did.ok).toBe(true);
+    // Only the job that wrote the change. A second reading would be new work on the plan.
+    expect(ai.jobs).toHaveLength(1);
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: cut });
+    expect(change).not.toHaveProperty('review');
+    expect(change).not.toHaveProperty('pushed');
+    // The change stays in its folder, for the owner to go on with.
+    expect(fs.existsSync(at.folder(1))).toBe(true);
+  });
+
+  it('reads and pushes as ever in the next work on the task', async () => {
+    const at = projects();
+    const first = checks(cut, () => void stopScope('thing'));
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: acts({ edit: fixLink, by: 'agy' }).ask,
+      check: first.check,
+    });
+    const ai = acts({ edit: fixLink, by: 'agy' }, { value: { right: true, found: [] } });
+
+    await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
+
+    expect(ai.jobs).toHaveLength(2);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true }, pushed: {} });
+  });
+
+  it('pushes nothing of a change that was read while the owner stopped the project', async () => {
+    const at = projects();
+    signed();
+    // The reader ends its job all the same: the Stop button found the work between two programs.
+    const ai = acts(
+      { edit: fixLink, by: 'agy' },
+      { edit: () => void stopScope('thing'), value: { right: true, found: [] } },
+    );
+
+    await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: checks().check });
+
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: passed, review: { read: true, found: [] } });
+    expect(change).not.toHaveProperty('pushed');
+  });
+
+  it('asks no AI to correct a change whose check failed while the owner stopped the project', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink }, { edit: mend });
+    // The check ends, and fails: the Stop button found the work between two programs.
+    const run = checks(failed, () => void stopScope('thing'));
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(ai.jobs).toHaveLength(1);
+    const change = at.task(1)?.forged;
+    expect(change).toMatchObject({ ok: true, checks: failed });
+    // Nothing was tried, so nothing says that a correction failed.
+    expect(change).not.toHaveProperty('fixes');
+  });
+
+  it('says on the task that the work was stopped, and leaves no change of it', async () => {
+    const at = projects();
+    // As the real tools end a job when the Stop button is pressed while the AI writes.
+    const ai = tools((dir) => {
+      fixLink(dir);
+      stopScope('thing');
+    }, new Stopped());
+
+    const did = await work('thing', 1, { root: at.root, models, ask: ai.ask });
+
+    expect(did.ok).toBe(true);
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: false,
+      why: 'failed',
+      detail: 'It was stopped.',
+    });
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+    expect(at.branches()).not.toContain(branchOf(1));
+  });
+});
+
 describe('the push', () => {
   const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
   const fine = { right: true, found: [] };
@@ -2786,6 +2885,42 @@ describe('the push', () => {
         online,
         open,
       });
+
+    it('releases nothing and opens no pull request once the owner stopped the project', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const tool = gh();
+      // The Stop button, pressed while GritShip looks at the live page before the release. No
+      // program runs then that the button could end.
+      const look = () => {
+        stopScope('thing');
+        return Promise.resolve(true);
+      };
+
+      await work('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: inTurn(passed).check,
+        look,
+        pause: waits().pause,
+        online: () => Promise.resolve(true),
+        open: tool.open,
+      });
+
+      // The branch of the task was on GitHub before. The main branch stays where it was.
+      expect(tip(at)).toBe(before);
+      expect(tool.got).toEqual([]);
+      const change = at.task(1)?.forged;
+      expect(change).toMatchObject({
+        ok: true,
+        pushed: { ok: true },
+        released: { ok: false, why: 'failed', detail: 'It was stopped.' },
+      });
+      expect(change).not.toHaveProperty('opened');
+    });
 
     it('writes in the log how the release ended, when all of it is on the task', async () => {
       const ends = [
