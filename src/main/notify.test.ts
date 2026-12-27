@@ -1,6 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { routeOf } from '../renderer/src/route';
-import { summarizeNote, summarizeRewatch, untriedNotice } from './notify';
+import type { EventEmitter } from 'node:events';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { hashOf, routeOf, to } from '../renderer/src/route';
+import {
+  deliverNotice,
+  held,
+  HELD,
+  shows,
+  summarizeNote,
+  summarizeRewatch,
+  untriedNotice,
+} from './notify';
+
+const mac = vi.hoisted(() => ({ shown: [] as EventEmitter[] }));
+vi.mock('electron', async () => {
+  const { EventEmitter: Emitter } = await import('node:events');
+  class Notification extends Emitter {
+    static isSupported = () => true;
+    show() {
+      mac.shown.push(this);
+    }
+  }
+  return { Notification };
+});
 
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -116,5 +137,61 @@ describe('untriedNotice', () => {
 
     expect(body).toContain('all work has stopped');
     expect(body).not.toContain('Claude plan');
+  });
+});
+
+describe('deliverNotice', () => {
+  const notice = { title: 'a', body: 'b', hash: '#/p/thing/tasks/7' };
+  beforeEach(() => {
+    for (const one of mac.shown.splice(0)) one.emit('close');
+  });
+
+  // What nothing holds is cleared from memory, and then macOS has nobody to give the click to.
+  it('holds a notification until it was clicked or closed', () => {
+    const go = vi.fn();
+    deliverNotice(notice, go);
+    deliverNotice(notice, go);
+    expect(held()).toBe(2);
+
+    mac.shown[0]?.emit('click');
+    expect(go).toHaveBeenCalledExactlyOnceWith(notice.hash);
+    expect(held()).toBe(1);
+    mac.shown[1]?.emit('close');
+    expect(held()).toBe(0);
+  });
+
+  it('holds no more than the newest, for macOS does not always say that one is gone', () => {
+    for (let n = 0; n < HELD + 20; n += 1) deliverNotice(notice, () => {});
+
+    expect(held()).toBe(HELD);
+  });
+});
+
+describe('shows', () => {
+  const page = 'file:///Applications/GritShip.app/out/renderer/index.html';
+
+  it('is true for the screen that a notification leads to, in any of its views', () => {
+    const task = `#/p/my%20app/tasks/7`;
+    expect(shows(page + to('my app', { on: 'task', id: 7 }), task)).toBe(true);
+    const drafts = '#/p/thing/drafts';
+    for (const tab of ['waiting', 'sent'] as const) {
+      expect(shows(page + to('thing', { on: 'drafts', tab, id: null }), drafts)).toBe(true);
+      expect(shows(page + to('thing', { on: 'drafts', tab, id: 4 }), drafts)).toBe(true);
+    }
+    expect(shows(page + hashOf({ at: 'tools' }), untriedNotice(true).hash)).toBe(true);
+  });
+
+  it('is false for every other screen', () => {
+    const task = '#/p/thing/tasks/7';
+    for (const other of [
+      to('thing', { on: 'task', id: 70 }),
+      to('thing', { on: 'tasks', tab: 'open' }),
+      to('thing', { on: 'overview' }),
+      to('other', { on: 'task', id: 7 }),
+      hashOf({ at: 'projects' }),
+      '',
+    ]) {
+      expect(shows(page + other, task), other).toBe(false);
+    }
   });
 });

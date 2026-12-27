@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -117,9 +118,17 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
-import { deliverNotice, summarizeNote, summarizeRewatch, untriedNotice } from './notify';
+import {
+  deliverNotice,
+  shows,
+  summarizeNote,
+  summarizeRewatch,
+  untriedNotice,
+  type Notice,
+} from './notify';
 import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
+import { kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
@@ -149,6 +158,10 @@ process.on('unhandledRejection', (reason) => {
   crashed('promise', told(reason));
 });
 
+// macOS lets no app quit while a question of the app stands on one of its windows. So when the user
+// logs out or shuts the Mac down, each question ends, as if it was answered with its last button.
+const ending = new AbortController();
+
 function createWindow(hash?: string): BrowserWindow {
   const mainWindow = new BrowserWindow(
     windowOptions(join(__dirname, '../preload/index.js'), nativeTheme.shouldUseDarkColors),
@@ -168,10 +181,12 @@ function createWindow(hash?: string): BrowserWindow {
     crashed('page', { reason, exitCode });
     // Not in the event itself: Electron still takes the old page down then.
     if (next() === 'load') return void setImmediate(reload);
-    void dialog.showMessageBox(mainWindow, STUCK).then(({ response }) => {
-      if (response === STUCK.defaultId) reload();
-      else if (!mainWindow.isDestroyed()) mainWindow.destroy();
-    });
+    void dialog
+      .showMessageBox(mainWindow, { ...STUCK, signal: ending.signal })
+      .then(({ response }) => {
+        if (response === STUCK.defaultId) reload();
+        else if (!mainWindow.isDestroyed()) mainWindow.destroy();
+      });
   });
 
   if (devServerUrl) {
@@ -183,7 +198,7 @@ function createWindow(hash?: string): BrowserWindow {
 }
 
 /** Opens the window of the app, or brings the one that is open to the front. Optionally jumps to a hash route. */
-function showWindow(hash?: string): void {
+function showWindow(hash?: string): BrowserWindow {
   const [existing] = BrowserWindow.getAllWindows();
   const win = existing ?? createWindow(hash);
   if (existing && hash) {
@@ -196,6 +211,40 @@ function showWindow(hash?: string): void {
   win.show();
   // A click in the menu bar, or a second start of the app, does not bring the app to the front.
   void app.dock?.show().then(() => app.focus({ steal: true }));
+  return win;
+}
+
+/** Shows a notification, while the owner wants them, about what is not on the screen already. */
+function notify(notice: Notice): void {
+  if (!readPrefs().notifications) return;
+  const looked = BrowserWindow.getFocusedWindow()?.webContents.getURL();
+  if (looked && shows(looked, notice.hash)) return;
+  deliverNotice(notice, showWindow);
+}
+
+let asking = false;
+
+/**
+ * Quits, and asks before that when work goes on that cannot be taken up again. The owner gets here
+ * from the menu bar and with Cmd+Q. A logout and a shutdown of the Mac do not come this way, and
+ * nor does "Quit" in the Dock, which macOS sends in the same form: they are never held up.
+ */
+async function leave(): Promise<void> {
+  const asked = question(risks());
+  if (!asked) return app.quit();
+  // On the window: for a question without one, Electron holds the whole app up until the answer,
+  // and with it the watch of the release that the question is about.
+  const window = showWindow();
+  if (asking) return;
+  asking = true;
+  try {
+    // Without an answer GritShip stays open.
+    const signal = AbortSignal.any([ending.signal, AbortSignal.timeout(60_000)]);
+    const { response } = await dialog.showMessageBox(window, { ...asked, signal });
+    if (response !== asked.cancelId) app.quit();
+  } finally {
+    asking = false;
+  }
 }
 
 /** Takes the icon out of the Dock when no window is open. The one in the menu bar stays. */
@@ -230,8 +279,8 @@ function freshMenu(): void {
       login: canLogin() ? startsAtLogin() : null,
     },
     {
-      show: () => showWindow(),
-      openProject: (projectName) => showWindow(`#/p/${encodeURIComponent(projectName)}`),
+      show: () => void showWindow(),
+      openProject: (projectName) => void showWindow(`#/p/${encodeURIComponent(projectName)}`),
       pauseAll: () => {
         pauseAll();
         freshMenu();
@@ -240,7 +289,7 @@ function freshMenu(): void {
         setNotifications(on);
         freshMenu();
       },
-      tools: () => showWindow('#/tools'),
+      tools: () => void showWindow('#/tools'),
       login: (on) => {
         try {
           turnLogin(on);
@@ -252,7 +301,8 @@ function freshMenu(): void {
         }
         freshMenu();
       },
-      quit: () => app.quit(),
+      // A fault in the question is no reason to stay.
+      quit: () => void leave().catch(() => app.quit()),
     },
   );
   tray?.setContextMenu(Menu.buildFromTemplate(items));
@@ -337,6 +387,7 @@ const tidyWork = (name: unknown) =>
 
 function start(): void {
   shutIn(session.defaultSession);
+  powerMonitor.on('shutdown', () => ending.abort());
 
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
@@ -376,6 +427,8 @@ function start(): void {
     return stopped;
   });
   answer('projects:remove', (name) => {
+    const why = typeof name === 'string' ? kept(risks(name)) : null;
+    if (why) return { ok: false, why };
     const res = removeProject(name);
     freshMenu();
     return res;
@@ -502,17 +555,13 @@ function start(): void {
   onNote((folder, entries) => {
     const projectName = basename(folder);
     notifyChanged(projectName);
-    if (readPrefs().notifications) {
-      for (const entry of entries) {
-        const notice = summarizeNote(projectName, entry);
-        if (notice) deliverNotice(notice, (hash) => showWindow(hash));
-      }
+    for (const entry of entries) {
+      const notice = summarizeNote(projectName, entry);
+      if (notice) notify(notice);
     }
     freshMenu();
   });
-  onUntried((claude) => {
-    if (readPrefs().notifications) deliverNotice(untriedNotice(claude), showWindow);
-  });
+  onUntried((claude) => notify(untriedNotice(claude)));
   // What an agent does at this moment goes to the page as it changes.
   onActing((project) => notifyActing(project, acting(project)));
 
@@ -526,9 +575,7 @@ function start(): void {
   // the owner has to act, so only that one is a notification.
   void rewatch((projectName, task, up) => {
     notifyChanged(projectName);
-    if (!up && readPrefs().notifications) {
-      deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
-    }
+    if (!up) notify(summarizeRewatch(projectName, task));
   }).catch((error: unknown) => console.error('forge:', error));
 
   // The work folders of the tasks that were closed before this start, and by Helm.
