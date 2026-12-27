@@ -468,6 +468,7 @@ async function growthTest(trafficFalls = false) {
     goal: true,
     days: 14,
   });
+  expect(plan(folder, [], {}, start).strategy.focus).toBe('Acquire');
   expect(investigations(folder, [], start)).toContain('before signup');
   const at = start.toISOString();
   const push = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
@@ -530,6 +531,11 @@ it('rechecks the audience before exposing people to a shipped change', async () 
 });
 it('selects the feasible goal, freezes the signup plan and remembers the rollout and evidence', async () => {
   const { open, app, key, refresh, advance, flag, folder, task } = await growthTest();
+  const runAt = new Date(open().known('site').readings[0]!.checked);
+  const planned = plan(folder, [task!], {}, runAt, undefined, {
+    starts: [{ task: 7, at: runAt.toISOString(), area: 'Activate' }],
+  }).strategy;
+  expect(planned.budget?.tasks.find((x) => x.used)?.name).toBe('Acquire');
   await app.goal('site', { metric: 'activation', target: 44, deadline: '2027-02-10' });
   advance(24 * 15);
   const end = await refresh();

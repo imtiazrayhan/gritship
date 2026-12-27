@@ -1,7 +1,7 @@
 import type { Task } from '../../shared/board';
 import type { Objective, Scout, Share, Strategy, WeeklyBudget } from '../../shared/strategy';
 import { isRecord } from './ask';
-import { objective, objectives } from './memory';
+import { measuredObjective, objective, objectives } from './memory';
 
 export function monday(now: Date) {
   const date = new Date(now);
@@ -133,7 +133,10 @@ export function allocate(
     const at = Date.parse(entry.at);
     if (at < week || at > now.getTime()) continue;
     const task = board.get(entry.task);
-    const area = entry.area ?? (task && Date.parse(task.added) <= at ? objective(task) : undefined);
+    const area =
+      task && Date.parse(task.added) <= at
+        ? (measuredObjective(task) ?? entry.area ?? objective(task))
+        : entry.area;
     if (area) used[area]++;
   }
   const proven = strategy.lessons.find(

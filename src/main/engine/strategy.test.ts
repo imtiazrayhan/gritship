@@ -187,3 +187,16 @@ it('prioritizes the largest eligible funnel drop unless a live goal or urgent ta
     plan(folder, [...tasks, task(3, 'Fix crash', { priority: 'p1' })], launch, now).strategy.focus,
   ).toBe('Build');
 });
+
+it('keeps measured objectives stable across edits and retries', () => {
+  expect(
+    objective(task(1, 'Changed to onboarding', { key: 'gritship-signup-0123456789abcdef' })),
+  ).toBe('Acquire');
+  expect(objective(task(2, 'Returning user', { key: 'outcome-conversion-20261227' }))).toBe(
+    'Acquire',
+  );
+  expect(objective(task(3, 'Signup', { key: 'outcome-retention-20261227' }))).toBe('Retain');
+  expect(objective(task(4, 'Saved work', { key: 'gritship-activation-0123456789abcdef' }))).toBe(
+    'Activate',
+  );
+});

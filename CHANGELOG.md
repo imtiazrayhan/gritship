@@ -10,6 +10,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- Helm counts measured visitor-to-signup work and its experiment wins under Acquire, even after renaming the task.
+
 - Automatic PostHog experiments wait for a confirmed deployment. A different reported build no longer runs the live script against the wrong version.
 
 ## 0.7.0 - 2026-12-27

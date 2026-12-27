@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { managedKey, type Metric } from '../../shared/outcomes';
 import type { Task } from '../../shared/board';
 import type { Lesson, Objective } from '../../shared/strategy';
 import { write } from './atomic';
@@ -10,7 +11,28 @@ import { isRecord } from './ask';
 
 export const objectives: Objective[] = ['Build', 'Acquire', 'Activate', 'Retain'];
 
+export const byMetric: Record<Metric, Objective> = {
+  activation: 'Activate',
+  conversion: 'Acquire',
+  retention: 'Retain',
+  mrr: 'Activate',
+  churn: 'Retain',
+  net: 'Activate',
+  errors: 'Build',
+};
+
+// Measurement keys survive edits to the task and identify the metric that earned a win.
+export function measuredObjective(task: Task): Objective | undefined {
+  if (task.repairs || task.agent || task.outside || task.by === 'you') return;
+  const match = managedKey.exec(task.key);
+  if (match) return byMetric[match[1] === 'signup' ? 'conversion' : 'activation'];
+  const metric = /^outcome-([a-z]+)-\d{8}$/.exec(task.key)?.[1];
+  if (metric && Object.hasOwn(byMetric, metric)) return byMetric[metric as Metric];
+}
+
 export function objective(task: Task): Objective {
+  const measured = measuredObjective(task);
+  if (measured) return measured;
   if (task.repairs) return 'Build';
   const words = (task.key + ' ' + task.title).replaceAll('_', ' ');
   if (
@@ -163,7 +185,7 @@ export function recall(folder: string, tasks: readonly Task[]) {
     lessons.push({
       task: e.task,
       result: e.result,
-      objective: e.objective,
+      objective: measuredObjective(t) ?? e.objective,
       at: e.at,
       detail: t.title + ' — ' + notes[e.result],
     });

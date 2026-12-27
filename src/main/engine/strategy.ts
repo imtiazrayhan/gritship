@@ -7,7 +7,7 @@ import { allocate, type Usage } from './budget';
 import { skippedResources } from './backlinks';
 import { searchPriority } from './pulse';
 import { analyze } from './impact';
-import { objective, objectives, recall } from './memory';
+import { byMetric, objective, objectives, recall } from './memory';
 import { loadOutcomes } from './outcomeState';
 
 const guide: Record<Objective, { action: string; measure: string }> = {
@@ -27,15 +27,6 @@ const guide: Record<Objective, { action: string; measure: string }> = {
     action: 'Check whether a returning user can resume and repeat their work.',
     measure: 'A saved session can be reopened without losing progress.',
   },
-};
-const byMetric: Record<Metric, Objective> = {
-  activation: 'Activate',
-  conversion: 'Activate',
-  retention: 'Retain',
-  mrr: 'Activate',
-  churn: 'Retain',
-  net: 'Activate',
-  errors: 'Build',
 };
 const byStage = {
   development: 'Build',
@@ -59,7 +50,7 @@ function experiments(report: Outcomes | undefined, tasks: readonly Task[]): Less
     return {
       task: task?.id ?? 0,
       at: h.at,
-      objective: signup ? 'Acquire' : 'Activate',
+      objective: byMetric[h.target?.metric ?? 'activation'],
       result: h.decision,
       detail:
         (task ? task.title + ' — ' : '') +
