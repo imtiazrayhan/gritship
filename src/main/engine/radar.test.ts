@@ -101,26 +101,26 @@ async function world(files: object[] = [], { repo = true } = {}) {
         return Promise.resolve({ value, by: 'claude' as const });
       },
     });
-  const fetch = vi.fn((): Promise<Newest> => Promise.resolve({ ok: true, commit: head }));
+  const pull = vi.fn((): Promise<Newest> => Promise.resolve({ ok: true, commit: head }));
   const same = (days = 0) => {
     const now = new Date(Date.now() + days * DAY);
-    return unchanged(name, { root, looks, fetch, now });
+    return unchanged(name, { root, looks, pull, now });
   };
   await run(files);
   return {
-    ...{ root, folder, put, profile, jobs, run, fetch, same, head },
+    ...{ root, folder, put, profile, jobs, run, pull, same, head },
     fails: (now: string[] | Error) => void (failed = now),
   };
 }
 
 describe('unchanged', () => {
   it('is true for a run that would get the same commit, the same request and the same lists', async () => {
-    const { same, jobs, fetch, head, folder } = await world();
+    const { same, jobs, pull, head, folder } = await world();
 
     expect(await same()).toBe(true);
     // A new day alone is nothing new.
     expect(await same(2)).toBe(true);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(pull).toHaveBeenCalledTimes(2);
     expect(jobs).toHaveLength(1);
     // The file names what was read, and holds none of its words.
     const kept = fs.readFileSync(path.join(folder, 'radar.json'), 'utf8');
@@ -137,13 +137,13 @@ describe('unchanged', () => {
   });
 
   it('is false after a commit, and when GitHub does not name the newest one', async () => {
-    const { same, fetch } = await world();
+    const { same, pull } = await world();
 
-    fetch.mockResolvedValueOnce({ ok: true, commit: 'b'.repeat(40) });
+    pull.mockResolvedValueOnce({ ok: true, commit: 'b'.repeat(40) });
     expect(await same()).toBe(false);
-    fetch.mockResolvedValueOnce({ ok: false, why: 'fatal: no route' });
+    pull.mockResolvedValueOnce({ ok: false, why: 'fatal: no route' });
     expect(await same()).toBe(false);
-    fetch.mockRejectedValueOnce(new Error('git could not be started.'));
+    pull.mockRejectedValueOnce(new Error('git could not be started.'));
     expect(await same()).toBe(false);
     expect(await same()).toBe(true);
   });
