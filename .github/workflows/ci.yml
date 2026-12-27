@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   # Three jobs side by side. GitHub bills each job in whole minutes, so each of them is meant to end
-  # within one: together they cost no more than one job that does all of it.
+  # within one. More jobs would save little time, and each costs one more minute.
   check:
     name: Lint and build
     # The repo is private, and a minute on a Mac costs many times a minute on Linux. So the checks
