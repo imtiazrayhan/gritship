@@ -371,9 +371,11 @@ function faults(url: URL, answer: Answer, page: Page, own: (url: URL) => boolean
 
   const image = page.image?.trim();
   const picture = addressOf(image);
-  if (image && !picture && !image.startsWith('//') && !/^[a-z][a-z\d+.-]*:/i.test(image)) {
+  // Shown as an address: it can be any words, and no word of a page goes to Beacon.
+  const path = addressOf(image, home);
+  if (image && !picture && path && !/^(?:\/\/|[a-z][a-z\d+.-]*:)/i.test(image)) {
     said.push(
-      `its og:image is "${cut(image, RULE)}", without the host. Whoever shows a link to the page needs the whole address`,
+      `its og:image is "${cut(path.pathname + path.search, RULE)}", without the host. Whoever shows a link to the page needs the whole address`,
     );
   } else if (picture && local(picture)) {
     said.push(`its og:image is ${shown(picture)}, which is a machine of a developer`);

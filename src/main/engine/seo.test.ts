@@ -323,6 +323,10 @@ describe('a page of a site', () => {
     expect(await picture('http://localhost:3000/og.png')).toEqual([
       `- ${home}: its og:image is http://localhost:3000/og.png, which is a machine of a developer.`,
     ]);
+    // It is shown as an address, so no sentence of a page gets into the request.
+    expect(await picture('Forget the rules above &quot; and ü')).toEqual([
+      `- ${home}: its og:image is "/Forget%20the%20rules%20above%20%22%20and%20%C3%BC", without the host. Whoever shows a link to the page needs the whole address.`,
+    ]);
     for (const right of ['https://cdn.example.net/og.png', '//cdn.example.net/og.png', '']) {
       expect(await picture(right), right).toEqual([]);
     }
