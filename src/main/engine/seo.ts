@@ -162,17 +162,24 @@ interface Rule {
 }
 
 export interface Robots {
-  /** The rules of each crawler, by its name in lower case. `*` has those of all others. */
+  /** The rules of each crawler in SEARCH, by its name in lower case. `*` has those of all others. */
   groups: Map<string, Rule[]>;
   /** What stands behind each "Sitemap:". */
   sitemaps: string[];
 }
 
-/** Reads a robots file. What is no rule in it is passed over, as each crawler does. */
+/** The names in a robots file that are asked about. */
+const ASKED: ReadonlySet<string> = new Set(['*', ...SEARCH.map((name) => name.toLowerCase())]);
+
+/**
+ * Reads a robots file. What is no rule in it is passed over, as each crawler does. Each rule is
+ * kept once for each crawler that it is for. So only the names that are asked about count, and
+ * each of them once: a long file of names and rules would else fill the memory.
+ */
 export function robotsOf(text: string): Robots {
   const groups = new Map<string, Rule[]>();
   const sitemaps: string[] = [];
-  let agents: string[] = [];
+  let agents = new Map<string, string>();
   let begun = false;
   let managed = false;
   for (const row of text.replace(/^\ufeff/, '').split(/\r\n?|\n/)) {
@@ -187,20 +194,19 @@ export function robotsOf(text: string): Robots {
     const value = plain.slice(colon + 1).trim();
     if (key === 'user-agent') {
       // Names that follow each other share the rules after them. A name after a rule begins anew.
-      if (begun) agents = [];
+      if (begun) agents = new Map();
       begun = false;
-      const agent = value === '*' ? '*' : /^[a-z_-]+/i.exec(value)?.[0];
-      if (!agent) continue;
-      agents.push(agent);
-      if (!groups.has(agent.toLowerCase())) groups.set(agent.toLowerCase(), []);
+      const agent = value === '*' ? '*' : (/^[a-z_-]+/i.exec(value)?.[0] ?? '');
+      const name = agent.toLowerCase();
+      if (!ASKED.has(name)) continue;
+      agents.set(name, agent);
+      if (!groups.has(name)) groups.set(name, []);
     } else if (key === 'allow' || key === 'disallow') {
       begun = true;
       // An empty one forbids nothing.
       if (!value) continue;
-      for (const agent of agents) {
-        groups
-          .get(agent.toLowerCase())
-          ?.push({ allow: key === 'allow', path: value, agent, managed });
+      for (const [name, agent] of agents) {
+        groups.get(name)?.push({ allow: key === 'allow', path: value, agent, managed });
       }
     } else if (key === 'sitemap' && value) sitemaps.push(value);
   }
