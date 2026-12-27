@@ -56,6 +56,7 @@ function claude({ help = HELP, auth = SIGNED_IN, code = 0 } = {}) {
     "  --version) echo '2.1.358 (Claude Code)' ;;",
     '  --help) cat "$dir/help" ;;',
     '  auth) echo "$2 $3|${ANTHROPIC_API_KEY-none}" > "$dir/asked"; pwd -P > "$dir/folder";',
+    '    echo "${ANTHROPIC_AUTH_TOKEN-none} ${CLAUDE_CODE_USE_BEDROCK-none}" > "$dir/others";',
     `    cat "$dir/auth"; exit ${code} ;;`,
   ]);
   fs.writeFileSync(path.join(tool.dir, 'help'), help);
@@ -137,6 +138,22 @@ describe('claudeState', () => {
 
     expect(tool.seen('asked')).toBe('status --json|none');
     expect(tool.seen('folder')).toBe(fs.realpathSync(os.tmpdir()));
+  });
+
+  it('asks about the plan, and not about a token or another provider that the environment names', async () => {
+    const tool = claude();
+    process.env['ANTHROPIC_AUTH_TOKEN'] = 'a-token';
+    process.env['CLAUDE_CODE_USE_BEDROCK'] = '1';
+
+    try {
+      await claudeState(tool.bin);
+    } finally {
+      delete process.env['ANTHROPIC_AUTH_TOKEN'];
+      delete process.env['CLAUDE_CODE_USE_BEDROCK'];
+    }
+
+    // A job gets neither, so an answer with them would be about something that no job works on.
+    expect(tool.seen('others')).toBe('none none');
   });
 
   it('says that nobody is signed in', async () => {

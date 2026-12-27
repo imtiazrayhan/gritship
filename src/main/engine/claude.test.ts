@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Later, type Job } from './ask';
 import { claude } from './claude';
 
@@ -52,6 +52,7 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
       'cat > "$dir/input"',
       'pwd -P > "$dir/folder"',
       'echo "${ANTHROPIC_API_KEY-none}" > "$dir/key"',
+      'env > "$dir/env"',
       'cat "$dir/answer"',
       `exit ${code}`,
       '',
@@ -64,6 +65,11 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     key: () => seen('key').trim(),
+    /** The names of the environment that the program got. */
+    env: () =>
+      seen('env')
+        .split('\n')
+        .map((line) => line.split('=')[0]),
   };
 }
 
@@ -78,6 +84,7 @@ describe('claude', () => {
   afterEach(() => {
     for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
     delete process.env['ANTHROPIC_API_KEY'];
+    vi.unstubAllEnvs();
   });
 
   it('starts Claude Code in restricted mode, with the tools of the job and no others', async () => {
@@ -241,6 +248,29 @@ describe('claude', () => {
     await claude(job, program.bin);
 
     expect(program.key()).toBe('none');
+  });
+
+  it('keeps away what would have another account or another provider pay for the job', async () => {
+    const program = stand();
+    // Each of these has Claude Code leave the plan that the owner is signed in to.
+    const others = [
+      'ANTHROPIC_AUTH_TOKEN',
+      'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+      // A provider that a later version of Claude Code added. The next one has no name here yet.
+      'CLAUDE_CODE_USE_FOUNDRY',
+    ];
+    for (const name of others) vi.stubEnv(name, '1');
+    vi.stubEnv('GRITSHIP_TEST_KEPT', 'kept');
+
+    await claude(job, program.bin);
+
+    const got = program.env();
+    expect(got.filter((name) => others.includes(name))).toEqual([]);
+    // The rest of the environment is the job's as before.
+    expect(got).toContain('GRITSHIP_TEST_KEPT');
+    expect(got).toContain('PATH');
   });
 
   it('returns the answer in the shape that was asked for', async () => {

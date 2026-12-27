@@ -21,6 +21,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- More is taken out of the environment of a job of Claude Code, so that the work goes to your plan. GritShip took `ANTHROPIC_API_KEY` out. It now also takes out `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`, and every variable whose name begins with `CLAUDE_CODE_USE_`, such as `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX`: with one of them, Claude Code works for another account or another provider. The question whether Claude Code is signed in is asked in the same way. The app that you start from the Finder gets none of these from your shell, so this changes a run from a terminal, and a Mac where one of them is set for all apps.
 - Moved all content creation from Forge to Beacon so content tasks run independently without waiting while Forge works on code. Tasks are now classified as `code` (handled by Forge) or `content` (handled by Beacon), with legacy Beacon page proposals automatically treated as `content`.
 - Integrated the content-creation writing guide into Beacon's new `content` skill (`src/main/engine/skills/content/SKILL.md` and `references/content.md`) and scoped Forge's skill and worker strictly to code tasks.
 - Added independent worker slots and clone-level git locking so Forge and Beacon can work on separate task worktrees in the same repository concurrently (including rechecks, pushes, and discards).

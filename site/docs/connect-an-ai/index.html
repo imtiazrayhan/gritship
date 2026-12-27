@@ -206,7 +206,7 @@
         <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen, writes neither to a file, and knows them no more after you quit.</li>
         <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and writes it to no file.</li>
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
-        <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run. For agy it also takes out <code>GEMINI_API_KEY</code> and <code>GOOGLE_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
+        <li>An API key in your environment is not used. Before GritShip starts Claude Code, it takes <code>ANTHROPIC_API_KEY</code> out of the environment of that run, and with it <code>ANTHROPIC_AUTH_TOKEN</code>, <code>ANTHROPIC_BASE_URL</code> and every variable whose name begins with <code>CLAUDE_CODE_USE_</code>, which would have Claude Code work for another account or another provider. For agy it takes out <code>GEMINI_API_KEY</code>, <code>GOOGLE_API_KEY</code> and <code>ANTHROPIC_API_KEY</code>. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
 
       <nav class="pager" aria-label="The page before and the page after">

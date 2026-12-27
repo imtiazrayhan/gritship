@@ -63,6 +63,23 @@ function weekIn(line: Record<string, unknown>): Week | null {
   return { used: Math.min(100, Math.round(share * 100)), resets };
 }
 
+/**
+ * The names in the environment that have Claude Code work on something other than the plan that
+ * the owner is signed in to: a key or a token that the job would be billed to, another address
+ * to send it to, and the switch for each other provider. Claude Code gets a switch with each
+ * provider that it adds, all of them with the same start of the name, so the start counts and
+ * not a list. Version 2.1.358 has switches there that say nothing of a provider too. A job
+ * that is started without them does what Claude Code does by itself.
+ */
+export function elsewhere(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+    ...Object.keys(env).filter((name) => name.startsWith('CLAUDE_CODE_USE_')),
+  ];
+}
+
 /** The names of Claude Code for what a job took. What it wrote into its cache the model got new as well. */
 const COUNTS = {
   input: ['input_tokens', 'cache_creation_input_tokens'],
@@ -142,8 +159,7 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       input: prompt,
       timeout: minutes * 60_000,
       soft: true,
-      // With an API key in the environment, the job would be billed to that key.
-      unset: ['ANTHROPIC_API_KEY'],
+      unset: elsewhere(),
     });
 
     const printed = result.out

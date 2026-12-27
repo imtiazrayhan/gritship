@@ -5,7 +5,7 @@ import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
 import { agyBin, agyState as agyStateDir, proven, tested } from './agy';
 import { isRecord } from './ask';
-import { claudeBin } from './claude';
+import { claudeBin, elsewhere } from './claude';
 import { exec, type ExecResult } from './exec';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
@@ -88,7 +88,7 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
     question(bin, ['--version']),
     question(bin, ['--help']),
     // Asked the way a job is started, so the answer is about the plan and not about a key.
-    question(bin, ['auth', 'status', '--json'], ['ANTHROPIC_API_KEY']),
+    question(bin, ['auth', 'status', '--json'], elsewhere()),
   ]);
   const current = NEEDED.every((flag) => help.out.includes(flag));
   let status: unknown;
