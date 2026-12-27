@@ -1,0 +1,323 @@
+import type { Task } from '../../shared/board';
+import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
+import type { Profile } from '../../shared/profile';
+import type { Lesson, Objective, Strategy } from '../../shared/strategy';
+import type { Draft } from '../../shared/signal';
+import { allocate, type Usage } from './budget';
+import { skippedResources } from './backlinks';
+import { searchPriority } from './pulse';
+import { analyze } from './impact';
+import { objective, objectives, recall } from './memory';
+import { loadOutcomes } from './outcomeState';
+
+const guide: Record<Objective, { action: string; measure: string }> = {
+  Build: {
+    action: 'Repair a reproducible failure in the core workflow.',
+    measure: 'A regression test fails before the fix and passes after it.',
+  },
+  Acquire: {
+    action: 'Trace the path from a search result or landing page to the product.',
+    measure: 'Check indexing, links and the next step on the page.',
+  },
+  Activate: {
+    action: 'Remove an obstacle between signup and the first successful use.',
+    measure: 'A new user can finish the core action from a clean start.',
+  },
+  Retain: {
+    action: 'Check whether a returning user can resume and repeat their work.',
+    measure: 'A saved session can be reopened without losing progress.',
+  },
+};
+const byMetric: Record<Metric, Objective> = {
+  activation: 'Activate',
+  conversion: 'Activate',
+  retention: 'Retain',
+  mrr: 'Activate',
+  churn: 'Retain',
+  net: 'Activate',
+  errors: 'Build',
+};
+const byStage = {
+  development: 'Build',
+  launch: 'Acquire',
+  growth: 'Activate',
+  maturity: 'Retain',
+} as const;
+const resultNotes = {
+  winner: 'Preserve the winning activation behavior in future changes.',
+  loser: 'The variant reduced activation. Investigate friction before proposing another version.',
+  hold: 'Review measurement and error signals before another rollout.',
+  inconclusive:
+    'The comparison did not establish a winner. Recheck sample size and the hypothesis.',
+  stopped: 'The owner stopped the comparison.',
+};
+
+function experiments(report: Outcomes | undefined, tasks: readonly Task[]): Lesson[] {
+  return (report?.automation?.history ?? []).map((h) => {
+    const task = tasks.find((t) => t.key === h.flag && !t.agent && !t.outside && t.by !== 'you');
+    const signup = h.target?.metric === 'conversion';
+    return {
+      task: task?.id ?? 0,
+      at: h.at,
+      objective: signup ? 'Acquire' : 'Activate',
+      result: h.decision,
+      detail:
+        (task ? task.title + ' — ' : '') +
+        (signup
+          ? resultNotes[h.decision].replace('activation', 'signup')
+          : resultNotes[h.decision]),
+    };
+  });
+}
+
+function observed(report: Outcomes | undefined): Lesson[] {
+  return (report?.findings ?? []).flatMap((f) => {
+    if (!f.event || !f.task || f.after === undefined || f.baseline === undefined) return [];
+    const direction =
+      f.after > f.baseline ? 'rose' : f.after < f.baseline ? 'fell' : 'was unchanged';
+    return [
+      {
+        task: f.task,
+        objective: byMetric[f.metric],
+        at: f.event,
+        result: 'observed' as const,
+        detail:
+          f.title + ' ' + direction + ' after this change. Other factors may have contributed.',
+      },
+    ];
+  });
+}
+
+function choose(
+  open: readonly Task[],
+  findings: Finding[],
+  profile: Pick<Profile, 'intelligence'>,
+  failed: Map<number, number>,
+  goal?: Metric,
+  search?: ReturnType<typeof searchPriority>,
+): Pick<Strategy, 'focus' | 'reason' | 'lead'> {
+  const urgent = open.find((t) => t.priority === 'p1');
+  if (urgent)
+    return {
+      focus: objective(urgent),
+      reason:
+        'Task #' + urgent.id + ' has the highest urgency. Resolve it before lower-priority work.',
+    };
+  const first = findings[0];
+  if (search?.behind && first?.priority !== 'p1' && (!first || first.metric !== goal))
+    return { focus: 'Acquire', reason: search.reason, lead: search.lead };
+  if (first)
+    return {
+      lead: 'Radar',
+      focus: byMetric[first.metric],
+      reason:
+        first.title +
+        (goal === first.metric
+          ? ' needs attention against your current goal.'
+          : first.declinePoints !== undefined
+            ? ' fell by ' +
+              first.declinePoints +
+              ' percentage points. Investigate where users drop out.'
+            : ' needs investigation based on a recent reading.'),
+    };
+  const repeat = open.find((t) => (failed.get(t.id) ?? 0) >= 2);
+  if (repeat)
+    return {
+      focus: objective(repeat),
+      reason:
+        'Checks failed repeatedly on task #' +
+        repeat.id +
+        '. Isolate the cause before another attempt.',
+    };
+  if (search) return { focus: 'Acquire', reason: search.reason, lead: search.lead };
+  const stage = profile.intelligence?.stage;
+  if (stage && stage !== 'unknown')
+    return {
+      focus: byStage[stage],
+      reason: 'The project reading suggests ' + stage + '. ' + guide[byStage[stage]].action,
+    };
+  const firstTask = open[0];
+  return firstTask
+    ? {
+        focus: objective(firstTask),
+        reason: 'Task #' + firstTask.id + ' leads the open board by priority and age.',
+      }
+    : {
+        focus: 'Build',
+        reason:
+          'Start by verifying the core user journey. No open task establishes a higher priority.',
+      };
+}
+
+export function plan(
+  folder: string,
+  tasks: readonly Task[],
+  profile: Pick<Profile, 'intelligence'>,
+  now: Date,
+  drafts?: readonly Draft[],
+  usage?: Usage,
+) {
+  const { lessons, failures, unavailable } = recall(folder, tasks);
+  const warnings: string[] = [];
+  if (unavailable)
+    warnings.push('Saved memory could not be read. Only current board records are available.');
+  let report: Outcomes | undefined;
+  try {
+    report = analyze(loadOutcomes(folder), tasks, now);
+  } catch {
+    warnings.push('Product measurements could not be read.');
+  }
+  const findings = report?.findings.filter((f) => !f.event) ?? [];
+  const start = now.toISOString().slice(0, 10);
+  const goal = report?.goal;
+  const open = tasks
+    .filter((t) => !t.closed && !t.forged?.ok)
+    .sort((a, b) => a.priority.localeCompare(b.priority) || a.id - b.id);
+  const search = searchPriority(folder, now, drafts && skippedResources(drafts, now));
+  const { focus, reason, lead } = choose(
+    open,
+    findings,
+    profile,
+    failures,
+    goal && goal.deadline >= start ? goal.metric : undefined,
+    search,
+  );
+  const linked = findings.flatMap((f) => (f.task ? [f.task] : []));
+  const match =
+    search?.key &&
+    open.find(
+      (t) => t.key === search.key && t.kind === 'content' && t.agent === 'growth' && !t.outside,
+    );
+  if (match && focus === 'Acquire') {
+    if (search.behind) linked.unshift(match.id);
+    else linked.push(match.id);
+  }
+  const rank = (task: Task) => {
+    const index = linked.indexOf(task.id);
+    return index >= 0 ? index : linked.length + Number(objective(task) !== focus);
+  };
+  // Owner permissions, prior attempts and urgency are still applied by pick().
+  const ordered = open.sort(
+    (a, b) => a.priority.localeCompare(b.priority) || rank(a) - rank(b) || a.id - b.id,
+  );
+  const recent = [...experiments(report, tasks), ...observed(report), ...lessons].sort((a, b) =>
+    b.at.localeCompare(a.at),
+  );
+  const budget = usage
+    ? allocate(
+        { focus, lead, lessons: recent, stage: profile.intelligence?.stage },
+        tasks,
+        ordered,
+        now,
+        usage,
+        open[0]?.priority === 'p1' || findings[0]?.priority === 'p1',
+      )
+    : undefined;
+  const preferred = ordered.map((task) => task.id);
+  const buckets = objectives
+    .map((o) => {
+      const matching = ordered.filter((t) => objective(t) === o);
+      const finding = findings.find((f) => byMetric[f.metric] === o);
+      const target =
+        goal && finding?.metric === goal.metric && goal.deadline >= start ? goal : null;
+      const currency = report?.readings.find((r) => r.config.source === 'stripe')?.config;
+      const unit =
+        target?.metric === 'errors'
+          ? ' errors'
+          : (target?.metric === 'net' || target?.metric === 'mrr') && currency?.source === 'stripe'
+            ? ' ' + currency.currency.toUpperCase()
+            : '%';
+      const measure =
+        target && finding
+          ? finding.title +
+            ' · ' +
+            target.baseline.toFixed(2).replace(/\.00$/, '') +
+            unit +
+            ' baseline, target ' +
+            target.target +
+            unit +
+            ' by ' +
+            target.deadline +
+            '.'
+          : guide[o].measure;
+      return { objective: o, count: matching.length, ...guide[o], measure };
+    })
+    .sort(
+      (a, b) => Number(b.objective === focus) - Number(a.objective === focus) || b.count - a.count,
+    );
+  const date = (offset: number) =>
+    new Date(Date.parse(start) + offset * 86400000).toISOString().slice(0, 10);
+  const aims = [
+    guide[focus].action,
+    'Test the smallest change and check for regressions.',
+    'Verify shipped work and inspect the next obstacle.',
+    'Compare results with the baseline and revise priorities.',
+  ];
+  const weeks = aims.map((aim, i) => ({
+    start: date(i * 7),
+    end: date(i === 3 ? 29 : i * 7 + 6),
+    aim,
+    tasks: ordered.slice(i * 3, i * 3 + 3).map((t) => ({
+      id: t.id,
+      objective: objective(t),
+      why: !t.auto
+        ? 'Needs owner input.'
+        : failures.has(t.id)
+          ? 'Reproduce the earlier failure first.'
+          : linked.includes(t.id)
+            ? 'Linked to a current measurement.'
+            : t.priority === 'p1'
+              ? 'High urgency.'
+              : budget?.on && budget.explore && objective(t) !== focus
+                ? 'Exploration outside the current focus.'
+                : budget?.on && budget.tasks[0]?.name === objective(t)
+                  ? 'Highest remaining weekly share.'
+                  : objective(t) === focus
+                    ? 'Supports the current focus.'
+                    : 'Next by priority.',
+    })),
+  }));
+  const strategy: Strategy = {
+    start,
+    end: date(29),
+    weeks,
+    objectives: buckets,
+    focus,
+    reason,
+    ...(lead ? { lead } : {}),
+    ...(budget ? { budget } : {}),
+    lessons: recent.slice(0, 12),
+    ...(warnings.length ? { warning: warnings.join(' ') } : {}),
+  };
+  return { strategy, preferred };
+}
+
+// Keep the brief stable across calendar days. Never send saved task text, provider
+// readings or the owner's private notes to a different job through the plan.
+export function guidance(strategy: Strategy) {
+  const counts = strategy.lessons.slice(0, 6).map((x) => x.objective + ' ' + x.result);
+  return [
+    '30-day focus: ' + strategy.focus + '. ' + guide[strategy.focus].action,
+    counts.length
+      ? 'Recent outcomes, newest first: ' +
+        counts.join(', ') +
+        '. Investigate failures before retrying. Preserve proven wins. A release alone does not prove business impact.'
+      : '',
+    'This is planning context only. Respect the owner’s directions, task scope and approval rules.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+export function assignment(folder: string, task: Task) {
+  const o = objective(task);
+  const { failures } = recall(folder, [task]);
+  return [
+    'Objective: ' + o + '. ' + guide[o].measure,
+    'Stay within this task. Do not expand the change to achieve the broader objective.',
+    failures.has(task.id)
+      ? 'A previous check failed on this task. Reproduce the failure and add a regression check before retrying.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
