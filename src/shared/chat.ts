@@ -120,10 +120,6 @@ export interface Limits {
   message: number;
   /** The messages of one chat. A new chat takes what comes after them. */
   messages: number;
-  /** The directions that one agent keeps. */
-  directions: number;
-  /** The letters of one direction. */
-  direction: number;
 }
 
 /** One thing that the owner told an agent for all its later runs. */

@@ -12,21 +12,11 @@
 // start it: the file is outside the folder of every job.
 import fs from 'node:fs';
 import path from 'node:path';
-import type {
-  Agent,
-  Agents,
-  Kept,
-  Limits,
-  Often,
-  Source,
-  Span,
-  Unkept,
-  Words,
-} from '../../shared/agents';
+import type { Agent, Agents, Kept, Limits, Often, Source, Span, Words } from '../../shared/agents';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { isRecord } from './ask';
+import { isRecord, not as no } from './ask';
 import { write } from './atomic';
 import { withScope } from './exec';
 import { block, data } from './fence';
@@ -136,12 +126,6 @@ interface Saved {
   next: number;
   agents: Held[];
 }
-
-const no = (why: Unkept, detail: string | null = null): Extract<Kept, { ok: false }> => ({
-  ok: false,
-  why,
-  detail,
-});
 
 const within = ({ least, most }: Span, letters: number) => letters >= least && letters <= most;
 

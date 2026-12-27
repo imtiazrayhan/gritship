@@ -499,10 +499,7 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
     const added = at.now().toISOString();
     // Read again now: the other connection may have changed during the sign-in.
     const existing = load(at.root);
-    const signature =
-      form['signature'] !== undefined
-        ? signatureOf(form['signature'])
-        : existing[service]?.signature;
+    const signature = existing[service]?.signature;
     const saved = {
       ...existing,
       [service]: {

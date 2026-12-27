@@ -20,14 +20,13 @@ import type {
   Taken,
   Unanswered,
   Undone,
-  Untaken,
 } from '../../shared/chat';
 import type { Forging } from '../../shared/forge';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
-import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
+import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
@@ -42,7 +41,7 @@ import {
   text,
   workerOf,
 } from './board';
-import { aim, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
+import { aim, keep, kept, remove as unkeep } from './direct';
 import { withScope } from './exec';
 import { block, data, visible } from './fence';
 import { endOf, known as forgeOf, work, workContent } from './forge';
@@ -66,8 +65,6 @@ const NOTE = 1200;
 const LIMITS: Limits = {
   message: WRITTEN,
   messages: MESSAGES,
-  directions: EACH,
-  direction: LETTERS,
 };
 
 const OURS = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
@@ -305,8 +302,6 @@ const ROLES: Record<Ours, string> = {
 /**
  * What a message can lead to in a chat with this agent. Forge has no run of its own: it works on
  * a code task. Helm has none either: it does its rounds by the clock, and by its own button.
- * Forge (for code), Beacon (for content), and Helm (who routes both) can begin work on a task
- * where there is a repo.
  */
 export function open(who: Partner, project: Project): Does[] {
   return DOES.filter(
@@ -604,12 +599,7 @@ function noted({ name }: Project, id: number, words: string, root: string): Led 
 }
 
 /** Has Forge (for code) or Beacon (for content) begin on a task, as its button does. */
-async function begin(
-  { name }: Project,
-  id: number,
-  io: Io,
-  worker: Worker = 'forge',
-): Promise<Done> {
+async function begin({ name }: Project, id: number, io: Io, worker: Worker): Promise<Done> {
   const startWork =
     worker === 'beacon'
       ? (io.beaconWork ?? ((project, taskId) => workContent(project, taskId, { root: io.root })))
@@ -888,8 +878,6 @@ async function turn(project: Project, folder: string, chat: Held, io: Io): Promi
     console.error(`chat: ${reason(error)}`);
   }
 }
-
-const no = (why: Untaken, detail: string | null = null): Taken => ({ ok: false, why, detail });
 
 /**
  * Takes a message of the owner and has the agent answer it. `to` is `{ chat }` with the number of

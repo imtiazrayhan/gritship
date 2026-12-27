@@ -4,10 +4,7 @@ import path from 'node:path';
 import { find } from './engine/profile';
 import { projectsRoot } from './engine/project';
 
-/**
- * Resolves the validated Forge worktree directory `work/task-<id>` for a known project.
- * Returns null if the project or task id is invalid, escapes the project root, or does not exist.
- */
+/** The folder `work/task-<id>` where Forge works on a task, or null when there is none. */
 export function worktreePath(name: unknown, id: unknown, root = projectsRoot): string | null {
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return null;
   const project = find(name, root);
@@ -18,21 +15,15 @@ export function worktreePath(name: unknown, id: unknown, root = projectsRoot): s
   return fs.existsSync(folder) ? folder : null;
 }
 
-/** Reveals a task's Forge worktree folder in Finder. Returns false if the folder is missing. */
-export function revealWorktree(name: unknown, id: unknown, root = projectsRoot): boolean {
-  const folder = worktreePath(name, id, root);
+export function revealWorktree(name: unknown, id: unknown): boolean {
+  const folder = worktreePath(name, id);
   if (!folder) return false;
   shell.showItemInFolder(folder);
   return true;
 }
 
-/** Opens a task's Forge worktree folder in the user's default handler / editor. */
-export async function launchWorktree(
-  name: unknown,
-  id: unknown,
-  root = projectsRoot,
-): Promise<boolean> {
-  const folder = worktreePath(name, id, root);
+export async function launchWorktree(name: unknown, id: unknown): Promise<boolean> {
+  const folder = worktreePath(name, id);
   if (!folder) return false;
   const err = await shell.openPath(folder);
   return err === '';

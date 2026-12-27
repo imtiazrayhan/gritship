@@ -31,10 +31,10 @@ import type {
   Unreleased,
   Worker,
 } from '../../shared/board';
-import type { Forge, Forging, Patch, Unstarted } from '../../shared/forge';
+import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
-import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
+import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
 import {
   able,
   branchName,
@@ -153,8 +153,6 @@ const inWork = (admin: string, work: string, args: string[], timeout = 120_000, 
 const PLAIN = ['--no-renames', '--no-ext-diff', '--no-textconv'];
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const no = (why: Unstarted, detail: string | null = null): Forging => ({ ok: false, why, detail });
-
 /** True when the record that git keeps at `admin` is the one of this work folder. */
 function ours(admin: string, work: string): boolean {
   try {
@@ -667,10 +665,7 @@ export interface Io {
 }
 
 /** The strong models write code, and a change is read by a model that did not write it. */
-const team = async (): Promise<Team | null> => {
-  const all = await modelsNow();
-  return all && { coder: all.coder, reviewer: all.reviewer };
-};
+const team = (): Promise<Team | null> => modelsNow();
 
 const asking =
   (worker: Worker): Io['ask'] =>
@@ -1517,7 +1512,7 @@ const triedOf = (id: number) => `refs/gritship/pushing/task-${id}`;
 const baseOf = (id: number) => `refs/gritship/base/task-${id}`;
 
 /** Why GitHub did not take a push, from git's own words. */
-export function pushRefusal(said: string, timedOut = false): Exclude<Unpushed, 'secret'> {
+export function pushRefusal(said: string, timedOut = false): Extract<Unpushed, Unreleased> {
   if (/stale info|\[rejected\]/i.test(said)) return 'moved';
   // GitHub says this to a sign-in that may read the repo and may not write to it.
   if (/permission to \S+ denied|returned error: 403/i.test(said)) return 'access';
@@ -1657,8 +1652,7 @@ async function send(folder: string, task: Task): Promise<Pushed> {
 export function releaseRefusal(said: string, timedOut = false): Exclude<Unreleased, 'down'> {
   // A rule of the repo, such as one that asks for a pull request for every change.
   if (/\[remote rejected\]/i.test(said)) return 'guarded';
-  const why = pushRefusal(said, timedOut);
-  return why === 'identity' ? 'failed' : why;
+  return pushRefusal(said, timedOut);
 }
 
 /** What GitHub itself said of a push that it did not take, before what git says about that. */
@@ -1900,14 +1894,13 @@ export function ended(
   at: string,
   who: Worker = did?.worker ?? 'forge',
 ): Ended {
-  const checks = did?.ok && did.checks?.ran ? did.checks.steps : [];
   return {
     did: 'ended',
     who,
     at,
     task,
     end: endOf(did),
-    failed: checks.find((step) => !step.ok && !step.alone)?.name ?? null,
+    failed: failedOf(did?.ok ? did.checks : undefined)?.name ?? null,
     pull: did?.ok && did.opened?.ok ? did.opened.number : null,
   };
 }
@@ -2025,10 +2018,7 @@ function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Pro
   return done;
 }
 
-/**
- * Runs Forge (for code tasks) or Beacon (for content tasks) on one task. Forge and Beacon hold
- * independent slots per project so content creation proceeds even while Forge works on code.
- */
+/** Runs Forge (for code tasks) or Beacon (for content tasks) on one task. */
 export function workFor(
   worker: Worker,
   name: unknown,
@@ -2067,24 +2057,17 @@ export function workFor(
   return done;
 }
 
-/**
- * Has Forge work on one code task, and returns the board as it is after that. Refuses content
- * tasks (which belong to Beacon).
- */
+/** Has Forge work on one code task, and returns the board as it is after that. */
 export const work = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
   workFor('forge', name, id, io);
 
-/**
- * Has Beacon work on one content task, and returns the board as it is after that. Runs in its own
- * slot independent of Forge so content creation never waits on code tasks.
- */
+/** Has Beacon work on one content task, and returns the board as it is after that. */
 export const workContent = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
   workFor('beacon', name, id, io);
 
 /**
  * Runs the checks of the project again on the change that a task has, and returns the board as
- * it is after that. Uses the task's own worker slot so checking a content change never blocks
- * Forge (and vice versa). No AI is asked.
+ * it is after that. No AI is asked.
  */
 export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> {
   const at = ready(io);
@@ -2112,8 +2095,7 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
 
 /**
  * Commits the change that a task has and pushes its branch to GitHub, and returns the board as
- * it is after that. Uses the task's own worker slot so pushing a content change never blocks
- * Forge (and vice versa). No AI is asked.
+ * it is after that. No AI is asked.
  */
 export function publish(name: unknown, id: unknown, root = projectsRoot): Promise<Forging> {
   const project = find(name, root);
@@ -2269,29 +2251,24 @@ export const known = (name: unknown, root = projectsRoot): Forge => knownFor('fo
 
 /** Takes the change of a task away: its folder, its branch and its line on the task. */
 export async function discard(name: unknown, id: unknown, root = projectsRoot): Promise<Changed> {
-  const not = (why: 'unknown' | 'gone' | 'failed', detail: string | null = null): Changed => ({
-    ok: false,
-    why,
-    detail,
-  });
   const project = find(name, root);
-  if (!project) return not('unknown');
+  if (!project) return no('unknown');
   const folder = path.join(root, project.name);
   const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
-  if (!task) return not('gone');
+  if (!task) return no('gone');
   const worker: Worker = task.forged?.worker ?? workerOf(task);
   if (going.has(slotOf(folder, worker))) {
     const label = worker === 'beacon' ? 'Beacon' : 'Forge';
-    return not('failed', `${label} is at work. Its change can go when it is done.`);
+    return no('failed', `${label} is at work. Its change can go when it is done.`);
   }
   if (going.get(slotOf(folder, otherOf(worker)))?.id === task.id) {
     const label = otherOf(worker) === 'beacon' ? 'Beacon' : 'Forge';
-    return not('failed', `${label} is at work. Its change can go when it is done.`);
+    return no('failed', `${label} is at work. Its change can go when it is done.`);
   }
   try {
     await drop(cloneOf(folder), workOf(folder, task.id), task.id);
   } catch (error) {
-    return not('failed', short(reason(error)));
+    return no('failed', short(reason(error)));
   }
   return forged(project.name, task.id, null, '', root);
 }

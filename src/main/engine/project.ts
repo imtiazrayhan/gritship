@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
-import { isRecord } from './ask';
+import { isRecord, not as no } from './ask';
 import { write } from './atomic';
 import { full } from './disk';
 import { stopScope } from './exec';
@@ -123,8 +123,6 @@ export function list(root = projectsRoot): Project[] {
 
 const repoAddress = (to: Target) =>
   to.kind === 'repo' && !to.ssh ? `https://github.com/${to.owner}/${to.repo}` : null;
-
-const no = (why: Refusal, detail: string | null = null): Added => ({ ok: false, why, detail });
 
 /** The last thing a program said, short enough for the screen. */
 const lastLine = (said: string) =>
@@ -337,10 +335,9 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
     const why = gitRefusal(said, timedOut);
     return no(why, why === 'failed' ? lastLine(said) : null);
   }
-  const from = remote;
   return save(io, name, { repo: address, site: null }, async (draft) => {
     const clone = path.join(draft, 'repo');
-    const cloned = await git(['clone', '--quiet', from, clone], 600_000, {
+    const cloned = await git(['clone', '--quiet', remote, clone], 600_000, {
       hooks: hooksOf(clone),
     });
     if (cloned.code === 0) return null;
@@ -394,9 +391,7 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
 const ENDS = 5_000;
 
 /**
- * Safely removes a project folder from GritShip's projects root after stopping any active jobs for
- * it. Only matches an existing project returned by `list(root)` so arbitrary paths can never be
- * deleted. Never touches the user's own GitHub repository or working folder.
+ * Removes the folder of a project that `list` gives, so that no other path is ever deleted.
  *
  * The folder gets another name first, in one step. From then on no agent finds the project, so
  * none begins anything there. A program that is told to end has a moment for it and can still write

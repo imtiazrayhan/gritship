@@ -67,8 +67,7 @@ export function reason({ code, out, err }: ExecResult): Unlisted {
   if (code === 4 || /HTTP 401|gh auth login/i.test(said)) return 'signin';
   // To a sign-in that may not see something, GitHub says that it is not there.
   if (/HTTP 404/.test(said)) return 'access';
-  const why = refusal(code, said);
-  return why === 'tool' ? 'failed' : why;
+  return refusal(code, said);
 }
 
 /**

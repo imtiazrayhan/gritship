@@ -3,10 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { target } from './engine/project';
 
-/**
- * Extracts a GitHub repository URL from `<folder>/.git/config`'s `[remote "origin"]` section
- * without running git or any external subprocess. Returns null if none is found or not GitHub.
- */
+/** The GitHub address of the remote `origin` of a folder, read without running git. */
 export function originFromFolder(folder: string): string | null {
   let text: string;
   try {
@@ -32,7 +29,6 @@ export function originFromFolder(folder: string): string | null {
   return null;
 }
 
-/** Opens the macOS folder picker and resolves the chosen git repo's GitHub origin URL. */
 export async function pickGitFolder(): Promise<
   { ok: true; url: string } | { ok: false; cancelled?: true; why?: string }
 > {

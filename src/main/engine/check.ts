@@ -20,7 +20,7 @@ import { connect, Inner } from './outer';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
-export const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
+const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
 
 const SANDBOX = '/usr/bin/sandbox-exec';
 
@@ -710,24 +710,14 @@ export function rules({ phase, box, cache, tools, installer, port, home, busy }:
   return lines.join('\n') + '\n';
 }
 
-export interface Shut {
-  phase: Rules['phase'];
+export interface Shut extends Pick<Rules, 'phase' | 'cache' | 'tools' | 'installer' | 'port'> {
   /** A folder of GritShip's own. `box` in it is what the step may read and write: repo, tmp and home. */
   base: string;
   /** The program and its arguments. */
   cmd: readonly string[];
-  tools: Tools;
-  /** The tool that installs the packages and runs the scripts. Not there when that is npm. */
-  installer?: Installer;
-  cache: string;
   /** How long the step may run. */
   minutes: number;
-  /**
-   * The port of the gate: to the registry of npm for the install and for an audit, and to the
-   * live site for its test.
-   */
-  port?: number;
-  /** The word of that gate. */
+  /** The word of the gate at `port`. */
   pass?: string;
   /** The address of the live page, for the test of the live site. */
   url?: string;

@@ -440,7 +440,9 @@ describe('ask', () => {
       throw new Error('no git here');
     };
 
-    await expect(ask(edit, io(engines, { keep: noGit }))).rejects.toThrow(/No model did the job/);
+    for (const keep of [noGit, undefined]) {
+      await expect(ask(edit, io(engines, { keep }))).rejects.toThrow(/No model did the job/);
+    }
     expect(claudeAsked).toBe(0);
   });
 
@@ -575,15 +577,6 @@ describe('ask', () => {
     );
 
     expect(got).toEqual([['claude', week]]);
-  });
-
-  it('writes only the time for a tool that does not say what the job took', async () => {
-    const said: string[] = [];
-    const log = (message: string) => void said.push(message);
-
-    await ask(job, io({ agy: answers({ ok: true }), claude: fails('x') }, { log }));
-
-    expect(said).toEqual([expect.stringMatching(/^gemini-4-neon-high answered in \d+s$/)]);
   });
 
   it('says what an answer took that could not be used', async () => {

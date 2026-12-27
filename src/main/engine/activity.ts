@@ -10,7 +10,7 @@ import type { Sought } from '../../shared/signal';
 import { known as agentsOf } from './agents';
 import { isRecord } from './ask';
 import { known as beaconOf } from './beacon';
-import { isDate, known as boardOf, NAMED, ranOf } from './board';
+import { known as boardOf, NAMED, ranOf } from './board';
 import { ended } from './forge';
 import { ENDS, pastOf } from './helm';
 import { doerOf, kept, load } from './log';
@@ -38,8 +38,7 @@ const workerOf = (value: unknown): Worker | null =>
   value === 'forge' || value === 'beacon' ? value : null;
 
 /** One line of the file, or null. The file can be changed by hand, so it is read like the answer of a model. */
-function entryOf(value: unknown): Entry | null {
-  if (!isRecord(value) || !isDate(value['at'])) return null;
+function entryOf(value: { at: string; who: unknown } & Record<string, unknown>): Entry | null {
   const { did, who, at, task } = value;
   if (did === 'ran') {
     const finder = finderOf(who);

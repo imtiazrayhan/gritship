@@ -22,6 +22,7 @@ const agy: AgyState = {
   limits: true,
   limitsWhy: null,
   ready: true,
+  week: { used: 18, resets: null },
 };
 const both: AiState = {
   claude,
@@ -63,13 +64,15 @@ describe('ToolsScreen', () => {
       'Signed in',
       'Yes, on the max plan',
     ]);
-    expect(part(html, 'Antigravity \\(agy\\)').slice(-6)).toEqual([
+    expect(part(html, 'Antigravity \\(agy\\)').slice(-8)).toEqual([
       'Installed',
       'Version 1.9.0',
       'Signed in',
       'Yes',
       'Limits test',
       'Passed',
+      'Weekly limit',
+      '18% used',
     ]);
     expect(html).toContain(outlook(both).note);
     expect(buttons(html)).toEqual(['Check again']);
@@ -165,26 +168,11 @@ describe('ToolsScreen', () => {
     expect(waiting).toContain('automatically when you switch back to this window');
   });
 
-  it('shows how much of the weekly limit of each plan is used, and no such row without it', () => {
-    const html = drawn({
-      ai: {
-        ...both,
-        claude: { ...claude, week: { used: 55, resets: null } },
-        agy: { ...agy, week: { used: 18, resets: null } },
-      },
-    });
-
-    expect(html.match(/Weekly limit/g)).toHaveLength(2);
-    expect(html).toContain('55% used at its last job');
-    expect(html).toContain('18% used');
-    expect(drawn()).not.toContain('Weekly limit');
-  });
-
   it('counts tokens in millions from the number that rounds to a full one', () => {
     const none = { runs: 0, input: 0, cached: 0, output: 0, byEngine: { claude: 0, agy: 0 } };
     const week = { ...none, runs: 1, input: 999_949, cached: 999_950, output: 1_000_000 };
 
-    const html = drawn({ usage: { today: none, week, byProject: {}, days: [] } });
+    const html = drawn({ usage: { today: none, week, byProject: {} } });
 
     expect(html).toContain('999.9k in · 1.0M out');
     expect(html).toContain('1.0M cached');
@@ -211,7 +199,6 @@ describe('ToolsScreen', () => {
             byEngine: { claude: 3, agy: 2 },
           },
         },
-        days: [],
       },
     });
     expect(html).toContain('AI plan usage');

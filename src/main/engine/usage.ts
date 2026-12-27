@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { UsageBucket, UsageDay, UsageSummary } from '../../shared/usage';
+import type { UsageBucket, UsageSummary } from '../../shared/usage';
 import { isRecord, type EngineName, type Usage } from './ask';
 import { write } from './atomic';
 import { projectsRoot } from './project';
@@ -99,7 +99,7 @@ function save(root: string, stored: Stored): void {
   }
 }
 
-/** Records one AI tool run's aggregate token counts. Keeps only the newest 14 calendar days. */
+/** Records one AI tool run's aggregate token counts. Keeps the newest 14 days that had a run. */
 export function recordUsage(
   entry: { engine: EngineName; project?: string | null; usage: Usage | null },
   root = defaultRoot(),
@@ -129,24 +129,13 @@ export function recordUsage(
 export function usageSummary(root = defaultRoot(), now = new Date()): UsageSummary {
   const stored = load(root);
   const todayKey = dayKey(now);
-  const weekKeys = new Set<string>();
-  const days: UsageDay[] = [];
-  for (let back = DAYS_KEPT - 1; back >= 0; back--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
-    const key = dayKey(d);
-    if (back < 7) weekKeys.add(key);
-    const saved = stored.days[key];
-    days.push({
-      day: key,
-      ...(saved ? readBucket(saved) : emptyBucket()),
-    });
-  }
-
   const today = stored.days[todayKey] ? readBucket(stored.days[todayKey]) : emptyBucket();
   const week = emptyBucket();
   const byProject: Record<string, UsageBucket> = {};
-  for (const key of weekKeys) {
-    const saved = stored.days[key];
+  // From the oldest day on: the screen keeps this order for projects with as many runs.
+  for (let back = 6; back >= 0; back--) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    const saved = stored.days[dayKey(day)];
     if (!saved) continue;
     mergeInto(week, readBucket(saved));
     for (const [project, bucket] of Object.entries(saved.projects)) {
@@ -156,5 +145,5 @@ export function usageSummary(root = defaultRoot(), now = new Date()): UsageSumma
     }
   }
 
-  return { today, week, byProject, days };
+  return { today, week, byProject };
 }

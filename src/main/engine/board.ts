@@ -35,7 +35,6 @@ import type {
   Task,
   TaskKind,
   Trial,
-  Unchanged,
   Unfixed,
   Unrevised,
   Unchecked,
@@ -51,7 +50,7 @@ import type {
 } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { engineFor, fits, isRecord, Later, not, type EngineName, type Schema } from './ask';
 import { write } from './atomic';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
@@ -1375,12 +1374,6 @@ export function known(name: unknown, root = projectsRoot): Board {
   return project ? boardOf(path.join(root, project.name)) : nothing(null);
 }
 
-const not = (why: Unchanged, detail: string | null = null): Changed => ({
-  ok: false,
-  why,
-  detail,
-});
-
 /**
  * A change that the owner makes to the tasks of a project. `to` gets the tasks and returns them
  * changed, or says why they stay. The board is read and written in one step, so a run that
@@ -1469,11 +1462,7 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
   ]);
 }
 
-/**
- * Updates fields of a task directly from the owner: title, priority, text fields, kind, or whether
- * Forge or Beacon can work on it automatically. Preserves the `outside` safety barrier on tasks
- * that came from untrusted external inputs.
- */
+/** Changes the fields of a task that the owner edited. */
 export function edit(name: unknown, id: unknown, patch: unknown, root = projectsRoot): Changed {
   if (!isRecord(patch)) return not('failed', 'Nothing to change.');
   if (patch['title'] !== undefined && !line(patch['title'], 120)) return not('empty');

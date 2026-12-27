@@ -60,7 +60,6 @@ export function load(folder: string): { at: string; who: unknown }[] {
 
 const listeners = new Set<(folder: string, lines: readonly Logged[]) => void>();
 
-/** Subscribes to newly written activity log entries. Returns an unsubscribe function. */
 export function onNote(listener: (folder: string, lines: readonly Logged[]) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
