@@ -26,6 +26,22 @@ describe('the channels between the page and the app', () => {
     expect(new Set(answered).size).toBe(answered.length);
   });
 
+  // The other way round: what the app tells the page without being asked.
+  it('has the page listen to all that the app tells it, and to nothing else', () => {
+    const told = all(
+      read('main/index.ts') + read('main/events.ts'),
+      /\bwebContents\.send\(\s*'([^']+)'/g,
+    );
+    const heard = all(read('preload/index.ts'), /ipcRenderer\.on\(\s*'([^']+)'/g);
+
+    expect(told.length).toBeGreaterThan(0);
+    expect([...told].sort()).toEqual([...heard].sort());
+  });
+
+  it('runs no text as code in the page', () => {
+    expect(read('main/index.ts')).not.toMatch(/executeJavaScript/);
+  });
+
   // Electron has a way to answer without the check of `answer`. Nothing uses it.
   it('answers only through the check of who asks', () => {
     expect(all(read('main/index.ts'), /ipcMain\.(\w+)\(/g)).toEqual(['handle']);

@@ -240,10 +240,10 @@ function showWindow(hash?: string): BrowserWindow {
   const [existing] = BrowserWindow.getAllWindows();
   const win = existing ?? createWindow(hash);
   if (existing && hash) {
-    const clean = hash.replace(/^#/, '');
-    void win.webContents
-      .executeJavaScript(`location.hash = ${JSON.stringify(`#${clean}`)}`)
-      .catch(() => {});
+    const go = () => win.webContents.send('gritship:go', hash);
+    // A page that still loads does not listen yet.
+    if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', go);
+    else go();
   }
   if (win.isMinimized()) win.restore();
   win.show();
