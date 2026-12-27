@@ -213,6 +213,15 @@ describe('the second line of a task that waits', () => {
     expect(about(task(7, { forged: { ok: true, checks: check } }))).toBe(
       'Task 7, the check "test"',
     );
+    // The check that the change broke is named, not one that fails without the change too.
+    const two = {
+      ran: true,
+      steps: [
+        { name: 'lint', ok: false, alone: true },
+        { name: 'test', ok: false },
+      ],
+    };
+    expect(about(task(7, { forged: { ok: true, checks: two } }))).toBe('Task 7, the check "test"');
   });
 });
 

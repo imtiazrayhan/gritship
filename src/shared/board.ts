@@ -21,6 +21,14 @@ export interface Closed {
   as: 'done' | 'unwanted';
 }
 
+/** A check of the project that fails on the repo as it is, as the task about it holds it. */
+export interface Repairs {
+  /** The script of package.json. */
+  script: string;
+  /** The end of what it printed on the repo without any change. */
+  out: string | null;
+}
+
 /** What was written under a task: by the owner, by Helm in answer, or by Forge or Beacon about its work. */
 export interface Note {
   /** When, as an ISO date. */
@@ -64,6 +72,11 @@ export interface Step {
   secs: number;
   /** The end of what it printed, kept only for a step that failed. */
   out: string | null;
+  /**
+   * There on a step that failed when its script fails on the repo without the change too. Such
+   * a step says nothing about the change, and the checks after it ran.
+   */
+  alone?: true;
 }
 
 /** Why no check ran on a change. */
@@ -107,7 +120,8 @@ export interface Marks {
 
 /**
  * How the checks of the project ended on a change of Forge. They stop at the first one that
- * fails: `left` names the ones that did not run after it. `marks` is there only when a mark of
+ * fails because of the change: `left` names the ones that did not run after it. One that fails
+ * without the change too does not stop them. `marks` is there only when a mark of
  * a background service changed meanwhile, and is 'unread' when GritShip could not read the
  * marks. Without it, no mark changed, or no step ran.
  */
@@ -351,6 +365,12 @@ export interface Task {
    * read it and pressed the button. `able` says whether Forge could finish it alone.
    */
   outside?: { able: boolean };
+  /**
+   * There on a task that GritShip filed itself, because a check of the project fails on the repo
+   * without any change: the script of package.json, and the end of what it printed there. Forge
+   * is to repair that check, so the check counts in full on the change of this task.
+   */
+  repairs?: Repairs;
   /** Set when the owner closed it. Not there while it is open. */
   closed?: Closed;
   /** What the owner, Helm and Forge wrote under it, the oldest first. Not there when nothing was written. */

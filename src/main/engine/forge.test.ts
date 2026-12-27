@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logged } from '../../shared/activity';
-import type { Checks, Forged, Opened, Task } from '../../shared/board';
+import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
@@ -248,6 +248,34 @@ function inTurn(...ways: Checks[]) {
     return ways[Math.min(copies.length, ways.length) - 1] ?? passed;
   };
   return { copies, check };
+}
+
+/**
+ * Stands in for the checks of a project with the scripts lint, test and build. `fails` gives
+ * what a script prints when it fails on a copy, by the README of the copy, or null when it
+ * passes. Like the real checks, it asks about a script that failed, and goes on after one that
+ * fails without the change too. It keeps which scripts each run was asked for, and its README.
+ */
+function scripts(fails: (name: string, readme: string) => string | null) {
+  const runs: { only: readonly string[] | null; readme: string }[] = [];
+  const check: Io['check'] = async (fill, asked = {}) => {
+    const to = temp('gritship-copy-');
+    await fill(to + path.sep);
+    const readme = fs.readFileSync(path.join(to, 'README.md'), 'utf8');
+    runs.push({ only: asked.only ?? null, readme });
+    const todo = ['lint', 'test', 'build'].filter((name) => asked.only?.includes(name) ?? true);
+    const steps: Step[] = [];
+    for (const [n, name] of todo.entries()) {
+      const out = fails(name, readme);
+      const alone = out !== null && (await asked.alone?.(name)) === true;
+      steps.push({ name, ok: out === null, secs: 1, out, ...(alone ? { alone: true } : {}) });
+      if (out !== null && !alone) {
+        return { ran: true, at: passed.at, steps, left: todo.slice(n + 1) };
+      }
+    }
+    return { ran: true, at: passed.at, steps, left: [] };
+  };
+  return { runs, check };
 }
 
 describe('work', () => {
@@ -1267,6 +1295,225 @@ describe('a change whose check failed', () => {
     expect(did).toEqual({ ok: false, why: 'gone', detail: null });
     expect(fs.existsSync(at.folder(1))).toBe(false);
     expect(at.branches()).toHaveLength(1);
+  });
+});
+
+describe('a check that fails without the change too', () => {
+  const readers = team(['claude-opus-5-6', 'gemini-4-neon-high']);
+  const fine = { right: true, found: [] };
+  const base = '# A product\n\nSee /doc.\n';
+  const changed = '# A product\n\nSee /docs.\n';
+  const electron = 'Error: Electron failed to install correctly';
+  /** The test of the project fails on every copy, with or without a change. */
+  const broken = () => scripts((name) => (name === 'test' ? electron : null));
+  const ok = (name: string) => ({ name, ok: true, secs: 1, out: null });
+  const apart = { name: 'test', ok: false, secs: 1, out: electron, alone: true };
+  const repair = (at: ReturnType<typeof projects>) =>
+    boardOf('thing', at.root).tasks.filter((task) => task.repairs);
+
+  it('is run on the repo without the change, is set aside, and the change goes on to a pull request', async () => {
+    const at = projects();
+    signed();
+    const run = broken();
+    const ai = acts({ edit: fixLink }, { value: fine });
+    const github = gh();
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: run.check,
+      open: github.open,
+    });
+
+    // The checks of the change, and inside them the failed one alone on the repo as it was.
+    expect(run.runs).toEqual([
+      { only: null, readme: changed },
+      { only: ['test'], readme: base },
+    ]);
+    // No job to correct it: the change did not cause it. The second job is the reader.
+    expect(ai.jobs).toHaveLength(2);
+    expect(ai.jobs[1]?.prompt).toContain(
+      'These checks of the project passed on the change: lint, build. These fail on the repo without the change too, so they say nothing about it: test.',
+    );
+    expect(at.task(1)?.forged).toMatchObject({
+      ok: true,
+      checks: { ran: true, steps: [ok('lint'), apart, ok('build')], left: [] },
+      review: { read: true, found: [] },
+      pushed: { ok: true },
+      opened: { ok: true, number: 12 },
+    });
+    expect(at.task(1)?.forged).not.toHaveProperty('fixes');
+    expect(github.got[0]?.form.body).toBe(
+      'A visitor gets an error page.\n\nChange the link to /docs.\n\nDone when: The link opens the docs.\n\nGritShip ran the checks of the project on this change. The check "test" fails on the repo without this change too, so it says nothing about it.',
+    );
+    // The board got one task to repair the check, from the tool that wrote the change.
+    expect(repair(at)).toMatchObject([
+      {
+        id: 3,
+        priority: 'p1',
+        auto: true,
+        by: 'claude',
+        repairs: { script: 'test', out: electron },
+      },
+    ]);
+    expect(at.log()[0]).toMatchObject({ did: 'ended', task: 1, failed: null, pull: 12 });
+  });
+
+  it('is run there once for a commit, and gets one task', async () => {
+    const at = projects();
+    const run = broken();
+    const io = { root: at.root, models, check: run.check };
+
+    await work('thing', 1, { ...io, ask: tools().ask });
+    await work('thing', 2, { ...io, ask: tools().ask });
+
+    expect(run.runs.map((one) => one.only)).toEqual([null, ['test'], null]);
+    expect(at.task(2)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), apart, ok('build')] },
+    });
+    expect(repair(at)).toHaveLength(1);
+  });
+
+  it('does not hide a check that fails because of the change', async () => {
+    const at = projects();
+    // lint fails on every copy. The test fails on the change alone, until the link is /help.
+    const run = scripts((name, readme) =>
+      name === 'lint' ? 'a fault in old.js' : name === 'test' && readme === changed ? 'FAIL' : null,
+    );
+    const ai = acts({ edit: fixLink }, { edit: mend });
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(run.runs.map((one) => one.only)).toEqual([null, ['lint'], ['test'], null]);
+    // The job that corrects gets the check that the change broke, not the one that it did not.
+    expect(ai.jobs).toHaveLength(2);
+    expect(ai.jobs[1]?.prompt).toContain('<data name="failed check">\nScript: test\n');
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: {
+        steps: [{ name: 'lint', ok: false, alone: true }, ok('test'), ok('build')],
+        left: [],
+      },
+      fixes: { made: 1, stop: null, detail: null },
+    });
+    expect(repair(at)).toMatchObject([{ repairs: { script: 'lint', out: 'a fault in old.js' } }]);
+  });
+
+  it('counts in full on the task that repairs it', async () => {
+    const at = projects([old(1, { repairs: { script: 'test', out: electron } }), old(2)]);
+    const run = broken();
+    const ai = acts(
+      { edit: fixLink },
+      { value: said({ blocked: 'The test needs the program of Electron.' }) },
+    );
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    // It is not asked whether the repo fails without the change: this task is to make it pass.
+    expect(run.runs.map((one) => one.only)).toEqual([null]);
+    expect(ai.jobs[0]?.prompt).toContain(
+      `<data name="check that fails">\nScript: test\nThe end of what it printed on the repo as it is:\n${electron}\n</data>`,
+    );
+    expect(ai.jobs[0]?.prompt).toContain('no package ran its install script');
+    expect(ai.jobs[0]?.prompt).toContain('Do not make the script pass by having it check less');
+    expect(ai.jobs[1]?.prompt).toContain('This task is to make this script pass');
+    expect(ai.jobs[1]?.prompt).not.toContain('for a reason that your change did not cause');
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), { name: 'test', ok: false, out: electron }], left: ['build'] },
+      fixes: { made: 0, stop: 'blocked', detail: null },
+    });
+    // What the script needs is under the task, for the owner to read.
+    expect(at.task(1)?.notes?.at(-1)).toMatchObject({
+      by: 'forge',
+      text: expect.stringContaining('The test needs the program of Electron.') as string,
+    });
+    expect(repair(at)).toHaveLength(1);
+  });
+
+  it('is set aside too on a change of an earlier version of GritShip, by where its branch stands', async () => {
+    const at = projects();
+    const run = scripts((name) => {
+      // A work folder of an earlier version has no name for the commit that it began from.
+      spawnSync('git', ['update-ref', '-d', 'refs/gritship/base/task-1'], { cwd: at.clone });
+      return name === 'test' ? electron : null;
+    });
+
+    await work('thing', 1, { root: at.root, models, ask: tools().ask, check: run.check });
+
+    // The change is staged and not committed, so the branch still stands where the work began.
+    expect(run.runs).toEqual([
+      { only: null, readme: changed },
+      { only: ['test'], readme: base },
+    ]);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), apart, ok('build')] },
+    });
+  });
+
+  it('counts as a failure of the change when nothing says where the work began', async () => {
+    const at = projects();
+    let committed = false;
+    const run = scripts((name) => {
+      // No name for the commit that the work began from, and the change is committed: the
+      // branch stands at the change then, and a run there would not be one without it.
+      spawnSync('git', ['update-ref', '-d', 'refs/gritship/base/task-1'], { cwd: at.clone });
+      if (!committed) {
+        const as = ['-c', 'user.name=T', '-c', 'user.email=t@example.com'];
+        gitIn(at.folder(1), ...as, 'commit', '--quiet', '-m', 'x');
+        committed = true;
+      }
+      return name === 'test' ? electron : null;
+    });
+    const ai = acts({ edit: fixLink }, { value: said({ blocked: 'Not mine.' }) });
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
+
+    expect(run.runs.map((one) => one.only)).toEqual([null]);
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), { name: 'test', ok: false }], left: ['build'] },
+      fixes: { stop: 'blocked' },
+    });
+    expect(at.task(1)?.forged).not.toHaveProperty('checks.steps.1.alone');
+    expect(repair(at)).toEqual([]);
+  });
+
+  it('says nothing of a check when the repo without the change could not be checked', async () => {
+    const at = projects();
+    const real = broken();
+    const run: Io['check'] = (fill, asked) =>
+      asked?.only
+        ? Promise.resolve({ ran: false, at: passed.at, why: 'install', detail: 'no network' })
+        : real.check(fill, asked);
+    const ai = acts({ edit: fixLink }, { value: said({ blocked: 'Not mine.' }) });
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run });
+    // Nothing was learned, so it is asked again the next time.
+    await work('thing', 2, { root: at.root, models, ask: tools().ask, check: real.check });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      checks: { left: ['build'] },
+      fixes: { stop: 'blocked' },
+    });
+    expect(real.runs.map((one) => one.only)).toEqual([null, null, ['test']]);
+    expect(at.task(2)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), apart, ok('build')] },
+    });
+  });
+
+  it('remembers where the work of a task began, until the change is taken away', async () => {
+    const at = projects();
+    const began = gitIn(at.clone, 'rev-parse', 'HEAD');
+    const kept = () =>
+      spawnSync('git', ['rev-parse', '--verify', '--quiet', 'refs/gritship/base/task-1'], {
+        cwd: at.clone,
+        encoding: 'utf8',
+      }).stdout.trim();
+
+    await work('thing', 1, { root: at.root, models, ask: tools().ask });
+    expect(kept()).toBe(began);
+
+    await discard('thing', 1, at.root);
+    expect(kept()).toBe('');
   });
 });
 
@@ -2396,6 +2643,38 @@ describe('the push', () => {
       }
     });
 
+    it('releases no change by itself that a check says nothing about, and makes a pull request for it', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const began = tip(at);
+      const page = live(true);
+      const github = gh();
+      // The test of the project fails on the repo without the change too.
+      const run = scripts((name) => (name === 'test' ? 'no Electron' : null));
+
+      await work('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: run.check,
+        look: page.look,
+        pause: waits().pause,
+        open: github.open,
+      });
+
+      // The main branch gets only what every check passed on.
+      expect(tip(at)).toBe(began);
+      expect(page.asked).toEqual([]);
+      expect(at.task(1)?.forged).toMatchObject({
+        pushed: { ok: true, commit: there(at) },
+        opened: { ok: true, number: 12 },
+      });
+      expect(at.task(1)?.forged).not.toHaveProperty('released');
+      expect(github.got).toHaveLength(1);
+      expect(at.log()[0]).toMatchObject({ did: 'ended', end: 'pushed', failed: null, pull: 12 });
+    });
+
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
       const at = projects();
       signed();
@@ -3197,6 +3476,26 @@ describe('page', () => {
   });
   const put = (root: string, tasks: object[]) =>
     fs.writeFileSync(path.join(root, 'thing', 'board.json'), JSON.stringify({ tasks, last: null }));
+
+  it('says on that page which check says nothing about the change', () => {
+    const at = projects();
+    const checks = {
+      ran: true,
+      at: '2026-12-25T10:05:00.000Z',
+      steps: [
+        { name: 'lint', ok: true, secs: 1, out: null },
+        { name: 'test', ok: false, secs: 1, out: 'no Electron', alone: true },
+      ],
+      left: [],
+    };
+    put(at.root, [{ ...old(1), forged: change({ pushed: pushed('main'), checks }) }]);
+
+    const body = new URL(page('thing', 1, at.root) ?? '').searchParams.get('body');
+
+    expect(body).toBe(
+      'A visitor gets an error page.\n\nChange the link to /docs.\n\nDone when: The link opens the docs.\n\nGritShip ran the checks of the project on this change. The check "test" fails on the repo without this change too, so it says nothing about it.',
+    );
+  });
 
   it('names the page of GitHub on which a pull request for the pushed branch is made', () => {
     const at = projects();

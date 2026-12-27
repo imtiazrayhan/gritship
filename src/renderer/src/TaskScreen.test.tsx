@@ -132,6 +132,20 @@ describe('one task', () => {
     expect(drawn({ by: 'you', why: '', evidence: '', done: '' }).match(/<dt>/g)).toHaveLength(1);
   });
 
+  it('shows what a check printed that fails without any change, as text', () => {
+    const html = drawn({ repairs: { script: 'test', out: 'Error: no <b>Electron</b>\u001b[31m' } });
+
+    expect(html).toContain('Task 9. Broken or unsafe. From Forge.');
+    expect(html).toContain(
+      '<dt>What the check printed</dt><dd><pre tabindex="0" aria-label="The end of what the check printed">Error: no &lt;b&gt;Electron&lt;/b&gt;',
+    );
+    // Without a printout there is no such part.
+    expect(drawn({ repairs: { script: 'test', out: null } })).not.toContain(
+      'What the check printed',
+    );
+    expect(drawn()).not.toContain('What the check printed');
+  });
+
   it('shows what was written under it, with who wrote it and when', () => {
     const notes: Task['notes'] = [
       { at: '2020-03-04T18:02:00', text: 'Use the <b>name</b>.' },

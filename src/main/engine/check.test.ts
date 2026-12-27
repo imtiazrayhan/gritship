@@ -948,6 +948,81 @@ describe('check', () => {
     expect(fs.readdirSync(io.temp)).toEqual([]);
   });
 
+  it('goes on after a check that fails without the change too, and marks that check', async () => {
+    const { steps, io } = runner({
+      lint: { code: 1, out: 'a fault in old.js' },
+      test: { code: 1 },
+    });
+    const asked: string[] = [];
+
+    const did = await check(full, io, undefined, {
+      alone: (name) => {
+        asked.push(name);
+        return Promise.resolve(name === 'lint');
+      },
+    });
+
+    // The failure of lint says nothing about the change, so the checks after it ran. The one
+    // of test is the change's own, and ends them.
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [
+        { name: 'lint', ok: false, out: 'a fault in old.js', alone: true },
+        { name: 'typecheck', ok: true, out: null },
+        { name: 'test', ok: false },
+      ],
+      left: ['build'],
+    });
+    expect(did.ran && did.steps.filter((step) => 'alone' in step)).toHaveLength(1);
+    // Nobody is asked about a check that passed.
+    expect(asked).toEqual(['lint', 'test']);
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint', 'typecheck', 'test']);
+  });
+
+  it('takes a failure as one of the change when nobody can say whether it is', async () => {
+    const { io } = runner({ lint: { code: 1 } });
+
+    const did = await check(full, io, undefined, {
+      alone: () => Promise.reject(new Error('the repo without the change could not be checked')),
+    });
+
+    expect(did).toMatchObject({
+      ran: true,
+      steps: [{ name: 'lint', ok: false }],
+      left: ['typecheck', 'test', 'build'],
+    });
+    expect(did.ran && did.steps[0]).not.toHaveProperty('alone');
+  });
+
+  it('writes no failure down for a check that the owner stopped', async () => {
+    // 130 is how a program ends that the Stop button of the project stopped.
+    const { steps, io } = runner({ lint: { code: 130, err: 'Stopped by user.' } });
+    const asked: string[] = [];
+
+    const did = await check(full, io, undefined, {
+      alone: (name) => Promise.resolve(asked.push(name) > 0),
+    });
+
+    expect(did).toEqual({ ran: false, at: date, why: 'failed', detail: 'They were stopped' });
+    // No run on the repo without the change is started for it, and no check after it.
+    expect(asked).toEqual([]);
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint']);
+  });
+
+  it('runs only the scripts that it is asked for', async () => {
+    const { steps, io } = runner();
+
+    const did = await check(full, io, undefined, { only: ['test'] });
+
+    expect(did).toMatchObject({ ran: true, steps: [{ name: 'test', ok: true }], left: [] });
+    expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'test']);
+    // A script that the repo does not have is no check.
+    expect(await check(full, io, undefined, { only: ['deploy'] })).toMatchObject({
+      ran: false,
+      why: 'none',
+    });
+  });
+
   it('installs with the tool of the lockfile, and runs each check with it', async () => {
     const scripts = pack({ lint: 'eslint .', test: 'vitest run' });
     const yarn4 = '# yarn\n\n__metadata:\n  version: 8\n';

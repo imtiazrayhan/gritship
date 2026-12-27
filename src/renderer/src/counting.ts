@@ -21,9 +21,12 @@ export interface Standing {
   tone: Tone;
 }
 
-/** True when a check of the project ran on a change and failed. */
+/**
+ * True when a check of the project ran on a change and failed because of it. A check that
+ * fails on the repo without the change too is no failure of the change.
+ */
 export const failing = (checks: Checks | null | undefined): boolean =>
-  checks?.ran === true && checks.steps.some((step) => !step.ok);
+  checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
 
 /** True when the live page or the script of the owner failed after a release. */
 const broke = (out: Extract<Released, { ok: true }>): boolean =>
@@ -220,7 +223,13 @@ type Stands = Omit<Stage, 'name'>;
 function checked(checks: Checks | undefined): Stands {
   if (!checks) return YET;
   if (failing(checks)) return { text: 'Failed', state: 'bad' };
-  if (checks.ran) return { text: 'Passed', state: 'done' };
+  // What ran and counts passed. A check that fails without the change too is set aside.
+  if (checks.ran) {
+    return {
+      text: checks.steps.some((step) => step.alone) ? 'Passed in part' : 'Passed',
+      state: 'done',
+    };
+  }
   // A repo without a check is no fault. Any other reason is.
   return checks.why === 'none'
     ? { text: 'None', state: 'open' }

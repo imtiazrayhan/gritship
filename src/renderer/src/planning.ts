@@ -280,12 +280,14 @@ export function bare(tab: (typeof TASKS)[number]): string {
 /**
  * Who filed a task. `tasks` are all of the board: a part of a task that Helm split has no mark of
  * its own, but it was added at the moment of the answer that Helm wrote under the one it split.
+ * A task about a check that fails without any change comes from the work of Forge.
  */
 export function filer(
-  { by, agent, added }: Pick<Task, 'by' | 'agent' | 'added'>,
+  { by, agent, added, repairs }: Pick<Task, 'by' | 'agent' | 'added' | 'repairs'>,
   tasks: readonly Pick<Task, 'notes'>[],
 ): Doer | 'you' {
   if (by === 'you') return 'you';
+  if (repairs) return 'forge';
   if (agent) return agent === 'growth' ? 'beacon' : agent;
   const split = tasks.some(({ notes }) =>
     notes?.some((note) => note.by === 'helm' && note.at === added),

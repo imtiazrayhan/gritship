@@ -885,15 +885,27 @@ export function tidy(): void {
   copies.clear();
 }
 
+/** What a run of the checks is told beside the copy. */
+export interface Asked {
+  /** The scripts to run. Without it, each check that the repo has. */
+  only?: readonly string[];
+  /**
+   * Asked when a script failed. True when it fails on the repo without the change too: the
+   * step is marked so, and the checks go on. Without it, the checks end at the first failure.
+   */
+  alone?: (name: string) => Promise<boolean>;
+}
+
 /**
  * Runs the checks of a project on a copy of a change. `fill` writes the copy into the folder
  * that it is given. The packages are installed first, as the lockfile names them, and then the
- * checks run one after the other until one fails.
+ * checks run one after the other until one fails because of the change.
  */
 export async function check(
   fill: (to: string) => Promise<void>,
   io: Partial<Io> = {},
   live?: Live,
+  asked: Asked = {},
 ): Promise<Checks> {
   const at: Io = {
     tools,
@@ -919,7 +931,7 @@ export async function check(
     base = box(at.temp, 'gritship-check-');
     const repo = path.join(base, 'box', 'repo');
     await fill(repo + path.sep);
-    const todo = plan(repo, live && [live.script]);
+    const todo = plan(repo, live ? [live.script] : asked.only);
     if (!todo.ok) return no(todo.why, todo.detail);
     // The gate passes on https alone. A script would fail there and say nothing about the site.
     if (live && !live.url.startsWith('https:')) {
@@ -973,10 +985,24 @@ export async function check(
       for (const [n, name] of todo.scripts.entries()) {
         const began = Date.now();
         const did = await step('check', ['run', name], 15);
+        // The owner stopped the step. A script that did not end has neither passed nor failed,
+        // so nothing is written down as a failure, and nobody is asked about it.
+        if (did.code === 130) return no('failed', 'They were stopped');
         const ok = did.code === 0;
         const secs = Math.round((Date.now() - began) / 1000);
-        steps.push({ name, ok, secs, out: ok ? null : said(did, repo, 15) });
-        if (!ok) return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
+        // A script that fails without the change too says nothing about the change. When that
+        // cannot be learned, the failure counts as one of the change.
+        const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;
+        steps.push({
+          name,
+          ok,
+          secs,
+          out: ok ? null : said(did, repo, 15),
+          ...(alone ? { alone: true as const } : {}),
+        });
+        if (!ok && !alone) {
+          return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
+        }
       }
       return { ran: true, at: now(), steps, left: [] };
     };

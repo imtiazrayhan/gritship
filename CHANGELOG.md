@@ -4,6 +4,15 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- A check that fails without the change no longer stops a change of Forge. When a check fails, GritShip runs that one check on a copy of the repo without the change, on the commit that the work on the task began from, under the same limits and with no AI. A check that fails there too says nothing about the change. The task lists it as "fails without this change too", the checks after it run, and no AI is asked to correct anything for it. The change goes on: a second model reads it, and GritShip pushes its branch and makes the pull request, which names that check. Such a change is not released by itself, also with the release switched on. Before, the task ended with "Check failed" and waited for the owner, whatever the change was.
+- A task to repair such a check. GritShip adds one task to the board for each check that fails without any change: "Repair the check "test", which fails without any change", with priority 1 and the end of what the check printed. Forge could do it alone, so Helm gives it to Forge like any other task. On that task the check counts in full. Forge is told what a check of GritShip cannot do, and it repairs the repo or writes under the task what the check needs. No second task is added while one is open, or after the owner closed one as not wanted.
+
+### Fixed
+
+- A check that you stop is no failed check. With the Stop button of a project pressed while a check ran, the task said that the check failed, and Forge asked an AI to correct the change. Now the task says that the checks were stopped.
+
 ### Changed
 
 - Moved all content creation from Forge to Beacon so content tasks run independently without waiting while Forge works on code. Tasks are now classified as `code` (handled by Forge) or `content` (handled by Beacon), with legacy Beacon page proposals automatically treated as `content`.

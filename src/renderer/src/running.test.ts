@@ -184,6 +184,10 @@ describe('the changes of Forge', () => {
   it('say how the checks ended, and mark only what needs a look', () => {
     expect(passed(checks(step('lint', true), step('test', true)))).toEqual(['2 passed', false]);
     expect(passed(checks(step('lint', true), step('test', false)))).toEqual(['Test failed', true]);
+    // A check that fails on the repo without the change too is no fault of the change.
+    const alone = { ...step('test', false), alone: true as const };
+    expect(passed(checks(step('lint', true), alone))).toEqual(['1 of 2 passed', false]);
+    expect(passed(checks(alone, step('build', false)))).toEqual(['Build failed', true]);
     expect(passed({ ran: false, at, why: 'none', detail: null })).toEqual(['None', false]);
     expect(passed({ ran: false, at, why: 'install', detail: null })).toEqual(['Not run', true]);
     expect(passed(undefined)).toEqual(['Not run', false]);

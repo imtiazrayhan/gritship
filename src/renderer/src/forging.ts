@@ -145,10 +145,27 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
   if (!checks) return 'The checks of the project were not run on this change.';
   const when = moment(checks.at, zone);
   if (checks.ran) {
-    const failed = checks.steps.find((step) => !step.ok);
+    const failed = checks.steps.find((step) => !step.ok && !step.alone);
+    const alone = checks.steps.filter((step) => step.alone).map((step) => `"${step.name}"`);
+    // Such a check says nothing about the change. The task that GritShip filed for it says more.
+    const apart = !alone.length
+      ? ''
+      : alone.length === 1
+        ? ` The check ${alone[0]} fails on the repo without this change too, so it says nothing about this change.`
+        : ` The checks ${alone.join(', ')} fail on the repo without this change too, so they say nothing about this change.`;
     if (failed) {
       const rest = checks.left.length ? ' What comes after it was not run.' : '';
-      return `The check "${failed.name}" of the project failed on ${when}.${rest}`;
+      return `The check "${failed.name}" of the project failed on ${when}.${rest}${apart}`;
+    }
+    const passed = checks.steps.length - alone.length;
+    if (alone.length) {
+      const others =
+        passed === 0
+          ? 'No other check ran'
+          : passed === 1
+            ? 'The other check passed'
+            : `The other ${passed} checks passed`;
+      return `${apart.trim()} ${others} on ${when}.`;
     }
     return checks.steps.length === 1
       ? `The check of the project passed on ${when}.`
@@ -176,7 +193,7 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
 /** True when the checks say that something is wrong: one failed, or they could not be run. */
 export function amiss(checks: Checks | undefined): boolean {
   if (!checks) return false;
-  if (checks.ran) return checks.steps.some((step) => !step.ok);
+  if (checks.ran) return checks.steps.some((step) => !step.ok && !step.alone);
   return checks.why === 'tools' || checks.why === 'install' || checks.why === 'failed';
 }
 
@@ -192,7 +209,10 @@ export function rows(
     ...checks.steps.map((step) =>
       step.ok
         ? { name: step.name, said: `passed in ${took(step.secs)}`, state: 'passed' as const }
-        : { name: step.name, said: `failed after ${took(step.secs)}`, state: 'failed' as const },
+        : step.alone
+          ? // Set aside like a check that did not run: it says nothing about the change.
+            { name: step.name, said: 'fails without this change too', state: 'left' as const }
+          : { name: step.name, said: `failed after ${took(step.secs)}`, state: 'failed' as const },
     ),
     ...checks.left.map((name) => ({ name, said: 'not run', state: 'left' as const })),
   ];
@@ -201,7 +221,8 @@ export function rows(
 /** The end of what was printed by the check that failed, or by the tool that could not install the packages. */
 export function printout(checks: Checks | null | undefined): string | null {
   if (!checks) return null;
-  if (checks.ran) return checks.steps.find((step) => !step.ok)?.out ?? null;
+  // What a check printed that fails without the change too is on the task about that check.
+  if (checks.ran) return checks.steps.find((step) => !step.ok && !step.alone)?.out ?? null;
   return checks.why === 'install' ? checks.detail : null;
 }
 
@@ -257,7 +278,7 @@ export function mended(did: Forged | undefined): string | null {
   const { made, stop, detail } = did.fixes;
   const again = made ? ' again' : '';
   // Why Forge or Beacon stopped is news only while a check fails: the checks can pass when they run again.
-  const open = did.checks?.ran === true && did.checks.steps.some((step) => !step.ok);
+  const open = did.checks?.ran === true && did.checks.steps.some((step) => !step.ok && !step.alone);
   const said: string[] = [];
   if (made) {
     said.push(

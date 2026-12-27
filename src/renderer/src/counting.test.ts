@@ -26,6 +26,16 @@ const task = (id: number, more: Partial<Task> = {}) =>
   ({ id, title: `Task ${id}`, priority: 'p2', by: 'claude', added: at(1), ...more }) as Task;
 const passed = { ran: true, at: at(20), steps: [{ name: 'test', ok: true }], left: [] } as never;
 const broken = { ran: true, at: at(20), steps: [{ name: 'test', ok: false }], left: [] } as never;
+/** The test fails on the repo without the change too. */
+const aside = {
+  ran: true,
+  at: at(20),
+  steps: [
+    { name: 'lint', ok: true },
+    { name: 'test', ok: false, alone: true },
+  ],
+  left: [],
+} as never;
 const made = (more: Partial<Extract<Forged, { ok: true }>> = {}): Forged => ({
   ok: true,
   at: at(20),
@@ -90,6 +100,12 @@ describe('standing', () => {
     const trial = { script: 'test:live', end: broken as Checks };
     expect(of({ forged: made({ released: live({ trial }) }) })).toEqual(undone);
     expect(of({ forged: made() })).toEqual({
+      kind: 'change',
+      text: 'Change to review',
+      tone: 'blue',
+    });
+    // A check that fails on the repo without the change too is no failed check of the change.
+    expect(of({ forged: made({ checks: aside }) })).toEqual({
       kind: 'change',
       text: 'Change to review',
       tone: 'blue',
@@ -321,6 +337,13 @@ describe('steps', () => {
     expect(of(made({ review, pushed, opened }))).toEqual([
       '1 file: done',
       'Passed: done',
+      'Nothing found: done',
+      'Opened: done',
+      'Off: open',
+    ]);
+    expect(of(made({ checks: aside, review, pushed, opened }))).toEqual([
+      '1 file: done',
+      'Passed in part: done',
       'Nothing found: done',
       'Opened: done',
       'Off: open',

@@ -104,9 +104,16 @@ export function passed(checks: Checks | undefined): [text: string, wrong: boolea
   if (!checks) return ['Not run', false];
   // A repo without a check is no fault. Any other reason is.
   if (!checks.ran) return checks.why === 'none' ? ['None', false] : ['Not run', true];
-  const failed = checks.steps.find((step) => !step.ok)?.name;
+  const failed = checks.steps.find((step) => !step.ok && !step.alone)?.name;
   if (failed) return [`${failed.charAt(0).toUpperCase()}${failed.slice(1)} failed`, true];
-  return [`${checks.steps.length} passed`, false];
+  // A check that fails without the change too is no fault of the change, and is not counted.
+  const passed = checks.steps.filter((step) => step.ok).length;
+  return [
+    passed === checks.steps.length
+      ? `${passed} passed`
+      : `${passed} of ${checks.steps.length} passed`,
+    false,
+  ];
 }
 
 /** On which tasks the work of Forge stopped, and how many of them the screen of the changes does not have. */

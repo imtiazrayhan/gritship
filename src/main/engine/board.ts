@@ -125,6 +125,8 @@ const SAVED: Schema = {
     agent: {},
     // Read by `load`. Whatever it holds, the task counts as one that strangers had a part in.
     outside: {},
+    // Read by `load`, which leaves out one that does not show.
+    repairs: {},
     closed: object({ at: text, as: { type: 'string', enum: ['done', 'unwanted'] } }),
     notes: {
       type: 'array',
@@ -409,6 +411,8 @@ export function checksOf(value: unknown): Checks | null {
         ok: one['ok'],
         secs: count(one['secs']) ?? 0,
         out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
+        // Only a step that failed can fail without the change too.
+        ...(!one['ok'] && one['alone'] === true ? { alone: true as const } : {}),
       });
     }
     if (!steps.length) return null;
@@ -525,9 +529,12 @@ function trialOf(value: unknown): Trial | null {
   return isRecord(value) && script ? { script, end: checksOf(value['end']) } : null;
 }
 
-/** True when a script ran and failed. One that did not run is no failure. */
+/**
+ * True when a script ran and failed because of the change. One that did not run is no failure,
+ * and neither is one that fails on the repo without the change too.
+ */
 export const failing = (checks: Checks | null | undefined): boolean =>
-  checks?.ran === true && checks.steps.some((step) => !step.ok);
+  checks?.ran === true && checks.steps.some((step) => !step.ok && !step.alone);
 
 /** How a release ended, as it was saved. Null when it does not show. */
 function releasedOf(value: unknown): Released | null {
@@ -675,6 +682,12 @@ function load(folder: string): Saved | null {
     if (one['outside'] !== undefined) {
       const yes = isRecord(one['outside']) && one['outside']['able'] === true;
       Object.assign(task, could(yes, true));
+    }
+    // GritShip files such a task itself, so on a task of the owner the mark means nothing.
+    const mends = isRecord(one['repairs']) ? one['repairs'] : null;
+    const script = mends ? line(mends['script'], 64) : '';
+    if (mends && script && by !== 'you') {
+      task.repairs = { script, out: printed(mends['out'], PRINTED) || null };
     }
     // The check above saw the shape of these two. What it cannot see is checked here.
     if (one['closed'] !== undefined) {
@@ -1393,6 +1406,51 @@ export function reviewed(
         : not('gone'),
     ),
   );
+}
+
+/**
+ * Files the task to repair a check of the project that fails on the repo without any change,
+ * and returns true when it did. `by` is the tool that wrote the change on which GritShip saw
+ * that. Nothing is filed while the board has an open task for the check, or one that the owner
+ * closed as not wanted. After one that was closed as done, a check that fails again gets a new one.
+ */
+export function mending(
+  name: unknown,
+  script: string,
+  out: string | null,
+  by: 'agy' | 'claude',
+  root = projectsRoot,
+): boolean {
+  const project = find(name, root);
+  if (!project || !line(script, 64)) return false;
+  const folder = path.join(root, project.name);
+  try {
+    const board = load(folder);
+    const there = board?.tasks.some(
+      (task) => task.repairs?.script === script && (!task.closed || task.closed.as === 'unwanted'),
+    );
+    if (!board || there) return false;
+    const task: Task = {
+      id: nextId(board.tasks),
+      key: keyOf(`check ${script}`),
+      title: `Repair the check "${script}", which fails without any change`,
+      priority: 'p1',
+      auto: true,
+      why: `GritShip runs the script "${script}" of package.json on each change of Forge. The script fails on the repo as it is, so it says nothing about a change. Until it passes, GritShip judges each change without it, and releases none by itself.`,
+      evidence:
+        'GritShip ran the script on a copy of the repo without any change, shut in as every check is, and it failed. The end of what it printed is on this task.',
+      todo: 'Find out why the script fails on the repo as it is, and repair that in the repo. When it fails only because of what a check of GritShip cannot do, change nothing and say what the script needs.',
+      done: `The script "${script}" passes when GritShip runs the checks.`,
+      added: now(),
+      by,
+      repairs: { script, out: printed(out, PRINTED) || null },
+    };
+    save(folder, { ...board, tasks: [...board.tasks, task] });
+    return true;
+  } catch {
+    // The check is seen again on the next change, and the task is filed then.
+    return false;
+  }
 }
 
 /**

@@ -625,6 +625,70 @@ describe('the checks of the project', () => {
     expect(verdict(undefined)).toBe('The checks of the project were not run on this change.');
   });
 
+  /** The same checks, with the mark on the ones that fail on the repo without the change too. */
+  const apart = (checks: Checks, ...names: string[]): Checks =>
+    checks.ran
+      ? {
+          ...checks,
+          steps: checks.steps.map((step) =>
+            names.includes(step.name) ? { ...step, alone: true as const } : step,
+          ),
+        }
+      : checks;
+  const aside = apart(
+    ran([
+      ['lint', true, 4],
+      ['test', false, 75, 'Error: Electron failed to install correctly'],
+      ['build', true, 9],
+    ]),
+    'test',
+  );
+
+  it('sets a check aside that fails on the repo without the change too', () => {
+    expect(verdict(aside, 'UTC')).toBe(
+      'The check "test" fails on the repo without this change too, so it says nothing about this change. The other 2 checks passed on 25 December 2026 at 09:35.',
+    );
+    const two = apart(
+      ran([
+        ['lint', false, 4],
+        ['test', false, 75],
+        ['build', true, 9],
+      ]),
+      'lint',
+      'test',
+    );
+    expect(verdict(two, 'UTC')).toBe(
+      'The checks "lint", "test" fail on the repo without this change too, so they say nothing about this change. The other check passed on 25 December 2026 at 09:35.',
+    );
+    expect(verdict(apart(ran([['test', false, 75]]), 'test'), 'UTC')).toBe(
+      'The check "test" fails on the repo without this change too, so it says nothing about this change. No other check ran on 25 December 2026 at 09:35.',
+    );
+    // A check that the change broke is named first, as without the other one.
+    const both = apart(
+      ran(
+        [
+          ['lint', false, 4],
+          ['test', false, 75, 'FAIL src/a.test.ts'],
+        ],
+        ['build'],
+      ),
+      'lint',
+    );
+    expect(verdict(both, 'UTC')).toBe(
+      'The check "test" of the project failed on 25 December 2026 at 09:35. What comes after it was not run. The check "lint" fails on the repo without this change too, so it says nothing about this change.',
+    );
+    // Only what the change broke is wrong with the change, and only that is printed there.
+    expect(amiss(aside)).toBe(false);
+    expect(amiss(both)).toBe(true);
+    expect(printout(aside)).toBeNull();
+    expect(printout(both)).toBe('FAIL src/a.test.ts');
+    expect(rows(aside)).toEqual([
+      { name: 'lint', said: 'passed in 4 s', state: 'passed' },
+      { name: 'test', said: 'fails without this change too', state: 'left' },
+      { name: 'build', said: 'passed in 9 s', state: 'passed' },
+    ]);
+  });
+
   it('says why they did not run', () => {
     expect(verdict(not('none'), 'UTC')).toBe(
       'GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.',
@@ -864,6 +928,17 @@ describe('mended', () => {
     const unrun: Checks = { ran: false, at: passed.at, why: 'install', detail: 'npm error' };
     expect(fixed(2, null, unrun)).toBe('Forge corrected its change 2 times after a check failed.');
     expect(fixed(0, 'same', unrun)).toBeNull();
+  });
+
+  it('says nothing of a check that fails on the repo without the change too', () => {
+    const aside: Checks = {
+      ...passed,
+      steps: [{ name: 'test', ok: false, secs: 3, out: 'no Electron', alone: true }],
+    };
+
+    // Nothing is open on the change: Forge is not said to have given up on it.
+    expect(fixed(1, null, aside)).toBe(fixed(1, null, passed));
+    expect(fixed(0, null, aside)).toBe(fixed(0, null, passed));
   });
 
   it('says nothing when no check failed, and of work that left no change', () => {

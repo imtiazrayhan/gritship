@@ -484,6 +484,8 @@ describe('filer', () => {
     expect(filer(task(1), [])).toBe('radar');
     expect(filer(task(1, { agent: 'growth' }), [])).toBe('beacon');
     expect(filer(task(1, { agent: own }), [])).toEqual(own);
+    // GritShip files the task about a check that fails without any change while Forge works.
+    expect(filer(task(1, { repairs: { script: 'test', out: null } }), [])).toBe('forge');
   });
 
   it('knows a part of a task that Helm split by the answer that Helm wrote then', () => {

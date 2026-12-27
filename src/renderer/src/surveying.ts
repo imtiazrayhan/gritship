@@ -190,7 +190,7 @@ export function about({ id, forged }: Task): string {
   if (!forged?.ok) return `Task ${id}`;
   const { checks, opened } = forged;
   if (checks?.ran && failing(checks)) {
-    return `Task ${id}, the check "${checks.steps.find(({ ok }) => !ok)?.name}"`;
+    return `Task ${id}, the check "${checks.steps.find(({ ok, alone }) => !ok && !alone)?.name}"`;
   }
   return opened?.ok ? `Task ${id}, pull request ${opened.number}` : `Task ${id}`;
 }

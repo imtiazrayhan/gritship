@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
 import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
-import { stopped } from './forging';
+import { plain, stopped } from './forging';
 import { Icon } from './Icon';
 import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Two } from './Parts';
 import {
@@ -370,6 +370,17 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                         </dd>
                       </div>
                     ))}
+                    {task.repairs?.out && (
+                      <div>
+                        <dt>What the check printed</dt>
+                        <dd>
+                          {/* What a check printed is shown as text. Nothing in it is run or read as a page. */}
+                          <pre tabIndex={0} aria-label="The end of what the check printed">
+                            {plain(task.repairs.out)}
+                          </pre>
+                        </dd>
+                      </div>
+                    )}
                   </dl>
                   <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
                 </div>

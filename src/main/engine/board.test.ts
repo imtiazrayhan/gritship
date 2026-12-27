@@ -30,6 +30,7 @@ import {
   known,
   look,
   looked,
+  mending,
   NOTES,
   OPEN,
   opened,
@@ -2075,6 +2076,24 @@ describe('checked', () => {
     );
   });
 
+  it('keeps the mark of a check that fails without the change too, on a step that failed only', () => {
+    const root = projects();
+    const read = (steps: unknown[]) => {
+      const checks = { ran: true, at: '2026-12-24T10:05:00.000Z', steps, left: [] };
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), checks } }], last: null });
+      const forged = known('thing', root).tasks[0]?.forged;
+      return forged?.ok && forged.checks?.ran ? forged.checks.steps : undefined;
+    };
+    const lint = { name: 'lint', ok: false, secs: 4, out: 'a fault in old.js' };
+
+    expect(read([{ ...lint, alone: true }])).toEqual([{ ...lint, alone: true }]);
+    // The file can be changed by hand: any other value is no mark, and a check that passed has none.
+    expect(read([{ ...lint, alone: 'yes' }])).toEqual([lint]);
+    expect(read([{ name: 'lint', ok: true, secs: 4, out: null, alone: true }])).toEqual([
+      { name: 'lint', ok: true, secs: 4, out: null },
+    ]);
+  });
+
   it('writes nothing onto a change that is not the one that was checked', () => {
     const root = projects();
     const failed: Forged = { ok: false, at: change().at, why: 'empty', detail: null };
@@ -2212,6 +2231,96 @@ describe('checked', () => {
     expect(
       long?.ok && long.checks?.ran && [long.checks.steps.length, long.checks.left.length],
     ).toEqual([8, 8]);
+  });
+});
+
+describe('mending', () => {
+  const out = 'Error: Electron failed to install correctly';
+  const repairs = { script: 'test', out };
+
+  it('files one task to repair a check that fails without any change', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1), old(4)], last: null });
+
+    expect(mending('thing', 'test', out, 'agy', root)).toBe(true);
+
+    const [, , task] = known('thing', root).tasks;
+    expect(task).toEqual({
+      id: 5,
+      key: 'check-test',
+      title: 'Repair the check "test", which fails without any change',
+      priority: 'p1',
+      // Forge can take it by itself, and Helm can give it to Forge.
+      auto: true,
+      why: expect.stringContaining('says nothing about a change') as string,
+      evidence: expect.stringContaining('without any change') as string,
+      todo: expect.stringContaining('repair that in the repo') as string,
+      done: 'The script "test" passes when GritShip runs the checks.',
+      added: date,
+      by: 'agy',
+      repairs,
+    });
+    expect(known('thing', root).tasks).toHaveLength(3);
+  });
+
+  it('files no second task while one is open, or after the owner did not want it', () => {
+    const root = projects();
+    const has = (...tasks: Task[]) => {
+      putBoard(root, { tasks, last: null });
+      const filed = mending('thing', 'test', out, 'claude', root);
+      return [filed, known('thing', root).tasks.length];
+    };
+
+    expect(has(old(1, { repairs }))).toEqual([false, 1]);
+    expect(has(old(1, { repairs, closed: unwanted }))).toEqual([false, 1]);
+    // One that was finished does not speak for a check that fails again.
+    expect(has(old(1, { repairs, closed: done }))).toEqual([true, 2]);
+    // A task for another check says nothing of this one.
+    expect(has(old(1, { repairs: { script: 'lint', out: null } }))).toEqual([true, 2]);
+  });
+
+  it('files nothing for a project that is not there, or on a board that cannot be read', () => {
+    const root = projects();
+
+    expect(mending('nothing', 'test', out, 'claude', root)).toBe(false);
+    expect(mending('thing', '  ', out, 'claude', root)).toBe(false);
+    putBoard(root, 'no json');
+    expect(mending('thing', 'test', out, 'claude', root)).toBe(false);
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe('no json');
+  });
+
+  it('keeps on a task what it repairs, shortened, and not on a task of the owner', () => {
+    const root = projects();
+    const read = (more: object) => {
+      putBoard(root, { tasks: [{ ...old(1), ...more }], last: null });
+      return known('thing', root).tasks[0]?.repairs;
+    };
+
+    expect(read({ repairs })).toEqual(repairs);
+    expect(read({ repairs: { script: 'test', out: 'x'.repeat(PRINTED + 50) } })?.out).toHaveLength(
+      PRINTED,
+    );
+    expect(read({ repairs: { script: 'test' } })).toEqual({ script: 'test', out: null });
+    // The file can be changed by hand: what does not show is left out, and the task stays.
+    expect(read({ repairs: 'test' })).toBeUndefined();
+    expect(read({ repairs: { script: 7, out } })).toBeUndefined();
+    expect(read({ repairs, by: 'you' })).toBeUndefined();
+    expect(known('thing', root).tasks).toHaveLength(1);
+  });
+
+  it('stays on a task that the owner changes', () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { repairs })], last: null });
+
+    after(comment('thing', 1, 'Leave the tests of the mail as they are.', root));
+    after(edit('thing', 1, { priority: 'p2' }, root));
+    after(close('thing', 1, 'done', root));
+
+    expect(known('thing', root).tasks[0]).toMatchObject({
+      repairs,
+      priority: 'p2',
+      closed: { as: 'done' },
+    });
   });
 });
 
