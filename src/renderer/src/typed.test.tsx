@@ -9,7 +9,7 @@ import { DraftsScreen } from './DraftsScreen';
 import { MailboxScreen } from './MailboxScreen';
 import { NewTaskScreen } from './NewTaskScreen';
 import { TaskScreen } from './TaskScreen';
-import { spot, useTyped, without } from './typed';
+import { forget, spot, useTyped, without } from './typed';
 
 const { parts, keep } = vi.hoisted(() => {
   const parts: { type: string; props: Record<string, unknown> }[] = [];
@@ -177,6 +177,25 @@ describe('what the user typed', () => {
     put(without('Hello', ''));
     expect(form(one)[0]).toBe('Next');
     put('');
+  });
+
+  it('goes with its project, and that of another project stays', () => {
+    const form = (at: string) => {
+      let form: ReturnType<typeof useTyped<string>> = ['', () => {}];
+      const Form = () => {
+        form = useTyped(at, '');
+        return null;
+      };
+      renderToStaticMarkup(<Form />);
+      return form;
+    };
+    const [task, chat, other] = [spot('thing', 'task', 1), spot('thing', 'chat'), spot('thing 2')];
+    for (const at of [task, chat, other]) form(at)[1]('Hello');
+
+    forget('thing');
+
+    expect([task, chat, other].map((at) => form(at)[0])).toEqual(['', '', 'Hello']);
+    forget('thing 2');
   });
 
   it('in a chat stays until the message was taken', async () => {
