@@ -19,7 +19,7 @@ import { KINDS } from './mailing';
 import { called } from './owning';
 import type { Stat } from './Parts';
 import { moment, reason as radars } from './planning';
-import { trouble } from './reading';
+import { toolName, trouble } from './reading';
 import type { DRAFTS } from './route';
 
 /** What the screen knows at the moment when it speaks of Signal. */
@@ -152,7 +152,7 @@ export function outcome(last: Sought, zone?: string): string {
   if (!last.ok) {
     return `The run of Signal of ${when} added no draft. ${reason(last.why, last.detail)}`;
   }
-  const tool = last.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
+  const tool = toolName(last.by);
   // The summary is the AI's own sentence, so it is shown as a quote.
   const words = last.summary ? ` It said: "${last.summary}"` : '';
   const people = last.left === 1 ? 'one person' : `${last.left} people`;

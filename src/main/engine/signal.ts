@@ -26,7 +26,18 @@ import type {
   Tried,
   Unsought,
 } from '../../shared/signal';
-import { engineFor, fits, isRecord, Later, not, type Answer, type Job, type Schema } from './ask';
+import {
+  ENGINES,
+  isEngine,
+  engineFor,
+  fits,
+  isRecord,
+  Later,
+  not,
+  type Answer,
+  type Job,
+  type Schema,
+} from './ask';
 import { readPublisher, type Get } from './seo';
 import { dueLink, inspectLink, skippedResources } from './backlinks';
 import { write } from './atomic';
@@ -461,7 +472,7 @@ const SAVED: Schema = {
     subject: text,
     body: text,
     added: text,
-    by: { type: 'string', enum: ['agy', 'claude'] },
+    by: { type: 'string', enum: ENGINES },
     closed: {
       type: 'object',
       properties: {
@@ -507,7 +518,7 @@ function draftOf(value: unknown): Draft | null {
   if (!site || !email || !page || !subject || !body) return null;
   if (typeof id !== 'number' || id < 1 || !isDate(added)) return null;
   if (kind !== 'link' && kind !== 'partner') return null;
-  if (by !== 'agy' && by !== 'claude') return null;
+  if (!isEngine(by)) return null;
   const resource = value['resource'];
   if (resource !== undefined && !validResource(resource)) return null;
   const backlink = value.backlink as Backlink | undefined;
@@ -563,7 +574,7 @@ export function soughtOf(value: unknown): Sought | null {
   const { at, by, added, left, why, detail } = value;
   if (!isDate(at)) return null;
   if (value['ok'] === true) {
-    if (by !== 'agy' && by !== 'claude') return null;
+    if (!isEngine(by)) return null;
     if (!count(added) || !count(left)) return null;
     return { ok: true, at, by, added, left, summary: line(value['summary'], 300) };
   }

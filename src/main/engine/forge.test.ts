@@ -1953,6 +1953,19 @@ describe('the second reading', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
+  it('keeps a Codex change and asks another provider to read it first', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink, by: 'codex' }, { value: fine, by: 'agy' });
+    await work('thing', 1, {
+      root: at.root,
+      models: async () => ({ coder: ['codex'], reviewer: ['codex', 'gemini-4-neon-high'] }),
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+    expect(ai.jobs[1]?.model).toEqual(['gemini-4-neon-high', 'codex']);
+    expect(at.task(1)?.forged).toMatchObject({ by: 'codex', review: read({ by: 'agy' }) });
+  });
+
   it('asks the tool that wrote the change last', async () => {
     const at = projects();
     const ai = acts({ edit: fixLink, by: 'claude' }, { value: fine, by: 'agy' });
@@ -6610,6 +6623,27 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     expect(fs.existsSync(at.folder(1))).toBe(false);
     expect(fs.existsSync(at.folder(2))).toBe(false);
   });
+
+  it.each(['p1', 'p2', 'p3'] as const)(
+    'uses a lighter initial draft only for ordinary content (%s)',
+    async (priority) => {
+      const at = projects([contentTask(2, { priority })]);
+      const ai = acts(
+        { edit: writeGuide },
+        { value: said({ summary: '', blocked: 'I do not see why.' }) },
+      );
+      const usual = await models();
+      const draft = ['claude-sonnet-5-6'];
+      await workBeacon('thing', 2, {
+        root: at.root,
+        models: async () => ({ ...usual, draft }),
+        ask: ai.ask,
+        check: inTurn(failed).check,
+      });
+      expect(ai.jobs[0]?.model).toEqual(priority === 'p1' ? usual.coder : draft);
+      expect(ai.jobs[1]?.model).toEqual(usual.coder);
+    },
+  );
 
   it('runs Beacon content tasks with the content skill, Beacon directions, and Beacon attribution', async () => {
     const at = projects([contentTask(2)]);

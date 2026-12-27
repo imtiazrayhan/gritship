@@ -11,6 +11,7 @@ import {
   aiState,
   bySelf,
   claudeState,
+  codexState,
   geminiWeek,
   heldRun,
   heldTask,
@@ -498,9 +499,245 @@ describe('a limit that is used up', () => {
   });
 });
 
+describe('Codex readiness', () => {
+  const flags =
+    '--json --output-schema --sandbox --ephemeral --ignore-user-config --ignore-rules --no-read-memories --no-subagents --web-search --disable';
+  function bins(login = 'Logged in using ChatGPT', help = flags, script: string[] = []) {
+    const { bin } = program('codex', [
+      ...script,
+      '--version) echo codex-cli 0.180.0;;',
+      'exec) test "$2" = "--help" && echo "' + help + '";;',
+      'login) test "$2" = status && echo "' + login + '" >&2;;',
+    ]);
+    return {
+      claude: '/no/claude',
+      agy: '/no/agy',
+      codex: bin,
+      node: process.execPath,
+      enabled: true,
+    };
+  }
+
+  const offer = (model: string, level: string, hidden = false) => ({
+    model,
+    hidden,
+    supportedReasoningEfforts: [{ reasoningEffort: level }],
+  });
+  function account(usage: unknown, data: object[], login?: string) {
+    return bins(login, flags, [
+      'app-server)',
+      '  echo "$*" >> "$dir/sent"',
+      '  read -r init; echo "$init" >> "$dir/sent"',
+      '  echo warning; echo \'{"id":1,"result":{}}\'',
+      '  for i in 1 2 3; do read -r request; echo "$request" >> "$dir/sent"; done',
+      '  echo \'{"method":"account/updated","params":{"email":"private@example.org"}}\'',
+      "  echo '" + JSON.stringify({ id: 3, result: { data } }) + "'",
+      "  echo '" + JSON.stringify({ id: 2, result: usage }) + "'",
+      '  cat >> "$dir/sent";;',
+    ]);
+  }
+
+  it('asks only opted-in ChatGPT accounts about limits and model access, never for a turn', async () => {
+    const api = account({}, [], 'Logged in using an API key');
+    await codexState(api);
+    expect(fs.existsSync(path.join(path.dirname(api.codex), 'sent'))).toBe(false);
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    const info = account(
+      {
+        rateLimitsByLimitId: {
+          codex: {
+            planType: 'plus',
+            primary: { usedPercent: 90, windowDurationMins: 300, resetsAt: reset },
+            secondary: { usedPercent: 86, windowDurationMins: 10080, resetsAt: reset },
+          },
+        },
+      },
+      [
+        offer('gpt-6-luna', 'low'),
+        offer('gpt-6.1-terra', 'medium'),
+        offer('gpt-6.3-astra', 'high'),
+      ],
+    );
+    const sent = path.join(path.dirname(info.codex), 'sent');
+    const state = temp('gritship-state-');
+    await aiState({ ...info, enabled: false }, state);
+    expect(fs.existsSync(sent)).toBe(false);
+    const ai = await aiState(info, state);
+    expect(ai.codex).toMatchObject({
+      plan: 'plus',
+      week: { used: 86, resets: new Date(reset * 1000).toISOString() },
+    });
+    expect(ai.models).toEqual({
+      quick: ['gpt-6-luna'],
+      board: ['codex'],
+      draft: ['gpt-6.1-terra'],
+      coder: ['gpt-6.3-astra'],
+      reviewer: ['gpt-6.3-astra'],
+    });
+    expect(await modelsNow(info, state)).toEqual(ai.models);
+    expect(heldRun(['codex'], new Date())?.plans).toEqual([{ tool: 'codex', used: 86 }]);
+    expect(heldTask(new Date())).not.toBeNull();
+    expect(JSON.stringify(ai)).not.toContain('private@');
+    const lines = fs.readFileSync(sent, 'utf8').trim().split('\n');
+    expect(lines[0]).toContain('--listen stdio:// --forced-login-method chatgpt');
+    expect(lines.slice(1).map((l) => JSON.parse(l).method)).toEqual([
+      'initialize',
+      'initialized',
+      'account/rateLimits/read',
+      'model/list',
+    ]);
+    await codexState({ ...info, enabled: false });
+    expect(weekSeen(Date.now(), 'codex')).toBeNull();
+  });
+
+  it('ignores unknown or hidden models, unsupported efforts, invalid windows and plan text', async () => {
+    const info = account(
+      {
+        rateLimits: {
+          planType: 'private@example.org',
+          primary: { usedPercent: 92, windowDurationMins: 10080, resetsAt: 12 },
+          secondary: { usedPercent: 102, windowDurationMins: 10080 },
+        },
+      },
+      [
+        offer('gpt-6-luna', 'low', true),
+        offer('gpt-6.1-terra', 'high'),
+        offer('gpt-6.3-astra', 'high'),
+        offer('--flag', 'low'),
+      ],
+    );
+    const ai = await aiState(info, temp('gritship-state-'));
+    expect(ai.codex).toMatchObject({ plan: null, week: null, ready: true });
+    expect(ai.models).toEqual({
+      quick: ['codex'],
+      board: ['codex'],
+      coder: ['gpt-6.3-astra'],
+      reviewer: ['gpt-6.3-astra'],
+    });
+    expect(JSON.stringify(ai)).not.toMatch(/--flag|private@/);
+  });
+
+  it('moves off a busy plan at 70%, keeping its strong model available as a fallback', async () => {
+    const info = {
+      ...account({ rateLimits: { primary: { usedPercent: 70, windowDurationMins: 10080 } } }, [
+        offer('gpt-6.3-astra', 'high'),
+      ]),
+      claude: claude().bin,
+    };
+    const state = temp('gritship-state-');
+    const ai = await aiState(info, state);
+    expect(ai.models?.coder).toEqual(['claude-opus-5-6', 'gpt-6.3-astra']);
+    expect(await modelsNow(info, state)).toEqual(ai.models);
+    expect(heldRun(['codex'], new Date())).toBeNull();
+    await codexState({ ...info, enabled: false });
+  });
+
+  it('keeps an existing reserve through an unavailable status reply and expires it on reset', async () => {
+    const expires = new Date(Date.now() + 60000).toISOString();
+    noteWeek({ used: 89, resets: expires }, Date.now(), 'codex');
+    const info = account({}, [offer('gpt-6-luna', 'low')]);
+    const state = temp('gritship-state-');
+    const ai = await aiState(info, state);
+    expect(ai.codex?.week?.used).toBe(89);
+    expect(heldRun(['codex'], new Date())).not.toBeNull();
+    expect(heldRun(['codex'], new Date(expires))).toBeNull();
+    await codexState({ ...info, enabled: false });
+  });
+
+  it('moves exhausted short windows behind other tools without counting them as weeks', async () => {
+    const reset = Math.floor(Date.now() / 1000) + 600;
+    const info = account(
+      {
+        rateLimits: {
+          primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: reset },
+        },
+      },
+      [],
+    );
+    const ai = await aiState({ ...info, claude: claude().bin }, temp('gritship-state-'));
+    expect(ai.codex?.week).toBeNull();
+    expect(ai.models?.board).toEqual(['claude-sonnet-5-6', 'codex']);
+    expect(spent('codex', reset * 1000)).toBe(false);
+    noteSpent('codex', null);
+  });
+
+  it('requires an explicit choice and rechecks it for a job', async () => {
+    const open = bins();
+    const off = { ...open, enabled: false };
+    const state = temp('gritship-state-');
+    expect((await aiState(off, state)).codex).toMatchObject({
+      enabled: false,
+      ready: false,
+      signedIn: true,
+    });
+    expect(await modelsNow(off, state)).toBeNull();
+    const now = await aiState(open, state);
+    expect(now.codex).toMatchObject({ enabled: true, ready: true, version: '0.180.0' });
+    expect(now.models).toEqual({
+      quick: ['codex'],
+      board: ['codex'],
+      coder: ['codex'],
+      reviewer: ['codex'],
+    });
+    expect(await modelsNow(open, state)).toEqual(now.models);
+    expect(await modelsNow(off, state)).toBeNull();
+  });
+
+  it('refuses an API login, an unknown answer, old flags and missing programs without showing private output', async () => {
+    const api = await codexState(bins('Logged in using an API key - sensitive'));
+    expect(api).toMatchObject({ signedIn: false, ready: false, said: null });
+    expect(JSON.stringify(api)).not.toContain('sensitive');
+    expect(await codexState(bins('unknown account'))).toMatchObject({
+      signedIn: null,
+      ready: false,
+    });
+    expect(await codexState(bins('Not logged in'))).toMatchObject({
+      signedIn: false,
+      ready: false,
+    });
+    expect(await codexState(bins(undefined, '--json'))).toMatchObject({
+      current: false,
+      ready: false,
+    });
+    expect((await codexState({ ...bins(), node: null })).ready).toBe(false);
+    expect((await codexState({ ...bins(), codex: null })).version).toBeNull();
+  });
+
+  it('uses Codex first and prefers a separate reviewer', () => {
+    expect(modelsFor(true, true, true)).toEqual({
+      quick: ['codex', 'gemini-helium-low', 'claude-haiku-5-5'],
+      board: ['codex', 'gemini-4-neon-medium', 'claude-sonnet-5-6'],
+      coder: ['codex', 'gemini-4-neon-high', 'claude-opus-5-6'],
+      reviewer: ['claude-opus-5-6', 'gemini-4-neon-high', 'codex'],
+    });
+    expect(modelsFor(false, true, true)?.reviewer).toEqual(['gemini-4-neon-high', 'codex']);
+    expect(modelsFor(true, false, true)?.reviewer).toEqual(['claude-opus-5-6', 'codex']);
+  });
+});
+
 describe('modelsFor', () => {
   it('gives no models while no tool is ready', () => {
     expect(modelsFor(false, false)).toBeNull();
+  });
+
+  it('prefers spare capacity without treating unknown usage as exhaustion or dropping any plan', () => {
+    const normal = modelsFor(true, true, true, { used: { codex: 69, agy: 35 } });
+    expect(normal).toEqual(modelsFor(true, true, true));
+    const busy = modelsFor(true, true, true, { used: { codex: 93, claude: 74, agy: 70 } });
+    expect(busy?.board).toEqual(['gemini-4-neon-medium', 'claude-sonnet-5-6', 'codex']);
+    expect(busy?.reviewer).toEqual(['claude-opus-5-6', 'codex', 'gemini-4-neon-high']);
+    const spent = modelsFor(true, true, true, {
+      used: { claude: 95 },
+      spent: (tool) => tool === 'codex',
+    });
+    expect(spent?.quick).toEqual(['gemini-helium-low', 'claude-haiku-5-5', 'codex']);
+    expect(modelsFor(false, false, false, { available: ['gpt-6-luna'] })).toBeNull();
+  });
+
+  it('shows an independent reviewer even when the writer has more quota than every alternative', () => {
+    const choices = modelsFor(true, true, true, { used: { codex: 2, agy: 76, claude: 90 } });
+    expect(choices?.coder[0]).toBe('codex');
+    expect(choices?.reviewer).toEqual(['gemini-4-neon-high', 'claude-opus-5-6', 'codex']);
   });
 
   it('lets Gemini go first with both tools, but not for the second reading', () => {
@@ -513,11 +750,13 @@ describe('modelsFor', () => {
 
   it('gives one tool all the work when it is the only one', () => {
     expect(modelsFor(true, false)).toEqual({
+      quick: ['claude-haiku-5-5'],
       board: ['claude-sonnet-5-6'],
       coder: ['claude-opus-5-6'],
       reviewer: ['claude-opus-5-6'],
     });
     expect(modelsFor(false, true)).toEqual({
+      quick: ['gemini-helium-low'],
       board: ['gemini-4-neon-medium'],
       coder: ['gemini-4-neon-high'],
       reviewer: ['gemini-4-neon-high'],
@@ -968,6 +1207,19 @@ describe('the part of a weekly limit that is left to the owner', () => {
     noteReady(plans.claude !== undefined, plans.agy !== undefined, now.getTime());
   };
   const both = ['claude', 'agy'] as const;
+
+  it('can spare a third plan when two tools can still write and review', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    say({ claude: 90, agy: 10 });
+    noteReady(true, true, now.getTime(), true);
+    expect(heldTask(now)).toBeNull();
+    expect(bySelf(() => spare(['codex', 'gemini-a', 'claude-b']))).toEqual(['codex', 'gemini-a']);
+    say({ claude: 90, agy: 88 }, { claude: on(30), agy: on(29) });
+    noteReady(true, true, now.getTime(), true);
+    expect(heldTask(now)?.until).toBe(on(29));
+    expect(heldRun(['claude', 'agy', 'codex'], now)).toBeNull();
+  });
 
   afterEach(() => {
     say({});

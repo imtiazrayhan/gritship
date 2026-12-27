@@ -42,7 +42,7 @@ export const SEARCHES = 8;
 /** The words of a seed at most. What is longer is a sentence, and autocomplete completes none. */
 const WORDS = 6;
 
-const NAMED = object({ seeds: { type: 'array', items: text, maxItems: SEEDS } });
+export const NAMED = object({ seeds: { type: 'array', items: text, maxItems: SEEDS } });
 
 /** What the AI is asked that names the seeds. It has no tool, and works from what the profile says. */
 export function seeding(profile: Pick<Profile, 'about' | 'audience'>): string {
@@ -92,7 +92,7 @@ export const TYPED: Kind<string> = {
 
 /** What the look-up of the phrases needs: the tools for the job that names the seeds, and what asks the search engine. */
 export interface Seeker {
-  models: () => Promise<readonly string[] | null>;
+  models: (work: 'quick') => Promise<readonly string[] | null>;
   ask: (job: Job) => Promise<Answer>;
   suggest: Suggest;
 }
@@ -104,12 +104,13 @@ export interface Seeker {
 export const phrases = ({ models, ask, suggest }: Seeker): Look =>
   look(TYPED, async (_project, folder) => {
     const profile = profileOf(folder);
-    const all = await models();
+    const all = await models('quick');
     if (!profile || !all?.length) throw new Error('The run began without a profile or a model.');
     // No tool and a few lines to read: any model can do this, the first one of the owner too.
     const answer = await ask({
       prompt: seeding(profile),
       schema: NAMED,
+      check: (value) => (seedsOf(value).length ? null : 'The answer named no seed.'),
       model: all,
       minutes: 3,
     });

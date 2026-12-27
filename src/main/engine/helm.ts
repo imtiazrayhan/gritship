@@ -35,7 +35,16 @@ import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { startedIn } from './agy';
-import { isRecord, Later, type Answer, type EngineName, type Job, type Schema } from './ask';
+import {
+  ENGINES,
+  isEngine,
+  isRecord,
+  Later,
+  type Answer,
+  type EngineName,
+  type Job,
+  type Schema,
+} from './ask';
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
@@ -631,7 +640,7 @@ function heardOf(value: unknown): Heard | null {
   if (!isRecord(value)) return null;
   const { by, settled, added, why } = value;
   if (value['ok'] === true) {
-    if (by !== 'agy' && by !== 'claude') return null;
+    if (!isEngine(by)) return null;
     return count(settled) && count(added) ? { ok: true, by, settled, added } : null;
   }
   if (value['ok'] !== false || (why !== 'later' && why !== 'failed')) return null;
@@ -1007,14 +1016,14 @@ export interface Io {
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const TOOLS: readonly EngineName[] = ['claude', 'agy'];
+const TOOLS: readonly EngineName[] = ENGINES;
 
 /**
  * The tools that can do a run which reads a project. agy cannot fetch a page when it runs unattended,
  * and gets no job in a repo of which it would run a part.
  */
 const ableIn = (project: Project, folder: string): readonly EngineName[] =>
-  project.repo && !startedIn(path.join(folder, 'repo')) ? TOOLS : ['claude'];
+  !project.repo ? ['claude'] : startedIn(path.join(folder, 'repo')) ? ['claude', 'codex'] : TOOLS;
 
 /** Says by what is known whether a weekly limit holds work back that nobody asked for. */
 type Limit = (now: Date) => Saving | null;

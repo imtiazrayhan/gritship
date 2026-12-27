@@ -32,6 +32,7 @@ const bridge: Bridge = {
     known: () => ipcRenderer.invoke('ai:known'),
     state: () => ipcRenderer.invoke('ai:state'),
     testAgy: () => ipcRenderer.invoke('ai:test-agy'),
+    codex: (on) => ipcRenderer.invoke('ai:codex', on),
     missing: () => ipcRenderer.invoke('ai:missing'),
   },
   projects: {

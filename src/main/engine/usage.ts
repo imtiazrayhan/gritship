@@ -23,7 +23,7 @@ const emptyBucket = (): UsageBucket => ({
   input: 0,
   cached: 0,
   output: 0,
-  byEngine: { claude: 0, agy: 0 },
+  byEngine: { claude: 0, agy: 0, codex: 0 },
 });
 
 /** A project can have a name that every object has, such as `constructor`. This one has none. */
@@ -44,6 +44,7 @@ function readBucket(raw: unknown): UsageBucket {
     byEngine: {
       claude: safeCount(byEngine['claude']),
       agy: safeCount(byEngine['agy']),
+      codex: safeCount(byEngine['codex']),
     },
   };
 }
@@ -65,6 +66,7 @@ function mergeInto(target: UsageBucket, source: UsageBucket): void {
   target.output += source.output;
   target.byEngine.claude += source.byEngine.claude;
   target.byEngine.agy += source.byEngine.agy;
+  target.byEngine.codex += source.byEngine.codex;
 }
 
 function load(root: string): Stored {

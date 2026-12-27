@@ -79,6 +79,7 @@
 
       <nav class="toc" aria-label="On this page">
         <a href="#every">Every job</a>
+        <a href="#codex">A Codex job</a>
         <a href="#claude">A job of Claude Code</a>
         <a href="#web">A job that reaches the whole web</a>
         <a href="#agy">A job of agy</a>
@@ -109,12 +110,17 @@
         <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. agy has the first of the three and no more, so a job there that reads a whole repo gets <a href="#files">the names of the files</a> with its request. The work of Forge or Beacon on a task gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. The sleep of the Mac does not count for the limit. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
-        <li><strong>Little of your environment.</strong> A job gets a short, fixed list of the names in your environment, and no other: who you are on this Mac, where programs are, the temporary folder, the language, the proxy, the certificates, and where Claude Code or agy keeps its own settings and sign-in. An API key and the token of another service are not among them. Neither is <code>SSH_AUTH_SOCK</code>, the way to your SSH keys.</li>
+        <li><strong>Little of your environment.</strong> A job gets a short, fixed list of the names in your environment, and no other: who you are on this Mac, where programs are, the temporary folder, the language, the proxy, the certificates, and where Claude Code, Codex or agy keeps its own settings and sign-in. An API key and the token of another service are not among them. Neither is <code>SSH_AUTH_SOCK</code>, the way to your SSH keys.</li>
         <li><strong>Your plan.</strong> A job gets no API key, so none is billed to a key.</li>
         <li><strong>No secret of your mail.</strong> A job never gets the app password or the API key of a <a href="#mail">mail connection</a>.</li>
         <li><strong>A fixed shape for the answer.</strong> An answer that does not have it is not used, and the job moves to the next model. A job can also refuse an answer that has the shape and is of no use. Radar, Beacon and the agents of your own refuse the answer of a model that could read nothing of the product. Signal refuses the answer of a model that could not search the web, and so does the look for new pages of Beacon.</li>
       </ul>
       <p>GritShip starts each program without a shell of its own. So no part of a link, a name or a prompt is ever read as a command. The prompt goes to the tool on standard input, and is in no list of processes.</p>
+
+      <h2 id="codex">A Codex job</h2>
+      <p>When you <a href="/docs/connect-an-ai#codex">turn on Codex</a>, GritShip starts <code>codex exec</code> in a fresh temporary folder outside the repository. The CLI uses a read-only sandbox and cannot ask for approvals. GritShip turns off shell commands, web search, apps, plugins, hooks, subagents and memory reads. It skips the user configuration and rules. Global instructions in your Codex home can still apply.</p>
+      <p>For a job with files, GritShip starts a local Node.js helper through Codex’s MCP interface. They talk over a pipe. The helper lists directories, searches for literal text and reads text files up to 2 MiB. Only editing jobs can replace a unique passage or create a new file. The helper rejects paths outside the job, links, Git metadata and common credential files such as <code>.env</code>. It can read extra files of a guide and cannot change them. A job without file tools gets no helper.</p>
+      <p>The prompt goes through standard input. Codex runs with <code>--ephemeral</code> and <code>--output-schema</code>. GritShip checks the final answer before using it and removes the helper and schema when the job ends.</p>
 
       <h2 id="claude">A job of Claude Code</h2>
       <p>GritShip starts Claude Code in its restricted mode: no shell, no plugins, no MCP servers and no settings files, with file tools that work only inside the folder of the job and, where the job has one, in the folder with <a href="#guide">the files of its guide</a>.</p>
@@ -213,7 +219,7 @@
       <p>GritShip can put a guide in front of the request of a job: a text of its own that says how to do that work well. Each of these has one: Helm, Radar, Beacon, the look for new pages of Beacon, Beacon's content-creation work, Signal, Forge, the second reader, and the agents that you set up. The reading of a project and an answer in a chat have none. This holds for every guide.</p>
       <ul>
         <li><strong>Part of the app.</strong> The guides are written into the app when it is built. GritShip reads none from your disk, so nothing on your Mac and nothing in a product can change one.</li>
-        <li><strong>GritShip hands it over.</strong> GritShip itself puts the guide into the request, for Claude Code and for agy alike. It asks neither tool to look for one.</li>
+        <li><strong>GritShip hands it over.</strong> GritShip itself puts the guide into the request, for every supported tool. It never asks a tool to find a guide.</li>
         <li><strong>The request holds.</strong> The AI is told that the rules of its request count where a guide says something else, and that a guide gives it no tool and no access. The limits on this page do not rest on that: they hold whatever a guide says.</li>
         <li><strong>A length limit.</strong> A guide has 8,000 letters at most, and each of its other files 16,000. A test fails for one that is longer, so no app is made with it.</li>
         <li><strong>A copy of its other files.</strong> A guide can name more files. For a job that can open a file, GritShip writes them into a new folder in <a href="/docs/files-on-your-mac#cache">the cache folder</a>, and the job may read there beside its own folder. The folder is removed when the job ends. A job without such a tool gets the guide alone.</li>

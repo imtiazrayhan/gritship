@@ -38,7 +38,7 @@ const good = () => ({
 });
 
 /** Stands in for the AI tools. It keeps the jobs that it got and gives the answer of the test. */
-function tools(value: unknown = good(), by: 'agy' | 'claude' = 'claude') {
+function tools(value: unknown = good(), by: 'agy' | 'claude' | 'codex' = 'claude') {
   const jobs: Job[] = [];
   const ask = (job: Job) => {
     jobs.push(job);
@@ -161,6 +161,16 @@ describe('product intelligence', () => {
 });
 
 describe('read', () => {
+  it('restores a Codex reading from disk and never gives a website to Codex', async () => {
+    const root = projects();
+    const ai = tools(good(), 'codex');
+    const io = { root, models: async () => ['codex'], ask: ai.ask, refresh: fresh };
+    expect((await read('thing', io)).ok).toBe(true);
+    expect(load(path.join(root, 'thing'))?.by).toBe('codex');
+    expect(await read('example.com', io)).toEqual({ ok: false, why: 'web', detail: null });
+    expect(ai.jobs).toHaveLength(1);
+  });
+
   it('has a code project read in its clone, with tools that only read', async () => {
     const root = projects();
     const ai = tools(good(), 'agy');

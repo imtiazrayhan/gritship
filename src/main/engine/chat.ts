@@ -27,7 +27,7 @@ import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
-import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
+import { isEngine, engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
 import { write } from './atomic';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import {
@@ -185,7 +185,7 @@ function messageOf(value: unknown): Message | null {
     by: 'agent',
     at,
     text: words,
-    ...(model === 'agy' || model === 'claude' ? { model } : {}),
+    ...(isEngine(model) ? { model } : {}),
     ...(led ? { led } : {}),
     ...(why && isRecord(failed)
       ? { failed: { why, detail: short(String(failed['detail'] ?? '')) } }
@@ -789,7 +789,7 @@ async function answer(
 ): Promise<{ said: Reply; late?: Promise<Led | null> }> {
   const all = await io.models();
   if (!all?.length) return unanswered(io.now(), 'ai');
-  // agy cannot fetch a page when it runs unattended, so a website is read by Claude Code.
+  // Only Claude Code can restrict web fetches to the hosts of this project.
   const fit = project.repo ? all : all.filter((model) => engineFor(model) === 'claude');
   if (!fit.length) return unanswered(io.now(), 'web');
   const profile = profileOf(folder);

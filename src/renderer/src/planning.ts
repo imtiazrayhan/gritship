@@ -21,7 +21,7 @@ import type {
 import type { Project } from '../../shared/project';
 import { dated } from './adding';
 import { currentLocale, useSystemClock } from './locale';
-import { blocked, trouble } from './reading';
+import { toolName, blocked, trouble } from './reading';
 import type { TASKS } from './route';
 
 /** A number of tasks in words. */
@@ -111,7 +111,7 @@ export function moment(at: string, zone?: string): string {
 export function outcome(last: Ran, zone?: string): string {
   const when = moment(last.at, zone);
   if (!last.ok) return `The run of ${when} added no task. ${reason(last.why, last.detail)}`;
-  const tool = last.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
+  const tool = toolName(last.by);
   // The summary is the AI's own sentence, so it is shown as a quote.
   const words = last.summary ? ` It said: "${last.summary}"` : '';
   return `${tool} did the last run, on ${when}, and added ${count(last.added)}.${words}`;

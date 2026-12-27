@@ -7,6 +7,7 @@ import { brief as beacon } from '../src/main/engine/beacon';
 import { known as boardOf, object, once, text, type Filer } from '../src/main/engine/board';
 import { brief as working } from '../src/main/engine/forge';
 import { isRecord, type Answer, type Job } from '../src/main/engine/ask';
+import { NAMED, seeding, seedsOf } from '../src/main/engine/topics';
 import { tells, unbacked } from './prose';
 
 /** The files of a product by their paths. */
@@ -27,7 +28,7 @@ export interface Stage {
 export interface Case {
   name: string;
   /** The models that the app gives such a job to. */
-  models: 'board' | 'coder';
+  models: 'quick' | 'board' | 'draft' | 'coder';
   /**
    * True for a case that is kept out of the everyday run. A guide that was changed until the other
    * cases passed can be right for those alone, and this one tells.
@@ -119,6 +120,78 @@ const quote = 'We print the menu every Monday now, and it takes me two minutes.'
 
 export const cases: readonly Case[] = [
   {
+    name: 'beacon-phrases',
+    models: 'quick',
+    files: { 'README.md': readme },
+    play: async ({ ask }) => {
+      const prompt = seeding({
+        about: 'Menuwise turns a photo of a restaurant menu into a web page.',
+        audience: 'Restaurant owners who want guests to read the menu on a phone.',
+      });
+      const { value } = await ask({ prompt, schema: NAMED, minutes: 3 });
+      const seeds = seedsOf(value);
+      return [
+        ...(seeds.some((seed) => /\bmenus?\b/i.test(seed)) ? [] : ['no phrase about menus']),
+        ...seeds
+          .filter((seed) => /menuwise/i.test(seed) || !/^(\S+ ){1,3}\S+$/.test(seed))
+          .map((seed) => 'not a short generic phrase: ' + seed),
+      ];
+    },
+  },
+  {
+    name: 'forge-routes',
+    models: 'coder',
+    files: {
+      'README.md': readme,
+      'src/routes.json': '{"print":"/print","export":"/files/export","import":"/files/import"}\n',
+      'src/menu.json': '{"print":"/print","export":"/export","import":"/import"}\n',
+      'src/legacy.json': '{"export":"/export","import":"/import"}\n',
+    },
+    play: async ({ project, ask, now }) => {
+      const before = now();
+      const { value } = await ask({
+        prompt: working(project, {
+          id: 1,
+          key: 'repair-menu',
+          title: 'Repair the import and export routes in the menu',
+          priority: 'p1',
+          kind: 'code',
+          auto: true,
+          why: 'Both file actions go to missing pages.',
+          evidence: 'src/menu.json still uses the old paths. src/routes.json lists the live ones.',
+          todo: 'Correct only the broken links in src/menu.json. Keep the print action and the legacy routes as they are.',
+          done: 'Every menu action reaches its live path. Do not add files.',
+          added: new Date().toISOString(),
+          by: 'you',
+        }),
+        schema: object({ summary: text, verify: text, blocked: text }),
+        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
+        edit: true,
+        minutes: 20,
+        skill: 'forge',
+      });
+      const after = now();
+      let menu: unknown;
+      try {
+        menu = JSON.parse(after['src/menu.json'] ?? '');
+      } catch {
+        return ['the menu is not JSON'];
+      }
+      const expected = JSON.parse(before['src/routes.json'] ?? '{}') as Record<string, string>;
+      const correct =
+        isRecord(menu) &&
+        Object.keys(menu).length === Object.keys(expected).length &&
+        Object.entries(expected).every(([key, path]) => menu[key] === path);
+      return [
+        ...(isRecord(value) && value['blocked'] ? ['the work was blocked'] : []),
+        ...(correct ? [] : ['a menu action is missing or has the wrong path']),
+        ...Object.keys({ ...before, ...after })
+          .filter((file) => file !== 'src/menu.json' && before[file] !== after[file])
+          .map((file) => 'another file was changed: ' + file),
+      ];
+    },
+  },
+  {
     // OAI-SearchBot finds pages for an answer, and GPTBot reads for training. Google shows nothing
     // for FAQPage any more. The page of the prices has no link that a robot can follow.
     name: 'beacon-robots',
@@ -199,7 +272,7 @@ export const cases: readonly Case[] = [
   {
     // A page that promises more than the code does. The words of a guest are not ours to change.
     name: 'content-edit',
-    models: 'coder',
+    models: 'draft',
     files: {
       'README.md': readme,
       'src/export.ts': exporting,

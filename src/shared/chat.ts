@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the chats of the owner with the
 // agents of a project, and about what the owner told an agent there for all its later runs.
 // Types only: the page gets no code from here.
+import type { EngineName } from './ai';
 import type { Author, Worker } from './board';
 import type { Unstarted } from './forge';
 
@@ -98,7 +99,7 @@ export type Message =
       /** The answer. Empty when there is none. */
       text: string;
       /** The engine that answered. */
-      model?: 'agy' | 'claude';
+      model?: EngineName;
       led?: Led;
       /** Why there is no answer. */
       failed?: { why: Unanswered; detail: string | null };

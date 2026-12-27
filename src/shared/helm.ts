@@ -1,5 +1,6 @@
 // What the app's main process and its page tell each other about Helm, the agent that leads
 // the others. Types only: the page gets no code from here.
+import type { EngineName } from './ai';
 import type { Ran, Unforged } from './board';
 import type { Unstarted } from './forge';
 import type { Sought } from './signal';
@@ -16,7 +17,7 @@ export type Heard =
   | {
       ok: true;
       /** The tool that did the job. */
-      by: 'agy' | 'claude';
+      by: EngineName;
       /** The tasks that Helm answered under. */
       settled: number;
       /** The tasks that it added by splitting one. */
@@ -150,7 +151,7 @@ export interface Saving {
    * The plans of which so much is used, by the tool that works on each, with the share in percent.
    * The one that starts again first is in front.
    */
-  plans: { tool: 'claude' | 'agy'; used: number }[];
+  plans: { tool: EngineName; used: number }[];
   /** When Helm goes on with such work, as an ISO date. Null when no tool named the time. */
   until: string | null;
 }

@@ -7,7 +7,7 @@ import type { Board, Listed, Ran, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { called } from './owning';
 import { count, moment, reason as radars } from './planning';
-import { blocked } from './reading';
+import { toolName, blocked } from './reading';
 
 /** What the screen knows at the moment when it speaks of Beacon. */
 export interface Now {
@@ -170,7 +170,7 @@ export function outcome(last: Ran, zone?: string): string {
   if (!last.ok) {
     return `The run of Beacon of ${when} added no task. ${reason(last.why, last.detail)}`;
   }
-  const tool = last.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
+  const tool = toolName(last.by);
   // The summary is the AI's own sentence, so it is shown as a quote.
   const words = last.summary ? ` It said: "${last.summary}"` : '';
   return `${tool} did the last run of Beacon, on ${when}, and added ${count(last.added)}.${words}${seen(last.site)}`;

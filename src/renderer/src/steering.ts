@@ -5,6 +5,7 @@ import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain, Undue } from '../../shared/helm';
 import type { Release } from '../../shared/release';
+import { toolName } from './reading';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, either, given, reason as owns } from './owning';
@@ -162,13 +163,17 @@ const undue = (why: Undue, detail: string | undefined, name: string, pace: Pace)
 const halts = (name: string, fault: string, pace: Pace): string =>
   `Helm gives ${name} no task now, because its work failed ${pace.tries} times in a row with the same fault${quoted(fault)}. Correct that, then have ${name} work on a task. When that goes well, Helm goes on.`;
 
-const PLANS = { claude: 'Claude', agy: 'Gemini' } as const;
+const PLANS = { claude: 'Claude', agy: 'Gemini', codex: 'Codex' } as const;
 
 /** How much is used of the plans of which Helm leaves the rest to the user. */
-const spent = ({ plans: [one, other] }: Saving): string =>
-  one
-    ? `${PLANS[one.tool]}'s weekly limit is ${one.used}% used${other ? `, and ${PLANS[other.tool]}'s ${other.used}%` : ''}`
-    : '';
+const spent = ({ plans }: Saving): string =>
+  plans
+    .map(({ tool, used }, index) => {
+      if (!index) return PLANS[tool] + "'s weekly limit is " + used + '% used';
+      const join = index === plans.length - 1 ? ', and ' : ', ';
+      return join + PLANS[tool] + "'s " + used + '%';
+    })
+    .join('');
 
 /** What Helm does not do because of that, and until when: `what` is "starts no run of Radar". */
 const saving = (what: string, saves: Saving, zone?: string): string =>
@@ -383,7 +388,7 @@ export function told(
   const said: string[] = [];
   if (heard?.ok) {
     const split = heard.added ? ` and added ${count(heard.added)} by a split` : '';
-    const tool = heard.by === 'agy' ? 'Gemini, through agy' : 'Claude Code';
+    const tool = toolName(heard.by, 'Gemini, through agy');
     said.push(`Helm answered under ${count(heard.settled)}${split}, with ${tool}.`);
   } else if (heard) {
     said.push(

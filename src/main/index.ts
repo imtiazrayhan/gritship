@@ -144,7 +144,7 @@ import {
 } from './notify';
 import { pickGitFolder } from './pick';
 import { loadPlace, placeOn, savePlace } from './place';
-import { readPrefs, setNotifications } from './prefs';
+import { readPrefs, setCodex, setNotifications } from './prefs';
 import { endings, kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
@@ -496,6 +496,9 @@ function start(): void {
     return tools.state();
   });
   answer('ai:test-agy', () => testAgy());
+  answer('ai:codex', (on) => {
+    setCodex(on);
+  });
   answer('ai:missing', async () => {
     // Before that, what the Terminal finds would count as missing.
     await path;
@@ -707,7 +710,7 @@ function start(): void {
     }
     freshMenu();
   });
-  onUntried((claude) => notify(untriedNotice(claude)));
+  onUntried((claude, codex) => notify(untriedNotice(claude, codex)));
   // What an agent does at this moment goes to the page as it changes.
   onActing((project) => notifyActing(project, acting(project)));
 

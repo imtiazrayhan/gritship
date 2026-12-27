@@ -1,6 +1,7 @@
 import type { Action } from '../../shared/acting';
-import type { Week } from '../../shared/ai';
+import type { EngineName, Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
+import { engineFor, stronger } from './models';
 import { redacted } from './redact';
 import { guided, lend, type Lent, type Skill } from './skill';
 
@@ -25,8 +26,11 @@ export class Later extends Error {
   until?: string;
 }
 
-/** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
-export type EngineName = 'agy' | 'claude';
+export type { EngineName };
+export { engineFor };
+export const ENGINES = ['agy', 'claude', 'codex'] as const;
+export const isEngine = (value: unknown): value is EngineName =>
+  ENGINES.some((name) => name === value);
 
 /** A JSON Schema, as far as the answers here use one. */
 export interface Schema {
@@ -43,7 +47,7 @@ export interface Job {
   prompt: string;
   /** The shape that the answer must have. */
   schema: Schema;
-  /** One model, or several in the order to try. */
+  /** A pinned model, or a routing list that allows a retry after a rejected light answer. */
   model: string | readonly string[];
   /** The complete list of tools that the model gets. */
   tools?: readonly string[];
@@ -212,11 +216,6 @@ const DOWN: Record<Out, string> = {
   service: 'its service did not answer earlier in this run',
 };
 
-/** Gemini models run through agy, and all other models through Claude Code. */
-export function engineFor(model: string): EngineName {
-  return model.startsWith('gemini-') ? 'agy' : 'claude';
-}
-
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -333,6 +332,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
   const named = typeof job.model === 'string' ? [job.model] : job.model;
   const empty = (model: string) => io.spent?.(engineFor(model)) === true;
   const models = [...named.filter((model) => !empty(model)), ...named.filter(empty)];
+  let steppedUp = false;
   const tried: string[] = [];
   const skill = job.skill ? (io.skill?.(job.skill) ?? null) : null;
   let back: Restore | null = null;
@@ -423,6 +423,14 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
               ? new Date(Date.now() + REST).toISOString()
               : null);
           if (until) io.onSpent?.(engine, until);
+        }
+        // Only a returned answer that failed validation warrants another try on
+        // that plan. Do not spend a second turn on timeouts or quota errors.
+        const retry =
+          typeof job.model !== 'string' && !job.edit && took && !steppedUp && stronger(model);
+        if (retry) {
+          models.splice(n + 1, 0, retry);
+          steppedUp = true;
         }
         const next = models[n + 1];
         io.log(

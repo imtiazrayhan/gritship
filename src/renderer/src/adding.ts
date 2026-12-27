@@ -96,6 +96,7 @@ export function facts(project: Project, zone?: string): { label: string; value: 
 /** What stands in the way of a project that is there. */
 export function next(projects: Project[], ai: AiState): string[] {
   if (ai.claude.ready || projects.every((project) => project.repo)) return [];
+  if (ai.codex?.ready) return ['GritShip can read a website only when Claude Code is connected.'];
   return [
     'agy cannot read the web when it runs by itself. GritShip can read a website only when Claude Code is connected.',
   ];
