@@ -121,7 +121,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, also a job that failed, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign.</dd>
+          <dd>How much of the weekly limit of your Claude plan is used, and the day and time at which that limit starts again. Claude Code has no command that says it. It says it with a job. So the row shows what the last job of Claude Code got while GritShip was open, also a job that failed, and it is not there before such a job. What you used elsewhere since then is not in the number. At 100% the row has a warning sign. From 85% on, <a href="/docs/tasks#weekly-limit">Helm starts nothing by itself</a> on this plan.</dd>
         </div>
       </dl>
       <p>Claude Code is ready when it is new enough and signed in.</p>
@@ -142,7 +142,7 @@
         </div>
         <div>
           <dt>Weekly limit</dt>
-          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, each time GritShip asks the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those. For an account of a company agy names no limit, and the row is not there.</dd>
+          <dd>How much of the weekly limit for the Gemini models is used, and the day and time at which that limit starts again. It comes from the list of your quota, each time GritShip asks the tools. That list also names a limit of five hours, and limits for other models. GritShip shows none of those. For an account of a company agy names no limit, and the row is not there. From 85% on, <a href="/docs/tasks#weekly-limit">Helm starts nothing by itself</a> on this plan either.</dd>
         </div>
       </dl>
       <p>agy is ready when it is signed in and the installed version has passed the limits test.</p>
@@ -220,8 +220,8 @@
       <ul>
         <li>GritShip never asks for the sign-in of an AI tool, and has no field for one. You sign in to a tool in Terminal, and the tool keeps that sign-in itself.</li>
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
-        <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen, writes neither to a file, and knows them no more after you quit.</li>
-        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
+        <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen and where Helm waits for the limit, writes neither to a file, and knows them no more after you quit.</li>
+        <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and where Helm waits for it, and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
         <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
         <li>An API key in your environment is not used. A tool gets <a href="/docs/what-a-job-can-touch#every">a short, fixed list of names</a> out of your environment, and no other. <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> and what would have Claude Code work for another account or another provider are not among them. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
