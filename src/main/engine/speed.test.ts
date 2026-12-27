@@ -96,7 +96,8 @@ describe('a request of the page', () => {
     const found = names[host];
     return found ? Promise.resolve(found) : Promise.reject(new Error('no such name'));
   };
-  const goes = (url: string) => inward(url, hosts, find);
+  const goes = (url: string, proxied: () => Promise<boolean> = () => Promise.resolve(false)) =>
+    inward(url, hosts, find, proxied);
 
   it('does not go to this Mac or into its network, whatever it is for', async () => {
     for (const url of [
@@ -123,14 +124,19 @@ describe('a request of the page', () => {
     expect(asked).toEqual(['rebind.example', 'router.example', 'both.example']);
   });
 
+  it('does not go to a name without an address, unless a proxy can know it', async () => {
+    // The browser would ask once more, and can get an address of this Mac then.
+    expect(await goes('https://nobody.example/')).toBe(true);
+    expect(await goes('https://nobody.example/', () => Promise.resolve(true))).toBe(false);
+    expect(await goes('https://nobody.example/', () => Promise.reject(new Error('no')))).toBe(true);
+  });
+
   it('goes to the internet, and to the site that the owner named wherever that is', async () => {
     for (const url of [
       'https://cdn.example/x.js',
       'http://1.1.1.1/',
       'https://thing.example/',
       'https://www.thing.example/x.png',
-      // Chromium says by itself that there is no such name.
-      'https://nobody.example/',
       // Nothing goes out for these.
       'data:image/png;base64,AAAA',
       'blob:https://thing.example/1',

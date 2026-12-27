@@ -63,8 +63,9 @@ function shutIn({ hosts }: Page): Session {
   // is looked up here for a moment, and so it takes no longer to find the host.
   const find = async (host: string) =>
     (await own.resolveHost(host)).endpoints.map(({ address }) => address);
+  const proxied = async (url: string) => (await own.resolveProxy(url)) !== 'DIRECT';
   own.webRequest.onBeforeRequest(({ url }, answer) => {
-    void inward(url, hosts, find).then((cancel) => answer({ cancel }));
+    void inward(url, hosts, find, proxied).then((cancel) => answer({ cancel }));
   });
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   own.setPermissionCheckHandler(() => false);
