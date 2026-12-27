@@ -23,7 +23,7 @@
     "typecheck": "tsc --noEmit --composite false --incremental --tsBuildInfoFile node_modules/.cache/tsc/node.tsbuildinfo -p tsconfig.node.json && tsc --noEmit --composite false --incremental --tsBuildInfoFile node_modules/.cache/tsc/web.tsbuildinfo -p tsconfig.web.json",
     "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ && prettier --check . --cache",
     "format": "prettier --write .",
-    "test": "vitest run --exclude '.claude/**'"
+    "test": "vitest run --exclude '.claude/**' --exclude 'reference/**'"
   },
   "dependencies": {
     "imapflow": "^2.15.2",
