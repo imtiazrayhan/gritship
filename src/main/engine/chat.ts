@@ -119,6 +119,7 @@ const UNDONE: readonly Undone[] = [
   'kind',
   'ai',
   'fetch',
+  'space',
 ];
 const UNANSWERED: readonly Unanswered[] = ['ai', 'web', 'unread', 'later', 'failed'];
 const WHATS = ['keep', 'run', 'note', 'add', 'begin'] as const;

@@ -680,13 +680,18 @@ describe('what a message leads to', () => {
       led: { did: 'not', what: 'begin', task: 2, why: 'busy', detail: '1' },
     });
 
+    forge(Promise.resolve({ ok: false, why: 'space', detail: null }));
+    expect(last(await said(root, { who: 'forge' }, 'Begin on task 2.', io), 2)).toMatchObject({
+      led: { did: 'not', what: 'begin', task: 2, why: 'space', detail: null },
+    });
+
     let end: (value: Forging) => void = () => {};
     forge(new Promise((done) => (end = done)));
     const after = await said(root, { who: 'forge' }, 'Begin on task 2.', io);
-    expect(last(after, 2)).toMatchObject({ led: { did: 'began', task: 2 } });
+    expect(last(after, 3)).toMatchObject({ led: { did: 'began', task: 2 } });
     end({ ok: false, why: 'ai', detail: null });
     await new Promise((done) => setImmediate(done));
-    expect(last(known('thing', root), 2)).toMatchObject({
+    expect(last(known('thing', root), 3)).toMatchObject({
       led: { did: 'not', what: 'begin', task: 2, why: 'ai', detail: null },
     });
   });
