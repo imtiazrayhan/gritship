@@ -6,6 +6,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Forge can replay a browser workflow you save against each static build and hold automatic deployment for review if it cannot pass.
+
 - Save a product brief in project settings. Review suggestions separately and keep approved facts when the project is read again.
 
 - Helm explains the estimates it uses to break ties between tasks in the weekly plan.

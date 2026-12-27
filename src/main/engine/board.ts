@@ -3,6 +3,7 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
+import { workflowOf } from './workflow';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -530,8 +531,10 @@ export function checksOf(value: unknown): Checks | null {
       });
     }
     if (!steps.length) return null;
+    const workflow = workflowOf(value['workflow']);
     return {
       ran: true,
+      ...(workflow && { workflow }),
       at,
       steps: steps.slice(0, 8),
       left: names(value['left']).slice(0, 8),

@@ -738,7 +738,7 @@ function start(): void {
   // The address from the page is checked where it is read: only a page on the web is asked for.
   answer('release:turn', (name, on, url) => turnRelease(name, on, url));
   // The name from the page is checked there too, because it becomes part of an order to npm.
-  answer('release:script', (name, script) => choose(name, script));
+  answer('release:script', (name, script, workflow) => choose(name, script, undefined, workflow));
   answer('release:url', (name, url) => setUrl(name, url));
   answer('signal:known', (name) => signalOf(name));
   answer('signal:run', (name) => runSignal(name));

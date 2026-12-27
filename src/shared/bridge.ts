@@ -242,7 +242,7 @@ export interface Bridge {
      * Names the script of package.json that tests the live site after a release, or takes it
      * away with an empty name. The switch stays as it is.
      */
-    script(name: string, script: string): Promise<Turned>;
+    script(name: string, script: string, workflow?: string): Promise<Turned>;
     /** Sets or clears the unified Live Website URL for a repo project. */
     url(name: string, url: string): Promise<Turned>;
   };

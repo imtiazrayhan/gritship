@@ -458,6 +458,12 @@
 
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails because of the change. <a href="#alone">A check that fails without the change too</a> does not stop them. No AI is asked, so the checks spend nothing of your AI plan.</p>
+      <p>For an interactive check before deployment, open Forge and find “Browser workflow before release” under Auto-deploy to main. Save up to ten lines. Start with a local path and end with a visible result. For example, this checks a search form on a static build.</p>
+      <pre><code>open /
+fill #search sample
+click #find
+expect @result Example</code></pre>
+      <p>Use # for a unique ID or @ for a unique data-testid. The three fill values sample, name and email enter Example, Test Person and test@example.invalid. An expectation checks visibility and optionally exact text. The browser stays on one page with no internet access. The task shows the failing line or says the workflow could not run. Either holds automatic deployment for review. A pull request can still open. Clear and save to remove the workflow.</p>
       <p>These scripts come from the repo, and an AI has just written in that repo. So GritShip runs them where they can do no harm.</p>
       <ol class="steps">
         <li><p>GritShip has git write a copy of the change into the temporary folder of the Mac. The copy holds the files as Forge left them. The folder of the task is not touched: no package is installed in it, and no check writes in it.</p></li>

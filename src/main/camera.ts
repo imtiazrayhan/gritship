@@ -8,6 +8,8 @@
 import { app, BaseWindow, nativeImage, protocol, session, WebContentsView } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { replay } from './engine/workflow';
+import type { Workflow } from '../shared/workflow';
 import type { Box, Camera, Shot } from './engine/pictures';
 
 const WIDTH = 1280;
@@ -121,7 +123,9 @@ const boxesOf = (said: unknown): Box[] =>
     return [{ left: left ?? 0, top: top ?? 0, right: right ?? 0, bottom: bottom ?? 0 }];
   });
 
-async function once(site: string, page: string): Promise<Shot | null> {
+async function once(site: string, page: string): Promise<Shot | null>;
+async function once(site: string, page: string, flow: Workflow): Promise<number | null>;
+async function once(site: string, page: string, flow?: Workflow): Promise<Shot | number | null> {
   const own = session.fromPartition(PARTITION);
   let bare = false;
   let away = false;
@@ -176,7 +180,7 @@ async function once(site: string, page: string): Promise<Shot | null> {
   // A call over UDP would not go through the proxy.
   contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
 
-  const draw = async (): Promise<Shot | null> => {
+  const draw = async (): Promise<Shot | number | null> => {
     const ask = (code: string): Promise<unknown> =>
       contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]);
     // The debugger answers only when the window has a page.
@@ -192,9 +196,13 @@ async function once(site: string, page: string): Promise<Shot | null> {
     contents.once('did-navigate', (_event, _url, code) => (status = code));
     // The page that is drawn is the one that was asked for, and not where a script sends it.
     const stay = (event: { preventDefault: () => void }) => event.preventDefault();
-    await contents.loadURL(HOME + encodeURI(page));
     contents.on('will-navigate', stay);
+    await contents.loadURL(HOME + encodeURI(page));
     if (status !== 200) return null;
+    if (flow) {
+      const step = await ask(replay(flow));
+      return typeof step === 'number' ? step : null;
+    }
     // At the height of the whole page, what loads or appears on the way down is there too.
     const long = Number(await ask('document.documentElement.scrollHeight'));
     const height = Math.min(MOST, Math.max(HEIGHT, Number.isFinite(long) ? Math.ceil(long) : 0));
@@ -246,6 +254,11 @@ let last: Promise<unknown> = Promise.resolve();
 
 /** Draws one page at a time: all of them share the one session, which knows one folder. */
 export const camera: Camera = {
+  run: (site, flow) => {
+    const run = last.then(() => once(site, flow.page, flow)).catch(() => null);
+    last = run;
+    return run;
+  },
   take: (site, page) => {
     const shot = last.then(() => once(site, page)).catch(() => null);
     last = shot;

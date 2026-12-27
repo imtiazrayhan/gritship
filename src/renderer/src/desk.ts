@@ -228,7 +228,7 @@ export interface Acts {
   reveal(id: number): void;
   openFolder(id: number): void;
   release(on: boolean, url: string): void;
-  script(name: string): void;
+  script(name: string, workflow?: string): void;
   /** Updates the single Live Website URL shared by Page Speed and Auto-deploy. */
   setLiveUrl(url: string): Promise<{ ok: true } | { ok: false; text: string }>;
   serve(what: Source, on: boolean): void;
@@ -861,9 +861,9 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         take({ release: did.release });
         if (!did.ok) say('release', unturned(did.why));
       }),
-    script: (script) =>
+    script: (script, workflow) =>
       void act(['script', true], ['script', text], async () => {
-        const did = await app.release.script(name, script);
+        const did = await app.release.script(name, script, workflow);
         take({ release: did.release });
         if (!did.ok) say('script', unturned(did.why));
       }),

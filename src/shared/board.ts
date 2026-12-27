@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the board of a project: its
 // tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
 // page gets no code from here.
+import type { WorkflowResult } from './workflow';
 import type { EngineName } from './ai';
 import type { Unfetched } from './mail';
 import type { Load, Speed } from './speed';
@@ -141,7 +142,14 @@ export interface Marks {
  * marks. Without it, no mark changed, or no step ran.
  */
 export type Checks =
-  | { ran: true; at: string; steps: Step[]; left: string[]; marks?: Marks | 'unread' }
+  | {
+      ran: true;
+      workflow?: WorkflowResult;
+      at: string;
+      steps: Step[];
+      left: string[];
+      marks?: Marks | 'unread';
+    }
   | { ran: false; at: string; why: Unchecked; detail: string | null; marks?: Marks | 'unread' };
 
 /** Why Forge made no further correction after a check failed. */

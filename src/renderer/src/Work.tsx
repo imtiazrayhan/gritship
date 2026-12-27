@@ -473,6 +473,15 @@ export function Work({
             ) : (
               <>
                 <div className="body">
+                  {checks?.ran && checks.workflow && (
+                    <p className={checks.workflow.status === 'passed' ? 'note' : 'note problem'}>
+                      {checks.workflow.status === 'passed'
+                        ? 'Browser workflow passed.'
+                        : checks.workflow.status === 'failed'
+                          ? 'Browser workflow failed at step ' + checks.workflow.step + '.'
+                          : 'Browser workflow unavailable. Check the static build and starting page.'}
+                    </p>
+                  )}
                   <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
                   {did?.ok && did.regression && (
                     <p className="note">

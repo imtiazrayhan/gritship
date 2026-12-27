@@ -93,6 +93,7 @@ import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } fro
 import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
+import { runWorkflow, workflowHold } from './workflow';
 import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
 import { leaks, leaksIn, places } from './secrets';
 
@@ -1128,13 +1129,23 @@ async function examine(
     // The pictures of an earlier state of the change go first, so none is taken for one of this.
     await fs.promises.rm(ofTask(folder, id), { recursive: true, force: true });
     const tasks = boardOf(project.name, io.root).tasks;
+    let built = false;
     checks = await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to), {
       report: tasks.some((t) => t.id === id && t.defect) || protectedTests(tasks).length > 0,
       alone: (script) => failsAlone(project, folder, id, script, io),
       ...(io.camera
-        ? { built: async (repo) => void (await keepSite(repo, siteOf(folder, id))) }
+        ? {
+            built: async (repo) => {
+              built = await keepSite(repo, siteOf(folder, id));
+            },
+          }
         : {}),
     });
+    const { workflow } = stateOf(folder);
+    if (workflow && checks.ran && !failing(checks)) {
+      const outcome = await runWorkflow(workflow, siteOf(folder, id), built ? io.camera : null);
+      checks = { ...checks, workflow: outcome };
+    }
   } catch (error) {
     checks = {
       ran: false,
@@ -1461,6 +1472,8 @@ async function once(
       after.board.tasks,
       io,
     );
+    const reason = workflowHold(stateOf(folder).workflow, change.checks);
+    if (reason) held.push({ stops: 'release', said: reason });
     if (!secret) return told(weighed(project.name, id, change.at, held, io.root, regression));
     // The owner cannot push this one either, so it is said as what it is, and not as a thing to look at.
     const none = { ok: false, at: new Date().toISOString(), why: 'secret', commit: null } as const;
@@ -1927,9 +1940,13 @@ async function release(
     // that the watch goes on whatever the owner stops: it is what undoes a release that broke.
     if (halted()) return not('failed', new Stopped().message);
     const main = `refs/heads/${sent.base}`;
-    const did = await withCloneLock(clone, () =>
-      inClone(clone, ['push', '--quiet', 'origin', `${sent.commit}:${main}`], 300_000),
-    );
+    const did = await withCloneLock(clone, () => {
+      const current = stateOf(folder);
+      if (!current.on || current.url !== url || halted()) throw new Stopped();
+      const hold = workflowHold(current.workflow, task.forged?.ok ? task.forged.checks : undefined);
+      if (hold) throw new Error(hold);
+      return inClone(clone, ['push', '--quiet', 'origin', `${sent.commit}:${main}`], 300_000);
+    });
     if (did.code !== 0) return not(releaseRefusal(did.err, did.code === 124), replied(did.err));
     const out = {
       ok: true,

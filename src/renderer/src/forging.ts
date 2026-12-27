@@ -764,6 +764,8 @@ export function unturned(why: Unturned): string {
       return 'This is not the address of a page on the web. Type one such as www.your-product.com.';
     case 'down':
       return 'The page gave no answer, or it answered with an error or asked for a sign-in. The switch stays as it was: GritShip tests a release on a page that answers.';
+    case 'workflow':
+      return 'Use a local path, then click, fill or expect. End with an expectation.';
     case 'script':
       return 'This is not the name of a script. Type one as it stands in the package.json of the repo, such as test:live. It has at most 64 letters, digits and the signs : _ . - and does not begin with a dash.';
   }

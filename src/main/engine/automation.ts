@@ -50,6 +50,7 @@ function verified(task: Task, flag: string) {
     review?.read &&
     !review.found.length &&
     checks?.ran &&
+    (!checks.workflow || checks.workflow.status === 'passed') &&
     checks.steps.some((s) => s.name === 'test' && !s.empty) &&
     !checks.marks &&
     !f.held?.length &&

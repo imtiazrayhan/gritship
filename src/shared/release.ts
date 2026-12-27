@@ -17,6 +17,8 @@ export interface Release {
    * site after a release. Not there when the owner named none.
    */
   script?: string;
+  /** Optional single-page browser check for the local build. */
+  workflow?: string;
 }
 
 /** Why the switch was not turned, or the script not taken. */
@@ -30,7 +32,8 @@ export type Unturned =
   /** The page did not answer. A release could not be tested on it. */
   | 'down'
   /** What was typed cannot be the name of the script that tests a release. */
-  | 'script';
+  | 'script'
+  | 'workflow';
 
 /**
  * What a turn of the switch did, or a change of the script. `release` is the switch as it is

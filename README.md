@@ -138,6 +138,17 @@ GritShip verifies the public live page you provide when adding a repository. If 
 3. The live site is tested after the release.
 4. A release that fails that test is undone automatically.
 
+**Check a browser workflow before release.** In Forge, open **Auto-deploy to main** and save a workflow for your static build. For example, if your search field has the ID `search`, the button has the ID `find` and the result has `data-testid="result"`, try this.
+
+```text
+open /
+fill #search sample
+click #find
+expect @result Example
+```
+
+Use one local page, up to ten lines, unique IDs (`#`) or test IDs (`@`), and a final `expect` for visibility or exact text. The synthetic inputs `sample`, `name` and `email` type “Example”, “Test Person” and “test@example.invalid”. Leave out private data. The isolated browser has no network access and stays on that page. A missing static build, a failure or a changed workflow holds automatic deployment for review. A branch and pull request can still be made. The task shows the result when you run checks. Clear and save to remove the workflow.
+
 **Confirm the deployment.** Configure the live HTTPS page to return `X-GritShip-Commit` with the full 40- or 64-character Git ID of the build serving the response. Use its final origin. A successful HTTP response checks availability. Only a matching revision confirms the build for automatic PostHog experiments, including previously saved tasks. The host supplies this evidence. Use an owner-selected live test to check the behavior itself. A different reported build skips the script and needs review. If the header is absent the usual live script and rollback rules still apply.
 
 For up to a day Helm can confirm a delayed deployment during scheduled rounds while auto-deploy is on, for the latest release without a live script. Restarting an interrupted watch never repeats a push, script or undo. Review an interrupted script yourself.

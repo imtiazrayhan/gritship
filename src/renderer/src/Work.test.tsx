@@ -46,6 +46,16 @@ const drawn = (forged: Forged, step: Forge['step'] = null) => {
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)</g)].map(([, on]) => on);
 
 describe('Next and Work', () => {
+  it('identifies the failed workflow step', () => {
+    const checks = {
+      ran: true,
+      at,
+      left: [],
+      steps: [{ name: 'build', ok: true, out: null, secs: 1 }],
+      workflow: { status: 'failed', step: 3 },
+    };
+    expect(drawn(change({ checks }))).toContain('Browser workflow failed at step 3.');
+  });
   it('links a related defect and distinguishes an unfinished search from a completed one', () => {
     const checks = {
       ran: true,

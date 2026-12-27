@@ -30,6 +30,12 @@ const field = (html: string) => /<input id="proof"[^>]*>/.exec(html)?.[0];
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]+)</g)].map(([, on]) => on);
 
 describe('Launch', () => {
+  it('shows the saved browser workflow and flags invalid steps', () => {
+    expect(drawn({ on: false, url, workflow: 'open /docs\nexpect #done' })).toContain(
+      'open /docs\nexpect #done</textarea>',
+    );
+    expect(drawn({ on: true, url, workflow: 'invalid' })).toContain('aria-invalid="true"');
+  });
   it('says what a script of the owner is above its field, before one is named', () => {
     const release = { on: false, url: null };
     const html = drawn(release);

@@ -4001,6 +4001,80 @@ describe('the push', () => {
         open,
       });
 
+    it.each([0, 2, null])(
+      'only releases after a passing local workflow, result %s',
+      async (step) => {
+        const at = projects();
+        signed();
+        on(at);
+        const before = tip(at);
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+        );
+        const camera: Camera = {
+          take: async () => null,
+          jpeg: () => Buffer.alloc(0),
+          run: async (site, flow) => {
+            expect(flow.page).toBe('/');
+            expect(fs.readFileSync(path.join(site, 'index.html'), 'utf8')).toBe('new');
+            return step;
+          },
+        };
+        const check: Io['check'] = async (fill, options) => {
+          const result = await checks().check(fill);
+          if (step !== null) {
+            const repo = temp('gritship-built-');
+            fs.mkdirSync(path.join(repo, 'dist'));
+            fs.writeFileSync(path.join(repo, 'dist', 'index.html'), 'new');
+            await options?.built?.(repo);
+          }
+          return result;
+        };
+        await work('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts({ edit: fixLink }, { value: fine }).ask,
+          check,
+          camera,
+          look: live(true).look,
+          pause: waits().pause,
+          online: async () => true,
+          open: gh().open,
+        });
+        expect(tip(at) !== before).toBe(step === 0);
+        expect(at.task(1)?.forged).toMatchObject({
+          checks: {
+            workflow: { status: step === 0 ? 'passed' : step === null ? 'unavailable' : 'failed' },
+          },
+        });
+        if (step !== 0)
+          expect(at.task(1)?.forged).toMatchObject({
+            held: [{ stops: 'release', said: expect.stringContaining('browser workflow') }],
+          });
+      },
+    );
+
+    it('rechecks the browser requirement after the live preflight', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const page = live(true);
+      page.look = async () => {
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url, workflow: 'open /\nexpect #ready' }),
+        );
+        return true;
+      };
+      await releasing(at, page);
+      expect(tip(at)).toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { ok: false, detail: expect.stringContaining('browser workflow') },
+      });
+    });
+
     it('records the last revision served, even if an earlier poll had the expected commit', async () => {
       const at = projects();
       signed();

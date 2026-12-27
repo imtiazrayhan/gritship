@@ -110,7 +110,8 @@ const bridge: Bridge = {
   release: {
     known: (name) => ipcRenderer.invoke('release:known', name),
     turn: (name, on, url) => ipcRenderer.invoke('release:turn', name, on, url),
-    script: (name, script) => ipcRenderer.invoke('release:script', name, script),
+    script: (name, script, workflow) =>
+      ipcRenderer.invoke('release:script', name, script, workflow),
     url: (name, url) => ipcRenderer.invoke('release:url', name, url),
   },
   signal: {

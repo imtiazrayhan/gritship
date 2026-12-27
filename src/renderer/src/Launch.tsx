@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Release } from '../../shared/release';
+import { exampleWorkflow, parseWorkflow, workflowLimit } from '../../shared/workflow';
 import { mandate, proof } from './forging';
 import { More, Paragraphs, PLAIN, Said, Switch } from './Parts';
 import { SAME_AS_SPEED } from './serving';
@@ -17,15 +18,18 @@ function Proof({
   /** Why the last name was not taken, when it was not. */
   said: string | null;
   /** Saves the name of the script. An empty one takes the script away. */
-  choose: (script: string) => void;
+  choose: (script: string, workflow?: string) => void;
 }) {
   // The name as the user types it. It starts as the one that was saved.
   const [script, setScript] = useState(release.script ?? '');
-  const able = !doing && script.trim() !== (release.script ?? '');
+  const [workflow, setWorkflow] = useState(release.workflow ?? '');
+  const invalid = !!workflow.trim() && !parseWorkflow(workflow);
+  const changed = workflow.trim() !== (release.workflow ?? '');
+  const able = !doing && !invalid && (changed || script.trim() !== (release.script ?? ''));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (able) choose(script);
+    if (able) choose(script, changed ? workflow : undefined);
   };
 
   return (
@@ -44,6 +48,36 @@ function Proof({
           {...PLAIN}
           disabled={doing}
         />
+        <label htmlFor="workflow">Browser workflow before release</label>
+        <p className="hint">
+          Optional. Runs on one page of your static build without internet access. A failure or
+          missing build holds automatic releases for review. Clear to remove.
+        </p>
+        <More title="How to write a workflow">
+          <p className="hint">
+            Start with open and a local path. Use # for an ID or @ for a data-testid. Each target
+            must be unique. Fill accepts sample, name or email for synthetic values. End with expect
+            and a visible target. Optional text must match exactly. Use up to ten lines. Leave out
+            private data.
+          </p>
+          <pre>{exampleWorkflow}</pre>
+        </More>
+        <textarea
+          id="workflow"
+          value={workflow}
+          placeholder={exampleWorkflow}
+          rows={4}
+          maxLength={workflowLimit}
+          disabled={doing}
+          aria-invalid={invalid}
+          spellCheck={false}
+          onChange={(event) => setWorkflow(event.target.value)}
+        />
+        {invalid && (
+          <p role="alert" className="note problem">
+            Use a local path, then click, fill or expect. End with an expectation.
+          </p>
+        )}
         <div className="row">
           <button type="submit" className="button" disabled={!able}>
             Save
@@ -92,7 +126,7 @@ export function Launch({
   saving: boolean;
   /** Why the last name of a script was not taken, when it was not. */
   unnamed: string | null;
-  choose: (script: string) => void;
+  choose: (script: string, workflow?: string) => void;
   /** The address of Settings, where the part "Page speed" is. */
   settings: string;
 }) {
