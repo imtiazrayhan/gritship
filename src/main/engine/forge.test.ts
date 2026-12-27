@@ -2241,6 +2241,32 @@ describe('the second reading', () => {
     });
   });
 
+  it('keeps no key that the reader quotes, also when nothing is corrected', async () => {
+    const at = projects();
+    const key = `sk_live_${'a1B2'.repeat(6)}`;
+    const marked: Checks = {
+      ...passed,
+      marks: { changed: [{ name: 'com.example.sync', off: true, was: false }], more: 0 },
+    };
+    const found = [`README.md: the key ${key} must not be in it.`];
+    const ai = acts({ edit: fixLink }, { value: { right: false, found } });
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(marked).check,
+    });
+
+    expect(at.task(1)?.forged).toMatchObject({
+      review: read({
+        found: ['README.md: the key sk_live_[secret] must not be in it.'],
+        then: 'marks',
+      }),
+    });
+    expect(fs.readFileSync(path.join(at.root, 'thing', 'board.json'), 'utf8')).not.toContain(key);
+  });
+
   it('sends what was found back when the list of background services could not be read', async () => {
     const at = projects();
     const unread: Checks = { ...passed, marks: 'unread' };

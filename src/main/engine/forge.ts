@@ -73,6 +73,7 @@ import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
+import { redact } from './redact';
 import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
 import { leaks, leaksIn, places } from './secrets';
 
@@ -564,10 +565,10 @@ export function review(
   ].join('\n\n');
 }
 
-/** What a reader named as wrong, as text that can be kept. */
+/** What a reader named as wrong, as text that can be kept. A reader can quote a key of the change. */
 const foundIn = (value: unknown): string[] =>
   (isRecord(value) && Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
-    .map((one) => lines(one, 600))
+    .map((one) => lines(typeof one === 'string' ? redact(one) : one, 600))
     .filter(Boolean)
     .slice(0, FOUND);
 
