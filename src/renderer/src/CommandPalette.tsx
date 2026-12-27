@@ -1,7 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { Agent } from '../../shared/agents';
+import type { Task } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { nameOf, roleOf } from './Parts';
 import { FIVE, hashOf, to } from './route';
+import { has } from './search';
 
 export interface PaletteItem {
   id: string;
@@ -9,12 +12,21 @@ export interface PaletteItem {
   sub?: string;
   shortcut?: string;
   href: string;
+  /** True for what shows only once something is typed: there can be hundreds of them. */
+  sought?: true;
+}
+
+/** What the palette can open in the active project beside its screens. */
+export interface Inside {
+  tasks: readonly Pick<Task, 'id' | 'title' | 'closed'>[];
+  agents: readonly Pick<Agent, 'id' | 'name'>[];
 }
 
 /** Builds the list of quick-jump commands available for the active project and workspace. */
 export function buildCommands(
   projects: readonly Project[],
   activeProject: Project | null,
+  { tasks, agents }: Inside = { tasks: [], agents: [] },
 ): PaletteItem[] {
   const items: PaletteItem[] = [];
   if (activeProject) {
@@ -89,6 +101,9 @@ export function buildCommands(
         href: to(p, { on: 'agent', who }),
       });
     }
+    for (const { id, name } of agents) {
+      items.push({ id: `agent-${id}`, label: name, sub: p, href: to(p, { on: 'agent', who: id }) });
+    }
   }
   for (const project of projects) {
     if (project.name === activeProject?.name) continue;
@@ -109,17 +124,40 @@ export function buildCommands(
       href: hashOf({ at: 'preferences' }),
     },
   );
+  if (activeProject) {
+    // The open ones first.
+    for (const one of [...tasks].sort((a, b) => Number(!!a.closed) - Number(!!b.closed))) {
+      items.push({
+        id: `task-${one.id}`,
+        label: one.title,
+        sub: one.closed ? `Task ${one.id}, closed` : `Task ${one.id}`,
+        href: to(activeProject.name, { on: 'task', id: one.id }),
+        sought: true,
+      });
+    }
+  }
   return items;
 }
 
-/** Filters palette items by case-insensitive substring match against label or subtitle. */
+/**
+ * The palette items that have every word of the query in their label or subtitle. The best one is
+ * the first, because Enter opens it: the task of a number, then a label that begins with the
+ * query, then one with a word that does. A task comes after what is always there: a title of a
+ * task must not stand in the way to the screen "Settings".
+ */
 export function filterCommands(items: readonly PaletteItem[], query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
-  if (!q) return [...items];
-  return items.filter(
-    (item) =>
-      item.label.toLowerCase().includes(q) || (item.sub?.toLowerCase().includes(q) ?? false),
-  );
+  if (!q) return items.filter((item) => !item.sought);
+  const number = /^(?:task )?#?(\d+)$/.exec(q)?.[1];
+  const rank = ({ id, label, sought }: PaletteItem) => {
+    if (id === `task-${number}`) return 0;
+    const text = ` ${label.toLowerCase()}`;
+    if (!text.includes(` ${q}`)) return 5;
+    return (text.startsWith(` ${q}`) ? 1 : 2) + (sought ? 2 : 0);
+  };
+  return items
+    .filter((item) => has(`${item.label} ${item.sub ?? ''}`, number ?? q))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 /** Native macOS-style ⌘K Command Palette for instant keyboard navigation across GritShip. */
@@ -143,6 +181,7 @@ function Palette({
 }: Omit<Parameters<typeof CommandPalette>[0], 'open'>) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  const [inside, setInside] = useState<Inside>();
   const box = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const id = useId();
@@ -156,7 +195,22 @@ function Palette({
     return () => dialog?.close();
   }, []);
 
-  const matches = filterCommands(buildCommands(projects, activeProject), query);
+  const name = activeProject?.name;
+  useEffect(() => {
+    if (!name) return;
+    let shut = false;
+    const { board, agents } = window.gritship;
+    // Without them the palette still opens every screen.
+    void Promise.all([board.known(name), agents.known(name)]).then(
+      ([{ tasks }, { agents }]) => shut || setInside({ tasks, agents }),
+      () => {},
+    );
+    return () => {
+      shut = true;
+    };
+  }, [name]);
+
+  const matches = filterCommands(buildCommands(projects, activeProject, inside), query);
   const safeIndex = Math.min(index, Math.max(0, matches.length - 1));
 
   useEffect(() => {
@@ -192,8 +246,8 @@ function Palette({
         aria-activedescendant={matches.length > 0 ? `${id}-${safeIndex}` : undefined}
         aria-autocomplete="list"
         className="palette-input"
-        aria-label="Jump to screen, agent, or project"
-        placeholder="Jump to a screen, agent, or project…"
+        aria-label="Jump to screen, task, agent, or project"
+        placeholder="Jump to a screen, task, agent, or project…"
         spellCheck={false}
         value={query}
         onChange={(event) => {
@@ -247,7 +301,7 @@ function Palette({
         </ul>
       ) : (
         <p className="palette-empty" role="status">
-          No matching command.
+          Nothing matches.
         </p>
       )}
     </dialog>
