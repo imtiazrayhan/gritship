@@ -162,7 +162,7 @@ describe('the words under the numbers', () => {
     const helm = (more: object = {}, on = true) =>
       ({
         on,
-        pace: { day: 3 },
+        pace: { day: 3, tries: 3 },
         forge: { on: true, next: 14, today: 2, again: null, ...more },
       }) as Helm;
 
@@ -171,6 +171,7 @@ describe('the words under the numbers', () => {
     expect(gives(helm({ today: 3 }))).toBe('No more today');
     expect(gives(helm({ next: null }))).toBe('No open task fits now');
     expect(gives(helm({ again: at(25, '14:20') }))).toBe('Helm waits until 14:20');
+    expect(gives(helm({ stopped: 'EACCES' }))).toBe('Helm stopped after 3 failures');
     expect(gives(helm({ on: false }))).toBe('Helm gives Forge no tasks');
     expect(gives(helm({}, false))).toBe('Helm is off');
   });

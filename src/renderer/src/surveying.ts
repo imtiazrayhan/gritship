@@ -12,7 +12,7 @@ import { currentLocale } from './locale';
 import { clock } from './planning';
 import { blocked, follows, promise } from './reading';
 import { whoIs, type Who } from './route';
-import { UNTIL } from './steering';
+import { failedFor, UNTIL } from './steering';
 import { numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
@@ -160,6 +160,7 @@ export function landing(
 export function gives({ on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>): string {
   if (!on) return 'Helm is off';
   if (!forge.on) return 'Helm gives Forge no tasks';
+  if (forge.stopped) return failedFor(pace);
   const left = pace.day - forge.today;
   if (left < 1) return 'No more today';
   if (forge.next === null) return 'No open task fits now';

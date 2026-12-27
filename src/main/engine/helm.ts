@@ -51,7 +51,7 @@ import { told } from './direct';
 import { endOf, known as forgeOf, mend, work, workContent } from './forge';
 import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
-import { list, projectsRoot } from './project';
+import { gitRefusal, list, projectsRoot } from './project';
 import { radar } from './radar';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 
@@ -259,11 +259,64 @@ type Timer = 'radar' | 'beacon' | 'signal';
 /** An agent whose runs Helm starts. One of the owner is named by its number. */
 type Runner = Timer | number;
 
+/**
+ * A fault that ended the work of an agent, and how many times in a row it did. Only one that
+ * stays: a used-up limit, a network that is away and a full disk pass without a change here.
+ */
+interface Fault {
+  /** The words of the program that named it. */
+  why: string;
+  times: number;
+  /** When it came last, as an ISO date, and in which start of the app: see `STARTED`. */
+  at: string;
+  start: number;
+}
+
 /** How many times in a row Helm had an agent run for one run that was due, and it failed. */
 interface Tries {
-  who: Runner;
+  /** `forge` and `content` stand for the tasks that Helm gives Forge and Beacon. For them only the fault counts. */
+  who: Runner | Field;
   failed: number;
+  fault?: Fault;
 }
+
+/** The two kinds of tasks that Helm gives, as the rounds name them. */
+type Field = 'forge' | 'content';
+
+/**
+ * When this start of the app began. A fault that stopped an agent in an earlier start gets one more
+ * try: a new version, or a tool that was installed since, can have ended it.
+ */
+const STARTED = Date.now();
+
+/** Words of a failure that passes by itself, or that GritShip looks for before it begins. */
+const PASSES = /ENOSPC|no space left|EMFILE|too many open files/i;
+
+/** The fault after one more failure with these words. Null for a failure that passes by itself. */
+function faultOf(before: Fault | undefined, why: string | null, now: Date): Fault | null {
+  if (!why || PASSES.test(why) || gitRefusal(why) === 'offline') return null;
+  // The number of a task, a port or a time is another one each time.
+  const words = (text: string) => text.replace(/\d+/g, '');
+  const times = before && words(before.why) === words(why) ? before.times + 1 : 1;
+  return { why, times, at: now.toISOString(), start: STARTED };
+}
+
+/** The fault that keeps Helm from starting an agent, or null. Work that went well since then settles it. */
+function stopOf(who: Runner | Field, tries: readonly Tries[], well: (at: string) => boolean) {
+  const fault = tries.find((one) => one.who === who)?.fault;
+  return fault && fault.times >= PACE.tries && fault.start === STARTED && !well(fault.at)
+    ? fault.why
+    : null;
+}
+
+/** True when an agent left a change of this kind of task after a moment, whoever had it work. */
+const madeSince = (tasks: readonly Task[], field: Field) => (at: string) =>
+  tasks.some(
+    (task) =>
+      (kindOf(task) === 'content') === (field === 'content') &&
+      task.forged?.ok &&
+      Date.parse(task.forged.at) > Date.parse(at),
+  );
 
 /** The same number for an agent whose last run is `last`. A run that went well settles it, whoever started that. */
 const failedOf = (who: Runner, last: Ran | Sought | null, tries: readonly Tries[]): number =>
@@ -280,6 +333,8 @@ function after(
   hours: number,
   tries: readonly Tries[],
 ): Due {
+  const stopped = stopOf(who, tries, () => last?.ok === true);
+  if (stopped) return { ok: false, why: 'stopped', detail: stopped };
   const failed = failedOf(who, last, tries);
   const wait = failed > 0 && failed < PACE.tries ? PACE.retry * 60_000 : hours * 3_600_000;
   return { ok: true, at: last && new Date(Date.parse(last.at) + wait).toISOString() };
@@ -575,10 +630,21 @@ function startOf(value: unknown): Start | null {
 
 function triesOf(value: unknown): Tries | null {
   if (!isRecord(value) || !count(value['failed'])) return null;
-  const { who, failed } = value;
-  return who === 'radar' || who === 'beacon' || who === 'signal' || count(who)
-    ? { who, failed }
-    : null;
+  const { who, failed, fault } = value;
+  const named =
+    who === 'radar' ||
+    who === 'beacon' ||
+    who === 'signal' ||
+    who === 'forge' ||
+    who === 'content' ||
+    count(who);
+  if (!named) return null;
+  if (!isRecord(fault)) return { who, failed };
+  const { times, at, start } = fault;
+  const why = line(fault['why'], 300);
+  return why && count(times) && isDate(at) && count(start)
+    ? { who, failed, fault: { why, times, at, start } }
+    : { who, failed };
 }
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
@@ -919,11 +985,12 @@ async function giveTask(
       : forgeOf(project.name, io.root).task !== null;
   if (busy) return null;
   if (readingOf(project.name, io.root).reading) return null;
-  const roundField = kind === 'content' ? 'content' : 'forge';
+  const roundField: Field = kind === 'content' ? 'content' : 'forge';
   if (!force && pause(saved.rounds, io.now(), roundField)) return null;
   const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
   if (todayOf(starts, io.now()) >= PACE.day) return null;
   const { tasks } = boardOf(project.name, io.root);
+  if (stopOf(roundField, saved.tries, madeSince(tasks, roundField))) return null;
   const cut = cutOff(folder, tasks, starts, kind);
   const task = cut ?? pick(tasks, starts, kind);
   if (!task) return null;
@@ -958,8 +1025,25 @@ async function giveTask(
     why: 'failed',
     detail: short(reason(error)),
   }));
+  /** Counts work that failed with a fault, and forgets the faults before it once the agent worked. */
+  const tally = (why: string | null, worked: boolean) => {
+    // The owner stopped the project. Nothing failed.
+    if (halted()) return;
+    const latest = load(folder);
+    const before = latest.tries.find((one) => one.who === roundField)?.fault;
+    const fault = worked ? undefined : (faultOf(before, why, io.now()) ?? before);
+    if (!fault && !before) return;
+    const others = latest.tries.filter((one) => one.who !== roundField);
+    const tries = fault ? [...others, { who: roundField, failed: 0, fault }] : others;
+    save(folder, { ...latest, tries });
+  };
   if (did.ok) {
-    const end = endOf(did.board.tasks.find((one) => one.id === task.id)?.forged);
+    const left = did.board.tasks.find((one) => one.id === task.id)?.forged;
+    const end = endOf(left);
+    tally(
+      end === 'failed' && left?.ok === false ? left.detail : null,
+      !/^(failed|later)$/.test(end),
+    );
     // Without an AI nobody worked on the task, so it can be given again. The try still counts
     // for the day: a model may have worked and given an answer that could not be used.
     note(end === 'later' ? start : { ...start, ended: true });
@@ -967,6 +1051,7 @@ async function giveTask(
   }
   // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
   note(cut && did.why !== 'ai' && did.why !== 'busy' ? { ...start, ended: true } : null);
+  tally(did.why === 'failed' ? did.detail : null, false);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
   return { ok: false, task: task.id, why: did.why, detail: did.detail };
@@ -1012,18 +1097,22 @@ async function attempt<T extends Ran | Sought>(
   who: Runner,
   { name }: Project,
   folder: string,
-  { root }: Io,
+  { root, now }: Io,
   run: () => Promise<T | null>,
 ): Promise<T | null> {
   const before = lastOf(who, name, root);
   const ran = await run();
-  if (!halted() && begun(ran, lastOf(who, name, root))?.ok === false) {
+  const ended = begun(ran, lastOf(who, name, root));
+  if (!halted() && ended?.ok === false) {
     const saved = load(folder);
     const failed = failedOf(who, before, saved.tries);
     const others = saved.tries.filter((one) => one.who !== who);
+    const last = before?.ok === false ? saved.tries.find((one) => one.who === who) : undefined;
+    const why = ended.why === 'failed' ? ended.detail : null;
+    const fault = faultOf(last?.fault, why, now()) ?? last?.fault;
     // After the last try the run counted. So this one is the first try for the next that was due.
-    const tries = [...others, { who, failed: failed < PACE.tries ? failed + 1 : 1 }];
-    save(folder, { ...saved, tries });
+    const next = { who, failed: failed < PACE.tries ? failed + 1 : 1, ...(fault ? { fault } : {}) };
+    save(folder, { ...saved, tries: [...others, next] });
   }
   return ran;
 }
@@ -1031,7 +1120,11 @@ async function attempt<T extends Ran | Sought>(
 /** Forgets the tries of each agent that ran well since then, or that is gone. */
 function forget({ name }: Project, folder: string, root: string): void {
   const saved = load(folder);
-  const tries = saved.tries.filter(({ who }) => lastOf(who, name, root)?.ok === false);
+  const tries = saved.tries.filter(({ who, fault }) =>
+    who === 'forge' || who === 'content'
+      ? fault && !madeSince(boardOf(name, root).tasks, who)(fault.at)
+      : lastOf(who, name, root)?.ok === false,
+  );
   if (tries.length < saved.tries.length) save(folder, { ...saved, tries });
 }
 
@@ -1216,6 +1309,11 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const contentAgain = pause(rounds, now, 'content');
   const first = firsts.get(folder);
   const open = asked(project, folder, root);
+  /** The fault for which Helm gives an agent no task now, when there is one. */
+  const stopped = (field: Field) => {
+    const why = stopOf(field, tries, madeSince(tasks, field));
+    return why ? { stopped: why } : {};
+  };
   return {
     on,
     busy: going.has(folder),
@@ -1232,6 +1330,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
       next: next?.id ?? null,
       today: todayOf(starts, now),
       again: pause(rounds, now, 'forge'),
+      ...stopped('forge'),
     },
     ...(project.repo &&
     (beacon || contentNext !== null || contentToday > 0 || contentAgain !== null)
@@ -1241,6 +1340,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
             next: contentNext?.id ?? null,
             today: contentToday,
             again: contentAgain,
+            ...stopped('content'),
           },
         }
       : {}),
@@ -1313,6 +1413,24 @@ export function known(name: unknown, root = projectsRoot, now = new Date()): Hel
   return project ? helmOf(path.join(root, project.name), project, root, now) : nothing();
 }
 
+/** The tries of an agent without its fault. What is left counts for the pace of its runs alone. */
+const unstopped = ({ who, failed }: Tries): Tries[] =>
+  who === 'forge' || who === 'content' ? [] : [{ who, failed }];
+
+/**
+ * Has Helm start an agent of the owner again that a fault stopped: the owner changed what it does,
+ * or how often it runs.
+ */
+export function anew(name: unknown, id: unknown, root = projectsRoot): void {
+  const project = find(name, root);
+  if (!project) return;
+  const folder = path.join(root, project.name);
+  const saved = load(folder);
+  if (!saved.tries.some((one) => one.who === id && one.fault)) return;
+  const tries = saved.tries.flatMap((one) => (one.who === id ? unstopped(one) : [one]));
+  save(folder, { ...saved, tries });
+}
+
 /** Turns one of the switches of a project. Only a plain yes switches it on. */
 function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: string): Helm {
   const project = find(name, root);
@@ -1321,6 +1439,14 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
   // An owner who turns a switch has chosen, and no start turns it another way later.
   const saved = { ...load(folder), [what]: to === true };
   delete saved.owed;
+  // A switch that is turned on is a new start for what it stands for.
+  if (to === true) {
+    saved.tries = saved.tries.flatMap((one) =>
+      what === 'on' || one.who === what || (what === 'beacon' && one.who === 'content')
+        ? unstopped(one)
+        : [one],
+    );
+  }
   if (what === 'forge') delete saved.asks;
   save(folder, saved);
   return helmOf(folder, project, root, new Date());

@@ -60,6 +60,7 @@ import {
 } from './engine/forge';
 import {
   agree,
+  anew,
   known as helmOf,
   pauseAll,
   round,
@@ -519,9 +520,15 @@ function start(): void {
   // compared with the numbers on the record, and only the words for how often, the names of the
   // two services and a plain yes are taken.
   answer('agents:add', (name, words) => addAgent(name, words));
-  answer('agents:change', (name, id, words) => changeAgent(name, id, words));
+  answer('agents:change', (name, id, words) => {
+    anew(name, id);
+    return changeAgent(name, id, words);
+  });
   answer('agents:remove', (name, id) => removeAgent(name, id));
-  answer('agents:pace', (name, id, often) => paceAgent(name, id, often));
+  answer('agents:pace', (name, id, often) => {
+    anew(name, id);
+    return paceAgent(name, id, often);
+  });
   answer('agents:reads', (name, id, what, on) => readsAgent(name, id, what, on));
   answer('agents:run', (name, id) => startAgent(name, id));
   answer('helm:known', (name) => helmOf(name));

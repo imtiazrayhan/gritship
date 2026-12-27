@@ -17,6 +17,7 @@ import { currentScope, Stopped, stopScope, withScope } from './exec';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
+  anew,
   AT_ONCE,
   brief,
   due,
@@ -2952,6 +2953,175 @@ describe('a run that Helm started and that failed', () => {
       [{ who: 'forge', failed: 1 }],
     ]) {
       expect(after(tries), JSON.stringify(tries)).toBe(week);
+    }
+  });
+});
+
+describe('an agent that fails again and again with the same fault', () => {
+  const ioFor = (
+    root: string,
+    forge: { start: (name: string, id: number) => Promise<Forging> },
+  ) => ({
+    root,
+    models: both,
+    ask: tools({ tasks: [] }).ask,
+    radar: radar(root).start,
+    forge: forge.start,
+  });
+  const at = (hours: number) => new Date(noon.getTime() + hours * 3_600_000);
+  const FAULT = 'EACCES: permission denied, open board.json';
+  const put = (root: string, what: string, value: object) =>
+    fs.writeFileSync(path.join(root, 'thing', `${what}.json`), JSON.stringify(value));
+
+  /** Has Radar be due at one moment after the other, each run with the next of these ends. */
+  async function runs(root: string, ends: readonly (string | null)[], helm = { round }, from = 0) {
+    const got: number[] = [];
+    for (const [n, why] of ends.entries()) {
+      const when = at(24 * (from + n));
+      const last: Ran = why
+        ? { ok: false, at: when.toISOString(), why: 'failed', detail: why }
+        : { ...twoAdded, at: when.toISOString() };
+      const io = {
+        ...{ root, models: both, ask: tools({ tasks: [] }).ask, now: () => when },
+        radar: (name: string) => {
+          got.push(from + n);
+          return radar(root, last).start(name);
+        },
+      };
+      await helm.round('thing', io, false);
+    }
+    return got;
+  }
+
+  it('is not started again by Helm after the third time, and the screen gets the fault', async () => {
+    const root = projects();
+    putBoard(root, [], null);
+    turn('thing', true, root);
+
+    expect(await runs(root, Array<string>(6).fill(FAULT))).toEqual([0, 1, 2]);
+
+    expect(known('thing', root).radar.next).toEqual({ ok: false, why: 'stopped', detail: FAULT });
+    // What the owner starts always runs, and one that goes well has Helm go on.
+    await radar(root, { ...twoAdded, at: at(200).toISOString() }).start('thing');
+    expect(known('thing', root).radar.next).toMatchObject({ ok: true });
+    expect(await runs(root, [FAULT, FAULT], undefined, 20)).toEqual([20, 21]);
+  });
+
+  it('is started on after other faults, and after one that passes by itself', async () => {
+    const every = async (ends: (string | null)[]) => {
+      const root = projects();
+      putBoard(root, [], null);
+      turn('thing', true, root);
+      return (await runs(root, ends)).length;
+    };
+
+    expect(await every([FAULT, FAULT, 'Something else.', FAULT, FAULT])).toBe(5);
+    expect(await every([FAULT, FAULT, null, FAULT, FAULT])).toBe(5);
+    expect(await every(Array<string>(5).fill('ENOSPC: no space left on device, write'))).toBe(5);
+    expect(await every(Array<string>(5).fill('fatal: Could not resolve host: github.com'))).toBe(5);
+    // A number in the words is another one each time.
+    expect(await every([1, 2, 3, 4, 5].map((id) => `task-${id} is locked`))).toBe(3);
+  });
+
+  it('gets one more try after the app was started anew', async () => {
+    const root = projects();
+    putBoard(root, [], null);
+    turn('thing', true, root);
+    await runs(root, [FAULT, FAULT, FAULT]);
+    vi.resetModules();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const helm = await import('./helm');
+    vi.restoreAllMocks();
+
+    expect(await runs(root, [FAULT, FAULT, FAULT], helm, 10)).toEqual([10]);
+  });
+
+  it('is started again when the owner turns its switch on, or the one of Helm', async () => {
+    const root = projects();
+    const stopped = () => known('thing', root).radar.next.ok === false;
+    const fail = async (from: number) => {
+      putBoard(root, [], null);
+      await runs(root, [FAULT, FAULT, FAULT], undefined, from);
+      expect(stopped()).toBe(true);
+    };
+    turn('thing', true, root);
+
+    await fail(0);
+    turnBeacon('thing', true, root);
+    turnBeacon('thing', false, root);
+    turnRadar('thing', false, root);
+    expect(stopped()).toBe(true);
+    turnRadar('thing', true, root);
+    expect(stopped()).toBe(false);
+    await fail(10);
+    turn('thing', true, root);
+    expect(stopped()).toBe(false);
+  });
+
+  it('is started again when it is one of the owner, who changed it', async () => {
+    const root = projects();
+    putBoard(root, [], null);
+    turn('thing', true, root);
+    await runs(root, [FAULT]);
+    // The file says in which start of the app a fault came.
+    const [{ fault: first }] = (saved(root) as { tries: [{ fault: object }] }).tries;
+    const fault = { ...first, times: 3 };
+    const last = { ok: false, at: ago(1), why: 'failed', detail: FAULT };
+    const assignment = 'Check that each price in the docs is right.';
+    const own = { assignment, added: ago(9), often: 'day' };
+    put(root, 'agents', {
+      next: 3,
+      agents: [1, 2].map((id) => ({ ...own, id, name: `Watch ${id}`, last })),
+    });
+    put(root, 'helm', { on: true, tries: [1, 2].map((who) => ({ who, failed: 3, fault })) });
+    const ok = () => known('thing', root, noon).agents.map(({ next }) => next.ok);
+
+    expect(ok()).toEqual([false, false]);
+    anew('thing', 2, root);
+    expect(ok()).toEqual([false, true]);
+  });
+
+  it('gets no more tasks, so that they are not used up one after the other', async () => {
+    const root = projects();
+    const tasks = [1, 2, 3, 4, 5].map((id) => old(id, { auto: true }));
+    putBoard(root, tasks);
+    put(root, 'helm', { on: true, forge: true, radar: false, rounds: [] });
+    const look = (
+      forge: { start: (name: string, id: number) => Promise<Forging> },
+      hours: number,
+    ) => round('thing', { ...ioFor(root, forge), now: () => at(hours) }, false);
+    const detail = 'git could not make the work folder of task-1.';
+    const bad = smith(root, { ok: false, at: ago(0), why: 'failed', detail });
+
+    for (const hours of [0, 1, 24, 25, 48]) await look(bad, hours);
+
+    expect(bad.got).toEqual([1, 2, 3]);
+    const helm = known('thing', root, at(48));
+    expect(helm.forge).toMatchObject({ next: 4, stopped: detail });
+
+    // The owner has Forge work, and that goes well.
+    const good = smith(root, change({ at: new Date(Date.now() + 60_000).toISOString() }));
+    await good.start('thing', 5);
+    expect(known('thing', root, at(48)).forge.stopped).toBeUndefined();
+    await look(good, 49);
+    expect(good.got).toEqual([5, 4]);
+    expect(saved(root)).toMatchObject({ tries: [] });
+  });
+
+  it('gets tasks on while Forge works and leaves no change, or no AI can do the work', async () => {
+    for (const why of ['blocked', 'later'] as const) {
+      const root = projects();
+      putBoard(
+        root,
+        [1, 2, 3, 4, 5].map((id) => old(id, { auto: true })),
+      );
+      put(root, 'helm', { on: true, forge: true, radar: false, rounds: [] });
+      const forge = smith(root, { ok: false, at: ago(0), why, detail: 'The same words.' });
+      for (const hours of [0, 1, 24, 25, 48]) {
+        await round('thing', { ...ioFor(root, forge), now: () => at(hours) }, false);
+      }
+      expect(forge.got, why).toHaveLength(5);
+      expect(known('thing', root).forge.stopped).toBeUndefined();
     }
   });
 });

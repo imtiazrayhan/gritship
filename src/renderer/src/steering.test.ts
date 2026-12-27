@@ -321,6 +321,29 @@ describe('coming', () => {
       'Helm is off, so it starts no run of "Price watch" now.',
     );
   });
+
+  it('says of an agent that failed again and again what the fault is, and what starts it again', () => {
+    const next: Due = { ok: false, why: 'stopped', detail: 'EACCES: permission denied' };
+    const helm = { on: true, busy: false, pace };
+
+    expect(coming('Radar', next, helm, { atWork: false, stop: null })).toBe(
+      'Helm starts no run of Radar now, because its last 3 runs failed with the same fault: "EACCES: permission denied". Correct that, then run Radar yourself. When that goes well, Helm starts it again.',
+    );
+  });
+
+  it('says on the switch of Beacon that it gets no content task any more', () => {
+    const due = { on: true, next: { ok: true, at: null } as const };
+    const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due, content };
+    const works = { atWork: false, stop: null };
+
+    expect(upcoming('beacon', helm, works)).toMatch(
+      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\. .* Beacon has not run/,
+    );
+    expect(runs('beacon', helm, works)).toBe(false);
+    expect(upcoming('radar', helm, works)).not.toContain('Beacon');
+    expect(runs('radar', helm, works)).toBe(true);
+  });
 });
 
 describe('busy', () => {
@@ -435,6 +458,17 @@ describe('ahead', () => {
     );
     expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('a task 4 times today');
     expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
+  });
+
+  it('says that Forge gets no task any more after the same fault each time, and what ends that', () => {
+    const halted = helm({ stopped: 'git could not make the work folder.', again: at });
+
+    expect(ahead(halted, rest, tasks)).toBe(
+      'Helm gives Forge no task now, because its work failed 3 times in a row with the same fault: "git could not make the work folder.". Correct that, then have Forge work on a task. When that goes well, Helm goes on.',
+    );
+    expect(gets(halted, rest)).toBe(false);
+    expect(gets(helm({ stopped: 'x', today: 3 }), rest)).toBe(false);
+    expect(spare(halted, true)).toBe('Helm stopped after 3 failures');
   });
 
   it('says what Forge works on now, and which step goes on', () => {

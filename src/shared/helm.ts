@@ -98,7 +98,8 @@ export interface Pace {
   retry: number;
   /**
    * How many times Helm has an agent run for one run that is due, when each of them fails. After
-   * the last one the run counts, and the next one is due at the usual pace.
+   * the last one the run counts, and the next one is due at the usual pace. An agent that fails
+   * so many times in a row with the same fault gets nothing more from Helm by itself.
    */
   tries: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
@@ -120,6 +121,11 @@ export interface Giving {
    * begin, or no AI could do the work. Null when Helm does not wait.
    */
   again: string | null;
+  /**
+   * There while Helm gives that agent nothing by itself, because its work failed again and again
+   * with the same fault: the fault, in the words of the program that named it.
+   */
+  stopped?: string;
 }
 
 /** Why no run of an agent is due, whatever the time is. */
@@ -129,7 +135,9 @@ export type Undue =
   /** As many drafts of Signal wait for the owner as `drafts` of the pace says, or more. */
   | 'drafts'
   /** The file signal.json cannot be read, so Signal could add nothing. */
-  | 'unreadable';
+  | 'unreadable'
+  /** Its runs failed again and again with the same fault, which `detail` names. */
+  | 'stopped';
 
 /** When the next run of an agent is due that Helm has run by the clock, or why none is. */
 export type Due =
@@ -137,7 +145,7 @@ export type Due =
    * `at` is an ISO date, and Helm starts the run at its first look after it. Null when the agent
    * never ran: then Helm starts the run at its next look.
    */
-  { ok: true; at: string | null } | { ok: false; why: Undue };
+  { ok: true; at: string | null } | { ok: false; why: Undue; detail?: string };
 
 /** Whether Helm has one agent run by the clock for one project, and what comes next. */
 export interface Timed {
