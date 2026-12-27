@@ -49,4 +49,4 @@ Name the file and the place. Say what happens now, as a case, and what would be 
 
 ## A change to words that visitors read
 
-For a page, a post, docs, a title or a description, hold every fact against its source. Search the project for each price, limit, number and name of a feature that the text states, and list each one that the code or another page states differently. A number, a quote or a customer that nothing in the project backs is a finding. So is a link to a file that is not there, and a page that the task wants linked or listed and that is not.
+For a page, a post, docs, a title or a description, hold every fact against its source. Search the project for each price, limit, number and name of a feature that the text states, and list each one that the code or another page states differently. A number, a quote or a customer that nothing in the project backs is a finding, and so is one that says more than its source: "up to 40%" that became "40%", or "studies show" without a study. So is a link to a file that is not there, and a page that the task wants linked or listed and that is not.
