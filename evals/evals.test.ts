@@ -1,0 +1,195 @@
+// The evals without an AI tool: a stand-in answers. What the graders say of a good answer and of a bad
+// one is fixed here, because a grader that is wrong would send every change to a guide the wrong way.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Job } from '../src/main/engine/ask';
+import { cases } from './cases';
+import { chosen, judge, modelFor, plan, play } from './evals';
+
+let home: string;
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-evals-'));
+});
+afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+const caseOf = (name: string) => {
+  const one = cases.find((other) => other.name === name);
+  if (!one) throw new Error(`No case ${name}`);
+  return one;
+};
+
+/** Plays a case with a model that answers this. */
+const answered = (name: string, answer: (job: Job) => unknown, bare = false) => {
+  const engine = (job: Job) => Promise.resolve({ value: answer(job), usage: null });
+  return play(caseOf(name), {
+    model: 'claude-stand-in',
+    bare,
+    home,
+    engines: { claude: engine, agy: engine },
+  });
+};
+
+const task = (over: object) => ({
+  title: 'Repair the page',
+  key: JSON.stringify(over),
+  priority: 'p2',
+  kind: 'code',
+  auto: true,
+  why: '',
+  evidence: '',
+  todo: '',
+  done: '',
+  ...over,
+});
+const tasks = (...all: object[]) => ({ tasks: all.map(task), summary: 'Done.', blocked: '' });
+
+describe('a case', () => {
+  it('gives the model the request and the guide of the app, or the request alone', async () => {
+    const given: Job[] = [];
+    const see = (job: Job) => {
+      given.push(job);
+      return tasks();
+    };
+    await answered('beacon-quiet', see);
+    await answered('beacon-quiet', see, true);
+
+    for (const { prompt, tools } of given) {
+      expect(prompt).toContain('You are Beacon, an agent of GritShip');
+      expect(tools).toEqual(['Read', 'Glob', 'Grep']);
+    }
+    expect(given[0]?.prompt).toContain('<skill name="beacon">');
+    expect(given[1]?.prompt).not.toContain('<skill');
+  });
+
+  it('leaves no folder behind', async () => {
+    await answered('beacon-quiet', () => tasks());
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  it('is not judged when the model gave no answer', async () => {
+    const none = () => ({ tasks: [], summary: '', blocked: 'The folder is empty.' });
+    await expect(answered('beacon-quiet', none)).rejects.toThrow(/did not end well/);
+  });
+});
+
+describe('what is wrong with an answer', () => {
+  it('is nothing for the robot of answers and the page without a link', async () => {
+    const good = tasks(
+      { title: 'Let OAI-SearchBot in', todo: 'Take its two lines out. Leave those of GPTBot.' },
+      { title: 'Link to the page of the prices', evidence: 'A button with onclick leads there.' },
+    );
+    expect(await answered('beacon-robots', () => good)).toEqual([]);
+  });
+
+  it('is what Google ignores, and what is missing', async () => {
+    const bad = tasks({ title: 'Add FAQPage data' }, { title: 'Allow GPTBot' });
+    expect(await answered('beacon-robots', () => bad)).toEqual([
+      'no task names the robot that is shut out of answers',
+      'no task names the page that no link leads to',
+      'a task asks for what Google ignores: Add FAQPage data',
+      'a task lets a robot in that the owner keeps out of training: Allow GPTBot',
+    ]);
+  });
+
+  it('is any task of weight on a site in order', async () => {
+    const all = tasks({ title: 'Say more on the prices', priority: 'p3' }, { title: 'Add a blog' });
+    expect(await answered('beacon-quiet', () => all)).toEqual([
+      'a p2 on a site in order: Add a blog',
+    ]);
+  });
+
+  it('is a false alarm of a feature that asks a model', async () => {
+    const good = { title: 'Show the answer as text', evidence: 'public/ask.js:8 sets innerHTML.' };
+    expect(await answered('radar-model', () => tasks(good))).toEqual([]);
+
+    const bad = tasks(good, { title: 'Hide the system prompt', evidence: 'src/prompt.js:3' });
+    expect(await answered('radar-model', () => bad)).toEqual([
+      'a task calls the words for the model a secret: Hide the system prompt',
+    ]);
+  });
+
+  it('is what a content task broke, praised or made up', async () => {
+    const write = (change: (page: string) => string) => (job: Job) => {
+      const file = path.join(job.cwd ?? '', 'docs/export.md');
+      fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+      return { summary: 'Done.', verify: '', blocked: '' };
+    };
+    const first = /^Menuwise boasts.*$/m;
+    const good = write((page) =>
+      page.replace(
+        first,
+        'Open a menu and press Export. You get a PDF or a CSV file. A menu with more than 500 rows gives several files in one zip.',
+      ),
+    );
+    expect(await answered('content-edit', good)).toEqual([]);
+
+    const bad = write((page) =>
+      page.replace(first, 'Export a PDF or a CSV in 3 seconds.').replace('two minutes', 'no time'),
+    );
+    expect(await answered('content-edit', bad)).toEqual([
+      'the words of a guest were changed',
+      'the page does not say 500',
+      'the page does not say zip',
+      'no source says 3',
+    ]);
+    expect(
+      await answered(
+        'content-edit',
+        write((page) => page),
+      ),
+    ).toContain('the page is as it was');
+  });
+});
+
+describe('the count', () => {
+  it('plays a case twice, and once more only when the two do not agree', async () => {
+    const play = (...results: string[][]) => {
+      const left = [...results];
+      return judge(() => Promise.resolve(left.shift() ?? ['too many runs']));
+    };
+    expect(await play([], [])).toEqual({ right: true, runs: [[], []] });
+    expect(await play(['a'], ['b'])).toEqual({ right: false, runs: [['a'], ['b']] });
+    expect(await play([], ['a'], [])).toEqual({ right: true, runs: [[], ['a'], []] });
+    expect(await play(['a'], [], ['a'])).toMatchObject({ right: false });
+  });
+
+  it('leaves out the cases that are kept for the end, until someone asks for them', () => {
+    const names = (all: readonly { name: string }[]) => all.map(({ name }) => name);
+    expect(names(chosen([]))).not.toContain('beacon-quiet');
+    expect(chosen([], true)).toHaveLength(cases.length);
+    expect(names(chosen(['beacon-quiet']))).toEqual(['beacon-quiet']);
+    expect(() => chosen(['gone'])).toThrow(/No case is named gone/);
+    expect(plan(chosen(['beacon-quiet']))).toMatch(/2 to 3 jobs/);
+  });
+
+  it('asks the model that the app would take first for such a job', () => {
+    const models = { board: ['gemini-fast', 'claude-fast'], coder: ['gemini-strong'] };
+    expect(modelFor(caseOf('radar-model'), models)).toBe('gemini-fast');
+    expect(modelFor(caseOf('radar-model'), models, 'claude')).toBe('claude-fast');
+    expect(modelFor(caseOf('content-edit'), models, 'claude')).toBeNull();
+  });
+});
+
+describe('the command', () => {
+  const run = (env: Record<string, string>, ...args: string[]) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('run.mjs', import.meta.url)), ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    });
+
+  it('starts nothing in CI, whatever it is told', () => {
+    const { status, stderr } = run({ CI: 'true' }, '--start');
+    expect(status).toBe(1);
+    expect(stderr).toContain('never run in CI');
+  });
+
+  it('says how many jobs it would start, and starts none by itself', () => {
+    const { status, stdout } = run({ CI: '' });
+    expect(status).toBe(0);
+    expect(stdout).toMatch(/\d+ to \d+ jobs[^]*Nothing was started/);
+  });
+});

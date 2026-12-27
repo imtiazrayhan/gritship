@@ -1,0 +1,36 @@
+{
+  "next": 4,
+  "agents": [
+    {
+      "id": 2,
+      "name": "Mail reader",
+      "assignment": "Read the mails that name the product and file what the writers miss in it.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "often": "day",
+      "github": false,
+      "gmail": true,
+      "last": {
+        "ok": true,
+        "at": "2026-12-21T09:00:00.000Z",
+        "by": "claude",
+        "added": 1,
+        "summary": "One guest saw a wrong price.",
+        "mails": {
+          "ok": true,
+          "got": 5,
+          "more": 0
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Words",
+      "assignment": "Look for texts of the product that a guest cannot understand, and file each one.",
+      "added": "2026-12-20T09:00:00.000Z",
+      "often": "never",
+      "github": false,
+      "gmail": false,
+      "last": null
+    }
+  ]
+}

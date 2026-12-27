@@ -117,7 +117,8 @@ export interface Limits {
 export interface Direction {
   /** Counted up within the project, from 1. */
   id: number;
-  who: Named;
+  /** The agent that gets it, or `all` when every agent of the project does. */
+  who: Named | 'all';
   /** When the owner wrote it, as an ISO date. */
   at: string;
   /** The message of the owner, as it was written. */

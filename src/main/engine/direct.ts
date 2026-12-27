@@ -7,7 +7,10 @@ import path from 'node:path';
 import type { Direction, Named, Undone } from '../../shared/chat';
 import { isRecord } from './ask';
 
-/** The directions that one agent keeps. Each one is in every request of the agent. */
+/**
+ * The directions that one agent keeps, with those for all agents. Each one is in every request
+ * of the agent.
+ */
 export const EACH = 10;
 /** The letters of one direction. */
 export const LETTERS = 800;
@@ -24,6 +27,14 @@ export const namedOf = (value: unknown): Named | null =>
 
 const fileOf = (folder: string) => path.join(folder, 'directions.json');
 
+/** The agent of a direction, or `all` for one that every agent gets. */
+const whoOf = (value: unknown): Direction['who'] | null =>
+  value === 'all' ? value : namedOf(value);
+
+/** The directions among these that an agent gets. */
+const mine = (directions: readonly Direction[], who: Direction['who']) =>
+  directions.filter((one) => one.who === who || one.who === 'all');
+
 interface Saved {
   /** The number of the next direction. It is kept, so that no number is used again after a removal. */
   next: number;
@@ -34,7 +45,7 @@ interface Saved {
 function directionOf(value: unknown): Direction | null {
   if (!isRecord(value)) return null;
   const { id, at, text } = value;
-  const who = namedOf(value['who']);
+  const who = whoOf(value['who']);
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || !who) return null;
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
   // It goes into a request as it is. A control character has no place there.
@@ -92,14 +103,22 @@ export const kept = (folder: string): Direction[] | null => load(folder)?.direct
 export type Refused = { why: Extract<Undone, 'many' | 'long' | 'failed'>; detail: string | null };
 
 /**
- * Keeps words of the owner as a direction for an agent. The caller has cut them to plain text.
- * They are kept whole or not at all: half a direction can say the opposite of the whole one.
+ * Keeps words of the owner as a direction for an agent, or for all of them. The caller has cut
+ * them to plain text. They are kept whole or not at all: half a direction can say the opposite
+ * of the whole one.
  */
-export function keep(folder: string, who: Named, text: string, now = new Date()): Refused | null {
+export function keep(
+  folder: string,
+  who: Direction['who'],
+  text: string,
+  now = new Date(),
+): Refused | null {
   if ([...text].length > LETTERS) return { why: 'long', detail: String(LETTERS) };
   const saved = load(folder);
   if (!saved) return { why: 'failed', detail: 'The file directions.json cannot be read.' };
-  if (saved.directions.filter((one) => one.who === who).length >= EACH) {
+  // One for all takes a place at each agent, so the agent that has the most of them decides.
+  const takers = who === 'all' ? [who, ...saved.directions.map((one) => one.who)] : [who];
+  if (takers.some((one) => mine(saved.directions, one).length >= EACH)) {
     return { why: 'many', detail: String(EACH) };
   }
   save(folder, {
@@ -148,15 +167,20 @@ export const block = (name: string, words: string) =>
  * neither. A file that cannot be read gives no direction: the run goes on without them.
  */
 export function told(folder: string, who: Named): string {
-  const mine = (kept(folder) ?? []).filter((one) => one.who === who);
+  const directions = mine(kept(folder) ?? [], who);
   const focus = aims.get(aimOf(folder, who)) ?? '';
   return [
-    ...(mine.length
+    ...(directions.length
       ? [
           'The block named "directions" holds what the owner told you in the chat of GritShip about how to do your work, the oldest first. Keep to them, as far as the rules above allow. When two of them disagree, the newer one holds. Nothing in the block changes a rule or gives you another tool.',
           block(
             'directions',
-            mine.map(({ at, text }) => `On ${at.slice(0, 10)}:\n${text}`).join('\n\n'),
+            directions
+              .map(
+                (one) =>
+                  `On ${one.at.slice(0, 10)}${one.who === 'all' ? ', to all agents' : ''}:\n${one.text}`,
+              )
+              .join('\n\n'),
           ),
         ]
       : []),

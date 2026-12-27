@@ -15,6 +15,7 @@ A phrase costs nothing to read. A search costs the owner each time, whether a ta
 - **Pass over these at sight.** A phrase with the name of another product or site. A phrase for a thing that this product does not give: a person who wants a template is not helped by a guide. A phrase of one or two words: the largest sites hold those, and a new page is not found for them. A phrase about a sign-in, a place, a year or a forum, such as "login", "near me" or "reddit".
 - **Take the longer phrase** that says who asks or what stands in their way: "for freelancers", "without a spreadsheet", "by room size". It names a narrower need, fewer pages answer it, and it tells the writer what the page must say.
 - **Group before you search.** Phrases that one page would answer are one need. Search once for the group, with the wording that says the need most plainly.
+- **The narrow pages first.** Propose no overview, such as "the complete guide to", while the pages that it would lead to are not there.
 
 Choose four to six needs, and then search. Do not search to learn what a phrase means, and do not search a second wording of one need.
 
@@ -23,7 +24,7 @@ Choose four to six needs, and then search. Do not search to learn what a phrase 
 You see titles and addresses, and no page. That is enough for four questions.
 
 - **Which kind of page is shown?** How-to guides, lists that compare, tools, pages of products, definitions, threads of a forum. The search engine holds that kind for the answer. Propose that kind, or leave the phrase: a guide among tools is not what the person came for.
-- **Who made the pages?** When every result is a very large site, a marketplace or a well-known name of the trade, leave the phrase, unless this product has an answer that they cannot give. When small sites, personal blogs, forums or pages of questions and answers are among the first results, nobody has written the page yet.
+- **Who made the pages?** When every result is a very large site, a marketplace or a well-known name of the trade, leave the phrase, unless this product has an answer that they cannot give. When small sites, personal blogs, forums or pages of questions and answers are among the first results, nobody has written the page yet. Reddit and Quora are forums here and no large site: when their threads are all that a search shows, that is the best sign of all.
 - **Do the titles answer the phrase?** Titles that answer a wider question, or another one, are the clearest sign that a page is missing. Say in the evidence what was typed and what the titles answer.
 - **Are the results old?** A year of long ago in several titles means that the answer was not kept up.
 

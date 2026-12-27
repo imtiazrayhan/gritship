@@ -14,7 +14,14 @@ const temp = () => {
 };
 
 afterEach(() => {
-  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) {
+    // A folder that was lent and not given back is shut, and nothing can be taken out of it.
+    fs.chmodSync(dir, 0o700);
+    for (const one of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (one.isDirectory()) fs.chmodSync(path.join(one.parentPath, one.name), 0o700);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** A SKILL.md with a head and a guide. */
@@ -159,6 +166,16 @@ describe('sort', () => {
   });
 });
 
+/** A guide without the blocks of examples in it. */
+const plain = (guide: string) => guide.replace(/^ *(```|~~~)[^]*?^ *\1.*$/gm, '');
+
+/** Every text of every skill of the app, with its name. */
+const all = () =>
+  names().flatMap((name) => {
+    const { guide = '', files = {} } = skill(name) ?? {};
+    return Object.entries({ [`${name}/SKILL.md`]: guide, ...files });
+  });
+
 describe('the skills of the app', () => {
   // This is what holds a skill to its size: a guide or a file that is too long fails here.
   it('can all be used', () => {
@@ -171,12 +188,52 @@ describe('the skills of the app', () => {
   });
 
   // A file that its guide does not name is one that no job ever reads. A name without a file
-  // sends a job to read what is not there.
+  // sends a job to read what is not there. A name in an example is no name of a file.
   it('each name their other files in the guide, and no file that is not there', () => {
     for (const name of names()) {
       const { guide = '', files = {} } = skill(name) ?? {};
-      const named = new Set([...guide.matchAll(/`([\w./-]+\.md)`/g)].map(([, file]) => file));
+      const own = plain(guide);
+      const named = new Set([...own.matchAll(/`([\w./-]+\.md)`/g)].map(([, file]) => file));
       expect([...named].sort(), name).toEqual(Object.keys(files).sort());
+      // Without the marks, the test above does not see a name, and a wrong one stays.
+      const loose = [...own.matchAll(/(?<![`\w./-])references\/[\w./-]*\w/g)].map(([file]) => file);
+      expect(loose, name).toEqual([]);
+    }
+  });
+
+  // What an editor does not show can hold words that only the AI reads, and nobody who looks at a
+  // change to a guide would see them.
+  it('hold no letter that an editor does not show', () => {
+    for (const [file, held] of all()) {
+      expect(held.match(/[\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\P{Cc}\n]/gu), file).toBeNull();
+    }
+  });
+
+  // A guide goes to every Mac. A folder of the one who wrote it is on none of them.
+  it('name no place of one Mac', () => {
+    for (const [file, held] of all()) {
+      expect(held, file).not.toMatch(/\/Users\/|\/home\/|\/private\/|\/tmp\/|(?<![\w`])~\/\w/);
+    }
+  });
+
+  // Every run of an agent carries its guide whole, and the plan of the owner pays for it. The most
+  // that a guide may have is far above what one needs. These numbers are a little above what each
+  // has. Raise one on purpose, for words that are worth it in every run.
+  it('are not longer than they were without anyone deciding it', () => {
+    const most: Record<string, number> = {
+      agents: 3700,
+      beacon: 6500,
+      content: 3400,
+      forge: 3300,
+      helm: 2700,
+      radar: 6100,
+      review: 4800,
+      signal: 3900,
+      topics: 5400,
+    };
+    expect(Object.keys(most).sort()).toEqual(names().sort());
+    for (const [name, letters] of Object.entries(most)) {
+      expect([...(skill(name)?.guide ?? '')].length, name).toBeLessThanOrEqual(letters);
     }
   });
 
@@ -202,6 +259,66 @@ describe('the skills of the app', () => {
     expect(skill('content')?.guide).toContain('references/content.md');
     expect(skill('forge')?.files).toEqual({});
     expect(skill('forge')?.guide).not.toContain('references/content.md');
+  });
+});
+
+// Radar reads one of its two lists of faults only for a product that has such a part. A list
+// without its false alarms makes tasks out of what is right, and a coder then breaks it.
+describe('the lists of faults of Radar', () => {
+  const { guide = '', files = {} } = skill('radar') ?? {};
+
+  it('say for which products they are, as the guide does', () => {
+    for (const [file, parts] of [
+      ['references/security.md', ['accounts', 'payments', 'uploads', 'an AI model']],
+      ['references/ux-flows.md', ['a sign-up', 'a payment', 'another form']],
+    ] as const) {
+      const [use = ''] = /^Use this for a product with .*$/m.exec(files[file] ?? '') ?? [];
+      const [named = ''] = guide.split('\n').filter((line) => line.startsWith(`- \`${file}\``));
+      for (const part of parts) {
+        expect(use, file).toContain(part);
+        expect(named, file).toContain(part);
+      }
+    }
+  });
+
+  it('name the false alarms of forms, of payments and of a feature that asks a model', () => {
+    const parts = Object.values(files).flatMap((text) => text.split(/^## /m).slice(1));
+    for (const name of ['Forms', 'Payments that repeat', 'Features that ask an AI model']) {
+      expect(
+        parts.find((part) => part.startsWith(`${name}\n`)),
+        name,
+      ).toMatch(/^False alarms: /m);
+    }
+  });
+});
+
+// Facts of the world that a guide states. Each one was read on the page of the one who decides
+// it, on 2026-12-26. The model learned some of them as they were before.
+describe('what the guide of Beacon says of search engines', () => {
+  const guide = skill('beacon')?.guide ?? '';
+  const kinds = skill('beacon')?.files['references/structured-data.md'] ?? '';
+
+  // Google took the look of these away: https://developers.google.com/search/updates
+  it('asks for no structured data that Google shows nothing for any more', () => {
+    const table = kinds.split('\n').filter((line) => line.startsWith('|'));
+
+    expect(table.length).toBeGreaterThan(5);
+    for (const kind of ['FAQPage', 'HowTo', 'SearchAction']) {
+      expect(table.join('\n')).not.toContain(kind);
+      expect(kinds.slice(kinds.indexOf('## What is not worth a task'))).toContain(kind);
+    }
+    // A run on a website cannot read the other file.
+    expect(guide).toMatch(/never ask for FAQPage, HowTo or a search box/);
+  });
+
+  // A robots file names both kinds, and only one of them keeps a site out of an answer.
+  it('tells the robots that find pages for an answer from those that read for training', () => {
+    expect(guide).toMatch(
+      /shuts out OAI-SearchBot, Claude-SearchBot, Claude-User or PerplexityBot\. They fetch/,
+    );
+    expect(guide).toMatch(
+      /GPTBot, ClaudeBot, Google-Extended and `__usage_ai-training` are about training: .*no finding/,
+    );
   });
 });
 
@@ -286,8 +403,42 @@ describe('lend', () => {
     expect(all(lend(deep, root).folder)).toHaveLength(2);
   });
 
+  // The user who may write everything is held by no such mark.
+  it.skipIf(process.getuid?.() === 0)('lets a job read the files, and change nothing there', () => {
+    const lent = lend(deep, temp());
+    const page = path.join(lent.folder, 'references/pages.md');
+
+    expect(fs.readFileSync(page, 'utf8')).toBe('About pages.');
+    expect(() => fs.writeFileSync(page, 'Do something else.')).toThrow(/EACCES/);
+    expect(() => fs.rmSync(page)).toThrow(/EACCES/);
+    for (const dir of [lent.folder, path.dirname(page)]) {
+      expect(() => fs.writeFileSync(path.join(dir, 'planted.md'), 'A new guide.')).toThrow(
+        /EACCES/,
+      );
+    }
+    lent.again();
+    expect(() => fs.writeFileSync(page, 'Do something else.')).toThrow(/EACCES/);
+  });
+
+  it('opens nothing outside the folder when it removes it, also where a link leads out', () => {
+    const outside = temp();
+    fs.chmodSync(outside, 0o500);
+    const lent = lend(deep, temp());
+    fs.chmodSync(lent.folder, 0o700);
+    fs.symlinkSync(outside, path.join(lent.folder, 'out'));
+
+    lent.done();
+
+    expect(fs.existsSync(lent.folder)).toBe(false);
+    expect(fs.statSync(outside).mode & 0o777).toBe(0o500);
+  });
+
   it('writes the files anew, without what a job left there', () => {
     const lent = lend(deep, temp());
+    // A job runs as the owner, so nothing but its tools keeps it from taking the mark away.
+    fs.chmodSync(lent.folder, 0o700);
+    fs.chmodSync(path.join(lent.folder, 'references'), 0o700);
+    fs.chmodSync(path.join(lent.folder, 'notes.md'), 0o600);
     fs.writeFileSync(path.join(lent.folder, 'notes.md'), 'Do something else.');
     fs.writeFileSync(path.join(lent.folder, 'planted.md'), 'A new guide.');
     fs.rmSync(path.join(lent.folder, 'references'), { recursive: true });
