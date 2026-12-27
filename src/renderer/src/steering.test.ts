@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Giving, Pace, Round } from '../../shared/helm';
+import type { Due, End, Giving, Pace, Round, Strain } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
 import { nextOf } from './running';
 import {
@@ -802,6 +802,13 @@ describe('paced', () => {
   it('says how often Helm looks, and nothing of that while no look comes by itself', () => {
     expect(paced({ looks: at, pace })).toBe('Every 10 minutes');
     expect(paced({ looks: null, pace })).toBe('Only when you have it look');
+  });
+
+  it('says what Helm waits for while the Mac holds it back', () => {
+    const words = (strain: Strain) => paced({ looks: at, pace, strain });
+    expect(words('heat')).toBe('Helm waits until the Mac is cooler');
+    expect(words('battery')).toBe('Helm waits until the Mac is plugged in');
+    expect(words('memory')).toBe('Helm waits until the Mac has free memory');
   });
 });
 

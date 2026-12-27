@@ -6,6 +6,7 @@ import type { Agents } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Forged, Ran, Task, Trial } from '../../shared/board';
 import type { Forging, Unstarted } from '../../shared/forge';
+import type { Strain } from '../../shared/helm';
 import type { Draft, Signal, Sought } from '../../shared/signal';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
@@ -31,6 +32,7 @@ import {
   turnSignal,
   watch,
 } from './helm';
+import { follow } from './power';
 import { read } from './profile';
 import { known as signalOf, run as runSignal } from './signal';
 
@@ -3331,7 +3333,7 @@ describe('watch', () => {
     turn('thing', true, root);
     const stop = watch(() => {});
     const looks = () => (Date.parse(known('thing', root).looks ?? '') - Date.now()) / 60_000;
-    // While the Mac sleeps the clock goes on, and no timer does.
+    // The date goes on, and no timer comes due: also what an owner does who sets the clock.
     const sleep = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
 
     sleep(2);
@@ -3344,6 +3346,129 @@ describe('watch', () => {
     vi.advanceTimersByTime((PACE.every - 2) * 60_000);
     expect(looks()).toBe(PACE.every);
     stop();
+  });
+
+  describe('and the Mac', () => {
+    /** Stands in for Electron's `powerMonitor`. */
+    const mac = () => {
+      const heard = new Map<string, () => void>();
+      follow({
+        on: (event: string, listener: () => void) => heard.set(event, listener),
+        getCurrentThermalState: () => 'nominal',
+      });
+      return (event: 'suspend' | 'resume') => heard.get(event)?.();
+    };
+    const minutes = (count: number) => vi.advanceTimersByTime(count * 60_000);
+
+    it('has no look while it sleeps, and has the one that is due soon after it wakes', () => {
+      vi.useFakeTimers();
+      const says = mac();
+      const look = vi.fn();
+      const stop = watch(look);
+      minutes(1);
+      expect(look).toHaveBeenCalledTimes(1);
+
+      says('suspend');
+      // It wakes for a moment every quarter of an hour, and timers run then. A job that began in
+      // such a moment would lose its network with the next one.
+      minutes(8 * 60);
+      expect(look).toHaveBeenCalledTimes(1);
+
+      says('resume');
+      // Its network takes a moment to come back.
+      vi.advanceTimersByTime(29_000);
+      expect(look).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1_000);
+      expect(look).toHaveBeenCalledTimes(2);
+      minutes(PACE.every);
+      expect(look).toHaveBeenCalledTimes(3);
+      stop();
+      says('resume');
+      minutes(60);
+      expect(look).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps the time of the next look when it wakes before that', () => {
+      vi.useFakeTimers();
+      const says = mac();
+      const look = vi.fn();
+      const stop = watch(look);
+      minutes(1);
+
+      says('suspend');
+      minutes(3);
+      says('resume');
+      minutes(5);
+      expect(look).toHaveBeenCalledTimes(1);
+      minutes(1);
+      expect(look).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it('holds the look back while it is hot, says so, and looks when that is over', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(noon);
+      mac();
+      const root = projects();
+      turn('thing', true, root);
+      const look = vi.fn();
+      let state: Strain | null = 'heat';
+      const stop = watch(look, () => Promise.resolve(state));
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(look).toHaveBeenCalledTimes(0);
+      expect(known('thing', root).strain).toBe('heat');
+      // Helm is off there, so it does not wait for anything.
+      expect(known('example.com', root)).not.toHaveProperty('strain');
+
+      state = null;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+      expect(known('thing', root)).not.toHaveProperty('strain');
+      stop();
+    });
+
+    it('does not hold back a round that the owner asks for', async () => {
+      vi.useFakeTimers();
+      mac();
+      const root = projects();
+      putBoard(root, [old(1, { by: 'you' })]);
+      turn('thing', true, root);
+      const stop = watch(vi.fn(), () => Promise.resolve('battery'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const ai = tools({ tasks: [entry(1)] });
+
+      const after = await round('thing', {
+        root,
+        models: both,
+        ask: ai.ask,
+        radar: radar(root).start,
+        now,
+      });
+
+      expect(after.strain).toBe('battery');
+      expect(ai.jobs).toHaveLength(1);
+      stop();
+    });
+
+    it('looks all the same when the Mac cannot be asked, and not when it fell asleep meanwhile', async () => {
+      vi.useFakeTimers();
+      const says = mac();
+      const look = vi.fn();
+      const stop = watch(look, () => Promise.reject(new Error('no answer')));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+      stop();
+
+      const asked = held<Strain | null>();
+      const end = watch(look, () => asked.promise);
+      minutes(1);
+      says('suspend');
+      asked.end(null);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+      end();
+    });
   });
 
   it('does not look at all when it is stopped in the first minute', () => {

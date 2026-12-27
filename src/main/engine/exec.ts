@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 /**
  * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
@@ -19,7 +20,10 @@ export interface ExecOptions {
   unset?: readonly string[];
   /** Written to the program's standard input. */
   input?: string;
-  /** Milliseconds before the program, and everything that it started, is stopped. */
+  /**
+   * Milliseconds before the program, and everything that it started, is stopped. The time that
+   * the Mac sleeps does not count.
+   */
   timeout?: number;
   /**
    * Milliseconds that a program which is stopped gets to end by itself, before it is ended by
@@ -29,10 +33,16 @@ export interface ExecOptions {
   /** Return a failure as a result. Without it a failure is thrown. */
   soft?: boolean;
   /**
-   * How many letters of each stream are kept, the newest ones. Without it all are kept. A
-   * program of a repo can print without end, and only the end says how it went.
+   * How many letters of each stream are kept, the newest ones. A program of a repo can print
+   * without end, and only the end says how it went. Without this all are kept, and a program
+   * that prints more than 64 MB is stopped: half of what it said must not pass for all of it.
    */
   last?: number;
+  /**
+   * How many letters of the beginning of each stream are kept beside the newest ones. The first
+   * error that a check prints is there. A line says where the middle was left out.
+   */
+  first?: number;
   /**
    * Gets each whole line of the standard output as it comes. A tool that works for minutes
    * says in its lines what it does now. What this throws is dropped.
@@ -49,6 +59,7 @@ export interface ExecResult {
   /** The exit code. 124: stopped for running too long. 127: the program could not start. */
   code: number;
   out: string;
+  /** Without colors: it is read by people and by models, and never as data. */
   err: string;
 }
 
@@ -137,6 +148,59 @@ export function stopAll(): void {
   while (Date.now() < until && all.some(({ gone }) => !gone())) Atomics.wait(still, 0, 0, 20);
   for (const { kill } of all) kill();
 }
+
+/** Stands in what a program printed where the middle of it was left out. */
+export const LEFT_OUT = '[The middle is left out here.]';
+
+/**
+ * The letters of a stream that are kept when nobody said how many. A text of more than 512 MB is
+ * an error in V8. It would come in the middle of the reading, where nothing catches it, and end
+ * the app.
+ */
+const MOST = 64 * 1024 * 1024;
+
+/** One stream of a program as it comes: `add` takes the next piece, and `text` gives what is kept. */
+function keeper(first: number, last: number | undefined) {
+  let head = '';
+  let rest = '';
+  let cut = false;
+  return {
+    /** False when all is to be kept and there is no more room for it. */
+    add(piece: string): boolean {
+      if (last === undefined) {
+        if (rest.length + piece.length > MOST) return false;
+        rest += piece;
+        return true;
+      }
+      const room = first - head.length;
+      if (room > 0) head += piece.slice(0, room);
+      rest += room > 0 ? piece.slice(room) : piece;
+      // Not at each piece: a cut copies all that is kept, and a program can print a line at a time.
+      if (rest.length > 2 * last) {
+        rest = rest.slice(-last);
+        cut = true;
+      }
+      return true;
+    },
+    text(): string {
+      if (last !== undefined && rest.length > last) {
+        rest = rest.slice(-last);
+        cut = true;
+      }
+      if (!cut) return head + rest;
+      // A cut can fall into a letter of two parts. A model refuses a request with half of one.
+      return (first ? `${head}\n${LEFT_OUT}\n${rest}` : rest).toWellFormed();
+    },
+  };
+}
+
+/**
+ * The time of a program is counted in parts of this length, in milliseconds. The clock of the
+ * timers goes on while the Mac sleeps, so one timer for the whole time would come due during the
+ * sleep, and end a healthy program at the moment the Mac wakes. This way a sleep, however long,
+ * takes one part at most.
+ */
+const PART = 10_000;
 
 /** How long a program that is stopped has to end by itself, in milliseconds. */
 const GRACE = 3000;
@@ -290,6 +354,7 @@ export function exec(
     timeout = 120_000,
     grace = GRACE,
     soft = false,
+    first = 0,
     last,
     sweep = false,
     heard,
@@ -315,11 +380,10 @@ export function exec(
     const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
     note(child.pid, true);
     const scope = scopeStore.getStore()?.scope;
-    let out = '';
-    let err = '';
+    const printed = { out: keeper(first, last), err: keeper(first, last) };
     let late = false;
     let cancelled = false;
-    const kept = (text: string) => (last === undefined ? text : text.slice(-last));
+    let flooded = false;
     /** True when the signal reached a program of the group. */
     const signal = (how: NodeJS.Signals | 0) => {
       try {
@@ -329,6 +393,7 @@ export function exec(
         return false;
       }
     };
+    let timer: NodeJS.Timeout | undefined;
     let forced: NodeJS.Timeout | undefined;
     const kill = () => {
       clearTimeout(forced);
@@ -367,14 +432,26 @@ export function exec(
       }
       clearTimeout(timer);
     };
-    const timer = setTimeout(() => {
-      late = true;
-      stop();
-    }, timeout);
+    const count = (left: number) => {
+      timer = setTimeout(
+        () => {
+          if (left > PART) return count(left - PART);
+          late = true;
+          stop();
+        },
+        Math.min(left, PART),
+      );
+    };
+    count(timeout);
     // By force: the program has ended by itself, and what it left behind was not asked to stay.
     if (sweep) child.on('exit', kill);
 
-    // Decoded as text by the stream, or a character that arrives in two pieces is lost.
+    const take = (stream: 'out' | 'err', piece: string) => {
+      // What still comes until the program has ended is read and dropped.
+      if (flooded || printed[stream].add(piece)) return;
+      flooded = true;
+      stop();
+    };
     // The end of the output that is no whole line yet.
     let open = '';
     const hear = (line: string) => {
@@ -384,14 +461,22 @@ export function exec(
         // The one that listens failed. The program and its result are not its to end.
       }
     };
+    // Decoded as text by the stream, or a character that arrives in two pieces is lost.
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
-      out = kept(out + text);
-      if (!heard) return;
-      const lines = (open + text).split('\n');
-      open = lines.pop() ?? '';
+      take('out', text);
+      if (!heard || flooded) return;
+      // A long line comes in many pieces. It is put together once, at its end, or each piece
+      // would copy all of the line that came before it.
+      const end = text.lastIndexOf('\n');
+      if (end < 0) {
+        open += text;
+        return;
+      }
+      const lines = (open + text.slice(0, end)).split('\n');
+      open = text.slice(end + 1);
       lines.forEach(hear);
     });
-    child.stderr.setEncoding('utf8').on('data', (text: string) => (err = kept(err + text)));
+    child.stderr.setEncoding('utf8').on('data', (text: string) => take('err', text));
     // A program that ends without reading its input is no failure of ours.
     child.stdin.on('error', () => {});
     child.stdin.end(input ?? '');
@@ -399,7 +484,7 @@ export function exec(
     child.on('error', (error) => {
       release();
       if (quitting) return;
-      if (soft) resolve({ code: 127, out, err: String(error) });
+      if (soft) resolve({ code: 127, out: printed.out.text(), err: String(error) });
       else reject(error);
     });
     // Not at 'exit': what the program started can still run then, and holds its output open.
@@ -408,16 +493,23 @@ export function exec(
       if (open) hear(open);
       release();
       if (quitting) return;
+      const out = printed.out.text();
+      const err = flooded
+        ? `It printed more than ${MOST / 1024 / 1024} MB and was stopped.`
+        : stripVTControlCharacters(printed.err.text());
       if (cancelled) {
         if (soft) return resolve({ code: 130, out, err: err || 'Stopped by user.' });
         return reject(new Stopped());
       }
       // A program that a signal ended has no exit code. It still failed.
-      const code = late ? 124 : (exit ?? 1);
+      const code = late ? 124 : flooded ? 1 : (exit ?? 1);
       if (code === 0 || soft) return resolve({ code, out, err });
       const what = late ? 'timed out' : `failed (${code})`;
+      const said = err || stripVTControlCharacters(out);
       reject(
-        new Error(`${bin} ${args.slice(0, 3).join(' ')} ${what}: ${(err || out).slice(-600)}`),
+        new Error(
+          `${bin} ${args.slice(0, 3).join(' ')} ${what}: ${said.slice(-600).toWellFormed()}`,
+        ),
       );
     });
   });

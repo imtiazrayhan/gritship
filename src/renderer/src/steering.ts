@@ -3,7 +3,7 @@
 import type { Answered, Entry } from '../../shared/activity';
 import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
+import type { Due, End, Helm, Pace, Round, Strain, Undue } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
@@ -487,9 +487,18 @@ export function spare(
   return left === 1 ? 'Helm gives one more' : `Helm gives ${left} more at most`;
 }
 
-/** How often Helm looks. It stands beside when the next look is. */
-export const paced = ({ looks, pace }: Pick<Helm, 'looks' | 'pace'>): string =>
-  looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
+/** What Helm waits for while the Mac holds its look back. */
+export const UNTIL: Record<Strain, string> = {
+  heat: 'until the Mac is cooler',
+  battery: 'until the Mac is plugged in',
+  memory: 'until the Mac has free memory',
+};
+
+/** How often Helm looks, or what it waits for. It stands beside when the next look is. */
+export function paced({ looks, pace, strain }: Pick<Helm, 'looks' | 'pace' | 'strain'>): string {
+  if (strain) return `Helm waits ${UNTIL[strain]}`;
+  return looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
+}
 
 /** The tasks that wait for Helm, by their numbers. */
 export function asked(waits: readonly number[], pace: Pace): string {

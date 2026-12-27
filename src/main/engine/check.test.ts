@@ -1231,15 +1231,15 @@ describe('check', () => {
     expect(did.ran && did.steps.at(-1)?.out).toBe('FAIL ./src/a.test.ts\n  at ./x');
   });
 
-  it('keeps the end of long output, of both streams', async () => {
-    const { io } = runner({ lint: { code: 1, out: 'o'.repeat(9000), err: 'e'.repeat(9000) } });
+  it('keeps the beginning and the end of long output, of both streams', async () => {
+    const long = (letter: string) => `first ${letter}\n${letter.repeat(9000)}\nlast ${letter}`;
+    const { io } = runner({ lint: { code: 1, out: long('o'), err: long('e') } });
 
     const did = await check(full, io);
     const out = (did.ran && did.steps[0]?.out) || '';
 
-    // Both ends fit into what the board keeps, so that a saved text is not cut once more.
-    const half = PRINTED / 2 - 50;
-    expect(out).toBe(`${'o'.repeat(half)}\n\n${'e'.repeat(half)}`);
+    expect(out).toMatch(/^first o\no+\n.*left out.*\nlast o\n\nfirst e\ne+\n.*left out.*\nlast e$/);
+    // It fits into what the board keeps, so that a saved text is not cut once more.
     expect(out.length).toBeLessThan(PRINTED);
   });
 
@@ -2084,12 +2084,12 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(await read({ phase: 'check' })).toEqual([]);
   }, 60_000);
 
-  it('stops what a check left running, and keeps only the end of what it printed', async () => {
+  it('stops what a check left running, and keeps only the beginning and the end of what it printed', async () => {
     const dir = base(
       `const cp = require('child_process');
         const left = cp.spawn('/bin/sleep', ['60'], { stdio: 'inherit' });
         left.unref();
-        process.stdout.write('x'.repeat(20000) + '\\n' + left.pid);`,
+        process.stdout.write('the first error\\n' + 'x'.repeat(20000) + '\\n' + left.pid);`,
     );
     const began = Date.now();
 
@@ -2104,7 +2104,9 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
 
     const left = Number(did.out.split('\n').at(-1));
     expect(did.code).toBe(0);
-    expect(did.out.length).toBe(6000);
+    // More of both than the screen shows, and far less than was printed.
+    expect(did.out).toMatch(/^the first error\nx+\n.*left out.*\nx+\n\d+$/);
+    expect(did.out.length).toBeLessThan(2 * PRINTED);
     // The program that was left holds the output of the step open. The step still ends.
     expect(Date.now() - began).toBeLessThan(20_000);
     expect(left).toBeGreaterThan(0);

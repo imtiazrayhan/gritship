@@ -51,6 +51,7 @@ import {
   type Decision,
   type Look,
 } from './board';
+import { LEFT_OUT } from './exec';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -2143,15 +2144,40 @@ describe('forged', () => {
 describe('printed', () => {
   it('keeps the lines and the spaces of what a program printed, and takes its colors out', () => {
     const esc = String.fromCharCode(27);
-    const said = `\n\n${esc}[1m${esc}[31m FAIL ${esc}[0m src/a.test.ts  \r\n    at one (a.ts:3:1)\r\tat two\u0007\n\n\n\n${esc}[2K1 failed\n\n`;
+    const said = `\n\n${esc}[1m${esc}[31m FAIL ${esc}[0m src/a.test.ts  \r\n    at one (a.ts:3:1)\n\tat two\u0007\n\n\n\n${esc}[2K1 failed\n\n`;
 
     expect(printed(said, 500)).toBe(
       ' FAIL  src/a.test.ts\n    at one (a.ts:3:1)\n\tat two\n\n1 failed',
     );
-    // A line that a program wrote over, as a progress bar does, is a line of its own.
-    expect(printed('10%\r20%\rdone', 500)).toBe('10%\n20%\ndone');
+    // The name of a window and the address of a link are for a terminal too.
+    expect(
+      printed(`${esc}]0;npm test\u0007${esc}]8;;https://a.b${esc}\\docs${esc}]8;;${esc}\\`, 9),
+    ).toBe('docs');
     expect(printed(5, 500)).toBe('');
     expect(printed(null, 500)).toBe('');
+  });
+
+  it('keeps of a line that a program wrote over, as a progress bar does, what it said last', () => {
+    expect(printed('10%\r20%\rdone', 500)).toBe('done');
+    // The bar stops at the start of its line, and nothing was written over what it said last.
+    expect(printed('start\n10%\r20%\r\nnext\r\nthe end', 500)).toBe('start\n20%\nnext\nthe end');
+  });
+
+  it('keeps the beginning of a long text too, where the first error is, and says what is missing', () => {
+    const lines = Array.from({ length: 400 }, (_, n) => `line ${n + 1}`);
+    const text = ['src/a.ts(3,1): error TS2322', ...lines, 'npm error code 2'].join('\n');
+
+    const kept = printed(text, 400);
+
+    expect(kept.length).toBeLessThanOrEqual(400);
+    const [start = '', end = '', ...more] = kept.split(`\n${LEFT_OUT}\n`);
+    expect(more).toEqual([]);
+    expect(start).toMatch(/^src\/a\.ts\(3,1\): error TS2322\nline 1\n/);
+    // The larger part is the end. It begins with a whole line.
+    expect(end).toMatch(/^line \d+\n[^]*\nline 400\nnpm error code 2$/);
+    expect(end.length).toBeGreaterThan(2 * start.length);
+    // What is on the disk is read in the same way, and stays as it is.
+    expect(printed(kept, 400)).toBe(kept);
   });
 
   it('keeps the end of a long text, which says how it went', () => {
@@ -2338,7 +2364,14 @@ describe('checked', () => {
       at: passed.at,
       steps: [
         { name: 'li nt', ok: true, secs: 0, out: null },
-        { name: 'test', ok: false, secs: 0, out: '  the end' },
+        {
+          name: 'test',
+          ok: false,
+          secs: 0,
+          out: expect.stringMatching(
+            /^x+\n\[The middle is left out here\.\]\n {2}the end$/,
+          ) as unknown,
+        },
         { name: 'build', ok: false, secs: 7, out: null },
       ],
       left: ['a b', 'build'],

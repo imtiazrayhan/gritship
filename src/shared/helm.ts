@@ -175,6 +175,9 @@ export interface First {
   signal?: Sought | null;
 }
 
+/** Why Helm waits with a look that is due: the Mac is hot, its battery is low, or its memory is used up. */
+export type Strain = 'heat' | 'battery' | 'memory';
+
 /** What is known of Helm for one project. */
 export interface Helm {
   /** True when Helm works by itself, a round every few minutes while the app runs. */
@@ -186,6 +189,11 @@ export interface Helm {
    * nothing here has it look. The time can be past: the Mac slept, or the look before it goes on.
    */
   looks: string | null;
+  /**
+   * There only while Helm waits with its look because of the Mac. It asks the Mac again every
+   * minute. A round that the owner asks for does not wait.
+   */
+  strain?: Strain;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Answered } from '../../shared/activity';
 import type {
   Board,
@@ -49,7 +50,7 @@ import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
 import { told as directed } from './direct';
-import { withScope } from './exec';
+import { LEFT_OUT, withScope } from './exec';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -193,27 +194,38 @@ export function lines(value: unknown, max: number): string {
 /** The letters that are kept of what a check printed. */
 export const PRINTED = 6000;
 
-// Colors and cursor moves, which a program writes for a terminal.
-const STYLED = new RegExp(String.fromCharCode(27) + '\\[[0-?]*[ -/]*[@-~]', 'g');
-
 /**
  * What a program printed, as text for the screen. Its spaces and line breaks stay, since they
- * line up what it shows. Colors and control characters go, and the newest `max` letters are
- * kept, from the start of a line: the end says how it went.
+ * line up what it shows. Colors and control characters go, and of a line that the program wrote
+ * over, as a progress bar does, what it said last stays.
+ *
+ * Of a longer text than `max` letters the beginning and the end are kept, and a line says that
+ * the middle is missing: the first error of a check is at the beginning, and the others often
+ * follow from it. The end says how it went, so it gets the larger part, from the start of a line.
  */
 export function printed(value: unknown, max: number): string {
   const said = typeof value === 'string' ? value : '';
-  const clean = said
-    .replace(STYLED, '')
-    .replace(/\r\n?/g, '\n')
+  const clean = stripVTControlCharacters(said)
+    // Not `^`, which also matches after each return: a long run of them would take seconds.
+    .replace(/(?<![^\n])[^\n]*\r(?=[^\r\n])/g, '')
     .replace(/[^\P{Cc}\n\t]/gu, '')
     .replace(/[ \t]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n');
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+/, '')
+    .trimEnd();
   const letters = [...clean];
-  const kept = letters.slice(-max).join('');
+  if (letters.length <= max) return clean;
+  const gap = `\n${LEFT_OUT}\n`;
+  const quarter = Math.floor(max / 4);
+  // Empty where there is no room for both parts. The end alone is kept then.
+  const start = letters
+    .slice(0, Math.max(0, quarter - gap.length))
+    .join('')
+    .trimEnd();
+  const end = letters.slice(start ? quarter - max : -max).join('');
   // A cut leaves the rest of a line at the top, which reads as a line of its own.
-  const whole = letters.length > max && kept.includes('\n') ? kept.replace(/^.*\n/, '') : kept;
-  return whole.replace(/^\n+/, '').trimEnd();
+  const whole = (end.includes('\n') ? end.replace(/^.*\n/, '') : end).replace(/^\n+/, '');
+  return start ? start + gap + whole : whole;
 }
 
 export type Said = Pick<
