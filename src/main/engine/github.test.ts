@@ -11,7 +11,7 @@ import type { Unlisted } from '../../shared/board';
 import { add, reads, run } from './agents';
 import type { Job } from './ask';
 import { known as boardOf, type Look } from './board';
-import { ALERTS, alerts, ISSUES, issues, reason, runs, RUNS, type Io } from './github';
+import { ALERTS, alerts, ISSUES, issues, pull, reason, runs, RUNS, type Io } from './github';
 import { LOOKS } from './radar';
 import { turnGithub } from './services';
 
@@ -630,5 +630,71 @@ describe('what an agent gets from GitHub', () => {
     expect(prompt).toContain('<data name="issues">\nGritShip could not get this list.\n</data>');
     // No word of a stranger was in the request.
     expect(boardOf('thing', root).tasks).toMatchObject([{ auto: true }]);
+  });
+});
+
+describe('the pull request of a change', () => {
+  const at = '2026-12-24T10:00:00Z';
+  const open = {
+    closedAt: null,
+    headRefName: 'gritship/task-3',
+    isCrossRepository: false,
+    mergedAt: null,
+    number: 12,
+    state: 'OPEN',
+  };
+  const seen = { number: 12, head: 'gritship/task-3' };
+
+  it('is read with one call that changes nothing', async () => {
+    rows(open);
+
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: null });
+    expect(await pull(REPO, 'gritship/task-3', bin)).toEqual({ ...seen, end: null });
+
+    const fields = 'closedAt,headRefName,isCrossRepository,mergedAt,number,state';
+    expect(calls().map(({ args }) => args)).toEqual([
+      ['pr', 'view', '12', '--repo', 'owner/thing', '--json', fields],
+      ['pr', 'view', 'gritship/task-3', '--repo', 'owner/thing', '--json', fields],
+    ]);
+  });
+
+  it('says whether it was merged or closed, and when', async () => {
+    const date = '2026-12-24T10:00:00.000Z';
+    // GitHub gives both dates for one that was merged.
+    rows({ ...open, state: 'MERGED', mergedAt: at, closedAt: at });
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: { as: 'merged', at: date } });
+    rows({ ...open, state: 'CLOSED', closedAt: at });
+    expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: { as: 'closed', at: date } });
+  });
+
+  it('is nothing when GitHub has none, gives no answer, or answers in another form', async () => {
+    gh({ code: 1, err: 'no pull requests found for branch "gritship/task-3"' });
+    expect(await pull(REPO, 'gritship/task-3', bin)).toBeNull();
+    gh({ code: 4, err: 'To get started with GitHub CLI, please run:  gh auth login' });
+    expect(await pull(REPO, 12, bin)).toBeNull();
+    for (const bad of [
+      [open],
+      {},
+      { ...open, state: 'MERGED' },
+      { ...open, state: 'CLOSED', closedAt: 'soon' },
+      { ...open, state: 'DRAFT', closedAt: at },
+      { ...open, number: '12' },
+      { ...open, headRefName: '--web' },
+      // A fork can have a branch of the same name.
+      { ...open, isCrossRepository: true },
+    ]) {
+      rows(bad);
+      expect(await pull(REPO, 12, bin), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it('starts nothing without gh, and for a project that has no repo on GitHub', async () => {
+    rows(open);
+
+    expect(await pull(REPO, 12, null)).toBeNull();
+    for (const repo of [null, 'https://example.com', 'https://gitlab.com/owner/thing']) {
+      expect(await pull(repo, 12, bin)).toBeNull();
+    }
+    expect(calls()).toEqual([]);
   });
 });

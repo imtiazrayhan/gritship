@@ -1,7 +1,7 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
 import type { AiState } from '../../shared/ai';
-import type { Checks, Filed, Forged, Task, Worker } from '../../shared/board';
+import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
@@ -57,7 +57,7 @@ export function pledge(
     worker === 'beacon'
       ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
       : 'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own.';
-  const what = `${opening} The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
+  const what = `${opening} The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
@@ -301,6 +301,11 @@ export function mended(did: Forged | undefined): string | null {
     case null:
       said.push(`A check still fails, and ${who} does not try again by itself.`);
       break;
+    case 'round':
+      said.push(
+        `A check fails now as it did before an earlier correction, and ${who} does not try again by itself.`,
+      );
+      break;
     case 'blocked':
       said.push(
         `${who} was asked to correct the change${again}, and did not. Its reason is under this task.`,
@@ -324,10 +329,29 @@ export function mended(did: Forged | undefined): string | null {
   return said.join(' ') || null;
 }
 
+/** Which tool did a reading. */
+const toolOf = (by: Reading['by']) => (by === 'agy' ? 'Gemini through agy' : 'Claude Code');
+
+/** What came of the reading of a corrected change. */
+function reread(again: Reading | Unread | undefined, zone?: string): string {
+  if (!again) return 'Nobody read the corrected change.';
+  const when = moment(again.at, zone);
+  if (!again.read) {
+    return again.why === 'later'
+      ? `No model could read the corrected change on ${when}${quoted(again.detail)}.`
+      : `The reading of the corrected change failed on ${when}${quoted(again.detail)}.`;
+  }
+  const { length } = again.found;
+  const what = !length
+    ? 'nothing that must be corrected'
+    : `${length === 1 ? 'one thing' : `${length} things`} to correct, listed below`;
+  return `${toolOf(again.by)} read the corrected change on ${when} and found ${what}.`;
+}
+
 /**
  * What a second model said of a change after it read it, with what it found, or null when no
  * reading was asked for. `open` is true while something that it found stands uncorrected, and
- * when nobody read the change.
+ * when nobody read the change. After a correction that was read too, the list is of that reading.
  */
 export function second(
   did: Forged | undefined,
@@ -347,26 +371,32 @@ export function second(
       open: true,
     };
   }
-  const tool = review.by === 'agy' ? 'Gemini through agy' : 'Claude Code';
+  const tool = toolOf(review.by);
   // The tool that wrote a change reads it only when no other could. That is no second model.
   const who =
     review.by === did.by
       ? `No second model could read the change. ${tool}, which wrote it, read it again in a job of its own on ${when}`
       : `A second model, ${tool}, read the change on ${when}`;
-  const { found, then, detail } = review;
+  const { found, then, detail, left, again } = review;
   if (!found.length) {
     return { said: `${who} and found nothing that must be corrected.`, found, open: false };
   }
   const one = found.length === 1;
   const them = one ? 'it' : 'them';
+  // The list below is of the newest reading that found something.
+  const newest = then === 'fixed' && again?.read && again.found.length > 0;
   const said = [
-    `${who} and found ${one ? 'one thing' : `${found.length} things`} to correct, listed below.`,
+    `${who} and found ${one ? 'one thing' : `${found.length} things`} to correct${newest ? '' : ', listed below'}.`,
   ];
   switch (then) {
     case null:
       break;
     case 'fixed':
-      said.push(`${agent} corrected its change after that. Nobody read the corrected change.`);
+      said.push(
+        left
+          ? `${agent} corrected its change after that, and did not follow ${one ? 'it' : `number ${left.join(', ')}`}. Its reason is under this task. Nobody read the corrected change.`
+          : `${agent} corrected its change after that. ${reread(again, zone)}`,
+      );
       break;
     case 'blocked':
       said.push(
@@ -388,7 +418,11 @@ export function second(
       );
       break;
   }
-  return { said: said.join(' '), found, open: then !== 'fixed' };
+  return {
+    said: said.join(' '),
+    found: newest ? again.found : found,
+    open: then !== 'fixed' || left !== undefined || newest === true || again?.read === false,
+  };
 }
 
 /** How the user makes a pull request when GritShip has none. */
@@ -406,8 +440,11 @@ export function shipped(
   if (!did?.ok) return null;
   const push = did.pushed;
   if (!push) {
+    const button = 'The button at the top commits it and pushes its branch to GitHub.';
     return {
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: did.held?.some(({ stops }) => stops === 'push')
+        ? `GritShip pushed nothing: there is something in this change to look at first. ${button}`
+        : `GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. ${button}`,
       problem: false,
       sent: false,
     };
@@ -415,6 +452,10 @@ export function shipped(
   const when = moment(push.at, zone);
   if (push.ok) {
     const said = `GritShip committed the change and pushed the branch ${did.branch} to GitHub on ${when}.`;
+    // The pull request brought it to the main branch, and the line of the pull request says so.
+    if (did.opened?.ok && did.opened.end?.as === 'merged') {
+      return { said, problem: false, sent: true };
+    }
     // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
     if (did.released?.ok) return { said, problem: false, sent: false };
     // When GritShip tried for a pull request, what came of it is said in a line of its own.
@@ -431,6 +472,8 @@ export function shipped(
         return `GitHub could not be reached on ${when}${quoted(push.detail)}. Nothing was pushed. Try again later.`;
       case 'moved':
         return `GritShip pushed nothing on ${when}. The branch ${did.branch} on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.`;
+      case 'secret':
+        return `GritShip pushed nothing on ${when}: the change holds ${push.detail ?? 'a secret'}. Have ${label(did.worker ?? 'forge')} do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder.`;
       case 'failed':
         return `The push failed on ${when}${quoted(push.detail)}. Nothing was pushed.`;
     }
@@ -440,7 +483,8 @@ export function shipped(
 
 /**
  * What the screen says of the pull request of a change, or null when GritShip did not try for
- * one. GritShip asks GitHub once, so the line says when: the user can have merged it since.
+ * one. GritShip asks GitHub from time to time, so the line says when it was open: the user can
+ * have merged it since.
  */
 export function pulled(
   did: Forged | undefined,
@@ -449,6 +493,16 @@ export function pulled(
   const pull = did?.ok ? did.opened : undefined;
   if (!pull) return null;
   const when = moment(pull.at, zone);
+  if (pull.ok && pull.end) {
+    const start = `Pull request ${pull.number} for this change was`;
+    const then = moment(pull.end.at, zone);
+    return pull.end.as === 'merged'
+      ? { said: `${start} merged on GitHub on ${then}. The task closed as done.`, problem: false }
+      : {
+          said: `${start} closed on GitHub on ${then}, and not merged. Close this task, or revise the change.`,
+          problem: false,
+        };
+  }
   if (pull.ok) {
     return {
       said: `Pull request ${pull.number} for this change was open on GitHub on ${when}. The button at the top opens it. GritShip merges nothing. For the main branch, you merge the pull request on GitHub.`,
@@ -469,6 +523,21 @@ export function pulled(
     }
   })();
   return { said: `${why} GritShip does not try again by itself. ${BY_HAND}`, problem: true };
+}
+
+/**
+ * What the user looks at first in a change, with the line above that list. Null when there is
+ * nothing, and for a change that is on the main branch.
+ */
+export function watched(did: Forged | undefined): { said: string; list: string[] } | null {
+  if (!did?.ok || !did.held?.length || did.released?.ok) return null;
+  if (did.opened?.ok && did.opened.end?.as === 'merged') return null;
+  return {
+    said: did.pushed?.ok
+      ? 'GritShip puts no such change on the main branch by itself. Before you merge it, look at this:'
+      : 'Look at this first:',
+    list: did.held.map(({ said }) => said),
+  };
 }
 
 /** What the button says that opens a page of GitHub for a pushed change. */
@@ -612,7 +681,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
+    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url
@@ -651,6 +720,8 @@ export function unturned(why: Unturned): string {
 /** What the button says that pushes a change. Null when there is nothing left to push. */
 export function ship(did: Forged | undefined): string | null {
   if (!did?.ok || did.pushed?.ok) return null;
+  // The next push of the same change would end the same way.
+  if (did.pushed?.why === 'secret') return null;
   return did.pushed ? 'Try the push again' : 'Commit and push the branch';
 }
 
