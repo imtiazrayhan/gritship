@@ -56,6 +56,27 @@ describe('what the owner told an agent', () => {
     expect(kept(folder)).toHaveLength(EACH + 1);
   });
 
+  it('is told to each agent when it is for all of them, and counts as one of its directions', () => {
+    const folder = temp('gritship-direct-');
+    expect(keep(folder, 'all', 'Leave the legal pages alone.', at(0))).toBeNull();
+    expect(keep(folder, 'radar', 'Skip the admin pages.', at(1))).toBeNull();
+
+    expect(told(folder, 'radar')).toContain(
+      'On 2026-12-26, to all agents:\nLeave the legal pages alone.\n\nOn 2026-12-26:\nSkip the admin pages.',
+    );
+    expect(told(folder, 3)).toContain('to all agents:\nLeave the legal pages alone.');
+    expect(told(folder, 3)).not.toContain('admin');
+
+    // Every direction is in every request, so one for all takes a place at each agent.
+    for (let n = 2; n < EACH; n++) expect(keep(folder, 'radar', `Rule ${n}`, at(n))).toBeNull();
+    const many = { why: 'many', detail: String(EACH) };
+    expect(keep(folder, 'radar', 'One more', at(20))).toEqual(many);
+    expect(keep(folder, 'all', 'One more for all', at(21))).toEqual(many);
+    expect(keep(folder, 'forge', 'Room of its own', at(22))).toBeNull();
+    expect(remove(folder, 1)).toBe(true);
+    expect(told(folder, 3)).toBe('');
+  });
+
   it('is not read from a file that was changed into something else, and that file stays', () => {
     const folder = temp('gritship-direct-');
     const one = { id: 1, who: 'radar', at: '2026-12-26T10:00:00.000Z', text: 'Skip it.' };
