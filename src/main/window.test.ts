@@ -25,6 +25,14 @@ describe('windowOptions', () => {
     expect(opts.trafficLightPosition).toEqual({ x: 16, y: 16 });
   });
 
+  it('opens where it is told to, and in its own size without that', () => {
+    const place = { x: 10, y: 40, width: 1000, height: 700 };
+
+    expect(windowOptions('/p.js', false, place)).toMatchObject({ ...place, minWidth: 900 });
+    expect(windowOptions('/p.js', false)).toMatchObject({ width: 1200, height: 800 });
+    expect(windowOptions('/p.js', false)).not.toHaveProperty('x');
+  });
+
   it('has the color of the page before the page has painted, light and dark', () => {
     const css = fs.readFileSync(
       fileURLToPath(new URL('../renderer/src/app.css', import.meta.url)),

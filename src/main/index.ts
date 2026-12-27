@@ -7,6 +7,7 @@ import {
   nativeTheme,
   powerMonitor,
   safeStorage,
+  screen,
   session,
   shell,
   Tray,
@@ -117,7 +118,7 @@ import {
   startsHidden,
   turn as turnLogin,
 } from './login';
-import { appMenu, menuItems } from './menu';
+import { appMenu, menuItems, textMenu } from './menu';
 import {
   deliverNotice,
   shows,
@@ -127,6 +128,7 @@ import {
   type Notice,
 } from './notify';
 import { pickGitFolder } from './pick';
+import { loadPlace, placeOn, savePlace } from './place';
 import { readPrefs, setNotifications } from './prefs';
 import { kept, question, risks } from './quit';
 import { remember } from './remember';
@@ -143,6 +145,7 @@ const pageFile = join(__dirname, '../renderer/index.html');
 const hidden = startsHidden(process.argv);
 
 const crashed = crashLog(join(app.getPath('userData'), 'crashes.jsonl'), app.getVersion());
+const placeFile = join(app.getPath('userData'), 'window.json');
 
 // The app goes on after an error that nobody caught, as Electron has it too. But Electron opens a
 // box for it, and until somebody clicks that away the whole app stands still, with every job and
@@ -163,14 +166,35 @@ process.on('unhandledRejection', (reason) => {
 const ending = new AbortController();
 
 function createWindow(hash?: string): BrowserWindow {
+  const main = screen.getPrimaryDisplay();
+  const others = screen.getAllDisplays().filter(({ id }) => id !== main.id);
   const mainWindow = new BrowserWindow(
-    windowOptions(join(__dirname, '../preload/index.js'), nativeTheme.shouldUseDarkColors),
+    windowOptions(
+      join(__dirname, '../preload/index.js'),
+      nativeTheme.shouldUseDarkColors,
+      placeOn(
+        loadPlace(placeFile),
+        [main, ...others].map(({ workArea }) => workArea),
+      ),
+    ),
   );
+  // Of a window at full screen this is the place that it goes back to.
+  mainWindow.on('close', () => savePlace(placeFile, mainWindow.getNormalBounds()));
 
   // The page is the app's own code. It must not open other windows or load another address.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!staysOnPage(mainWindow.webContents.getURL(), url)) event.preventDefault();
+  });
+
+  // Electron has no menu of its own for a click with the right button.
+  mainWindow.webContents.on('context-menu', (_event, clicked) => {
+    const contents = mainWindow.webContents;
+    const items = textMenu(clicked, {
+      correct: (word) => contents.replaceMisspelling(word),
+      learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+    });
+    if (items) Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
   // Three fingers to the side, as in a browser. The screens are the history of the page.

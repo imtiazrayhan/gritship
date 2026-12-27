@@ -1,6 +1,6 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { appMenu, menuItems } from './menu';
+import { appMenu, menuItems, textMenu, type Clicked } from './menu';
 
 const none = { show: () => {}, login: () => {}, quit: () => {} };
 const words = (helm: number, login: boolean | null = null) =>
@@ -152,5 +152,56 @@ describe('the menu at the top of the screen', () => {
 
     expect(quit).toHaveBeenCalledOnce();
     expect(roles(false)).not.toContain('quit');
+  });
+});
+
+describe('the menu for text', () => {
+  const does = () => ({ correct: vi.fn(), learn: vi.fn() });
+  const clicked = (more: Partial<Clicked> = {}): Clicked => ({
+    isEditable: true,
+    selectionText: '',
+    misspelledWord: '',
+    dictionarySuggestions: [],
+    editFlags: { canCut: false, canCopy: false, canPaste: true },
+    ...more,
+  });
+
+  it('has cut, copy, paste and select all in a field, each only when it can do something', () => {
+    expect(textMenu(clicked(), does())).toEqual([
+      { role: 'cut', enabled: false },
+      { role: 'copy', enabled: false },
+      { role: 'paste', enabled: true },
+      { role: 'selectAll' },
+    ]);
+  });
+
+  it('puts what a misspelled word could be first, and can learn the word', () => {
+    const did = does();
+    const items = textMenu(
+      clicked({ misspelledWord: 'recieve', dictionarySuggestions: ['receive', 'relieve'] }),
+      did,
+    );
+    const click = (label: string) =>
+      (items?.find((one) => one.label === label)?.click as (() => void) | undefined)?.();
+
+    expect(items?.slice(0, 2).map(({ label }) => label)).toEqual(['receive', 'relieve']);
+    click('receive');
+    expect(did.correct).toHaveBeenCalledExactlyOnceWith('receive');
+    click('Learn spelling');
+    expect(did.learn).toHaveBeenCalledExactlyOnceWith('recieve');
+  });
+
+  it('says so when macOS has no guess', () => {
+    const items = textMenu(clicked({ misspelledWord: 'gritship' }), does());
+
+    expect(items?.[0]).toEqual({ label: 'No guesses found', enabled: false });
+  });
+
+  it('copies text that is marked on a screen, and is not there without any', () => {
+    const page = { isEditable: false };
+    expect(textMenu(clicked({ ...page, selectionText: 'a task' }), does())).toEqual([
+      { role: 'copy' },
+    ]);
+    expect(textMenu(clicked({ ...page, selectionText: ' \n' }), does())).toBeNull();
   });
 });

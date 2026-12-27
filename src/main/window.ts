@@ -1,15 +1,26 @@
-import type { BrowserWindowConstructorOptions, Session } from 'electron';
+import type { BrowserWindowConstructorOptions, Rectangle, Session } from 'electron';
 
 /** The background of the page, as `--bg` in src/renderer/src/app.css has it. */
 export const PAPER = { light: '#f3f4f7', dark: '#08090a' } as const;
 
-/** The settings of the app's one window. `dark` says whether macOS shows its dark colors. */
-export function windowOptions(preloadPath: string, dark: boolean): BrowserWindowConstructorOptions {
+/** The smallest size of the window. The screens need that much. */
+export const SMALLEST = { width: 900, height: 600 } as const;
+
+/**
+ * The settings of the app's one window. `dark` says whether macOS shows its dark colors, and
+ * `place` is where the window opens.
+ */
+export function windowOptions(
+  preloadPath: string,
+  dark: boolean,
+  place: Partial<Rectangle> = {},
+): BrowserWindowConstructorOptions {
   return {
     width: 1200,
     height: 800,
-    minWidth: 900,
-    minHeight: 600,
+    ...place,
+    minWidth: SMALLEST.width,
+    minHeight: SMALLEST.height,
     title: 'GritShip',
     // The window is there before the page has painted. Without this it is white until then.
     backgroundColor: dark ? PAPER.dark : PAPER.light,

@@ -1,4 +1,4 @@
-import type { MenuItemConstructorOptions } from 'electron';
+import type { ContextMenuParams, MenuItemConstructorOptions } from 'electron';
 
 export interface ProjectSummary {
   name: string;
@@ -145,5 +145,40 @@ export function appMenu(dev: boolean, does: Pick<Does, 'quit'>): MenuItemConstru
       ],
     },
     { role: 'windowMenu' },
+  ];
+}
+
+/** What the menu for text needs to know of the place that was clicked. */
+export type Clicked = Pick<
+  ContextMenuParams,
+  'isEditable' | 'selectionText' | 'misspelledWord' | 'dictionarySuggestions'
+> & { editFlags: Pick<ContextMenuParams['editFlags'], 'canCut' | 'canCopy' | 'canPaste'> };
+
+/**
+ * The menu of a click with the right button: on a word that macOS takes for misspelled, what it
+ * could be, and then what every app on a Mac has for text. Null where there is no text to do
+ * something with.
+ */
+export function textMenu(
+  { isEditable, selectionText, misspelledWord, dictionarySuggestions, editFlags }: Clicked,
+  does: { correct: (word: string) => void; learn: (word: string) => void },
+): MenuItemConstructorOptions[] | null {
+  if (!isEditable) return selectionText.trim() ? [{ role: 'copy' }] : null;
+  const words: MenuItemConstructorOptions[] = misspelledWord
+    ? [
+        ...(dictionarySuggestions.length
+          ? dictionarySuggestions.map((word) => ({ label: word, click: () => does.correct(word) }))
+          : [{ label: 'No guesses found', enabled: false }]),
+        { type: 'separator' },
+        { label: 'Learn spelling', click: () => does.learn(misspelledWord) },
+        { type: 'separator' },
+      ]
+    : [];
+  return [
+    ...words,
+    { role: 'cut', enabled: editFlags.canCut },
+    { role: 'copy', enabled: editFlags.canCopy },
+    { role: 'paste', enabled: editFlags.canPaste },
+    { role: 'selectAll' },
   ];
 }
