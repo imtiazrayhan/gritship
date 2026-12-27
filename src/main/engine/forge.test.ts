@@ -3441,6 +3441,25 @@ describe('the push', () => {
       expect(there(at)).toBeNull();
     });
 
+    it('is no fault of a change whose folder an earlier version made, when it was on GitHub before', async () => {
+      const at = projects();
+      signed();
+      // Somebody on the team pushed the key and took it away again, after the project was added.
+      plant(at.from);
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'pay');
+      fs.rmSync(path.join(at.from, 'pay.js'));
+      gitIn(at.from, 'commit', '--quiet', '-am', 'pay later');
+      const ai = acts({ edit: fixLink });
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check: checks().check });
+      gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/base/task-1');
+
+      await publish('thing', 1, at.root);
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
+      expect(gitIn(at.from, 'rev-list', '--count', 'gritship/task-1')).toBe('4');
+    });
+
     it('is found in what a commit hook of the owner put in, and in the title of the task', async () => {
       const at = projects();
       const hooks = temp('gritship-hooks-');
