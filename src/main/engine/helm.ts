@@ -29,7 +29,7 @@ import { known as agentsOf, run as runAgent } from './agents';
 import { isRecord, Later, type Answer, type Job, type Schema } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
 import { halted, Stopped, withScope } from './exec';
-import { EACH } from './log';
+import { EACH, kept, load as logOf } from './log';
 import {
   able,
   data,
@@ -47,7 +47,7 @@ import {
   type Decision,
 } from './board';
 import { told } from './direct';
-import { endOf, known as forgeOf, work, workContent } from './forge';
+import { endOf, known as forgeOf, mend, work, workContent } from './forge';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { list, projectsRoot } from './project';
 import { radar } from './radar';
@@ -381,6 +381,41 @@ export function pick(
     tried(a) - tried(b) || a.priority.localeCompare(b.priority) || a.id - b.id;
   return fit.sort(order)[0] ?? null;
 }
+
+/**
+ * The task on which the work was cut off after its change was made, because the app was closed: the
+ * log says that the work began and not that it ended. `pick` never names it, since it has a change.
+ * So its checks, the second reading and the push would never come. Asked while the agent is at rest.
+ *
+ * Work that goes on from the change begins anew in the log. When the app is closed in that as well,
+ * the change is older than the work, and it is left to the owner: that work can be what ends the app.
+ */
+function cutOff(
+  folder: string,
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+): Task | null {
+  const who = kind === 'content' ? 'beacon' : 'forge';
+  const line = kept(logOf(folder)).find(
+    (one) => one.who === who && 'did' in one && (one.did === 'began' || one.did === 'ended'),
+  );
+  if (!line || !('did' in line) || line.did !== 'began' || !('task' in line)) return null;
+  const task = tasks.find((one) => one.id === line.task);
+  const change = task?.forged;
+  if (!task || task.closed || !change?.ok || change.pushed) return null;
+  const at = Date.parse(change.at);
+  const given = starts.some((one) => one.ended && one.task === task.id && Date.parse(one.at) >= at);
+  return given || at < Date.parse(line.at) ? null : task;
+}
+
+/** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
+const nextFor = (
+  folder: string,
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+): Task | null => cutOff(folder, tasks, starts, kind) ?? pick(tasks, starts, kind);
 
 /**
  * How many times Helm gave Forge a task today. One that is dated later than today counts as
@@ -753,6 +788,8 @@ export interface Io {
   agent: (name: string, id: number) => Promise<Agents>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
+  /** Has the agent that made the change of a task go on from it, and returns how that ended. */
+  mend: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
 }
 
@@ -882,7 +919,8 @@ async function giveTask(
   const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
   if (todayOf(starts, io.now()) >= PACE.day) return null;
   const { tasks } = boardOf(project.name, io.root);
-  const task = pick(tasks, starts, kind);
+  const cut = cutOff(folder, tasks, starts, kind);
+  const task = cut ?? pick(tasks, starts, kind);
   if (!task) return null;
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
@@ -909,7 +947,7 @@ async function giveTask(
     }
   };
   note(start);
-  const runWorker = kind === 'content' ? io.beaconWork : io.forge;
+  const runWorker = cut ? io.mend : kind === 'content' ? io.beaconWork : io.forge;
   const did = await runWorker(project.name, task.id).catch((error: unknown): Forging => ({
     ok: false,
     why: 'failed',
@@ -922,7 +960,8 @@ async function giveTask(
     note(end === 'later' ? start : { ...start, ended: true });
     return { ok: true, task: task.id, end };
   }
-  note(null);
+  // Nobody can go on with this change. Without a start that ended, Helm would try it at each look.
+  note(cut && did.why !== 'ai' && did.why !== 'busy' ? { ...start, ended: true } : null);
   // The owner was quicker. Helm looks again in its next round.
   if (did.why === 'busy') return null;
   return { ok: false, task: task.id, why: did.why, detail: did.detail };
@@ -1110,7 +1149,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const wantContent =
     after.beacon &&
     project.repo !== null &&
-    pick(boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
+    nextFor(folder, boardOf(name, io.root).tasks, after.contentStarts ?? [], 'content') !== null;
   const dispatched =
     wantForge || wantContent
       ? await step(wantForge ? 'forge' : 'beacon', async () => {
@@ -1150,7 +1189,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
   const next = project.repo
-    ? pick(
+    ? nextFor(
+        folder,
         tasks.filter((task) => task.id !== at),
         starts,
         'code',
@@ -1158,7 +1198,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     : null;
   const beaconAt = beaconOf(project.name, root).work?.task ?? null;
   const contentNext = project.repo
-    ? pick(
+    ? nextFor(
+        folder,
         tasks.filter((task) => task.id !== beaconAt),
         contentStarts,
         'content',
@@ -1230,6 +1271,7 @@ function whole(io: Partial<Io>): Io {
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     forge: (project, id) => work(project, id, { root }),
+    mend: (project, id) => mend(project, id, { root }),
     now: () => new Date(),
     ...io,
   };

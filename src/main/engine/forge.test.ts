@@ -39,7 +39,7 @@ import {
   workContent as beginContent,
   type Io,
 } from './forge';
-import { ENDS } from './helm';
+import { ENDS, round, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import type { Form } from './pull';
 import { AWAY, LOOKS, PACE, STRIKES } from './release';
@@ -4611,6 +4611,59 @@ describe('going on with the change that a task has', () => {
     finish();
 
     expect(await same).toEqual(await first);
+  });
+
+  it('is what Helm has done by itself after the app was closed during the checks', async () => {
+    const at = projects();
+    signed();
+    const folder = path.join(at.root, 'thing');
+    const files = ['board.json', 'activity.json', 'helm.json'].map((name) =>
+      path.join(folder, name),
+    );
+    const says = { fits: true, why: 'It has tests.' };
+    const profile = {
+      ...{ about: 'A tool.', audience: 'People.', stack: ['TypeScript'], by: 'claude' },
+      ...{ read: '2026-12-24T10:00:00.000Z', corrected: false },
+      agents: { board: says, coder: says, growth: says, outreach: says },
+    };
+    fs.writeFileSync(path.join(folder, 'profile.json'), JSON.stringify(profile));
+    turnRadar('thing', false, at.root);
+    for (const which of [turn, turnForge]) which('thing', true, at.root);
+    // What is on the disk while the checks run is what a crash leaves there.
+    let crash: string[] = [];
+    const check: Io['check'] = () => {
+      crash = files.map((file) => fs.readFileSync(file, 'utf8'));
+      return Promise.resolve(passed);
+    };
+    const helm = { root: at.root, models: () => Promise.resolve(['claude-opus-5-6']) };
+    const forge = (name: string, id: number) =>
+      work(name, id, { root: at.root, models, ask: tools().ask, check });
+    await round('thing', { ...helm, forge }, false);
+    files.forEach((file, n) => fs.writeFileSync(file, crash[n] ?? ''));
+    expect(at.task(1)?.forged).not.toHaveProperty('checks');
+    const code = fs.statSync(at.folder(1)).ino;
+
+    const ai = acts({ value: fine });
+    const github = gh();
+    const io = { root: at.root, models: readers, ask: ai.ask, open: github.open, newest };
+    const after = await round(
+      'thing',
+      {
+        ...helm,
+        forge,
+        mend: (name, id) => goOn(name, id, { ...io, check: inTurn(passed).check }),
+      },
+      false,
+    );
+
+    // The change was not made anew. It was checked, read, pushed, and it got its pull request.
+    expect(fs.statSync(at.folder(1)).ino).toBe(code);
+    expect(ai.jobs.map(({ skill }) => skill)).toEqual(['review']);
+    expect(at.task(1)?.forged).toMatchObject({ checks: passed, pushed: { ok: true } });
+    expect(github.got).toHaveLength(1);
+    expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'pushed' });
+    expect(at.log().map(({ did }) => did)).toEqual(['ended', 'began', 'began']);
+    expect(after.forge.next).toBe(2);
   });
 });
 

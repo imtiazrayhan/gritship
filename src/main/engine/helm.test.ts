@@ -33,7 +33,7 @@ import {
   turnSignal,
   watch,
 } from './helm';
-import { EACH } from './log';
+import { EACH, note } from './log';
 import { read } from './profile';
 import { known as signalOf, run as runSignal } from './signal';
 
@@ -1692,6 +1692,122 @@ describe('round with Forge', () => {
     expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'waits' });
     // The start of the day before is still on the list.
     expect(saved(root)).toMatchObject({ starts: [{ task: 120 }, { task: 1, ended: true }] });
+  });
+});
+
+describe('round after the app was closed while Forge or Beacon worked', () => {
+  /** Forge began on task 1 and wrote its change on the board. Then the app was closed. Task 2 waits. */
+  const cut = (more: Parameters<typeof change>[0] = {}, task: Partial<Task> = {}) => {
+    const root = projects();
+    putBoard(root, [
+      old(1, { auto: true, forged: change({ at: ago(2), ...more }), ...task }),
+      old(2, { auto: true, priority: 'p1' }),
+    ]);
+    const folder = path.join(root, 'thing');
+    note(folder, { did: 'began', who: more.worker ?? 'forge', at: ago(3), task: 1 });
+    for (const which of [turn, turnForge]) which('thing', true, root);
+    return { root, folder };
+  };
+  /** Stands in for the work that goes on from a change: it logs its beginning and its end as the real one does. */
+  const goesOn = (root: string, ended = true, did?: Forging) => {
+    const got: number[] = [];
+    const mend = (name: string, id: number): Promise<Forging> => {
+      got.push(id);
+      if (did) return Promise.resolve(did);
+      const forge = { who: 'forge', at: ago(1), task: id } as const;
+      const end = { did: 'ended', end: 'waits', failed: null, pull: null } as const;
+      note(path.join(root, name), { did: 'began', ...forge });
+      if (ended) note(path.join(root, name), { ...forge, ...end });
+      return Promise.resolve({ ok: true, board: boardOf(name, root) });
+    };
+    return { got, mend };
+  };
+  const io = (root: string, on: ReturnType<typeof goesOn>, forge = smith(root), more = {}) => ({
+    ...{ root, models: both, ask: tools({ tasks: [] }).ask, radar: radar(root).start },
+    ...{ mend: on.mend, forge: forge.start, now, ...more },
+  });
+
+  it('goes on with the change, once, and gives the other task after it', async () => {
+    const { root } = cut();
+    const on = goesOn(root);
+    const forge = smith(root);
+    expect(known('thing', root, noon).forge.next).toBe(1);
+
+    const helm = await round('thing', io(root, on, forge), false);
+
+    expect([on.got, forge.got]).toEqual([[1], []]);
+    expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'waits' });
+    // It works on the plan of the owner, so it counts for the day like any task.
+    expect(helm.forge).toMatchObject({ next: 2, today: 1 });
+    await round('thing', io(root, on, forge), false);
+    expect([on.got, forge.got]).toEqual([[1], [2]]);
+  });
+
+  it('has Beacon go on with its own change too', async () => {
+    const { root } = cut({ worker: 'beacon' }, { kind: 'content' });
+    turnBeacon('thing', true, root);
+    const on = goesOn(root);
+    const beacon = () => Promise.resolve(beaconOf('thing', root));
+
+    const helm = await round('thing', io(root, on, smith(root), { beacon }), false);
+
+    expect(on.got).toEqual([1]);
+    expect(helm.rounds[0]?.content).toEqual({ ok: true, task: 1, end: 'waits' });
+  });
+
+  it('leaves a change whose work ended, or that needs nothing more', async () => {
+    const ways: [string, ReturnType<typeof cut>][] = [
+      ['pushed', cut({ pushed: { ...sent, at: ago(1) } })],
+      ['closed', cut({}, { closed: { at: ago(1), as: 'done' } })],
+      // The app was closed a second time, in the work that went on from this change.
+      ['older than the work', cut({ at: ago(4) })],
+    ];
+    const over = cut();
+    const end = { end: 'waits', failed: null, pull: null } as const;
+    note(over.folder, { did: 'ended', who: 'forge', at: ago(1), task: 1, ...end });
+    ways.push(['ended', over]);
+    for (const [why, { root }] of ways) {
+      const on = goesOn(root);
+      const forge = smith(root);
+
+      await round('thing', io(root, on, forge), false);
+
+      expect([on.got, forge.got], why).toEqual([[], [2]]);
+    }
+  });
+
+  it('waits for the switch of Forge and for the limit of a day', async () => {
+    const shut = cut();
+    turnForge('thing', false, shut.root);
+    const full = cut();
+    const starts = [5, 6, 7].map((task) => ({ task, at: ago(1), ended: true }));
+    fs.writeFileSync(file(full.root, 'helm'), JSON.stringify({ on: true, forge: true, starts }));
+    for (const { root } of [shut, full]) {
+      const on = goesOn(root);
+      const forge = smith(root);
+
+      await round('thing', io(root, on, forge), false);
+
+      expect([on.got, forge.got]).toEqual([[], []]);
+    }
+  });
+
+  it('tries a change once that nobody can go on with, and again when only an AI was missing', async () => {
+    const gone = cut();
+    const refuses = goesOn(gone.root, true, off('failed', 'no change in its folder'));
+    const forge = smith(gone.root);
+    const later = (hours: number) => ({ now: () => new Date(noon.getTime() + hours * 3_600_000) });
+
+    const helm = await round('thing', io(gone.root, refuses, forge), false);
+    expect(helm.rounds[0]?.forge).toMatchObject({ ok: false, task: 1, why: 'failed' });
+    await round('thing', io(gone.root, refuses, forge, later(1)), false);
+    expect([refuses.got, forge.got]).toEqual([[1], [2]]);
+
+    const none = cut();
+    const waits = goesOn(none.root, true, off('ai'));
+    await round('thing', io(none.root, waits), false);
+    await round('thing', io(none.root, waits, smith(none.root), later(1)), false);
+    expect(waits.got).toEqual([1, 1]);
   });
 });
 
