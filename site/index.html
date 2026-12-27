@@ -168,6 +168,8 @@
   /* A screen reader skips the decorative arrows. */
   .btn::after, .link::after { content: "\2192"; content: "\2192" / ""; }
   .link::after { margin-left: 0.4em; }
+  .hint { margin-top: 14px; font-size: 0.86rem; color: var(--muted); }
+  .hint a { color: var(--accent); text-underline-offset: 3px; }
   .facts { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 0.86rem; color: var(--muted); }
   .facts li { display: flex; align-items: center; gap: 9px; }
   .facts li::before { content: ""; width: 5px; height: 5px; background: var(--steel); }
@@ -417,6 +419,7 @@
         <a class="btn" href="https://github.com/imtiazrayhan/gritship/releases/latest">Download for Mac</a>
         <a class="link" href="https://github.com/imtiazrayhan/gritship">View on GitHub</a>
       </p>
+      <p class="hint">The Mac download is not signed with an Apple Developer ID or notarized. Read <a href="/docs/download#open">how to open it the first time</a>.</p>
       <ul class="facts">
         <li>Runs on your own Mac</li>
         <li>Uses the AI plan you already have</li>
