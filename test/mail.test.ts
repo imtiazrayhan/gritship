@@ -65,7 +65,6 @@ describe('the secrets of the mail connections', () => {
       'close',
       'connect',
       'fetchAll',
-      'fetchOne',
       'list',
       'mailboxOpen',
       'on',

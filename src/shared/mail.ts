@@ -85,7 +85,7 @@ export interface Received {
   subject: string;
   /** When Gmail got it, as an ISO date. */
   date: string;
-  /** The start of its plain text, on one line, or a sentence that says that it has none. */
+  /** The start of its text, on one line, or a sentence that says that it has none. */
   text: string;
 }
 
@@ -148,7 +148,7 @@ export interface Message {
   address: string;
   /** When it came or went out, as an ISO date. */
   date: string;
-  /** Its plain text with its line breaks, cut to size, or a sentence that says that it has none. */
+  /** Its text with its line breaks, cut to size, or a sentence that says that it has none. */
   text: string;
 }
 

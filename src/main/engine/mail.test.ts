@@ -199,6 +199,8 @@ interface Mailed {
   /** The name that the mail gave itself, and the names of the mails before it. */
   id?: string;
   before?: string;
+  /** True for a mail that is deleted after its date was asked for. */
+  gone?: boolean;
 }
 
 /** The mailbox of Gmail that holds every mail, in the language of an account that speaks English. */
@@ -364,6 +366,7 @@ async function inbox(mails: Mailed[] = [], other: Record<string, string | null> 
     const ranges = set.split(',').map((range) => range.split(':').map(Number));
     return numbered
       .filter(({ uid }) => ranges.some(([from = 0, to = from]) => uid >= from && uid <= to))
+      .filter(({ mail }) => !(mail.gone && items.join(' ').includes('ENVELOPE')))
       .map(({ mail, uid }) => `${uid} FETCH (${shown(mail, uid, items.join(' '))})`);
   };
   const server = tls.createServer(cert, (line) => {
@@ -1188,8 +1191,8 @@ describe('read', () => {
     expect(await read(terms, { ...io, imap: empty })).toEqual({ ok: true, mails: [] });
 
     // The owner deleted the first one between two questions.
-    const two = [ago(1), ago(2)].map((date) => ({ date, subject: 'GritShip' }));
-    const { imap: fewer } = await inbox(two, { 'UID FETCH 1 (BODYSTRUCTURE': 'OK Success' });
+    const two = [ago(1), ago(2)].map((date, at) => ({ date, subject: 'GritShip', gone: at === 0 }));
+    const { imap: fewer } = await inbox(two);
     expect(mailsOf(await read(terms, { ...io, imap: fewer }))).toMatchObject([{ date: ago(2) }]);
   });
 
@@ -1220,17 +1223,56 @@ describe('read', () => {
     expect(writes(said)).toEqual([]);
   });
 
-  it('says so when a mail has no plain text, and fetches no page', async () => {
+  it('reads the words of a page only where a mail has no plain text, and says so when it has neither', async () => {
+    const styled: Part = {
+      ...page,
+      encoding: 'QUOTED-PRINTABLE',
+      // More styles than the bytes that are asked for of a plain text.
+      body: `<style>${'p { margin: 0 } '.repeat(2_000)}</style><p>My card was<br>ref=C3=BC=\r\nsed &amp; gone.</p><img src=3D"https://example.org/seen.gif">`,
+    };
+    const picture: Part = {
+      type: 'image/png',
+      beside: '',
+      encoding: 'BASE64',
+      body: 'iVBORw0KGgo=',
+    };
     const { imap, said } = await inbox([
-      { date: ago(1), subject: 'GritShip', parts: [page] },
+      { date: ago(1), subject: 'GritShip', parts: [styled] },
       { date: ago(2), subject: 'GritShip', parts: [plain(' \r\n'), page] },
+      { date: ago(3), subject: 'GritShip', parts: [plain('In words.'), page] },
+      { date: ago(4), subject: 'GritShip', parts: [picture] },
+      { date: ago(5), subject: 'GritShip', parts: [{ ...page, body: '<p><img src="a.png"></p>' }] },
     ]);
 
     expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject([
+      { text: 'My card was refüsed & gone.' },
+      { text: 'GritShip' },
+      { text: 'In words.' },
       { text: NO_TEXT },
       { text: NO_TEXT },
     ]);
-    expect(said.filter((command) => command.includes('BODY.PEEK'))).toHaveLength(1);
+    // The page of a mail that has its words in plain text stays with Google, and so does a picture.
+    const bodies = said.filter((command) => command.includes('BODY.PEEK'));
+    expect(bodies.map((command) => /FETCH (\S+) .*\[(\w+)\]/.exec(command)?.slice(1))).toEqual([
+      ['2,3', '1'],
+      ['1,5', 'TEXT'],
+      ['2', '2'],
+    ]);
+  });
+
+  it('asks for many mails at once, and not for one after the other', async () => {
+    const mails = Array.from({ length: 10 }, (_, at) => ({
+      date: ago(1 + at),
+      subject: `GritShip ${at}`,
+      parts: at % 2 ? [plain(`Mail ${at}`)] : [plain(`Mail ${at}`), page],
+    }));
+    const { imap, said } = await inbox(mails);
+
+    expect(mailsOf(await read(terms, { ...io, imap }))).toMatchObject(
+      mails.map((_, at) => ({ text: `Mail ${at}` })),
+    );
+    // The dates, the heads, and the texts at two places. It was one for the dates and two for each mail.
+    expect(said.filter((command) => command.startsWith('UID FETCH'))).toHaveLength(4);
   });
 
   it('fetches no attachment', async () => {
@@ -1295,7 +1337,8 @@ describe('read', () => {
       { name: '', address: '', subject: '', date: ago(3), text: 'GritShip without a head' },
     ]);
     // The rest of a long mail stays where it is.
-    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.16384>'))).toHaveLength(3);
+    expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.16384>'))).toHaveLength(1);
+    expect(said.filter((command) => command.includes('BODY.PEEK'))).toHaveLength(1);
   });
 
   it('looks for no word that could be a part of a command', async () => {
@@ -1692,7 +1735,7 @@ describe('conversation', () => {
           name: 'Kim Reader',
           address: 'kim@example.org',
           date: ago(20),
-          text: NO_TEXT,
+          text: 'GritShip',
         },
       ],
     });
@@ -1785,6 +1828,19 @@ describe('conversation', () => {
     });
     // The rest of a long mail stays where it is.
     expect(said.filter((command) => command.includes('BODY.PEEK[TEXT]<0.131072>'))).toHaveLength(1);
+  });
+
+  it('is not held up by a mail of spaces', async () => {
+    const spaces = ' '.repeat(100_000);
+    const { imap } = await inbox([
+      { date: ago(1), subject: 'GritShip', thread: '77', from: kim, parts: [plain(`a${spaces}b`)] },
+    ]);
+    const began = performance.now();
+    expect(await opened(imap)).toMatchObject({
+      messages: [{ text: `a${spaces.slice(1, 20_000)}` }],
+    });
+    // It took 12 seconds, and the whole app waited.
+    expect(performance.now() - began).toBeLessThan(3_000);
   });
 
   it('shows what came in when Gmail names no mailbox that holds every mail', async () => {
@@ -2269,7 +2325,7 @@ describe('the inboxes of Resend', () => {
           reply_to: asks,
           subject,
           text,
-          html: '<p>Not shown.</p>',
+          html: '<style>p { margin: 0 }</style><p>Only a page.</p>',
           received_at: when,
         })),
         from + per < talk.mails.length,
@@ -2456,13 +2512,13 @@ describe('the inboxes of Resend', () => {
             date: ago(40),
             text: 'We look.',
           },
-          // A mail without plain text. Its other form is not shown.
+          // A mail without plain text. The others have both forms.
           {
             own: false,
             name: 'Reader, Kim',
             address: 'kim@example.org',
             date: ago(30),
-            text: NO_TEXT,
+            text: 'Only a page.',
           },
         ],
       });

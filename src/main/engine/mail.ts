@@ -42,6 +42,7 @@ import {
 } from '../../shared/mail';
 import { isRecord } from './ask';
 import { isDate, lines } from './board';
+import { wordsOf } from './html';
 import { line } from './profile';
 import { projectsRoot } from './project';
 import { addressOf, BODY, SUBJECT } from './signal';
@@ -559,6 +560,8 @@ const TITLE = 150;
  * written as codes. A stranger decides how long a mail is, so the rest of it stays with Google.
  */
 const BYTES = 16 * 1024;
+/** The same for a page of HTML. Many begin with more styles than that, before their first word. */
+const PAGE_BYTES = 128 * 1024;
 /** The mails whose dates are compared: the ones that came last. More do not fit into one command. */
 const LOOKED = 500;
 /** How long a look into the inbox may take in all. */
@@ -570,7 +573,7 @@ const TIME = 30_000;
 const ASK = 120_000;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** What stands in place of the text of a mail that has only a page of HTML, or nothing. */
+/** What stands in place of the text of a mail that has no words, such as one with only a picture. */
 export const NO_TEXT = 'This mail has no plain text.';
 
 /** The days that the Mailbox goes back in the inbox, and the conversations that it lists. */
@@ -584,7 +587,7 @@ export const TALK = 20;
  * gets, and still not what a stranger chose to send.
  */
 const WHOLE = 20_000;
-const WHOLE_BYTES = 128 * 1024;
+const WHOLE_BYTES = PAGE_BYTES;
 /** The form of the number that Gmail gives a conversation. It becomes part of a command. */
 const THREAD = /^[1-9]\d{0,19}$/;
 /**
@@ -620,7 +623,11 @@ const passage = (words: string, max: number) =>
       .replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
       .replace(/\t/g, ' ')
       .replace(/[^\P{Cc}\n]/gu, '')
-      .replace(/[^\S\n]+$/gm, '')
+      .split('\n')
+      // One pattern for this would look at each space again for each space before it, and a stranger
+      // can send a mail of spaces.
+      .map((row) => row.trimEnd())
+      .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim(),
   ]
@@ -628,23 +635,26 @@ const passage = (words: string, max: number) =>
     .join('');
 
 /**
- * The part of a mail that is its plain text, or null. A part with the name of a file is an
- * attachment, also where the mail shows it in place. So is a mail inside the mail.
+ * The first part of a mail that has its text in one form, or null. A part with the name of a file
+ * is an attachment, also where the mail shows it in place. So is a mail inside the mail.
  */
-function plainOf(part: MessageStructureObject | undefined): MessageStructureObject | null {
-  if (part?.type === 'text/plain') {
+function partOf(
+  part: MessageStructureObject | undefined,
+  type: 'text/plain' | 'text/html',
+): MessageStructureObject | null {
+  if (part?.type === type) {
     const named = part.dispositionParameters?.['filename'] ?? part.parameters?.['name'];
     return part.disposition === 'attachment' || named ? null : part;
   }
   if (!part?.type.startsWith('multipart/')) return null;
   for (const child of part.childNodes ?? []) {
-    const plain = plainOf(child);
-    if (plain) return plain;
+    const found = partOf(child, type);
+    if (found) return found;
   }
   return null;
 }
 
-/** The bytes of a plain text as words. They can end in the middle of a letter. */
+/** The bytes of a text as words. They can end in the middle of a letter. */
 function decoded(bytes: Buffer, { encoding, parameters }: MessageStructureObject): string {
   let raw = bytes;
   const coded = bytes.toString('latin1');
@@ -706,24 +716,48 @@ function sender(envelope: MessageEnvelopeObject | undefined): Pick<Received, 'na
   return { name: outside(from?.name, NAME), address: addressOf(from?.address) ?? '' };
 }
 
-/** The start of the plain text of one mail, as words, or null when it has none. */
-async function textOf(
+/**
+ * The start of the text of each mail, by its number: the plain text, and where a mail has none,
+ * the words of its page of HTML. A mail without words is not in it. `most` is how many bytes of a
+ * plain text are asked for.
+ *
+ * Gmail answers one command after the other, so the mails that hold their text in the part of the
+ * same number are asked for in one. Most mails have one of three numbers.
+ */
+async function textsOf(
   client: ImapFlow,
-  uid: number,
-  structure: MessageStructureObject | undefined,
+  mails: readonly { uid: number; bodyStructure?: MessageStructureObject }[],
   most: number,
-): Promise<string | null> {
-  const plain = plainOf(structure);
-  if (!plain) return null;
-  // A mail of one part has no number for it.
-  const key = plain.part ?? 'text';
-  const body = await client.fetchOne(
-    `${uid}`,
-    { bodyParts: [{ key, start: 0, maxLength: most }] },
-    { uid: true },
-  );
-  const bytes = body ? body.bodyParts?.get(key) : null;
-  return bytes ? decoded(bytes, plain) : null;
+): Promise<Map<number, string>> {
+  const texts = new Map<number, string>();
+  for (const type of ['text/plain', 'text/html'] as const) {
+    const html = type === 'text/html';
+    const sought = new Map<string, Map<number, MessageStructureObject>>();
+    for (const { uid, bodyStructure } of mails) {
+      const part = texts.has(uid) ? null : partOf(bodyStructure, type);
+      if (!part) continue;
+      // A mail of one part has no number for it.
+      const key = part.part ?? 'text';
+      sought.set(
+        key,
+        (sought.get(key) ?? new Map<number, MessageStructureObject>()).set(uid, part),
+      );
+    }
+    for (const [key, parts] of sought) {
+      const bodies = await client.fetchAll(
+        [...parts.keys()],
+        { bodyParts: [{ key, start: 0, maxLength: html ? PAGE_BYTES : most }] },
+        { uid: true },
+      );
+      for (const { uid, bodyParts } of bodies) {
+        const [bytes, part] = [bodyParts?.get(key), parts.get(uid)];
+        const said = bytes && part ? decoded(bytes, part) : '';
+        const words = html ? wordsOf(said) : said;
+        if (outside(words, 1)) texts.set(uid, words);
+      }
+    }
+  }
+  return texts;
 }
 
 /** The newest mails of a client that is signed in, of those with a term in the subject or the text. */
@@ -743,24 +777,24 @@ async function newest(client: ImapFlow, terms: readonly string[], now: Date): Pr
     .filter(({ date }) => date.getTime() >= since)
     .sort((one, other) => other.date.getTime() - one.date.getTime())
     .slice(0, MAILS);
-  const mails: Received[] = [];
-  for (const { uid, date } of last) {
-    const mail = await client.fetchOne(
-      `${uid}`,
-      { envelope: true, bodyStructure: true },
-      { uid: true },
-    );
+  if (!last.length) return [];
+  const heads = await client.fetchAll(
+    last.map(({ uid }) => uid),
+    { envelope: true, bodyStructure: true },
+    { uid: true },
+  );
+  const texts = await textsOf(client, heads, BYTES);
+  return last.flatMap(({ uid, date }) => {
+    const mail = heads.find((head) => head.uid === uid);
     // Deleted by the owner a moment ago.
-    if (!mail) continue;
-    const text = await textOf(client, uid, mail.bodyStructure, BYTES);
-    mails.push({
+    if (!mail) return [];
+    return {
       ...sender(mail.envelope),
       subject: outside(mail.envelope?.subject, TITLE),
       date: date.toISOString(),
-      text: (text !== null && outside(text, TEXT)) || NO_TEXT,
-    });
-  }
-  return mails;
+      text: outside(texts.get(uid), TEXT) || NO_TEXT,
+    };
+  });
 }
 
 /**
@@ -875,17 +909,17 @@ async function whole(
 ): Promise<Whole | null> {
   const mails = await mailsOf(client, id, terms, { bodyStructure: true });
   if (!mails) return null;
+  const texts = await textsOf(client, mails, WHOLE_BYTES);
   const messages: Message[] = [];
   let to: string | null = null;
-  for (const { uid, date, envelope, bodyStructure } of mails) {
+  for (const { uid, date, envelope } of mails) {
     const from = sender(envelope);
     const mine = from.address === own;
-    const text = await textOf(client, uid, bodyStructure, WHOLE_BYTES);
     messages.push({
       own: mine,
       ...from,
       date: date.toISOString(),
-      text: (text !== null && passage(text, WHOLE)) || NO_TEXT,
+      text: passage(texts.get(uid) ?? '', WHOLE) || NO_TEXT,
     });
     if (!mine) to = backTo(envelope);
   }
@@ -1050,7 +1084,7 @@ export async function conversations(
 
 /**
  * Reads one conversation of the connected Gmail, for the Mailbox: its 20 newest mails, with the
- * ones that the owner sent, each with its plain text. `id` is what `conversations` gave. A
+ * ones that the owner sent, each with its text. `id` is what `conversations` gave. A
  * conversation of which no mail names a term is not opened. It changes nothing in the mailbox, so
  * no mail is marked as read, fetches no attachment, and keeps nothing.
  */
@@ -1308,7 +1342,10 @@ async function threadOf(
       own: row['direction'] === 'outbound',
       ...person(row['from']),
       date: new Date(when(row)).toISOString(),
-      text: passage(wordOf(row['text']) ?? '', WHOLE) || NO_TEXT,
+      text:
+        passage(wordOf(row['text']) ?? '', WHOLE) ||
+        passage(wordsOf(wordOf(row['html']) ?? ''), WHOLE) ||
+        NO_TEXT,
     })),
     to,
     answer: to && UUID.test(answers) ? `${at}/${answers}/reply` : null,
@@ -1334,7 +1371,7 @@ export async function threads(
 
 /**
  * Reads one conversation of the connected Resend, for the Mailbox: its 20 newest mails, with the
- * answers that went out from the inbox, each with its plain text. `id` is what `threads` gave.
+ * answers that went out from the inbox, each with its text. `id` is what `threads` gave.
  * A conversation that does not belong to the product is not opened.
  */
 export async function thread(
