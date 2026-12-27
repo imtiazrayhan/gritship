@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { stand } from '../../../test/stand';
 import { Later } from './ask';
 import {
   agyState,
@@ -32,13 +33,7 @@ afterEach(() => {
 function program(name: string, cases: string[]) {
   const dir = temp('gritship-tool-');
   const bin = path.join(dir, name);
-  fs.writeFileSync(
-    bin,
-    ['#!/bin/sh', `dir='${dir}'`, 'case "$1" in', ...cases, 'esac', ''].join('\n'),
-    {
-      mode: 0o755,
-    },
-  );
+  stand(bin, [`dir='${dir}'`, 'case "$1" in', ...cases, 'esac', ''].join('\n'));
   return { bin, seen: (file: string) => fs.readFileSync(path.join(dir, file), 'utf8').trim(), dir };
 }
 

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stand } from '../../test/stand';
 import { foldersIn, takePath } from './terminal';
 
 /** What a shell prints when its PATH is `list`, with `before` and `after` around it. */
@@ -64,7 +65,7 @@ describe('takePath', () => {
   /** Writes a program that stands in for the shell of the user. */
   const shell = (script: string) => {
     const file = path.join(home, 'shell');
-    fs.writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    stand(file, `${script}\n`);
     return file;
   };
   const dirs = () => (process.env['PATH'] ?? '').split(':');
