@@ -264,6 +264,10 @@ function shown(mail: Mailed, uid: number, items: string): string {
   }
   if (items.includes('X-GM-THRID')) given.push(`X-GM-THRID ${mail.thread}`);
   if (/\bFLAGS\b/.test(items)) given.push(`FLAGS (${mail.flags ?? ''})`);
+  // What the owner sent has this label, whichever address of the account it came from.
+  if (items.includes('X-GM-LABELS')) {
+    given.push(`X-GM-LABELS (${mail.sent ? '"\\\\Sent"' : '"\\\\Inbox"'})`);
+  }
   if (items.includes('ENVELOPE')) {
     const person = (one: Mailed['from']) => {
       const [name, box, host] = (one ?? []).map(literal);
@@ -1876,6 +1880,37 @@ describe('conversation', () => {
     expect(await opened(alone)).toMatchObject({ to: null });
   });
 
+  it('knows a mail that the owner sent from another address of the account', async () => {
+    const from: Mailed['from'] = ['Thing Support', 'support', 'thing.example'];
+    const second: Mailed = { date: ago(10), subject: 'Re: GritShip is slow', thread: '77', from };
+    const shown = async (mail: Mailed) => opened((await inbox([...talk, mail])).imap);
+
+    expect(await shown({ ...second, sent: true })).toMatchObject({
+      to: 'kim@example.org',
+      messages: [{ own: false }, { own: true }, { own: false }, { own: true }],
+    });
+    // The owner can have set that answers to that address come to the one of the account.
+    const back = { ...second, sent: true, answers: olive };
+    expect(await shown(back)).toMatchObject({ to: 'kim@example.org' });
+    // The same address without the label is a person who wrote to the owner.
+    expect(await shown(second)).toMatchObject({ to: 'support@thing.example' });
+  });
+
+  // A form on the site of the owner can send through the account, in the name of a visitor.
+  it('takes a mail that asks for answers at another person as the one of that person', async () => {
+    const { imap } = await inbox([
+      {
+        date: ago(5),
+        subject: 'GritShip for our team',
+        thread: '77',
+        sent: true,
+        from: ['A form', 'hello', 'thing.example'],
+        answers: ['Kim Reader', 'kim', 'example.org'],
+      },
+    ]);
+    expect(await opened(imap)).toMatchObject({ to: 'kim@example.org', messages: [{ own: false }] });
+  });
+
   it('shows the 20 newest mails, and no draft', async () => {
     const mails = Array.from({ length: 25 }, (_, at) => ({
       date: ago(100 - at),
@@ -2056,7 +2091,7 @@ describe('answer', () => {
       'UID SEARCH X-GM-THRID 77',
     ]);
     expect(asked.filter((command) => command.includes('FETCH'))).toEqual([
-      'UID FETCH 1,3,4 (FLAGS ENVELOPE INTERNALDATE X-GM-MSGID UID BODY.PEEK[HEADER.FIELDS (references)])',
+      'UID FETCH 1,3,4 (FLAGS ENVELOPE INTERNALDATE X-GM-MSGID X-GM-LABELS UID BODY.PEEK[HEADER.FIELDS (references)])',
     ]);
   });
 
@@ -2079,6 +2114,21 @@ describe('answer', () => {
     expect(head).toMatch(/^To: kim@example\.org$/m);
     expect(head).toMatch(/^Subject: Re: GritShip for our team$/m);
     expect(head).toMatch(/^References: <f9@forms\.example\.net>$/m);
+  });
+
+  it('goes to the other person after a mail that the owner sent from another address', async () => {
+    const second: Mailed = {
+      date: ago(1),
+      subject: 'Re: GritShip is slow',
+      thread: '77',
+      sent: true,
+      from: ['Thing Support', 'support', 'thing.example'],
+      id: '<e5@mail.thing.example>',
+    };
+    const { at, letters } = await servers([...talk, second]);
+
+    expect(await answered(at)).toBe(true);
+    expect(headOf(letters[0])).toMatch(/^To: kim@example\.org$/m);
   });
 
   it('sends nothing when a newer mail made the answer one to another person', async () => {

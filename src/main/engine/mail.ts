@@ -14,6 +14,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
   ImapFlow,
+  type FetchMessageObject,
   type FetchQueryObject,
   type ImapFlowError,
   type MessageEnvelopeObject,
@@ -925,7 +926,7 @@ async function mailsOf(
   if (!found) throw new Error('refused');
   const heads = await client.fetchAll(
     found.slice(-TALK),
-    { internalDate: true, flags: true, envelope: true, ...more },
+    { internalDate: true, flags: true, labels: true, envelope: true, ...more },
     { uid: true },
   );
   return (
@@ -944,6 +945,20 @@ async function mailsOf(
  */
 const backTo = (envelope: MessageEnvelopeObject | undefined): string | null =>
   addressOf(envelope?.replyTo?.[0]?.address) ?? (sender(envelope).address || null);
+
+/**
+ * True for a mail of the owner. `own` is the address of the connection, and an account can send
+ * from others too: Gmail puts the same label on all that it sent. A form on the site of the owner
+ * can send through the account as well. Its mail asks for answers at the visitor, and is theirs.
+ */
+function isOwn(
+  { envelope, labels }: Pick<FetchMessageObject, 'envelope' | 'labels'>,
+  own: string,
+): boolean {
+  const from = sender(envelope).address;
+  if (from === own) return true;
+  return labels?.has('\\Sent') === true && [from, own].includes(backTo(envelope) ?? from);
+}
 
 /** One conversation as Gmail holds it: what the Mailbox shows of it. */
 interface Whole {
@@ -969,12 +984,12 @@ async function whole(
   const texts = await textsOf(client, mails, WHOLE_BYTES);
   const messages: Message[] = [];
   let to: string | null = null;
-  for (const { uid, date, envelope } of mails) {
-    const from = sender(envelope);
-    const mine = from.address === own;
+  for (const mail of mails) {
+    const { uid, date, envelope } = mail;
+    const mine = isOwn(mail, own);
     messages.push({
       own: mine,
-      ...from,
+      ...sender(envelope),
       date: date.toISOString(),
       text: passage(texts.get(uid) ?? '', WHOLE) || NO_TEXT,
     });
@@ -1005,7 +1020,7 @@ async function askedIn(
 ): Promise<Asked | null> {
   const mails = await mailsOf(client, id, terms, { headers: ['references'] });
   if (!mails?.length) return null;
-  const last = mails.findLast(({ envelope }) => sender(envelope).address !== own);
+  const last = mails.findLast((mail) => !isOwn(mail, own));
   // The subject is the one of the conversation, whoever wrote last.
   const about = outside((last ?? mails.at(-1))?.envelope?.subject, ABOUT).replace(/\p{Cs}/gu, '');
   const subject = /^re:/i.test(about) ? about : `Re: ${about}`.trim();
