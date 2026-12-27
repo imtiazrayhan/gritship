@@ -1837,7 +1837,8 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       const socket = net.connect(to);
       socket.on('connect', () => { socket.destroy(); done('connected'); });
       socket.on('error', (error) => done(error.code));
-      setTimeout(() => done('timeout'), 4000);
+      // It must not keep the script alive: each run would take these 4 seconds.
+      setTimeout(() => done('timeout'), 4000).unref();
     });
     const listen = (at) => new Promise((done) => {
       const server = net.createServer();
