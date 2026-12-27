@@ -1557,7 +1557,7 @@ describe('forged', () => {
     expect(read({ made: 2, stop: null, detail: null })).toEqual(
       change({ fixes: { made: 2, stop: null, detail: null } }),
     );
-    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks']) {
+    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks', 'round']) {
       expect(read({ made: 0, stop, detail: 'claude: out of quota' })).toEqual(
         change({ fixes: { made: 0, stop, detail: 'claude: out of quota' } }),
       );

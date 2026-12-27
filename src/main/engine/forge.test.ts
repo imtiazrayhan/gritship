@@ -1152,6 +1152,50 @@ describe('a change whose check failed', () => {
     }
   });
 
+  it('is corrected no more when a failure comes back that a correction had got past', async () => {
+    const a = (ms: number) =>
+      fails('test', `FAIL a.test.ts\nFAIL c.test.ts\n 2 failed in ${ms} ms`, ['lint']);
+    // The same two tests, and the other one ended first.
+    const turned = fails('test', 'FAIL c.test.ts\nFAIL a.test.ts\n 2 failed in 7 ms');
+    const b = fails('test', 'FAIL b.test.ts');
+    const lint = fails('lint', 'a.ts: unused variable', [], ['test']);
+    for (const [ways, made, stop] of [
+      [[a(310), b, a(295), b, a(280)], 2, 'round'],
+      [[a(310), b, turned], 2, 'round'],
+      // A longer way round.
+      [[a(310), b, fails('test', 'FAIL d.test.ts'), b], 3, 'round'],
+      // The linter failed in between, so the test did not run: no correction had got past it. It
+      // is corrected two times, as ever.
+      [[a(310), lint, a(295), a(280)], 3, null],
+    ] as const) {
+      const at = projects();
+      const ai = acts(
+        { edit: fixLink },
+        ...['a', 'b', 'c', 'd', 'e'].map((name) => ({ edit: add(name) })),
+      );
+
+      await work('thing', 1, {
+        root: at.root,
+        models,
+        ask: ai.ask,
+        check: inTurn(...ways).check,
+      });
+
+      expect(ai.jobs).toHaveLength(1 + made);
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, fixes: { made, stop } });
+    }
+  });
+
+  it('says in a request that the correction before it changed nothing for the checks', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink }, { edit: add('a.txt') }, { edit: add('b.txt') });
+
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check: inTurn(failed).check });
+
+    const told = 'So what you took for the cause can be wrong';
+    expect(ai.jobs.map(({ prompt }) => prompt.includes(told))).toEqual([false, false, true]);
+  });
+
   it('runs the checks once more when the AI says that it cannot correct the change, and goes on when they pass then', async () => {
     const at = projects();
     signed();

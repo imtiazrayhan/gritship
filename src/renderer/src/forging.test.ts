@@ -973,6 +973,9 @@ describe('mended', () => {
     expect(fixed(0, 'failed', broke, 'The disk is full.')).toBe(
       'Forge could not correct the change: "The disk is full.".',
     );
+    expect(fixed(2, 'round', broke)).toBe(
+      'Forge corrected its change 2 times after a check failed. A check fails now as it did before an earlier correction, and Forge does not try again by itself.',
+    );
     expect(fixed(0, 'marks', broke)).toBe(
       'Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.',
     );

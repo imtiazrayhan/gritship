@@ -301,6 +301,11 @@ export function mended(did: Forged | undefined): string | null {
     case null:
       said.push(`A check still fails, and ${who} does not try again by itself.`);
       break;
+    case 'round':
+      said.push(
+        `A check fails now as it did before an earlier correction, and ${who} does not try again by itself.`,
+      );
+      break;
     case 'blocked':
       said.push(
         `${who} was asked to correct the change${again}, and did not. Its reason is under this task.`,

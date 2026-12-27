@@ -115,7 +115,7 @@ const VERDICT = object({
 type Made = Extract<Forged, { ok: true }>;
 
 /** Why Forge is asked to correct its change: a check that failed, or what the second reader found. */
-type Cause = { failed: Step } | { found: readonly string[] };
+type Cause = { failed: Step; stale?: boolean } | { found: readonly string[] };
 
 /** The branch of a task. Its number comes from the board, so the name is safe in a command. */
 export const branchOf = (id: number) => `gritship/task-${id}`;
@@ -403,6 +403,11 @@ export function brief(
               failed.out ?? 'Nothing.',
             ].join('\n'),
           ),
+          ...(again && 'failed' in again && again.stale
+            ? [
+                'Your last correction did not get the checks any further. So what you took for the cause can be wrong: look for another one before you change something.',
+              ]
+            : []),
         ]
       : []),
     [
@@ -1005,17 +1010,24 @@ const failedOf = (checks: Checks | undefined): Step | undefined =>
   checks?.ran ? checks.steps.find((step) => !step.ok && !step.alone) : undefined;
 
 /**
+ * What a check failed with, as a text that is the same for the same failure. Digits and the
+ * order of the lines do not count: a time, a number of tests and which test ends first differ
+ * from one run to the next.
+ */
+function failure({ name, out }: Step): string {
+  const rows = (out ?? '').split('\n').map((row) => row.replace(/[\d\s]+/g, ' ').trim());
+  return [name, ...[...new Set(rows)].filter(Boolean).sort()].join('\n');
+}
+
+/**
  * True when the checks got further after a correction: the check that failed before does not
- * fail because of the change now, or it fails with other words. Digits do not count: a time
- * or a number of tests differs from one run to the next.
+ * fail because of the change now, or it fails with other words.
  */
 function further(before: Step, steps: readonly Step[]): boolean {
   const now = steps.find((step) => step.name === before.name);
   // It did not run: a check before it fails now.
   if (!now) return false;
-  if (now.ok || now.alone) return true;
-  const words = (out: string | null) => (out ?? '').replace(/[\d\s]+/g, ' ').trim();
-  return words(now.out) !== words(before.out);
+  return now.ok || now.alone === true || failure(now) !== failure(before);
 }
 
 /**
@@ -1115,7 +1127,7 @@ async function once(
   // What earlier work on this change corrected stays counted.
   let made = standing()?.fixes?.made ?? 0;
   let flaky = standing()?.fixes?.flaky;
-  const fixes = (stop: Unfixed | null, detail: string | null): Fixes => ({
+  const fixes = (stop: Fixes['stop'], detail: string | null): Fixes => ({
     made,
     stop,
     detail,
@@ -1125,6 +1137,9 @@ async function once(
   // correction gets the checks further, and five times at most.
   let stale = 0;
   let reran = false;
+  // The failures that a correction got past. When one comes back, the corrections go in a
+  // circle: each repairs what the one before it broke, and more of them would do the same.
+  const past = new Set<string>();
   // After the owner stopped the project nothing more of this work begins: no correction, no
   // second reading and no push. Each would be new work in place of the work that was stopped.
   // `halted` is asked before each of them, since a stop can find the work between two programs.
@@ -1134,7 +1149,7 @@ async function once(
     const checks = change?.ok ? change.checks : undefined;
     const failed = failedOf(checks);
     if (!task || !change?.ok || !failed) break;
-    const stopped = (stop: Unfixed, detail: string | null, said: string) =>
+    const stopped = (stop: Unfixed | 'round', detail: string | null, said: string) =>
       told(
         forged(project.name, id, { ...change, fixes: fixes(stop, detail) }, said, io.root, worker),
       );
@@ -1144,8 +1159,13 @@ async function once(
       after = stopped('marks', null, '');
       break;
     }
+    if (past.has(failure(failed))) {
+      after = stopped('round', null, '');
+      break;
+    }
     now.step = 'fix';
-    const mended = await correct(project, folder, task, { failed }, models, mark, io, worker);
+    const cause = { failed, stale: stale > 0 };
+    const mended = await correct(project, folder, task, cause, models, mark, io, worker);
     if ('stop' in mended) {
       // A test that fails now and then fails on a change that did not cause it, and the AI
       // then says that it cannot correct the change. So the checks run once more on the same
@@ -1176,7 +1196,8 @@ async function once(
     now.step = 'checks';
     after = await examine(project, folder, id, next.at, io);
     const ended = standing()?.checks;
-    if (!further(failed, ended?.ran ? ended.steps : [])) stale += 1;
+    if (further(failed, ended?.ran ? ended.steps : [])) past.add(failure(failed));
+    else stale += 1;
   }
   after = await second();
   after = await judged();

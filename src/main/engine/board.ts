@@ -455,7 +455,7 @@ const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'mark
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
   const made = count(value['made']) ?? 0;
-  const stop = UNFIXED.find((one) => one === value['stop']) ?? null;
+  const stop = ([...UNFIXED, 'round'] as const).find((one) => one === value['stop']) ?? null;
   const flaky = line(value['flaky'], 64);
   // No correction and nothing that stood in its way says nothing.
   if (!made && !stop && !flaky) return null;

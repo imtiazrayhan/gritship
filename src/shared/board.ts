@@ -148,8 +148,12 @@ export type Unfixed =
 export interface Fixes {
   /** How many times the AI corrected the change. */
   made: number;
-  /** Why it made no further correction. null: the checks passed then, or the limit was reached. */
-  stop: Unfixed | null;
+  /**
+   * Why it made no further correction. null: the checks passed then, or the limit was reached.
+   * `round`: a check failed as it had failed before an earlier correction, so the corrections
+   * went in a circle.
+   */
+  stop: Unfixed | 'round' | null;
   detail: string | null;
   /**
    * The check that failed once and passed when it ran again on the same change, after the AI
