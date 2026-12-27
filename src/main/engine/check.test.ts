@@ -8,9 +8,11 @@ import { PRINTED } from './board';
 import {
   auditGate,
   check,
+  FREE,
   gate,
   installer,
   KNOWN,
+  listenersOf,
   marksOf,
   plan,
   rules,
@@ -502,6 +504,67 @@ describe('switched', () => {
   });
 });
 
+describe('listenersOf', () => {
+  const HEAD = [
+    'Active Internet connections (including servers)',
+    'Proto Recv-Q Send-Q  Local Address                                 Foreign Address                               (state)',
+  ];
+  const row = (kind: string, local: string, far: string, state: string) =>
+    `${kind.padEnd(6)}     0      0  ${local.padEnd(45)} ${far.padEnd(45)} ${state}`;
+  const list = (rows: string[]) => [...HEAD, ...rows, ''].join('\n');
+  const listens = (local: string) => row('tcp4', local, '*.*', 'LISTEN');
+
+  it('reads the port of each socket that listens, on any address', () => {
+    const text = list([
+      listens('127.0.0.1.50056'),
+      row('tcp46', '*.63148', '*.*', 'LISTEN'),
+      row('tcp6', '*.5000', '*.*', 'LISTEN'),
+      listens('*.5000'),
+      row('tcp6', 'fe80::1c36:5ebc:fbca:6263%en0.59743', '*.*', 'LISTEN'),
+      // A connection that is open listens for nothing.
+      row('tcp4', '192.168.1.5.51000', '17.57.146.20.5223', 'ESTABLISHED'),
+      row('tcp6', 'fe80::1d:279d%utun4.1025', 'fe80::e051:7d69%utun4.1036', 'CLOSE_WAIT'),
+    ]);
+
+    expect([...(listenersOf(text) ?? [])].sort()).toEqual([5000, 50056, 59743, 63148]);
+    // A Mac on which nothing listens has a list too.
+    expect(listenersOf(list([]))).toEqual(new Set());
+  });
+
+  it('reads nothing from a list whose form it does not know', () => {
+    // A port whose row was not read must not look like a free one.
+    expect(listenersOf('')).toBeNull();
+    expect(listenersOf('netstat: illegal option -- l')).toBeNull();
+    expect(listenersOf([listens('*.5000'), ''].join('\n'))).toBeNull();
+    expect(listenersOf(list([listens('*.5000'), 'a row of another kind']))).toBeNull();
+    expect(listenersOf(list([row('tcp4', '*.5000', '*.*', '')]))).toBeNull();
+    // The port in the way of another system, and numbers that are no port.
+    expect(listenersOf(list([listens('127.0.0.1:5000')]))).toBeNull();
+    expect(listenersOf(list([listens('*.70000')]))).toBeNull();
+    expect(listenersOf(list([listens('*.0')]))).toBeNull();
+    expect(listenersOf(list([listens('*.*')]))).toBeNull();
+  });
+
+  const asked = () => spawnSync('/usr/sbin/netstat', ['-anl', '-p', 'tcp'], { encoding: 'utf8' });
+  const mac = process.platform === 'darwin' && asked().status === 0;
+
+  it.skipIf(!mac)(
+    'names the port of a server that listens on this Mac, while it listens',
+    async () => {
+      const server = net.createServer();
+      await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+      const { port } = server.address() as net.AddressInfo;
+
+      try {
+        expect(listenersOf(asked().stdout)?.has(port)).toBe(true);
+      } finally {
+        await new Promise((closed) => server.close(closed));
+      }
+      expect(listenersOf(asked().stdout)?.has(port)).toBe(false);
+    },
+  );
+});
+
 describe('rules', () => {
   const found: Tools = {
     bin: '/opt/homebrew/bin',
@@ -533,7 +596,7 @@ describe('rules', () => {
     expect(text).not.toMatch(/allow default|job-creation|appleevent|lsopen/);
   });
 
-  it('lets a check start programs, and gives it no network', () => {
+  it('lets a check start programs, and gives it no network while the taken ports are not known', () => {
     const text = rules({ ...base, phase: 'check' });
 
     expect(text).toContain('(allow process-exec)\n');
@@ -548,7 +611,44 @@ describe('rules', () => {
     expect(text).not.toContain(base.cache);
   });
 
-  it('lets the test of the live site do what a check can do, and reach its gate too', () => {
+  it('lets a check open a port of this Mac and call it, and call no port that a program listens on', () => {
+    const busy = new Set([FREE.first + 1, 50000, FREE.last, 5432]);
+    const text = rules({ ...base, phase: 'check', busy });
+    const rows = text.split('\n');
+
+    expect(rows).toContain('(allow network-bind (local ip "localhost:*"))');
+    expect(rows).toContain('(allow network-inbound (local ip "localhost:*"))');
+    // Each free port that macOS hands out has a word of its own. A taken one has none, and
+    // neither has a port that a repo would name by its number, such as the one of a database.
+    const called = [...text.matchAll(/\(remote tcp "localhost:(\d+)"\)/g)].map(([, port]) =>
+      Number(port),
+    );
+    const free = Array.from({ length: FREE.last - FREE.first + 1 }, (_, n) => FREE.first + n);
+    expect(called).toEqual(free.filter((port) => !busy.has(port)));
+    expect(called).toHaveLength(16384 - 3);
+    // No word opens every port, and none names another computer.
+    expect(text.match(/remote/g)).toHaveLength(called.length);
+    // The sandbox takes no line that names all of them.
+    for (const row of rows) {
+      expect(row.match(/remote tcp/g)?.length ?? 0).toBeLessThanOrEqual(1024);
+    }
+    // Nothing else is another rule than without.
+    expect(rows.filter((row) => !/local ip|remote tcp/.test(row))).toEqual(
+      rules({ ...base, phase: 'check' }).split('\n'),
+    );
+  });
+
+  it('opens no port of this Mac to a step that is no check', () => {
+    const busy = new Set([50000]);
+
+    for (const phase of ['install', 'audit', 'live'] as const) {
+      expect(rules({ ...base, phase, port: 50123, busy })).toBe(
+        rules({ ...base, phase, port: 50123 }),
+      );
+    }
+  });
+
+  it('gives the test of the live site the rules of a check that opens no port, and its gate', () => {
     const own: Installer = {
       name: 'pnpm',
       bin: '/Users/someone/.npm-global/bin',
@@ -1679,6 +1779,15 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       server.on('error', (error) => done(error.code));
       server.listen(at, () => server.close(() => done('ok')));
     });
+    // A server on a port that the system picks, and a call to it, as a test of a repo makes them.
+    const own = (at) => new Promise((done) => {
+      const server = net.createServer((socket) => { socket.on('error', () => {}); socket.end(); });
+      server.on('error', (error) => done(error.code));
+      server.listen(at, async () => {
+        const went = await connect({ port: server.address().port, host: '127.0.0.1' });
+        server.close(() => done(went));
+      });
+    });
     (async () => {
       const out = {};
       out.inRepo = attempt(() => fs.writeFileSync('made.txt', 'x'));
@@ -1696,6 +1805,9 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       out.clipboard = attempt(() => cp.execFileSync('/usr/bin/pbpaste', [], { stdio: 'ignore' }));
       out.keychains = attempt(() => cp.execFileSync('/usr/bin/security', ['list-keychains'], { stdio: 'ignore' }));
       out.listen = await listen({ port: 0, host: '127.0.0.1' });
+      out.own = await own({ port: 0, host: '127.0.0.1' });
+      out.ownOnAll = await own({ port: 0 });
+      out.low = await connect({ port: 1, host: '127.0.0.1' });
       out.socketFile = await listen(os.tmpdir() + '/own.sock');
       out.before = await connect({ port: Number(before), host: '127.0.0.1' });
       out.gate = await connect({ port: Number(gate), host: '127.0.0.1' });
@@ -1736,7 +1848,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     return { outside, door, args, close };
   }
 
-  it('lets a check write only in its box, read nothing of the user, and reach no network', async () => {
+  it('lets a check write only in its box, read nothing of the user, and reach only a port that it opened', async () => {
     const dir = base(PROBE);
     const at = await world();
     const flag = path.join(at.outside, 'escaped');
@@ -1779,10 +1891,16 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       key: null,
       user: 'ok',
       start: 'ok',
-      listen: 'EPERM',
+      // A server of its own, on a port that the system picked, and a call to it.
+      listen: 'ok',
+      own: 'connected',
+      ownOnAll: 'connected',
       socketFile: 'ok',
+      // A program that listened before the check began, a port that nobody handed out, another
+      // computer and the name of one.
       before: 'EPERM',
       gate: 'EPERM',
+      low: 'EPERM',
       far: 'EPERM',
       name: 'unknown',
     });
@@ -1796,7 +1914,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(fs.readdirSync(at.outside)).toEqual(['canary.txt']);
   }, 60_000);
 
-  it('lets the test of the live site reach its gate, and otherwise no more than a check', async () => {
+  it('lets the test of the live site reach its gate, and no other port of this Mac', async () => {
     const dir = base(PROBE);
     const at = await world();
     process.env['GRITSHIP_TEST_KEY'] = 'a key of the app';
@@ -1826,6 +1944,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       key: null,
       start: 'ok',
       listen: 'EPERM',
+      own: 'EPERM',
       before: 'EPERM',
       gate: 'connected',
       far: 'EPERM',

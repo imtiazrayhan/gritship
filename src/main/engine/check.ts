@@ -465,6 +465,50 @@ export interface Rules {
   port?: number;
   /** The home folder of the user. */
   home: string;
+  /**
+   * The ports of this Mac on which a program listens now. With it, a check can open a port of
+   * this Mac and call it, and these ports stay shut to it. Without it, a check can open none.
+   */
+  busy?: ReadonlySet<number>;
+}
+
+/**
+ * The ports that macOS picks from for a program that asks for a free one, as a server of a test
+ * does. A port that a repo names by its number is outside of them most of the time, and stays shut.
+ */
+export const FREE = { first: 49152, last: 65535 } as const;
+
+/**
+ * Reads what netstat prints of the TCP sockets of this Mac: the ports on which a program
+ * listens. null when the list has a form that GritShip does not know: a port that was not read
+ * must not look like a free one.
+ */
+export function listenersOf(text: string): Set<number> | null {
+  const rows = text.split('\n');
+  const head = rows.findIndex((row) => /^Proto\s+Recv-Q\s+Send-Q\s+Local Address\s/.test(row));
+  if (head < 0) return null;
+  const ports = new Set<number>();
+  for (const row of rows.slice(head + 1)) {
+    if (!row.trim()) continue;
+    const [, local, state] = /^tcp\S*\s+\d+\s+\d+\s+(\S+)\s+\S+\s+([A-Z_\d]+)\s*$/.exec(row) ?? [];
+    if (!local || !state) return null;
+    if (state !== 'LISTEN') continue;
+    // The port stands behind the last dot of the address.
+    const port = Number(/\.(\d+)$/.exec(local)?.[1]);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    ports.add(port);
+  }
+  return ports;
+}
+
+/** The ports on which a program of this Mac listens now. null when the Mac does not say. */
+async function listeners(): Promise<Set<number> | null> {
+  // -l: an address of IPv6 is printed whole, so that its port is not cut off.
+  const did = await exec('/usr/sbin/netstat', ['-anl', '-p', 'tcp'], {
+    soft: true,
+    timeout: 20_000,
+  });
+  return did.code === 0 ? listenersOf(did.out) : null;
 }
 
 /**
@@ -472,7 +516,7 @@ export interface Rules {
  * denied that no line allows. So a step cannot ask the keychain, cannot have launchd or another
  * app start a program, and cannot read what another program shows or copies.
  */
-export function rules({ phase, box, cache, tools, installer, port, home }: Rules): string {
+export function rules({ phase, box, cache, tools, installer, port, home, busy }: Rules): string {
   // What node, npm and the tool of the repo are made of, where that lies in a closed place: a
   // version manager keeps them in the home folder.
   const open = [
@@ -546,6 +590,24 @@ export function rules({ phase, box, cache, tools, installer, port, home }: Rules
       `(allow network-outbound ${each('subpath', [box])})`,
     );
   }
+  if (phase === 'check' && busy) {
+    // A test starts a server on a free port of this Mac and calls it. The rules can name one
+    // port or all of them, and a line that refuses one port takes nothing out of a line that
+    // opens all. So each free port gets a word of its own. A port on which a program listens
+    // gets none: a database or a browser there would take orders from a check.
+    const free: string[] = [];
+    for (let one = FREE.first; one <= FREE.last; one++) {
+      if (!busy.has(one)) free.push(`(remote tcp "localhost:${String(one)}")`);
+    }
+    lines.push(
+      '(allow network-bind (local ip "localhost:*"))',
+      '(allow network-inbound (local ip "localhost:*"))',
+    );
+    // The sandbox does not take a line that names all of them: it gave up at 8000 on macOS 26.
+    for (let from = 0; from < free.length; from += 1024) {
+      lines.push(`(allow network-outbound ${free.slice(from, from + 1024).join(' ')})`);
+    }
+  }
   if (phase === 'install' || phase === 'audit') {
     if (typeof port !== 'number' || !Number.isInteger(port)) {
       throw new Error(`The ${phase} has no gate to the registry of npm.`);
@@ -593,7 +655,7 @@ export interface Shut {
 }
 
 /** Runs one program shut in, in the copy of the repo. Returns how it ended and the end of what it printed. */
-export function shut({
+export async function shut({
   phase,
   base,
   cmd,
@@ -610,7 +672,13 @@ export function shut({
   const home = path.join(box, 'home');
   // The rules are beside the box and not in it, where the step could write.
   const file = path.join(base, `${phase}.sb`);
-  fs.writeFileSync(file, rules({ phase, box, cache, tools, installer, port, home: os.homedir() }));
+  // Asked anew for each check: a program can begin to listen between two of them. When the Mac
+  // does not say which ports are taken, a check gets none.
+  const busy = phase === 'check' ? ((await listeners()) ?? undefined) : undefined;
+  fs.writeFileSync(
+    file,
+    rules({ phase, box, cache, tools, installer, port, home: os.homedir(), busy }),
+  );
   const own = installer ? [installer.bin] : [];
   const env: Record<string, string> = {
     PATH: [tools.bin, ...own, '/usr/bin', '/bin', '/usr/sbin', '/sbin', ...PLACES].join(':'),
