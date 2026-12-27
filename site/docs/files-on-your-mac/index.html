@@ -476,7 +476,7 @@
 
       <h3 id="secrets">Secrets in these files</h3>
       <p>A check can print a token, and an issue on GitHub can hold one. Before GritShip keeps, shows or gives to an AI what a check, a tool or <code>gh</code> said, it masks the secrets in it. It does the same with what an AI wrote. Of a key the first letters stay, so that you see which one you have to replace: <code>ghp_[secret]</code>.</p>
-      <p>It masks what is surely a secret by its form: the keys of GitHub, GitLab, npm, Anthropic, OpenAI, Hugging Face, Stripe, Resend, SendGrid, Slack, Discord, Google, AWS, Vercel, Supabase, DigitalOcean and Shopify, signed tokens, private keys, the token of an <code>Authorization</code> header and the password in an address. Commits, hashes and ids stay. A secret without a form of its own, such as a short password, is not recognized. What you write yourself stays as you wrote it.</p>
+      <p>It masks what is surely a secret by its form: the keys of GitHub, GitLab, npm, PyPI, Anthropic, OpenAI, Hugging Face, Groq, Stripe, Resend, SendGrid, Slack, Discord, Linear, Google, AWS, Vercel, Supabase, DigitalOcean and Shopify, signed tokens, private keys, the token of an <code>Authorization</code> header and the password in an address. Commits, hashes and ids stay. A secret without a form of its own, such as a short password, is not recognized. What you write yourself stays as you wrote it.</p>
 
       <h3 id="by-hand">If you change a file by hand</h3>
       <p>GritShip reads these files each time it needs them, and it trusts them no more than text from outside.</p>
