@@ -9,7 +9,7 @@ const AFTER = /^["'*`]*(?::\d|#L\d|,? *\(?(?:at |on |in )?lines? \d)/;
 const BEFORE = /\blines? \d[\d ,to-]*(?:of|in) (?:the file )?["'*`]*$/i;
 
 /** The files that a text names with a line. */
-function placesOf(text: string): string[] {
+export function placesOf(text: string): string[] {
   const places = new Set<string>();
   for (const { 0: found, index } of text.matchAll(PATH)) {
     const end = index + found.length;

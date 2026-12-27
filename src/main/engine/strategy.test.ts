@@ -200,3 +200,32 @@ it('keeps measured objectives stable across edits and retries', () => {
     'Activate',
   );
 });
+
+it('prefers supported, testable work and explains effort, risk and failed attempts without sharing evidence', () => {
+  const root = project();
+  remember(root, [failed(at)]);
+  const cited = {
+    evidence: 'private.ts:51',
+    defect: true,
+    done: 'A test for the broken export passes.',
+  };
+  const tasks = [
+    task(1, 'Adjust export'),
+    task(2, 'Fix export with previous failure', cited),
+    task(3, 'Fix export after database migration', { ...cited, evidence: 'a.ts:1 b.ts:12 c.ts:4' }),
+    task(4, 'Fix export', cited),
+    task(5, 'Priority', { priority: 'p1' }),
+    task(6, 'Mail', { ...cited, auto: false, outside: { able: true } }),
+  ];
+  const { strategy, preferred } = plan(root, tasks, profile, now, undefined, { starts: [] });
+  expect(preferred.slice(0, 2)).toEqual([5, 4]);
+  const notes = strategy.weeks.flatMap((w) => w.tasks);
+  const reason = (id: number) => notes.find((t) => t.id === id)?.assessment;
+  expect(reason(2)).toContain('1 failed check');
+  expect(reason(3)).toContain('3 files cited');
+  expect(reason(3)).toContain('sensitive');
+  expect(reason(4)).toContain('defect');
+  expect(reason(4)).not.toContain('private.ts');
+  expect(reason(6)).toBeUndefined();
+  expect(guidance(strategy)).not.toContain('private.ts');
+});

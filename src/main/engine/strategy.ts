@@ -8,6 +8,7 @@ import { skippedResources } from './backlinks';
 import { searchPriority } from './pulse';
 import { analyze } from './impact';
 import { byMetric, objective, objectives, recall } from './memory';
+import { placesOf } from './places';
 import { loadOutcomes } from './outcomeState';
 
 const guide: Record<Objective, { action: string; measure: string }> = {
@@ -140,6 +141,47 @@ function choose(
       };
 }
 
+// These are tie breakers within the same priority and strategic rank. Count
+// concrete signals once so verbose tasks cannot win by repeating claims.
+function assess(task: Task, failed: number) {
+  if (task.outside) return { score: 0 };
+  const citations = placesOf(task.evidence ?? '').length;
+  const risk =
+    /\b(database|migration|billing|payments?|checkout|secrets?|credentials?|authentication|permissions?|delete|destructive)\b/i.test(
+      task.title + ' ' + task.todo,
+    );
+  const benefit = task.repairs
+    ? 'restores a check'
+    : task.defect
+      ? 'reported defect'
+      : task.why
+        ? 'benefit stated'
+        : 'benefit unclear';
+  const support = citations ? 2 : task.evidence ? 1 : 0;
+  const effort = Math.min(3, Math.max(0, citations - 1));
+  const score =
+    (task.defect || task.repairs ? 2 : task.why ? 1 : 0) +
+    support +
+    Number(!!task.done) -
+    effort -
+    (risk ? 2 : 0) -
+    Math.min(3, failed);
+  const assessment = [
+    benefit,
+    citations
+      ? citations + (citations === 1 ? ' file cited' : ' files cited')
+      : task.evidence
+        ? 'evidence supplied'
+        : 'no evidence cited',
+    task.done ? 'acceptance criteria supplied' : 'no acceptance criteria',
+    risk ? 'sensitive change' : '',
+    failed ? failed + (failed === 1 ? ' failed check' : ' failed checks') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return { score, assessment };
+}
+
 export function plan(
   folder: string,
   tasks: readonly Task[],
@@ -187,9 +229,15 @@ export function plan(
     const index = linked.indexOf(task.id);
     return index >= 0 ? index : linked.length + Number(objective(task) !== focus);
   };
+  const assessments = new Map(open.map((t) => [t.id, assess(t, failures.get(t.id) ?? 0)]));
+  const merit = (t: Task) => assessments.get(t.id)?.score ?? 0;
   // Owner permissions, prior attempts and urgency are still applied by pick().
   const ordered = open.sort(
-    (a, b) => a.priority.localeCompare(b.priority) || rank(a) - rank(b) || a.id - b.id,
+    (a, b) =>
+      a.priority.localeCompare(b.priority) ||
+      rank(a) - rank(b) ||
+      (a.priority === 'p1' ? 0 : merit(b) - merit(a)) ||
+      a.id - b.id,
   );
   const recent = [...experiments(report, tasks), ...observed(report), ...lessons].sort((a, b) =>
     b.at.localeCompare(a.at),
@@ -251,6 +299,7 @@ export function plan(
     tasks: ordered.slice(i * 3, i * 3 + 3).map((t) => ({
       id: t.id,
       objective: objective(t),
+      assessment: assessments.get(t.id)?.assessment,
       why: !t.auto
         ? 'Needs owner input.'
         : failures.has(t.id)
