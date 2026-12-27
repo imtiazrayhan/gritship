@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Forged, Task } from '../../shared/board';
 import type { Screen } from './desk';
-import { filterTasks, TasksScreen } from './TasksScreen';
+import { filterTasks, steady, TasksScreen } from './TasksScreen';
 
 const at = '2026-12-20T08:00:00.000Z';
 const ran = { ok: true, at, by: 'claude', added: 1, summary: '' };
@@ -155,6 +155,12 @@ describe('the tasks', () => {
     expect(filterTasks(open, tasks, facts, '', 'p1').map((t) => t.id)).toEqual([1]);
     expect(filterTasks(open, tasks, facts, '', 'needs-you').map((t) => t.id)).toEqual([2]);
     expect(filterTasks(open, tasks, facts, '', 'from:Beacon').map((t) => t.id)).toEqual([4]);
+  });
+
+  it('keeps the order that the rows had, and puts a new one last', () => {
+    const now = [9, 8, 4, 2, 1].map((id) => task(id));
+    expect(steady(now, [1, 2, 3, 4]).map((t) => t.id)).toEqual([1, 2, 4, 9, 8]);
+    expect(steady(now, []).map((t) => t.id)).toEqual([9, 8, 4, 2, 1]);
   });
 
   it('says in one line that a view is empty, and not before the board is there', () => {

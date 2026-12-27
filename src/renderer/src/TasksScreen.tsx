@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FocusEvent, type PointerEvent } from 'react';
 import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
@@ -49,6 +49,13 @@ export function filterTasks(
   });
 }
 
+/** The same tasks in the order that their numbers had. One that was not there then comes last. */
+export function steady(list: readonly Task[], order: readonly number[]): Task[] {
+  const places = new Map(order.map((id, n) => [id, n]));
+  const place = ({ id }: Task) => places.get(id) ?? order.length;
+  return [...list].sort((a, b) => place(a) - place(b));
+}
+
 /** The tasks of a project. `tab` is the view that is open. */
 export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)[number] }) {
   const { name } = desk.project;
@@ -59,17 +66,26 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<QuickFilter>('all');
   const [showAll, setShowAll] = useState(false);
+  // The numbers of the rows while the pointer or the focus is on them. An agent can change the order
+  // at any time, and a press must not get another task than the one that the user aimed at.
+  const [order, setOrder] = useState<readonly number[] | null>(null);
 
   // What waits for the user comes first, and then what Forge works on.
   const place = (task: Task) => {
     const stands = standing(task, facts);
     return !stands ? 2 : stands.kind === 'works' ? 1 : 0;
   };
-  const base = {
+  const sorted = {
     open: open.sort((a, b) => place(a) - place(b)),
     waiting: waitsForYou(facts),
     closed,
   }[tab];
+  const base = order ? steady(sorted, order) : sorted;
+  const hold = () => setOrder((now) => now ?? sorted.map(({ id }) => id));
+  const release = ({ currentTarget, relatedTarget }: FocusEvent | PointerEvent) => {
+    if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
+    if (!currentTarget.matches(':hover, :focus-within')) setOrder(null);
+  };
   const shown = filterTasks(base, tasks, facts, query, filter);
   const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
   const left = shown.length - visible.length;
@@ -148,78 +164,83 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       )}
       {tab === 'closed' && closed.length > 0 && <p className="note">{tally(closed.length)}</p>}
       {board && (
-        <Panel label={TABS[tab]}>
-          {visible.length > 0 ? (
-            <div
-              className="list task-list"
-              style={
-                {
-                  '--cols': '28px minmax(0, 1fr) 140px 110px 150px',
-                  '--narrow': '28px minmax(0, 1fr) 150px',
-                } as React.CSSProperties
-              }
-            >
-              <div className="names">
-                <span></span>
-                <span>Task</span>
-                <span className="wide">Priority</span>
-                <span className="wide">From</span>
-                <span>State</span>
+        <div onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release}>
+          <Panel label={TABS[tab]}>
+            {visible.length > 0 ? (
+              <div
+                className="list task-list"
+                style={
+                  {
+                    '--cols': '28px minmax(0, 1fr) 140px 110px 150px',
+                    '--narrow': '28px minmax(0, 1fr) 150px',
+                  } as React.CSSProperties
+                }
+              >
+                <div className="names">
+                  <span></span>
+                  <span>Task</span>
+                  <span className="wide">Priority</span>
+                  <span className="wide">From</span>
+                  <span>State</span>
+                </div>
+                <ul>
+                  {visible.map((task) => (
+                    <li key={task.id} className={canQuickClose ? 'task-row-wrap' : undefined}>
+                      <a className="line" href={to(name, { on: 'task', id: task.id })}>
+                        <span className="about">{task.id}</span>
+                        <span>
+                          <Two title={task.title} sub={paragraphs(task.todo || task.why)[0]} />
+                        </span>
+                        <span className="wide">{rank(task.priority)}</span>
+                        <span className="wide">
+                          <By who={filer(task, tasks)} />
+                        </span>
+                        <span>
+                          <Standing task={task} facts={facts} />
+                        </span>
+                        <span className="go" aria-hidden="true">
+                          ›
+                        </span>
+                      </a>
+                      {canQuickClose && (
+                        <div
+                          className="quick-acts"
+                          aria-label={`Quick actions for task ${task.id}`}
+                        >
+                          <button
+                            type="button"
+                            className="button quick-btn"
+                            disabled={locked}
+                            onClick={() => desk.acts.close(task.id, 'done')}
+                          >
+                            Done
+                          </button>
+                          <button
+                            type="button"
+                            className="button quick-btn"
+                            disabled={locked}
+                            onClick={() => desk.acts.close(task.id, 'unwanted')}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {left > 0 && (
+                  <button type="button" className="foot" onClick={() => setShowAll(true)}>
+                    {`Show ${left} more`}
+                  </button>
+                )}
               </div>
-              <ul>
-                {visible.map((task) => (
-                  <li key={task.id} className={canQuickClose ? 'task-row-wrap' : undefined}>
-                    <a className="line" href={to(name, { on: 'task', id: task.id })}>
-                      <span className="about">{task.id}</span>
-                      <span>
-                        <Two title={task.title} sub={paragraphs(task.todo || task.why)[0]} />
-                      </span>
-                      <span className="wide">{rank(task.priority)}</span>
-                      <span className="wide">
-                        <By who={filer(task, tasks)} />
-                      </span>
-                      <span>
-                        <Standing task={task} facts={facts} />
-                      </span>
-                      <span className="go" aria-hidden="true">
-                        ›
-                      </span>
-                    </a>
-                    {canQuickClose && (
-                      <div className="quick-acts" aria-label={`Quick actions for task ${task.id}`}>
-                        <button
-                          type="button"
-                          className="button quick-btn"
-                          disabled={locked}
-                          onClick={() => desk.acts.close(task.id, 'done')}
-                        >
-                          Done
-                        </button>
-                        <button
-                          type="button"
-                          className="button quick-btn"
-                          disabled={locked}
-                          onClick={() => desk.acts.close(task.id, 'unwanted')}
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {left > 0 && (
-                <button type="button" className="foot" onClick={() => setShowAll(true)}>
-                  {`Show ${left} more`}
-                </button>
-              )}
-            </div>
-          ) : (
-            <p className="body note">
-              {base.length > 0 ? 'No tasks match this filter.' : bare(tab)}
-            </p>
-          )}
-        </Panel>
+            ) : (
+              <p className="body note">
+                {base.length > 0 ? 'No tasks match this filter.' : bare(tab)}
+              </p>
+            )}
+          </Panel>
+        </div>
       )}
     </>
   );
