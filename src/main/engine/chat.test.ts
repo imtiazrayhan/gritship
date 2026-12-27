@@ -496,6 +496,23 @@ describe('what a message leads to', () => {
     expect(remove('thing', 1, root).directions).toEqual([]);
   });
 
+  it('is a direction for every agent when the message is meant for all of them', async () => {
+    const root = projects();
+    const { io } = world(root, says('We all write in British English.', 'keep for all'));
+
+    const after = await said(root, { who: 'radar' }, 'All of you: write British English.', io);
+
+    expect(last(after)).toMatchObject({ led: { did: 'kept', all: true } });
+    expect(after.directions).toMatchObject([
+      { who: 'all', text: 'All of you: write British English.' },
+    ]);
+    const next = world(root);
+    await said(root, { who: 'beacon' }, 'What do you keep to?', next.io);
+    expect(next.jobs[0]?.prompt).toContain(
+      '<data name="directions that you keep">\n- All of you: write British English.\n</data>',
+    );
+  });
+
   it('is no direction when the message is too long for one, or the agent has enough', async () => {
     const root = projects();
     const long = `Skip ${'a'.repeat(LETTERS)}`;
@@ -789,21 +806,51 @@ describe('what an agent is asked in a chat', () => {
   it('names what the message can lead to for that agent', () => {
     const site = { ...project, name: 'example.com', repo: null, site: 'https://www.example.com' };
 
-    expect(open('radar', project)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
-    expect(open('beacon', project)).toEqual(['answer', 'keep', 'run', 'note', 'task', 'begin']);
-    expect(open('beacon', site)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
-    expect(open('forge', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
-    expect(open('helm', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
-    expect(open('helm', site)).toEqual(['answer', 'keep', 'note', 'task']);
+    expect(open('radar', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'run',
+      'note',
+      'task',
+    ]);
+    expect(open('beacon', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'run',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('beacon', site)).toEqual(['answer', 'keep', 'keep for all', 'run', 'note', 'task']);
+    expect(open('forge', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('helm', project)).toEqual([
+      'answer',
+      'keep',
+      'keep for all',
+      'note',
+      'task',
+      'begin',
+    ]);
+    expect(open('helm', site)).toEqual(['answer', 'keep', 'keep for all', 'note', 'task']);
     expect(open({ id: 1, name: 'Docs' }, project)).toEqual([
       'answer',
       'keep',
+      'keep for all',
       'run',
       'note',
       'task',
     ]);
     const asked = brief('radar', project, profile(), [], [you('Hello')]);
-    expect(asked).toContain('- does: "answer", "keep", "run", "note", "task".');
+    expect(asked).toContain('- does: "answer", "keep", "keep for all", "run", "note", "task".');
     expect(asked).not.toContain('"begin"');
     expect(brief('forge', project, profile(), [], [you('Hello')])).toContain(
       '- task: the number of the task for "note" and for "begin", and 0 for every other one.',

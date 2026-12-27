@@ -10,6 +10,7 @@ import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { exec, stopScope } from './exec';
+import { redact } from './redact';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -124,7 +125,8 @@ const repoAddress = (to: Target) =>
 const no = (why: Refusal, detail: string | null = null): Added => ({ ok: false, why, detail });
 
 /** The last thing a program said, short enough for the screen. */
-const lastLine = (said: string) => said.trim().split('\n').at(-1)?.trim().slice(0, 200) || null;
+const lastLine = (said: string) =>
+  redact(said).trim().split('\n').at(-1)?.trim().slice(0, 200) || null;
 
 /**
  * Why git could not open a repo, from git's own words. GitHub says "not found" for a private
@@ -192,7 +194,7 @@ export const git = (args: string[], timeout: number) =>
  * print advice after it, so that line counts before the last one.
  */
 export const fault = (said: string) =>
-  said
+  redact(said)
     .split('\n')
     .map((line) => line.trim())
     .find((line) => /^(fatal|error):/.test(line))

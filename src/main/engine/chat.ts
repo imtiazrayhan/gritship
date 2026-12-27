@@ -74,7 +74,7 @@ const OURS = ['helm', 'radar', 'forge', 'beacon', 'signal'] as const;
 type Ours = (typeof OURS)[number];
 
 /** What a message can lead to, as the agent names it. */
-const DOES = ['answer', 'keep', 'run', 'note', 'task', 'begin'] as const;
+const DOES = ['answer', 'keep', 'keep for all', 'run', 'note', 'task', 'begin'] as const;
 type Does = (typeof DOES)[number];
 
 /** The shape of the agent's answer. */
@@ -128,7 +128,7 @@ function ledOf(value: unknown): Led | null {
   if (!isRecord(value)) return null;
   const { did, task } = value;
   const worker = value['worker'] === 'beacon' ? ({ worker: 'beacon' } as const) : {};
-  if (did === 'kept') return { did };
+  if (did === 'kept') return { did, ...(value['all'] === true ? { all: true } : {}) };
   if (did === 'ran') return isDate(value['ended']) ? { did, ended: value['ended'] } : { did };
   if (did === 'noted' || did === 'added') {
     return count(task) ? { did, task } : null;
@@ -350,7 +350,9 @@ const whole = (task: Task) =>
 
 /** What a message led to, as the next job reads it in the chat so far. */
 function ledLine(led: Led): string {
-  if (led.did === 'kept') return 'GritShip kept that message as a direction.';
+  if (led.did === 'kept') {
+    return `GritShip kept that message as a direction${led.all ? ' for every agent' : ''}.`;
+  }
   if (led.did === 'ran') return 'GritShip started a run for that message.';
   if (led.did === 'noted') return `GritShip wrote that message under task ${led.task}.`;
   if (led.did === 'added') return `GritShip added that message as task ${led.task}.`;
@@ -417,6 +419,8 @@ export function brief(
     answer:
       '- "answer": nothing more. This is right for a question, and whenever you are not sure.',
     keep: '- "keep": the message says how you are to do your work from now on. GritShip keeps it, and you get it in every later request.',
+    'keep for all':
+      '- "keep for all": the same, for every agent of the product and not for you alone. Choose it only when the message says that it is meant for all of them.',
     run: '- "run": the owner wants you to do your work now. GritShip starts a run of you, and the message tells that run what to do first.',
     note: '- "note": the message says what is to happen with one task of the board. GritShip writes it under that task as a comment of the owner. Helm reads it there and changes the task, and Forge reads it when it works on the task. Give the number of the task in "task".',
     task: '- "task": the message is a new piece of work for the board. GritShip adds it as a task of the owner.',
@@ -674,9 +678,11 @@ async function lead(
   const does = open(chat.who, project).find((one) => one === value['does']) ?? 'answer';
   const who = namedOf(chat.who);
   if (does === 'answer') return null;
-  if (does === 'keep') {
-    const refused = keep(folder, who, words, io.now());
-    return { led: refused ? not('keep', null, refused.why, refused.detail) : { did: 'kept' } };
+  if (does === 'keep' || does === 'keep for all') {
+    const all = does === 'keep for all';
+    const refused = keep(folder, all ? 'all' : who, words, io.now());
+    if (refused) return { led: not('keep', null, refused.why, refused.detail) };
+    return { led: { did: 'kept', ...(all ? { all: true } : {}) } };
   }
   if (does === 'run') {
     return who === 'forge' || who === 'helm' ? null : start(who, project, folder, words, io);
@@ -732,6 +738,7 @@ async function lead(
 /** What was not done, as the chat names it, for each thing that an agent can name. */
 const UNDONE_AS = {
   keep: 'keep',
+  'keep for all': 'keep',
   run: 'run',
   note: 'note',
   task: 'add',
@@ -776,7 +783,9 @@ async function answer(
     prompt: brief(chat.who, project, profile, boardOf(project.name, io.root).tasks, chat.messages, {
       ...(own ? { assignment: own.assignment } : {}),
       record: recordOf(who, project, io),
-      directions: (kept(folder) ?? []).filter((one) => one.who === who).map((one) => one.text),
+      directions: (kept(folder) ?? [])
+        .filter((one) => one.who === who || one.who === 'all')
+        .map((one) => one.text),
       hosts,
       today: io.now(),
     }),

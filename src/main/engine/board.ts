@@ -53,6 +53,7 @@ import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
 import { data, visible } from './fence';
 import { note } from './log';
+import { invented } from './places';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import { redact, redacted } from './redact';
@@ -988,6 +989,17 @@ export interface Extra {
   looks?: readonly Look[];
 }
 
+/** The paths of a clone. None when the folder cannot be read: then no finding is held against it. */
+function pathsOf(clone: string): string[] {
+  try {
+    return fs
+      .readdirSync(clone, { recursive: true, encoding: 'utf8' })
+      .filter((file) => !file.startsWith('.git/'));
+  } catch {
+    return [];
+  }
+}
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
@@ -1054,9 +1066,12 @@ async function work(
   });
   // The agent can quote a key that it found in the code. The task says where it is all the same.
   const value = isRecord(answer.value) ? redacted(answer.value) : {};
+  const paths = project.repo && !web ? pathsOf(clone) : [];
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
+    // What was seen on a line of a file that the repo does not have was not seen.
+    .filter((one) => !paths.length || !invented(one.evidence, paths).length)
     // Whatever the agent answered: without a repo there is nothing that a coder could change.
     .map((one) => ({ ...one, auto: one.auto && project.repo !== null }));
 

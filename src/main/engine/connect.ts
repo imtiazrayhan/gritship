@@ -14,6 +14,7 @@ import {
 import { isRecord, type EngineName } from './ask';
 import { claudeBin, surroundings as claudeAround } from './claude';
 import { exec, type ExecResult } from './exec';
+import { redact } from './redact';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
 const QUICK = 20_000;
@@ -32,10 +33,14 @@ const askAgy = (bin: string, ...args: string[]) => question(bin, args, agyAround
 
 const versionIn = (text: string) => text.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0] ?? 'unknown';
 
-/** The tool's last line, short, and without an address: the page has no use for the account. */
+/** The tool's last line, short, without a secret or an address: the page has no use for the account. */
 function said({ out, err }: ExecResult): string | null {
   const line = (err.trim() || out.trim()).split('\n').at(-1)?.trim() ?? '';
-  return line.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]').slice(0, 200) || null;
+  return (
+    redact(line)
+      .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
+      .slice(0, 200) || null
+  );
 }
 
 const DAY = 86_400_000;

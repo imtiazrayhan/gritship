@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { redact } from './redact';
 
 /**
  * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
@@ -505,12 +506,11 @@ export function exec(
       const code = late ? 124 : flooded ? 1 : (exit ?? 1);
       if (code === 0 || soft) return resolve({ code, out, err });
       const what = late ? 'timed out' : `failed (${code})`;
-      const said = err || stripVTControlCharacters(out);
-      reject(
-        new Error(
-          `${bin} ${args.slice(0, 3).join(' ')} ${what}: ${said.slice(-600).toWellFormed()}`,
-        ),
-      );
+      // An argument can be an address with a password in it. The words are cut after the secrets
+      // are out: a part of one has no form that shows what it is.
+      const ran = redact(`${bin} ${args.slice(0, 3).join(' ')}`);
+      const said = redact(err || stripVTControlCharacters(out));
+      reject(new Error(`${ran} ${what}: ${said.slice(-600).toWellFormed()}`));
     });
   });
 }

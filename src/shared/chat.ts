@@ -34,8 +34,8 @@ export type Undone =
  * agent only says which one fits. What is kept or written is the message as the owner wrote it.
  */
 export type Led =
-  /** The message is kept as a direction for every later run of the agent. */
-  | { did: 'kept' }
+  /** The message is kept as a direction for every later run of the agent, or of every agent. */
+  | { did: 'kept'; all?: true }
   /**
    * A run of the agent began, with the message as what it looks at first. `ended` is the moment
    * that its tasks or drafts carry. It is not there while the agent runs.

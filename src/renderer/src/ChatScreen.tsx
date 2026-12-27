@@ -28,7 +28,7 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
 
   const called = nameOf(chat.who);
   const who = whoOf(chat.who);
-  const told = chats?.directions.filter((one) => one.who === who) ?? [];
+  const told = chats?.directions.filter((one) => one.who === who || one.who === 'all') ?? [];
   const began = chat.messages[0]?.at;
 
   return (
@@ -54,7 +54,10 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
                   <li key={one.id}>
                     <div>
                       <p>{one.text}</p>
-                      <p className="hint">{saidAt(one.at)}</p>
+                      <p className="hint">
+                        {one.who === 'all' && 'For all agents, '}
+                        {saidAt(one.at)}
+                      </p>
                     </div>
                     <button
                       type="button"

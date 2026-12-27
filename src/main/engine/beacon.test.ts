@@ -881,6 +881,11 @@ describe('run', () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: from, stdio: 'pipe' });
     const commit = (page: string) => {
       fs.writeFileSync(path.join(from, 'index.html'), page);
+      // The findings are in these files. One in a file that is not there is left out.
+      fs.mkdirSync(path.join(from, 'src', 'pages'), { recursive: true });
+      for (const file of ['src/Footer.tsx', 'src/pages/prices.tsx']) {
+        fs.writeFileSync(path.join(from, file), page);
+      }
       git('add', '-A');
       git('commit', '--quiet', '-m', 'a page');
     };

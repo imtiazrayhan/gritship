@@ -1,7 +1,6 @@
 // The first reading of a project: an AI looks at the clone, or at the website, and says what
 // the product is, who it is for and which agents fit. It reads and does nothing else. Its
 // answer is outside text: it is checked, cut to size and shown as words. None of it is run.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentId, Known, Profile, Read, Suggestion, Unread } from '../../shared/profile';
@@ -19,11 +18,13 @@ import {
   type Restore,
   type Schema,
 } from './ask';
+import { write } from './atomic';
 import { claude } from './claude';
 import { modelsNow, noteSpent, noteWeek, spent } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
+import { redact } from './redact';
 import { skill } from './skill';
 import { recordUsage } from './usage';
 
@@ -161,14 +162,7 @@ function save(folder: string, profile: Profile): void {
     agents: Object.fromEntries(agents.map(({ id, fits, why }) => [id, { fits, why }])),
   };
   // Written whole or not at all: the page may ask for the profile in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the profile got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The hosts of a website: its name with and without `www`, because one often leads to the other. */
@@ -252,9 +246,12 @@ export const live =
 
 const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });
 
-/** A tool's own words, short enough for the screen and without an address: the page has no use for the account. */
+/**
+ * A tool's own words, short enough for the screen, without a secret and without an address: the
+ * page has no use for the account.
+ */
 export const short = (said: string) =>
-  line(said.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'), 300) || null;
+  line(redact(said).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'), 300) || null;
 
 /**
  * The project of this name. What the page sends is only compared with the names that are on

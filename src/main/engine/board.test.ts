@@ -782,6 +782,29 @@ describe('run', () => {
     expect(known('thing', root).tasks).toHaveLength(2);
   });
 
+  it('adds no finding on a line of a file that the repo does not have', async () => {
+    const root = projects();
+    const repo = path.join(root, 'thing', 'repo');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'src', 'Footer.tsx'), '');
+    const { ask } = tools(
+      found([
+        link(),
+        { ...audience(), evidence: 'src/pages/Home.tsx:4 says "The best app".' },
+        {
+          ...audience(),
+          key: 'robots',
+          title: 'Add a robots.txt',
+          evidence: 'There is no public/robots.txt.',
+        },
+      ]),
+    );
+
+    const board = await run('thing', { root, models: both, ask, refresh: git().refresh });
+
+    expect(board.tasks.map(({ key }) => key)).toEqual(['footer-docs-link', 'robots']);
+  });
+
   it('adds to the board as it is when the run ends', async () => {
     const root = projects();
     // While the agent works, the board gets a task: one that the agent will also bring.

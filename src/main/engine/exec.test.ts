@@ -26,6 +26,16 @@ describe('exec', () => {
     expect(await sh('echo out; echo err >&2')).toEqual({ code: 0, out: 'out\n', err: 'err\n' });
   });
 
+  it('says why a program failed without a secret that it printed', async () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    // The cut at 600 letters goes through the key.
+    const failed = sh(`echo 'Refused: ${key} ${'x'.repeat(580)}' >&2; exit 3`);
+
+    await expect(failed).rejects.toThrow('[secret]');
+    await expect(failed).rejects.not.toThrow('a1B2');
+  });
+
   it('writes the input to the program', async () => {
     expect((await exec('/bin/cat', [], { input: 'hello' })).out).toBe('hello');
   });

@@ -16,6 +16,7 @@ import {
   type Usage,
 } from './ask';
 import { exec } from './exec';
+import { redact } from './redact';
 
 /** Where Claude Code's own installer puts the program. */
 export const claudeBin = path.join(os.homedir(), '.local', 'bin', 'claude');
@@ -328,14 +329,13 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
     };
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.
-      const said = stripVTControlCharacters(result.err || (printed.length ? '' : result.out)).slice(
-        0,
-        300,
-      );
+      const said = redact(
+        stripVTControlCharacters(result.err || (printed.length ? '' : result.out)),
+      ).slice(0, 300);
       throw failed(`Claude gave no answer (exit ${result.code}): ${said}`);
     }
     if (out['is_error'] || out['structured_output'] == null) {
-      throw failed(`Claude failed: ${whyNot(out).slice(0, 300)}`);
+      throw failed(`Claude failed: ${redact(whyNot(out)).slice(0, 300)}`);
     }
     return {
       value: out['structured_output'],
