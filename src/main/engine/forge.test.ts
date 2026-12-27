@@ -2481,6 +2481,23 @@ describe('the push', () => {
     expect(there(at)).toBeNull();
   });
 
+  // git that is ended while it makes a work folder leaves the record of the folder locked. It
+  // then forgets neither the record nor the branch, and the next start of the task finds a
+  // branch of that name.
+  it('starts a task again whose work folder a git that was ended left half made', async () => {
+    const at = projects();
+    signed();
+    gitIn(at.clone, 'worktree', 'add', '--quiet', '-b', 'gritship/task-1', at.folder(1), 'HEAD');
+    const record = path.join(at.clone, '.git', 'worktrees', 'task-1');
+    fs.writeFileSync(path.join(record, 'locked'), 'initializing\n');
+    fs.rmSync(at.folder(1), { recursive: true });
+
+    await sound(at);
+
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
+    expect(fs.existsSync(path.join(record, 'locked'))).toBe(false);
+  });
+
   describe('a change that decides how the checks run', () => {
     /** Gives the repo on GitHub a package.json with two checks, and a package below with one. */
     const scripted = (at: At) => {

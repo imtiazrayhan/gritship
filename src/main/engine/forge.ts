@@ -157,6 +157,10 @@ async function withCloneLock<T>(clone: string, fn: () => Promise<T>): Promise<T>
  */
 async function dropUnlocked(clone: string, work: string, id: number): Promise<void> {
   fs.rmSync(work, { recursive: true, force: true });
+  // git that was ended while it made the folder left its record locked, and git forgets no
+  // record that is locked. The branch would stay with it, and each later start of the task
+  // would end on a branch of that name.
+  fs.rmSync(path.join(adminOf(clone, id), 'locked'), { force: true });
   await inClone(clone, ['worktree', 'prune']);
   // No such branch is no failure: then there is nothing to take away.
   await inClone(clone, ['branch', '--quiet', '-D', branchOf(id)]);

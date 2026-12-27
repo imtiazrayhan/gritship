@@ -474,6 +474,35 @@ describe('refresh', () => {
     expect(readme(clone)).toBe('# A product, changed\n');
   });
 
+  // git that is ended while it sets the files leaves its lock behind: a stop, the time limit and
+  // a quit of the app all end it that way. Each later refresh would fail on that file for good.
+  it('takes away the lock that a git left which was ended long ago, and goes on', async () => {
+    const { from, clone } = await cloned();
+    commit(from, 'README.md', '# A product, changed\n');
+    const lock = path.join(clone, '.git', 'index.lock');
+    fs.writeFileSync(lock, '');
+    // Older than any git that GritShip lets run on the files of the clone.
+    const before = new Date(Date.now() - 10 * 60_000);
+    fs.utimesSync(lock, before, before);
+
+    expect(await refresh(clone)).toBeNull();
+
+    expect(readme(clone)).toBe('# A product, changed\n');
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it('leaves a lock that is new: a git can be at work in the clone', async () => {
+    const { from, clone } = await cloned();
+    commit(from, 'README.md', '# A product, changed\n');
+    const lock = path.join(clone, '.git', 'index.lock');
+    fs.writeFileSync(lock, '');
+
+    expect(await refresh(clone)).toMatch(/index\.lock/);
+
+    expect(readme(clone)).toBe('# A product\n');
+    expect(fs.existsSync(lock)).toBe(true);
+  });
+
   it('sets a file back that was changed in the clone', async () => {
     const { clone } = await cloned();
     fs.writeFileSync(path.join(clone, 'README.md'), 'changed here\n');

@@ -234,10 +234,33 @@ export async function newest(clone: string): Promise<Newest> {
 async function renew(clone: string): Promise<string | null> {
   const got = await newest(clone);
   if (!got.ok) return got.why;
-  const set = await inClone(clone, ['reset', '--quiet', '--hard', got.commit], 120_000);
-  return set.code === 0
+  const set = () => inClone(clone, ['reset', '--quiet', '--hard', got.commit], SET);
+  let did = await set();
+  // git that is ended while it sets the files leaves its lock in the clone: a stop, the time
+  // limit and a quit of the app all end it that way. Each later git then ends on that file.
+  if (did.code !== 0 && unlocked(path.join(clone, '.git', 'index.lock'))) did = await set();
+  return did.code === 0
     ? null
-    : (fault(set.err) ?? 'git could not set the clone to the new state.');
+    : (fault(did.err) ?? 'git could not set the clone to the new state.');
+}
+
+/** The longest that git may take to set the files of a clone. */
+const SET = 120_000;
+
+/**
+ * Removes the lock of a clone when no git can hold it any more. True when it did. Only one git
+ * at a time sets the files of a clone, and it is ended at the limit. So a lock that was written
+ * well before that is of a git that is gone. A newer one stays: that git may still run.
+ */
+function unlocked(lock: string): boolean {
+  try {
+    if (Date.now() - fs.statSync(lock).mtimeMs < SET + 30_000) return false;
+    fs.rmSync(lock);
+    return true;
+  } catch {
+    // No such file: git failed on something else.
+    return false;
+  }
 }
 
 /** The clones that are being brought to the state of their repos now. */
