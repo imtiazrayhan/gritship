@@ -37,6 +37,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      # Vitest leaves one core free by itself. This runner has two, so the test files would run one
+      # after the other.
+      - run: npm test -- --maxWorkers=100%
       # Runs the type check, then the production build.
       - run: npm run build
