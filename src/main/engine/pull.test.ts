@@ -307,9 +307,33 @@ describe('refusal', () => {
         'failed',
       ],
       [1, 'unknown flag: --body-file', 'failed'],
+      // No other sign-in helps against these, and the first one says 403 as well.
+      [
+        1,
+        'HTTP 403: You have triggered an abuse detection mechanism. Please wait a few minutes before you try again. (https://api.github.com/graphql)',
+        'failed',
+      ],
+      [1, 'HTTP 429: Too Many Requests (https://api.github.com/graphql)', 'failed'],
+      [1, 'HTTP 403: You have exceeded a secondary rate limit.', 'failed'],
     ] as const) {
       expect(refusal(code, said), said || String(code)).toBe(why);
     }
+  });
+
+  it('reads nothing into the name of the repo, which can hold any of those words', () => {
+    for (const name of ['owner/saml-toolkit', 'owner/timeout', 'rate-limit/abuse', 'O/dial.tcp']) {
+      for (const said of [
+        `HTTP 422: Validation Failed (https://api.github.com/repos/${name}/pulls)`,
+        `pull request create failed: GraphQL: No commits between main and ${name} (createPullRequest)`,
+      ]) {
+        expect(refusal(1, said), said).toBe('failed');
+      }
+      const gone = `GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`;
+      expect(refusal(1, gone), gone).toBe('access');
+    }
+    // What GitHub says itself still counts.
+    const organization = 'Resource protected by organization SAML enforcement. (createPullRequest)';
+    expect(refusal(1, organization)).toBe('access');
   });
 });
 

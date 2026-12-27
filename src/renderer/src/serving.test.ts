@@ -167,6 +167,10 @@ describe('lookedUp', () => {
     expect(said('off', 'issues')).toContain('Issues are switched off for the repo.');
     expect(said('offline')).toBe(start + 'gh could not reach GitHub.');
     expect(said('late')).toBe(start + 'gh did not finish within a minute.');
+    expect(said('limit')).toBe(
+      start +
+        'GitHub has a limit for requests, and it is reached for now. The next run tries again.',
+    );
     expect(said('unreadable')).toBe(start + 'GritShip could not read a list in what gh printed.');
     // The last one is a reason that only mail has. It can be in a file that was changed by hand.
     for (const why of ['failed', 'lockfile', 'broken', 'refused', 'locked'] as const) {

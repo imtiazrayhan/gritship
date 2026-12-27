@@ -223,7 +223,15 @@ describe('reason', () => {
       ['off', 1, 'gh: Dependabot alerts are not available for archived repositories. (HTTP 403)'],
       ['offline', 1, 'error connecting to api.github.com\ncheck your internet connection'],
       ['offline', 1, 'dial tcp: lookup api.github.com: no such host'],
-      ['failed', 1, 'gh: API rate limit exceeded for user ID 1. (HTTP 403)'],
+      ['limit', 1, 'gh: API rate limit exceeded for user ID 1. (HTTP 403)'],
+      [
+        'limit',
+        1,
+        'HTTP 403: You have exceeded a secondary rate limit. (https://api.github.com/x)',
+      ],
+      ['limit', 1, 'gh: You have triggered an abuse detection mechanism. (HTTP 403)'],
+      ['limit', 1, 'gh: Too Many Requests (HTTP 429)'],
+      ['limit', 1, '{"errors":[{"type":"RATE_LIMITED"}]}'],
       ['failed', 1, 'Unknown JSON field: "databaseId"'],
       ['failed', 127, ''],
     ];
@@ -231,6 +239,19 @@ describe('reason', () => {
       expect(reason({ code, out: '', err }), err).toBe(why);
       // gh api prints what GitHub answered on its standard output.
       expect(reason({ code, out: err, err: '' }), err).toBe(why);
+    }
+  });
+
+  it('reads nothing into the name of the repo, which can hold any of those words', () => {
+    for (const name of ['owner/disabled-list', 'owner/saml-toolkit', 'rate-limit/timeout']) {
+      const at = `https://api.github.com/repos/${name}`;
+      const cases: [Unlisted, string][] = [
+        ['access', `HTTP 404: Not Found (${at}/actions/runs)`],
+        ['signin', `HTTP 401: Bad credentials (${at}/actions/runs)`],
+        ['failed', `HTTP 500: Server Error (${at}/actions/runs)`],
+        ['off', `the '${name}' repository has disabled issues`],
+      ];
+      for (const [why, err] of cases) expect(reason({ code: 1, out: '', err }), err).toBe(why);
     }
   });
 });

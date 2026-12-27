@@ -12,7 +12,7 @@ import { exec, type ExecResult } from './exec';
 import { git } from './git';
 import { line } from './profile';
 import { target } from './project';
-import { find, GH, refusal, START } from './pull';
+import { find, GH, limited, plain, refusal, START } from './pull';
 import { stateOf } from './services';
 
 /** The most that an agent gets of each. */
@@ -54,7 +54,8 @@ const no = (why: Unlisted): Refused => ({ ok: false, why, tool: GH });
 /** Why gh gave no list, from how it ended and from its own words. */
 export function reason({ code, out, err }: ExecResult): Unlisted {
   if (code === 124) return 'late';
-  const said = `${err}\n${out}`;
+  const said = plain(`${err}\n${out}`);
+  if (limited(said)) return 'limit';
   if (/\bdisabled\b|not available for archived/i.test(said)) return 'off';
   // gh ends with 4 when it has no sign-in.
   if (code === 4 || /HTTP 401|gh auth login/i.test(said)) return 'signin';
