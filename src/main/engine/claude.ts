@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Week } from '../../shared/ai';
-import { isRecord, Later, usageOf, type Job, type Reply } from './ask';
+import { isRecord, Later, usageOf, type Job, type Reply, type Usage } from './ask';
 import { exec } from './exec';
 
 /** Where Claude Code's own installer puts the program. */
@@ -61,6 +61,36 @@ function weekIn(line: Record<string, unknown>): Week | null {
   const resets =
     typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
   return { used: Math.min(100, Math.round(share * 100)), resets };
+}
+
+/** The names of Claude Code for what a job took. What it wrote into its cache the model got new as well. */
+const COUNTS = {
+  input: ['input_tokens', 'cache_creation_input_tokens'],
+  cached: 'cache_read_input_tokens',
+  output: 'output_tokens',
+};
+
+/**
+ * What the turns of a job took, added up, or null when no line says it. A job that ran out of
+ * time or that was stopped has no last line with the sum, and each turn has a line with its own
+ * numbers. Version 2.1.358 printed what a turn got in full there, and what it wrote only in
+ * part: so this is the least that the job took. A turn of several parts has one line for each,
+ * with the same numbers.
+ */
+function turnsOf(printed: Record<string, unknown>[]): Usage | null {
+  const turns = new Map<unknown, unknown>();
+  for (const line of printed) {
+    const message = line['type'] === 'assistant' ? line['message'] : null;
+    if (isRecord(message)) turns.set(message['id'], message['usage']);
+  }
+  const sum: Usage = { input: 0, cached: 0, output: 0 };
+  for (const said of turns.values()) {
+    const usage = usageOf(said, COUNTS);
+    sum.input += usage?.input ?? 0;
+    sum.cached += usage?.cached ?? 0;
+    sum.output += usage?.output ?? 0;
+  }
+  return sum.input || sum.cached || sum.output ? sum : null;
 }
 
 /**
@@ -126,10 +156,13 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
         .map(weekIn)
         .filter((said) => said !== null)
         .at(-1) ?? null;
-    // A job that failed takes its word on the limit along: a limit that is used up is one
-    // cause of a failure, and then the number counts most.
-    const failed = (message: string) => Object.assign(new Later(message), week ? { week } : {});
     const out = printed.findLast((line) => line['type'] === 'result');
+    // A job that failed takes its word on the limit along: a limit that is used up is one
+    // cause of a failure, and then the number counts most. It takes along what it took as well.
+    const failed = (message: string) => {
+      const usage = usageOf(out?.['usage'], COUNTS) ?? turnsOf(printed);
+      return Object.assign(new Later(message), week ? { week } : {}, usage ? { usage } : {});
+    };
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.
       const said = (result.err || (printed.length ? '' : result.out)).slice(0, 300);
@@ -140,12 +173,7 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
     }
     return {
       value: out['structured_output'],
-      // Claude Code counts what it wrote into its cache apart. The model got that new as well.
-      usage: usageOf(out['usage'], {
-        input: ['input_tokens', 'cache_creation_input_tokens'],
-        cached: 'cache_read_input_tokens',
-        output: 'output_tokens',
-      }),
+      usage: usageOf(out['usage'], COUNTS),
       week,
     };
   } finally {

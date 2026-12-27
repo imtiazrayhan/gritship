@@ -6,6 +6,8 @@ import { guided, lend, type Lent, type Skill } from './skill';
 export class Later extends Error {
   /** What the tool said of the weekly limit of the plan with a job that failed. */
   week?: Week;
+  /** What a job that failed took, when its tool said that. */
+  usage?: Usage;
 }
 
 /** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
@@ -107,7 +109,10 @@ export interface Io {
   /** Remembers a folder, and returns the way to put it back. */
   keep(cwd: string): Promise<Restore>;
   log(message: string): void;
-  /** Optional hook called whenever a tool reports usage for an attempted job. */
+  /**
+   * Optional hook called once for each job that a tool was started for, also one that failed or
+   * was stopped: it took of the plan too. Null when the tool did not say what the job took.
+   */
   onUsage?: (engine: EngineName, usage: Usage | null) => void;
   /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
   onWeek?: (engine: EngineName, week: Week) => void;
@@ -263,6 +268,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
       const engine = engineFor(model);
       // How long an answer took and what it took. Empty while the tool gave none.
       let took = '';
+      let began = false;
       try {
         if (halted()) throw new Stopped();
         const why = io.down[engine] ?? (await io.unfit(engine, job));
@@ -271,6 +277,7 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
           continue;
         }
         const start = Date.now();
+        began = true;
         const { value, usage, week } = await io.engines[engine]({ ...given, model });
         io.onUsage?.(engine, usage);
         if (week) io.onWeek?.(engine, week);
@@ -281,6 +288,9 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };
       } catch (error) {
+        // A job that its tool began and did not end well took of the plan like one that did.
+        // An answer that cannot be used was counted when it came.
+        if (began && !took) io.onUsage?.(engine, (error instanceof Later && error.usage) || null);
         // A limit that is used up is one cause of a failure, and then the number counts most.
         if (error instanceof Later && error.week) io.onWeek?.(engine, error.week);
         // A tool that the Stop button ended has no answer, like one that failed. It did not

@@ -406,6 +406,73 @@ describe('claude', () => {
     expect((error as Later).week).toEqual({ used: 100, resets: '2026-12-27T02:00:00.000Z' });
   });
 
+  it('says what a job took that failed', async () => {
+    const program = stand(
+      {
+        is_error: true,
+        result: 'No',
+        usage: {
+          input_tokens: 4,
+          cache_creation_input_tokens: 96,
+          cache_read_input_tokens: 9948,
+          output_tokens: 631,
+        },
+      },
+      1,
+    );
+
+    const error = await claude(job, program.bin).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).usage).toEqual({ input: 100, cached: 9948, output: 631 });
+  });
+
+  it('adds up the turns of a job that was cut short, each turn once', async () => {
+    // The lines of a job with two turns, as version 2.1.358 printed them. A job that ran out of
+    // time, or that was stopped, never gets the last line with the sum.
+    const turn = (id: string, usage: object) => ({
+      type: 'assistant',
+      message: { id, content: [{ type: 'text', text: 'On it.' }], usage },
+    });
+    const first = {
+      input_tokens: 2,
+      cache_creation_input_tokens: 2361,
+      cache_read_input_tokens: 1701,
+      output_tokens: 16,
+    };
+    const second = {
+      input_tokens: 2,
+      cache_creation_input_tokens: 122,
+      cache_read_input_tokens: 4062,
+      output_tokens: 1,
+    };
+    const program = stand(
+      lines(
+        turn('msg_1', first),
+        // A turn with two parts is printed as two lines with the same numbers.
+        turn('msg_1', first),
+        { type: 'user', message: { content: [] } },
+        turn('msg_2', second),
+        { type: 'assistant', message: { id: 'msg_3', content: [], usage: 'a lot' } },
+      ),
+      124,
+    );
+
+    const error = await claude(job, program.bin).catch((thrown: unknown) => thrown);
+
+    expect((error as Later).message).toMatch(/Claude gave no answer \(exit 124\)/);
+    expect((error as Later).usage).toEqual({ input: 2487, cached: 5763, output: 17 });
+  });
+
+  it('names no usage with a failure of a job that said none', async () => {
+    const error = await claude(job, stand({ is_error: true, result: 'No' }).bin).catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).usage).toBeUndefined();
+  });
+
   it('names no limit with a failure of a job that got none', async () => {
     const error = await claude(job, stand({ is_error: true, result: 'No' }).bin).catch(
       (thrown: unknown) => thrown,

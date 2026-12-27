@@ -399,6 +399,68 @@ describe('ask', () => {
     ]);
   });
 
+  it('counts what a job took that failed, and counts no job twice', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const usage = { input: 900, cached: 100, output: 40 };
+    const engines: Io['engines'] = {
+      // It failed after work that the plan of the owner paid for.
+      agy: async () => {
+        throw Object.assign(new Later('agy failed: no'), { usage });
+      },
+      // Not in the shape that was asked for. Counted when the answer came, and not again.
+      claude: async () => ({ value: { ok: 'no' }, usage }),
+    };
+
+    await expect(ask(job, io(engines, { onUsage }))).rejects.toThrow(Later);
+
+    expect(got).toEqual([
+      ['agy', usage],
+      ['claude', usage],
+    ]);
+  });
+
+  it('counts a run that failed without a word on what it took, and none for a tool that was not started', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const engines: Io['engines'] = {
+      agy: fails('agy gave no answer (exit 124): '),
+      claude: answers({ ok: true }),
+    };
+
+    await ask(job, io(engines, { onUsage }));
+    expect(got).toEqual([
+      ['agy', null],
+      ['claude', null],
+    ]);
+
+    got.length = 0;
+    const unfit: Io['unfit'] = async (engine) => (engine === 'agy' ? 'it is not signed in' : null);
+    await ask(job, io(engines, { onUsage, unfit }));
+    expect(got).toEqual([['claude', null]]);
+  });
+
+  it('counts what a job took that the owner stopped', async () => {
+    const got: unknown[] = [];
+    const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
+    const usage = { input: 900, cached: 100, output: 40 };
+    const engines: Io['engines'] = {
+      agy: async () => {
+        stopScope('thing');
+        throw Object.assign(new Later('agy gave no answer (exit 130): Stopped by user.'), {
+          usage,
+        });
+      },
+      claude: answers({ ok: true }),
+    };
+
+    await expect(withScope('thing', () => ask(job, io(engines, { onUsage })))).rejects.toThrow(
+      Stopped,
+    );
+
+    expect(got).toEqual([['agy', usage]]);
+  });
+
   it('passes on what a tool said of the weekly limit, also with an answer that cannot be used', async () => {
     const got: unknown[] = [];
     const onWeek: Io['onWeek'] = (engine, week) => void got.push([engine, week]);

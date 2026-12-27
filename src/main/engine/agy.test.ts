@@ -698,6 +698,20 @@ describe('agy', () => {
     expect((await agy(job, counted.bin)).usage).toEqual({ input: 9, cached: 2, output: 1 });
     await expect(agy(job, filtered.bin)).rejects.toThrow(/agy failed: blocked by content/);
     await expect(agy(job, outside.bin)).rejects.toThrow(/outside its limits/);
+    // A job that failed took of the plan too.
+    const spent = stand(
+      {
+        status: 'ERROR',
+        error: 'it ran out of turns',
+        usage: { input_tokens: 9, cache_read_tokens: 2, output_tokens: 1 },
+      },
+      3,
+    );
+    const error = await agy(job, spent.bin).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(Later);
+    expect((error as Later).usage).toEqual({ input: 9, cached: 2, output: 1 });
+    const silent = await agy(job, filtered.bin).catch((thrown: unknown) => thrown);
+    expect((silent as Later).usage).toBeUndefined();
     await expect(agy(job, '/no/such/agy')).rejects.toThrow(/no answer \(exit 127\)/);
     expect(fs.existsSync(filtered.folder())).toBe(false);
   });
