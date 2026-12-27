@@ -33,6 +33,7 @@ import {
   mending,
   NOTES,
   OPEN,
+  followed,
   opened,
   PER_RUN,
   printed,
@@ -1036,6 +1037,31 @@ describe('a run that got texts of strangers', () => {
     expect(other.ai.jobs[0]?.prompt).toContain('File a task with auto true');
   });
 
+  it('tells an agent why the owner does not want a task, in the last words of the owner', async () => {
+    const root = projects();
+    const at = '2026-12-23T09:00:00.000Z';
+    const notes = [
+      { at, text: 'A first thought.' },
+      { at, text: `We sell to\nlaw firms. ${'x'.repeat(300)}` },
+      { at, text: 'Closed it, as you said.', by: 'helm' as const },
+    ];
+    putBoard(root, {
+      tasks: [old(1, { notes, closed: unwanted }), old(2, { closed: unwanted }), old(3, { notes })],
+      last: null,
+    });
+
+    const { ai, at: how } = io(root, []);
+    await run('thing', how);
+    const prompt = ai.jobs[0]?.prompt ?? '';
+    expect(prompt).toMatch(
+      /Old matter number 1 \(the owner wrote: We sell to law firms\. x{50,}…?\)\n/,
+    );
+    expect(prompt).toContain('- Old matter number 2\n');
+    // Why an open task is there is in its words. Only a task that is not wanted needs a reason.
+    expect(prompt).toContain('- Old matter number 3\n');
+    expect(prompt).not.toMatch(/x{201}|A first thought|as you said/);
+  });
+
   it('keeps such a task from being auto when the file was changed by hand', () => {
     const root = projects();
     const put = (outside: unknown) => {
@@ -1610,7 +1636,7 @@ describe('forged', () => {
     expect(read({ made: 2, stop: null, detail: null })).toEqual(
       change({ fixes: { made: 2, stop: null, detail: null } }),
     );
-    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks']) {
+    for (const stop of ['blocked', 'same', 'later', 'failed', 'marks', 'round']) {
       expect(read({ made: 0, stop, detail: 'claude: out of quota' })).toEqual(
         change({ fixes: { made: 0, stop, detail: 'claude: out of quota' } }),
       );
@@ -1643,6 +1669,25 @@ describe('forged', () => {
     }
   });
 
+  it('keeps what the owner looks at first in a change', () => {
+    const root = projects();
+    const read = (held: unknown) => {
+      putBoard(root, { tasks: [{ ...old(1), forged: { ...change(), held } }], last: null });
+      return known('thing', root).tasks[0]?.forged;
+    };
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc.' },
+      { stops: 'release', said: 'It brings in left.' },
+    ];
+
+    expect(read(held)).toEqual(change({ held }));
+    // A line without words, or that stops nothing, is none.
+    expect(read([...held, { stops: 'all', said: 'x' }, { stops: 'push', said: ' ' }, 7])).toEqual(
+      change({ held }),
+    );
+    expect(read([])).toEqual(change());
+  });
+
   it('keeps what a second model said of a change', () => {
     const root = projects();
     const read = (review: unknown) => {
@@ -1662,6 +1707,22 @@ describe('forged', () => {
       const none = { read: false, at, why, detail: 'claude: out of quota' };
       expect(read(none)).toEqual(change({ review: none }));
     }
+    // What was read, what the correction left, and who read the corrected change.
+    const tree = 'b'.repeat(40);
+    const again = { read: true, at, by: 'claude', found: ['README.md: still wrong.'], tree };
+    const bare = { ...fine, tree, found: two, then: 'fixed' };
+    const whole = { ...bare, left: [2], again };
+    expect(read(whole)).toEqual(change({ review: whole }));
+    const unread = { read: false, at, why: 'later', detail: 'claude: out of quota' };
+    expect(read({ ...whole, again: unread })).toEqual(
+      change({ review: { ...whole, again: unread } }),
+    );
+    expect(read({ ...whole, left: [0, 3, 'x', 1.5], again: { read: true } })).toEqual(
+      change({ review: bare }),
+    );
+    // Without a correction there is nothing that it left, and nothing to read again.
+    expect(read({ ...whole, then: 'same' })).toEqual(change({ review: { ...bare, then: 'same' } }));
+    expect(read({ ...fine, tree: 'HEAD' })).toEqual(change({ review: fine }));
     // Changed by hand: nothing follows from nothing, an unknown end is none, and a list is cut.
     expect(read({ ...fine, then: 'fixed', detail: 'x' })).toEqual(change({ review: fine }));
     expect(read({ ...fine, found: two, then: 'tired', detail: 'x' })).toEqual(
@@ -1712,7 +1773,7 @@ describe('forged', () => {
     expect(read({ ...sent, base: 'release/2.x' })).toEqual(
       change({ pushed: { ...sent, base: 'release/2.x' } }),
     );
-    for (const why of ['identity', 'access', 'offline', 'moved', 'failed']) {
+    for (const why of ['identity', 'access', 'offline', 'moved', 'secret', 'failed']) {
       const failed = { ok: false, at, why, detail: 'fatal: no', commit };
       expect(read(failed)).toEqual(change({ pushed: failed }));
       // The commit may not be made yet.
@@ -2041,6 +2102,20 @@ describe('forged', () => {
     const there = { ok: true, at, number: 12 };
 
     expect(read({ ...there, url: 'https://evil.example/' })).toEqual(kept(there));
+    for (const as of ['merged', 'closed']) {
+      expect(read({ ...there, end: { as, at, by: 'who' } })).toEqual(
+        kept({ ...there, end: { as, at } }),
+      );
+    }
+    for (const end of [
+      'merged',
+      {},
+      { as: 'merged' },
+      { as: 'open', at },
+      { as: 'closed', at: 1 },
+    ]) {
+      expect(read({ ...there, end })).toEqual(kept(there));
+    }
     for (const why of ['tool', 'access', 'offline', 'failed']) {
       const not = { ok: false, at, why, detail: 'gh said no' };
       expect(read(not)).toEqual(kept(not));
@@ -2098,6 +2173,30 @@ describe('forged', () => {
       expect(opened('thing', id, when, there, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[1]?.forged).toBeUndefined();
+  });
+
+  it('closes a task as done when its pull request was merged, and not when it was closed', () => {
+    const root = projects();
+    const at = '2026-12-25T09:45:00.000Z';
+    const sent: Pushed = { ok: true, at, commit: 'b'.repeat(40), base: 'main' };
+    const forged = change({ pushed: sent });
+    const put = () => putBoard(root, { tasks: [{ ...old(1), forged }], last: null });
+    const pull = (as: 'merged' | 'closed') =>
+      ({ ok: true, at, number: 12, end: { as, at } }) as const;
+    const now = () => known('thing', root).tasks[0];
+
+    put();
+    expect(followed('thing', 1, change().at, pull('closed'), root)).toMatchObject({ ok: true });
+    expect(now()?.forged).toEqual(change({ pushed: sent, opened: pull('closed') }));
+    expect(now()).not.toHaveProperty('closed');
+    expect(followed('thing', 1, change().at, pull('merged'), root)).toMatchObject({ ok: true });
+    expect(now()).toMatchObject({ closed: { as: 'done' }, forged: { opened: pull('merged') } });
+
+    // The agent made another change since: the pull request was not for that one.
+    put();
+    const other = '2026-12-25T11:00:00.000Z';
+    expect(followed('thing', 1, other, pull('merged'), root)).toMatchObject({ why: 'gone' });
+    expect(now()).toEqual({ ...old(1), forged });
   });
 
   it('writes a reading only on the change that was read', () => {
@@ -2297,8 +2396,17 @@ describe('checked', () => {
     const lint = { name: 'lint', ok: false, secs: 4, out: 'a fault in old.js' };
 
     expect(read([{ ...lint, alone: true }])).toEqual([{ ...lint, alone: true }]);
+    // Only a step that passed can have run no test.
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
+    const none = { name: 'test', ok: true, secs: 1, out: null, empty: true };
+    expect(read([none])).toEqual([none]);
     // The file can be changed by hand: any other value is no mark, and a check that passed has none.
     expect(read([{ ...lint, alone: 'yes' }])).toEqual([lint]);
+    // Only a step that ended well can have run no test.
+    const test = { name: 'test', ok: true, secs: 4, out: null };
+    expect(read([{ ...test, empty: true }])).toEqual([{ ...test, empty: true }]);
+    expect(read([{ ...test, empty: 'yes' }])).toEqual([test]);
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
     expect(read([{ name: 'lint', ok: true, secs: 4, out: null, alone: true }])).toEqual([
       { name: 'lint', ok: true, secs: 4, out: null },
     ]);

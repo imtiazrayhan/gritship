@@ -11,7 +11,7 @@ import { pick } from './helm';
 import type { Measure } from './pagespeed';
 import type { Io } from './profile';
 import { radar } from './radar';
-import { loadOf, READ } from './speed';
+import { loadOf, LOOK, READ } from './speed';
 
 const made: string[] = [];
 afterEach(() => {
@@ -119,6 +119,26 @@ describe('what Radar gets of the speed of the live page', () => {
     );
   });
 
+  it('names what is wrong with the pictures and the files of the page', async () => {
+    const faults = { lazy: true, unsized: 3, broken: 1, missing: 2 };
+    const { go, root } = own({ ok: true, load: load({ faults }) });
+
+    const { prompt, last } = await go();
+
+    expect(block(prompt)?.split('\n').slice(8)).toEqual([
+      'The largest picture is loaded late on purpose, by loading="lazy": yes',
+      'Pictures that get their height only when they come: 3',
+      'Pictures that did not load: 1',
+      'Scripts, styles, fonts, pictures and frames of the site itself that its server refused: 2',
+    ]);
+    expect(prompt).toContain(
+      'A picture that does not load is a fault, and so is a file that the server refuses.',
+    );
+    // The screen does not name them, so the record does not keep them.
+    expect(last?.ok && last.speed?.ok ? last.speed.load : {}).not.toHaveProperty('faults');
+    expect(boardOf('thing', root).last).toEqual(last);
+  });
+
   it('is measured on the site of the project when that is a website', async () => {
     const { go, asked } = own(undefined, { repo: false, page: null });
 
@@ -152,6 +172,7 @@ describe('what Radar gets of the speed of the live page', () => {
       'The evidence names both: the number, and the place in the product where you saw the cause.',
       // The four limits, as web.dev has them.
       'the largest text or picture after 2.5 seconds or less, the first text or picture after 1.8 seconds or less, a layout shift of 0.1 or less. To reach them for most users, it looks at the 75th percentile of page loads. As a rough guide for most sites it names 0.8 seconds or less for the first byte.',
+      'The layout shift is counted as Google counts it',
     ]) {
       expect(prompt).toContain(part);
     }
@@ -220,6 +241,10 @@ describe('a word of the measured page', () => {
   it('is not even read: the script takes times and one sum out of the page, and nothing else', () => {
     for (const door of ['document', 'innerText', 'location', 'title', '.name', '.url', 'element']) {
       expect(READ).not.toContain(door);
+    }
+    // The look at the pictures needs the document, and it gives a yes or no and two counts.
+    for (const door of ['innerText', 'textContent', 'innerHTML', 'location', 'title', '.name']) {
+      expect(LOOK).not.toContain(door);
     }
   });
 });

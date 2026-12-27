@@ -11,6 +11,7 @@ import { write } from './atomic';
 import { full } from './disk';
 import { stopScope } from './exec';
 import { git, hooksOf, inClone, withCloneLock } from './git';
+import { innerName, visit, type Asking } from './outer';
 import { redact } from './redact';
 
 /**
@@ -155,11 +156,17 @@ export function githubRemotes(owner: string, repo: string, ssh: boolean): string
   return ssh ? [overSsh, https] : [https, overSsh];
 }
 
-/** True when a website answers. A refusal is an answer too: it shows that the site is there. */
-export async function answers(url: string, timeout = 15_000): Promise<boolean> {
+/**
+ * True when a website answers. A refusal is an answer too: it shows that the site is there. A
+ * machine in the network of this Mac is no website, whatever its name is.
+ */
+export async function answers(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
+    await visit(url, { timeout, known });
     return true;
   } catch {
     return false;
@@ -361,6 +368,8 @@ let adding = false;
 export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
   const to = target(link);
   if (to.kind === 'none') return no(to.why);
+  // Asked here and not in `target`: a project that was added before this rule stays in the list.
+  if (to.kind === 'site' && innerName(to.host)) return no('link');
   // Two projects at once could want the same name.
   if (adding) return no('busy');
   adding = true;

@@ -49,7 +49,7 @@ import {
   type Decision,
 } from './board';
 import { told } from './direct';
-import { endOf, known as forgeOf, mend, work, workContent } from './forge';
+import { endOf, follow, known as forgeOf, mend, work, workContent } from './forge';
 import { isQuiet, quietOf } from './hours';
 import { lastCommit } from './idle';
 import { onSleep } from './power';
@@ -918,6 +918,8 @@ export interface Io {
   signal: (name: string) => Promise<Signal>;
   /** Has one agent of the owner run once for a project, and returns what is known of all of them after it. */
   agent: (name: string, id: number) => Promise<Agents>;
+  /** Asks GitHub what became of the pull requests of a project. */
+  pulls: (name: string) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
@@ -1465,6 +1467,7 @@ function whole(io: Partial<Io>): Io {
     beaconWork: (project, id) => workContent(project, id, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
+    pulls: (project) => follow(project, root),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
     commit: lastCommit,
@@ -1646,6 +1649,12 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
   const { root = projectsRoot, now = () => new Date() } = io;
+  // For each project, also where Helm is off or rests, and beside a round that goes on: no AI is asked.
+  for (const { name } of list(root)) {
+    void whole(io)
+      .pulls(name)
+      .catch((error: unknown) => console.error(`pulls: ${name}: ${reason(error)}`));
+  }
   const rounds = list(root).map(async ({ name }) => {
     const folder = path.join(root, name);
     try {

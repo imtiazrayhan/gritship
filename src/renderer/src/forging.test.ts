@@ -32,6 +32,7 @@ import {
   unturned,
   verdict,
   way,
+  watched,
 } from './forging';
 
 const at = '2026-12-25T09:30:00.000Z';
@@ -84,7 +85,7 @@ describe('offer', () => {
 describe('pledge', () => {
   it('says what Forge does and does not do, before the user starts it', () => {
     expect(pledge(false)).toBe(
-      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
+      'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub. The work is on your AI plan and can take a few minutes.',
     );
     expect(pledge(true)).toMatch(/a few minutes\. The change that is there now is replaced\.$/);
   });
@@ -225,12 +226,37 @@ describe('the push', () => {
 
   it('says why a change waits for the owner before it is pushed', () => {
     expect(shipped(change(), 'UTC')).toEqual({
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     });
     expect(shipped(undefined)).toBeNull();
     expect(shipped(left('empty'))).toBeNull();
+  });
+
+  it('says what to look at first in a change, until it is on the main branch', () => {
+    const held = [
+      { stops: 'push', said: 'It changes .npmrc.' },
+      { stops: 'release', said: 'It brings in left.' },
+    ] as const;
+    const list = held.map(({ said }) => said);
+    const waits = change({ held: [...held] });
+
+    expect(shipped(waits)?.said).toBe(
+      'GritShip pushed nothing: there is something in this change to look at first. The button at the top commits it and pushes its branch to GitHub.',
+    );
+    expect(watched(waits)).toEqual({ said: 'Look at this first:', list });
+    // What only the main branch waits for was not the reason that nothing was pushed.
+    expect(shipped(change({ held: [held[1]] }))?.said).toBe(shipped(change())?.said);
+
+    const { pushed } = sent as Extract<Forged, { ok: true }>;
+    expect(watched(change({ held: [...held], pushed }))).toEqual({
+      said: 'GritShip puts no such change on the main branch by itself. Before you merge it, look at this:',
+      list,
+    });
+    expect(watched(change())).toBeNull();
+    expect(watched(left('empty'))).toBeNull();
+    expect(watched(undefined)).toBeNull();
   });
 
   it('says where the change is after a push, and what the button opens', () => {
@@ -255,6 +281,31 @@ describe('the push', () => {
       problem: false,
     });
     expect(way(did)).toBe('Open pull request 12');
+  });
+
+  it('says that the pull request was merged or closed, and asks for no merge any more', () => {
+    const ended = (as: 'merged' | 'closed') =>
+      change({
+        pushed,
+        held: [{ stops: 'release', said: 'It changes a workflow.' }],
+        opened: { ok: true, at: then, number: 12, end: { as, at: then } },
+      });
+
+    expect(pulled(ended('merged'), 'UTC')).toEqual({
+      said: 'Pull request 12 for this change was merged on GitHub on 25 December 2026 at 09:46. The task closed as done.',
+      problem: false,
+    });
+    expect(shipped(ended('merged'), 'UTC')).toEqual({
+      said: 'GritShip committed the change and pushed the branch gritship/task-4 to GitHub on 25 December 2026 at 09:45.',
+      problem: false,
+      sent: true,
+    });
+    expect(watched(ended('merged'))).toBeNull();
+    expect(pulled(ended('closed'), 'UTC')).toEqual({
+      said: 'Pull request 12 for this change was closed on GitHub on 25 December 2026 at 09:46, and not merged. Close this task, or revise the change.',
+      problem: false,
+    });
+    expect(shipped(ended('closed'), 'UTC')?.said).toContain('Nothing reached the main branch.');
   });
 
   it('says why there is no pull request, and what the owner can do', () => {
@@ -315,6 +366,9 @@ describe('the push', () => {
     expect(said('offline', 'Could not resolve host')?.said).toBe(
       'GitHub could not be reached on 25 December 2026 at 09:45: "Could not resolve host". Nothing was pushed. Try again later.',
     );
+    expect(said('secret', 'a token of npm in .env, line 2')?.said).toBe(
+      'GritShip pushed nothing on 25 December 2026 at 09:45: the change holds a token of npm in .env, line 2. Have Forge do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder.',
+    );
     expect(said('moved')?.said).toBe(
       'GritShip pushed nothing on 25 December 2026 at 09:45. The branch gritship/task-4 on GitHub holds something that GritShip did not push, and GritShip writes over nothing of others. Delete that branch on GitHub or give it another name, then try the push again.',
     );
@@ -332,6 +386,8 @@ describe('the push', () => {
   it('names the button that pushes, and shows none when the branch is on GitHub', () => {
     expect(ship(change())).toBe('Commit and push the branch');
     expect(ship(failed('offline'))).toBe('Try the push again');
+    // The same change would be refused again.
+    expect(ship(failed('secret'))).toBeNull();
     expect(ship(sent)).toBeNull();
     expect(ship(left('empty'))).toBeNull();
     expect(ship(undefined)).toBeNull();
@@ -578,7 +634,7 @@ describe('the release', () => {
 
   it('says what the switch does, off and on', () => {
     const what =
-      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.';
+      'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and in which there is nothing for you to look at first, such as a changed script of package.json, a new package, a test that is left out or a change of the database. Any other change waits for you.';
 
     expect(mandate({ on: false, url: null })).toBe(
       `With this switch on, Forge releases by itself: ${what} GritShip looks at the live page before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right. To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`,
@@ -942,6 +998,9 @@ describe('mended', () => {
     expect(fixed(0, 'failed', broke, 'The disk is full.')).toBe(
       'Forge could not correct the change: "The disk is full.".',
     );
+    expect(fixed(2, 'round', broke)).toBe(
+      'Forge corrected its change 2 times after a check failed. A check fails now as it did before an earlier correction, and Forge does not try again by itself.',
+    );
     expect(fixed(0, 'marks', broke)).toBe(
       'Forge did not try to correct the change, because a background service was switched off or on while the checks ran. Look at the change first.',
     );
@@ -1078,6 +1137,37 @@ describe('second', () => {
     expect(after('marks')?.said).toBe(
       `${start} Forge did not try to correct them, because a background service was switched off or on while the checks ran. Look at the change first.`,
     );
+  });
+
+  it('says who read the corrected change, and lists what stands then', () => {
+    const start = `A second model, Gemini through agy, read the change on ${when} and found 2 things to correct`;
+    const later = '2026-12-25T09:50:00.000Z';
+    const then50 = '25 December 2026 at 09:50';
+    const after = (more: object) => second(read({ found: two, then: 'fixed', ...more }), 'UTC');
+    const again = { read: true, at: later, by: 'agy', found: [] as string[] };
+
+    expect(after({ again })).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that. Gemini through agy read the corrected change on ${then50} and found nothing that must be corrected.`,
+      found: two,
+      open: false,
+    });
+    expect(after({ again: { ...again, found: ['old.txt: still there.'] } })).toEqual({
+      said: `${start}. Forge corrected its change after that. Gemini through agy read the corrected change on ${then50} and found one thing to correct, listed below.`,
+      found: ['old.txt: still there.'],
+      open: true,
+    });
+    expect(
+      after({ again: { read: false, at: later, why: 'later', detail: 'claude: out of quota' } }),
+    ).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that. No model could read the corrected change on ${then50}: "claude: out of quota".`,
+      found: two,
+      open: true,
+    });
+    expect(after({ left: [2] })).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that, and did not follow number 2. Its reason is under this task. Nobody read the corrected change.`,
+      found: two,
+      open: true,
+    });
   });
 
   it('counts one thing as one', () => {
