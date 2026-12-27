@@ -5,6 +5,7 @@ import { Columns, Head, Panel, Said, Stats, Stop } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, resting, spare } from './steering';
 import { back, soon } from './telling';
+import { StrategyPanel } from './StrategyPanel';
 import './agents.css';
 
 /** The agent that leads the others: its rounds and its switch. */
@@ -74,6 +75,16 @@ export function HelmScreen({ desk, state, ai }: Screen) {
               },
             ]}
           />
+          {told.helm.strategy && (
+            <StrategyPanel
+              name={project.name}
+              strategy={told.helm.strategy}
+              toggleBudget={(on) => acts.turn('budget', on)}
+              locked={!!doing.helm}
+              profile={facts.profile?.found}
+              tasks={board?.tasks ?? []}
+            />
+          )}
           <Columns
             ratio={[2, 1]}
             wide={

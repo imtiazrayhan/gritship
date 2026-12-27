@@ -92,7 +92,7 @@ interface Told {
    */
   release: Release | null;
   /** What the user asked for and what is on its way: a turn of one of the switches, or a look. */
-  doing: 'turn' | 'give' | 'content' | Timer | 'quiet' | 'look' | null;
+  doing: 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look' | null;
 }
 
 /** True when Helm gives Forge tasks. */

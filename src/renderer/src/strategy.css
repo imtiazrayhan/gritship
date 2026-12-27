@@ -1,0 +1,54 @@
+.strategy {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.strategy-priorities {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  margin: 4px 0;
+  padding: 0;
+  list-style-position: inside;
+}
+
+.strategy-priorities li::marker {
+  color: var(--muted);
+}
+
+.strategy details {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+
+.strategy summary {
+  font-weight: 500;
+}
+
+.strategy summary:hover {
+  color: var(--link);
+}
+
+.strategy ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding-left: 20px;
+  list-style: none;
+}
+
+.strategy .allocation {
+  width: 100%;
+  margin-block: 12px;
+  border-collapse: collapse;
+}
+
+.strategy .allocation :is(th, td) {
+  text-align: right;
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 0;
+}
+
+.strategy .allocation th:first-child {
+  text-align: left;
+}

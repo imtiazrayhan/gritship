@@ -91,7 +91,7 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'turn' | 'give' | 'content' | Timer | 'quiet' | 'look';
+  helm: 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -195,7 +195,7 @@ export interface Acts {
   beacon(): void;
   signal(): void;
   /** Turns a switch of Helm: its own, or one with which it has another agent work. */
-  turn(which: 'turn' | 'give' | 'content' | Timer, on: boolean): void;
+  turn(which: 'turn' | 'give' | 'content' | 'budget' | Timer, on: boolean): void;
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
   look(): void;

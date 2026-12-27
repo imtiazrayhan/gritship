@@ -855,6 +855,17 @@ describe('openDesk', () => {
     }
   });
 
+  it('changes only the weekly budget switch for this project', async () => {
+    const budget = vi.fn(async () => helm);
+    const desk = openDesk(project, app({ helm: { budget } }));
+    desk.listen(() => {});
+    desk.acts.turn('budget', false);
+    expect(desk.now().doing.helm).toBe('budget');
+    await settle();
+    expect(budget).toHaveBeenCalledWith(project.name, false);
+    expect(desk.now().facts.helm).toEqual(helm);
+  });
+
   it('sets the quiet hours and takes them away, and shows what the app has then', async () => {
     const hours = { from: '22:00', to: '07:00' };
     let now: object = helm;
