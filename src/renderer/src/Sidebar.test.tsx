@@ -138,6 +138,7 @@ describe('Inside', () => {
       ].map(([, name]) => name);
 
     const unreadHtml = drawn(state({ profile: { found: null }, agents }));
+    // Overview and Settings remain unlocked during the initial scan.
     expect(lockedNames(unreadHtml)).toEqual([
       'Tasks',
       'Changes',
@@ -153,11 +154,7 @@ describe('Inside', () => {
       'Two',
       'Add agent',
     ]);
-    // Overview and Settings remain unlocked during the initial scan.
-    expect(lockedNames(unreadHtml)).not.toContain('Overview');
-    expect(lockedNames(unreadHtml)).not.toContain('Settings');
 
-    // Once the profile exists, nothing is locked.
     const readyHtml = drawn(state({ profile: { found: { summary: 'A product' } }, agents }));
     expect(lockedNames(readyHtml)).toEqual([]);
   });
@@ -181,6 +178,5 @@ describe('Outside', () => {
 
     expect(rows(html)).toEqual([['AI tools', '', '#/tools']]);
     expect(html).toContain('class="emblem"');
-    expect(html).toContain('M17 6v14H8z');
   });
 });

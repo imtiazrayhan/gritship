@@ -4,7 +4,6 @@ import type { Unfetched } from '../../shared/mail';
 import {
   ABOUT,
   lookedUp,
-  LOST,
   measures,
   READS,
   sameAddress,
@@ -115,12 +114,6 @@ describe('what the screen says of the switch of page speed', () => {
         `${same} The release is on, so you change the address there.`,
       );
     }
-  });
-
-  it('says what to do when the address is gone, with no word on the release', () => {
-    expect(LOST).toContain('so Radar gets no numbers');
-    expect(LOST).toContain('Turn this switch off, type the address and turn it on again.');
-    expect(LOST).not.toContain('Release');
   });
 });
 

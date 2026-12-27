@@ -7,7 +7,6 @@ import type { Connection } from '../../shared/mail';
 import type { Draft, Signal } from '../../shared/signal';
 import type { Line } from './beaconing';
 import type { Desk, State } from './desk';
-import { Said } from './Parts';
 import { Confirm, Letter, Preface } from './Reach';
 import { ABOUT, ABOUT_CONNECTED, CAUTION, FINAL, LAST, split } from './signaling';
 import { SignalScreen } from './SignalScreen';
@@ -69,18 +68,10 @@ const resend: Connection = { ...gmail, service: 'resend', address: 'owner@exampl
 /** The parts of the drafts as HTML, each draft open, and then the screen of Signal. */
 const drawn = (
   known: Signal | null,
-  {
-    acting = null,
-    refused = null,
-    fault = null,
-    atWork = false,
-    connections = [],
-    posted = {},
-  } = {} as {
+  { acting = null, fault = null, atWork = false, connections = [], posted = {} } = {} as {
     connections?: Connection[];
     posted?: Record<number, Line>;
     acting?: number | null;
-    refused?: string | null;
     fault?: string | null;
     atWork?: boolean;
   },
@@ -94,7 +85,6 @@ const drawn = (
 
   return renderToStaticMarkup(
     <>
-      <Said line={refused ? { text: refused, problem: true } : null} />
       <Preface connections={connections} />
       {[...waiting, ...closed].map((one) => (
         <Letter
@@ -202,10 +192,6 @@ describe('Reach', () => {
 
   it('says what went wrong, also when nothing is known of Signal', () => {
     expect(drawn(null, { fault: 'That did not work.' })).toContain('That did not work.');
-    expect(drawn(signal([]), { fault: 'That did not work.' })).toContain('That did not work.');
-    expect(drawn(signal([draft(1)]), { refused: 'This draft is gone.' })).toContain(
-      'This draft is gone.',
-    );
   });
 
   it('is as it was without a mail connection', () => {

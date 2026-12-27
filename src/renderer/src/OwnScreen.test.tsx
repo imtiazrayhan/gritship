@@ -6,6 +6,7 @@ import type { Entry } from '../../shared/activity';
 import type { Agent } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
 import type { Ran } from '../../shared/board';
+import { numbers } from './agentsFixture';
 import type { Desk, State } from './desk';
 import { OwnScreen } from './OwnScreen';
 
@@ -91,11 +92,6 @@ const drawn = (who: number, known: object = {}, more: object = {}) =>
       who={who}
     />,
   ).replaceAll('&quot;', '"');
-/** Each number as its name, its value and its words. */
-const numbers = (html: string) =>
-  [...html.matchAll(/<dt>(.*?)<\/dt><dd class="number">(.*?)<\/dd><dd>(.*?)<\/dd>/g)].map((found) =>
-    found.slice(1),
-  );
 /** The words on each button, with a mark on the ones that are off. */
 const buttons = (html: string) =>
   [...html.matchAll(/<button type="button" class="button([^"]*)"([^>]*)>([^<]*)</g)].map(
@@ -136,13 +132,11 @@ describe('the screen of an agent of the user', () => {
     expect(html).toMatch(/<p class="note problem">The run of 5 March 2020[^<]*It broke\./);
   });
 
-  it('lists the runs of this agent, and says of the last one what GritShip looked up', () => {
+  it('lists the runs of this agent', () => {
     const html = drawn(1);
 
     expect(html.match(/<li>/g)).toHaveLength(1);
     expect(html).not.toContain('Of Radar.');
-    expect(html).toContain('Claude Code did the last run, on 5 March 2020 at 10:00');
-    expect(html).toContain('This agent got 6 open issues from GitHub.');
   });
 
   it('folds away what the screens of Radar and Beacon fold away, by the same name', () => {

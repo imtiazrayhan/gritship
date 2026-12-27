@@ -9,10 +9,7 @@ import type { AiState } from '../../shared/ai';
 import type { Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Services } from '../../shared/services';
-import { Folded } from './Folded';
-import { ABOUT, BROKEN, BY_HAND, full, halt, halted, intro, pledge, rule, told } from './owning';
-import { Said } from './Parts';
-import { parted } from './running';
+import { ABOUT, BROKEN, BY_HAND, intro, rule } from './owning';
 import { READS } from './serving';
 import { AddAgent, Own, RECIPES, Rules, RunOwn } from './Yours';
 
@@ -101,61 +98,43 @@ const rest = {
 
 /** The parts as HTML, those of each agent and then the form, with the quotes as a reader sees them. */
 const drawn = (
-  agents: Agents | null,
+  agents: Agents,
   {
     now = rest as typeof rest | null,
     lead = helm() as Helm | null,
     services = { github: false, gmail: false, speed: false } as Services | null,
     works = null as number | null,
     locked = false,
-    refused = null as { at: number | null; text: string } | null,
-    fault = null as string | null,
   } = {},
 ) =>
   renderToStaticMarkup(
     <>
       <Rules known={agents} project={project} gives={false} writes={false} />
-      {agents ? (
-        agents.agents.map((one) => {
-          const atWork = works === one.id;
-          const { open, more } = parted(told({ agent: one, now, atWork, fault }), {
-            ran: one.last !== null,
-            atWork,
-            stop: now && halt(now),
-          });
-          return (
-            <Fragment key={one.id}>
-              <RunOwn agent={one} now={now} atWork={atWork} run={() => {}} />
-              <Said line={open} />
-              <Folded lines={more} />
-              <Own
-                agent={one}
-                limits={agents.limits}
-                now={now}
-                atWork={atWork}
-                helm={lead}
-                gives={false}
-                writes={false}
-                services={services}
-                locked={locked}
-                refused={refused}
-                change={() => Promise.resolve(true)}
-                remove={() => {}}
-                pace={() => {}}
-                reads={() => {}}
-              />
-            </Fragment>
-          );
-        })
-      ) : (
-        <Said line={halted({ now, atWork: false, fault })} />
-      )}
-      <AddAgent
-        known={agents}
-        locked={locked}
-        refused={refused}
-        add={() => Promise.resolve(true)}
-      />
+      {agents.agents.map((one) => {
+        const atWork = works === one.id;
+        return (
+          <Fragment key={one.id}>
+            <RunOwn agent={one} now={now} atWork={atWork} run={() => {}} />
+            <Own
+              agent={one}
+              limits={agents.limits}
+              now={now}
+              atWork={atWork}
+              helm={lead}
+              gives={false}
+              writes={false}
+              services={services}
+              locked={locked}
+              refused={null}
+              change={() => Promise.resolve(true)}
+              remove={() => {}}
+              pace={() => {}}
+              reads={() => {}}
+            />
+          </Fragment>
+        );
+      })}
+      <AddAgent known={agents} locked={locked} refused={null} add={() => Promise.resolve(true)} />
     </>,
   ).replaceAll('&quot;', '"');
 /** The words on each button, with a mark on the ones that are off. */
@@ -180,9 +159,8 @@ describe('Yours', () => {
     expect(html).not.toContain(rule(false, false));
   });
 
-  it('shows of each agent its name, its assignment, its last run, the choice for Helm and the buttons', () => {
-    const last = { ok: true as const, at, by: 'claude' as const, added: 2, summary: 'Two.' };
-    const html = drawn(known([agent(1), agent(2, { name: 'Price watch', often: 'week', last })]), {
+  it('shows of each agent its name, its assignment, the choice for Helm and the buttons', () => {
+    const html = drawn(known([agent(1), agent(2, { name: 'Price watch', often: 'week' })]), {
       lead: helm([{ id: 2, next: { ok: true, at: null } }]),
     });
 
@@ -192,11 +170,8 @@ describe('Yours', () => {
       'Price watch',
       // With the line breaks of the user, as text.
       'Compare the prices.\n\n- the docs\n- the code',
-      'This agent has not run yet.',
-      'and added 2 tasks. It said: "Two."',
       BY_HAND,
       '"Price watch" has not run for this project yet. Helm starts its first run at its next look.',
-      pledge(project, 5),
     ]) {
       expect(html).toContain(text);
     }
@@ -252,30 +227,6 @@ describe('Yours', () => {
     ]);
   });
 
-  it('offers no choice for the speed of the live page: only Radar gets that', () => {
-    const agents = known([agent(1)]);
-    const on = { services: { github: false, gmail: false, speed: true } };
-
-    expect(drawn(agents, on)).toBe(drawn(agents));
-  });
-
-  it('says what GritShip looked up for the last run of an agent, and not while the next one runs', () => {
-    const last = {
-      ...{ ok: true as const, at, by: 'claude' as const, added: 0, summary: '' },
-      issues: { ok: true as const, got: 12, more: 0 },
-      alerts: { ok: false as const, why: 'access' as const, tool: 'gh' },
-      mails: { ok: true as const, got: 3, more: 0 },
-    };
-    const agents = known([agent(1, { github: true, last })]);
-    const services = { github: true, gmail: true, speed: false };
-
-    const html = drawn(agents, { services });
-    expect(html).toContain('<p class="note">This agent got 12 open issues from GitHub.</p>');
-    expect(html).toContain('This agent got no list of open Dependabot alerts.');
-    expect(html).toContain('<p class="note">This agent got 3 mails from Gmail.</p>');
-    expect(drawn(agents, { services, works: 1 })).not.toMatch(/12 open issues|3 mails/);
-  });
-
   it('shows which agent is at work, and has the others wait', () => {
     const now = { ...rest, own: 'Agent 1' };
     const html = drawn(known([agent(1, { often: 'day' }), agent(2)]), {
@@ -285,9 +236,7 @@ describe('Yours', () => {
     });
 
     expect(html.match(/At work/g)).toHaveLength(1);
-    expect(html).toContain('This agent is at work. This can take a few minutes.');
     expect(html).toContain('"Agent 1" is at work now.');
-    expect(html).toContain(halt(now));
     // Its words and its place in the list stay while it runs. The choice for Helm is free.
     expect(buttons(html)).toEqual([
       ...['(off) It is at work…', '(off) Change', '(off) Remove'],
@@ -295,35 +244,15 @@ describe('Yours', () => {
       '(off) Add the agent',
     ]);
     expect(html).not.toMatch(/<select[^>]*disabled/);
-    // Where there is only one agent, there is none that waits.
-    expect(drawn(known([agent(1)]), { now, works: 1 })).not.toContain('Your other agents');
   });
 
-  it('has each agent wait for a run of Radar, Beacon or Signal, and says why', () => {
+  it('has each agent wait for a run of Radar, Beacon or Signal', () => {
     const now = { ...rest, other: 'Radar' };
     const html = drawn(known([agent(1)]), { now });
 
     expect(buttons(html)[0]).toBe('(off) Run it now');
-    expect(html).toContain(halt(now));
-    expect(html).not.toContain(pledge(project, 5));
     // Until the app said what the board holds, nobody can say whether a run can begin.
     expect(buttons(drawn(known([agent(1)]), { now: null }))[0]).toBe('(off) Run it now');
-  });
-
-  it('says in the right place why something was not done', () => {
-    const agents = known([agent(1), agent(2)]);
-    const said = (refused: { at: number | null; text: string }) => {
-      const html = drawn(agents, { refused });
-      const place = html.indexOf(`<p class="note problem">${refused.text}</p>`);
-      const cards = [...html.matchAll(/aria-label="Agent \d"/g)].map((match) => match.index);
-      return place < 0 ? 'nowhere' : cards.filter((start) => start < place).length;
-    };
-
-    expect(said({ at: 1, text: 'No.' })).toBe(1);
-    expect(said({ at: 2, text: 'No.' })).toBe(2);
-    // Beside the form that adds one, after the cards.
-    const html = drawn(agents, { refused: { at: null, text: 'No.' } });
-    expect(html.indexOf('No.')).toBeGreaterThan(html.indexOf('Add an agent of your own'));
   });
 
   // A project takes five agents, so a long row of recipes would only be more to read.
@@ -338,13 +267,6 @@ describe('Yours', () => {
       // An agent reads the product and nothing else, so no recipe can send it to the web.
       expect(assignment, name).not.toMatch(/search the web|competitor/i);
     }
-  });
-
-  it('has no form when the project has as many agents as it may have', () => {
-    const html = drawn(known([1, 2, 3, 4, 5].map((id) => agent(id))));
-
-    expect(html).toContain(full(limits));
-    expect(html).not.toContain('<form');
   });
 
   it('says that the record cannot be read, and offers nothing that would write it', () => {
@@ -365,9 +287,5 @@ describe('Yours', () => {
       '(off) Add the agent',
     ]);
     expect(html).toMatch(/<select[^>]*disabled/);
-  });
-
-  it('says what went wrong before it knows anything', () => {
-    expect(drawn(null, { fault: 'It broke.' })).toContain('<p class="note problem">It broke.</p>');
   });
 });

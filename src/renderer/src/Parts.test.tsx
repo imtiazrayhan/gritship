@@ -6,7 +6,6 @@ import {
   Badge,
   By,
   Columns,
-  Dot,
   Elapsed,
   formatElapsed,
   Head,
@@ -167,7 +166,6 @@ describe('Tabs', () => {
     expect(html).toBe(
       '<nav class="tabs" aria-label="View"><a href="#/p/thing/tasks" aria-current="page">Open</a><a href="#/p/thing/tasks?tab=closed">Closed</a></nav>',
     );
-    expect(html).not.toContain('aria-checked');
   });
 });
 
@@ -188,10 +186,10 @@ describe('Switch', () => {
 
   it('is written the way that the tests of the parts read it', () => {
     expect(drawn(true)).toContain(
-      '<button type="button" role="switch" class="switch" aria-checked="true" aria-label="Helm works by itself for this project"></button><span class="about" aria-hidden="true">On</span>',
+      '<button type="button" role="switch" class="switch" aria-checked="true" aria-label="Helm works by itself for this project"></button>',
     );
     expect(drawn(false, true)).toContain(
-      'aria-checked="false" aria-label="Helm works by itself for this project" disabled=""></button><span class="about" aria-hidden="true">Off</span>',
+      'aria-checked="false" aria-label="Helm works by itself for this project" disabled=""></button>',
     );
   });
 
@@ -248,7 +246,6 @@ describe('the small pieces', () => {
       '<span class="who"><span class="dot own" aria-hidden="true"></span>Issue &lt;reader&gt;</span>',
     );
     expect(renderToStaticMarkup(<By who="you" />)).toContain('</span>You</span>');
-    expect(renderToStaticMarkup(<Dot who={2} />)).toContain('class="dot own"');
   });
 
   it('warn beside the words of a badge for what failed, and for nothing else', () => {

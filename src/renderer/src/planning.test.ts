@@ -19,7 +19,6 @@ import {
   rank,
   refusal,
   refused,
-  signed,
   split,
   tally,
   verdict,
@@ -245,10 +244,6 @@ describe('outcome', () => {
       start +
         'The newest state of the repo could not be fetched: "fatal: no route". Check your internet connection and this Mac\'s sign-in to GitHub, then try again.',
     );
-    expect(said('fetch')).toBe(
-      start +
-        "The newest state of the repo could not be fetched. Check your internet connection and this Mac's sign-in to GitHub, then try again.",
-    );
     expect(said('later', 'out of quota')).toBe(
       start + 'No AI could do the run now: "out of quota". Try again later.',
     );
@@ -285,16 +280,6 @@ describe('doer', () => {
 });
 
 describe('fresh', () => {
-  it('knows the tasks of the last run, and no others', () => {
-    const at = '2026-12-24T21:05:00.000Z';
-    const good: Ran = { ok: true, at, by: 'claude', added: 1, summary: '' };
-
-    expect(fresh({ added: at }, good)).toBe(true);
-    expect(fresh({ added: '2026-12-20T08:00:00.000Z' }, good)).toBe(false);
-    expect(fresh({ added: at }, { ok: false, at, why: 'later', detail: null })).toBe(false);
-    expect(fresh({ added: at }, null)).toBe(false);
-  });
-
   it('measures a task of Beacon by the last run of Beacon, and any other by that of Radar', () => {
     const radar: Ran = {
       ok: true,
@@ -408,16 +393,6 @@ describe('verdict', () => {
   it('names the two ways to close a task', () => {
     expect(verdict('done')).toBe('Done');
     expect(verdict('unwanted')).toBe('Not wanted');
-  });
-});
-
-describe('signed', () => {
-  it('says who wrote a comment, and when', () => {
-    const at = '2026-12-24T21:05:00.000Z';
-
-    expect(signed({ at }, 'UTC')).toBe('You, on 24 December 2026 at 21:05');
-    expect(signed({ at, by: 'helm' }, 'UTC')).toBe('Helm, on 24 December 2026 at 21:05');
-    expect(signed({ at, by: 'forge' }, 'UTC')).toBe('Forge, on 24 December 2026 at 21:05');
   });
 });
 

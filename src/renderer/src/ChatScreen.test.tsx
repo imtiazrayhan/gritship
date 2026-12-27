@@ -11,7 +11,7 @@ const at = (day: number, clock = '12:00') =>
 beforeEach(() => vi.useFakeTimers({ now: new Date(at(25, '13:41')) }));
 afterEach(() => vi.useRealTimers());
 
-const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+const limits = { message: 2000, messages: 100 };
 const you = (clock: string, text: string) => ({ by: 'you', at: at(25, clock), text });
 const agent = (clock: string, text: string, more: object = {}) => ({
   by: 'agent',

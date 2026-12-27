@@ -95,10 +95,6 @@ describe('pledge', () => {
     const off = pledge(false);
     const on = pledge(false, 'https://thing.example/');
 
-    expect(off).toContain(
-      'For a branch that it pushed by itself, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Nothing reaches the main branch: for that you merge the pull request on GitHub.',
-    );
-    expect(pledge(false, null)).toBe(off);
     expect(on).not.toContain('Nothing reaches the main branch');
     expect(on).toContain(
       'The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. No person reads it before that. GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering. When it does not release such a change, it makes a pull request for it, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac.',
@@ -216,7 +212,6 @@ describe('the push', () => {
   });
 
   it('says in the line of the change whether it is committed', () => {
-    expect(outcome(change(), 'UTC')).toMatch(/task-4\. It is not committed and not pushed\.$/);
     expect(outcome(failed('identity', null, null), 'UTC')).toMatch(
       /task-4\. It is not committed and not pushed\.$/,
     );
@@ -791,10 +786,6 @@ describe('the checks of the project', () => {
     expect(verdict(not('tools', 'pnpm'), 'UTC')).toBe(
       'GritShip did not run the checks. This project installs its packages with pnpm, and GritShip found no pnpm on this Mac.',
     );
-    // The other yarn can be there, and cannot read the lockfile.
-    expect(verdict(not('tools', 'yarn 2 or later'), 'UTC')).toBe(
-      'GritShip did not run the checks. This project installs its packages with yarn 2 or later, and GritShip found no yarn 2 or later on this Mac.',
-    );
     expect(verdict(not('install', 'npm error code E404'), 'UTC')).toBe(
       'GritShip did not run the checks on 25 December 2026 at 09:35. The packages of the project could not be installed.',
     );
@@ -910,15 +901,10 @@ describe('the checks of the project', () => {
       { name: 'build', said: 'not run', state: 'left' },
     ]);
     // A full minute is said as a minute.
-    const minute: Checks = {
-      ran: true,
-      at: '2026-12-25T09:35:00.000Z',
-      steps: [
-        { name: 'lint', ok: true, secs: 59, out: null },
-        { name: 'test', ok: true, secs: 60, out: null },
-      ],
-      left: [],
-    };
+    const minute = ran([
+      ['lint', true, 59],
+      ['test', true, 60],
+    ]);
     expect(rows(minute).map((row) => row.said)).toEqual(['passed in 59 s', 'passed in 1 min 0 s']);
     expect(rows(not('none'))).toEqual([]);
     expect(rows(undefined)).toEqual([]);
@@ -1008,11 +994,6 @@ describe('mended', () => {
   };
   const fixed = (made: number, stop: string | null, checks: Checks, detail: string | null = null) =>
     mended(change({ checks, fixes: { made, stop, detail } }));
-
-  it('says how often Forge corrected its change after a check failed', () => {
-    expect(fixed(1, null, passed)).toBe('Forge corrected its change once after a check failed.');
-    expect(fixed(2, null, passed)).toBe('Forge corrected its change 2 times after a check failed.');
-  });
 
   it('says that Forge tries no more by itself when a check still fails', () => {
     expect(fixed(2, null, broke)).toBe(

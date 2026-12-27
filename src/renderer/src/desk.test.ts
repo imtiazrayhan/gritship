@@ -6,7 +6,7 @@ import type { Board, Task } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Answered, Connection, Form, Mailbox, Opened, Unanswered } from '../../shared/mail';
 import type { Project } from '../../shared/project';
-import { filled, helm as lead, ran, screen, task } from './agentsFixture';
+import { filled, helm, ran, screen, task } from './agentsFixture';
 import { UNSHOWN } from './conversing';
 import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
@@ -28,16 +28,6 @@ const board = (titles: string[], more: Partial<Board> = {}): Board => ({
   limits: { open: 40, run: 5 },
   ...more,
 });
-const helm = {
-  on: true,
-  waits: [],
-  rounds: [],
-  agents: [],
-  radar: { on: true },
-  beacon: { on: false },
-  signal: { on: false },
-  forge: { on: false },
-};
 /** What is known of Beacon before it ran. */
 const beacon = { last: null, topics: null, running: false, limits: { run: 3, waiting: 3 } };
 
@@ -55,18 +45,14 @@ function later<T>() {
 function app(more: Record<string, Record<string, unknown>> = {}) {
   const of = <T>(value: T) => vi.fn(() => Promise.resolve(value));
   const parts = {
-    projects: {
-      known: of({ profile: null, reading: false }),
-      read: of({ ok: false, why: 'ai', detail: null }),
-    },
+    projects: { known: of({ profile: null, reading: false }) },
     board: {
       known: of(board(['One'])),
-      run: of(board(['One', 'Two'])),
       close: of({ ok: true, board: board([]) }),
     },
-    helm: { known: of(helm), round: of(helm) },
+    helm: { known: of(helm) },
     forge: { known: of({ task: null, step: null }) },
-    beacon: { known: of(beacon), run: of(beacon), work: of({ ok: true, board: board(['One']) }) },
+    beacon: { known: of(beacon) },
     signal: { known: of(null) },
     agents: { known: of(null) },
     activity: { known: of([]) },
@@ -523,33 +509,35 @@ describe('openDesk', () => {
     expect(new Set(seen)).toEqual(new Set([first]));
   });
 
+  /** What the app says of a project that was read. */
+  const read = { profile: screen().state.facts.profile?.found, reading: false };
+  /** What is known of Signal. `last` says how its last run ended. */
+  const seeks = (last: object | null) => ({
+    ...{ drafts: [], last, running: false, room: 5, readable: true },
+    limits: { day: 5, waiting: 10 },
+  });
+  /** The same of an agent of the user. */
+  const owns = (last: object | null) => ({
+    agents: [
+      {
+        ...{ id: 2, name: 'Issue reader', assignment: 'Read the issues.' },
+        ...{ added: '2026-12-25T09:00:00.000Z', often: 'never', github: false, gmail: false },
+        ...{ last, running: false },
+      },
+    ],
+    readable: true,
+    limits: { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 900 } },
+  });
+
   describe('the buttons that start a run', () => {
-    const at = '2026-12-25T09:00:00.000Z';
-    const found = { about: '', audience: '', stack: [], agents: [], read: at, by: 'claude' };
-    const own = { id: 2, name: 'Issue reader', assignment: 'Read the issues.', added: at };
-    const limits = { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 900 } };
     /** A project in which nothing but a reading can hold a run. */
     const ready = (known: () => Promise<unknown>) =>
       app({
         projects: { known },
         board: { known: () => Promise.resolve(board([], { tasks: [task(1)] })) },
-        helm: { known: () => Promise.resolve(lead) },
-        signal: {
-          known: () =>
-            Promise.resolve({
-              ...{ drafts: [], last: null, running: false, room: 5, readable: true },
-              limits: { day: 5, waiting: 10 },
-            }),
-        },
-        agents: {
-          known: () =>
-            Promise.resolve({
-              agents: [
-                { ...own, often: 'never', github: false, gmail: false, last: null, running: false },
-              ],
-              ...{ readable: true, limits },
-            }),
-        },
+        helm: { known: () => Promise.resolve(helm) },
+        signal: { known: () => Promise.resolve(seeks(null)) },
+        agents: { known: () => Promise.resolve(owns(null)) },
       });
     const places: Place[] = [
       ...(['radar', 'beacon', 'signal', 'helm', 2] as const).map((who): Place => ({
@@ -574,13 +562,13 @@ describe('openDesk', () => {
       await settle();
       expect(desk.now().facts.board?.tasks).toHaveLength(1);
       expect(on(desk)).toEqual(places.map(() => [false]));
-      answer.give({ profile: found, reading: false });
+      answer.give(read);
       await settle();
       expect(on(desk)).toEqual(places.map(() => [true]));
     });
 
     it('never wait for a reading of which nobody knows', async () => {
-      const there = ready(() => Promise.resolve({ profile: found, reading: false }));
+      const there = ready(() => Promise.resolve(read));
       // The app gives its answers one after the other, in the order in which it was asked.
       let asked = 0;
       for (const part of Object.values(there)) {
@@ -655,40 +643,23 @@ describe('openDesk', () => {
       ...{ ok: true, at: at(minute), by: 'claude', added: 0, left: 0 },
       summary: `Seen at ${minute}.`,
     });
-    const drafts = { drafts: [], room: 5, readable: true, limits: { day: 5, waiting: 10 } };
-    const mine = {
-      ...{ id: 2, name: 'Issue reader', assignment: 'Read the issues.', added: at(0) },
-      ...{ often: 'never', github: false, gmail: false },
-    };
-    const limits = { agents: 5, name: { least: 1, most: 40 }, assignment: { least: 1, most: 900 } };
     /** Each agent whose run the user starts: its part of the app, what that part says, and the press. */
     type Runner = [Who, string, (last: object | null) => object, (desk: Desk) => void];
     const runners: Runner[] = [
       ['radar', 'board', (last) => board([], { last } as never), ({ acts }) => acts.radar()],
       ['beacon', 'beacon', (last) => ({ ...beacon, last }), ({ acts }) => acts.beacon()],
-      [
-        'signal',
-        'signal',
-        (last) => ({ ...drafts, last, running: false }),
-        ({ acts }) => acts.signal(),
-      ],
-      [
-        2,
-        'agents',
-        (last) => ({ agents: [{ ...mine, last, running: false }], readable: true, limits }),
-        ({ acts }) => acts.run(2),
-      ],
+      ['signal', 'signal', seeks, ({ acts }) => acts.signal()],
+      [2, 'agents', owns, ({ acts }) => acts.run(2)],
     ];
     /** A project that is open, and whose app refuses the run of one agent. No run is on record. */
     const opened = async ([who, part, says, press]: Runner, more: Record<string, unknown> = {}) => {
       const known = vi.fn(() => Promise.resolve(says(null)));
       const run = vi.fn(() => Promise.resolve(says(no(10))));
-      const found = { about: '', audience: '', stack: [], agents: [], read: at(0), by: 'claude' };
       const desk = openDesk(
         project,
         app({
-          projects: { known: () => Promise.resolve({ profile: found, reading: false }) },
-          helm: { known: () => Promise.resolve(lead) },
+          projects: { known: () => Promise.resolve(read) },
+          helm: { known: () => Promise.resolve(helm) },
           [part]: { known, run, ...more },
         }),
       );
@@ -799,7 +770,6 @@ describe('openDesk', () => {
     });
   });
 
-  // On the one long screen of before, a refusal was always in sight.
   it('keeps a refusal that comes after its screen was left, until the user saw it', async () => {
     const presses: [keyof Said, Place, (desk: Desk) => void][] = [
       ['task', { on: 'task', id: 1 }, ({ acts }) => acts.forge(1, 'code')],
@@ -936,10 +906,7 @@ describe('openDesk', () => {
 
   it('has Forge go on with a change, and shows the checks as what begins', async () => {
     const mend = later();
-    const asked = vi.fn((...args: unknown[]) => {
-      void args;
-      return mend.promise;
-    });
+    const asked = vi.fn(() => mend.promise);
     const desk = openDesk(project, app({ forge: { mend: asked } }));
     desk.listen(() => {});
 
@@ -980,10 +947,7 @@ describe('openDesk', () => {
 
   it('shows Beacon at work, and not Forge, when a content change is corrected', async () => {
     const mend = later();
-    const asked = vi.fn((...args: unknown[]) => {
-      void args;
-      return mend.promise;
-    });
+    const asked = vi.fn(() => mend.promise);
     const tasks = board(['One', 'Two']);
     tasks.tasks[1] = { ...tasks.tasks[1], kind: 'content' } as Task;
     const desk = openDesk(
@@ -1014,7 +978,7 @@ describe('openDesk', () => {
   });
 
   describe('a message to an agent', () => {
-    const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+    const limits = { message: 2000, messages: 100 };
     const chats = (answering: boolean, text = 'Soon.') => ({
       chats: [
         {
@@ -1208,12 +1172,10 @@ describe('openDesk', () => {
     await settle();
     const before = known.mock.calls.length;
 
-    // Events for another project are ignored.
     for (const cb of callbacks) cb('other-project');
     await settle();
     expect(known.mock.calls.length).toBe(before);
 
-    // Events for this project trigger an immediate refresh.
     for (const cb of callbacks) cb('thing');
     await settle();
     expect(known.mock.calls.length).toBe(before + 1);
@@ -1290,13 +1252,11 @@ describe('openDesk', () => {
 
     expect(desk.now().facts.forge).toEqual({ task: 1, step: 'code' });
     desk.acts.beaconWork(2);
-    // Optimistically marks Beacon working on task 2 while Forge remains on task 1.
     expect(desk.now().facts.beacon?.work).toEqual({ task: 2, step: 'code' });
     expect(desk.now().facts.forge).toEqual({ task: 1, step: 'code' });
     await settle();
     expect(work).toHaveBeenCalledWith('thing', 2);
 
-    // Refusals use Beacon wording.
     work.mockResolvedValueOnce({ ok: false, why: 'kind', detail: null } as never);
     desk.acts.beaconWork(1);
     await settle();

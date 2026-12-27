@@ -279,51 +279,13 @@ describe('a round of Helm', () => {
   });
 
   it('formats Beacon content work entries and Helm Beacon assignments in activity lines', () => {
-    const facts = {
-      board: null,
-      helm: { pace: { day: 3 } } as never,
-      forge: { task: null, step: null },
-      beacon: {
-        last: null,
-        topics: null,
-        running: false,
-        limits: { run: 3, waiting: 3 },
-        work: { task: 2, step: 'code' as const },
-      },
-      signal: null,
-      log: [{ did: 'began' as const, who: 'beacon' as const, at: at(25, '13:30'), task: 2 }],
-    };
-    expect(line(facts.log[0]!, facts, new Date(at(25, '13:40')))).toEqual({
-      text: 'Started the work. An AI is writing the content.',
-      place: { on: 'task', id: 2 },
-    });
-    expect(
-      line(
-        { did: 'gave', who: 'helm', to: 'beacon', at: at(25, '13:30'), task: 2, nth: 1 },
-        facts,
-        new Date(at(25, '13:40')),
-      ),
-    ).toEqual({
-      text: 'Gave Beacon a task, 1 of 3 today.',
-      place: { on: 'task', id: 2 },
-    });
-    expect(
-      line(
-        {
-          did: 'ended',
-          who: 'beacon',
-          at: at(25, '13:35'),
-          task: 2,
-          end: 'waits',
-          failed: null,
-          pull: null,
-        },
-        facts,
-        new Date(at(25, '13:40')),
-      ),
-    ).toEqual({
-      text: 'Changed the content. It waits for you.',
-      place: { on: 'task', id: 2 },
-    });
+    const began: Entry = { did: 'began', who: 'beacon', at: at(25), task: 2 };
+    const known = facts({ beacon: { work: { task: 2, step: 'code' } }, log: [began] });
+
+    expect(says(began, known)).toBe('Started the work. An AI is writing the content.');
+    expect(says({ did: 'gave', who: 'helm', to: 'beacon', at: at(25), task: 2, nth: 1 })).toBe(
+      'Gave Beacon a task, 1 of 3 today.',
+    );
+    expect(says(ended('waits', { who: 'beacon' }))).toBe('Changed the content. It waits for you.');
   });
 });

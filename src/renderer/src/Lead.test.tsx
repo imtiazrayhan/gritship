@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Forge } from '../../shared/forge';
 import type { Giving, Helm } from '../../shared/helm';
 import type { Release } from '../../shared/release';
+import { switches } from './agentsFixture';
 import { Every, Give, Going, Itself, LookNow, Rounds } from './Lead';
 import { ahead, busy, caution, errand, rhythm, routine, TIMERS, upcoming } from './steering';
 
@@ -85,21 +86,16 @@ const drawn = (
       <LookNow helm={known} doing={doing} stop={null} paused={false} look={() => {}} />
     </>,
   ).replaceAll('&quot;', '"');
-/** What each switch is for, and whether it is on. */
-const switches = (html: string) =>
-  [...html.matchAll(/role="switch"[^>]*aria-checked="(\w+)" aria-label="([^"]*)"/g)].map(
-    ([, on, label]) => [label, on],
-  );
 
 describe('Lead', () => {
   it('has a switch for Forge, and says beside it what follows before it is turned on', () => {
     const html = drawn(helm());
 
     expect(switches(html)).toEqual([
-      ['Helm works by itself for this project', 'true'],
-      ['Helm gives Forge tasks of this project by itself', 'false'],
-      ['Helm has Beacon run for this project by itself', 'false'],
-      ['Helm has Signal run for this project by itself', 'false'],
+      ['Helm works by itself for this project', true],
+      ['Helm gives Forge tasks of this project by itself', false],
+      ['Helm has Beacon run for this project by itself', false],
+      ['Helm has Signal run for this project by itself', false],
     ]);
     for (const text of errand(false, pace)) expect(html).toContain(text);
     expect(html).toContain(caution(null).text);
@@ -132,7 +128,7 @@ describe('Lead', () => {
     const on = helm({ on: true, today: 1 });
     const smith: Forge = { task: 2, step: 'checks' };
 
-    expect(switches(drawn(on))[1]?.[1]).toBe('true');
+    expect(switches(drawn(on))[1]?.[1]).toBe(true);
     expect(drawn(on)).toContain('Next, Helm gives Forge the task "Fix the login".');
     expect(drawn(on, { smith })).toContain(ahead(on, smith, tasks));
     expect(drawn(on, { smith })).toContain('Forge works on the task "Add a title" now');
@@ -159,7 +155,7 @@ describe('Lead', () => {
     );
     const html = drawn(known);
 
-    expect(switches(html).map(([, on]) => on)).toEqual(['true', 'true', 'true', 'true']);
+    expect(switches(html).map(([, on]) => on)).toEqual([true, true, true, true]);
     expect(html).toContain(upcoming('beacon', known, idle.beacon));
     expect(html).toContain(upcoming('signal', known, idle.signal));
     // Forge gets tasks too, so it can get one of Beacon.

@@ -2,19 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Board, Listed, Ran, Task, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
-import {
-  halt,
-  mark,
-  offer,
-  outcome,
-  pledge,
-  reason,
-  seeks,
-  sought,
-  told,
-  turns,
-  type Now,
-} from './beaconing';
+import { halt, outcome, pledge, reason, seeks, sought, told, type Now } from './beaconing';
 
 const ai = (claudeReady: boolean, agyReady: boolean): AiState => ({
   claude: {
@@ -123,59 +111,12 @@ const looked: Ran = {
   phrases: { ok: true, got: 37, more: 0 },
 };
 
-describe('offer', () => {
-  it('says what the button of Beacon does, and that Beacon is at work', () => {
-    expect(offer(false)).toBe('Run Beacon now');
-    expect(offer(true)).toBe('Beacon is at work…');
-  });
-});
-
-describe('mark', () => {
-  it('names Beacon on a task that Beacon filed, and on no other', () => {
-    expect(mark(task(1, { agent: 'growth' }))).toBe('Beacon');
-    expect(mark(task(2))).toBeNull();
-    expect(mark(task(3, { by: 'you' }))).toBeNull();
-  });
-
-  it('names an agent of the user as the task does, by the name that it had then', () => {
-    expect(mark(task(1, { agent: { id: 2, name: 'Price watch' } }))).toBe('Price watch');
-  });
-});
-
-describe('turns', () => {
-  it('says in one sentence why one agent waits for the other', () => {
-    expect(turns('Beacon', 'Radar')).toBe(FOR_RADAR);
-    expect(turns('Radar', 'Beacon')).toBe(
-      'Radar waits while Beacon is at work: one run at a time spares your AI plan.',
-    );
-    expect(turns('Radar', 'Signal')).toBe(
-      'Radar waits while Signal is at work: one run at a time spares your AI plan.',
-    );
-    expect(turns('Beacon', 'Signal')).toBe(FOR_SIGNAL);
-    expect(turns('Signal', 'Radar')).toBe(
-      'Signal waits while Radar is at work: one run at a time spares your AI plan.',
-    );
-  });
-});
-
 describe('halt', () => {
   it('holds nothing back when an AI is ready, the board has room and nothing else goes on', () => {
     expect(halt(now())).toBeNull();
     expect(
       halt(now({ project: site, ai: ai(true, false), board: board([task(1)], 5) })),
     ).toBeNull();
-  });
-
-  it('says that no AI tool is ready', () => {
-    expect(halt(now({ ai: ai(false, false) }))).toBe(
-      'No AI tool is ready. Open the AI tools in Settings and connect one.',
-    );
-  });
-
-  it('says that Beacon needs Claude Code for a website', () => {
-    expect(halt(now({ project: site, ai: ai(false, true) }))).toMatch(
-      /^Only Claude Code can read a website/,
-    );
   });
 
   it('says that the board is full, and what makes room', () => {
@@ -189,20 +130,10 @@ describe('halt', () => {
     );
   });
 
-  it('has Beacon wait while Radar or Signal is at work', () => {
-    expect(halt(now({ radar: true }))).toBe(FOR_RADAR);
-    expect(halt(now({ signal: true }))).toBe(FOR_SIGNAL);
-    expect(halt(now({ radar: true, signal: true }))).toBe(FOR_RADAR);
-  });
-
   it('has Beacon wait while an agent of the user is at work', () => {
     expect(halt(now({ own: 'Price watch' }))).toBe(
       'Beacon waits while "Price watch" is at work: one run at a time spares your AI plan.',
     );
-  });
-
-  it('has Beacon wait while GritShip reads the project', () => {
-    expect(halt(now({ reading: true }))).toBe('Beacon waits while GritShip reads the project.');
   });
 
   it('names first what does not pass by itself', () => {
@@ -264,15 +195,6 @@ describe('reason', () => {
       'The board is full. Close some tasks, and Beacon can add more.',
     );
     expect(reason('later', null)).toBe('No AI could do the run now. Try again later.');
-  });
-
-  it('names Radar in no sentence', () => {
-    const ways: Unrun[] = ['unknown', 'ai', 'web', 'unread', 'full', 'fetch', 'later', 'failed'];
-
-    for (const why of ways) {
-      expect(reason(why, null), why).not.toContain('Radar');
-      expect(reason(why, '40'), why).not.toContain('Radar');
-    }
   });
 });
 

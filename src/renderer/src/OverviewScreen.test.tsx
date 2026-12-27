@@ -90,7 +90,7 @@ const drawn = (
   );
 /** The card of the chat. */
 const card = (html: string) => /<section class="ask".*?<\/section>/.exec(html)?.[0] ?? '';
-const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
+const limits = { message: 2000, messages: 100 };
 const chats = (list: object[] = [], more: object = {}) => ({
   chats: { chats: list, directions: [], readable: true, limits, ...more },
 });
@@ -111,7 +111,6 @@ const rows = (html: string) =>
   ]);
 
 describe('OverviewScreen', () => {
-  // The filled button was the way to a new task until the chat came. A screen has one at most.
   it('has the day under its title, and the button that sends a message as its one filled button', () => {
     const html = drawn();
     expect(html).toContain('<p>Friday, 25 December</p>');

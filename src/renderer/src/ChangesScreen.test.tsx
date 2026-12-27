@@ -2,6 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
+import { numbers } from './agentsFixture';
 import { ChangesScreen } from './ChangesScreen';
 import type { Desk, State } from './desk';
 
@@ -73,11 +74,6 @@ const rows = (html: string) =>
   [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) => [
     /href="([^"]*)"/.exec(row)?.[1] ?? null,
     ...words(row).filter((text) => text !== '›'),
-  ]);
-const numbers = (html: string) =>
-  [...html.matchAll(/<dt>(.*?)<\/dt>(.*?)<\/div>/g)].map(([, name, rest = '']) => [
-    name,
-    ...words(rest),
   ]);
 
 describe('ChangesScreen', () => {

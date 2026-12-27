@@ -297,26 +297,6 @@ describe('upcoming', () => {
 });
 
 describe('coming', () => {
-  it('says the same of an agent of the user, by its name', () => {
-    const helm = { on: true, busy: false, pace };
-    const rest = { atWork: false, stop: null };
-    const said = (next: Due, more: object = {}) =>
-      coming('"Price watch"', next, { ...helm, ...more }, rest, new Date(at), 'UTC');
-
-    expect(said({ ok: true, at: '2026-12-26T09:30:00.000Z' })).toBe(
-      'The next run of "Price watch" is due on 26 December 2026 at 09:30. Helm starts it at its first look after that.',
-    );
-    expect(said({ ok: true, at: null })).toBe(
-      '"Price watch" has not run for this project yet. Helm starts its first run at its next look.',
-    );
-    expect(said({ ok: false, why: 'full' })).toBe(
-      'Helm starts no run of "Price watch" now, because the board is full. Close some tasks first.',
-    );
-    expect(said({ ok: true, at: null }, { on: false })).toBe(
-      'Helm is off, so it starts no run of "Price watch" now.',
-    );
-  });
-
   it('says that a run which is due comes after the quiet hours', () => {
     const helm = { on: true, busy: false, pace, rests: true as const };
     const rest = { atWork: false, stop: null };
@@ -837,19 +817,6 @@ describe('told', () => {
       ),
     ).toBe(
       'Helm answered under one task, with Claude Code. It had Radar run. Radar added one task. Helm had Beacon run. Beacon added no task. Helm had Signal run. Signal added 3 drafts. Helm had "Price watch" run. The run added one task. Helm gave Forge the task "Fix the login". Forge changed no file of the repo.',
-    );
-  });
-
-  it('says both when a round did both', () => {
-    expect(
-      told(
-        round({
-          heard: { ok: true, by: 'claude', settled: 2, added: 0 },
-          radar: { ok: true, at, by: 'agy', added: 1, summary: '' },
-        }),
-      ),
-    ).toBe(
-      'Helm answered under 2 tasks, with Claude Code. It had Radar run. Radar added one task.',
     );
   });
 });

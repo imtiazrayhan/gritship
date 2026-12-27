@@ -52,7 +52,6 @@ describe('Services', () => {
 
         expect(part).toContain(`role="switch" class="switch" aria-checked="${on}"`);
         expect(part).toContain(`aria-label="${LABELS[what]}"`);
-        expect(part).toContain(`>${on ? 'On' : 'Off'}</span>`);
         for (const text of SAYS[what]) expect(part).toContain(text);
         // The other switches stay as they are.
         expect(html.match(/aria-checked="true"/g) ?? []).toHaveLength(on ? 1 : 0);
