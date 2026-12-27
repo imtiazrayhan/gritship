@@ -125,7 +125,7 @@ export interface Stat {
   value: string | number;
   of?: number;
   /** What the number means, in a few words. */
-  words: string;
+  words?: string;
 }
 
 /** The one row of numbers of a screen. */
@@ -140,7 +140,7 @@ export function Stats({ items }: { items: readonly Stat[] }) {
               {value}
               {of !== undefined && <span> {`of ${of}`}</span>}
             </dd>
-            <dd>{words}</dd>
+            {words && <dd>{words}</dd>}
           </div>
         ))}
       </dl>
@@ -408,7 +408,7 @@ export function Said({ line }: { line: Line | readonly Line[] | null | undefined
 /** One choice of a `Picker`. Each one is an address, so it is a link. */
 export interface Choice {
   key: string | number;
-  text: string;
+  text: ReactNode;
   href: string;
   /** True for the one that is chosen now. */
   on: boolean;
@@ -448,7 +448,7 @@ export function Picker({
     >
       <summary className="button" aria-label={`${label}: ${chosen}`}>
         {dot !== undefined && <Dot who={dot} />}
-        {chosen} <span aria-hidden="true">▾</span>
+        <span className="name">{chosen}</span> <span aria-hidden="true">▾</span>
       </summary>
       <div>
         {items.map((one) => (

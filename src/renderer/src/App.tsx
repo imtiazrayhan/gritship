@@ -239,10 +239,16 @@ export function App() {
   }
 
   const open = route.at === 'project' ? route : null;
-  if (open && activeProject) {
+  if (open && activeProject && projects) {
     return (
       <>
-        <Project key={activeProject.name} project={activeProject} ai={ai} place={open.place} />
+        <Project
+          key={activeProject.name}
+          project={activeProject}
+          projects={projects}
+          ai={ai}
+          place={open.place}
+        />
         {palette}
       </>
     );

@@ -61,8 +61,19 @@ describe('ProjectsScreen', () => {
     expect(html).toMatch(/<input[^>]*id="link"[^>]*placeholder="github.com\/you\/your-repo"/);
     expect(html).toContain('>Pick folder…</button>');
     expect(html).toContain('id="add-live-url"');
-    expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add<\/button>/);
+    expect(html).toMatch(
+      /<button type="submit" class="button primary" disabled="">Add project<\/button>/,
+    );
+    expect(html.indexOf('id="add-live-url"')).toBeLessThan(html.indexOf('type="submit"'));
     expect(html).toContain(LEAD);
+  });
+
+  it('waits for the project list before focusing the form only for a first project', () => {
+    const pending = drawn({ projects: null });
+    expect(pending).toContain('Loading projects…');
+    expect(pending).not.toContain('<form');
+    expect(drawn({ projects: [] })).toMatch(/<input[^>]*id="link"[^>]*autofocus/i);
+    expect(drawn()).not.toMatch(/autofocus/i);
   });
 
   it('says in the open what a link is for while there is no project, and shows no list', () => {
@@ -71,6 +82,7 @@ describe('ProjectsScreen', () => {
     expect(html).toContain(`<p class="about">${LEAD}</p>`);
     expect(html).not.toContain('<details');
     expect(html).not.toContain('Your projects');
+    expect(html).not.toContain('class="stats"');
     // With a project the user knows it, so it is closed.
     expect(drawn()).toMatch(/<details class="shut">.*Your own working folder is not touched/);
   });
@@ -78,14 +90,25 @@ describe('ProjectsScreen', () => {
   it('lists each project as a link to its overview, above the Add a project form', () => {
     const html = drawn();
 
+    expect(html).toContain('>All projects</h1>');
+    expect(html).toContain('class="stats"');
+    expect(html.indexOf('class="stats"')).toBeLessThan(html.indexOf('Your projects'));
     expect([...html.matchAll(/<a class="line" href="([^"]*)"/g)].map(([, to]) => to)).toEqual([
       '#/p/thing',
       '#/p/example.com',
     ]);
     expect(html.indexOf('Your projects')).toBeLessThan(html.indexOf('Add a project'));
-    expect(html).toContain('>Add project</button>');
+    expect(html).toContain('aria-label="Jump to the Add project form">Add project</button>');
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
+  });
+
+  it('shows all the projects before the form even with more than eight', () => {
+    const projects = Array.from({ length: 12 }, (_, n) => ({ ...code, name: `repo-${n}` }));
+    const html = drawn({ projects });
+
+    expect(html.match(/<a class="line" href=/g)).toHaveLength(projects.length);
+    expect(html).toMatch(/href="#\/p\/repo-11".*<form/);
   });
 
   // The work begins without another press, so the user has to read of it before this one.
@@ -130,6 +153,38 @@ describe('Listed', () => {
     };
   };
 
+  it('totals the rows across the listed projects, including drafts, approvals and custom agents', () => {
+    const busy = {
+      ...calm,
+      board: { running: true, tasks: [{ id: 1, closed: { as: 'done' } }, { id: 2 }] },
+      helm: { waits: [], busy: true, asks: true },
+      signal: { running: false, drafts: [{ id: 1 }, { id: 2, closed: { as: 'sent' } }] },
+      agents: { agents: [{ id: 2, name: 'Issue reader', running: true }] },
+    };
+    const { html } = rows([
+      ['thing', seen(busy)],
+      ['example.com', seen(calm)],
+      ['removed', seen(busy)],
+    ]);
+    expect(html).toContain('<dt>Projects</dt><dd class="number">2</dd>');
+    expect(html).toContain('<dt>Waiting for you</dt><dd class="number">2</dd>');
+    expect(html).toContain('<dt>Open tasks</dt><dd class="number">2</dd>');
+    expect(html).toContain('<dt>Agents working</dt><dd class="number">3</dd>');
+  });
+
+  it('keeps available rows visible without presenting partial counts as totals', () => {
+    for (const fault of [null, 'No answer']) {
+      const { html, words } = rows([
+        ['thing', seen(calm)],
+        ['example.com', { facts: null, fault }],
+      ]);
+      expect(html).toContain('<dt>Projects</dt><dd class="number">2</dd>');
+      expect(html.match(/<dd class="number">—<\/dd>/g)).toHaveLength(3);
+      expect(words[0]).toEqual(['thing', 'github.com/o/thing', '0', '1', 'Idle']);
+      expect(words[1]?.at(-1)).toBe(fault ? 'Unavailable' : 'Loading…');
+    }
+  });
+
   it('counts the open tasks, and has a badge only when some of them wait for the user', () => {
     const waits = {
       ...calm,
@@ -148,8 +203,8 @@ describe('Listed', () => {
     ]);
 
     expect(words).toEqual([
-      ['thing', 'github.com/o/thing', '1', '2'],
-      ['example.com', 'A website without a repo', '1'],
+      ['thing', 'github.com/o/thing', '1', '2', 'Idle'],
+      ['example.com', 'A website without a repo', '0', '1', 'Idle'],
     ]);
     expect(html.match(/class="badge blue"/g)).toHaveLength(1);
 
@@ -163,11 +218,12 @@ describe('Listed', () => {
       'github.com/o/thing',
       '2',
       '1',
+      'Idle',
     ]);
   });
 
-  it('names each agent that works now, also one of the user', () => {
-    const { words } = rows([
+  it('names each active agent under one heading, including custom agents', () => {
+    const { html, words } = rows([
       [
         'thing',
         seen({ ...calm, helm: { waits: [], busy: true }, forge: { task: 1, step: 'code' } }),
@@ -178,22 +234,23 @@ describe('Listed', () => {
       ],
     ]);
 
-    expect(words[0]?.slice(-4)).toEqual(['Helm', ' is working', 'Forge', ' is working']);
-    expect(words[1]?.slice(-2)).toEqual(['Issue reader', ' is working']);
+    expect(html).toContain('<span>Agents working</span>');
+    expect(words[0]).toEqual(['thing', 'github.com/o/thing', '0', '1', 'Helm', 'Forge']);
+    expect(words[1]).toEqual(['example.com', 'A website without a repo', '0', '1', 'Issue reader']);
   });
 
   it('names each agent of the user that works, when more than one does', () => {
     const agents = [1, 2, 3].map((id) => ({ id, name: `Agent ${id}`, running: id > 1 }));
     const { words } = rows([['thing', seen({ ...calm, agents: { agents } })]]);
-    expect(words[0]?.slice(-4)).toEqual(['Agent 2', ' is working', 'Agent 3', ' is working']);
+    expect(words[0]).toEqual(['thing', 'github.com/o/thing', '0', '1', 'Agent 2', 'Agent 3']);
   });
 
   it('shows no number of a project before the app gave one, and says why when it cannot', () => {
     const { html, words } = rows([['thing', { facts: null, fault: 'It broke.' }]]);
 
     expect(words).toEqual([
-      ['thing', 'github.com/o/thing'],
-      ['example.com', 'A website without a repo'],
+      ['thing', 'github.com/o/thing', 'Unavailable'],
+      ['example.com', 'A website without a repo', 'Loading…'],
     ]);
     expect(html).toContain(
       '<p class="note problem">GritShip could not look at the project &quot;thing&quot;: It broke.</p>',
@@ -201,6 +258,12 @@ describe('Listed', () => {
     // What was seen before says more than that one look failed.
     const later = { ...seen(calm), fault: 'It broke.' };
     expect(rows([['thing', later]]).html).not.toContain('It broke.');
+    expect(
+      rows([
+        ['thing', later],
+        ['example.com', seen(calm)],
+      ]).html,
+    ).toContain('<dt>Agents working</dt><dd class="number">0</dd>');
   });
 });
 

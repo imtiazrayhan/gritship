@@ -127,12 +127,28 @@
   min-width: 0;
 }
 
-.works {
-  display: block;
+.add-project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
 }
 
-.works > span:last-child {
-  color: var(--muted);
+.add-project > .words {
+  flex: 1 1 360px;
+}
+
+.add-project .beside {
+  gap: 16px;
+}
+
+.add-project .button {
+  min-width: 108px;
+}
+
+.works {
+  display: grid;
+  gap: 2px;
 }
 
 /* ---- The mail connections. The summary that opens the form looks like the button of its row. */
