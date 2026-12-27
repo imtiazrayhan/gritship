@@ -29,6 +29,9 @@ export function offer(
   return task.forged?.ok ? `Re-run ${who}` : `Run ${who} on this`;
 }
 
+/** The minutes of work on a task after which GritShip begins no further correction. */
+const LASTS = 90;
+
 /** What GritShip makes a pull request with. */
 export const WITH_GH =
   'with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac';
@@ -71,6 +74,8 @@ export function refusal(why: Unstarted, detail: string | null, worker: Worker = 
     case 'failed':
       // A reading fails in the same ways, and says so in the same words.
       return trouble(why, detail);
+    case 'space':
+      return 'Less than 2 GB is free on this Mac. Free some space, then try again.';
     case 'gone':
       return 'This task is not on the board any more.';
     case 'repo':
@@ -189,6 +194,8 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
         : 'GritShip did not run the checks. It found no node and npm on this Mac.';
     case 'install':
       return `GritShip did not run the checks on ${when}. The packages of the project could not be installed.`;
+    case 'space':
+      return `GritShip did not run the checks on ${when}, because less than 2 GB was free on this Mac. Free some space, then run the checks again.`;
     case 'failed':
       return `GritShip could not run the checks on ${when}${quoted(checks.detail)}.`;
   }
@@ -198,7 +205,7 @@ export function verdict(checks: Checks | undefined, zone?: string): string {
 export function amiss(checks: Checks | undefined): boolean {
   if (!checks) return false;
   if (checks.ran) return checks.steps.some((step) => !step.ok && !step.alone);
-  return checks.why === 'tools' || checks.why === 'install' || checks.why === 'failed';
+  return checks.why !== 'none' && checks.why !== 'manager';
 }
 
 const took = (secs: number) =>
@@ -325,6 +332,11 @@ export function mended(did: Forged | undefined): string | null {
         `${who} did not try to correct the change${again}, because a background service was switched off or on while the checks ran. Look at the change first.`,
       );
       break;
+    case 'time':
+      said.push(
+        `${who} did not try to correct the change${again}, because it had worked on this task for ${LASTS} minutes.`,
+      );
+      break;
   }
   return said.join(' ') || null;
 }
@@ -415,6 +427,11 @@ export function second(
     case 'marks':
       said.push(
         `${agent} did not try to correct ${them}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+      );
+      break;
+    case 'time':
+      said.push(
+        `${agent} did not try to correct ${them}, because it had worked on this task for ${LASTS} minutes.`,
       );
       break;
   }
@@ -558,6 +575,8 @@ function unproven(end: Extract<Checks, { ran: false }>): string {
       return `GritShip found no ${end.detail ?? 'node and npm'} on this Mac.`;
     case 'install':
       return 'the packages of the project could not be installed.';
+    case 'space':
+      return 'less than 2 GB was free on this Mac.';
     case 'failed':
       return `it could not be started${quoted(end.detail)}.`;
   }

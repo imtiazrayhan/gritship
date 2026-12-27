@@ -51,6 +51,7 @@ const bridge: Bridge = {
     radar: (name, on) => ipcRenderer.invoke('helm:radar', name, on),
     beacon: (name, on) => ipcRenderer.invoke('helm:beacon', name, on),
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),
+    quiet: (name, quiet) => ipcRenderer.invoke('helm:quiet', name, quiet),
     answer: (name, start) => ipcRenderer.invoke('helm:answer', name, start),
     round: (name) => ipcRenderer.invoke('helm:round', name),
     pauseAll: () => ipcRenderer.invoke('helm:pause-all'),

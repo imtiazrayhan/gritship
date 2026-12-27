@@ -129,7 +129,12 @@ describe('listed', () => {
 
 describe('when Helm starts a run', () => {
   const helm = (more: object = {}) =>
-    ({ on: true, radar: { on: true }, pace: { stale: 24 }, ...more }) as unknown as Helm;
+    ({
+      on: true,
+      radar: { on: true, next: { ok: true, at: null } },
+      pace: { stale: 24, tries: 3 },
+      ...more,
+    }) as unknown as Helm;
 
   it('is once a day for Radar, and never while Helm or its switch is off', () => {
     expect(starts(helm())).toBe('Helm starts it at least once a day');
@@ -169,6 +174,22 @@ describe('when Helm starts a run', () => {
       'Helm is off, so only you start it',
     );
     expect(nextOf(helm({ beacon: { on: true, next: full } }))).toBe('No run is due now');
+  });
+
+  it('is not said while the runs wait for somebody to do something in the project', () => {
+    expect(starts(helm({ idle: true }))).toBe('Waits until you do something here');
+    expect(starts(helm({ idle: true, radar: { on: false } }))).toBe('Only you start it');
+    const next = { ok: true, at: null };
+    expect(nextOf(helm({ idle: true, beacon: { on: true, next } }))).toBe(
+      'Waits until you do something here',
+    );
+  });
+
+  it('is not said of an agent that failed again and again', () => {
+    const next = { ok: false, why: 'stopped', detail: 'EACCES' };
+
+    expect(starts(helm({ radar: { on: true, next } }))).toBe('Helm stopped after 3 failures');
+    expect(nextOf(helm({ beacon: { on: true, next } }))).toBe('Helm stopped after 3 failures');
   });
 });
 

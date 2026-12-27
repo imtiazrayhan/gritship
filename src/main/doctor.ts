@@ -3,16 +3,13 @@
 // only looks and changes nothing. What it says holds no address, no account and no path. What the
 // AI tools need is in connect.ts.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Finding } from '../shared/doctor';
 import { installer, managerOf, tools, type Manager } from './engine/check';
+import { free, full } from './engine/disk';
 import { exec, PLACES } from './engine/exec';
 import { list, projectsRoot } from './engine/project';
 import { find, START } from './engine/pull';
-
-/** Less than this is too little for one more clone, or for the packages of one check. */
-const SPACE = 2_000_000_000;
 
 const QUICK = 20_000;
 
@@ -36,11 +33,7 @@ export interface Mac {
 const mac = (): Mac => ({
   dirs: [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
   xcode: '/usr/bin/xcode-select',
-  free: () =>
-    fs.promises.statfs(os.homedir()).then(
-      ({ bavail, bsize }) => bavail * bsize,
-      () => null,
-    ),
+  free,
 });
 
 const ask = (bin: string, args: string[]) => exec(bin, args, { ...START, timeout: QUICK });
@@ -133,19 +126,18 @@ export async function look(root = projectsRoot, on = mac()): Promise<Finding[]> 
   const clones = list(root).flatMap(({ name, repo }) =>
     repo ? [path.join(root, name, 'repo')] : [],
   );
-  const [git, gh, free] = await Promise.all([
+  const [git, gh, tight] = await Promise.all([
     clones.length ? aboutGit(on) : [],
     clones.length ? aboutGh(on) : [],
-    on.free(),
+    full(on.free),
   ]);
-  const space =
-    free !== null && free < SPACE
-      ? [
-          {
-            text: 'Less than 2 GB is free on this Mac. A clone of a repo or the packages of one check can need more, and then a task stops halfway.',
-            commands: [],
-          },
-        ]
-      : [];
+  const space = tight
+    ? [
+        {
+          text: 'Less than 2 GB is free on this Mac. A clone of a repo or the packages of one check can need more, so GritShip begins neither until more is free.',
+          commands: [],
+        },
+      ]
+    : [];
   return [...git, ...gh, ...aboutPackages(clones, on), ...space];
 }

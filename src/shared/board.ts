@@ -106,6 +106,8 @@ export type Unchecked =
   | 'tools'
   /** The packages could not be installed. `detail` holds the end of what the tool printed. */
   | 'install'
+  /** The disk of this Mac is almost full, so there was no room for the copy or for its packages. */
+  | 'space'
   /** Anything else. `detail` holds the reason. */
   | 'failed';
 
@@ -150,7 +152,9 @@ export type Unfixed =
   /** Anything else. `detail` holds the reason. */
   | 'failed'
   /** A mark of a background service changed while the checks ran, so the owner looks first. */
-  | 'marks';
+  | 'marks'
+  /** The work had taken as long as GritShip lets one piece of work take. */
+  | 'time';
 
 /** What Forge did about a check that failed on its change. */
 export interface Fixes {

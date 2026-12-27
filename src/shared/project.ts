@@ -35,6 +35,8 @@ export type Refusal =
   | 'silent'
   /** Another project is being added. */
   | 'busy'
+  /** Too little is free on the disk of this Mac for a clone. */
+  | 'space'
   /** Anything else. `detail` holds the words of the program that failed. */
   | 'failed';
 

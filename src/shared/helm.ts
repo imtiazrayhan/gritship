@@ -98,13 +98,16 @@ export interface Pace {
   retry: number;
   /**
    * How many times Helm has an agent run for one run that is due, when each of them fails. After
-   * the last one the run counts, and the next one is due at the usual pace.
+   * the last one the run counts, and the next one is due at the usual pace. An agent that fails
+   * so many times in a row with the same fault gets nothing more from Helm by itself.
    */
   tries: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
   once: number;
   /** How many times Helm may give Forge a task of one project on one day of the calendar. */
   day: number;
+  /** After this many days in which nobody but GritShip did anything in a project, its runs wait. */
+  idle: number;
 }
 
 /** Whether Helm gives Forge tasks for one project by itself, and what comes next. */
@@ -120,6 +123,11 @@ export interface Giving {
    * begin, or no AI could do the work. Null when Helm does not wait.
    */
   again: string | null;
+  /**
+   * There while Helm gives that agent nothing by itself, because its work failed again and again
+   * with the same fault: the fault, in the words of the program that named it.
+   */
+  stopped?: string;
 }
 
 /** Why no run of an agent is due, whatever the time is. */
@@ -129,7 +137,9 @@ export type Undue =
   /** As many drafts of Signal wait for the owner as `drafts` of the pace says, or more. */
   | 'drafts'
   /** The file signal.json cannot be read, so Signal could add nothing. */
-  | 'unreadable';
+  | 'unreadable'
+  /** Its runs failed again and again with the same fault, which `detail` names. */
+  | 'stopped';
 
 /** When the next run of an agent is due that Helm has run by the clock, or why none is. */
 export type Due =
@@ -137,7 +147,7 @@ export type Due =
    * `at` is an ISO date, and Helm starts the run at its first look after it. Null when the agent
    * never ran: then Helm starts the run at its next look.
    */
-  { ok: true; at: string | null } | { ok: false; why: Undue };
+  { ok: true; at: string | null } | { ok: false; why: Undue; detail?: string };
 
 /** Whether Helm has one agent run by the clock for one project, and what comes next. */
 export interface Timed {
@@ -175,6 +185,13 @@ export interface First {
   signal?: Sought | null;
 }
 
+/** The quiet hours of a project, by the clock of the Mac: two times of the day, as "22:00". */
+export interface Quiet {
+  from: string;
+  /** Earlier than `from` when the quiet hours go over midnight. Never the same. */
+  to: string;
+}
+
 /** Why Helm waits with a look that is due: the Mac is hot, its battery is low, or its memory is used up. */
 export type Strain = 'heat' | 'battery' | 'memory';
 
@@ -194,6 +211,20 @@ export interface Helm {
    * minute. A round that the owner asks for does not wait.
    */
   strain?: Strain;
+  /** The hours in which Helm starts nothing by itself. There only when the owner set them. */
+  quiet?: Quiet;
+  /** There only during these hours, while Helm is on. */
+  rests?: true;
+  /**
+   * When Helm left out a run of Radar that was due, as an ISO date: nothing that Radar reads had
+   * changed since the last run. There until Radar runs again. The next one is due as after a run.
+   */
+  passed?: string;
+  /**
+   * There while Helm starts no run that is due, because nobody but GritShip did anything in the
+   * project for days. Tasks that wait for Forge or Beacon still go to them.
+   */
+  idle?: true;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

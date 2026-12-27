@@ -21,6 +21,7 @@ const pace = {
   tries: 3,
   once: 5,
   day: 3,
+  idle: 5,
 };
 const tasks = [
   { id: 1, title: 'Fix the login' },

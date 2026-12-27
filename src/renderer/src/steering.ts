@@ -8,7 +8,7 @@ import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
-import { clock, count, moment, reason } from './planning';
+import { clock, count, hour, moment, reason } from './planning';
 import { count as drafts, reason as signals } from './signaling';
 
 /** What the screen needs of a task to name it. */
@@ -126,13 +126,20 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
   ];
 }
 
+const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
+
 /** Why no run of an agent is due, and what the user can do about it. */
-const undue = (why: Undue, pace: Pace): string =>
+const undue = (why: Undue, detail: string | undefined, name: string, pace: Pace): string =>
   ({
     full: 'the board is full. Close some tasks first.',
     drafts: `${pace.drafts} drafts or more wait for you. Send or dismiss some first.`,
     unreadable: 'the file signal.json of this project cannot be read. Correct the file first.',
+    stopped: `its last ${pace.tries} runs failed with the same fault${quoted(detail ?? null)}. Correct that, then run ${name} yourself. When that goes well, Helm starts it again.`,
   })[why];
+
+/** Said while Helm gives Forge or Beacon no task, because its work failed again and again. */
+const halts = (name: string, fault: string, pace: Pace): string =>
+  `Helm gives ${name} no task now, because its work failed ${pace.tries} times in a row with the same fault${quoted(fault)}. Correct that, then have ${name} work on a task. When that goes well, Helm goes on.`;
 
 /**
  * When Helm has an agent run next, or why it does not. `name` is the agent and `next` says when
@@ -143,7 +150,7 @@ const undue = (why: Undue, pace: Pace): string =>
 export function coming(
   name: string,
   next: Due,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace'>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle'>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
   now = new Date(),
   zone?: string,
@@ -151,8 +158,17 @@ export function coming(
   if (atWork) return `${name} is at work now.`;
   if (!helm.on) return `Helm is off, so it starts no run of ${name} now.`;
   if (stop) return `Helm can start no run of ${name} now. ${stop}`;
-  if (!next.ok) return `Helm starts no run of ${name} now, because ${undue(next.why, helm.pace)}`;
-  const soon = helm.busy ? 'in this round or in the next one' : 'at its next look';
+  if (!next.ok) {
+    return `Helm starts no run of ${name} now, because ${undue(next.why, next.detail, name, helm.pace)}`;
+  }
+  if (helm.idle) {
+    return `Helm starts no run of ${name} now, because nobody did anything in this project for ${helm.pace.idle} days. It starts runs again after anything that you do here, such as a comment or a run.`;
+  }
+  const soon = helm.rests
+    ? 'after the quiet hours'
+    : helm.busy
+      ? 'in this round or in the next one'
+      : 'at its next look';
   if (!next.at) {
     return `${name} has not run for this project yet. Helm starts its first run ${soon}.`;
   }
@@ -161,14 +177,21 @@ export function coming(
     : `The next run of ${name} is due on ${moment(next.at, zone)}. Helm starts it at its first look after that.`;
 }
 
-/** The same for Radar, Beacon or Signal. */
-export const upcoming = (
+/** The same for Radar, Beacon or Signal. The switch of Beacon is for its content tasks too. */
+export function upcoming(
   which: Timer,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | Timer>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle' | 'passed' | 'content' | Timer>,
   state: { atWork: boolean; stop: string | null },
   now?: Date,
   zone?: string,
-): string => coming(NAMES[which], helm[which].next, helm, state, now, zone);
+): string {
+  const said = coming(NAMES[which], helm[which].next, helm, state, now, zone);
+  if (which === 'radar' && helm.on && helm.passed) {
+    return `Helm left out a run of Radar on ${moment(helm.passed, zone)}, because nothing that Radar reads had changed. ${said}`;
+  }
+  const fault = which === 'beacon' && helm.on ? helm.content?.stopped : undefined;
+  return fault ? `${halts('Beacon', fault, helm.pace)} ${said}` : said;
+}
 
 /**
  * What the switch does with which Helm gives Forge tasks, in paragraphs. It is said before the
@@ -222,7 +245,7 @@ const often = (times: number) =>
  * time zone of the clock: the Mac's own without it.
  */
 export function ahead(
-  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  { on, forge, pace, rests }: Pick<Helm, 'on' | 'forge' | 'pace' | 'rests'>,
   smith: Forge,
   tasks: readonly Titled[],
   zone?: string,
@@ -232,6 +255,7 @@ export function ahead(
     return `Forge works on ${named(smith.task, tasks)} now${step}. Helm gives it no other task before that is done.`;
   }
   if (!on) return 'Helm is off, so it gives Forge no task now.';
+  if (forge.stopped) return halts('Forge', forge.stopped, pace);
   if (forge.today >= pace.day) {
     return `Helm gave Forge ${often(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
   }
@@ -239,9 +263,11 @@ export function ahead(
     return 'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.';
   }
   const next = named(forge.next, tasks);
-  const said = forge.again
-    ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
-    : `Next, Helm gives Forge ${next}.`;
+  const said = rests
+    ? `After the quiet hours, Helm gives Forge ${next}.`
+    : forge.again
+      ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
+      : `Next, Helm gives Forge ${next}.`;
   return `${said} It gave Forge ${often(forge.today)} so far today, and it does so ${pace.day} times a day at most.`;
 }
 
@@ -252,8 +278,6 @@ export function queue(waits: number, pace: Pace): string {
   const all = `${waits} tasks wait for Helm.`;
   return waits > pace.once ? `${all} It deals with ${pace.once} of them in a round.` : all;
 }
-
-const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 
 /** How the work of Forge ended that Helm started. What it changed, and why it failed, is on the task. */
 const ENDS: Record<End, string> = {
@@ -458,9 +482,15 @@ export function cadence(which: Timer, pace: Pace): { title: string; words: strin
 /** False while the switch for an agent can do nothing. `upcoming` says why, and that must be seen. */
 export const runs = (
   which: Timer,
-  helm: Pick<Helm, 'on' | Timer>,
+  helm: Pick<Helm, 'on' | 'idle' | 'content' | Timer>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
-): boolean => atWork || (helm.on && stop === null && helm[which].next.ok);
+): boolean =>
+  atWork ||
+  (helm.on &&
+    stop === null &&
+    !helm.idle &&
+    helm[which].next.ok &&
+    !(which === 'beacon' && helm.content?.stopped));
 
 /**
  * False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. That
@@ -471,7 +501,27 @@ export const gets = (
   smith: Forge,
 ): boolean =>
   smith.task !== null ||
-  (on && (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
+  (on &&
+    !forge.stopped &&
+    (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
+
+/** Said in short where the runs of a project wait, because nobody did anything in it for days. */
+export const WAITS = 'Waits until you do something here';
+
+/**
+ * Why the runs of a project wait and what ends that, or null while they do not. A commit ends it
+ * only where the project has a `repo`.
+ */
+export const idled = (
+  { idle, forge, pace }: Pick<Helm, 'idle' | 'forge' | 'pace'>,
+  repo: boolean,
+): string | null =>
+  idle
+    ? `Nobody did anything in this project for ${pace.idle} days, so Helm starts no runs that look for work. ${repo && forge.on && forge.next !== null ? 'Forge still gets the tasks that wait. ' : ''}Helm starts runs again after anything that you do here, such as a comment or a run${repo ? ', and after a commit on GitHub' : ''}.`
+    : null;
+
+/** Said in short where Helm starts an agent no more, because it failed again and again. */
+export const failedFor = (pace: Pace): string => `Helm stopped after ${pace.tries} failures`;
 
 /** What Helm can still give Forge today. `gives` is true when it gives Forge tasks. */
 export function spare(
@@ -480,6 +530,7 @@ export function spare(
 ): string {
   if (!gives) return 'Helm gives Forge no task';
   if (!on) return 'Helm is off';
+  if (forge.stopped) return failedFor(pace);
   const left = pace.day - forge.today;
   if (left <= 0) return 'Helm gives the next one tomorrow';
   if (forge.next === null) return 'No open task fits now';
@@ -494,8 +545,18 @@ export const UNTIL: Record<Strain, string> = {
   memory: 'until the Mac has free memory',
 };
 
+/** Until when Helm rests, or null when these are no quiet hours. */
+export const resting = ({ quiet, rests }: Pick<Helm, 'quiet' | 'rests'>): string | null =>
+  quiet && rests ? hour(quiet.to) : null;
+
 /** How often Helm looks, or what it waits for. It stands beside when the next look is. */
-export function paced({ looks, pace, strain }: Pick<Helm, 'looks' | 'pace' | 'strain'>): string {
+export function paced({
+  looks,
+  pace,
+  strain,
+  ...hours
+}: Pick<Helm, 'looks' | 'pace' | 'strain' | 'quiet' | 'rests'>): string {
+  if (resting(hours)) return 'Quiet hours';
   if (strain) return `Helm waits ${UNTIL[strain]}`;
   return looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
 }
