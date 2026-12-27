@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Led, Message, Partner } from '../../shared/chat';
 import type { Draft } from '../../shared/signal';
@@ -47,12 +47,23 @@ describe('what a chat is called', () => {
   });
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('when something was said', () => {
   it('is the clock today, and the day with the clock before that', () => {
     expect(saidAt(at(25, '09:05'), now)).toBe('09:05');
     expect(saidAt(at(24, '09:05'), now)).toBe('24 December 2026 at 09:05');
     expect(started(at(25, '09:05'), now)).toBe('Started today at 09:05');
     expect(started(at(3, '09:05'), now)).toBe('Started on 3 December 2026 at 09:05');
+  });
+
+  it('is the clock today on a Mac with a 12-hour clock too', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { language: 'en-US' });
+
+    expect(saidAt(at(25, '09:05'), now)).toMatch(/^9:05\sAM$/);
+    expect(started(at(25, '09:05'), now)).toMatch(/^Started today at 9:05\sAM$/);
+    expect(saidAt(at(24, '09:05'), now)).toMatch(/^December 24, 2026 at 9:05\sAM$/);
   });
 });
 

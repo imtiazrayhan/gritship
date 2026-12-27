@@ -562,11 +562,14 @@ describe('aloud and aside', () => {
   const line = (text: string, problem = false) => ({ text, problem });
 
   it('put aside how a good run ended and what the next one would do', () => {
-    expect(both(now())).toEqual([[], [line(NEVER), line(pledge(5, limits))]]);
     expect(both(now({ signal: signal({ last: good }) }))).toEqual([
       [],
       [line(outcome(good, 'UTC')), line(pledge(5, limits))],
     ]);
+  });
+
+  it('say in the open what a run does and costs, before the first one', () => {
+    expect(both(now())).toEqual([[line(NEVER), line(pledge(5, limits))], []]);
   });
 
   it('say in the open that Signal is at work, what failed, and why no run can begin', () => {

@@ -466,7 +466,7 @@ h1:focus {
 }
 
 .stats .number {
-  height: 28px;
+  min-height: 28px;
   margin-top: 2px;
   color: var(--ink);
   font-size: 22px;
@@ -552,6 +552,24 @@ a.line:focus-visible,
   text-align: right;
 }
 
+/* A row can have buttons at its end, beside its link. The names of the columns and each row keep the
+   same room for them, so that the columns stand in line. */
+.acted > .names,
+.acted .line {
+  padding-right: calc(32px + var(--acts));
+}
+
+.acted li {
+  position: relative;
+}
+
+.acted li > :not(.line) {
+  position: absolute;
+  top: 50%;
+  right: 20px;
+  transform: translateY(-50%);
+}
+
 /* The last row of a panel: "Show 4 more", or a link to the whole list. */
 .foot {
   display: block;
@@ -597,8 +615,14 @@ a.line:focus-visible,
   }
 
   .names > .wide,
-  .line > .wide {
+  .line > .wide,
+  .acted button > .wide {
     display: none;
+  }
+
+  .acted > .names,
+  .acted .line {
+    padding-right: calc(32px + var(--narrow-acts, var(--acts)));
   }
 }
 
@@ -1064,7 +1088,6 @@ main ::placeholder {
   flex: 1 1 220px;
   max-width: 340px;
   padding: 6px 10px;
-  border: 1px solid var(--line);
 }
 
 main input:focus-visible,

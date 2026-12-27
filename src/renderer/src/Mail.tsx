@@ -28,7 +28,7 @@ function Signature({
         rows={2}
         maxLength={300}
         value={text}
-        placeholder="Best,\nYour Name"
+        placeholder={'Best,\nYour Name'}
         onChange={(event) => setText(event.target.value)}
         disabled={locked}
       />

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Ran, Task } from '../../shared/board';
 import type { Chats, Message, Named } from '../../shared/chat';
@@ -206,6 +206,22 @@ describe('a message of the owner', () => {
     });
     expect(jobs[0]?.edit).toBeUndefined();
     expect(jobs[0]?.prompt).toContain('<message>\nHow are the visits counted?\n</message>');
+  });
+
+  it('gives the day of the last run by the clock of the Mac', async () => {
+    const root = projects();
+    const { io, jobs } = world(root);
+    // In every time zone but the one of Greenwich, one of the two is another day there.
+    for (const [hour, minute] of [
+      [0, 5],
+      [23, 55],
+    ] as const) {
+      const at = new Date(2026, 11, 25, hour, minute).toISOString();
+      const last = { ok: true, at, by: 'claude', added: 0, summary: 'Nothing new.' };
+      fs.writeFileSync(file(root, 'board'), JSON.stringify({ tasks: [], last }));
+      await said(root, { who: 'radar' }, 'How did it go?', io);
+      expect(jobs.at(-1)?.prompt).toContain('Your last run ended on 2026-12-25 ');
+    }
   });
 
   it('is answered from the website of a project without a repo, by Claude Code alone', async () => {
@@ -496,6 +512,34 @@ describe('what a message leads to', () => {
       '<data name="directions that you keep">\n- From now on skip the admin pages.\n</data>',
     );
     expect(remove('thing', 1, root).directions).toEqual([]);
+  });
+
+  it('is told apart from no direction when the file of the directions cannot be read', async () => {
+    const root = projects();
+    const { io } = world(root, says('I will skip them.', 'keep'));
+    await said(root, { who: 'radar' }, 'From now on skip the admin pages.', io);
+    fs.writeFileSync(file(root, 'directions'), '{"directions": [');
+
+    expect(known('thing', root).directions).toBeNull();
+    // Nothing is taken away from such a file, and the answer says why.
+    expect(remove('thing', 1, root).directions).toBeNull();
+    expect(fs.readFileSync(file(root, 'directions'), 'utf8')).toBe('{"directions": [');
+  });
+
+  it('is not said to be taken away when the file could not be written', async () => {
+    const root = projects();
+    const { io } = world(root, says('I will skip them.', 'keep'));
+    await said(root, { who: 'radar' }, 'From now on skip the admin pages.', io);
+    const full = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device');
+    });
+
+    try {
+      expect(() => remove('thing', 1, root)).toThrow(/no space left/);
+    } finally {
+      full.mockRestore();
+    }
+    expect(known('thing', root).directions).toHaveLength(1);
   });
 
   it('is a direction for every agent when the message is meant for all of them', async () => {

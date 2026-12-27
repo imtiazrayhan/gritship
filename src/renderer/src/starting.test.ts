@@ -76,6 +76,21 @@ describe('the steps of a first run', () => {
     ]);
   });
 
+  it('say of Beacon that it works while it does a content task, after its run', () => {
+    const work = { task: 6, step: 'checks' } as const;
+    const all = told(
+      {
+        ...{ now: null, read: true, over: true, radar: null },
+        beacon: ran(at('13:25'), 0, 'None.'),
+      },
+      { beacon: { ...state.facts.beacon!, work } },
+    );
+    expect(all.find(({ who }) => who === 'beacon')).toEqual({
+      ...{ who: 'beacon', state: 'Working', place: { on: 'agent', who: 'beacon' } },
+      text: 'Works on task 6. The checks of the project run on the change.',
+    });
+  });
+
   it('say why one failed in the words that the screen of its agent has', () => {
     const no = { ok: false, at: at('13:20') } as const;
     const all = told({

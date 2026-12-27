@@ -2,12 +2,20 @@
 // they ask the app for.
 import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Added, Project } from '../../shared/project';
 import { LEAD } from './adding';
 import { LOOK } from './desk';
+import { unturned } from './forging';
+import * as page from './pressFixture';
 import { enter, Listed, ProjectsScreen, watch, type Seen } from './ProjectsScreen';
+
+vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
+beforeEach(page.reset);
 
 const code: Project = {
   name: 'thing',
@@ -174,6 +182,12 @@ describe('Listed', () => {
     expect(words[1]?.slice(-2)).toEqual(['Issue reader', ' is working']);
   });
 
+  it('names each agent of the user that works, when more than one does', () => {
+    const agents = [1, 2, 3].map((id) => ({ id, name: `Agent ${id}`, running: id > 1 }));
+    const { words } = rows([['thing', seen({ ...calm, agents: { agents } })]]);
+    expect(words[0]?.slice(-4)).toEqual(['Agent 2', ' is working', 'Agent 3', ' is working']);
+  });
+
   it('shows no number of a project before the app gave one, and says why when it cannot', () => {
     const { html, words } = rows([['thing', { facts: null, fault: 'It broke.' }]]);
 
@@ -187,6 +201,48 @@ describe('Listed', () => {
     // What was seen before says more than that one look failed.
     const later = { ...seen(calm), fault: 'It broke.' };
     expect(rows([['thing', later]]).html).not.toContain('It broke.');
+  });
+});
+
+describe('the live website URL of a new project', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const add = async (url: () => Promise<object>) => {
+    const given = vi.fn(url);
+    vi.stubGlobal('window', {
+      gritship: {
+        projects: { add: async () => ({ ok: true, project: code }) },
+        release: { url: given },
+      },
+    });
+    const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+    for (const [id, text] of [
+      ['link', 'github.com/o/thing'],
+      ['add-live-url', 'thing'],
+    ]) {
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (one) => one['id'] === id),
+        'onChange',
+        text,
+      );
+    }
+    page.drawn(screen);
+    await page.does(page.part('form'), 'onSubmit');
+    expect(given.mock.calls).toEqual([['thing', 'thing']]);
+    return page.drawn(screen);
+  };
+
+  it('is said to be missing when the app did not save it, beside the project that was added', async () => {
+    const refused = await add(async () => ({ ok: false, why: 'link', release: {} }));
+    expect(refused).toContain(
+      `The project "thing" was added, but its live website URL was not saved. ${unturned('link')} You can type it in the Settings of the project.`,
+    );
+    page.reset();
+    expect(await add(() => Promise.reject(new Error('No answer.')))).toContain(
+      'was not saved. That did not work: "No answer.". Try again.',
+    );
+    page.reset();
+    expect(await add(async () => ({ ok: true, release: {} }))).not.toContain('was not saved');
   });
 });
 

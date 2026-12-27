@@ -34,6 +34,7 @@ import {
 } from './forging';
 import { Lines, NOTE, quoted } from './Lines';
 import { Bullets, More, Panel } from './Parts';
+import { makerOf } from './planning';
 import { watchPreview } from './previewing';
 import { spot, useTyped, without } from './typed';
 
@@ -186,6 +187,7 @@ export function Work({
   task,
   project,
   worker = 'forge',
+  maker = makerOf(task),
   at,
   step,
   stop,
@@ -204,6 +206,8 @@ export function Work({
   visit,
   revise,
 }: Smith & {
+  /** The agent that is at work on the task, or else the one that goes on with its change. */
+  maker?: Worker;
   /** What goes on for that task: an AI changes the code or content, the checks run, and so on. */
   step: Forge['step'];
   /** The live page of the project when the release is switched on for it, or null. */
@@ -237,7 +241,7 @@ export function Work({
     spot(project.name, 'task', task.id, 'revise'),
     null,
   );
-  const who = worker === 'beacon' ? 'Beacon' : 'Forge';
+  const who = maker === 'beacon' ? 'Beacon' : 'Forge';
   const did = task.forged;
   const can = able(task, project);
   const here = at === task.id;
@@ -327,7 +331,7 @@ export function Work({
             {kept && !here && <p className="note problem">{kept}</p>}
             {!did && !here && <p className="note">{unmade(worker)}</p>}
             {can && !here && stop && <p className="note">{stop}</p>}
-            {at !== null && !here && <p className="note">{refusal('busy', String(at), worker)}</p>}
+            {at !== null && !here && <p className="note">{refusal('busy', String(at), maker)}</p>}
           </div>
           {change && !here && (reveal || openFolder || revise) && (
             <div className="row work-tools">
@@ -422,7 +426,7 @@ export function Work({
           {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
           {can && !here && !stop && (
             <More title={`What ${who} does`}>
-              <Bullets text={pledge(did?.ok === true, live, script, worker)} />
+              <Bullets text={pledge(did?.ok === true, live, script, maker)} />
             </More>
           )}
         </div>
@@ -492,7 +496,7 @@ export function Work({
                       {plain(printed)}
                     </pre>
                   )}
-                  {fixed && <p className="note">{fixed}</p>}
+                  {fixed && !fixing && <p className="note">{fixed}</p>}
                   <More title="What the checks run on">
                     <p className="about">
                       {`The checks run on a copy of what ${who} left. What you changed in the folder by hand since is not in the copy.`}

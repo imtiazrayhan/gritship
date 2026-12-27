@@ -155,7 +155,7 @@ describe('lookedUp', () => {
     expect(said('off')).toBe(start + 'GitHub Actions is switched off for the repo.');
     expect(said('off', 'alerts')).toContain('Dependabot alerts are switched off for the repo.');
     expect(said('off', 'issues')).toContain('Issues are switched off for the repo.');
-    expect(said('offline')).toBe(start + 'gh could not reach GitHub.');
+    expect(said('offline')).toBe(start + 'GritShip got no connection to GitHub.');
     expect(said('late')).toBe(start + 'gh did not finish within a minute.');
     expect(said('limit')).toBe(
       start +
@@ -164,7 +164,7 @@ describe('lookedUp', () => {
     expect(said('unreadable')).toBe(start + 'GritShip could not read a list in what gh printed.');
     // The last one is a reason that only mail has. It can be in a file that was changed by hand.
     for (const why of ['failed', 'lockfile', 'broken', 'refused', 'locked'] as const) {
-      expect(said(why)).toBe(start + 'gh ended without a list, and GritShip cannot tell why.');
+      expect(said(why)).toBe(start + 'GritShip cannot tell why.');
     }
   });
 

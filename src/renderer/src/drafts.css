@@ -34,6 +34,7 @@
   .drafts > .columns,
   .mailbox > .columns {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .drafts > .columns > div,
@@ -103,7 +104,7 @@
 }
 
 /* What the user reads before the press that sends. It is set apart from the draft above it. */
-.letter .ask {
+.letter .confirm {
   display: grid;
   gap: 12px;
   padding: 14px 16px;

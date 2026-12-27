@@ -345,6 +345,8 @@ function freshMenu(): void {
       },
       notifications: (on) => {
         setNotifications(on);
+        // An open screen of the preferences has the switch too.
+        notifyChanged();
         freshMenu();
       },
       tools: () => void showWindow('#/tools'),

@@ -10,7 +10,10 @@ import type { Who } from './route';
 const at = (day: number, clock = '12:00') =>
   new Date(2026, 11, day, ...(clock.split(':').map(Number) as [number, number])).toISOString();
 beforeEach(() => vi.useFakeTimers({ now: new Date(at(25, '13:41')) }));
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const task = (id: number, more: object = {}) => ({
   id,
@@ -71,10 +74,11 @@ const drawn = (
   project: object = repo,
   ai: object = {},
   card: { chat?: number; agent?: Who } = {},
+  acts: object = {},
 ) =>
   renderToStaticMarkup(
     <OverviewScreen
-      desk={{ project, acts: {} } as Desk}
+      desk={{ project, acts } as Desk}
       state={
         {
           facts: { ...facts, ...known },
@@ -111,6 +115,34 @@ const rows = (html: string) =>
   ]);
 
 describe('OverviewScreen', () => {
+  it('has the button that stops jobs only while the app says that one runs', () => {
+    const acts = { stop: () => {} };
+    const calm = { forge: { task: null, step: null } };
+    const stops = (known: object, doing: object = {}) =>
+      drawn({ ...calm, ...known }, { doing }, repo, {}, {}, acts).includes('Stop all running jobs');
+    // Nobody knows anything of the project yet.
+    expect(stops({ profile: null })).toBe(false);
+    expect(stops({}, { read: 'save' })).toBe(false);
+    expect(stops({}, { read: 'read' })).toBe(true);
+    expect(stops({ forge: { task: 14, step: 'code' } })).toBe(true);
+  });
+
+  it('gives the times of today a narrow column, and a wider one where they have AM or PM', () => {
+    const today = { log: [ended(25, 9, 12)] };
+    const width = () => /--cols:(\d+)px 84px/.exec(part(drawn(today), 'Latest activity'))?.[1];
+    expect(width()).toBe('44');
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { language: 'en-US' });
+    expect(drawn(today)).toMatch(/12:00\sPM/);
+    expect(width()).toBe('88');
+  });
+
+  it('says why Helm or an agent was not switched, and no other word of Helm', () => {
+    const helm = (problem: boolean) => ({ said: { helm: { text: 'It was not done.', problem } } });
+    expect(drawn({}, helm(true))).toContain('<p class="note problem">It was not done.</p>');
+    expect(drawn({}, helm(false))).not.toContain('It was not done.');
+  });
+
   it('has the day under its title, and the button that sends a message as its one filled button', () => {
     const html = drawn();
     expect(html).toContain('<p>Friday, 25 December</p>');

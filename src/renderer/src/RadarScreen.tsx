@@ -22,7 +22,7 @@ export function RadarScreen({ desk, state, ai }: Screen) {
     atWork: works.radar,
     beacon: works.beacon,
     signal: works.signal,
-    own: works.own?.name ?? null,
+    own: works.own[0]?.name ?? null,
     reading: works.reading,
     fault: said.radar ?? null,
     github: services?.github === true,

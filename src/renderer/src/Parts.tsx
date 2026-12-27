@@ -155,7 +155,17 @@ export interface Row {
   href?: string;
   /** True for the row whose thing is open beside the list. */
   on?: boolean;
+  /** A button at the end of the row, beside its link. */
+  act?: ReactNode;
 }
+
+/** Gives the focus to the first link of a list from a row on. A row can have none. */
+export const focusRow = (list: HTMLElement | null, first: number) =>
+  [...(list?.children ?? [])]
+    .slice(first)
+    .map((row) => row.querySelector('a'))
+    .find((link) => link !== null)
+    ?.focus();
 
 /** A list in columns. It shows the first rows, and the rest after a press. */
 export function Rows({
@@ -164,21 +174,29 @@ export function Rows({
   head,
   items,
   first = 8,
+  acts = '',
 }: {
   /** The widths of the columns, as `grid-template-columns` takes them. The arrow has its own. */
   cols: string;
   /** The widths in a narrow window, and the columns that are left out there, counted from 0. */
-  narrow?: { cols: string; hide: readonly number[] };
+  narrow?: { cols: string; hide: readonly number[]; acts?: string };
   /** The names of the columns. */
   head?: readonly string[];
   items: readonly Row[];
   /** How many rows show before the user asks for more. */
   first?: number;
+  /** The width of the button of a row. While one row has a button, each keeps that room. */
+  acts?: string;
 }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const left = all ? 0 : items.length - first;
-  const style = { '--cols': cols, ...(narrow && { '--narrow': narrow.cols }) } as CSSProperties;
+  const acted = items.some(({ act }) => act);
+  const style = {
+    '--cols': cols,
+    ...(narrow && { '--narrow': narrow.cols }),
+    ...(acted && { '--acts': acts, '--narrow-acts': narrow?.acts }),
+  } as CSSProperties;
   const line = (cells: readonly ReactNode[]) =>
     cells.map((cell, n) => (
       <span key={n} className={narrow?.hide.includes(n) ? 'wide' : undefined}>
@@ -189,14 +207,14 @@ export function Rows({
   const more = () => {
     flushSync(() => setAll(true));
     // The button is gone now. Without this the next Tab would begin at the top of the page.
-    list.current?.children[first]?.querySelector('a')?.focus();
+    focusRow(list.current, first);
   };
 
   return (
-    <div className="list" style={style}>
+    <div className={acted ? 'list acted' : 'list'} style={style}>
       {head && <div className="names">{line(head)}</div>}
       <ul ref={list}>
-        {(all ? items : items.slice(0, first)).map(({ key, cells, href, on }) => (
+        {(all ? items : items.slice(0, first)).map(({ key, cells, href, on, act }) => (
           <li key={key}>
             {href ? (
               <a className="line" href={href} aria-current={on ? 'true' : undefined}>
@@ -208,6 +226,7 @@ export function Rows({
             ) : (
               <div className="line">{line(cells)}</div>
             )}
+            {act}
           </li>
         ))}
       </ul>

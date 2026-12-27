@@ -52,7 +52,11 @@ export function Confirm({
   cancel: () => void;
 }) {
   return (
-    <div className="ask" role="group" aria-label={`Send with ${KINDS[connection.service].name}`}>
+    <div
+      className="confirm"
+      role="group"
+      aria-label={`Send with ${KINDS[connection.service].name}`}
+    >
       <dl>
         <div>
           <dt>From</dt>
@@ -120,12 +124,15 @@ export function Letter({
     null,
   );
   const { subject, body } = words ?? draft;
-  const [copied, setCopied] = useState(false);
+  // The words that were copied. The draft can have others after that.
+  const [copied, setCopied] = useState<string | null>(null);
   const connection = connections.find(({ service }) => service === asked);
   // The first press can be older than what the app found out since.
   const asking = !draft.closed && connection && !locked && sends(draft, connection.service);
-  const savedSignature = connections.find(({ signature }) => signature)?.signature ?? null;
-  const hasSignature = savedSignature !== null && body.trimEnd().endsWith(savedSignature.trim());
+  const signatures = connections.flatMap(({ service, signature }) =>
+    signature ? [{ service, signature }] : [],
+  );
+  const signed = signatures.some(({ signature }) => body.trimEnd().endsWith(signature.trim()));
 
   const saveEdit = async (event: FormEvent) => {
     event.preventDefault();
@@ -133,11 +140,11 @@ export function Letter({
     if (await edit(draft.id, words)) setWords(without(words, null));
   };
 
+  const text = `Subject: ${draft.subject}\n\n${draft.body}`;
   const copy = () => {
-    const text = `Subject: ${draft.subject}\n\n${draft.body}`;
     void navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => setCopied(false),
+      () => setCopied(text),
+      () => setCopied(null),
     );
   };
 
@@ -214,18 +221,22 @@ export function Letter({
               >
                 Save draft
               </button>
-              {savedSignature && !hasSignature && (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={locked}
-                  onClick={() =>
-                    setWords({ ...words, body: `${body.trimEnd()}\n\n${savedSignature}` })
-                  }
-                >
-                  Add signature
-                </button>
-              )}
+              {!signed &&
+                signatures.map(({ service, signature }) => (
+                  <button
+                    key={service}
+                    type="button"
+                    className="button"
+                    disabled={locked}
+                    onClick={() =>
+                      setWords({ ...words, body: `${body.trimEnd()}\n\n${signature}` })
+                    }
+                  >
+                    {signatures.length > 1
+                      ? `Add ${KINDS[service].name} signature`
+                      : 'Add signature'}
+                  </button>
+                ))}
               <button type="button" className="button" onClick={() => setWords(null)}>
                 Cancel
               </button>
@@ -250,7 +261,7 @@ export function Letter({
                   </button>
                 )}
                 <button type="button" className="button" disabled={locked} onClick={copy}>
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied === text ? 'Copied' : 'Copy'}
                 </button>
               </div>
             </div>

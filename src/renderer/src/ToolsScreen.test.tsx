@@ -2,10 +2,19 @@
 // cards.test.ts.
 import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgyState, AiState, ClaudeState } from '../../shared/ai';
 import { agyCard, LEAD, outlook } from './cards';
+import { Command } from './Command';
+import * as page from './pressFixture';
 import { Missing, ToolsScreen } from './ToolsScreen';
+
+vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
+beforeEach(page.reset);
+afterEach(() => vi.unstubAllGlobals());
 
 const claude: ClaudeState = {
   version: '2.4.1',
@@ -35,6 +44,19 @@ const none: AiState = {
   agy: { ...agy, version: null, signedIn: null, limits: null, ready: false },
   models: null,
 };
+
+describe('Command', () => {
+  it('says that it copied only what it copied', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    page.drawn(<Command text="claude update" />);
+    await page.press('Copy');
+    expect(writeText).toHaveBeenCalledWith('claude update');
+    expect(page.drawn(<Command text="claude update" />)).toContain('>Copied</button>');
+    // The card of a tool goes on to the next command, in the same place.
+    expect(page.drawn(<Command text="claude auth login" />)).toContain('>Copy</button>');
+  });
+});
 
 const drawn = (more: Partial<ComponentProps<typeof ToolsScreen>> = {}) =>
   renderToStaticMarkup(

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import type { Task } from '../../shared/board';
@@ -11,6 +11,7 @@ import type { Who } from './route';
 import {
   about,
   adds,
+  atWork,
   brief,
   charted,
   digest,
@@ -75,6 +76,8 @@ const state = (facts: object = {}, more: object = {}) =>
     ...more,
   }) as unknown as State;
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('the words of a day and of days', () => {
   it('names today', () => {
     expect(today(now)).toBe('Friday, 25 December');
@@ -83,6 +86,14 @@ describe('the words of a day and of days', () => {
   it('names a month once when both days are in it', () => {
     expect(span(midnight(12), midnight(25))).toBe('12 to 25 December');
     expect(span(midnight(28, 10), midnight(11))).toBe('28 November to 11 December');
+  });
+
+  it('writes both dates in full where a language has the month first', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { language: 'en-US' });
+
+    expect(span(midnight(12), midnight(25))).toBe('December 12 to December 25');
+    expect(span(midnight(28, 10), midnight(11))).toBe('November 28 to December 11');
   });
 
   it('says the chart to a user who does not see it', () => {
@@ -126,6 +137,22 @@ describe('the words under the numbers', () => {
         now,
       ),
     ).toBe('Last 24 hours: 1 pull request opened, 2 tasks found and 3 outreach drafts written.');
+  });
+
+  it('counts each change that went out in the last 24 hours, whatever its release came to', () => {
+    const ends = ['pushed', 'unreleased', 'released', 'broke', 'failing'];
+    const all = ends.map((end, n) => ended(25, n + 1, end));
+    expect(digest(all, now)).toBe('Last 24 hours: 5 changes pushed.');
+    expect(digest([ended(25, 1, 'waits'), ended(25, 2, 'empty')], now)).toBeNull();
+  });
+
+  it('counts an answered comment in the last 24 hours, and no question of Helm', () => {
+    const answered = (id: number, asks: boolean) =>
+      ({ did: 'answered', who: 'helm', at: at(25), task: id, asks, changed: null }) as Entry;
+    expect(digest([answered(4, false), answered(5, true)], now)).toBe(
+      'Last 24 hours: 1 comment answered.',
+    );
+    expect(digest([answered(5, true)], now)).toBeNull();
   });
 
   it('counts the open tasks that were added today', () => {
@@ -290,6 +317,25 @@ describe('what an agent did last', () => {
     expect(of('forge', { log })).toBe('Worked on task 9 at 12:00');
     expect(of('forge', { log: [] })).toBe('Did no work yet');
     expect(of('forge', { log: [] }, {}, { ...project, repo: null })).toBe('No repo to work on');
+  });
+});
+
+describe('when an agent did something, on a Mac with a 12-hour clock', () => {
+  it('is at its clock today', () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { language: 'en-US' });
+
+    const last = (when: string) =>
+      lately('radar', state({ log: [ran(when, 'radar', { added: 2 })] }), project, now);
+    expect(last(at(25, '09:05'))).toMatch(/^Added 2 tasks at 9:05\sAM$/);
+    expect(last(at(3, '09:05'))).toBe('Added 2 tasks on December 3');
+  });
+});
+
+describe('atWork', () => {
+  it('is true for each agent of the user that runs', () => {
+    const agents = { agents: [1, 2, 3].map((id) => ({ id, running: id > 1 })) };
+    expect([1, 2, 3].map((id) => atWork(id, state({ agents })))).toEqual([false, true, true]);
   });
 });
 

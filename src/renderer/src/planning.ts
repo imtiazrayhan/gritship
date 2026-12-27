@@ -165,6 +165,13 @@ export function kindOf(task: Pick<Task, 'kind' | 'agent' | 'outside'>): TaskKind
 export const workerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside'>): Worker =>
   kindOf(task) === 'content' ? 'beacon' : 'forge';
 
+/**
+ * The agent that goes on with a task. A change stays with the one that made it, also when its task
+ * became one for the other. The engine has the same rule. Forge writes no name into its changes.
+ */
+export const makerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'forged'>): Worker =>
+  task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
+
 /** Who a task waits for. */
 export function doer(task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agent'>): string {
   const agent = workerOf(task) === 'beacon' ? 'Beacon' : 'Forge';

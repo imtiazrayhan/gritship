@@ -46,7 +46,7 @@ export function NewAgentScreen({ desk, state }: Screen) {
               locked={state.doing.tend !== undefined}
               refused={state.said.tend ?? null}
               add={(words) => adder(desk, location)(words)}
-              recipes={RECIPES}
+              recipes={RECIPES.filter(({ repo }) => !repo || project.repo !== null)}
             />
           }
           side={rules}

@@ -199,7 +199,7 @@ export function Inside({
             href={leads({ on: 'agent', who: id })}
             on={at === id}
             mark={<Dot who={id} />}
-            end={works.own?.id === id && 'Working'}
+            end={works.own.some((one) => one.id === id) && 'Working'}
             locked={unread}
           >
             {name}

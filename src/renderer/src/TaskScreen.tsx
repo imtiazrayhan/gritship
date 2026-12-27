@@ -12,6 +12,7 @@ import {
   filer,
   headed,
   kindOf,
+  makerOf,
   paragraphs,
   rank,
   refused,
@@ -161,7 +162,9 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   const worker = workerOf(task);
   const who = worker === 'beacon' ? 'Beacon' : 'Forge';
   // Beacon content work and Forge code work run in independent slots so neither blocks the other.
-  const active = worker === 'beacon' ? (beacon?.work ?? { task: null, step: null }) : forge;
+  // A change stays with the agent that made it, also when its task became one for the other.
+  const atWork = beacon?.work?.task === id ? 'beacon' : forge.task === id ? 'forge' : makerOf(task);
+  const active = atWork === 'beacon' ? (beacon?.work ?? { task: null, step: null }) : forge;
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
   const busy = working(state);
@@ -175,7 +178,10 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
     start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
   };
 
-  const nextWaiting = waitsForYou(facts).find((one) => one.id !== id);
+  // The one after this task in the list, and after the last one the first.
+  const waits = waitsForYou(facts);
+  const after = waits[(waits.findIndex((one) => one.id === id) + 1) % waits.length];
+  const nextWaiting = after?.id === id ? undefined : after;
 
   const { title, why, todo, done } = { ...task, ...edit };
   const change = (more: Partial<Record<Part, string>>) => setEdit((now) => ({ ...now, ...more }));
@@ -226,13 +232,18 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
         )}
         {active.task === id && typeof acts?.stop === 'function' && (
           <>
-            <Elapsed since={began(worker, id, facts.log)} />
+            <Elapsed since={began(atWork, id, facts.log)} />
             <Stop stop={acts.stop} />
           </>
         )}
         <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />
       </Head>
-      <Said line={said.task ? { text: refused(said.task, id), problem: true } : null} />
+      <Said
+        line={[
+          ...(said.task ? [{ text: refused(said.task, id), problem: true }] : []),
+          ...(said.helm ? [said.helm] : []),
+        ]}
+      />
       {(task.forged?.ok || active.task === id) && (
         <Strip stages={steps(task, forge, release, beacon?.work)} />
       )}
@@ -398,6 +409,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             </Panel>
             <Work
               {...smith}
+              maker={atWork}
               step={active.step}
               live={release?.on ? release.url : null}
               script={release?.script}

@@ -338,8 +338,9 @@
   color: var(--muted);
 }
 
+/* The arrow of the field stands at its right end. */
 .inline-field select {
-  padding: 4px 8px;
+  padding: 4px 30px 4px 8px;
 }
 
 .check {
@@ -384,26 +385,15 @@
   color: var(--card);
 }
 
-.task-row-wrap {
-  display: flex;
-  align-items: center;
-}
-
-.task-row-wrap > a.line {
-  flex: 1;
-  min-width: 0;
-}
-
 .quick-acts {
   display: flex;
   gap: 6px;
-  padding: 0 12px 0 4px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
 
-.task-row-wrap:hover .quick-acts,
-.task-row-wrap:focus-within .quick-acts {
+li:hover > .quick-acts,
+li:focus-within > .quick-acts {
   opacity: 1;
 }
 
@@ -466,8 +456,4 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--over);
-}
-
-.pr-btn {
-  margin-right: 14px;
 }

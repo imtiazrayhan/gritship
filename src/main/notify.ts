@@ -35,6 +35,13 @@ export function summarizeNote(projectName: string, entry: Logged): Notice | null
         hash: projectHash(projectName, `/tasks/${entry.task}`),
       };
     }
+    if (entry.failed !== null) {
+      return {
+        title: `${projectName}: Check failed`,
+        body: `The check ${entry.failed} failed on the change of ${actor} for task ${entry.task}.`,
+        hash: projectHash(projectName, `/tasks/${entry.task}`),
+      };
+    }
     return null;
   }
 

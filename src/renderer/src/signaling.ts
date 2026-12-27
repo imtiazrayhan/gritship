@@ -391,8 +391,12 @@ export function told(now: Now, zone?: string): Line[] {
   return said;
 }
 
-/** True for a line of `told` that the user must see at once. */
-const pressing = (now: Now, { text, problem }: Line) => problem || now.atWork || text === halt(now);
+/**
+ * True for a line of `told` that the user must see at once. Before the first run that is each of
+ * them, because nobody was told yet what a run does and costs.
+ */
+const pressing = (now: Now, { text, problem }: Line) =>
+  problem || now.atWork || !now.signal.last || text === halt(now);
 
 /** The lines of `told` that stand in the open: what goes on, what failed, and what is in the way of a run. */
 export function aloud(now: Now, zone?: string): Line[] {

@@ -155,8 +155,9 @@ export function OverviewScreen({
   const pushed = pushes(tasks, log);
   const days = chart(pushed);
   const lines = log?.slice(0, 3) ?? [];
-  // A line of today has its clock, and an older one the name of its day.
-  const clocks = lines.every(({ at }) => /^\d\d:/.test(when(at)));
+  // A line of today has its clock, and an older one the name of its day. A clock with AM or PM
+  // takes the room of a day.
+  const clocks = lines.every(({ at }) => /^\d?\d\D\d\d$/.test(when(at)));
   const team: { who: Who; name: string }[] = [
     ...FIVE.map((who) => ({ who, name: nameOf(who) })),
     ...(agents?.agents ?? []).map(({ id, name }) => ({ who: id, name })),
@@ -164,13 +165,13 @@ export function OverviewScreen({
 
   const works = working(state);
   const anyWorking =
-    works.reading ||
+    state.doing.read === 'read' ||
     works.helm ||
     works.radar ||
     works.beacon ||
     works.beaconWork !== null ||
     works.signal ||
-    works.own !== null ||
+    works.own.length > 0 ||
     state.facts.forge.task !== null;
 
   return (
@@ -186,6 +187,8 @@ export function OverviewScreen({
       </Head>
       <Now state={state} />
       {known && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
+      {/* A turn of a switch says nothing when it worked. Words about a look belong to Helm's screen. */}
+      <Said line={state.said.helm?.problem ? state.said.helm : null} />
       {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
       {blank ? (
         !first && <Unread desk={desk} state={state} ai={ai} />

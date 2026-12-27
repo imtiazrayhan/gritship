@@ -28,7 +28,7 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
 
   const called = nameOf(chat.who);
   const who = whoIs(chat.who);
-  const told = chats?.directions.filter((one) => one.who === who || one.who === 'all') ?? [];
+  const told = chats?.directions?.filter((one) => one.who === who || one.who === 'all') ?? [];
   const began = chat.messages[0]?.at;
 
   return (
@@ -58,7 +58,7 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
                       type="button"
                       className="button"
                       aria-label={`Remove the direction: ${one.text}`}
-                      onClick={() => desk.acts.forget(one.id)}
+                      onClick={() => desk.acts.forget(one.id, chat.id)}
                     >
                       Remove
                     </button>
@@ -67,7 +67,9 @@ export function ChatScreen({ desk, state, id }: Screen & { id: number }) {
               </ul>
             ) : (
               <p className="body note">
-                {`None. Tell ${called} in a chat how to work from now on, and it is kept here.`}
+                {chats?.directions === null
+                  ? 'The file directions.json in the folder of this project cannot be read, so the agents work without your directions. Correct the file or move it away.'
+                  : `None. Tell ${called} in a chat how to work from now on, and it is kept here.`}
               </p>
             )}
           </Panel>

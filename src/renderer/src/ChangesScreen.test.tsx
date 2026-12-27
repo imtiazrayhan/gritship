@@ -52,10 +52,11 @@ const facts = {
   release: { on: true },
 };
 const repo = { name: 'thing', folder: '~/thing', repo: 'https://github.com/o/thing', site: null };
+const pull = () => {};
 const drawn = (known: object = {}, more: object = {}, project: object = repo) =>
   renderToStaticMarkup(
     <ChangesScreen
-      desk={{ project, acts: {} } as Desk}
+      desk={{ project, acts: { pull } } as unknown as Desk}
       state={
         {
           facts: { ...facts, ...known },
@@ -105,6 +106,8 @@ describe('ChangesScreen', () => {
         '1 corrected',
         '11',
         'Wednesday',
+        'PR #11\u00a0',
+        '↗',
       ],
       ['#/p/thing/tasks/4', 'Title 4', 'Task 4', '1 file', '1 passed', 'Release failed', 'Monday'],
       [
@@ -118,6 +121,29 @@ describe('ChangesScreen', () => {
         '16 December',
       ],
     ]);
+  });
+
+  it('shows the eight newest changes, and then how many more there are', () => {
+    const many = Array.from({ length: 10 }, (_, n) => task(n + 1, at(n + 1), {}));
+    const html = drawn({ board: { tasks: many } });
+    expect(rows(html).map(([, title]) => title)).toEqual(
+      [10, 9, 8, 7, 6, 5, 4, 3].map((id) => `Title ${id}`),
+    );
+    expect(html).toContain('>Show 2 more</button>');
+  });
+
+  it('keeps the same room beside each row and the names while one of them has a button', () => {
+    expect(drawn()).toMatch(/<div class="list acted" style="[^"]*--acts:/);
+    expect(drawn({ board: { tasks: [task(7, at(25), {})] } })).toContain('<div class="list" ');
+  });
+
+  it('says nothing of the release while an agent works again on a task that was released', () => {
+    const one = task(4, at(21), { checks: checks(true), ...live('broke') });
+    const again = {
+      ...{ board: { tasks: [one] }, forge: { task: 4, step: 'code' } },
+      release: { on: false },
+    };
+    expect(rows(drawn(again))[0]?.slice(1)).toEqual(['Title 4', 'Task 4', 'Running', 'Monday']);
   });
 
   it('puts a badge only on what runs and on what failed', () => {
@@ -162,14 +188,10 @@ describe('ChangesScreen', () => {
     expect(numbers(html)).toEqual([]);
   });
 
-  it('renders clickable PR buttons when acts.pull is wired', () => {
-    const html = renderToStaticMarkup(
-      <ChangesScreen
-        desk={{ project: repo, acts: { pull: () => {} } } as unknown as Desk}
-        state={{ facts, doing: {}, said: {}, posted: {} } as unknown as State}
-        ai={{} as AiState}
-      />,
+  it('has a button for each pull request, beside the link of its row', () => {
+    expect(drawn()).toMatch(
+      /<\/a><button type="button"[^>]* aria-label="PR #11">.*?<\/button><\/li>/,
     );
-    expect(html).toContain('>PR #11 ↗</button>');
+    expect(drawn().match(/aria-label="PR #/g)).toHaveLength(1);
   });
 });

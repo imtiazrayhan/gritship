@@ -119,14 +119,14 @@ function given(words: Words, list: Listed, who: string): string {
     const rest = list.more ? ` gh named ${list.more} more, which ${who} did not get.` : '';
     return `${who} got ${list.got === 1 ? one : `${list.got} ${many}`} from GitHub.${rest}`;
   }
-  const ended = 'gh ended without a list, and GritShip cannot tell why.';
+  const ended = 'GritShip cannot tell why.';
   const why: Record<Exclude<Unanswered, 'lockfile' | 'broken' | 'refused'>, string> &
     Partial<Record<Unlisted, string>> = {
     tools: 'GritShip found no gh, the command-line tool of GitHub, on this Mac.',
     signin: 'gh has no sign-in to GitHub. To sign it in, run this in the Terminal: gh auth login',
     access: `GitHub did not let the sign-in of gh read them.${access}`,
     off,
-    offline: 'gh could not reach GitHub.',
+    offline: 'GritShip got no connection to GitHub.',
     late: 'gh did not finish within a minute.',
     limit: 'GitHub has a limit for requests, and it is reached for now. The next run tries again.',
     unreadable: 'GritShip could not read a list in what gh printed.',

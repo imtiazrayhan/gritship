@@ -209,6 +209,8 @@ describe('outlook', () => {
 
   it('says who goes first with both tools', () => {
     expect(outlook(state(true, true)).note).toMatch(/Gemini goes first/);
+    // The table on the same screen says so too.
+    expect(outlook(state(true, true)).note).toContain('Code review goes to Claude Code first.');
   });
 });
 

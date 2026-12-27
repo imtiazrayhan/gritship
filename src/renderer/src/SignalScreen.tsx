@@ -16,7 +16,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
     atWork: works.signal,
     radar: works.radar,
     beacon: works.beacon,
-    own: works.own?.name ?? null,
+    own: works.own[0]?.name ?? null,
     reading: works.reading,
     fault,
   };

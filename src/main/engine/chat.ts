@@ -42,6 +42,7 @@ import {
   text,
   workerOf,
 } from './board';
+import { dayOf } from './day';
 import { aim, keep, kept, remove as unkeep } from './direct';
 import { withScope } from './exec';
 import { block, data, visible } from './fence';
@@ -289,7 +290,7 @@ const chatsOf = (folder: string): Chats => {
         answering: answering.has(keyOf(folder, chat.id)),
       }))
       .sort((a, b) => newest(b).localeCompare(newest(a))),
-    directions: kept(folder) ?? [],
+    directions: kept(folder),
     readable: saved !== null,
     limits: LIMITS,
   };
@@ -578,7 +579,7 @@ interface Done {
 /** How the last run of an agent ended, in a sentence for its job in a chat. */
 function ended(last: Ran | Sought | null): string {
   if (!last) return 'You never ran for this project.';
-  const day = last.at.slice(0, 10);
+  const day = dayOf(new Date(last.at));
   return last.ok
     ? `Your last run ended on ${day} and added ${last.added}. You said of it: ${last.summary}`
     : `Your last run, on ${day}, did not get to an end. The reason, as GritShip keeps it: ${last.why}${last.detail ? `, ${last.detail}` : ''}`;
@@ -1007,15 +1008,14 @@ export async function allow(
   }
 }
 
-/** Takes away one thing that the owner told an agent. Its later runs are not told it. */
+/**
+ * Takes away one thing that the owner told an agent. Its later runs are not told it. It throws
+ * when the file could not be written: the agent goes on with it then, and the owner must know.
+ */
 export function remove(name: unknown, id: unknown, root = projectsRoot): Chats {
   const project = find(name, root);
   if (!project) return nothing();
   const folder = path.join(root, project.name);
-  try {
-    unkeep(folder, id);
-  } catch (error) {
-    console.error(`chat: ${reason(error)}`);
-  }
+  unkeep(folder, id);
   return chatsOf(folder);
 }

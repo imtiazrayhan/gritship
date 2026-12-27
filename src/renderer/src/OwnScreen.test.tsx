@@ -221,6 +221,13 @@ describe('the screen of an agent of the user', () => {
     }
   });
 
+  it('is at work also while another agent of the user is', () => {
+    const agents = [one, two].map((agent) => ({ ...agent, running: true }));
+    const html = drawn(2, { agents: { ...facts.agents, agents } });
+    expect(buttons(html)).toContain('(off) It is at work… (filled)');
+    expect(html).not.toContain('Your other agents wait');
+  });
+
   it('turns its buttons off while it is at work, whoever started it', () => {
     const running = { agents: { ...facts.agents, agents: [{ ...one, running: true }, two] } };
     for (const html of [drawn(1, running), drawn(1, {}, { doing: { agent: 1 } })]) {

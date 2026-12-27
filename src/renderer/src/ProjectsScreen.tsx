@@ -7,6 +7,7 @@ import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './addi
 import { Command } from './Command';
 import { totalWaiting } from './counting';
 import { looking, words, working, type Facts } from './desk';
+import { unturned } from './forging';
 import { Badge, By, Head, More, Panel, PLAIN, Rows, Said, Two } from './Parts';
 import { FIVE, to } from './route';
 import './settings.css';
@@ -114,7 +115,7 @@ function atWork(facts: Facts): Doer[] {
           ? works.beacon || works.beaconWork !== null
           : works[who],
     ),
-    ...(works.own ? [works.own] : []),
+    ...works.own,
   ];
 }
 
@@ -201,25 +202,34 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
     setBusy(true);
     setTrouble(null);
     const trimmedLive = liveUrl.trim();
+    let unsaved = null as string | null;
     const why = await enter(
       link,
       async (given) => {
         const added = await window.gritship.projects.add(given);
         if (added.ok && added.project.repo && trimmedLive) {
-          await window.gritship.release.url(added.project.name, trimmedLive).catch(() => {});
+          const { name } = added.project;
+          const reason = await window.gritship.release.url(name, trimmedLive).then(
+            (did) => (did.ok ? null : unturned(did.why)),
+            (error: unknown) => problem('failed', words(error)).text,
+          );
+          if (reason) {
+            unsaved = `The project "${name}" was added, but its live website URL was not saved. ${reason} You can type it in the Settings of the project.`;
+          }
         }
         return added;
       },
       load,
       (name) => {
-        if (here.current) window.location.hash = to(name, { on: 'overview' });
+        // The overview would take the place of what is said here.
+        if (here.current && !unsaved) window.location.hash = to(name, { on: 'overview' });
       },
     );
     if (!why) {
       setLink('');
       setLiveUrl('');
     }
-    setTrouble(why);
+    setTrouble(why ?? (unsaved ? { text: unsaved, command: null } : null));
     setBusy(false);
   };
 

@@ -19,6 +19,9 @@ const ago = (at: string, now: Date) =>
   // A day on which the clocks change has 23 or 25 hours.
   Math.max(0, Math.round((dayOf(now) - dayOf(at)) / 86_400_000));
 
+/** True for a moment of today, which a column names by its clock. */
+export const isToday = (at: string, now = new Date()): boolean => ago(at, now) === 0;
+
 const dated = (at: string, now: Date, more: Intl.DateTimeFormatOptions = {}) => {
   const date = new Date(at);
   const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric';
@@ -39,7 +42,7 @@ export function when(at: string, now = new Date()): string {
 
 /** The day of a moment, as the title of what happened on it. */
 export const day = (at: string, now = new Date()): string =>
-  ago(at, now) === 0 ? 'Today' : dated(at, now, { weekday: 'long' });
+  isToday(at, now) ? 'Today' : dated(at, now, { weekday: 'long' });
 
 /** When Helm looks next. `looks` is null while it does not look by itself. */
 export function soon(looks: string | null, now = new Date()): string {

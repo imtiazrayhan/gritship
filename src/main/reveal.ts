@@ -22,9 +22,15 @@ export function revealWorktree(name: unknown, id: unknown): boolean {
   return true;
 }
 
-export async function launchWorktree(name: unknown, id: unknown): Promise<boolean> {
-  const folder = worktreePath(name, id);
+/** Opens the folder of a task. False when there is none. It throws when macOS did not open it. */
+export async function launchWorktree(
+  name: unknown,
+  id: unknown,
+  root = projectsRoot,
+): Promise<boolean> {
+  const folder = worktreePath(name, id, root);
   if (!folder) return false;
-  const err = await shell.openPath(folder);
-  return err === '';
+  const refused = await shell.openPath(folder);
+  if (refused) throw new Error(refused);
+  return true;
 }

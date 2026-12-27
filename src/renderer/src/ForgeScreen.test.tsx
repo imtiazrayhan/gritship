@@ -86,6 +86,18 @@ const rows = (html: string) =>
   ]);
 
 describe('the screen of Forge', () => {
+  it('counts nothing that Beacon pushed', () => {
+    const [page, post] = [
+      { did: 'ended', who: 'beacon', at: at('12:00', 23), task: 5, end: 'pushed' },
+      task(6, { kind: 'content', forged: change('12:00', { pushed, worker: 'beacon' }) }),
+    ];
+    const more = {
+      board: { ...board, tasks: [...tasks, post] },
+      log: [{ ...page, failed: null, pull: 14 } as Entry, ...log],
+    };
+    expect(numbers(drawn(more))[2]).toEqual(['Pushed this week', '2', 'Since Monday']);
+  });
+
   it('has the four numbers of Forge', () => {
     expect(numbers(drawn(known))).toEqual([
       ['Working on', 'Nothing', 'Forge is at rest'],

@@ -156,7 +156,7 @@ export function Talk({
   }
   return (
     <Panel title={about(opened.subject)} right={there}>
-      <ol className="body talk">
+      <ol className="body mails">
         {opened.messages.map((message, n) => (
           <li key={n} className={message.own ? 'own' : undefined}>
             <p className="from">

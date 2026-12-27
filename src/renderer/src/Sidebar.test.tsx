@@ -88,6 +88,17 @@ describe('Inside', () => {
     expect(ends({ board: { tasks: [{ id: 3, closed }] }, signal: { drafts: [] } })).toEqual([]);
   });
 
+  it('says it of each agent of the user that works', () => {
+    const agents = {
+      agents: [1, 2, 3].map((id) => ({ id, name: `Agent ${id}`, running: id > 1 })),
+    };
+    const html = drawn(state({ agents }));
+    expect(rows(html).flatMap(([name, end]) => (end ? [name] : []))).toEqual([
+      'Agent 2',
+      'Agent 3',
+    ]);
+  });
+
   it('says which agents work, whoever started them', () => {
     const agents = {
       agents: [

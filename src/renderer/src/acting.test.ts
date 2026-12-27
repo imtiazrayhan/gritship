@@ -49,6 +49,9 @@ describe('deeds', () => {
       { who: 'own', name: 'Pricing watch', does: 'reads', on: 'pricing.md' },
     ]);
     expect(deeds(state(acting))[0]?.name).toBe('Your agent');
+    // With two at work nobody knows which of them it is.
+    const both = [...agents.agents, { id: 4, name: 'Plain words', running: true }];
+    expect(deeds(state(acting, { agents: { agents: both } }))[0]?.name).toBe('Your agent');
   });
 
   it('says nothing before the app said anything, and no empty name', () => {

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
-import { By, Head, nameOf, Panel, Said, Tabs, Two } from './Parts';
+import { By, focusRow, Head, nameOf, Panel, Said, Tabs, Two } from './Parts';
 import { bare, filer, kindOf, load, paragraphs, rank, refused, split, tally } from './planning';
 import { TASKS, to } from './route';
 import { Standing } from './Standing';
@@ -23,7 +24,7 @@ export function filterTasks(
   const q = query.trim().toLowerCase();
   return list.filter((task) => {
     if (filter === 'p1' && task.priority !== 'p1') return false;
-    if (filter === 'auto' && !task.auto) return false;
+    if (filter === 'auto' && !(task.auto && kindOf(task) === 'code')) return false;
     if (filter === 'content' && kindOf(task) !== 'content') return false;
     if (filter === 'needs-you') {
       const s = standing(task, facts);
@@ -74,14 +75,20 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const tasks = board?.tasks ?? [];
   const { open, closed } = split(tasks);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<QuickFilter>('all');
-  const [showAll, setShowAll] = useState(false);
+  const [chosen, setChosen] = useState<QuickFilter>('all');
+  // The view in which the user asked for all rows.
+  const [whole, setWhole] = useState<typeof tab | false>(false);
+  const showAll = whole === tab;
   // The rows from when the pointer or the focus came to them, and the list that they are of. A task
   // can be closed or change its place at any time, and a press must not get another task than the
   // one that the user aimed at.
-  const [kept, setKept] = useState<{ of: string; rows: readonly Task[] } | null>(null);
-  const of = JSON.stringify([name, tab, filter, query, showAll]);
+  const [kept, setKept] = useState<{
+    of: string;
+    tab: string;
+    rows: readonly Task[];
+  } | null>(null);
   const rows = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   // A button that is switched off loses the focus, and the browser tells nobody.
   useEffect(() => {
     if (kept && !rows.current?.matches(':hover, :focus-within')) setKept(null);
@@ -97,18 +104,9 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
     waiting: waitsForYou(facts),
     closed,
   }[tab];
-  const found = filterTasks(sorted, tasks, facts, query, filter);
-  const shown = kept?.of === of ? steady(found, kept.rows, tasks) : found;
-  const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
-  const base = [...sorted, ...visible];
-  const hold = () => setKept((now) => (now?.of === of ? now : { of, rows: visible }));
-  const release = ({ currentTarget, relatedTarget }: FocusEvent | PointerEvent) => {
-    if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
-    if (!currentTarget.matches(':hover, :focus-within')) setKept(null);
-  };
-  const left = shown.length - visible.length;
-  const why = [said.task && refused(said.task, null), board ? undefined : said.radar];
-
+  // A row that stays only so that no other one takes its place counts here too: else the button of
+  // the filter that shows it could go away, and the list with it.
+  const base = [...sorted, ...(kept?.tab === tab ? kept.rows : [])];
   const authors = [
     ...new Set(
       base.map((task) => {
@@ -117,11 +115,6 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       }),
     ),
   ];
-  const canQuickClose = tab !== 'closed' && typeof desk.acts?.close === 'function';
-  const locked = doing.task !== undefined;
-  /** False for a row that stays only so that no other one takes its place. */
-  const isOpen = (task: Task) => !task.closed && tasks.includes(task);
-
   const chips: { key: QuickFilter; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'p1', label: 'P1' },
@@ -136,6 +129,29 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       ? authors.map((author) => ({ key: `from:${author}` as const, label: author }))
       : []),
   ];
+  // Another view can lack the button of the filter that was chosen.
+  const filter = chips.some(({ key }) => key === chosen) ? chosen : 'all';
+  const of = JSON.stringify([name, tab, filter, query, showAll]);
+  const found = filterTasks(sorted, tasks, facts, query, filter);
+  const shown = kept?.of === of ? steady(found, kept.rows, tasks) : found;
+  const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
+  const hold = () => setKept((now) => (now?.of === of ? now : { of, tab, rows: visible }));
+  const release = ({ currentTarget, relatedTarget }: FocusEvent | PointerEvent) => {
+    if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
+    if (!currentTarget.matches(':hover, :focus-within')) setKept(null);
+  };
+  const left = shown.length - visible.length;
+  const why = [said.task && refused(said.task, null), board ? undefined : said.radar];
+
+  const canQuickClose = tab !== 'closed' && typeof desk.acts?.close === 'function';
+  const locked = doing.task !== undefined;
+  /** False for a row that stays only so that no other one takes its place. */
+  const isOpen = (task: Task) => !task.closed && tasks.includes(task);
+  const more = () => {
+    flushSync(() => setWhole(tab));
+    // The button is gone now. Without this the next Tab would begin at the top of the page.
+    focusRow(list.current, INITIAL_ROWS);
+  };
 
   return (
     <>
@@ -161,7 +177,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setShowAll(false);
+              setWhole(false);
             }}
           />
           <div className="filter-chips" role="group" aria-label="Quick filters">
@@ -172,8 +188,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                 className={filter === key ? 'chip active' : 'chip'}
                 aria-pressed={filter === key}
                 onClick={() => {
-                  setFilter(key);
-                  setShowAll(false);
+                  setChosen(key);
+                  setWhole(false);
                 }}
               >
                 {label}
@@ -195,11 +211,12 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
           <Panel label={TABS[tab]}>
             {visible.length > 0 ? (
               <div
-                className="list task-list"
+                className={canQuickClose ? 'list acted' : 'list'}
                 style={
                   {
                     '--cols': '28px minmax(0, 1fr) 140px 110px 150px',
                     '--narrow': '28px minmax(0, 1fr) 150px',
+                    '--acts': '116px',
                   } as React.CSSProperties
                 }
               >
@@ -210,9 +227,9 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   <span className="wide">From</span>
                   <span>State</span>
                 </div>
-                <ul>
+                <ul ref={list}>
                   {visible.map((task) => (
-                    <li key={task.id} className={canQuickClose ? 'task-row-wrap' : undefined}>
+                    <li key={task.id}>
                       <a className="line" href={to(name, { on: 'task', id: task.id })}>
                         <span className="about">{task.id}</span>
                         <span>
@@ -256,7 +273,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   ))}
                 </ul>
                 {left > 0 && (
-                  <button type="button" className="foot" onClick={() => setShowAll(true)}>
+                  <button type="button" className="foot" onClick={more}>
                     {`Show ${left} more`}
                   </button>
                 )}
