@@ -141,8 +141,8 @@ export interface Io {
   /** Whether the limit of a tool is known to be used up now. Without this, none is known. */
   spent?: (engine: EngineName) => boolean;
   /**
-   * Optional hook called when a tool said until when its limit is used up. Null when the tool
-   * gave an answer, so that none is.
+   * Optional hook called when the limit of a tool is used up, with the time until which it is.
+   * Null when the tool gave an answer, so that none is.
    */
   onSpent?: (engine: EngineName, until: string | null) => void;
   /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
@@ -150,6 +150,9 @@ export interface Io {
   /** Where the other files of a skill are written for a job. Without this, where skill.ts has it. */
   lent?: string;
 }
+
+/** How long the limit of a tool counts as used up when the tool did not say until when it is. */
+const REST = 10 * 60_000;
 
 /**
  * What each tool gets of the environment of the app. An app that was started in a terminal has
@@ -412,7 +415,14 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         tried.push(`${model}: ${message}`);
         if (error instanceof Later && error.out) {
           io.down[engine] = DOWN[error.out];
-          if (error.until) io.onSpent?.(engine, error.until);
+          // Without a time it is held for used up for a while, so that the next jobs of the same
+          // work do not each try it first. A time that is known already stays.
+          const until =
+            error.until ??
+            (error.out === 'limit' && !empty(model)
+              ? new Date(Date.now() + REST).toISOString()
+              : null);
+          if (until) io.onSpent?.(engine, until);
         }
         const next = models[n + 1];
         io.log(

@@ -342,6 +342,31 @@ describe('ask', () => {
     ]);
   });
 
+  it('holds a limit without a time for used up for ten minutes, and keeps a time that it knows', async () => {
+    const heard: [string, string | null][] = [];
+    const agy: Io['engines']['agy'] = async () => {
+      throw Object.assign(new Later('agy failed: quota'), { out: 'limit' });
+    };
+    const run = io(
+      { agy, claude: answers({ ok: true }) },
+      { onSpent: (...said) => heard.push(said) },
+    );
+
+    await ask(job, run);
+
+    const [engine, until] = heard[0] ?? [];
+    expect(engine).toBe('agy');
+    const minutes = (Date.parse(until ?? '') - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(9);
+    expect(minutes).toBeLessThanOrEqual(10);
+
+    heard.length = 0;
+    await ask({ ...job, model: 'gemini-4-neon-high' }, { ...run, spent: () => true }).catch(
+      () => {},
+    );
+    expect(heard).toEqual([]);
+  });
+
   it('gives a job that the owner stopped to no other model', async () => {
     const asked: string[] = [];
     const run = io({

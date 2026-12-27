@@ -309,7 +309,9 @@ const REFUSED = 'agy reached outside its limits';
 export function answer(out: string, err = '', code = 0): unknown {
   const result = last(out);
   if (!isRecord(result)) {
-    const said = redact(stripVTControlCharacters(err || out))
+    // The lines of a job that was cut short name its folder, and say nothing to a person.
+    const lines = out.split('\n').some((line) => line.startsWith('{"'));
+    const said = redact(stripVTControlCharacters(err || (lines ? '' : out)))
       .trim()
       .slice(-300);
     throw failure(`agy gave no answer (exit ${code}): ${said}`, err);
@@ -475,8 +477,8 @@ export function tested(state = agyState, bin = agyBin): { ok: boolean; why: stri
   return { ok: false, why };
 }
 
-// How many limits tests run at this moment.
-let probing = 0;
+/** The limits tests that run at this moment, each by the folder of its record and the version. */
+const testing = new Map<string, Promise<string | null>>();
 
 /**
  * The installed version, when it waits for its limits test and another one passed before it: agy
@@ -485,7 +487,7 @@ let probing = 0;
  */
 export function untried(state = agyState, bin = agyBin): string | null {
   const known = recorded(state);
-  if (probing || known?.['ok'] !== true) return null;
+  if (testing.size || known?.['ok'] !== true) return null;
   try {
     const version = versionOf(bin);
     return known['version'] === version ? null : version;
@@ -510,16 +512,25 @@ export async function proven(
   const version = versionOf(bin);
   const known = tested(state, bin);
   if (known) return known.why;
-  probing++;
-  try {
-    const why = await probe(run, path.join(state, 'agy-limits'));
-    fs.mkdirSync(state, { recursive: true });
-    const record = { version, ok: !why, why, at: new Date().toISOString() };
-    write(path.join(state, 'agy-limits.json'), record);
-    return why;
-  } finally {
-    probing--;
+  // The test costs six jobs of the plan, so a job that comes meanwhile waits for its result. When
+  // it gave none, as after a press of Stop for the other job, this one has the version tested.
+  const key = [state, bin, version].join('\n');
+  const going = testing.get(key);
+  if (going) {
+    await going.catch(() => {});
+    return proven(state, bin, run);
   }
+  const test = Promise.resolve()
+    .then(async () => {
+      const why = await probe(run, path.join(state, 'agy-limits'));
+      fs.mkdirSync(state, { recursive: true });
+      const record = { version, ok: !why, why, at: new Date().toISOString() };
+      write(path.join(state, 'agy-limits.json'), record);
+      return why;
+    })
+    .finally(() => testing.delete(key));
+  testing.set(key, test);
+  return test;
 }
 
 /**
