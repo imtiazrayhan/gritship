@@ -365,6 +365,14 @@ describe('steps', () => {
     expect(of(made({ review: { ...review, found: ['x', 'y'], then: 'same' } }))[2]).toBe(
       '2 found: bad',
     );
+    // What still stands after the correction counts, and not what the first reading found.
+    const fixed = { ...review, found: ['x', 'y'], then: 'fixed' as const };
+    const again = { read: true as const, at: at(20), by: 'agy' as const, found: ['z'] };
+    expect(of(made({ review: { ...fixed, again } }))[2]).toBe('1 found: bad');
+    expect(of(made({ review: { ...fixed, left: [2] } }))[2]).toBe('1 found: bad');
+    expect(of(made({ review: { ...fixed, again: { ...again, found: [] } } }))[2]).toBe(
+      '2 corrected: done',
+    );
   });
 
   it('says how a release ended', () => {

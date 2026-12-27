@@ -239,11 +239,15 @@ function checked(checks: Checks | undefined): Stands {
 function read(review: ChangedTask['forged']['review']): Stands {
   if (!review) return YET;
   if (!review.read) return { text: 'Failed', state: 'bad' };
-  const { found, then } = review;
+  const { found, then, left, again } = review;
   if (!found.length) return { text: 'Nothing found', state: 'done' };
-  return then === 'fixed'
-    ? { text: `${found.length} corrected`, state: 'done' }
-    : { text: `${found.length} found`, state: 'bad' };
+  if (then !== 'fixed') return { text: `${found.length} found`, state: 'bad' };
+  // What still stands after the correction: what the agent did not follow, or what a reader of
+  // the corrected change found.
+  const open = left?.length ?? (again?.read ? again.found.length : 0);
+  return open
+    ? { text: `${open} found`, state: 'bad' }
+    : { text: `${found.length} corrected`, state: 'done' };
 }
 
 function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {

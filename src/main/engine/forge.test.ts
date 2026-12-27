@@ -1700,11 +1700,13 @@ describe('the second reading', () => {
     right: false,
     found: ['README.md: the link must be /help, not /docs.', 'old.txt: nothing uses it any more.'],
   };
+  const tree = expect.stringMatching(/^[\da-f]{40}$/) as unknown as string;
   const read = (more: object = {}) => ({
     read: true,
     at: date,
     by: 'claude',
     found: [],
+    tree,
     then: null,
     detail: null,
     ...more,
@@ -1836,7 +1838,7 @@ describe('the second reading', () => {
     expect(at.task(1)?.forged).not.toHaveProperty('review');
   });
 
-  it('sends what it found back to the AI that wrote the change, once', async () => {
+  it('sends what it found back to the AI that wrote the change, once, and has the corrected change read', async () => {
     const at = projects();
     const seen: unknown[] = [];
     const ai = acts(
@@ -1851,13 +1853,14 @@ describe('the second reading', () => {
           summary: 'I changed the link to /help. I left old.txt: the task does not ask for it.',
         }),
       },
+      { value: fine, by: 'agy' },
     );
     const run = inTurn(passed);
 
     await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: run.check });
 
-    // Nobody reads the corrected change: three jobs, and no fourth.
-    expect(ai.jobs).toHaveLength(3);
+    // Written, read, corrected, and read once more. Whatever that finds, there is no fifth job.
+    expect(ai.jobs).toHaveLength(4);
     // What was found is on the board before the correction begins.
     expect(seen).toEqual([
       { task: 1, step: 'fix' },
@@ -1881,8 +1884,26 @@ describe('the second reading', () => {
       by: 'claude',
       files: [{ path: 'README.md', added: 1, removed: 1 }],
       checks: passed,
-      review: read({ by: 'agy', found: wrong.found, then: 'fixed' }),
+      review: read({
+        by: 'agy',
+        found: wrong.found,
+        then: 'fixed',
+        again: { read: true, at: date, by: 'agy', found: [], tree },
+      }),
     });
+    const last = ai.jobs[3];
+    expect(last).toMatchObject({ tools: ['Read', 'Glob', 'Grep'], skill: 'review' });
+    expect(last?.edit).toBeFalsy();
+    // It gets what was found, what the correction changed, and the whole change as it is now.
+    expect(last?.prompt).toContain(
+      '<data name="found before">\n1. README.md: the link must be /help, not /docs.\n2. old.txt',
+    );
+    expect(/<data name="correction">[^]*?<\/data>/.exec(last?.prompt ?? '')?.[0]).toContain(
+      '-See /docs.\n+See /help.',
+    );
+    expect(/<data name="change">[^]*?<\/data>/.exec(last?.prompt ?? '')?.[0]).toContain(
+      '-See /doc.\n+See /help.',
+    );
     expect(fs.readFileSync(path.join(at.folder(1), 'README.md'), 'utf8')).toContain('/help.');
     expect(at.task(1)?.notes?.map((note) => note.text.split('\n')[0])).toEqual([
       'I changed the link in README.md to /docs.',
@@ -1899,12 +1920,13 @@ describe('the second reading', () => {
       {
         edit: (dir) => fs.writeFileSync(path.join(dir, 'more.txt'), 'more\n'),
       },
+      { value: fine },
     );
     const run = inTurn(failed, passed);
 
     await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check: run.check });
 
-    expect(ai.jobs).toHaveLength(4);
+    expect(ai.jobs).toHaveLength(5);
     expect(run.copies).toHaveLength(3);
     expect(at.task(1)?.forged).toMatchObject({
       checks: passed,
@@ -1983,7 +2005,12 @@ describe('the second reading', () => {
   it('sends what was found back when the list of background services could not be read', async () => {
     const at = projects();
     const unread: Checks = { ...passed, marks: 'unread' };
-    const ai = acts({ edit: fixLink }, { value: wrong }, { edit: (dir) => mend(dir) });
+    const ai = acts(
+      { edit: fixLink },
+      { value: wrong },
+      { edit: (dir) => mend(dir) },
+      { value: fine },
+    );
 
     await work('thing', 1, {
       root: at.root,
@@ -1993,7 +2020,7 @@ describe('the second reading', () => {
     });
 
     // A list that could not be read shows no switch, so it stops nothing.
-    expect(ai.jobs).toHaveLength(3);
+    expect(ai.jobs).toHaveLength(4);
     expect(at.task(1)?.forged).toMatchObject({
       review: read({ found: wrong.found, then: 'fixed' }),
     });
@@ -2379,10 +2406,15 @@ describe('the push', () => {
     expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
   });
 
-  it('pushes a change that was corrected after the reading, when the checks pass on it again', async () => {
+  it('pushes a change that was corrected after the reading, when the checks pass on it again and a reader finds nothing in it', async () => {
     const at = projects();
     signed();
-    const ai = acts({ edit: fixLink }, { value: wrong }, { edit: (dir) => mend(dir) });
+    const ai = acts(
+      { edit: fixLink },
+      { value: wrong },
+      { edit: (dir) => mend(dir) },
+      { value: fine },
+    );
 
     await work('thing', 1, {
       root: at.root,
@@ -2396,6 +2428,111 @@ describe('the push', () => {
       pushed: { ok: true, commit: there(at) },
     });
     expect(gitIn(at.from, 'show', `${there(at)}:README.md`)).toContain('See /help.');
+    // What went out is what the last reader read.
+    const review = at.task(1)?.forged;
+    const last = review?.ok && review.review?.read ? review.review.again : undefined;
+    expect(last).toMatchObject({
+      read: true,
+      tree: gitIn(at.from, 'rev-parse', `${there(at)}^{tree}`),
+    });
+  });
+
+  // The first reading was of other files. Nothing that it said holds for the corrected ones.
+  it('does not push by itself what was corrected after the reading, while something is open on it', async () => {
+    const still = { right: false, found: ['README.md: /help is not there either.'] };
+    const workflow = (dir: string) => {
+      fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'on: push\n');
+    };
+    for (const [why, rest, jobs, review] of [
+      [
+        'the reader finds something in it',
+        [{ edit: mend }, { value: still }],
+        4,
+        { again: { read: true, found: still.found } },
+      ],
+      [
+        'no model can read it',
+        [{ edit: mend }, { value: new Later('No model did the job. claude: out of quota') }],
+        4,
+        { again: { read: false, why: 'later', detail: 'claude: out of quota' } },
+      ],
+      // The two models do not agree. The owner decides, and no job is spent on it.
+      [
+        'the agent did not follow a finding',
+        [{ edit: mend, value: said({ left: [1, 7, 'x'] }) }],
+        3,
+        { left: [1] },
+      ],
+      // It waits for the owner whatever a reader says, so no job is spent on it either.
+      ['it changes a workflow of GitHub', [{ edit: workflow }], 3, {}],
+    ] as const) {
+      const at = projects();
+      signed();
+      const ai = acts({ edit: fixLink }, { value: wrong }, ...rest);
+
+      await work('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: inTurn(passed).check,
+      });
+
+      expect(ai.jobs, why).toHaveLength(jobs);
+      expect(at.task(1)?.forged, why).toMatchObject({
+        ok: true,
+        checks: passed,
+        review: { then: 'fixed', ...review },
+      });
+      expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
+      expect(there(at), why).toBeNull();
+    }
+  });
+
+  it('does not push by itself files that came into the change after it was read', async () => {
+    const at = projects();
+    signed();
+    const ai = acts(
+      { edit: fixLink },
+      {
+        value: fine,
+        // The owner adds a file by hand while the reader is at work.
+        edit: (dir) => {
+          fs.writeFileSync(path.join(dir, 'by hand.txt'), 'mine\n');
+          gitIn(dir, 'add', '-A');
+        },
+      },
+    );
+
+    await work('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, review: { read: true, found: [] } });
+    expect(at.task(1)?.forged).not.toHaveProperty('pushed');
+    expect(there(at)).toBeNull();
+  });
+
+  it('has nobody read the same files twice when Forge goes on with a change', async () => {
+    const at = projects();
+    // Without a name for the commit the push fails, and the change stays as it was read.
+    await sound(at);
+    await recheck('thing', 1, { root: at.root, check: inTurn(failed).check });
+    signed();
+    const ai = acts();
+
+    await goOn('thing', 1, {
+      root: at.root,
+      models: readers,
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+
+    expect(ai.jobs).toEqual([]);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: there(at) } });
   });
 
   it('does not push by itself a change that the owner should look at first', async () => {

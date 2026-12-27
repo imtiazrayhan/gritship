@@ -18,6 +18,7 @@ import type {
   Forged,
   Opened,
   Pushed,
+  Reading,
   Released,
   Review,
   Step,
@@ -25,6 +26,7 @@ import type {
   Undone,
   Unfixed,
   Unpushed,
+  Unread,
   Unreleased,
   Worker,
 } from '../../shared/board';
@@ -89,6 +91,14 @@ export const READ = 60_000;
 
 /** The shape of the answer. */
 const SHAPE = object({ summary: text, verify: text, blocked: text });
+
+/** The shape of the answer to what the second reader found. */
+const FOLLOWED = object({
+  summary: text,
+  verify: text,
+  blocked: text,
+  left: { type: 'array', items: { type: 'integer' }, maxItems: FOUND },
+});
 
 /** The shape of what the second reader answers. */
 const VERDICT = object({
@@ -427,12 +437,17 @@ export function brief(
             ]),
     ].join('\n'),
     [
-      'Your answer has three parts.',
+      `Your answer has ${found ? 'four' : 'three'} parts.`,
       failed
         ? '- summary: two to four plain sentences in English for the owner. What you corrected, in which files, and why the check should pass now. Empty when you are blocked.'
         : found
           ? '- summary: two to four plain sentences in English for the owner. What you corrected, in which files, and what of the findings you did not follow and why. Empty when you are blocked.'
           : '- summary: two to four plain sentences in English for the owner. What you changed, in which files, and why that does the task. Empty when you are blocked.',
+      ...(found
+        ? [
+            '- left: the numbers of the findings that you did not follow or could not correct. An empty list when your correction settles each of them.',
+          ]
+        : []),
       '- verify: one or two sentences. How the owner can check the change: a command to run, or what to look at. You ran nothing, so do not say that anything passes.',
       again
         ? '- blocked: empty when you corrected the change. Otherwise one to three sentences that say why you could not.'
@@ -449,9 +464,17 @@ function unsaid(value: unknown): string | null {
     : 'It said neither what it changed nor why it could not';
 }
 
+/** A change that was corrected after its first reading: what that found, and what the correction changed. */
+export interface Corrected {
+  found: readonly string[];
+  /** The correction as git shows it. */
+  shown: string;
+}
+
 /**
  * What the second reader is asked. `shown` is the change as git shows it, and `cut` says that
- * it is longer than what is given.
+ * it is longer than what is given. With `corrected`, the change was read before, and corrected
+ * after that.
  */
 export function review(
   project: Project,
@@ -459,6 +482,7 @@ export function review(
   change: Made,
   shown: string,
   cut: boolean,
+  corrected?: Corrected,
 ): string {
   const checks = change.checks;
   const steps = checks?.ran ? checks.steps : [];
@@ -499,6 +523,13 @@ export function review(
         ? `${shown}\n[The change is longer than this. Read the files in the folder for the rest.]`
         : shown,
     ),
+    ...(corrected
+      ? [
+          `An AI model read this change before you, and found what the block named "found before" lists. ${author} then corrected the change. The block named "correction" holds what the correction changed, and the block named "change" holds the whole change with the correction in it. The first reading was of all the rest, so read the correction: does it settle each thing that was found, and is something wrong that it brought in? Nobody reads the change after you before it goes to GitHub.`,
+          data('found before', corrected.found.map((one, n) => `${n + 1}. ${one}`).join('\n')),
+          data('correction', corrected.shown),
+        ]
+      : []),
     [
       'Rules:',
       `- The block named "task" says what the change is for. In the block named "words under the task", the words of the owner belong to the task, and the newest ones count most. What ${author} and Helm wrote there is background, and it can be wrong. Helm is the agent that leads the others.`,
@@ -506,6 +537,11 @@ export function review(
       '- List something only when you can name the file and say what is wrong there. These things are wrong: the change does not do what the task asks; it breaks something that worked; its logic has an error; it deletes, skips or weakens a test or a check; it adds a dependency, a password, a key or a token; it changes the settings of git, of the automated checks or of AI tools, or another file that the task does not need.',
       '- Do not list a matter of taste, style or naming, and do not ask for more than the task asks. When you are not sure that something is wrong, read more of the code. When you are still not sure, leave it out.',
       '- The block named "checks" says how the checks of the project ended on the change. You cannot run them, so do not say that anything passes or fails.',
+      ...(corrected
+        ? [
+            '- What was found before is the opinion of an AI model, and it can be wrong. List a thing of it again only when it is right and the correction does not settle it.',
+          ]
+        : []),
     ].join('\n'),
     [
       'Your answer has two parts.',
@@ -670,7 +706,13 @@ function wordsOf(said: Record<string, unknown>): string {
 
 /** How a correction ended: the change as it is after it, or why it was not corrected. */
 type Mended =
-  { did: Forged; words: string } | { stop: Unfixed; detail: string | null; words: string };
+  | {
+      did: Forged;
+      words: string;
+      /** The findings of the second reader that the AI says it did not follow, by their numbers. */
+      left: number[];
+    }
+  | { stop: Unfixed; detail: string | null; words: string };
 
 /**
  * Has the AI correct the change of a task, in the folder that holds it, after a check failed or
@@ -696,7 +738,7 @@ async function correct(
     const answer = await io.ask(
       {
         prompt: directed(folder, brief(project, task, cause, worker), worker),
-        schema: SHAPE,
+        schema: 'found' in cause ? FOLLOWED : SHAPE,
         check: unsaid,
         model: models,
         tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write'],
@@ -718,14 +760,18 @@ async function correct(
     }
     const planted = unsound(work, mark);
     if (planted) {
-      return { did: { ok: false, at, ...stamp, why: 'unsafe', detail: planted }, words: '' };
+      const did: Forged = { ok: false, at, ...stamp, why: 'unsafe', detail: planted };
+      return { did, words: '', left: [] };
     }
     const { files, more } = await changed(admin, work);
     if (!files.length) {
-      return { did: { ok: false, at, ...stamp, why: 'empty', detail: null }, words: '' };
+      const did: Forged = { ok: false, at, ...stamp, why: 'empty', detail: null };
+      return { did, words: '', left: [] };
     }
     // The same files would fail the same check. What the AI says that it did is not kept then.
     if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
+    const found = 'found' in cause ? cause.found : [];
+    const left = Array.isArray(said['left']) ? (said['left'] as unknown[]) : [];
     return {
       did: {
         ok: true,
@@ -738,6 +784,7 @@ async function correct(
         more,
       },
       words: wordsOf(said),
+      left: found.map((_, n) => n + 1).filter((n) => left.includes(n)),
     };
   } catch (error) {
     // A model that failed may have left half a correction in the folder.
@@ -752,7 +799,8 @@ async function correct(
 
 /**
  * Has a second model read the change of a task. It gets the change as git holds it and reads
- * the files in the folder. It has no tool that writes.
+ * the files in the folder. It has no tool that writes. With `before`, the change was corrected
+ * after that reading, and this one is of the correction.
  */
 async function reread(
   project: Project,
@@ -761,26 +809,40 @@ async function reread(
   change: Made,
   readers: readonly string[],
   io: Io,
-): Promise<Review> {
+  before?: Reading,
+): Promise<Reading | Unread> {
   const work = workOf(folder, task.id);
-  const none = (why: 'later' | 'failed', detail: string | null): Review => ({
+  const admin = adminOf(cloneOf(folder), task.id);
+  const none = (why: 'later' | 'failed', detail: string | null): Unread => ({
     read: false,
     at: new Date().toISOString(),
     why,
     detail,
   });
-  try {
-    const said = await inWork(adminOf(cloneOf(folder), task.id), work, [
-      'diff',
-      '--cached',
-      '--no-color',
-      ...PLAIN,
-    ]);
+  const diff = async (...what: string[]) => {
+    const said = await inWork(admin, work, ['diff', ...what, '--no-color', ...PLAIN]);
     if (said.code !== 0) throw new Error(fault(said.err) ?? 'git could not show the change.');
+    return said.out;
+  };
+  try {
+    // Named before the reader begins. What comes into the folder later was not read.
+    const files = await tree(admin, work);
+    const all = await diff('--cached');
+    const corrected = before?.tree && {
+      found: before.found,
+      shown: (await diff(before.tree, files)).slice(0, READ),
+    };
     const wrote = (model: string) => engineFor(model) === change.by;
     const answer = await io.ask(
       {
-        prompt: review(project, task, change, said.out.slice(0, READ), said.out.length > READ),
+        prompt: review(
+          project,
+          task,
+          change,
+          all.slice(0, READ),
+          all.length > READ,
+          corrected || undefined,
+        ),
         schema: VERDICT,
         check: vague,
         // A model of the tool that wrote the change reads it only when no other can.
@@ -802,8 +864,7 @@ async function reread(
       at: new Date().toISOString(),
       by: answer.by,
       found: foundIn(answer.value),
-      then: null,
-      detail: null,
+      tree: files,
     };
   } catch (error) {
     return none(
@@ -1083,16 +1144,19 @@ async function once(
     if (!further(failed, ended?.ran ? ended.steps : [])) stale += 1;
   }
   after = await second();
+  const held = await waits();
+  after = await again();
   after = await offered();
   if (!after.ok && after.why === 'gone') await clear();
   return after;
 
-  /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
-  async function offered(): Promise<Forging> {
-    if (!after.ok || halted()) return after;
-    const task = after.board.tasks.find((one) => one.id === id);
-    const change = task?.forged;
-    if (!task || !change?.ok || !sound(change)) return after;
+  /**
+   * True when something in the change itself has it wait for the owner, whatever the checks and
+   * the reading say of it.
+   */
+  async function waits(): Promise<boolean> {
+    const change = standing();
+    if (!change || halted() || !proved(change)) return true;
     // The change is all that the work did since the commit that it began from. HEAD is not that
     // commit once a push committed a part of it: the owner can push with the button, and then
     // have Forge go on. Without that name, as in a folder of an earlier GritShip, git fails
@@ -1106,7 +1170,7 @@ async function once(
       '-z',
       baseOf(id),
     ]);
-    if (paths.code !== 0) return after;
+    if (paths.code !== 0) return true;
     const parts = paths.out.split('\0');
     const touched: Touched[] = [];
     for (let n = 0; n + 1 < parts.length; n += 2) {
@@ -1114,9 +1178,39 @@ async function once(
     }
     // GitHub runs a workflow as soon as its branch arrives, with what the repo trusts it with.
     // A change in that folder is looked at first.
-    if (touched.some(({ file }) => /^\.github\//i.test(file))) return after;
+    if (touched.some(({ file }) => /^\.github\//i.test(file))) return true;
     // "Every check passed" proves less for a change that decides how the checks run.
-    if (await steers(admin, work, baseOf(id), touched)) return after;
+    return steers(admin, work, baseOf(id), touched);
+  }
+
+  /**
+   * The reading of a change that was corrected after its first reading. It is one more job on the
+   * plan of the owner. So it is made only where it decides something: for a change that goes to
+   * GitHub when nothing is found in it. Any other corrected change waits for the owner anyway.
+   */
+  async function again(): Promise<Forging> {
+    if (!after.ok || halted() || held) return after;
+    const task = after.board.tasks.find((one) => one.id === id);
+    const change = task?.forged;
+    if (!task || !change?.ok || !proved(change)) return after;
+    const first = change.review;
+    // Where the agent and the reader do not agree, the owner decides, and not another reading.
+    if (!first?.read || first.then !== 'fixed' || first.left || first.again) return after;
+    now.step = 'read';
+    const read = await reread(project, folder, task, change, readers, io, first);
+    return told(reviewed(project.name, id, change.at, { ...first, again: read }, io.root));
+  }
+
+  /** The push of a change that needs no look of the owner first, and what follows a push that worked. */
+  async function offered(): Promise<Forging> {
+    if (!after.ok || halted() || held) return after;
+    const task = after.board.tasks.find((one) => one.id === id);
+    const change = task?.forged;
+    if (!task || !change?.ok || !proved(change)) return after;
+    // What was read is what goes out. The folder can hold something else by now.
+    if (!settled(change.review, await tree(adminOf(clone, id), work).catch(() => null))) {
+      return after;
+    }
     now.step = 'push';
     const sent = await send(folder, task);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
@@ -1142,7 +1236,7 @@ async function once(
     return told(opened(project.name, id, change.at, made, io.root));
   }
 
-  /** The second reading of a change that no check failed on, and what follows from it. */
+  /** The reading of a change that no check failed on, and what follows from it. */
   async function second(): Promise<Forging> {
     if (!after.ok || halted() || !readers.length) return after;
     const task = after.board.tasks.find((one) => one.id === id);
@@ -1150,10 +1244,14 @@ async function once(
     if (!task || !change?.ok) return after;
     const checks = change.checks;
     if (failing(checks)) return after;
+    // Work that goes on from a change can find that these files were read before.
+    const files = await tree(adminOf(clone, id), work).catch(() => null);
+    if (settled(change.review, files)) return after;
     now.step = 'read';
-    const review = await reread(project, folder, task, change, readers, io);
-    const read = told(reviewed(project.name, id, change.at, review, io.root));
-    if (!read.ok || !review.read || !review.found.length) return read;
+    const read = await reread(project, folder, task, change, readers, io);
+    const review: Review = read.read ? { ...read, then: null, detail: null } : read;
+    const noted = told(reviewed(project.name, id, change.at, review, io.root));
+    if (!noted.ok || !review.read || !review.found.length) return noted;
     const ended = (then: Unfixed, detail: string | null, said: string) =>
       told(
         forged(
@@ -1170,7 +1268,7 @@ async function once(
     if (checks?.marks && checks.marks !== 'unread') return ended('marks', null, '');
     now.step = 'fix';
     // Read again: what was written under the task meanwhile belongs to the job.
-    const fresh = read.board.tasks.find((one) => one.id === id) ?? task;
+    const fresh = noted.board.tasks.find((one) => one.id === id) ?? task;
     const mended = await correct(
       project,
       folder,
@@ -1186,12 +1284,15 @@ async function once(
       ? {
           ...mended.did,
           ...(change.fixes ? { fixes: change.fixes } : {}),
-          review: { ...review, then: 'fixed' },
+          review: {
+            ...review,
+            then: 'fixed',
+            ...(mended.left.length ? { left: mended.left } : {}),
+          },
         }
       : mended.did;
     const kept = await keep(next, mended.words);
     if (!kept.ok || !next.ok) return kept;
-    // The corrected change is checked again, and nobody reads it again.
     now.step = 'checks';
     return examine(project, folder, id, next.at, io);
   }
@@ -1267,15 +1368,22 @@ async function steers(
 }
 
 /**
- * True when a change may go to GitHub without a look of the owner first: no check of the
- * project failed because of it, no background service was switched meanwhile, and a second
- * model read it and left nothing open.
+ * True when the checks leave a change free to go to GitHub without a look of the owner first:
+ * none failed because of it, and no background service was switched meanwhile.
  */
-function sound(change: Made): boolean {
-  const { checks, review } = change;
+function proved({ checks }: Made): boolean {
   if (!checks?.ran || failing(checks)) return false;
-  if (checks.marks && checks.marks !== 'unread') return false;
-  return review?.read === true && (!review.found.length || review.then === 'fixed');
+  return !checks.marks || checks.marks === 'unread';
+}
+
+/**
+ * True when a second model read just these files and left nothing open. `files` is the name that
+ * git gives to them. After a correction only the reading of the corrected change counts: the one
+ * before it was of other files.
+ */
+function settled(review: Review | undefined, files: string | null): boolean {
+  const last = review?.read && review.then === 'fixed' ? review.again : review;
+  return last?.read === true && !last.found.length && files !== null && last.tree === files;
 }
 
 /** The longest address of a pull request page that GritShip makes. */

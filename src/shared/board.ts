@@ -276,29 +276,42 @@ export type Released =
     }
   | { ok: false; at: string; why: Unreleased; detail: string | null; url: string };
 
-/** What a second model said of a change after it read it. `at` is when, as an ISO date. */
+/** Why nobody read a change. `later`: no model could read it now. `failed`: anything else. */
+export type Unread = { read: false; at: string; why: 'later' | 'failed'; detail: string | null };
+
+/** One reading of a change by a second model. `at` is when, as an ISO date. */
+export interface Reading {
+  read: true;
+  at: string;
+  by: 'agy' | 'claude';
+  /** What it found wrong, the most important first. Empty when it found nothing. */
+  found: string[];
+  /**
+   * The name that git gives to the files that were read, all of them together. Only a change with
+   * these files was read. Not there on a board of an earlier GritShip.
+   */
+  tree?: string;
+}
+
+/** What a second model said of a change after it read it. */
 export type Review =
-  | {
-      read: true;
-      at: string;
-      by: 'agy' | 'claude';
-      /** What it found wrong, the most important first. Empty when it found nothing. */
-      found: string[];
+  | (Reading & {
       /**
-       * What followed from what it found. `fixed`: the AI that wrote the change corrected it,
-       * and nobody read the corrected change. Otherwise why it was not corrected. null when
-       * nothing was found, and while nothing followed yet.
+       * What followed from what it found. `fixed`: the AI that wrote the change corrected it.
+       * Otherwise why it was not corrected. null when nothing was found, and while nothing
+       * followed yet.
        */
       then: 'fixed' | Unfixed | null;
       detail: string | null;
-    }
-  | {
-      read: false;
-      at: string;
-      /** `later`: no model could read the change now. `failed`: anything else. */
-      why: 'later' | 'failed';
-      detail: string | null;
-    };
+      /** The places in `found`, from 1, that the correction did not follow. Not there without one. */
+      left?: number[];
+      /**
+       * The reading of the corrected change. Not there when nobody read it: a check failed on it,
+       * or it waits for the owner anyway.
+       */
+      again?: Reading | Unread;
+    })
+  | Unread;
 
 /** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =

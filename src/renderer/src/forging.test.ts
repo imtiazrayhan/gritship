@@ -1080,6 +1080,37 @@ describe('second', () => {
     );
   });
 
+  it('says who read the corrected change, and lists what stands then', () => {
+    const start = `A second model, Gemini through agy, read the change on ${when} and found 2 things to correct`;
+    const later = '2026-12-25T09:50:00.000Z';
+    const then50 = '25 December 2026 at 09:50';
+    const after = (more: object) => second(read({ found: two, then: 'fixed', ...more }), 'UTC');
+    const again = { read: true, at: later, by: 'agy', found: [] as string[] };
+
+    expect(after({ again })).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that. Gemini through agy read the corrected change on ${then50} and found nothing that must be corrected.`,
+      found: two,
+      open: false,
+    });
+    expect(after({ again: { ...again, found: ['old.txt: still there.'] } })).toEqual({
+      said: `${start}. Forge corrected its change after that. Gemini through agy read the corrected change on ${then50} and found one thing to correct, listed below.`,
+      found: ['old.txt: still there.'],
+      open: true,
+    });
+    expect(
+      after({ again: { read: false, at: later, why: 'later', detail: 'claude: out of quota' } }),
+    ).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that. No model could read the corrected change on ${then50}: "claude: out of quota".`,
+      found: two,
+      open: true,
+    });
+    expect(after({ left: [2] })).toEqual({
+      said: `${start}, listed below. Forge corrected its change after that, and did not follow number 2. Its reason is under this task. Nobody read the corrected change.`,
+      found: two,
+      open: true,
+    });
+  });
+
   it('counts one thing as one', () => {
     expect(
       second(read({ found: ['README.md: the link is wrong.'], then: 'blocked' }), 'UTC')?.said,

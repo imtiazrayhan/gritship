@@ -1609,6 +1609,22 @@ describe('forged', () => {
       const none = { read: false, at, why, detail: 'claude: out of quota' };
       expect(read(none)).toEqual(change({ review: none }));
     }
+    // What was read, what the correction left, and who read the corrected change.
+    const tree = 'b'.repeat(40);
+    const again = { read: true, at, by: 'claude', found: ['README.md: still wrong.'], tree };
+    const bare = { ...fine, tree, found: two, then: 'fixed' };
+    const whole = { ...bare, left: [2], again };
+    expect(read(whole)).toEqual(change({ review: whole }));
+    const unread = { read: false, at, why: 'later', detail: 'claude: out of quota' };
+    expect(read({ ...whole, again: unread })).toEqual(
+      change({ review: { ...whole, again: unread } }),
+    );
+    expect(read({ ...whole, left: [0, 3, 'x', 1.5], again: { read: true } })).toEqual(
+      change({ review: bare }),
+    );
+    // Without a correction there is nothing that it left, and nothing to read again.
+    expect(read({ ...whole, then: 'same' })).toEqual(change({ review: { ...bare, then: 'same' } }));
+    expect(read({ ...fine, tree: 'HEAD' })).toEqual(change({ review: fine }));
     // Changed by hand: nothing follows from nothing, an unknown end is none, and a list is cut.
     expect(read({ ...fine, then: 'fixed', detail: 'x' })).toEqual(change({ review: fine }));
     expect(read({ ...fine, found: two, then: 'tired', detail: 'x' })).toEqual(

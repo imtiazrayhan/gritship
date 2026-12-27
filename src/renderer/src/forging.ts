@@ -1,7 +1,7 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
 import type { AiState } from '../../shared/ai';
-import type { Checks, Filed, Forged, Task, Worker } from '../../shared/board';
+import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
@@ -324,10 +324,29 @@ export function mended(did: Forged | undefined): string | null {
   return said.join(' ') || null;
 }
 
+/** Which tool did a reading. */
+const toolOf = (by: Reading['by']) => (by === 'agy' ? 'Gemini through agy' : 'Claude Code');
+
+/** What came of the reading of a corrected change. */
+function reread(again: Reading | Unread | undefined, zone?: string): string {
+  if (!again) return 'Nobody read the corrected change.';
+  const when = moment(again.at, zone);
+  if (!again.read) {
+    return again.why === 'later'
+      ? `No model could read the corrected change on ${when}${quoted(again.detail)}.`
+      : `The reading of the corrected change failed on ${when}${quoted(again.detail)}.`;
+  }
+  const { length } = again.found;
+  const what = !length
+    ? 'nothing that must be corrected'
+    : `${length === 1 ? 'one thing' : `${length} things`} to correct, listed below`;
+  return `${toolOf(again.by)} read the corrected change on ${when} and found ${what}.`;
+}
+
 /**
  * What a second model said of a change after it read it, with what it found, or null when no
  * reading was asked for. `open` is true while something that it found stands uncorrected, and
- * when nobody read the change.
+ * when nobody read the change. After a correction that was read too, the list is of that reading.
  */
 export function second(
   did: Forged | undefined,
@@ -347,26 +366,32 @@ export function second(
       open: true,
     };
   }
-  const tool = review.by === 'agy' ? 'Gemini through agy' : 'Claude Code';
+  const tool = toolOf(review.by);
   // The tool that wrote a change reads it only when no other could. That is no second model.
   const who =
     review.by === did.by
       ? `No second model could read the change. ${tool}, which wrote it, read it again in a job of its own on ${when}`
       : `A second model, ${tool}, read the change on ${when}`;
-  const { found, then, detail } = review;
+  const { found, then, detail, left, again } = review;
   if (!found.length) {
     return { said: `${who} and found nothing that must be corrected.`, found, open: false };
   }
   const one = found.length === 1;
   const them = one ? 'it' : 'them';
+  // The list below is of the newest reading that found something.
+  const newest = then === 'fixed' && again?.read && again.found.length > 0;
   const said = [
-    `${who} and found ${one ? 'one thing' : `${found.length} things`} to correct, listed below.`,
+    `${who} and found ${one ? 'one thing' : `${found.length} things`} to correct${newest ? '' : ', listed below'}.`,
   ];
   switch (then) {
     case null:
       break;
     case 'fixed':
-      said.push(`${agent} corrected its change after that. Nobody read the corrected change.`);
+      said.push(
+        left
+          ? `${agent} corrected its change after that, and did not follow ${one ? 'it' : `number ${left.join(', ')}`}. Its reason is under this task. Nobody read the corrected change.`
+          : `${agent} corrected its change after that. ${reread(again, zone)}`,
+      );
       break;
     case 'blocked':
       said.push(
@@ -388,7 +413,11 @@ export function second(
       );
       break;
   }
-  return { said: said.join(' '), found, open: then !== 'fixed' };
+  return {
+    said: said.join(' '),
+    found: newest ? again.found : found,
+    open: then !== 'fixed' || left !== undefined || newest === true || again?.read === false,
+  };
 }
 
 /** How the user makes a pull request when GritShip has none. */

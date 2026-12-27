@@ -24,6 +24,7 @@ import type {
   Priority,
   Pushed,
   Ran,
+  Reading,
   Records,
   Released,
   Review,
@@ -41,6 +42,7 @@ import type {
   Unlisted,
   Unopened,
   Unpushed,
+  Unread,
   Unreleased,
   Unrun,
   Worker,
@@ -448,24 +450,43 @@ function fixesOf(value: unknown): Fixes | null {
   return { made, stop, detail: line(value['detail'], 300) || null, ...(flaky ? { flaky } : {}) };
 }
 
-function reviewOf(value: unknown): Review | null {
+/** One reading of a change, as it was saved. Null when it does not show. */
+function readingOf(value: unknown): Reading | Unread | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, by, why } = value;
-  const detail = line(value['detail'], 300) || null;
   if (value['read'] === true) {
     if (by !== 'agy' && by !== 'claude') return null;
     const found = (Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
       .map((one) => lines(one, 600))
       .filter(Boolean)
       .slice(0, FOUND);
-    // Nothing follows from a reading that found nothing.
-    const then = found.length
-      ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
-      : null;
-    return { read: true, at, by, found, then, detail: then ? detail : null };
+    // git names a tree as it names a commit.
+    const tree = commitName(value['tree']);
+    return { read: true, at, by, found, ...(tree ? { tree } : {}) };
   }
   if (value['read'] !== false || (why !== 'later' && why !== 'failed')) return null;
-  return { read: false, at, why, detail };
+  return { read: false, at, why, detail: line(value['detail'], 300) || null };
+}
+
+function reviewOf(value: unknown): Review | null {
+  const first = readingOf(value);
+  if (!first?.read || !isRecord(value)) return first?.read ? null : first;
+  // Nothing follows from a reading that found nothing.
+  const then = first.found.length
+    ? ((['fixed', ...UNFIXED] as const).find((one) => one === value['then']) ?? null)
+    : null;
+  const left = (Array.isArray(value['left']) ? (value['left'] as unknown[]) : [])
+    .map(count)
+    .filter((one): one is number => one !== null && one >= 1 && one <= first.found.length);
+  // Only a corrected change is read again.
+  const again = then === 'fixed' ? readingOf(value['again']) : null;
+  return {
+    ...first,
+    then,
+    detail: then ? line(value['detail'], 300) || null : null,
+    ...(then === 'fixed' && left.length ? { left } : {}),
+    ...(again ? { again } : {}),
+  };
 }
 
 const UNPUSHED: readonly Unpushed[] = ['identity', 'access', 'offline', 'moved', 'failed'];
