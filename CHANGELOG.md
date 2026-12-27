@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-27
+
 ### Added
 
 - GritShip can download a signed update from GitHub Releases in the background. Choose **Update when idle** to let agents, pushes and release checks finish before restarting. **Update now** is available when idle. **Remind me later** lets work continue. Each project keeps its autopilot settings.

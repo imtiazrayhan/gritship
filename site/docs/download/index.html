@@ -150,14 +150,16 @@ npm run dev</code></pre>
       <p>When the window crashes, it loads again on the same screen, and the agents go on with their work. When it crashes more than three times within 5 minutes, GritShip asks you: “Try again” loads it once more, and “Close the window” leaves GritShip at work without it.</p>
 
       <h2 id="update">Update it</h2>
-      <p>Choose <strong>Check for Updates…</strong> in the GritShip menu or under the ship in the menu bar. The app in Applications also checks GitHub Releases on launch and every six hours. It downloads a new version in the background. The check sends no project details or credentials.</p>
+      <p><strong>Upgrading from a version before 0.7.0?</strong> Follow the <a href="#manual-update">manual update steps</a> once. If you run from source, update your checkout.</p>
+      <p>Starting with 0.7.0, choose <strong>Check for Updates…</strong> in the GritShip menu or under the ship in the menu bar. The app in Applications also checks GitHub Releases on launch and every six hours. It downloads a new version in the background. The check sends no project details or credentials.</p>
       <p>GritShip checks the download against the project's update signature and the SHA-256 checksum on GitHub. This signature is separate from an Apple Developer ID. Save any text you have not sent before you let GritShip restart.</p>
       <ul>
         <li><strong>Update when idle</strong> is the default while work is running. GritShip holds new jobs across all projects and lets current work finish, including pushes, releases and checks of the live site. It then installs the update and restarts. Each project keeps its autopilot settings.</li>
         <li><strong>Update now</strong> appears when all projects are idle. If work starts while you decide, GritShip waits for it to finish.</li>
         <li><strong>Remind me later</strong> keeps the current version running. You can also choose it while waiting to cancel a queued restart and let new jobs begin. Choose “Check for Updates…” to return sooner.</li>
       </ul>
-      <p>If you run from source, update your checkout. If your installed version has no update menu or the app cannot replace itself, use the following steps.</p>
+      <h3 id="manual-update">Update manually</h3>
+      <p>Use these steps if your version has no update menu or the app cannot replace itself.</p>
       <ol class="steps">
         <li><p>Note which projects have autopilot on. Choose “Pause all autopilot” from the ship in the menu bar and wait for all agents, pushes and release checks to finish. Choose “Quit GritShip” with <code>⌘Q</code>.</p></li>
         <li><p>Download the new <code>.dmg</code> from <a href="https://github.com/imtiazrayhan/gritship/releases/latest">GitHub Releases</a>, open it, and drag GritShip to Applications. Choose “Replace” when the Finder asks.</p></li>

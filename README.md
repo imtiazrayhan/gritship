@@ -37,11 +37,13 @@ You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool ins
 
 ### Update GritShip
 
+**Upgrading from a version before 0.7.0?** [Replace the app manually once](https://www.gritship.com/docs/download#update). You can install future updates from inside GritShip.
+
 Open **GritShip → Check for Updates…** or use the ship in the menu bar. The installed app also checks GitHub Releases on launch and every six hours. It downloads a newer version in the background and verifies the release signature and checksum before asking to install.
 
 Choose **Update when idle** to hold new jobs until all projects finish their current work, including pushes and release checks. GritShip then restarts with each project's autopilot settings intact. When nothing is running, choose **Update now**. **Remind me later** lets work continue and cancels a queued restart.
 
-If your version has no update menu, [replace the app manually once](https://www.gritship.com/docs/download#update). If you run from source, update your checkout instead.
+If you run from source, update your checkout.
 
 ## Use Codex with a repository
 
