@@ -48,6 +48,12 @@ export interface Forge {
   step: 'code' | 'checks' | 'fix' | 'read' | 'push' | 'release' | 'trial' | 'open' | null;
 }
 
+/**
+ * The preview of a pushed change: the website as its host, such as Vercel, built it from that
+ * branch. null when GitHub knows of none.
+ */
+export type Preview = 'ready' | 'building' | null;
+
 /** What Forge changed in one file, as text. */
 export type Patch =
   | {

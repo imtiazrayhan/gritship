@@ -26,6 +26,7 @@ import {
   mend as resume,
   known,
   page,
+  preview,
   patch,
   publish,
   pushRefusal,
@@ -5203,6 +5204,33 @@ describe('page', () => {
     expect(page('thing', 1, at.root)).toMatch(
       /^https:\/\/github\.com\/owner\/thing\/compare\/gritship\/task-1\?quick_pull=1&title=/,
     );
+  });
+
+  it('asks for the preview of the commit that was pushed, and only until the main branch has it', async () => {
+    const at = projects();
+    const found = { url: 'https://thing-git-task-1.vercel.app/' };
+    const ask = vi.fn(async () => found);
+    const sent = pushed('main');
+    const read = (more: object) => {
+      put(at.root, [{ ...old(1), forged: change(more) }]);
+      return preview('thing', 1, at.root, ask);
+    };
+    const opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
+    const end = (as: string) => ({ ...opened, end: { as, at: '2026-12-25T11:00:00.000Z' } });
+
+    for (const more of [{}, { opened }, { opened: end('closed') }]) {
+      expect(await read({ pushed: sent, ...more })).toEqual(found);
+      expect(ask).toHaveBeenLastCalledWith('https://github.com/owner/thing', sent.commit);
+    }
+    ask.mockClear();
+    const url = 'https://thing.example/';
+    const out = { ok: true, at: sent.at, commit: sent.commit, base: 'main', url, test: 'held' };
+    expect(await read({ pushed: sent, opened: end('merged') })).toBeNull();
+    expect(await read({ pushed: sent, released: out })).toBeNull();
+    expect(await read({})).toBeNull();
+    expect(await preview('thing', 2, at.root, ask)).toBeNull();
+    expect(await preview('other', 1, at.root, ask)).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it('names the pull request itself when one was made, by the repo and its number', () => {

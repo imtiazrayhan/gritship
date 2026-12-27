@@ -65,6 +65,8 @@ const bridge: Bridge = {
     patch: (name, id, file) => ipcRenderer.invoke('forge:patch', name, id, file),
     push: (name, id) => ipcRenderer.invoke('forge:push', name, id),
     page: (name, id) => ipcRenderer.invoke('forge:page', name, id),
+    preview: (name, id) => ipcRenderer.invoke('forge:preview', name, id),
+    visit: (name, id) => ipcRenderer.invoke('forge:visit', name, id),
     reveal: (name, id) => ipcRenderer.invoke('forge:reveal', name, id),
     folder: (name, id) => ipcRenderer.invoke('forge:folder', name, id),
   },

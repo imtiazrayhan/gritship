@@ -989,6 +989,31 @@ describe('openDesk', () => {
     });
   });
 
+  it('says whether a change has a preview, and nothing when nobody could ask', async () => {
+    const asked = vi.fn(() => Promise.resolve('ready'));
+    const desk = openDesk(project, app({ forge: { preview: asked } }));
+    expect(await desk.acts.preview(9)).toBe('ready');
+    expect(asked).toHaveBeenCalledWith('thing', 9);
+    asked.mockRejectedValue(new Error('boom'));
+    expect(await desk.acts.preview(9)).toBeNull();
+  });
+
+  it('opens the preview of a change, and says so when there is none any more', async () => {
+    const asked = vi.fn(() => Promise.resolve(true));
+    const desk = openDesk(project, app({ forge: { visit: asked } }));
+    desk.acts.visit(9);
+    await settle();
+    expect(asked).toHaveBeenCalledWith('thing', 9);
+    expect(desk.now().said.task).toBeUndefined();
+    asked.mockResolvedValue(false);
+    desk.acts.visit(9);
+    await settle();
+    expect(desk.now().said.task).toEqual({
+      at: 9,
+      text: 'GitHub has no preview of this change now.',
+    });
+  });
+
   describe('a message to an agent', () => {
     const limits = { message: 2000, messages: 100, directions: 10, direction: 800 };
     const chats = (answering: boolean, text = 'Soon.') => ({
