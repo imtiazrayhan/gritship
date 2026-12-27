@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
 import { ActivityScreen } from './ActivityScreen';
 import { BeaconScreen } from './BeaconScreen';
+import { Boundary } from './Boundary';
 import { ChangesScreen } from './ChangesScreen';
 import { ChatScreen } from './ChatScreen';
 import { ChatsScreen } from './ChatsScreen';
@@ -170,10 +171,14 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
           }
         />
       ) : (
-        // Another screen begins with nothing that was typed, or opened, on the last one.
-        <Fragment key={screenOf({ at: 'project', name: project.name, place })}>
+        // Another screen begins with nothing that was opened on the last one. What was typed there is
+        // in typed.ts.
+        <Boundary
+          key={screenOf({ at: 'project', name: project.name, place })}
+          title={called(place, facts)}
+        >
           {drawn(land, screen)}
-        </Fragment>
+        </Boundary>
       )}
     </Shell>
   );

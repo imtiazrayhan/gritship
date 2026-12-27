@@ -99,6 +99,7 @@ const drawn = (
       {[...waiting, ...closed].map((one) => (
         <Letter
           key={one.id}
+          project="thing"
           draft={one}
           last={known?.last ?? null}
           locked={acting === one.id}
@@ -251,6 +252,7 @@ describe('Reach', () => {
   it('offers Edit on waiting drafts when editable and Next draft link when provided', () => {
     const html = renderToStaticMarkup(
       <Letter
+        project="thing"
         draft={draft(1)}
         last={null}
         locked={false}

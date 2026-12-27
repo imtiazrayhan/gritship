@@ -1,0 +1,327 @@
+// What the user typed in each form, after a change of the screen and after it was sent. There is no
+// window here, so each form is drawn, and its fields and buttons are kept as they are drawn.
+import type { ComponentProps, ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Screen } from './desk';
+import { Write } from './Chat';
+import { DraftsScreen } from './DraftsScreen';
+import { MailboxScreen } from './MailboxScreen';
+import { NewTaskScreen } from './NewTaskScreen';
+import { TaskScreen } from './TaskScreen';
+import { spot, useTyped, without } from './typed';
+
+const { parts, keep } = vi.hoisted(() => {
+  const parts: { type: string; props: Record<string, unknown> }[] = [];
+  type Make = (type: unknown, props: object, ...rest: unknown[]) => unknown;
+  const keep =
+    (make: Make): Make =>
+    (type, props, ...rest) => {
+      if (typeof type === 'string') parts.push({ type, props: { ...props } });
+      return make(type, props, ...rest);
+    };
+  return { parts, keep };
+});
+type Make = Parameters<typeof keep>[0];
+vi.mock('react/jsx-dev-runtime', async (real) => {
+  const runtime = await real<{ jsxDEV: Make }>();
+  return { ...runtime, jsxDEV: keep(runtime.jsxDEV) };
+});
+vi.mock('react/jsx-runtime', async (real) => {
+  const runtime = await real<{ jsx: Make; jsxs: Make }>();
+  return { ...runtime, jsx: keep(runtime.jsx), jsxs: keep(runtime.jsxs) };
+});
+
+const at = '2026-12-20T09:00:00.000Z';
+const task = {
+  id: 9,
+  title: 'Fix the login',
+  priority: 'p2',
+  auto: true,
+  why: 'It fails.',
+  evidence: '',
+  todo: 'Look at it.',
+  done: '',
+  added: at,
+  by: 'claude',
+  forged: {
+    ok: true,
+    at,
+    by: 'claude',
+    branch: 'gritship/task-9',
+    folder: '~/work/task-9',
+    files: [{ path: 'src/a.ts', added: 1, removed: 0 }],
+    more: 0,
+  },
+};
+const draft = {
+  id: 5,
+  kind: 'link',
+  site: 'site.example.org',
+  name: 'Pat',
+  email: 'pat@site.example.org',
+  page: 'https://site.example.org/contact',
+  why: 'A list.',
+  subject: 'A tool',
+  body: 'Hello.',
+  added: at,
+  by: 'claude',
+};
+const opened = {
+  ok: true,
+  subject: 'Your shop',
+  from: 'me@example.com',
+  to: 'kim@example.org',
+  messages: [],
+};
+
+/** What the app says to each thing that is sent. A test changes one of them. */
+const acts = {
+  tell: vi.fn(async (): Promise<number | null> => 4),
+  addTask: vi.fn(async (): Promise<number | null> => 22),
+  comment: vi.fn(async () => true),
+  editTask: vi.fn(async () => true),
+  editDraft: vi.fn(async () => true),
+  reply: vi.fn(async () => true),
+  look: vi.fn(),
+  forge: vi.fn(),
+  reveal: vi.fn(),
+};
+const screen = (project = 'thing', tasks: object[] = [task]) =>
+  ({
+    desk: { project: { name: project, repo: 'https://github.com/o/thing' }, acts },
+    state: {
+      facts: {
+        board: { tasks, last: null, limits: { open: 40, run: 5 } },
+        helm: { on: true, waits: [] },
+        forge: { task: null, step: null },
+        beacon: null,
+        release: null,
+        signal: { drafts: [draft], last: null, readable: true, limits: { day: 5, waiting: 10 } },
+        mail: [],
+        agents: null,
+        chats: {
+          chats: [],
+          directions: [],
+          readable: true,
+          limits: { message: 2000, messages: 100, directions: 10, direction: 800 },
+        },
+      },
+      doing: {},
+      said: {},
+      posted: {},
+      mailbox: { gmail: { ok: true, conversations: [] } },
+      talks: { 'gmail/77': opened, 'gmail/78': opened },
+    },
+    ai: { models: {} },
+  }) as unknown as Screen;
+
+const drawn = (what: ReactElement) => {
+  parts.length = 0;
+  return renderToStaticMarkup(what);
+};
+type Part = ComponentProps<'textarea'> & ComponentProps<'form'> & ComponentProps<'button'>;
+const part = (type: string, is: (props: Record<string, unknown>) => boolean = () => true) => {
+  const found = parts.find((one) => one.type === type && is(one.props));
+  if (!found) throw new Error(`No such ${type} is drawn.`);
+  return found.props as unknown as Part;
+};
+const type = (field: Part, value: string) =>
+  field.onChange?.({ target: { value, checked: false } } as never);
+const send = async (form: Part) => {
+  form.onSubmit?.({ preventDefault() {} } as never);
+  // The app answers, and then the form is emptied.
+  await new Promise((done) => setTimeout(done));
+};
+const press = (text: string) => {
+  const button = part('button', ({ children }) => children === text);
+  if (button.disabled) throw new Error(`The button "${text}" is off.`);
+  button.onClick?.({} as never);
+};
+
+const stored = vi.fn();
+beforeEach(() => {
+  vi.stubGlobal('location', { hash: '#/p/thing' });
+  vi.stubGlobal('localStorage', { setItem: stored });
+  vi.stubGlobal('sessionStorage', { setItem: stored });
+});
+afterEach(() => {
+  // An answer to a mail and the words of a draft are among these. The app keeps no mail on the Mac.
+  expect(stored).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('what the user typed', () => {
+  it('is there for the next one who asks, apart from that of another form', () => {
+    const form = (at: string) => {
+      let form: ReturnType<typeof useTyped<string>> = ['', () => {}];
+      const Form = () => {
+        form = useTyped(at, '');
+        return null;
+      };
+      renderToStaticMarkup(<Form />);
+      return form;
+    };
+    const one = spot('thing', 'task', 1);
+    const [, put] = form(one);
+    put('Hello');
+    expect(form(one)[0]).toBe('Hello');
+    expect(form(spot('thing', 'task', 11))[0]).toBe('');
+    expect(form(spot('other', 'task', 1))[0]).toBe('');
+    // The screen that sent it can be gone by now.
+    put(without('Hello', ''));
+    expect(form(one)[0]).toBe('');
+    // What was typed while it was on its way was not sent.
+    put('Next');
+    put(without('Hello', ''));
+    expect(form(one)[0]).toBe('Next');
+    put('');
+  });
+
+  it('in a chat stays until the message was taken', async () => {
+    const chat = (project = 'thing', goes: ComponentProps<typeof Write>['goes'] = { chat: 4 }) => (
+      <Write {...screen(project)} goes={goes} name="Radar" />
+    );
+    drawn(chat());
+    type(part('textarea'), 'Look at the login');
+    expect(drawn(chat())).toContain('>Look at the login</textarea>');
+    expect(drawn(chat('thing', { chat: 5 }))).not.toContain('Look at the login');
+    expect(drawn(chat('other'))).not.toContain('Look at the login');
+
+    drawn(chat());
+    acts.tell.mockResolvedValueOnce(null);
+    await send(part('form'));
+    expect(drawn(chat())).toContain('>Look at the login</textarea>');
+    await send(part('form'));
+    expect(acts.tell).toHaveBeenCalledTimes(2);
+    expect(drawn(chat())).not.toContain('Look at the login');
+  });
+
+  it('in a new chat stays when another agent is chosen for it', () => {
+    const chat = (who: 'helm' | 'forge') => <Write {...screen()} goes={{ who }} name={who} />;
+    drawn(chat('helm'));
+    type(part('textarea'), 'Who are you?');
+    expect(drawn(chat('forge'))).toContain('>Who are you?</textarea>');
+  });
+
+  it('for a new task stays, with what was chosen for it, until the task was added', async () => {
+    const form = <NewTaskScreen {...screen()} />;
+    drawn(form);
+    type(
+      part('input', ({ id }) => id === 'own-title'),
+      'Fix it',
+    );
+    type(
+      part('select', ({ id }) => id === 'own-priority'),
+      'p1',
+    );
+    expect(drawn(form)).toContain('value="Fix it"');
+    expect(drawn(form)).toContain('<option value="p1" selected="">');
+
+    acts.addTask.mockResolvedValueOnce(null);
+    await send(part('form'));
+    expect(drawn(form)).toContain('value="Fix it"');
+    await send(part('form'));
+    expect(acts.addTask).toHaveBeenLastCalledWith({ title: 'Fix it', todo: '', priority: 'p1' });
+    expect(drawn(form)).not.toContain('Fix it');
+    expect(drawn(form)).toContain('<option value="p2" selected="">');
+  });
+
+  it('under a task stays until the comment was added', async () => {
+    const form = <TaskScreen {...screen()} id={9} />;
+    const field = () => part('textarea', ({ id }) => id === 'comment');
+    drawn(form);
+    type(field(), 'Use a link');
+    drawn(form);
+    expect(field().value).toBe('Use a link');
+
+    const comment = () => part('form', ({ className }) => className === 'body words');
+    acts.comment.mockResolvedValueOnce(false);
+    await send(comment());
+    drawn(form);
+    expect(field().value).toBe('Use a link');
+    await send(comment());
+    drawn(form);
+    expect(field().value).toBe('');
+  });
+
+  it('in the parts of a task stays, and only what was changed there is saved', async () => {
+    const form = (now = task) => <TaskScreen {...screen('thing', [now])} id={9} />;
+    const value = (id: string) =>
+      parts.find(({ props }) => props['id'] === `edit-${id}`)?.props['value'];
+    drawn(form());
+    press('Edit');
+    drawn(form());
+    expect(value('title')).toBe('Fix the login');
+    type(
+      part('input', ({ id }) => id === 'edit-title'),
+      'Fix the sign-in',
+    );
+    // Helm changed another part meanwhile.
+    drawn(form({ ...task, todo: 'Look at the log.' }));
+    expect([value('title'), value('todo')]).toEqual(['Fix the sign-in', 'Look at the log.']);
+
+    await send(part('form', (props) => props['aria-label'] === 'Edit task'));
+    expect(acts.editTask).toHaveBeenCalledWith(9, { title: 'Fix the sign-in' });
+    drawn(form());
+    expect(value('title')).toBeUndefined();
+  });
+
+  it('for a change to correct stays until the agent got it', async () => {
+    const form = <TaskScreen {...screen()} id={9} />;
+    const field = () => part('textarea', ({ id }) => id === 'revise-9');
+    drawn(form);
+    press('Revise with Forge');
+    drawn(form);
+    type(field(), 'Keep the padding');
+    drawn(form);
+    expect(field().value).toBe('Keep the padding');
+
+    const note = () => part('form', ({ className }) => className === 'words revise-box');
+    acts.comment.mockResolvedValueOnce(false);
+    await send(note());
+    drawn(form);
+    expect(field().value).toBe('Keep the padding');
+    await send(note());
+    expect(acts.forge).toHaveBeenCalledWith(9, 'code');
+    drawn(form);
+    expect(field).toThrow();
+  });
+
+  it('as an answer to a mail stays at its conversation until it went out', async () => {
+    const box = (id: string) => <MailboxScreen {...screen()} talk={{ service: 'gmail', id }} />;
+    drawn(box('77'));
+    type(part('textarea'), 'Thank you');
+    expect(drawn(box('78'))).not.toContain('Thank you');
+    expect(drawn(box('77'))).toContain('>Thank you</textarea>');
+
+    acts.reply.mockResolvedValueOnce(false);
+    await send(part('form'));
+    expect(drawn(box('77'))).toContain('>Thank you</textarea>');
+    await send(part('form'));
+    expect(drawn(box('77'))).not.toContain('Thank you');
+  });
+
+  it('in a draft of Signal stays until it was saved, and goes with Cancel', async () => {
+    const form = <DraftsScreen {...screen()} tab="waiting" id={5} />;
+    drawn(form);
+    press('Edit');
+    drawn(form);
+    type(part('textarea'), 'Hello Pat.');
+    expect(drawn(form)).toContain('>Hello Pat.</textarea>');
+    press('Cancel');
+    expect(drawn(form)).not.toContain('Hello Pat.');
+
+    press('Edit');
+    drawn(form);
+    type(part('textarea'), 'Dear Pat.');
+    drawn(form);
+    acts.editDraft.mockResolvedValueOnce(false);
+    await send(part('form'));
+    expect(drawn(form)).toContain('>Dear Pat.</textarea>');
+    await send(part('form'));
+    expect(acts.editDraft).toHaveBeenLastCalledWith(5, { subject: 'A tool', body: 'Dear Pat.' });
+    expect(drawn(form)).not.toContain('Dear Pat.');
+  });
+});

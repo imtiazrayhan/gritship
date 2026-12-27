@@ -1,6 +1,6 @@
 // What the screens of the chats share: a conversation, and the field for the next message. How
 // they look is in chat.css.
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Chat, Led, Named } from '../../shared/chat';
 import './chat.css';
 import { added, asked, came, drafted, saidAt, unanswered, UNREADABLE, whoOf } from './chatting';
@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { Badge, By, nameOf, Rows, Two } from './Parts';
 import { paragraphs } from './planning';
 import { to } from './route';
+import { spot, useTyped, without } from './typed';
 
 type Open = Pick<Screen, 'desk' | 'state'>;
 
@@ -159,9 +160,10 @@ export function Write({
   sent?: (chat: number) => void;
   children?: ReactNode;
 }) {
-  const [words, setWords] = useState('');
   const { chats } = state.facts;
   const at = 'chat' in goes ? goes.chat : null;
+  // A new chat has one form, whichever agent is chosen for it.
+  const [words, setWords] = useTyped(spot(desk.project.name, 'chat', at ?? 'new'), '');
   const chat = chats?.chats.find((one) => one.id === at);
   const full =
     chat !== undefined && chats !== null && chat.messages.length >= chats.limits.messages;
@@ -176,7 +178,7 @@ export function Write({
     const taken = await desk.acts.tell(goes, words);
     if (taken === null) return;
     // What was typed since then is the next message.
-    setWords((now) => (now === words ? '' : now));
+    setWords(without(words, ''));
     // The user can have left for another screen meanwhile. Nothing calls them back.
     if (location.hash === here) sent?.(taken);
   };
