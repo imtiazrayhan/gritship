@@ -31,6 +31,7 @@ import { tidy } from './engine/check';
 import { aiState, onUntried, testAgy } from './engine/connect';
 import { reap, stopAll, stopScope } from './engine/exec';
 import {
+  clear,
   discard,
   known as forgeOf,
   mend,
@@ -280,6 +281,14 @@ const startBeacon = (name: unknown) => runBeacon(name, { suggest });
 /** What the first round of a new project gets, which begins without the page. */
 const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
 
+/** Removes the work folders that the closed tasks of a project no longer need, and tells the page. */
+const tidyWork = (name: unknown) =>
+  clear(name)
+    .then((gone) => {
+      if (gone.length && typeof name === 'string') notifyChanged(name);
+    })
+    .catch((error: unknown) => console.error('forge:', error));
+
 function start(): void {
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
@@ -328,7 +337,12 @@ function start(): void {
   answer('board:run', (name) => startRadar(name));
   // The number of a task is only compared with the numbers on the board, and the words of the
   // user are cut to size where they are read.
-  answer('board:close', (name, id, as) => close(name, id, as));
+  answer('board:close', (name, id, as) => {
+    const did = close(name, id, as);
+    // The work folder of a closed task goes when GitHub holds all that is in it.
+    if (did.ok) void tidyWork(name);
+    return did;
+  });
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
@@ -465,6 +479,9 @@ function start(): void {
       deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
     }
   }).catch((error: unknown) => console.error('forge:', error));
+
+  // The work folders of the tasks that were closed before this start, and by Helm.
+  for (const project of list()) void tidyWork(project.name);
 
   try {
     if (canLogin()) correctLogin();

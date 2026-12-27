@@ -330,6 +330,11 @@ export type Forged =
        * of a change that was not released.
        */
       opened?: Opened;
+      /**
+       * When GritShip removed the work folder and the branch on this Mac: the task was closed,
+       * and GitHub holds all that was in the folder. Not there while the folder is kept.
+       */
+      cleared?: string;
     }
   | { ok: false; at: string; worker?: Worker; why: Unforged; detail: string | null };
 

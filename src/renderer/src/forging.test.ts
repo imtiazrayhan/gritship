@@ -201,6 +201,14 @@ describe('the push', () => {
   const sent = change({ pushed });
   const then = '2026-12-25T09:46:00.000Z';
 
+  it('says that the folder of a change was removed, and that GitHub holds its branch', () => {
+    const cleared = change({ pushed, cleared: '2026-12-26T08:00:00.000Z' });
+
+    expect(outcome(cleared, 'UTC')).toBe(
+      'Forge changed 2 files on 25 December 2026 at 09:30, with Claude Code. The change is on the branch gritship/task-4 on GitHub. Its folder on this Mac was removed when the task was closed.',
+    );
+  });
+
   it('says in the line of the change whether it is committed', () => {
     expect(outcome(change(), 'UTC')).toMatch(/task-4\. It is not committed and not pushed\.$/);
     expect(outcome(failed('identity', null, null), 'UTC')).toMatch(

@@ -41,6 +41,7 @@ import {
   released,
   reopen,
   reviewed,
+  cleared,
   rewatched,
   run,
   settle,
@@ -1935,6 +1936,41 @@ describe('forged', () => {
       expect(rewatched('thing', id, at, seen, root)).toMatchObject({ ok: false, why: 'gone' });
     }
     expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, released: out }));
+  });
+
+  it('writes that a work folder was removed only on a closed task whose change is on GitHub', () => {
+    const root = projects();
+    const sent: Pushed = {
+      ok: true,
+      at: '2026-12-25T09:45:00.000Z',
+      commit: 'b'.repeat(40),
+      base: 'main',
+    };
+    const closed = { at: '2026-12-26T07:00:00.000Z', as: 'done' } as const;
+    const when = '2026-12-26T08:00:00.000Z';
+    const put = (task: object) => putBoard(root, { tasks: [{ ...old(1), ...task }], last: null });
+
+    put({ closed, forged: change({ pushed: sent }) });
+    expect(cleared('thing', 1, change().at, when, root)).toMatchObject({ ok: true });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change({ pushed: sent, cleared: when }));
+
+    // An open task keeps its folder, and so does a change that GitHub does not hold.
+    const unsent: Pushed = { ok: false, at: sent.at, why: 'failed', detail: null, commit: null };
+    for (const task of [
+      { forged: change({ pushed: sent }) },
+      { closed, forged: change() },
+      { closed, forged: change({ pushed: unsent }) },
+      { closed },
+    ]) {
+      put(task);
+      expect(cleared('thing', 1, change().at, when, root)).toMatchObject({
+        ok: false,
+        why: 'gone',
+      });
+    }
+    // What a file says of a folder whose change was never pushed is not believed.
+    put({ closed, forged: { ...change(), cleared: when } });
+    expect(known('thing', root).tasks[0]?.forged).toEqual(change());
   });
 
   it('keeps how the pull request of a change came about', () => {
