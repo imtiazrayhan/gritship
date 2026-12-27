@@ -24,7 +24,9 @@ import type {
   Step,
   Task,
   Undone,
+  Pictures,
   Unfixed,
+  Unpictured,
   Unrevised,
   Unpushed,
   Unread,
@@ -58,6 +60,7 @@ import {
   reviewed,
   rewatched,
   text,
+  pictured,
   weighed,
   workerOf,
 } from './board';
@@ -68,8 +71,18 @@ import { told } from './direct';
 import { full } from './disk';
 import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
 import { git, inClone, withCloneLock, type How } from './git';
-import { pull, type Pull } from './github';
+import { preview as previewOf, pull, type Pull } from './github';
 import { note } from './log';
+import {
+  beforeOf,
+  keep as keepSite,
+  lentNow,
+  ofTask,
+  picture,
+  siteOf,
+  sweep,
+  type Camera,
+} from './pictures';
 import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
@@ -662,6 +675,8 @@ export interface Io {
   open: (repo: string, form: Form) => Promise<Opened>;
   /** Counts the time of one piece of work. */
   time: () => Stopwatch;
+  /** Draws the pages of a built website. Null where nothing can open a window. */
+  camera: Camera | null;
 }
 
 /** The strong models write code, and a change is read by a model that did not write it. */
@@ -967,21 +982,9 @@ async function reread(
 const alone = new Map<string, { failed: boolean; out: string | null; until: number }>();
 const ALONE = 60 * 60_000;
 
-/**
- * True when a script of the project fails on the repo without the change of a task too: on the
- * commit that the work folder of the task began from. It is run there once an hour at most for each
- * commit, with no AI. For a script that fails so, the board gets a task to repair it.
- */
-async function failsAlone(
-  project: Project,
-  folder: string,
-  id: number,
-  script: string,
-  io: Io,
-): Promise<boolean> {
-  const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
-  // The task that repairs this check is judged by it.
-  if (!task || task.repairs?.script === script) return false;
+/** The commit that the work folder of a task began from, or null when nothing says it. */
+async function begunFrom(folder: string, task: Task): Promise<string | null> {
+  const { id } = task;
   const clone = cloneOf(folder);
   const named = async (name: string) => {
     const kept = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
@@ -1000,6 +1003,26 @@ async function failsAlone(
     ]);
     if (staged.code === 1) base = await named(`refs/heads/${branchOf(id)}`);
   }
+  return base;
+}
+
+/**
+ * True when a script of the project fails on the repo without the change of a task too: on the
+ * commit that the work folder of the task began from. It is run there once an hour at most for each
+ * commit, with no AI. For a script that fails so, the board gets a task to repair it.
+ */
+async function failsAlone(
+  project: Project,
+  folder: string,
+  id: number,
+  script: string,
+  io: Io,
+): Promise<boolean> {
+  const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
+  // The task that repairs this check is judged by it.
+  if (!task || task.repairs?.script === script) return false;
+  const clone = cloneOf(folder);
+  const base = await begunFrom(folder, task);
   if (!base) return false;
   const key = [folder, script, base].join('\n');
   for (const [one, { until }] of alone) if (until <= Date.now()) alone.delete(one);
@@ -1030,8 +1053,13 @@ async function examine(
 ): Promise<Forging> {
   let checks: Checks;
   try {
+    // The pictures of an earlier state of the change go first, so none is taken for one of this.
+    await fs.promises.rm(ofTask(folder, id), { recursive: true, force: true });
     checks = await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to), {
       alone: (script) => failsAlone(project, folder, id, script, io),
+      ...(io.camera
+        ? { built: async (repo) => void (await keepSite(repo, siteOf(folder, id))) }
+        : {}),
     });
   } catch (error) {
     checks = {
@@ -1046,6 +1074,59 @@ async function examine(
   return noted.why === 'gone'
     ? no('gone')
     : no('failed', noted.detail ?? 'How the checks ended could not be written on the board.');
+}
+
+/** The project folders in which pictures are taken now. Forge and Beacon share the website without a change. */
+const drawing = new Map<string, Promise<unknown>>();
+
+/**
+ * Takes the pictures of the website before and after the change of a task, when its checks built
+ * one, and writes on the task how that ended. The website without the change is built once for each
+ * commit, on a copy that is shut in, as the checks are. This comes last in the work on a task, so
+ * nothing waits for it, and nothing that goes wrong here says anything about the change.
+ */
+async function draw(project: Project, folder: string, id: number, io: Io): Promise<Changed | null> {
+  const { camera } = io;
+  const standing = () => boardOf(project.name, io.root).tasks.find((one) => one.id === id);
+  const task = standing();
+  const change = task?.forged;
+  if (!camera || !task || !change?.ok || !change.checks?.ran || failing(change.checks)) return null;
+  if (!change.checks.steps.some(({ name, ok }) => name === 'build' && ok)) return null;
+  const site = siteOf(folder, id);
+  const not = (why: Unpictured, detail: string | null = null): Pictures => ({
+    ok: false,
+    at: new Date().toISOString(),
+    why,
+    detail,
+  });
+  const take = async (): Promise<Pictures | null> => {
+    // A library or a program for the terminal has a build too, and nobody misses a picture of it.
+    if (!fs.existsSync(site)) return project.site ? not('pages') : null;
+    const base = await begunFrom(folder, task);
+    if (!base) return not('before');
+    const before = beforeOf(folder, base);
+    if (!fs.existsSync(before)) {
+      if (halted()) return null;
+      await fs.promises.rm(path.dirname(before), { recursive: true, force: true });
+      await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to, base), {
+        only: ['build'],
+        built: async (repo) => void (await keepSite(repo, before)),
+      });
+      if (!fs.existsSync(before)) return halted() ? null : not('before');
+    }
+    const now = new Date();
+    await fs.promises.utimes(before, now, now);
+    const made = await picture(before, site, ofTask(folder, id), camera, () => !halted());
+    return halted() ? null : made;
+  };
+  const turn = (drawing.get(folder) ?? Promise.resolve())
+    .then(take)
+    .catch((error: unknown) => not('failed', short(reason(error))));
+  drawing.set(folder, turn);
+  const made = await turn;
+  if (drawing.get(folder) === turn) drawing.delete(folder);
+  await fs.promises.rm(site, { recursive: true, force: true }).catch(() => {});
+  return made && pictured(project.name, id, change.at, made, io.root);
 }
 
 /** What goes on for a project: which task, and which step of the work on it. */
@@ -1285,6 +1366,11 @@ async function once(
   after = await judged();
   after = await again();
   after = await offered();
+  if (after.ok && !halted() && io.camera) {
+    now.step = 'pictures';
+    const drawn = await draw(project, folder, id, io);
+    if (drawn) after = told(drawn);
+  }
   if (!after.ok && after.why === 'gone') await clear();
   return after;
 
@@ -1928,6 +2014,7 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
   trial: (fill, live) => check(fill, {}, live),
   open,
   time: stopwatch,
+  camera: lentNow(),
   ...io,
 });
 
@@ -2086,10 +2173,15 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
   if (!change?.ok || !ours(adminOf(cloneOf(folder), task.id), workOf(folder, task.id))) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to check.'));
   }
-  const done = withScope(project.name, () =>
-    examine(project, folder, task.id, change.at, at),
-  ).finally(() => going.delete(slot));
-  going.set(slot, { id: task.id, step: 'checks', done });
+  const state: Going = { id: task.id, step: 'checks' };
+  const done = withScope(project.name, async () => {
+    const ended = await examine(project, folder, task.id, change.at, at);
+    if (!ended.ok || halted() || !at.camera) return ended;
+    state.step = 'pictures';
+    const drawn = await draw(project, folder, task.id, at);
+    return drawn?.ok ? { ok: true as const, board: drawn.board } : ended;
+  }).finally(() => going.delete(slot));
+  going.set(slot, Object.assign(state, { done }));
   return done;
 }
 
@@ -2189,6 +2281,24 @@ export function page(name: unknown, id: unknown, root = projectsRoot): string | 
   return address;
 }
 
+/**
+ * The preview of the change of a task, as `preview` in github.ts finds it. Null also when the change
+ * is not pushed, and when the main branch has it: then the live page shows it.
+ */
+export async function preview(
+  name: unknown,
+  id: unknown,
+  root = projectsRoot,
+  ask = previewOf,
+): ReturnType<typeof previewOf> {
+  const project = find(name, root);
+  const task = project && boardOf(project.name, root).tasks.find((one) => one.id === id);
+  const change = task?.forged?.ok ? task.forged : undefined;
+  if (!project || !change?.pushed?.ok || change.released?.ok) return null;
+  if (change.opened?.ok && change.opened.end?.as === 'merged') return null;
+  return ask(project.repo, change.pushed.commit);
+}
+
 /** The most pull requests of a project that one look asks GitHub about. */
 const PULLS = 20;
 
@@ -2270,6 +2380,7 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   } catch (error) {
     return no('failed', short(reason(error)));
   }
+  await fs.promises.rm(ofTask(folder, task.id), { recursive: true, force: true }).catch(() => {});
   return forged(project.name, task.id, null, '', root);
 }
 
@@ -2292,7 +2403,13 @@ export async function clear(name: unknown, root = projectsRoot): Promise<number[
   const folder = path.join(root, project.name);
   const clone = cloneOf(folder);
   const gone: number[] = [];
-  for (const task of boardOf(project.name, root).tasks) {
+  const all = boardOf(project.name, root).tasks;
+  // The pictures of a closed task go in any case: they can be taken again, and a change cannot.
+  await sweep(
+    folder,
+    (id) => atWork(folder, id) || all.some((task) => task.id === id && !task.closed),
+  ).catch(() => {});
+  for (const task of all) {
     const change = task.forged;
     if (!task.closed || !change?.ok || !change.pushed?.ok || change.cleared) continue;
     if (atWork(folder, task.id)) continue;

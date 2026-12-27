@@ -1,6 +1,7 @@
 import type { Action } from '../../shared/acting';
 import type { Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
+import { redacted } from './redact';
 import { guided, lend, type Lent, type Skill } from './skill';
 
 /**
@@ -317,6 +318,8 @@ function reason(error: unknown): string {
  * A model whose tool is known to have used up its limit is asked after the others. It is not left
  * out: what is known can be old, and that tool can be the only one that is left.
  *
+ * What a job gets of an answer has no secret in it, by the rules of `redact`.
+ *
  * A job that names a skill gets the guide of that skill in front of its request. The other files
  * of the skill are written into a folder for this job, when it has a tool that reads a file.
  *
@@ -373,17 +376,23 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         const start = Date.now();
         began = true;
         const acts = io.onAction && ((action: Action) => io.onAction?.(engine, action));
-        const { value, usage, week } = await io.engines[engine]({
+        const said = await io.engines[engine]({
           ...given,
           model,
           ...(acts ? { acts } : {}),
         });
+        const { usage, week } = said;
         io.onUsage?.(engine, usage);
         if (week) io.onWeek?.(engine, week);
         io.onSpent?.(engine, null);
         // Noted before the answer is judged: one that cannot be used took as much of the plan.
         took = `${Math.round((Date.now() - start) / 1000)}s${spent(usage)}`;
-        const bad = fits(job.schema, value) ?? job.check?.(value);
+        const misfit = fits(job.schema, said.value);
+        if (misfit) throw new Later(misfit);
+        // A model can quote a key that it read. This is the one way out for an answer, so no job
+        // can keep the key, show it or give it to the next AI.
+        const value = redacted(said.value);
+        const bad = job.check?.(value);
         if (bad) throw new Later(bad);
         io.log(`${model} answered${guide} in ${took}`);
         return { value, by: engine };

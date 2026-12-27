@@ -34,7 +34,13 @@ function way(
   release: Release | null,
   beaconWork?: Forge | null,
 ): ReactNode[] {
-  const [change, checked, read, pulled, shipped] = steps(task, forge, release, beaconWork);
+  const [change, checked, read, pulled, shipped] = steps(task, forge, release, beaconWork) as [
+    Stage,
+    Stage,
+    Stage,
+    Stage,
+    Stage,
+  ];
   const { checks, opened, released } = task.forged;
   const out = shipped.state === 'now' || released?.ok;
   return [

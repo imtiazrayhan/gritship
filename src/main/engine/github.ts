@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Listed, Pulled, Unlisted } from '../../shared/board';
 import { isRecord } from './ask';
 import { json, UPDATE } from './audit';
-import { branchName, isDate, look, type Found, type Kind, type Look } from './board';
+import { branchName, commitName, isDate, look, type Found, type Kind, type Look } from './board';
 import { exec, type ExecResult } from './exec';
 import { git } from './git';
 import { line } from './profile';
@@ -26,7 +26,8 @@ export const DAYS = 14;
 /**
  * All that GritShip has gh read, word for word. `repo` is owner/repo, and `branch` is the name
  * of the main branch. No other word comes from outside, and both are held to a form. `which` is
- * the number of a pull request of GritShip, or the branch that it made for a task. Each call
+ * the number of a pull request of GritShip, or the branch that it made for a task. `commit` is one
+ * that GritShip pushed, and `id` the number that GitHub gave a deployment of it. Each call
  * changes nothing on GitHub. The alerts of secret scanning are not in this list, and must never
  * be: that answer holds the secrets.
  */
@@ -47,6 +48,14 @@ const ASKS = {
   pull: (repo: string, which: string) => [
     ...['pr', 'view', which, '--repo', repo],
     ...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'],
+  ],
+  deployments: (repo: string, commit: string) => [
+    ...['api', '--method', 'GET'],
+    `repos/${repo}/deployments?sha=${commit}&per_page=10`,
+  ],
+  states: (repo: string, id: number) => [
+    ...['api', '--method', 'GET'],
+    `repos/${repo}/deployments/${id}/statuses?per_page=30`,
   ],
 };
 
@@ -280,6 +289,63 @@ export async function pull(
   if (row['state'] === 'OPEN') return { number, head, end: null };
   if (!at || (row['state'] !== 'MERGED' && row['state'] !== 'CLOSED')) return null;
   return { number, head, end: { as: row['state'] === 'MERGED' ? 'merged' : 'closed', at } };
+}
+
+/** The most deployments of one commit that are asked about. A repo can hold several websites. */
+const DEPLOYED = 3;
+
+/** An address that the browser of the user may get: a page of the web, with no sign-in in it. */
+function webPage(value: unknown): string | null {
+  try {
+    const to = new URL(String(value));
+    return to.protocol === 'https:' && !to.username && !to.password ? to.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The preview of a commit that GritShip pushed. A host such as Vercel builds the website from each
+ * branch, and tells GitHub where it stands. Only an app or a person that may write to the repo can
+ * tell GitHub that, so this asks for no switch, as `pull` does. `building` while the host is at it.
+ * Null when GitHub knows of none, when the build failed, or when GitHub gave no answer.
+ */
+export async function preview(
+  repo: string | null,
+  commit: string,
+  bin: string | null = find(),
+): Promise<{ url: string } | 'building' | null> {
+  const to = target(repo);
+  const sha = commitName(commit);
+  if (to.kind !== 'repo' || !sha) return null;
+  const name = `${to.owner}/${to.repo}`;
+  const rows = await read(ASKS.deployments(name, sha), bin);
+  if (!Array.isArray(rows)) return null;
+  const ids = rows
+    .filter(isRecord)
+    // Vercel does not mark its production as such, and only the name tells. That is the live site.
+    .filter((row) => row['sha'] === sha && !/production/i.test(String(row['environment'])))
+    .map((row) => numberOf(row['id']))
+    .filter((id) => id !== null)
+    .slice(0, DEPLOYED);
+  const states = await Promise.all(
+    ids.map(async (id) => {
+      const all = await read(ASKS.states(name, id), bin);
+      const dated = (Array.isArray(all) ? all : []).flatMap((row) => {
+        const at = isRecord(row) ? dateOf(row['created_at']) : null;
+        return isRecord(row) && at
+          ? [{ at, state: row['state'], url: row['environment_url'] }]
+          : [];
+      });
+      return dated.sort(newest)[0];
+    }),
+  );
+  for (const one of states) {
+    const url = one?.state === 'success' ? webPage(one.url) : null;
+    if (url) return { url };
+  }
+  const goesOn: readonly unknown[] = ['pending', 'queued', 'in_progress'];
+  return states.some((one) => one && goesOn.includes(one.state)) ? 'building' : null;
 }
 
 /** The failed runs of GitHub Actions on the main branch. */

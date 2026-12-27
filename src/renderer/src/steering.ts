@@ -276,6 +276,7 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   release: 'GritShip releases the change and looks at the live page',
   trial: 'your script tests the live site after the release',
   open: 'GritShip makes the pull request on GitHub',
+  pictures: 'GritShip takes the pictures of the website before and after the change',
 };
 
 /** The same for the agent that does it: Beacon writes content where Forge changes code. */

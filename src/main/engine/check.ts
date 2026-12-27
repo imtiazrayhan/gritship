@@ -408,6 +408,8 @@ export interface Gate {
 }
 
 interface Opening {
+  /** Passes on to each host of the internet. `dial` refuses this Mac and its network. */
+  any?: boolean;
   /** Says in words that a host cannot be reached, where the gate would only hang up. */
   says?: boolean;
   /** Connects to a host. */
@@ -442,7 +444,7 @@ export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, 
 
 export function openGate(
   hosts: readonly string[],
-  { says = false, dial = connect, wait = 10_000 }: Opening = {},
+  { any = false, says = false, dial = connect, wait = 10_000 }: Opening = {},
 ): Promise<Gate> {
   const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
@@ -468,13 +470,14 @@ export function openGate(
       );
       return;
     }
-    const host = known.find((one) => one === ask.url);
-    if (!host) {
+    const host = any ? ask.url : known.find((one) => one === ask.url);
+    // An address of IPv6 stands in brackets.
+    const [, name, port] = /^\[?([^[\]]+)\]?:(\d{1,5})$/.exec(host ?? '') ?? [];
+    if (!name || Number(port) > 65535) {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
     met ??= false;
-    const [name = '', port] = host.split(':');
     const far = dial(name, Number(port));
     hold(far);
     // macOS itself goes on for more than a minute.
@@ -1001,6 +1004,8 @@ export interface Asked {
    * step is marked so, and the checks go on. Without it, the checks end at the first failure.
    */
   alone?: (name: string) => Promise<boolean>;
+  /** Gets the copy of the repo after its build passed, before the copy goes. */
+  built?: (repo: string) => Promise<void>;
 }
 
 /**
@@ -1141,6 +1146,8 @@ export async function check(
         const ok = did.code === 0;
         if (!ok && (await crowded(did.out, did.err))) return no('space');
         const secs = Math.round((Date.now() - began) / 1000);
+        // What is made of the build is no part of the checks, and must not end them.
+        if (ok && name === 'build') await asked.built?.(repo).catch(() => {});
         // A script that fails without the change too says nothing about the change. When that
         // cannot be learned, the failure counts as one of the change.
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;

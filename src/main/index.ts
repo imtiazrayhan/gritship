@@ -53,6 +53,7 @@ import {
   mend,
   page,
   patch,
+  preview,
   publish,
   recheck,
   revise,
@@ -100,6 +101,7 @@ import {
   talk,
   type Doors,
 } from './engine/mailbox';
+import { lend, pairs } from './engine/pictures';
 import { follow, strain } from './engine/power';
 import { correct } from './engine/profile';
 import { list, remove as removeProject } from './engine/project';
@@ -144,6 +146,7 @@ import { endings, kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
+import { camera } from './camera';
 import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
 import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
@@ -379,9 +382,10 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
 
 /**
  * Opens an address in the program of the user that it is for: the browser, or the mail program.
- * False when there is none to open. Nothing else here opens an address, and the engine makes
+ * False when there is none to open. Nothing else here opens an address, and the engine gives
  * each one that this gets: the page of the app gives no part of it. Some come out of a file that
- * can be changed by hand, or from an AI, so the kind of address is looked at once more here.
+ * can be changed by hand, from an AI, or from GitHub, so the kind of address is looked at once
+ * more here.
  */
 async function open(address: string | null): Promise<boolean> {
   if (!address || !opensOutside(address)) return false;
@@ -444,6 +448,8 @@ const tidyWork = (name: unknown) =>
 
 function start(): void {
   shutIn(session.defaultSession);
+  // Only the app can open a window, and Forge is started from many places of the engine.
+  lend(camera);
   powerMonitor.on('shutdown', () => ending.now());
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
 
@@ -569,9 +575,19 @@ function start(): void {
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));
+  answer('forge:pictures', (name, id) => pairs(name, id));
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  // The page gets no address: it hears that there is a preview, and asks to have it opened.
+  answer('forge:preview', async (name, id) => {
+    const found = await preview(name, id);
+    return found && typeof found === 'object' ? 'ready' : found;
+  });
+  answer('forge:visit', async (name, id) => {
+    const found = await preview(name, id);
+    return open(found && typeof found === 'object' ? found.url : null);
+  });
   answer('forge:reveal', (name, id) => revealWorktree(name, id));
   answer('forge:folder', (name, id) => launchWorktree(name, id));
   answer('activity:known', (name) => activityOf(name));

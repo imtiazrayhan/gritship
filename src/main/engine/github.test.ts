@@ -11,7 +11,18 @@ import type { Unlisted } from '../../shared/board';
 import { add, reads, run } from './agents';
 import type { Job } from './ask';
 import { known as boardOf, type Look } from './board';
-import { ALERTS, alerts, ISSUES, issues, pull, reason, runs, RUNS, type Io } from './github';
+import {
+  ALERTS,
+  alerts,
+  ISSUES,
+  issues,
+  preview,
+  pull,
+  reason,
+  runs,
+  RUNS,
+  type Io,
+} from './github';
 import { LOOKS } from './radar';
 import { turnGithub } from './services';
 
@@ -41,7 +52,7 @@ const fs = require('node:fs');
 const call = { args: process.argv.slice(2), cwd: process.cwd(), env: process.env };
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(call) + '\\n');
 const all = JSON.parse(fs.readFileSync(${JSON.stringify(answer)}, 'utf8'));
-const { out = '', err = '', code = 0 } = all[process.argv[2]] ?? all;
+const { out = '', err = '', code = 0 } = all[process.argv.at(-1)] ?? all[process.argv[2]] ?? all;
 process.stdout.write(out);
 process.stderr.write(err);
 process.exitCode = code;
@@ -680,6 +691,119 @@ describe('the pull request of a change', () => {
     for (const repo of [null, 'https://example.com', 'https://gitlab.com/owner/thing']) {
       expect(await pull(repo, 12, bin)).toBeNull();
     }
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe('the preview of a pushed change', () => {
+  const sha = 'a'.repeat(40);
+  const list = `repos/owner/thing/deployments?sha=${sha}&per_page=10`;
+  const of = (id: number) => `repos/owner/thing/deployments/${id}/statuses?per_page=30`;
+  // As Vercel has it: also its production has `production_environment` false.
+  const made = (id: number, environment = 'Preview') => ({
+    id,
+    sha,
+    environment,
+    production_environment: false,
+  });
+  const url = 'https://thing-git-task-3.vercel.app/';
+  const state = (state: string, at = '10:00', environment_url: unknown = url) => ({
+    state,
+    environment_url,
+    created_at: `2026-12-24T${at}:00Z`,
+  });
+  /** Has GitHub know these deployments, each with its states. */
+  const hosted = (...all: [ReturnType<typeof made>, unknown[]][]) =>
+    fs.writeFileSync(
+      answer,
+      JSON.stringify({
+        [list]: { out: JSON.stringify(all.map(([one]) => one)) },
+        ...Object.fromEntries(
+          all.map(([{ id }, states]) => [of(id), { out: JSON.stringify(states) }]),
+        ),
+      }),
+    );
+
+  it('is found by its commit, with calls that change nothing', async () => {
+    hosted([made(7), [state('success')]]);
+
+    expect(await preview(REPO, sha, bin)).toEqual({ url });
+    expect(calls().map(({ args }) => args)).toEqual([
+      ['api', '--method', 'GET', list],
+      ['api', '--method', 'GET', of(7)],
+    ]);
+  });
+
+  it('goes by the newest state, in whatever order GitHub gives them', async () => {
+    const [first, last] = [state('pending', '10:00'), state('success', '10:05')];
+    for (const states of [
+      [first, last],
+      [last, first],
+    ]) {
+      hosted([made(7), states]);
+      expect(await preview(REPO, sha, bin)).toEqual({ url });
+    }
+    for (const now of ['pending', 'queued', 'in_progress']) {
+      hosted([made(7), [state(now, '10:05'), state('success', '10:00')]]);
+      expect(await preview(REPO, sha, bin), now).toBe('building');
+    }
+    for (const now of ['failure', 'error', 'inactive']) {
+      hosted([made(7), [state(now)]]);
+      expect(await preview(REPO, sha, bin), now).toBeNull();
+    }
+  });
+
+  it('is never the live site, and never the page of another commit', async () => {
+    hosted([made(7, 'Production – thing'), [state('success')]]);
+    expect(await preview(REPO, sha, bin)).toBeNull();
+    hosted([{ ...made(7), sha: 'b'.repeat(40) }, [state('success')]]);
+    expect(await preview(REPO, sha, bin)).toBeNull();
+    // The site beside it is a preview all the same.
+    hosted([made(8, 'Production'), [state('success')]], [made(7), [state('success')]]);
+    expect(await preview(REPO, sha, bin)).toEqual({ url });
+  });
+
+  it('takes the site that is ready, when a repo holds several', async () => {
+    hosted([made(8), [state('pending')]], [made(7), [state('success')]]);
+    expect(await preview(REPO, sha, bin)).toEqual({ url });
+  });
+
+  it('gives the browser of the user a page of the web and nothing else', async () => {
+    for (const bad of [
+      'http://thing.example/',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'https://name:word@thing.example/',
+      'thing.example',
+      '',
+      null,
+      7,
+    ]) {
+      hosted([made(7), [state('success', '10:00', bad)]]);
+      expect(await preview(REPO, sha, bin), String(bad)).toBeNull();
+    }
+  });
+
+  it('is nothing when GitHub has none, gives no answer, or answers in another form', async () => {
+    hosted();
+    expect(await preview(REPO, sha, bin)).toBeNull();
+    gh({ code: 4, err: 'To get started with GitHub CLI, please run:  gh auth login' });
+    expect(await preview(REPO, sha, bin)).toBeNull();
+    for (const bad of [{}, [null], [{ ...made(7), id: '7' }], [{ ...made(7), id: -1 }]]) {
+      rows(bad);
+      expect(await preview(REPO, sha, bin), JSON.stringify(bad)).toBeNull();
+    }
+    hosted([made(7), [null, { state: 'success', environment_url: url, created_at: 'soon' }]]);
+    expect(await preview(REPO, sha, bin)).toBeNull();
+  });
+
+  it('starts nothing without gh, a repo on GitHub or the name of a commit', async () => {
+    hosted([made(7), [state('success')]]);
+
+    expect(await preview(REPO, sha, null)).toBeNull();
+    expect(await preview(null, sha, bin)).toBeNull();
+    expect(await preview('https://gitlab.com/owner/thing', sha, bin)).toBeNull();
+    expect(await preview(REPO, `${sha}&per_page=100`, bin)).toBeNull();
     expect(calls()).toEqual([]);
   });
 });

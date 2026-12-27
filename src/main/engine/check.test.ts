@@ -949,6 +949,22 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci', 'lint', 'typecheck', 'test']);
   });
 
+  it('hands over the copy after a build that passed, and lets nothing of that end the checks', async () => {
+    const there: boolean[] = [];
+    const built = vi.fn((repo: string) => {
+      there.push(fs.existsSync(path.join(repo, 'package.json')));
+      return Promise.reject(new Error('no room'));
+    });
+    const good = runner({});
+    expect(await check(full, good.io, undefined, { built })).toMatchObject({ ran: true, left: [] });
+    expect(there).toEqual([true]);
+    expect(fs.existsSync(String(built.mock.calls[0]?.[0]))).toBe(false);
+
+    await check(full, runner({ build: { code: 1 } }).io, undefined, { built });
+    await check(full, runner({}).io, undefined, { built, only: ['test'] });
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
   it('takes a failure as one of the change when nobody can say whether it is', async () => {
     const { io } = runner({ lint: { code: 1 } });
 
@@ -1871,6 +1887,58 @@ describe.skipIf(!online)('gate', () => {
       door.close();
       far.close();
       other.close();
+    }
+  });
+
+  it('passes on to any host when it is opened to all, and still asks for its word', async () => {
+    const far = await serving('far');
+    const called: string[] = [];
+    const door = await openGate([], {
+      any: true,
+      says: true,
+      dial: (host, port) => {
+        called.push(`${host} ${port}`);
+        return net.connect(far.port, '127.0.0.1');
+      },
+    });
+
+    try {
+      for (const host of ['a.example:443', '[2606:4700::1111]:8443']) {
+        expect(await through(door.port, connectTo(host, door), 'hello')).toBe(
+          'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+        );
+      }
+      expect(called).toEqual(['a.example 443', '2606:4700::1111 8443']);
+      expect(
+        await through(door.port, connectTo('a.example:443', { pass: 'guess' }), 'hello'),
+      ).toMatch(/^HTTP\/1\.1 407 /);
+      for (const host of ['a.example', 'a.example:', 'a.example:65536', ':443', '[]:443']) {
+        expect(await through(door.port, connectTo(host, door), 'hello'), host).toMatch(
+          /^HTTP\/1\.1 40[03] /,
+        );
+      }
+      expect(called).toHaveLength(2);
+    } finally {
+      door.close();
+      far.close();
+    }
+  });
+
+  it('reaches nothing on this Mac when it is opened to all', async () => {
+    const far = await serving('far');
+    const door = await openGate([], { any: true, says: true });
+
+    try {
+      for (const host of ['127.0.0.1', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0']) {
+        expect(
+          await through(door.port, connectTo(`${host}:${far.port}`, door), 'hello'),
+          host,
+        ).toBe('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      }
+      expect(door.inner()).toBe(true);
+    } finally {
+      door.close();
+      far.close();
     }
   });
 

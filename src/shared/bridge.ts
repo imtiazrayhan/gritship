@@ -6,7 +6,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
 import type { Finding } from './doctor';
-import type { Forge, Forging, Patch } from './forge';
+import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
 import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
 import type { Prefs } from './prefs';
@@ -165,6 +165,8 @@ export interface Bridge {
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */
     patch(name: string, id: number, file: string): Promise<Patch>;
+    /** The pictures of the change of a task, in the order in which the task names their pages. */
+    pictures(name: string, id: number): Promise<Pair[]>;
     /** Commits the change of a task and pushes its branch to GitHub. No AI is asked. */
     push(name: string, id: number): Promise<Forging>;
     /**
@@ -172,6 +174,10 @@ export interface Bridge {
      * which one is made for its pushed branch. False when the task has no pushed change.
      */
     page(name: string, id: number): Promise<boolean>;
+    /** Asks GitHub for the preview of the pushed change of a task. */
+    preview(name: string, id: number): Promise<Preview>;
+    /** Opens that preview in the browser of the user. False when there is none to open. */
+    visit(name: string, id: number): Promise<boolean>;
     /** Reveals the Forge worktree folder of a task in Finder. */
     reveal(name: string, id: number): Promise<boolean>;
     /** Opens the Forge worktree folder of a task on this Mac. */

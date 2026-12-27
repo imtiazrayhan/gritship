@@ -37,7 +37,8 @@ function fileAt(address: string): string | null {
 }
 
 const read = (page: string) => fs.readFileSync(path.join(site, page), 'utf8');
-const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((found) => found[1]);
+const all = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].map((found) => found[1] ?? '');
 const one = (text: string, pattern: RegExp) => text.match(pattern)?.[1] ?? null;
 
 /** What a page links to or loads. A picture that is written into the page itself is no link. */
