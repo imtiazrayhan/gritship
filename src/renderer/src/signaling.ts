@@ -277,6 +277,10 @@ export function unopened(what: 'mail' | 'page'): string {
     : 'There is no page to open. The draft is not in the file signal.json any more, or the file cannot be read.';
 }
 
+/** Said of a draft whose text is not in the link of a mail program. */
+export const TOO_LONG =
+  'The text of this email is too long for a link, so your mail program opens with an empty message. Copy the text from here.';
+
 /** Who a draft is for: the person, or the site when its page gave no name. */
 export function whom(draft: Pick<Draft, 'name' | 'site'>): string {
   return draft.name || draft.site;

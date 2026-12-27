@@ -75,6 +75,8 @@ export interface Draft {
    * to no mail program before the owner has looked. Not there on a draft that is closed.
    */
   tried?: Tried;
+  /** True for a draft whose text does not fit into the link that opens a mail program. */
+  long?: true;
 }
 
 /** Why Signal added nothing. */

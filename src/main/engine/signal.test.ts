@@ -1645,6 +1645,30 @@ describe('letter', () => {
     });
   });
 
+  it('leaves the text out of a link that would be too long, and says so of the draft', () => {
+    const root = projects();
+    const long = (body: string) => put(root, { drafts: [old(1, { body })], last: null });
+    // Of a script that is not Latin, a letter takes six or nine places, and a face twelve.
+    for (const sign of ['\u0436', '\u4f60', '\u{1f44b}']) {
+      long(sign.repeat(BODY));
+      expect(opened(letter('thing', 1, root))).toEqual({
+        protocol: 'mailto:',
+        to: 'someone@old1.example.net',
+        fields: [['subject', 'A tool for your list']],
+        hash: '',
+      });
+      expect(known('thing', root, noon).drafts[0]).toMatchObject({
+        long: true,
+        body: sign.repeat(BODY),
+      });
+    }
+    // The longest text in English fits.
+    long('Two w'.repeat(BODY / 5));
+    expect(letter('thing', 1, root)?.length).toBeLessThan(6000);
+    expect(opened(letter('thing', 1, root)).fields).toHaveLength(2);
+    expect(known('thing', root, noon).drafts[0]).not.toHaveProperty('long');
+  });
+
   // Some mail programs read a plus sign in a link as a space, also in the address. Written as
   // a code, it is a plus sign to all of them.
   it('writes no plus sign as it is, so that none can be read as a space', () => {

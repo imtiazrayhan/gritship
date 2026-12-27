@@ -248,6 +248,15 @@ describe('Reach', () => {
     expect(html.indexOf('It may be out.')).toBeGreaterThan(html.indexOf('Person 1'));
     expect(html.indexOf('Person 1')).toBeGreaterThan(html.indexOf('Person 2'));
   });
+  it('says that a mail program opens without the text of a draft that is too long for a link', () => {
+    const words = 'your mail program opens with an empty message';
+
+    expect(drawn(signal([draft(1, { long: true })]))).toContain(words);
+    expect(drawn(signal([draft(1)]))).not.toContain(words);
+    // No mail program opens for these.
+    expect(drawn(signal([draft(1, { long: true, closed })]))).not.toContain(words);
+  });
+
   it('offers no way to send a draft that can be out already, but for one that sends nothing twice', () => {
     const tried = (through: 'gmail' | 'resend') => {
       const html = renderToStaticMarkup(

@@ -18,6 +18,7 @@ import {
   sends,
   standing,
   titled,
+  TOO_LONG,
 } from './signaling';
 
 /** What the user can do with a draft. The app is told its number, and never an address. */
@@ -313,6 +314,9 @@ export function Letter({
               Dismiss
             </button>
           </div>
+        )}
+        {draft.long && !draft.closed && !draft.tried && !editing && (
+          <p className="note">{TOO_LONG}</p>
         )}
         {/* Below the first button, and not in its place: the second click of a double click must
             not land on the button that sends. */}

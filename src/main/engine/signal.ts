@@ -47,7 +47,7 @@ export const PER_DAY = 5;
 export const WAITING = 10;
 /** The letters of a subject. */
 export const SUBJECT = 90;
-/** The letters of a body. A short mail gets read, and the draft has to fit into a `mailto:` link. */
+/** The letters of a body. A short mail gets read. */
 export const BODY = 1000;
 const NAME = 80;
 const WHY = 400;
@@ -698,9 +698,10 @@ const signalOf = (folder: string, now: Date, last?: Sought): Signal => {
   const project = { name: path.basename(folder) };
   return {
     // While an email is on its way, its try stands on the record already and has no end yet.
-    drafts: (saved?.drafts ?? []).map((draft) =>
-      outgoing.get(nameOf(project, draft)) === 'busy' ? untried(draft) : draft,
-    ),
+    drafts: (saved?.drafts ?? []).map((draft) => ({
+      ...(outgoing.get(nameOf(project, draft)) === 'busy' ? untried(draft) : draft),
+      ...(!draft.closed && !linkOf(draft).whole && { long: true as const }),
+    })),
     last: last ?? saved?.last ?? null,
     running: running.has(folder),
     room: saved ? roomOf(saved.drafts, now) : 0,
@@ -984,6 +985,26 @@ function draftAt(name: unknown, id: unknown, root: string) {
 const field = (words: string) => encodeURIComponent(words.replace(/\p{Cs}/gu, '\ufffd'));
 
 /**
+ * The longest `mailto:` link that GritShip makes, as long as the longest one to GitHub. No mail
+ * program says how long a link may be, and a letter that is not Latin takes six places in one or
+ * more.
+ */
+const LINKED = 6000;
+
+/**
+ * The `mailto:` link of a draft, and whether its text is in it. A text that does not fit is left
+ * out whole: the owner sees an empty mail at once, and could send one that ends in the middle.
+ */
+function linkOf(draft: Pick<Draft, 'email' | 'subject' | 'body'>) {
+  // The lines of a mail end with two characters.
+  const body = draft.body.replaceAll('\n', '\r\n');
+  const start = `mailto:${draft.email.replaceAll('+', '%2B')}?subject=${field(draft.subject)}`;
+  const link = `${start}&body=${field(body)}`;
+  const whole = link.length <= LINKED;
+  return { link: whole ? link : start, whole };
+}
+
+/**
  * The `mailto:` link that opens a waiting draft in the mail program of the owner, or null. A
  * draft that was sent, that GritShip sends now, or that can have gone out in an earlier try has no
  * link, so that it cannot go to the same person twice, and one that was dismissed is not wanted.
@@ -995,10 +1016,7 @@ export function letter(name: unknown, id: unknown, root = projectsRoot): string 
   if (!found || found.draft.closed || found.draft.tried) return null;
   const { project, draft } = found;
   if (outgoing.has(nameOf(project, draft))) return null;
-  // The lines of a mail end with two characters.
-  const body = draft.body.replaceAll('\n', '\r\n');
-  const to = draft.email.replaceAll('+', '%2B');
-  return `mailto:${to}?subject=${field(draft.subject)}&body=${field(body)}`;
+  return linkOf(draft).link;
 }
 
 /**
