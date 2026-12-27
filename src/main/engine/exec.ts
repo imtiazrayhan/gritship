@@ -34,6 +34,11 @@ export interface ExecOptions {
    */
   last?: number;
   /**
+   * Gets each whole line of the standard output as it comes. A tool that works for minutes
+   * says in its lines what it does now. What this throws is dropped.
+   */
+  heard?: (line: string) => void;
+  /**
    * Stop what the program started when the program itself ends. A script of a repo can leave
    * a server behind. It would run on with nobody to stop it, and hold the step open.
    */
@@ -287,6 +292,7 @@ export function exec(
     soft = false,
     last,
     sweep = false,
+    heard,
   }: ExecOptions = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
@@ -369,7 +375,22 @@ export function exec(
     if (sweep) child.on('exit', kill);
 
     // Decoded as text by the stream, or a character that arrives in two pieces is lost.
-    child.stdout.setEncoding('utf8').on('data', (text: string) => (out = kept(out + text)));
+    // The end of the output that is no whole line yet.
+    let open = '';
+    const hear = (line: string) => {
+      try {
+        heard?.(line);
+      } catch {
+        // The one that listens failed. The program and its result are not its to end.
+      }
+    };
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      out = kept(out + text);
+      if (!heard) return;
+      const lines = (open + text).split('\n');
+      open = lines.pop() ?? '';
+      lines.forEach(hear);
+    });
     child.stderr.setEncoding('utf8').on('data', (text: string) => (err = kept(err + text)));
     // A program that ends without reading its input is no failure of ours.
     child.stdin.on('error', () => {});
@@ -383,6 +404,8 @@ export function exec(
     });
     // Not at 'exit': what the program started can still run then, and holds its output open.
     child.on('close', (exit) => {
+      // A last line that no line break ended.
+      if (open) hear(open);
       release();
       if (quitting) return;
       if (cancelled) {

@@ -1,5 +1,6 @@
 import { working, type Screen } from './desk';
 import { Going, Itself, LookNow, Rounds } from './Lead';
+import { Now } from './Now';
 import { Columns, Head, Panel, Said, Stats } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, spare } from './steering';
@@ -34,6 +35,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
         )}
         {told && <LookNow {...told} paused={works.reading} look={acts.look} />}
       </Head>
+      <Now state={state} only="helm" />
       {told ? (
         <Going {...told} said={said.helm ?? null} />
       ) : (

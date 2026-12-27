@@ -137,6 +137,25 @@ describe('ask', () => {
     async () => ({ value, usage });
   const yes = { value: { ok: true }, usage: null };
 
+  it('passes on what the tool of a job does while it works, with the name of the tool', async () => {
+    const heard: unknown[] = [];
+    const engines: Io['engines'] = {
+      agy: async (j) => {
+        j.acts?.({ does: 'reads', on: 'src/a.ts' });
+        j.acts?.({ does: 'edits', on: 'src/a.ts' });
+        return yes;
+      },
+      claude: answers({ ok: true }),
+    };
+
+    await ask(job, io(engines, { onAction: (engine, action) => heard.push([engine, action]) }));
+
+    expect(heard).toEqual([
+      ['agy', { does: 'reads', on: 'src/a.ts' }],
+      ['agy', { does: 'edits', on: 'src/a.ts' }],
+    ]);
+  });
+
   it('gives the job to the first model, and says who answered', async () => {
     const calls: string[][] = [];
     const engines: Io['engines'] = {

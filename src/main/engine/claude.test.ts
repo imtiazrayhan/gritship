@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Later, type Job } from './ask';
-import { claude } from './claude';
+import { acted, claude } from './claude';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -80,11 +80,88 @@ const schema: Job['schema'] = {
 };
 const job: Job & { model: string } = { prompt: 'Is it done?', schema, model: 'claude-opus-5-6' };
 
+/** A line of Claude Code for a tool that the model starts, as version 2.1.358 printed it. */
+const uses = (name: string, input: object) => ({
+  type: 'assistant',
+  message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name, input }] },
+});
+
+describe('acted', () => {
+  const at = '/work/task-1';
+  const said = (name: string, input: object) => acted(JSON.stringify(uses(name, input)), at);
+
+  it('says which file the tool reads, edits or writes, by its path from the folder', () => {
+    expect(said('Read', { file_path: `${at}/src/a.ts` })).toEqual({
+      does: 'reads',
+      on: 'src/a.ts',
+    });
+    expect(said('Edit', { file_path: `${at}/src/a.ts`, old_string: 'a', new_string: 'b' })).toEqual(
+      {
+        does: 'edits',
+        on: 'src/a.ts',
+      },
+    );
+    expect(said('Write', { file_path: `${at}/NOTES.md`, content: 'x' })).toEqual({
+      does: 'writes',
+      on: 'NOTES.md',
+    });
+  });
+
+  it('says that the tool searches, and names no one thing for that', () => {
+    expect(said('Grep', { pattern: 'hello' })).toEqual({ does: 'searches', on: null });
+    expect(said('Glob', { pattern: '**/*.ts' })).toEqual({ does: 'searches', on: null });
+    expect(said('WebSearch', { query: 'a secret of the owner' })).toEqual({
+      does: 'asks',
+      on: null,
+    });
+  });
+
+  it('names a page that the tool fetches by its host alone', () => {
+    expect(said('WebFetch', { url: 'https://www.example.com/a?b=1', prompt: 'x' })).toEqual({
+      does: 'opens',
+      on: 'www.example.com',
+    });
+    expect(said('WebFetch', { url: 'no address' })).toBeNull();
+  });
+
+  it('says nothing of a file outside the folder, of the answer, and of any other line', () => {
+    expect(said('Read', { file_path: '/skills/forge/guide.md' })).toBeNull();
+    expect(said('StructuredOutput', { ok: true })).toBeNull();
+    expect(said('Read', {})).toBeNull();
+    expect(acted(JSON.stringify(limit({})), at)).toBeNull();
+    expect(acted(ending({ is_error: false, result: 'a "tool_use" in passing' }), at)).toBeNull();
+    expect(acted('{"type":"assistant","message":{"content":[{"type":"tool_use"', at)).toBeNull();
+    expect(acted('', at)).toBeNull();
+  });
+});
+
 describe('claude', () => {
   afterEach(() => {
     for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
     delete process.env['ANTHROPIC_API_KEY'];
     vi.unstubAllEnvs();
+  });
+
+  it('says what the tool does while it works on a job', async () => {
+    const cwd = temp('gritship-work-');
+    const program = stand(
+      lines(
+        uses('Read', { file_path: path.join(cwd, 'src', 'a.ts') }),
+        uses('Grep', { pattern: 'hello' }),
+        uses('Edit', { file_path: path.join(cwd, 'src', 'a.ts') }),
+        { type: 'result', is_error: false, structured_output: { ok: true } },
+      ),
+    );
+    const heard: unknown[] = [];
+
+    const reply = await claude({ ...job, cwd, acts: (action) => heard.push(action) }, program.bin);
+
+    expect(reply.value).toEqual({ ok: true });
+    expect(heard).toEqual([
+      { does: 'reads', on: 'src/a.ts' },
+      { does: 'searches', on: null },
+      { does: 'edits', on: 'src/a.ts' },
+    ]);
   });
 
   it('starts Claude Code in restricted mode, with the tools of the job and no others', async () => {

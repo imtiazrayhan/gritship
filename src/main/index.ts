@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, Tray } from 'electron';
 import { basename, join } from 'node:path';
+import { acting, onActing } from './engine/acting';
 import { known as activityOf } from './engine/activity';
 import {
   add as addAgent,
@@ -95,7 +96,7 @@ import {
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
 import { usageSummary } from './engine/usage';
-import { notifyChanged } from './events';
+import { notifyActing, notifyChanged } from './events';
 import {
   correct as correctLogin,
   lasts,
@@ -437,6 +438,7 @@ function start(): void {
     return next;
   });
   answer('usage:known', () => usageSummary());
+  answer('acting:known', (name) => acting(name));
   // The name of a project is only compared with the names on the disk. What names a conversation
   // is checked where it is read, and a conversation that does not name the project is not opened.
   answer('mailbox:known', (name) => mailboxOf(name, doors));
@@ -464,6 +466,8 @@ function start(): void {
   onUntried((claude) => {
     if (readPrefs().notifications) deliverNotice(untriedNotice(claude), showWindow);
   });
+  // What an agent does at this moment goes to the page as it changes.
+  onActing((project) => notifyActing(project, acting(project)));
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,
   // with or without a window. Where the owner switched that on too, it has Beacon and Signal run

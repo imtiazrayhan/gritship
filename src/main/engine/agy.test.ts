@@ -3,7 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agy, answer, LIST, listed, proven, rules, tested, unfit, untried, used } from './agy';
+import {
+  acted,
+  agy,
+  answer,
+  LIST,
+  listed,
+  proven,
+  rules,
+  tested,
+  unfit,
+  untried,
+  used,
+} from './agy';
 import { Later, OUT, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
@@ -66,6 +78,55 @@ function stand(result: unknown = { status: 'SUCCESS', structured_output: { ok: t
     keys: () => seen('keys').trim(),
   };
 }
+
+/** A line of agy for a tool that the model starts or has ended, as agy of December 2026 printed it. */
+const step = (tool: string, file: string, state = 'ACTIVE') =>
+  JSON.stringify({
+    event: 'step_update',
+    step_update: {
+      step_index: 2,
+      state,
+      step_type: 'tool',
+      tool_name: tool,
+      tool_info: { name: tool, parameters: { Path: file } },
+    },
+  });
+
+describe('acted', () => {
+  const at = '/work/task-1';
+
+  it('says which file the tool reads, edits or writes, by its path from the folder', () => {
+    expect(acted(step('read_file', `${at}/src/a.ts`), at)).toEqual({
+      does: 'reads',
+      on: 'src/a.ts',
+    });
+    expect(acted(step('edit_file', `${at}/src/a.ts`), at)).toEqual({
+      does: 'edits',
+      on: 'src/a.ts',
+    });
+    expect(acted(step('write_file', `${at}/NOTES.md`), at)).toEqual({
+      does: 'writes',
+      on: 'NOTES.md',
+    });
+  });
+
+  it('says nothing of a tool that has ended, of a file outside the folder, and of any other line', () => {
+    expect(acted(step('read_file', `${at}/src/a.ts`, 'DONE'), at)).toBeNull();
+    expect(acted(step('read_file', '/skills/forge/guide.md'), at)).toBeNull();
+    expect(acted(step('ask_question', `${at}/a.ts`), at)).toBeNull();
+    expect(
+      acted(
+        JSON.stringify({
+          event: 'step_update',
+          step_update: { state: 'ACTIVE', step_type: 'agent_response', text_delta: '"tool_name"' },
+        }),
+        at,
+      ),
+    ).toBeNull();
+    expect(acted('{"event":"step_update","step_update":{"tool_name"', at)).toBeNull();
+    expect(acted('', at)).toBeNull();
+  });
+});
 
 const BASICS = ['command(*)', 'mcp(*)', 'execute_url(*)', 'read_url(*)'];
 
@@ -407,6 +468,38 @@ describe('agy', () => {
     schema,
     model: 'gemini-4-neon-high',
   };
+
+  it('says what the tool does while it works on a job', async () => {
+    const program = stand();
+    const cwd = temp('gritship-work-');
+    const file = path.join(cwd, 'src', 'a.ts');
+    // The stream of a job that read a file and then changed it.
+    fs.writeFileSync(
+      path.join(path.dirname(program.bin), 'answer'),
+      [
+        step('read_file', file),
+        step('read_file', file, 'DONE'),
+        step('edit_file', file),
+        JSON.stringify({
+          event: 'result',
+          result: { status: 'SUCCESS', structured_output: { ok: true } },
+        }),
+        '',
+      ].join('\n'),
+    );
+    const heard: unknown[] = [];
+
+    const reply = await agy(
+      { ...job, cwd, tools: ['Read', 'Edit'], edit: true, acts: (action) => heard.push(action) },
+      program.bin,
+    );
+
+    expect(reply.value).toEqual({ ok: true });
+    expect(heard).toEqual([
+      { does: 'reads', on: 'src/a.ts' },
+      { does: 'edits', on: 'src/a.ts' },
+    ]);
+  });
 
   it('starts agy under the deny rules of the job, and never in auto mode', async () => {
     const program = stand();

@@ -2,6 +2,7 @@
 // stands above the screens, so that a change of the screen loses nothing: no run that goes on, no
 // answer that is on its way, and no word about an email that may be out. It is no part of React,
 // so it can be tested without a window. Project.tsx opens one for each project.
+import type { Acting } from '../../shared/acting';
 import type { Entry } from '../../shared/activity';
 import type { Agent, Agents, Kept, Often, Source, Words } from '../../shared/agents';
 import type { AiState } from '../../shared/ai';
@@ -153,6 +154,11 @@ export interface State {
    * and has it on no record, so the facts forget it at the next look.
    */
   ends?: Ends;
+  /**
+   * What the agents do at this moment, as their AI tools say it. The app sends it each time one
+   * does something else than before. Not there before the app said it.
+   */
+  acting?: Acting;
 }
 
 /** What the user can have done. A promise of a boolean is true when it was done, so that a form knows when to empty. */
@@ -367,6 +373,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
   let stamp = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopPush: (() => void) | undefined;
+  let stopActing: (() => void) | undefined;
 
   const set = (next: Partial<State>) => {
     state = { ...state, ...next };
@@ -464,6 +471,11 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
 
   /** Asks once for what only the user changes, here. */
   const first = () => {
+    // A job can run already, and its tool says only what it does next.
+    void app.acting?.known(name).then(
+      (acting) => set({ acting }),
+      () => {},
+    );
     // Without one of these the page shows no switch, and the engine reads the file by itself.
     void app.release.known(name).then(
       (release) => set({ facts: { ...state.facts, release } }),
@@ -963,6 +975,9 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         stopPush = app.events?.onChanged((changed) => {
           if (!changed || changed === name) glance();
         });
+        stopActing = app.events?.onActing?.((changed, acting) => {
+          if (changed === name) set({ acting });
+        });
       }
       return () => {
         listeners.delete(heard);
@@ -970,6 +985,8 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           clearInterval(timer);
           stopPush?.();
           stopPush = undefined;
+          stopActing?.();
+          stopActing = undefined;
         }
       };
     },

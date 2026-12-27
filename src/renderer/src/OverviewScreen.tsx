@@ -12,6 +12,7 @@ import { working, type Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
 import { FirstRun } from './FirstRun';
+import { Now } from './Now';
 import './overview.css';
 import {
   Badge,
@@ -189,6 +190,7 @@ export function OverviewScreen({
           </a>
         )}
       </Head>
+      <Now state={state} />
       {known && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
       {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
       {blank ? (

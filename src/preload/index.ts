@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { Acting } from '../shared/acting';
 import type { Bridge } from '../shared/bridge';
 
 // The page reaches the system only through what is listed here. Each entry asks the main
@@ -117,6 +118,18 @@ const bridge: Bridge = {
       ipcRenderer.on('gritship:changed', handle);
       return () => ipcRenderer.removeListener('gritship:changed', handle);
     },
+    onActing: (listener) => {
+      const handle = (_event: Electron.IpcRendererEvent, project: unknown, acting: unknown) => {
+        if (typeof project === 'string' && acting && typeof acting === 'object') {
+          listener(project, acting as Acting);
+        }
+      };
+      ipcRenderer.on('gritship:acting', handle);
+      return () => ipcRenderer.removeListener('gritship:acting', handle);
+    },
+  },
+  acting: {
+    known: (name) => ipcRenderer.invoke('acting:known', name),
   },
   mailbox: {
     known: (name) => ipcRenderer.invoke('mailbox:known', name),

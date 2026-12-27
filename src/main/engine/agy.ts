@@ -7,7 +7,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isRecord, Later, OUT, usageOf, type Job, type Reply, type Usage } from './ask';
+import type { Action } from '../../shared/acting';
+import { heardBy, inside } from './acting';
+import {
+  isRecord,
+  Later,
+  OUT,
+  usageOf,
+  type Handed,
+  type Job,
+  type Reply,
+  type Usage,
+} from './ask';
 import { exec } from './exec';
 
 /** Where agy's own installer puts the program. */
@@ -286,8 +297,38 @@ export function answer(out: string, err = '', code = 0): unknown {
   return result['structured_output'];
 }
 
+/** What each file tool of agy does. agy gives a job no other tool. */
+const DOES: Record<string, Action['does']> = {
+  read_file: 'reads',
+  edit_file: 'edits',
+  write_file: 'writes',
+};
+
+/**
+ * What a line of agy says that the tool does now, or null: agy prints a line when a tool
+ * starts, and one when it has ended. `cwd` is the folder of the job.
+ */
+export function acted(line: string, cwd: string): Action | null {
+  // Most lines are a few letters of the answer.
+  if (!line.includes('"tool_name"')) return null;
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const step = isRecord(said) && said['event'] === 'step_update' ? said['step_update'] : null;
+  if (!isRecord(step) || step['step_type'] !== 'tool' || step['state'] !== 'ACTIVE') return null;
+  const tool = step['tool_name'];
+  const does = typeof tool === 'string' && Object.hasOwn(DOES, tool) ? DOES[tool] : undefined;
+  const info = step['tool_info'];
+  const given = isRecord(info) ? info['parameters'] : null;
+  const file = isRecord(given) ? inside(cwd, given['Path']) : null;
+  return does && file ? { does, on: file } : null;
+}
+
 /** One job for agy, as it is given. */
-async function turn(job: Job & { model: string }, bin: string): Promise<Reply> {
+async function turn(job: Handed, bin: string): Promise<Reply> {
   const { prompt, schema, model, tools, cwd, minutes = 15, edit = false, dirs = [] } = job;
   for (const dir of dirs) {
     // A folder becomes a word of the command, and one that begins with a dash would be an option.
@@ -324,6 +365,7 @@ async function turn(job: Job & { model: string }, bin: string): Promise<Reply> {
     soft: true,
     // With an API key in the environment, the job would be billed to that key.
     unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'],
+    ...(job.acts && cwd ? { heard: heardBy(job.acts, cwd, acted) } : {}),
   });
   const usage = used(result.out);
   try {
@@ -335,7 +377,7 @@ async function turn(job: Job & { model: string }, bin: string): Promise<Reply> {
 }
 
 /** One job for agy, on the user's own plan. The model is told what it has, so it does not try the rest. */
-export async function agy(job: Job & { model: string }, bin = agyBin): Promise<Reply> {
+export async function agy(job: Handed, bin = agyBin): Promise<Reply> {
   // A job without a folder gets an empty one, so its file tools have nothing to read.
   const dir = job.cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-job-'));
   const more = job.dirs ?? [];

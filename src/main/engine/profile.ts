@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentId, Known, Profile, Read, Suggestion, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
+import { acts } from './acting';
 import { agy, proven, unfit } from './agy';
 import {
   ask,
@@ -226,8 +227,10 @@ export const readers = async () => (await modelsNow())?.board ?? null;
  */
 export const live =
   (who: string, remember: (cwd: string) => Promise<Restore> = keep) =>
-  (job: Job): Promise<Answer> =>
-    ask(job, {
+  (job: Job): Promise<Answer> => {
+    // The work that asks is the work of one project, and the skill of the job says whose it is.
+    const project = currentScope();
+    return ask(job, {
       engines: { claude, agy },
       unfit: async (engine, asked) =>
         engine === 'agy' ? (unfit(asked) ?? (await proven())) : null,
@@ -235,12 +238,15 @@ export const live =
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
       onUsage: (engine, usage) => recordUsage({ engine, project: currentScope() ?? null, usage }),
+      onAction: (_engine, action) => acts(project, job.skill, action),
       // Only Claude Code says it with a job. agy is asked at each look at the tools.
       onWeek: (engine, week) => {
         if (engine === 'claude') noteWeek(week);
       },
       skill,
-    });
+      // When the job has ended, what its tool did last says nothing any more.
+    }).finally(() => acts(project, job.skill, null));
+  };
 
 const no = (why: Unread, detail: string | null = null): Read => ({ ok: false, why, detail });
 
