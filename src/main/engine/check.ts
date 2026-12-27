@@ -10,6 +10,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { passedFiles } from './regression';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
@@ -253,7 +254,7 @@ const HOW: Record<Other, How> = {
 
 /** Which checks a repo has, or why GritShip runs none. */
 export type Plan =
-  | { ok: true; by: Manager; scripts: string[] }
+  | { ok: true; by: Manager; scripts: string[]; verbose?: true }
   | { ok: false; why: 'none' | 'manager' | 'failed'; detail: string | null };
 
 const LOCKS: readonly (readonly [string, (text: string) => Other])[] = [
@@ -291,7 +292,7 @@ export function managerOf(repo: string): Manager | null {
 }
 
 /** Reads from a copy of a repo which of its scripts are to run, and what installs its packages. */
-export function plan(repo: string, wanted: readonly string[] = KNOWN): Plan {
+export function plan(repo: string, wanted: readonly string[] = KNOWN, report = false): Plan {
   let scripts: unknown = null;
   try {
     const all: unknown = plain(repo, 'package.json')
@@ -331,7 +332,16 @@ export function plan(repo: string, wanted: readonly string[] = KNOWN): Plan {
         'The file bunfig.toml of the repo names a security scanner. bun starts it while it installs the packages, and GritShip lets the install start no other program',
     };
   }
-  return { ok: true, by, scripts: found };
+  // A quiet Vitest summary cannot show which regression files ran. Never append flags
+  // to a shell pipeline, a wrapper, or a command that already chooses its reporter.
+  const test = named['test'];
+  const verbose =
+    report &&
+    typeof test === 'string' &&
+    /^vitest run(?: +[a-zA-Z0-9_./*'=-]+)*$/.test(test) &&
+    !test.includes('--reporter') &&
+    !test.split(' ').includes('--');
+  return { ok: true, by, scripts: found, ...(verbose && { verbose: true as const }) };
 }
 
 /** The rows of a settings file that are no comment. YAML ends a comment at each of these signs. */
@@ -999,6 +1009,7 @@ export function tidy(): void {
 
 /** What a run of the checks is told beside the copy. */
 export interface Asked {
+  report?: boolean;
   /** The scripts to run. Without it, each check that the repo has. */
   only?: readonly string[];
   /**
@@ -1054,7 +1065,7 @@ export async function check(
     base = box(at.temp, 'gritship-check-');
     const repo = path.join(base, 'box', 'repo');
     await fill(repo + path.sep);
-    const todo = plan(repo, live ? [live.script] : asked.only);
+    const todo = plan(repo, live ? [live.script] : asked.only, !live && asked.report);
     if (!todo.ok) return no(todo.why, todo.detail);
     // The gate passes on https alone. A script would fail there and say nothing about the site.
     if (live && !live.url.startsWith('https:')) {
@@ -1143,7 +1154,11 @@ export async function check(
       const steps: Step[] = [];
       for (const [n, name] of todo.scripts.entries()) {
         const began = Date.now();
-        const did = await step('check', ['run', name], 15);
+        const flags =
+          todo.verbose && name === 'test'
+            ? [...(todo.by === 'npm' ? ['--'] : []), '--reporter=verbose']
+            : [];
+        const did = await step('check', ['run', name, ...flags], 15);
         if (did.code === 130) return stopped();
         const ok = did.code === 0;
         if (!ok && (await crowded(did.out, did.err))) return no('space');
@@ -1155,7 +1170,9 @@ export async function check(
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;
         // The stop ended that run too, so nobody knows whether the change broke the check.
         if (halted()) return stopped();
+        const regressions = ok && name === 'test' ? passedFiles(did.out + '\n' + did.err) : [];
         steps.push({
+          ...(regressions.length && { regressions }),
           name,
           ok,
           secs,

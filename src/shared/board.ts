@@ -87,6 +87,8 @@ export interface Step {
    * each was skipped, or none was chosen. Such a step does not prove that the change works.
    */
   empty?: true;
+  /** Recognized passing regression suites, without the rest of the reporter output. */
+  regressions?: string[];
 }
 
 /** Why no check ran on a change. */
@@ -414,6 +416,9 @@ export type Forged =
       held?: Held[];
       /** Not there when the project has no build, when a check fails, and before they were tried. */
       pictures?: Pictures;
+      /** Test that reproduced this defect in the original tree. */
+      regression?: { file: string; blob: string };
+      prevention?: Prevention;
       /** Not there before a push of the change was tried. */
       pushed?: Pushed;
       /** Not there unless a release of the change was tried. */
@@ -431,6 +436,12 @@ export type Forged =
     }
   | { ok: false; at: string; worker?: Worker; why: Unforged; detail: string | null };
 
+export type Prevention =
+  | { at: string; state: 'incomplete' }
+  | ({ at: string; cause: string; symbol: string; matches: number } & (
+      { state: 'clear' | 'covered' } | { state: 'filed'; task: number }
+    ));
+
 /** An agent of the owner's own, as it stands on a task that it filed. */
 export interface Author {
   /** Its number in the project. */
@@ -441,6 +452,7 @@ export interface Author {
 
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
+  defect?: true;
   /** Counted up within the project, from 1. */
   id: number;
   /** A short name for this exact problem. Radar files no second task under the name of an open one. */

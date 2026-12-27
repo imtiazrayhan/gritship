@@ -1063,6 +1063,25 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci']);
   });
 
+  it('asks direct Vitest runs for names only when verifying regression tests', async () => {
+    const { steps, io } = runner();
+    await check(full, io, undefined, { only: ['test'], report: true });
+    expect(steps.at(-1)?.cmd.slice(-4)).toEqual(['run', 'test', '--', '--reporter=verbose']);
+    const custom = repoOf({
+      'package.json': pack({ test: 'vitest run && npm run custom' }),
+      'package-lock.json': lock,
+    });
+    await check(custom, io, undefined, { only: ['test'], report: true });
+    expect(steps.at(-1)?.cmd.slice(-2)).toEqual(['run', 'test']);
+  });
+  it('retains regression passes without keeping the full passing output', async () => {
+    const file = 'src/gritship-regression-8.spec.js';
+    const { io } = runner({ test: { err: 'PASS ' + file + '\nprivate output' } });
+    expect(await check(full, io, undefined, { only: ['test'] })).toMatchObject({
+      ran: true,
+      steps: [{ name: 'test', regressions: [file], out: null }],
+    });
+  });
   it('runs only the scripts that it is asked for', async () => {
     const { steps, io } = runner();
 
