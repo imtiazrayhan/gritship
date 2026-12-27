@@ -3,7 +3,7 @@
 import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Forged, Task } from '../../shared/board';
+import type { Forged, Note, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Screen } from './desk';
 import { TaskScreen } from './TaskScreen';
@@ -163,6 +163,61 @@ describe('one task', () => {
     expect(html).toContain('Question for you');
     expect(html).toContain('Helm reads your comment in its next round');
     expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Add the comment</);
+  });
+
+  describe('the answers to choose from', () => {
+    const mine = { at, text: 'Add an export.' };
+    const choices = ['Every week', 'Only the open one'];
+    const asks = { at, text: 'Which weeks?', by: 'helm', asks: true, choices } as const;
+    const offered = (notes: Note[], more: Partial<Task> = {}, now = {}) => {
+      drawn({ ...more, notes }, now);
+      return pressed.filter(({ children }) => choices.includes(String(children)));
+    };
+
+    it('stand under the question, and a click sends one as the comment', () => {
+      const html = drawn({ notes: [mine, { ...asks, choices: [...choices] }] });
+
+      expect(html).toMatch(
+        /<p>Which weeks\?<\/p><div [^>]*role="group"[^>]*><button[^>]*>Every week<\/button><button[^>]*>Only the open one<\/button><\/div><\/li>/,
+      );
+      press('Only the open one');
+      expect(acts.comment?.mock.calls).toEqual([[9, 'Only the open one']]);
+      // The filled button of the screen stays the only one.
+      const same = pressed.filter(({ children }) => choices.includes(String(children)));
+      expect(same.map(({ type, className }) => [type, className])).toEqual([
+        ['button', 'button'],
+        ['button', 'button'],
+      ]);
+      // An own answer can be written as before.
+      expect(html).toContain('<label for="comment">Your comment</label>');
+    });
+
+    it('stand only under the newest question, while it waits for an answer', () => {
+      const question: Note = { ...asks, choices: [...choices] };
+      const plain: Note = { at, text: 'Which name?', by: 'helm', asks: true };
+
+      expect(offered([mine, question])).toHaveLength(2);
+      // What Forge wrote since then answers nothing.
+      expect(offered([question, { at, text: 'I began.', by: 'forge' }])).toHaveLength(2);
+      // Of two questions, only the newer one still waits.
+      const newer: Note = { ...question, choices: ['Every week', 'None'] };
+      expect(offered([question, mine, newer]).map(({ children }) => children)).toEqual([
+        'Every week',
+      ]);
+      expect(texts()).toContain('None');
+      expect(offered([question, mine])).toHaveLength(0);
+      expect(offered([question, mine, plain])).toHaveLength(0);
+      expect(offered([question, mine, { at, text: 'Done.', by: 'helm' }])).toHaveLength(0);
+      expect(offered([question], { closed: { at, as: 'done' } })).toHaveLength(0);
+      expect(offered([plain])).toHaveLength(0);
+    });
+
+    it('cannot be pressed while a comment is on its way, and stay in their place', () => {
+      const question: Note = { ...asks, choices: [...choices] };
+      const off = offered([question], {}, { doing: { task: 9 } });
+
+      expect(off.map(({ disabled }) => disabled)).toEqual([true, true]);
+    });
   });
 
   it('closes an open task in two ways, and opens a closed one again', () => {

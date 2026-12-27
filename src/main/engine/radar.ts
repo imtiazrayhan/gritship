@@ -1,11 +1,22 @@
 // Radar as the app has it run: with everything that GritShip looks up for it before a run. The
-// page asks for a run, and so does Helm.
+// page asks for a run, and so does Helm. And whether a run would get anything that the last one did
+// not get: Helm leaves such a run out.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Board } from '../../shared/board';
+import type { Project } from '../../shared/project';
+import { isRecord } from './ask';
+import { write } from './atomic';
 import { advisories } from './audit';
-import { run, type Look } from './board';
+import { known, request, run, type Look, type Looked } from './board';
+import { inClone, withCloneLock } from './git';
 import { alerts, runs } from './github';
 import { speed, type Measure } from './pagespeed';
-import type { Io } from './profile';
+import { find, live, load as profileOf, type Io } from './profile';
+import { newest, projectsRoot } from './project';
+import { stateOf } from './services';
+import { skill } from './skill';
 
 /**
  * What Radar gets from the tools on this Mac, in the order of its request. Nothing in it can be
@@ -14,6 +25,12 @@ import type { Io } from './profile';
  */
 export const LOOKS: readonly Look[] = [advisories(), runs(), alerts()];
 
+/**
+ * After so many days a run is not left out any more, also when nothing changed: an AI does not find
+ * everything in one reading.
+ */
+export const AGAIN = 3;
+
 /** What a run of Radar can get beside what every run gets. */
 interface Given {
   /**
@@ -21,11 +38,136 @@ interface Given {
    * one. Without it no page is measured.
    */
   measure: Measure;
+  looks: readonly Look[];
 }
 
+/** What the last run of Radar got. Each part is a name that is the same for the same words. */
+interface Read {
+  /** The commit of the repo that it read. */
+  commit: string;
+  /** What it was asked, with the tasks of the board, and without the parts that follow. */
+  asked: string;
+  /** What was looked up for it. */
+  found: string;
+}
+
+const fileOf = (folder: string) => path.join(folder, 'radar.json');
+
+/** What the run at `at` got, as it was saved. Null when it does not show, or is of another run. */
+function load(folder: string, at: string): Read | null {
+  try {
+    const saved: unknown = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
+    if (!isRecord(saved) || saved['at'] !== at) return null;
+    const { commit, asked, found } = saved;
+    return typeof commit === 'string' && typeof asked === 'string' && typeof found === 'string'
+      ? { commit, asked, found }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const nameOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+const foundOf = (found: readonly (Looked | null)[]) =>
+  nameOf(found.map((one) => one && [one.name, one.text, one.record.ok]));
+
+function askedOf(project: Project, folder: string, root: string): string {
+  const profile = profileOf(folder);
+  if (!profile) throw new Error('GritShip has not read this project yet.');
+  // The date is in the request. A new day alone is nothing new to find.
+  const { prompt } = request(
+    project,
+    folder,
+    profile,
+    known(project.name, root).tasks,
+    [],
+    new Date(0),
+  );
+  // The guide that goes with the request is a new one after an update of the app.
+  return nameOf([prompt, skill('radar')]);
+}
+
+/** True where Radar reads the repo alone, and what GritShip looks up for it. */
+const readsRepo = (project: Project | null, folder: string): project is Project =>
+  // A live page changes without a commit: that of a website, and that whose speed is measured.
+  project !== null && project.repo !== null && !stateOf(folder).speed;
+
 /** Has Radar run once for a project. */
-export function radar(name: unknown, io: Partial<Io & Given> = {}): Promise<Board> {
-  const { measure = () => Promise.reject(new Error('Nothing here can open a window.')), ...rest } =
-    io;
-  return run(name, { ...rest, looks: [...LOOKS, speed(measure)] });
+export async function radar(name: unknown, io: Partial<Io & Given> = {}): Promise<Board> {
+  const {
+    measure = () => Promise.reject(new Error('Nothing here can open a window.')),
+    looks = LOOKS,
+    ask = live('board'),
+    root = projectsRoot,
+    ...rest
+  } = io;
+  const project = find(name, root);
+  const folder = path.join(root, project?.name ?? '');
+  const found: (Looked | null)[] = looks.map(() => null);
+  let read: Read | null = null;
+  const board = await run(name, {
+    ...rest,
+    root,
+    looks: [
+      ...looks.map(
+        (one, n): Look =>
+          async (...of) =>
+            (found[n] = await one(...of)),
+      ),
+      speed(measure),
+    ],
+    ask: async (job) => {
+      if (readsRepo(project, folder)) {
+        // In the same step as the request was made: the owner can close a task while the AI works.
+        const asked = askedOf(project, folder, root);
+        const head = await inClone(path.join(folder, 'repo'), ['rev-parse', 'HEAD']);
+        if (head.code === 0) read = { commit: head.out.trim(), asked, found: foundOf(found) };
+      }
+      return ask(job);
+    },
+  });
+  // Another run that went on already has none of this.
+  if (read && board.last?.ok) {
+    try {
+      write(fileOf(folder), { at: board.last.at, ...(read as Read) });
+    } catch (error) {
+      // The run is over, and its tasks are on the board. Without the file no run is left out.
+      console.error('radar:', error);
+    }
+  }
+  return board;
+}
+
+/**
+ * True when a run of Radar would get just what the last one got: the same commit, the same request
+ * with the same tasks, and nothing else looked up. It asks no AI. Whatever cannot be told counts
+ * as a change.
+ */
+export async function unchanged(
+  name: unknown,
+  {
+    root = projectsRoot,
+    now = new Date(),
+    looks = LOOKS,
+    fetch = newest,
+  }: { root?: string; now?: Date; looks?: readonly Look[]; fetch?: typeof newest } = {},
+): Promise<boolean> {
+  const project = find(name, root);
+  const folder = path.join(root, project?.name ?? '');
+  if (!readsRepo(project, folder)) return false;
+  try {
+    const { last } = known(name, root);
+    const read = last?.ok ? load(folder, last.at) : null;
+    if (!last || !read) return false;
+    if (now.getTime() - Date.parse(last.at) >= AGAIN * 86_400_000) return false;
+    // What is on this Mac first. Only when that is the same, GitHub is asked.
+    if (askedOf(project, folder, root) !== read.asked) return false;
+    const clone = path.join(folder, 'repo');
+    const at = await withCloneLock(clone, () => fetch(clone));
+    if (!at.ok || at.commit !== read.commit) return false;
+    return foundOf(await Promise.all(looks.map((one) => one(project, folder)))) === read.found;
+  } catch {
+    return false;
+  }
 }

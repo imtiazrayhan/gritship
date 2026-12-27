@@ -33,3 +33,23 @@
   gap: 6px;
   padding: 0 48px 14px 132px;
 }
+
+/* ---- The quiet hours: two times beside each other */
+
+.hours {
+  grid-template-columns: repeat(2, max-content);
+  gap: 12px;
+}
+
+.hours > div {
+  display: grid;
+  gap: 6px;
+}
+
+.hours input {
+  width: auto;
+}
+
+.hours input:disabled {
+  opacity: 0.5;
+}

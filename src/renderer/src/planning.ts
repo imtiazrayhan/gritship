@@ -89,6 +89,9 @@ export function clock(at: string, zone?: string): string {
   }).format(new Date(at));
 }
 
+/** A time of the day that is written as "07:00", in the form of the other times. */
+export const hour = (time: string): string => clock(`2026-01-01T${time}:00.000Z`, 'UTC');
+
 /** A moment as the screen shows it. `zone` is its time zone: the Mac's own without it. */
 export function moment(at: string, zone?: string): string {
   const day = new Intl.DateTimeFormat(currentLocale(), {

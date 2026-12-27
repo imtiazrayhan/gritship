@@ -57,6 +57,7 @@ export const helm: Helm = {
     tries: 3,
     once: 5,
     day: 3,
+    idle: 5,
   },
 };
 

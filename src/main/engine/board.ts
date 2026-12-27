@@ -80,6 +80,10 @@ export const FILES = 60;
 export const FOUND = 5;
 /** The letters that the name of an agent of the owner has at most. */
 export const NAMED = 40;
+/** The answers that Helm can give to choose from beside one question. */
+export const CHOICES = 4;
+/** The letters of one of them. Helm is asked for ten words, so the cut meets a runaway answer only. */
+const CHOICE = 120;
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 const KINDS: readonly TaskKind[] = ['code', 'content'];
@@ -148,6 +152,8 @@ const SAVED: Schema = {
           text,
           by: { type: 'string', enum: ['helm', 'forge', 'beacon'] },
           asks: { type: 'boolean' },
+          // Read by `choicesOf`, which leaves out what does not show.
+          choices: {},
         },
         required: ['at', 'text'],
         additionalProperties: false,
@@ -199,6 +205,28 @@ export function lines(value: unknown, max: number): string {
     .trim();
   return [...clean].slice(0, max).join('').trim();
 }
+
+/**
+ * The answers to choose from that Helm gave beside a question, from its AI or from the file. A
+ * click sends one as the words of the owner, so each is a line that shows whole on its button.
+ * Fewer than two are no choice, and then there is none.
+ */
+export function choicesOf(value: unknown): string[] {
+  const all: string[] = [];
+  for (const one of Array.isArray(value) ? (value as unknown[]) : []) {
+    // Before the cut, which can leave a secret without the start that shows what it is.
+    const choice = line(redact(visible(one)), CHOICE).trim();
+    const there = all.some((other) => other.toLowerCase() === choice.toLowerCase());
+    if (choice && !there) all.push(choice);
+  }
+  return all.length < 2 ? [] : all.slice(0, CHOICES);
+}
+
+/** The mark of a question of Helm on its note, with the answers to choose from. */
+const asking = (choices: string[]): Pick<Note, 'asks' | 'choices'> => ({
+  asks: true,
+  ...(choices.length ? { choices } : {}),
+});
 
 /** The letters that are kept of what a check printed. */
 export const PRINTED = 6000;
@@ -398,7 +426,9 @@ export function ranOf(value: unknown): Ran | null {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 
-const UNCHECKED: readonly Unchecked[] = ['none', 'manager', 'tools', 'install', 'failed'];
+const UNCHECKED: readonly Unchecked[] = [
+  ...(['none', 'manager', 'tools', 'install', 'space', 'failed'] as const),
+];
 
 /** How the checks ended on a change, as it was saved. Null when it does not show. */
 function marksOf(value: unknown): Marks | null {
@@ -473,7 +503,7 @@ const heldOf = (value: unknown): Held[] =>
     .slice(0, 30);
 
 /** What Forge did for a task, as it was saved. Null when it does not show. */
-const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks'];
+const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
 
 function fixesOf(value: unknown): Fixes | null {
   if (!isRecord(value)) return null;
@@ -783,7 +813,7 @@ function load(folder: string): Saved | null {
         text: lines(note.text, 1200),
         ...(note.by ? { by: note.by } : {}),
         // Only Helm asks. On any other words the mark means nothing.
-        ...(note.by === 'helm' && note.asks === true ? { asks: true } : {}),
+        ...(note.by === 'helm' && note.asks === true ? asking(choicesOf(note.choices)) : {}),
       }));
       if (notes.some((note) => !isDate(note.at) || !note.text)) return null;
       if (notes.length) task.notes = notes;
@@ -1051,6 +1081,56 @@ function pathsOf(clone: string): string[] {
   }
 }
 
+/**
+ * What an agent is asked in a run, with what was looked up for it. `strangers` is true when somebody
+ * from outside can have a part in the words, and `hosts` are the only places that it can fetch from.
+ */
+export function request(
+  project: Project,
+  folder: string,
+  profile: Profile,
+  tasks: readonly Task[],
+  found: readonly Looked[],
+  today: Date,
+  as?: Filer,
+): { prompt: string; strangers: boolean; hosts: string[] } {
+  const web = as?.web === true;
+  // On the web a stranger can have a part in every word, whatever was looked up for the job.
+  const strangers = web || found.some((one) => one.strangers && one.text);
+  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
+  const mark = as?.agent;
+  const told = web
+    ? // A page could talk a job on the web into passing on what it was told, and a title of
+      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
+      // web and of no other. Nothing is filed twice all the same: `work` looks at that.
+      // What the owner wrote under them is not for a job that a page can talk to.
+      tasks
+        .filter(
+          ({ agent, outside }) =>
+            outside &&
+            (typeof mark === 'object' && typeof agent === 'object'
+              ? agent.id === mark.id
+              : agent === mark),
+        )
+        .map((task) => ({ ...task, notes: [] }))
+    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
+      // task is still not filed twice: `work` looks at that, without an AI.
+      tasks.filter((task) => strangers || !task.outside);
+  const prompt = [
+    (as?.brief ?? brief)(project, profile, told, roomFor(tasks, as), hosts, today, found),
+    // After the rules, which these words of the owner cannot change. A job on the web gets them
+    // too: the owner wrote them for this agent to work by.
+    directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { prompt, strangers, hosts };
+}
+
+/** The tasks that one run of an agent may add. */
+const roomFor = (tasks: readonly Task[], as?: Filer) =>
+  Math.min(roomOf(tasks), as?.most ?? PER_RUN);
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
@@ -1073,37 +1153,17 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  // On the web a stranger can have a part in every word, whatever was looked up for the job.
-  const strangers = web || found.some((one) => one.strangers && one.text);
-  const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
-  const room = (tasks: readonly Task[]) => Math.min(roomOf(tasks), as?.most ?? PER_RUN);
-  const mark = as?.agent;
-  const told = web
-    ? // A page could talk a job on the web into passing on what it was told, and a title of
-      // Radar can name a fault that is not repaired yet. So it learns of its own tasks from the
-      // web and of no other. Nothing is filed twice all the same: that is looked at below.
-      // What the owner wrote under them is not for a job that a page can talk to.
-      before.tasks
-        .filter(
-          ({ agent, outside }) =>
-            outside &&
-            (typeof mark === 'object' && typeof agent === 'object'
-              ? agent.id === mark.id
-              : agent === mark),
-        )
-        .map((task) => ({ ...task, notes: [] }))
-    : // A title that a stranger had a part in is not for a run whose tasks can be `auto`. Such a
-      // task is still not filed twice: that is looked at below, without an AI.
-      before.tasks.filter((task) => strangers || !task.outside);
+  const { prompt, strangers, hosts } = request(
+    project,
+    folder,
+    profile,
+    before.tasks,
+    found,
+    new Date(),
+    as,
+  );
   const answer = await ask({
-    prompt: [
-      (as?.brief ?? brief)(project, profile, told, room(before.tasks), hosts, new Date(), found),
-      // After the rules, which these words of the owner cannot change. A job on the web gets them
-      // too: the owner wrote them for this agent to work by.
-      directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+    prompt,
     schema: SHAPE,
     check: web ? unsearched : unread,
     model: able,
@@ -1138,7 +1198,7 @@ async function work(
   // What the owner called done can be found again: then it is not done. What the owner does
   // not want stays away, like what is open.
   const held = board.tasks.filter((task) => task.closed?.as !== 'done');
-  const added = choose(wanted, held, room(board.tasks)).map((task): Task => ({
+  const added = choose(wanted, held, roomFor(board.tasks, as)).map((task): Task => ({
     id: next++,
     ...task,
     ...(as?.kind ? { kind: as.kind } : {}),
@@ -1676,6 +1736,8 @@ export interface Decision {
   reply: string;
   /** True when the reply is a question that the task waits on. */
   asks: boolean;
+  /** The answers to choose from, as `choicesOf` gives them. They count only beside a question. */
+  choices?: string[];
   /** Opens or closes the task. Null leaves it as it stands. */
   status: 'open' | 'done' | 'unwanted' | null;
   priority: Priority | null;
@@ -1747,7 +1809,12 @@ export function settle(
         ...could((decision.auto ?? able(task)) && project.repo !== null, strangers),
         notes: [
           ...(task.notes ?? []),
-          { at, text: decision.reply, by: 'helm', ...(decision.asks ? { asks: true } : {}) },
+          {
+            at,
+            text: decision.reply,
+            by: 'helm',
+            ...(decision.asks ? asking(decision.choices ?? []) : {}),
+          },
         ],
       };
       if (decision.status === 'open') delete settledTask.closed;

@@ -13,6 +13,7 @@ import path from 'node:path';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
+import { full } from './disk';
 import { hasTests, ranNone } from './empty';
 import { exec, halted, PLACES, type ExecResult } from './exec';
 import { connect, Inner } from './outer';
@@ -899,6 +900,8 @@ export interface Io {
   shut: (step: Shut) => Promise<ExecResult>;
   /** Runs launchctl with these arguments and returns what it printed, or null. */
   launchd: (args: readonly string[]) => Promise<string | null>;
+  /** True while too little is free on the disk for a copy and its packages. */
+  full: () => Promise<boolean>;
   /** Where the copy is made. */
   temp: string;
   /** Where downloaded packages are kept from one install to the next, in a folder for each tool. */
@@ -940,6 +943,9 @@ const isEmpty = async (did: ExecResult, repo: string): Promise<boolean> =>
   did.err.length < READ &&
   ranNone(`${did.out}\n${did.err}`) &&
   (await hasTests(repo));
+
+/** What a program prints that found no room on the disk. */
+const NO_ROOM = /ENOSPC|no space left on device/i;
 
 /** How many minutes the test of the live site may run. A release that does harm stays for as long. */
 const LIVE = 5;
@@ -1033,6 +1039,7 @@ export async function check(
     gate,
     shut,
     launchd,
+    full,
     temp: os.tmpdir(),
     caches: path.join(os.homedir(), '.cache', 'gritship'),
     ...io,
@@ -1046,6 +1053,14 @@ export async function check(
   });
   const found = at.tools();
   if (!found) return no('tools');
+  if (await at.full()) return no('space');
+  /**
+   * True when a step ended because the disk got full. That says nothing about the change. The words
+   * alone do not tell: a test of the repo can print them on a disk with room.
+   */
+  const crowded = async (...said: string[]) => NO_ROOM.test(said.join('\n')) && (await at.full());
+  const broke = async (error: unknown): Promise<Checks> =>
+    (await crowded(reason(error))) ? no('space') : no('failed', short(reason(error)));
   let base: string | null = null;
   try {
     base = box(at.temp, 'gritship-check-');
@@ -1105,13 +1120,17 @@ export async function check(
       // correct the change, and no release is undone.
       const stopped = () => no('failed', 'They were stopped');
       if (installed.code === 130) return stopped();
-      if (installed.code !== 0) return no('install', said(installed, repo, 10));
+      if (installed.code !== 0) {
+        if (await crowded(installed.out, installed.err)) return no('space');
+        return no('install', said(installed, repo, 10));
+      }
       if (live) {
         // A gate of its own: the script cannot reach the registry, and no install the live site.
         const way = await at.gate(...live.hosts);
         const began = Date.now();
         const did = await step('live', ['run', live.script], LIVE, way).finally(way.close);
         if (did.code === 130) return stopped();
+        if (did.code !== 0 && (await crowded(did.out, did.err))) return no('space');
         const why = unstarted(did);
         if (why) return no('failed', short(why));
         const ok = did.code === 0;
@@ -1139,6 +1158,7 @@ export async function check(
         const did = await step('check', ['run', name], 15);
         if (did.code === 130) return stopped();
         const ok = did.code === 0;
+        if (!ok && (await crowded(did.out, did.err))) return no('space');
         const secs = Math.round((Date.now() - began) / 1000);
         // A script that fails without the change too says nothing about the change. When that
         // cannot be learned, the failure counts as one of the change.
@@ -1166,7 +1186,7 @@ export async function check(
       return text === null ? null : marksOf(text);
     };
     const before = await marks();
-    const done = await run().catch((error: unknown) => no('failed', short(reason(error))));
+    const done = await run().catch(broke);
     const after = await marks();
     // No word of marks must mean that none changed, and not that nobody could look.
     if (!before || !after) return { ...done, marks: 'unread' };
@@ -1182,7 +1202,7 @@ export async function check(
       marks: { changed: all.slice(0, NAMED), more: Math.max(0, all.length - NAMED) },
     };
   } catch (error) {
-    return no('failed', short(reason(error)));
+    return await broke(error);
   } finally {
     if (base) await drop(base);
   }

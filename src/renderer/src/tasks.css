@@ -305,6 +305,24 @@
   margin-top: 6px;
 }
 
+/* The answers to choose from. They are of one width, and a long one takes more than one line. */
+.answers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.answers .button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
 .notes + .body {
   padding-top: 12px;
   border-top: 1px solid var(--rule);

@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
 import { write } from './atomic';
+import { full } from './disk';
 import { stopScope } from './exec';
 import { git, hooksOf, inClone, withCloneLock } from './git';
 import { innerName, visit, type Asking } from './outer';
@@ -181,6 +182,8 @@ export interface Io {
   reach: (url: string) => Promise<boolean>;
   /** Puts into the folder of a new project what else has to be there from its first moment. */
   prepare: (folder: string) => void;
+  /** True while too little is free on the disk for a clone. */
+  full: () => Promise<boolean>;
 }
 
 /**
@@ -305,7 +308,7 @@ async function save(
 }
 
 async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<Added> {
-  const { root, remotes } = io;
+  const { root, remotes, full } = io;
   const address = `https://github.com/${to.owner}/${to.repo}`;
   // GitHub does not tell capital letters apart, and neither does the Mac's disk.
   const same = list(root).find((known) => known.repo?.toLowerCase() === address.toLowerCase());
@@ -315,6 +318,8 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
     (free) => !free.startsWith('.') && !fs.existsSync(path.join(root, free)),
   );
   if (!name) return no('taken', shown(path.join(root, short)));
+  // git would fill the disk up and then fail, and every program of the Mac needs some of it.
+  if (await full()) return no('space');
 
   let remote: string | null = null;
   let said = '';
@@ -373,6 +378,7 @@ export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
     remotes: githubRemotes,
     reach: answers,
     prepare: () => {},
+    full,
     ...io,
   };
   try {

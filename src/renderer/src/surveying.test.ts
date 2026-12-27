@@ -162,7 +162,7 @@ describe('the words under the numbers', () => {
     const helm = (more: object = {}, on = true) =>
       ({
         on,
-        pace: { day: 3 },
+        pace: { day: 3, tries: 3 },
         forge: { on: true, next: 14, today: 2, again: null, ...more },
       }) as Helm;
 
@@ -171,6 +171,7 @@ describe('the words under the numbers', () => {
     expect(gives(helm({ today: 3 }))).toBe('No more today');
     expect(gives(helm({ next: null }))).toBe('No open task fits now');
     expect(gives(helm({ again: at(25, '14:20') }))).toBe('Helm waits until 14:20');
+    expect(gives(helm({ stopped: 'EACCES' }))).toBe('Helm stopped after 3 failures');
     expect(gives(helm({ on: false }))).toBe('Helm gives Forge no tasks');
     expect(gives(helm({}, false))).toBe('Helm is off');
   });
@@ -242,6 +243,10 @@ describe('what an agent did last', () => {
     expect(of('helm', { helm: helm({ on: false, looks: null }) })).toBe('Off');
     expect(of('helm', { helm: helm({ looks: null }) })).toBe('On');
     expect(of('helm', { helm: helm({ strain: 'heat' }) })).toBe('Waits until the Mac is cooler');
+    const quiet = { from: '22:00', to: '07:00' };
+    expect(of('helm', { helm: helm({ quiet, rests: true }) })).toBe('Quiet hours until 07:00');
+    expect(of('helm', { helm: helm({ quiet }) })).not.toContain('Quiet');
+    expect(of('helm', { helm: helm({ idle: true }) })).toBe('Waits until you do something here');
     expect(of('helm', { helm: null })).toBe('');
   });
 

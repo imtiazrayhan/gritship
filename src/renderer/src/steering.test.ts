@@ -17,6 +17,7 @@ import {
   gets,
   goes,
   habit,
+  idled,
   hint,
   idle,
   paced,
@@ -46,6 +47,7 @@ const pace: Pace = {
   tries: 3,
   once: 5,
   day: 3,
+  idle: 5,
 };
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -321,6 +323,67 @@ describe('coming', () => {
       'Helm is off, so it starts no run of "Price watch" now.',
     );
   });
+
+  it('says that a run which is due comes after the quiet hours', () => {
+    const helm = { on: true, busy: false, pace, rests: true as const };
+    const rest = { atWork: false, stop: null };
+    const said = (at: string | null) => coming('Radar', { ok: true, at }, helm, rest);
+
+    expect(said('2026-12-24T12:00:00.000Z')).toBe(
+      'A run of Radar is due now. Helm starts it after the quiet hours.',
+    );
+    expect(said(null)).toContain('Helm starts its first run after the quiet hours.');
+  });
+
+  it('says that the runs of a project wait in which nobody did anything, and what ends that', () => {
+    const helm = { on: true, busy: false, pace, idle: true as const };
+
+    expect(coming('Radar', { ok: true, at: null }, helm, { atWork: false, stop: null })).toBe(
+      'Helm starts no run of Radar now, because nobody did anything in this project for 5 days. It starts runs again after anything that you do here, such as a comment or a run.',
+    );
+    const due = { on: true, next: { ok: true, at: null } as const };
+    const timers = { radar: due, beacon: due, signal: due };
+    expect(runs('radar', { ...helm, ...timers }, { atWork: false, stop: null })).toBe(false);
+  });
+
+  it('says of an agent that failed again and again what the fault is, and what starts it again', () => {
+    const next: Due = { ok: false, why: 'stopped', detail: 'EACCES: permission denied' };
+    const helm = { on: true, busy: false, pace };
+
+    expect(coming('Radar', next, helm, { atWork: false, stop: null })).toBe(
+      'Helm starts no run of Radar now, because its last 3 runs failed with the same fault: "EACCES: permission denied". Correct that, then run Radar yourself. When that goes well, Helm starts it again.',
+    );
+  });
+
+  it('says on the switch of Radar that Helm left a run out, and why', () => {
+    const due = { on: true, next: { ok: true, at: '2026-12-26T10:00:00.000Z' } as const };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due };
+    const passed = '2026-12-25T10:00:00.000Z';
+    const works = { atWork: false, stop: null };
+    const now = new Date('2026-12-25T12:00:00.000Z');
+
+    expect(upcoming('radar', { ...helm, passed }, works, now, 'UTC')).toBe(
+      'Helm left out a run of Radar on 25 December 2026 at 10:00, because nothing that Radar reads had changed. The next run of Radar is due on 26 December 2026 at 10:00. Helm starts it at its first look after that.',
+    );
+    expect(upcoming('beacon', { ...helm, passed }, works, now, 'UTC')).not.toContain('left out');
+    expect(upcoming('radar', { ...helm, on: false, passed }, works, now, 'UTC')).toBe(
+      'Helm is off, so it starts no run of Radar now.',
+    );
+  });
+
+  it('says on the switch of Beacon that it gets no content task any more', () => {
+    const due = { on: true, next: { ok: true, at: null } as const };
+    const content: Giving = { on: true, next: 4, today: 1, again: null, stopped: 'EACCES' };
+    const helm = { on: true, busy: false, pace, radar: due, beacon: due, signal: due, content };
+    const works = { atWork: false, stop: null };
+
+    expect(upcoming('beacon', helm, works)).toMatch(
+      /^Helm gives Beacon no task now, because its work failed 3 times in a row with the same fault: "EACCES"\. .* Beacon has not run/,
+    );
+    expect(runs('beacon', helm, works)).toBe(false);
+    expect(upcoming('radar', helm, works)).not.toContain('Beacon');
+    expect(runs('radar', helm, works)).toBe(true);
+  });
 });
 
 describe('busy', () => {
@@ -384,6 +447,25 @@ describe('caution', () => {
   });
 });
 
+describe('idled', () => {
+  const helm = (next: number | null, idle = true) => ({
+    ...(idle ? { idle: true as const } : {}),
+    ...{ pace, forge: { on: true, next, today: 0, again: null } },
+  });
+
+  it('says why the runs wait, what goes on, and what ends it', () => {
+    expect(idled(helm(4), true)).toBe(
+      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work. Forge still gets the tasks that wait. Helm starts runs again after anything that you do here, such as a comment or a run, and after a commit on GitHub.',
+    );
+    expect(idled(helm(null), true)).not.toContain('Forge');
+    // A website has no repo to which anybody could push.
+    expect(idled(helm(4), false)).toBe(
+      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work. Helm starts runs again after anything that you do here, such as a comment or a run.',
+    );
+    expect(idled(helm(4, false), true)).toBeNull();
+  });
+});
+
 describe('ahead', () => {
   const tasks = [
     { id: 4, title: 'Fix the login' },
@@ -407,6 +489,12 @@ describe('ahead', () => {
     expect(ahead(helm({ today: 2 }), rest, tasks)).toContain('gave Forge a task 2 times so far');
     // The board that the screen has can be some seconds older.
     expect(ahead(helm({ next: 9 }), rest, tasks)).toContain('gives Forge task 9.');
+  });
+
+  it('says that Forge gets its task after the quiet hours', () => {
+    expect(ahead({ ...helm(), rests: true }, rest, tasks)).toMatch(
+      /^After the quiet hours, Helm gives Forge the task "Fix the login"\. It gave/,
+    );
   });
 
   it('says until when Helm waits after a try in which Forge did no work', () => {
@@ -435,6 +523,17 @@ describe('ahead', () => {
     );
     expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('a task 4 times today');
     expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
+  });
+
+  it('says that Forge gets no task any more after the same fault each time, and what ends that', () => {
+    const halted = helm({ stopped: 'git could not make the work folder.', again: at });
+
+    expect(ahead(halted, rest, tasks)).toBe(
+      'Helm gives Forge no task now, because its work failed 3 times in a row with the same fault: "git could not make the work folder.". Correct that, then have Forge work on a task. When that goes well, Helm goes on.',
+    );
+    expect(gets(halted, rest)).toBe(false);
+    expect(gets(helm({ stopped: 'x', today: 3 }), rest)).toBe(false);
+    expect(spare(halted, true)).toBe('Helm stopped after 3 failures');
   });
 
   it('says what Forge works on now, and which step goes on', () => {

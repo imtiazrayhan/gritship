@@ -901,6 +901,8 @@ describe('check', () => {
         return Promise.resolve({ ...fine, ...how[step.cmd.at(-1) ?? ''] });
       },
       launchd: (): Promise<string | null> => Promise.resolve(listOf({})),
+      // The disk of the Mac that runs the tests can be full. That says nothing about the checks.
+      full: () => Promise.resolve(false),
     };
     return { steps, io, gates, reach };
   }
@@ -1344,6 +1346,53 @@ describe('check', () => {
     expect(steps).toHaveLength(1);
     expect(gates).toEqual({ opened: 1, closed: 1 });
     expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('begins nothing while the disk of the Mac is almost full', async () => {
+    const { steps, io, gates } = runner();
+    const fill = vi.fn(full);
+
+    expect(await check(fill, { ...io, full: () => Promise.resolve(true) })).toEqual({
+      ran: false,
+      at: date,
+      why: 'space',
+      detail: null,
+    });
+    expect([steps.length, gates.opened, fill.mock.calls.length]).toEqual([0, 0, 0]);
+    expect(fs.readdirSync(io.temp)).toEqual([]);
+  });
+
+  it('counts a step as not run when the disk got full meanwhile, and not as one that failed', async () => {
+    const npm = { code: 228, err: 'npm error code ENOSPC\n' };
+    const vite = { code: 1, err: 'Error: ENOSPC: no space left on device, write\n' };
+    const git = 'fatal: unable to write file a.png: No space left on device';
+    /** A disk with room at the start, and what it is after the step that ended badly. */
+    const disk = (then: boolean) => {
+      const says = [false, then];
+      return () => Promise.resolve(says.shift() ?? then);
+    };
+    const broken = () => Promise.reject(new Error(git));
+
+    for (const [step, end] of [
+      ['ci', npm],
+      ['build', vite],
+    ] as const) {
+      const { io } = runner({ [step]: end });
+      expect(await check(full, { ...io, full: disk(true) })).toMatchObject({
+        ...{ ran: false, why: 'space', detail: null },
+      });
+      expect(fs.readdirSync(io.temp)).toEqual([]);
+    }
+    expect(await check(broken, { ...runner().io, full: disk(true) })).toMatchObject({
+      why: 'space',
+    });
+
+    // A test of the repo can print these words too. There is room, so the check failed.
+    const did = await check(full, { ...runner({ test: vite }).io, full: disk(false) });
+    expect(did).toMatchObject({ ran: true, steps: [{}, {}, { name: 'test', ok: false }] });
+    // And a check can fail on a full disk for a reason of its own.
+    const own = runner({ test: { code: 1, out: 'FAIL a.test.ts' } }).io;
+    expect(await check(full, { ...own, full: disk(true) })).toMatchObject({ ran: true });
   });
 
   it('names the background services that were switched off or on while the checks ran', async () => {
