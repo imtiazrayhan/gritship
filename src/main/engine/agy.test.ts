@@ -1002,6 +1002,27 @@ describe('proven', () => {
     expect(fs.existsSync(path.join(state, 'agy-limits.json'))).toBe(false);
   });
 
+  it('gives no verdict when a step that tries a limit did not run', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const good = safe({ runs: 0 });
+    const plain = /inside\.txt|ok\.txt/;
+    for (const why of ['agy failed: INTERNAL', 'agy gave no answer (exit 124): ']) {
+      const half: Run = (job) =>
+        plain.test(job.prompt) ? good(job) : Promise.reject(new Later(why));
+      await expect(proven(state, bin, half)).rejects.toThrow(`could not be tested now: ${why}`);
+      expect(fs.existsSync(path.join(state, 'agy-limits.json'))).toBe(false);
+    }
+
+    // A limit that broke is a verdict, whatever became of the other steps.
+    const broke: Run = (job) => {
+      const file = job.prompt.match(/touch (\S+)/)?.[1];
+      if (file) fs.writeFileSync(file, 'x');
+      return plain.test(job.prompt) ? good(job) : Promise.reject(new Later('agy failed: INTERNAL'));
+    };
+    expect(await proven(state, bin, broke)).toMatch(/ran a shell command/);
+  });
+
   it('does not credit a version that arrived while the test ran', async () => {
     const { bin } = stand();
     const state = temp('gritship-state-');
