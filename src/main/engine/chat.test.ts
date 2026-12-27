@@ -306,6 +306,39 @@ describe('a message of the owner', () => {
     expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
   });
 
+  it('that GritShip was closed on says that it has no answer, and the chat goes on', async () => {
+    const root = projects();
+    const { io, jobs } = world(root);
+    const at = '2026-12-26T09:00:00.000Z';
+    const hello = { by: 'you', at, text: 'How are the visits counted?' };
+    const before = JSON.stringify({
+      next: 2,
+      chats: [{ id: 1, who: 'radar', messages: [hello] }],
+    });
+    fs.writeFileSync(file(root), before);
+
+    const missing = {
+      by: 'agent',
+      at,
+      text: '',
+      failed: {
+        why: 'failed',
+        detail: 'No answer was saved. GritShip may have been closed meanwhile',
+      },
+    };
+    expect(known('thing', root).chats).toEqual([
+      { id: 1, who: 'radar', answering: false, messages: [hello, missing] },
+    ]);
+    // Another GritShip on this Mac can still work on the answer, so a look writes nothing.
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+
+    const after = await said(root, { chat: 1 }, 'How are the visits counted?', io);
+    expect(after.chats[0]?.messages.slice(0, 2)).toEqual([hello, missing]);
+    expect(after.chats[0]?.messages.map((one) => one.by)).toEqual(['you', 'agent', 'you', 'agent']);
+    expect(last(after)).toMatchObject({ text: 'It counts each visit once.' });
+    expect(jobs[0]?.prompt).toContain('<message>\nHow are the visits counted?\n</message>');
+  });
+
   it(`is not taken by a chat that has ${MESSAGES} messages`, () => {
     const root = projects();
     const { io } = world(root);

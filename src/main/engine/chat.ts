@@ -238,13 +238,34 @@ function save(folder: string, saved: Saved): void {
 const answering = new Map<string, Promise<void>>();
 const keyOf = (folder: string, id: number) => `${folder}\n${id}`;
 
+/**
+ * A chat with the answer that never came. The message of the owner is in the file before the agent
+ * begins, so a quit of the app in between leaves it there alone. This is written with the next
+ * message and not before: another GritShip on this Mac can still work on the answer.
+ */
+function mended(folder: string, chat: Held): Held {
+  const last = chat.messages.at(-1);
+  if (last?.by !== 'you' || answering.has(keyOf(folder, chat.id))) return chat;
+  const detail = 'No answer was saved. GritShip may have been closed meanwhile';
+  const missing: Message = {
+    by: 'agent',
+    at: last.at,
+    text: '',
+    failed: { why: 'failed', detail },
+  };
+  return { ...chat, messages: [...chat.messages, missing] };
+}
+
 const newest = (chat: Held) => chat.messages.at(-1)?.at ?? '';
 
 const chatsOf = (folder: string): Chats => {
   const saved = load(folder);
   return {
     chats: (saved?.chats ?? [])
-      .map((chat) => ({ ...chat, answering: answering.has(keyOf(folder, chat.id)) }))
+      .map((chat) => ({
+        ...mended(folder, chat),
+        answering: answering.has(keyOf(folder, chat.id)),
+      }))
       .sort((a, b) => newest(b).localeCompare(newest(a))),
     directions: kept(folder) ?? [],
     readable: saved !== null,
@@ -866,8 +887,8 @@ export function send(name: unknown, to: unknown, wrote: unknown, io: Partial<Io>
       // An agent of the owner that was removed answers no more.
       if (typeof old.who !== 'string' && !own(old.who.id)) return no('gone');
       if (answering.has(keyOf(folder, old.id))) return no('busy');
-      if (old.messages.length >= MESSAGES) return no('full', String(MESSAGES));
-      chat = old;
+      chat = mended(folder, old);
+      if (chat.messages.length >= MESSAGES) return no('full', String(MESSAGES));
     } else {
       const who = fields['who'];
       const agent = typeof who === 'number' ? own(who) : undefined;
