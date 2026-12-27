@@ -83,9 +83,22 @@ async function asked(url: string, get: Get): Promise<string[]> {
   return (list as unknown[]).map(phraseOf).filter(Boolean).slice(0, EACH);
 }
 
+/** The entries of several lists, one of each list in turn, and each entry once. */
+function inTurn(lists: readonly (readonly string[])[]): string[] {
+  const all = new Set<string>();
+  for (let n = 0; lists.some((list) => n < list.length); n++) {
+    for (const list of lists) {
+      const one = list[n];
+      if (one) all.add(one);
+    }
+  }
+  return [...all];
+}
+
 /**
  * What people type after each of the seeds, from the first engine that answers. The phrases of
- * the seeds take turns, so that a cut leaves some of each. `more` counts what was cut.
+ * the seeds take turns, and so do those of the forms of one seed, so that a cut leaves some of
+ * each. `more` counts what was cut.
  */
 export async function suggest(seeds: readonly string[], get: Get = fetch): Promise<Found<string>> {
   // An engine that failed once is not asked again in this run: each try can take the whole wait.
@@ -111,19 +124,13 @@ export async function suggest(seeds: readonly string[], get: Get = fetch): Promi
   for (const seed of seeds.slice(0, SEEDS)) {
     // One seed at a time: its forms go out together, and no engine gets all of a run at once.
     const lists = await Promise.all(forms(seed).map(complete));
-    bySeed.push([...new Set(lists.flat())]);
+    bySeed.push(inTurn(lists));
   }
   if (!answered) return { ok: false, why: last ? whyOf(last) : 'failed', tool: null };
 
-  const all = new Set<string>();
-  for (let n = 0; bySeed.some((list) => n < list.length); n++) {
-    for (const list of bySeed) {
-      const phrase = list[n];
-      if (phrase) all.add(phrase);
-    }
-  }
-  const list = [...all].slice(0, PHRASES);
-  return { ok: true, list, more: all.size - list.length };
+  const all = inTurn(bySeed);
+  const list = all.slice(0, PHRASES);
+  return { ok: true, list, more: all.length - list.length };
 }
 
 /** Looks the phrases up for a run. The app hands in `suggest`, and a test what stands in for it. */
