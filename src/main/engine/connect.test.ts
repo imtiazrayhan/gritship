@@ -8,13 +8,19 @@ import { Later } from './ask';
 import {
   agyState,
   aiState,
+  bySelf,
   claudeState,
   geminiWeek,
+  heldRun,
+  heldTask,
+  lookedAt,
   modelsFor,
   modelsNow,
+  noteReady,
   noteSpent,
   noteWeek,
   onUntried,
+  spare,
   spent,
   testAgy,
   weekSeen,
@@ -828,6 +834,7 @@ describe('what the app hears when a job starts and agy waits for its test', () =
     const says: Record<string, string> = { '--help': HELP, auth: SIGNED_IN, usage: QUOTA };
     vi.resetModules();
     vi.doMock('./exec', () => ({
+      halted: () => false,
       exec: (_: string, [asked = '']: string[]) =>
         Promise.resolve({ code: 0, out: says[asked] ?? '1.6.4', err: '' }),
     }));
@@ -946,5 +953,172 @@ describe('what the app hears when a job starts and agy waits for its test', () =
     expect(await job()).toEqual(modelsFor(true, false));
 
     expect(heard).toEqual([]);
+  });
+});
+
+describe('the part of a weekly limit that is left to the owner', () => {
+  const now = new Date('2026-12-27T12:00:00.000Z');
+  const on = (day: number) => `2026-12-${day}T09:00:00.000Z`;
+  /** Has each tool say how much of its week is used. One that is not named is not ready. */
+  const say = (
+    plans: { claude?: number | null; agy?: number | null },
+    resets: { claude?: string | null; agy?: string | null } = {},
+  ) => {
+    for (const tool of ['claude', 'agy'] as const) {
+      const used = plans[tool];
+      // A week that is over says nothing any more.
+      noteWeek({ used: 0, resets: '2020-01-01T00:00:00.000Z' }, 0, tool);
+      if (typeof used !== 'number') continue;
+      const at = resets[tool];
+      noteWeek({ used, resets: at === undefined ? on(28) : at }, now.getTime(), tool);
+    }
+    noteReady(plans.claude !== undefined, plans.agy !== undefined, now.getTime());
+  };
+  const both = ['claude', 'agy'] as const;
+
+  afterEach(() => {
+    say({});
+    vi.useRealTimers();
+  });
+
+  it('begins at 85 percent, with one tool on the Mac', () => {
+    for (const tool of both) {
+      say({ [tool]: 84 });
+      expect(heldRun(both, now)).toBeNull();
+      expect(heldTask(now)).toBeNull();
+      for (const used of [85, 100]) {
+        say({ [tool]: used });
+        const saves = { plans: [{ tool, used }], until: on(28) };
+        expect(heldRun(both, now)).toEqual(saves);
+        expect(heldTask(now)).toEqual(saves);
+      }
+    }
+  });
+
+  it('holds back a run only when each tool that could do it is there', () => {
+    say({ claude: 85, agy: 84 });
+    expect(heldRun(both, now)).toBeNull();
+    // agy cannot search the web, so it is no way out for such a run.
+    expect(heldRun(['claude'], now)).toMatchObject({ plans: [{ tool: 'claude', used: 85 }] });
+
+    say({ claude: 84, agy: 85 });
+    expect(heldRun(both, now)).toBeNull();
+    expect(heldRun(['claude'], now)).toBeNull();
+  });
+
+  it('holds back a task when one of the two plans is there: a change needs a writer and a reader', () => {
+    say({ claude: 85, agy: 20 });
+    expect(heldTask(now)?.plans).toEqual([{ tool: 'claude', used: 85 }]);
+    say({ claude: 20, agy: 85 });
+    expect(heldTask(now)?.plans).toEqual([{ tool: 'agy', used: 85 }]);
+  });
+
+  it('ends for a run when the first of two plans starts again, and for a task when the last does', () => {
+    say({ claude: 90, agy: 86 }, { claude: on(30), agy: on(29) });
+
+    const plans = [
+      { tool: 'agy', used: 86 },
+      { tool: 'claude', used: 90 },
+    ];
+    expect(heldRun(both, now)).toEqual({ plans, until: on(29) });
+    expect(heldTask(now)).toEqual({ plans, until: on(30) });
+
+    // Of a limit without a time nobody can say when it starts again.
+    say({ claude: 90, agy: 86 }, { claude: null, agy: on(29) });
+    expect(heldRun(both, now)?.until).toBe(on(29));
+    expect(heldTask(now)?.until).toBeNull();
+  });
+
+  it('is over once the limit has started again', () => {
+    say({ claude: 100 });
+
+    expect(heldRun(both, new Date(Date.parse(on(28)) - 1))).not.toBeNull();
+    expect(heldRun(both, new Date(on(28)))).toBeNull();
+    expect(heldTask(new Date(on(28)))).toBeNull();
+  });
+
+  it('holds back nothing where nobody knows the share, or which tools are ready', () => {
+    say({ claude: null, agy: 90 });
+    expect(heldRun(both, now)).toBeNull();
+    expect(heldRun(['claude'], now)).toBeNull();
+
+    say({ claude: 90 });
+    noteReady(false, false, now.getTime());
+    expect(heldRun(both, now)).toBeNull();
+    expect(heldTask(now)).toBeNull();
+  });
+
+  it('does not count a tool that is not ready', () => {
+    say({ claude: 20, agy: 90 });
+    noteReady(true, false);
+
+    expect(heldRun(both, now)).toBeNull();
+    expect(heldTask(now)).toBeNull();
+  });
+
+  it('keeps the models of such a plan from work that nobody asked for, also as the second ones', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const board = modelsFor(true, true)?.board ?? [];
+    say({ claude: 85, agy: 20 });
+
+    expect(bySelf(() => spare(board))).toEqual(['gemini-4-neon-medium']);
+    // What the owner starts gets all of them.
+    expect(spare(board)).toEqual(board);
+    say({ claude: 84, agy: 85 });
+    expect(bySelf(() => spare(board))).toEqual(['claude-sonnet-5-6']);
+    // That no AI is ready would not be true.
+    say({ claude: 85, agy: 85 });
+    expect(bySelf(() => spare(board))).toEqual(board);
+  });
+
+  it('chooses once for a run, so that a run of two jobs that has begun goes to its end', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const board = modelsFor(true, true)?.board ?? [];
+    say({ claude: 84, agy: 20 });
+
+    const jobs = await bySelf(async () => {
+      const first = spare(board);
+      await Promise.resolve();
+      say({ claude: 86, agy: 20 });
+      return [first, spare(board)];
+    });
+
+    expect(jobs).toEqual([board, board]);
+    expect(bySelf(() => spare(board))).toEqual(['gemini-4-neon-medium']);
+  });
+
+  it('knows the week of agy and which tools are ready from the question of a job', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const own = agy({
+      json: quotas({
+        name: 'Gemini Models',
+        buckets: [bucket('gemini-weekly', 'weekly', 0.14, on(29))],
+      }),
+    });
+    const state = temp('gritship-state-');
+    await proven(state, own.bin, safe());
+
+    await modelsNow({ claude: '/no/claude', agy: own.bin }, state);
+
+    expect(lookedAt()).toBe(now.getTime());
+    expect(heldRun(both, now)).toEqual({ plans: [{ tool: 'agy', used: 86 }], until: on(29) });
+    // The page asks too. An account without a weekly limit holds nothing back.
+    const free = quotas({ name: 'Gemini Models', buckets: [bucket('gemini-5h', '5h', 1)] });
+    fs.writeFileSync(path.join(own.dir, 'json'), free);
+    await aiState({ claude: '/no/claude', agy: own.bin }, state);
+    expect(heldRun(both, now)).toBeNull();
+  });
+
+  it('learns nothing from questions that the Stop button ended', async () => {
+    say({ claude: 90 });
+    const own = claude();
+
+    const stopped = withScope('shop', () =>
+      modelsNow({ claude: own.bin, agy: '/no/agy' }, temp('gritship-state-')),
+    );
+    expect(stopScope('shop')).toBe(true);
+    await stopped;
+
+    expect(heldRun(both, now)).not.toBeNull();
   });
 });

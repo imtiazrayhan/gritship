@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../shared/activity';
-import type { Round } from '../../shared/helm';
+import type { Round, Saving } from '../../shared/helm';
 import {
   at,
   filled,
@@ -72,15 +72,30 @@ describe('the screen of Helm', () => {
     expect(numbers(html)[0]).toEqual(['Next look', 'At 07:00', 'Quiet hours']);
   });
 
-  it('says in the open that the runs of an idle project wait, and names a commit only for a repo', () => {
-    const idle = { helm: { ...helm, idle: true as const } };
+  it('says when Helm goes on after a weekly limit, or which part of its work waits for one', () => {
+    const now = new Date();
+    const later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 9);
+    const day = later.toLocaleDateString('en-GB', { weekday: 'long' });
+    const saves: Saving = {
+      plans: [{ tool: 'claude', used: 87 }],
+      until: later.toISOString(),
+    };
+    const used = "Claude's weekly limit is 87% used";
+    const forge = { ...helm.forge, saves };
 
-    expect(seen(drawn(idle))).toContain(
-      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work.',
-    );
-    expect(seen(drawn(idle))).toContain('and after a commit on GitHub.');
-    expect(seen(drawn(idle, { project: website }))).not.toContain('commit');
-    expect(seen(drawn())).not.toContain('Nobody did anything');
+    const all = drawn({ helm: { ...helm, forge, saves } });
+    expect(numbers(all).slice(0, 2)).toEqual([
+      ['Next look', day, used],
+      ['Tasks for Forge today', '2 of 3', 'Helm waits for the weekly limit'],
+    ]);
+    // Once is enough.
+    expect(whole(all).split(used)).toHaveLength(2);
+    const open = drawn({ helm: { ...helm, saves: { ...saves, until: null } } });
+    expect(numbers(open)[0]?.[1]).toBe('Later');
+
+    const some = drawn({ helm: { ...helm, forge } });
+    expect(numbers(some)[0]).toEqual(['Next look', 'In 6 minutes', 'Every 10 minutes']);
+    expect(seen(some)).toContain(`${used}. Helm gives Forge no task before ${day} at 09:00.`);
   });
 
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {

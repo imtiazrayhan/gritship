@@ -60,7 +60,6 @@ import {
 } from './engine/forge';
 import {
   agree,
-  acted,
   anew,
   known as helmOf,
   pauseAll,
@@ -358,22 +357,6 @@ function freshMenu(): void {
   tray?.setContextMenu(Menu.buildFromTemplate(items));
 }
 
-/**
- * What the owner does in a project, by the channel on which the page asks for it. After days without
- * any of it Helm lets its runs wait. Looking at a project is none of it: the page asks for that by
- * itself.
- */
-const ACTS: ReadonlySet<string> = new Set([
-  ...['projects:correct', 'board:run', 'board:close', 'board:reopen', 'board:comment'],
-  ...['board:add', 'board:edit', 'beacon:run', 'beacon:work', 'signal:run', 'signal:mark'],
-  ...['signal:edit', 'signal:mail', 'signal:send', 'agents:add', 'agents:change'],
-  ...['agents:remove', 'agents:pace', 'agents:reads', 'agents:run', 'helm:forge', 'helm:radar'],
-  ...['helm:beacon', 'helm:signal', 'helm:quiet', 'helm:answer', 'helm:round', 'forge:work'],
-  ...['forge:check', 'forge:mend', 'forge:discard', 'forge:push', 'chat:send', 'chat:allow'],
-  ...['services:github', 'services:gmail', 'services:speed', 'release:turn', 'release:script'],
-  ...['release:url', 'mailbox:answer'],
-]);
-
 /** Answers a request of the app's own page. No frame inside it and no other address is answered. */
 function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<T>): void {
   ipcMain.handle(channel, (event, ...asked: unknown[]) => {
@@ -385,7 +368,6 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
     ) {
       throw new Error('Only the page of the app may ask for this.');
     }
-    if (ACTS.has(channel)) acted(asked[0]);
     return reply(...asked);
   });
 }

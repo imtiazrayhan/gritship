@@ -145,7 +145,7 @@
         <li><p>Helm does its first round at once. It has these agents work one after the other, and the overview shows <a href="/docs/read-a-project#first-run">how far they are</a>.</p></li>
         <li><p>Then GritShip asks you <a href="#ask">whether Forge starts</a>. It asks only for a project with a repo, and only when the reading suggests Forge.</p></li>
       </ol>
-      <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
+      <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When <a href="/docs/tasks#weekly-limit">85% of its weekly limit</a> is used, they start nothing more by themselves on that plan until the limit starts again. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
       <p>An agent with the label “Not suggested” does not start. The overview says that it was left out, and “Suggested agents” in “Settings” says why. To have it start all the same, turn its switch on. GritShip sets the switches once: a later reading turns none of them on or off.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What starts by itself, and how to switch it off">
         <table>

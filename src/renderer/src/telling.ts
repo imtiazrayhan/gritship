@@ -2,13 +2,13 @@
 // can be tested without a window. The days are those of this Mac.
 import type { Entry } from '../../shared/activity';
 import type { Forge } from '../../shared/forge';
-import type { End, Round } from '../../shared/helm';
+import type { End, Round, Saving } from '../../shared/helm';
 import { reason as beacons } from './beaconing';
 import { dayOf, filed, written, type Run } from './counting';
 import type { Facts } from './desk';
 import { currentLocale } from './locale';
 import { called, reason as owns } from './owning';
-import { clock, count, reason as radars } from './planning';
+import { clock, count, reason as radars, weekday } from './planning';
 import type { Place } from './route';
 import { count as drafts, reason as signals } from './signaling';
 import { answers } from './steering';
@@ -46,6 +46,16 @@ export function soon(looks: string | null, now = new Date()): string {
   const minutes = Math.ceil((Date.parse(looks) - now.getTime()) / 60_000);
   if (minutes < 1) return 'Soon';
   return minutes === 1 ? 'In 1 minute' : `In ${minutes} minutes`;
+}
+
+/** When a weekly limit starts again, for a narrow place: the clock today, or the day of the week. */
+export const again = (at: string, now = new Date()): string =>
+  dayOf(at) === dayOf(now) ? clock(at) : weekday(at);
+
+/** When Helm goes on after a weekly limit started again, beside the name of its next look. */
+export function back({ until }: Saving, now = new Date()): string {
+  if (!until) return 'Later';
+  return dayOf(until) === dayOf(now) ? `At ${again(until, now)}` : again(until, now);
 }
 
 /** What a run came to, for a column. */

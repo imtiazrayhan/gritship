@@ -106,8 +106,6 @@ export interface Pace {
   once: number;
   /** How many times Helm may give Forge a task of one project on one day of the calendar. */
   day: number;
-  /** After this many days in which nobody but GritShip did anything in a project, its runs wait. */
-  idle: number;
 }
 
 /** Whether Helm gives Forge tasks for one project by itself, and what comes next. */
@@ -128,6 +126,8 @@ export interface Giving {
    * with the same fault: the fault, in the words of the program that named it.
    */
   stopped?: string;
+  /** There while Helm gives that agent nothing by itself because of a weekly limit. */
+  saves?: Saving;
 }
 
 /** Why no run of an agent is due, whatever the time is. */
@@ -141,13 +141,28 @@ export type Undue =
   /** Its runs failed again and again with the same fault, which `detail` names. */
   | 'stopped';
 
+/**
+ * What Helm leaves for later, because 85 percent or more of the weekly limit of a plan is used. The
+ * rest of the week is for the owner.
+ */
+export interface Saving {
+  /**
+   * The plans of which so much is used, by the tool that works on each, with the share in percent.
+   * The one that starts again first is in front.
+   */
+  plans: { tool: 'claude' | 'agy'; used: number }[];
+  /** When Helm goes on with such work, as an ISO date. Null when no tool named the time. */
+  until: string | null;
+}
+
 /** When the next run of an agent is due that Helm has run by the clock, or why none is. */
 export type Due =
   /**
    * `at` is an ISO date, and Helm starts the run at its first look after it. Null when the agent
-   * never ran: then Helm starts the run at its next look.
+   * never ran: then Helm starts the run at its next look. `saves` is there when a weekly limit holds
+   * the run back at that time.
    */
-  { ok: true; at: string | null } | { ok: false; why: Undue; detail?: string };
+  { ok: true; at: string | null; saves?: Saving } | { ok: false; why: Undue; detail?: string };
 
 /** Whether Helm has one agent run by the clock for one project, and what comes next. */
 export interface Timed {
@@ -216,15 +231,15 @@ export interface Helm {
   /** There only during these hours, while Helm is on. */
   rests?: true;
   /**
+   * There while Helm is on and starts nothing at all by itself because of the weekly limits. While
+   * only a part of its work waits for them, that part says it: a run that is due, or `forge`.
+   */
+  saves?: Saving;
+  /**
    * When Helm left out a run of Radar that was due, as an ISO date: nothing that Radar reads had
    * changed since the last run. There until Radar runs again. The next one is due as after a run.
    */
   passed?: string;
-  /**
-   * There while Helm starts no run that is due, because nobody but GritShip did anything in the
-   * project for days. Tasks that wait for Forge or Beacon still go to them.
-   */
-  idle?: true;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

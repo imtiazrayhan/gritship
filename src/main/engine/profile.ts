@@ -20,7 +20,7 @@ import {
 } from './ask';
 import { write } from './atomic';
 import { claude } from './claude';
-import { modelsNow, noteSpent, noteWeek, spent } from './connect';
+import { modelsNow, noteSpent, noteWeek, spare, spent } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
@@ -212,7 +212,10 @@ export interface Io {
 }
 
 /** The models that find work also do the first reading: it asks for judgement, not for code. */
-export const readers = async () => (await modelsNow())?.board ?? null;
+export const readers = async (): Promise<readonly string[] | null> => {
+  const all = await modelsNow();
+  return all && spare(all.board);
+};
 
 /**
  * A job goes to the real tools here. agy gets one only when its version has kept to its limits.

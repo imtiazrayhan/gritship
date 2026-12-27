@@ -89,6 +89,16 @@ export function clock(at: string, zone?: string): string {
   }).format(new Date(at));
 }
 
+/** The name of the day of a moment. `zone` is as for `clock`. */
+export const weekday = (at: string, zone?: string): string =>
+  new Intl.DateTimeFormat(currentLocale(), { weekday: 'long', timeZone: zone }).format(
+    new Date(at),
+  );
+
+/** A moment within the next seven days: "Monday at 09:00". */
+export const weekly = (at: string, zone?: string): string =>
+  `${weekday(at, zone)} at ${clock(at, zone)}`;
+
 /** A time of the day that is written as "07:00", in the form of the other times. */
 export const hour = (time: string): string => clock(`2026-01-01T${time}:00.000Z`, 'UTC');
 

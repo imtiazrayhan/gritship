@@ -12,12 +12,13 @@ import { known as activityOf } from './activity';
 import { change as reword, known as agentsOf, pace, remove, run as runAgent } from './agents';
 import { Later, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
+import { noteReady, noteWeek } from './connect';
 import { keep as tell } from './direct';
 import { currentScope, Stopped, stopScope, withScope } from './exec';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
-  acted,
+  agree,
   anew,
   AT_ONCE,
   brief,
@@ -3810,6 +3811,291 @@ describe('the quiet hours', () => {
   });
 });
 
+describe('the part of a weekly limit that is left to the owner', () => {
+  const MONDAY = '2026-12-28T09:00:00.000Z';
+  const TUESDAY = '2026-12-29T09:00:00.000Z';
+  /** Has each tool say how much of its week is used. One that is not named is not ready. */
+  function say(plans: { claude?: number | null; agy?: number | null }, at = noon) {
+    for (const tool of ['claude', 'agy'] as const) {
+      const used = plans[tool];
+      const resets = tool === 'claude' ? MONDAY : TUESDAY;
+      // Null is a tool that is ready and whose share nobody knows.
+      if (typeof used === 'number') noteWeek({ used, resets }, at.getTime(), tool);
+      else noteWeek({ used: 0, resets: ago(1) }, 0, tool);
+    }
+    noteReady(plans.claude !== undefined, plans.agy !== undefined, at.getTime());
+  }
+  afterEach(() => say({}));
+
+  /** A project in which all is due that Helm can start, and what it started. */
+  function world(name = 'thing') {
+    const root = projects();
+    const did: string[] = [];
+    putBoard(
+      root,
+      [
+        old(1, { notes: [mine('Why?')] }),
+        old(2, { auto: true }),
+        old(3, { auto: true, kind: 'content' }),
+      ],
+      null,
+      name,
+    );
+    const on = { on: true, forge: true, radar: true, beacon: true, signal: true, rounds: [] };
+    fs.writeFileSync(file(root, 'helm', name), JSON.stringify(on));
+    const assignment = 'Check that each price in the docs is the one in the code.';
+    const own = { id: 1, name: 'Watch', assignment, added: ago(900), often: 'day', last: null };
+    fs.writeFileSync(
+      path.join(root, name, 'agents.json'),
+      JSON.stringify({ next: 2, agents: [own] }),
+    );
+    const forge = smith(root);
+    const models = vi.fn(both);
+    const io: Partial<Io> = {
+      ...{ root, models, now, same: () => Promise.resolve(false) },
+      pulls: (one) => Promise.resolve(one === name && did.push('pulls')),
+      ask: () => {
+        did.push('helm');
+        return Promise.resolve({ value: { tasks: [entry(1)] }, by: 'claude' as const });
+      },
+      radar: (one) => {
+        did.push('radar');
+        return radar(root).start(one);
+      },
+      beacon: () => {
+        did.push('beacon');
+        const last = { ...twoAdded, added: 0 };
+        return Promise.resolve({ last, topics: null, running: false, limits: PAGES });
+      },
+      signal: () => {
+        did.push('signal');
+        return Promise.resolve(signalOf(name, root));
+      },
+      agent: () => {
+        did.push('own');
+        return Promise.resolve(agentsOf(name, root));
+      },
+      forge: (one, id) => {
+        did.push('forge');
+        return forge.start(one, id);
+      },
+      beaconWork: (one, id) => {
+        did.push('content');
+        return forge.start(one, id);
+      },
+      mend: (one, id) => {
+        did.push('mend');
+        return forge.start(one, id);
+      },
+    };
+    return { root, did, io, models, at: () => known(name, root, noon) };
+  }
+  const ALL = ['pulls', 'helm', 'radar', 'beacon', 'signal', 'own', 'forge', 'content'];
+
+  it('is no matter below 85 percent, and holds back all that Helm starts from there on', async () => {
+    say({ claude: 84 });
+    const below = world();
+    await tick(below.io);
+    expect(below.did).toEqual(ALL);
+
+    for (const used of [85, 100]) {
+      say({ claude: used });
+      const { did, io, root, at } = world();
+      const before = saved(root);
+      await tick(io);
+
+      // To ask GitHub what became of the pull requests takes no AI.
+      expect(did).toEqual(['pulls']);
+      // It is no failure and no try: nothing is written down.
+      expect(saved(root)).toEqual(before);
+      const saves = { plans: [{ tool: 'claude', used }], until: MONDAY };
+      expect(at()).toMatchObject({ saves, rounds: [], forge: { today: 0, again: null, saves } });
+      expect(at().radar.next).toEqual({ ok: true, at: null, saves });
+    }
+  });
+
+  it('lets the owner start everything all the same', async () => {
+    say({ claude: 100 });
+    const { did, io } = world();
+
+    await round('thing', io);
+
+    expect(did).toEqual(ALL.slice(1));
+  });
+
+  it('gives Forge its first task when the owner says yes to that', async () => {
+    say({ claude: 90 });
+    const { root, did, io } = world();
+    const helm = { on: true, forge: false, radar: false, rounds: [], asks: true };
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify(helm));
+
+    agree('thing', true, io);
+
+    await vi.waitFor(() => expect(known('thing', root).rounds).toHaveLength(1));
+    expect(did).toEqual(['forge']);
+  });
+
+  it('goes on with the other plan, and waits with what needs Claude or both', async () => {
+    say({ claude: 90, agy: 20 });
+    const { did, io, at } = world();
+
+    await tick(io);
+
+    expect(did).toEqual(['pulls', 'helm', 'radar', 'beacon', 'own']);
+    const saves = { plans: [{ tool: 'claude', used: 90 }], until: MONDAY };
+    const helm = at();
+    expect(helm).not.toHaveProperty('saves');
+    expect(helm.radar.next).not.toHaveProperty('saves');
+    expect(helm.signal.next).toEqual({ ok: true, at: null, saves });
+    expect(helm).toMatchObject({ forge: { today: 0, saves }, content: { today: 0, saves } });
+  });
+
+  it('gives no task while the second reader would be the model that wrote the change', async () => {
+    say({ claude: 20, agy: 90 });
+    const { did, io, at } = world();
+
+    await tick(io);
+
+    expect(did).toEqual(['pulls', 'helm', 'radar', 'beacon', 'signal', 'own']);
+    expect(at().forge.saves).toEqual({ plans: [{ tool: 'agy', used: 90 }], until: TUESDAY });
+  });
+
+  it('counts the plan of Claude alone where agy can do no run', async () => {
+    say({ claude: 90, agy: 20 });
+    // agy cannot read a page.
+    const site = world('example.com');
+    await tick(site.io);
+    expect(site.did).toEqual(['pulls', 'helm']);
+
+    // And it opens no folder of which it would run a part. Such a run would only fail.
+    const { root, did, io } = world();
+    fs.mkdirSync(path.join(root, 'thing', 'repo', '.gemini'));
+    await tick(io);
+    expect(did).toEqual(['pulls', 'helm']);
+  });
+
+  it('does not go on with work that was cut off', async () => {
+    const { root, did, io } = world();
+    fs.rmSync(path.join(root, 'thing', 'agents.json'));
+    putBoard(root, [old(2, { auto: true, forged: change({ at: ago(1) }) })]);
+    note(path.join(root, 'thing'), { did: 'began', who: 'forge', at: ago(2), task: 2 });
+    fs.writeFileSync(
+      file(root, 'helm'),
+      JSON.stringify({ on: true, forge: true, radar: false, rounds: [] }),
+    );
+
+    say({ claude: 90 });
+    await tick(io);
+    expect(did).toEqual(['pulls']);
+
+    say({ claude: 84 });
+    await tick(io);
+    expect(did).toEqual(['pulls', 'pulls', 'mend']);
+  });
+
+  it('goes on by itself once the limit has started again', async () => {
+    say({ claude: 95 });
+    const { did, io } = world();
+    await tick({ ...io, now: () => new Date(Date.parse(MONDAY) - 1) });
+    expect(did).toEqual(['pulls']);
+
+    await tick({ ...io, now: () => new Date(MONDAY) });
+    expect(did).toEqual(['pulls', ...ALL]);
+  });
+
+  it('starts all where nobody knows the share', async () => {
+    say({ claude: null, agy: null });
+    const { did, io } = world();
+
+    await tick(io);
+
+    expect(did).toEqual(ALL);
+  });
+
+  it('lets work go to its end when the share gets there meanwhile, and starts nothing after it', async () => {
+    say({ claude: 84 });
+    const { did, io, at } = world();
+    const scout = io.radar;
+
+    await tick({
+      ...io,
+      radar: (name) => {
+        say({ claude: 85 });
+        return scout?.(name) ?? Promise.reject(new Error('There is none.'));
+      },
+    });
+
+    expect(did).toEqual(['pulls', 'helm', 'radar']);
+    expect(at().rounds[0]).toMatchObject({ radar: { ok: true, added: 2 } });
+  });
+
+  it('asks the tools again only when something is due, and every half hour at most while it waits', async () => {
+    say({ claude: 90 });
+    const { io, models } = world();
+    const look = (minutes: number) =>
+      tick({ ...io, now: () => new Date(noon.getTime() + minutes * 60_000) });
+
+    await look(10);
+    await look(20);
+    expect(models).not.toHaveBeenCalled();
+
+    // A tool that the owner signed in to meanwhile can do the work.
+    models.mockImplementation(() => {
+      say({ claude: 90, agy: 10 }, new Date(noon.getTime() + PACE.retry * 60_000));
+      return both();
+    });
+    await look(PACE.retry);
+    expect(models).toHaveBeenCalled();
+
+    // Nothing is due in this project, so nobody asks, also while the switch of Forge is on.
+    const root = projects();
+    putBoard(root, []);
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, forge: true, rounds: [] }));
+    models.mockClear();
+    await tick({ ...io, root });
+    expect(models).not.toHaveBeenCalled();
+  });
+
+  it('begins nothing when the owner switched Helm off while the tools were asked', async () => {
+    say({ claude: 20 });
+    const { root, did, io } = world();
+    putBoard(root, [old(2, { auto: true })]);
+
+    await tick({
+      ...io,
+      models: () => {
+        turn('thing', false, root);
+        return both();
+      },
+    });
+
+    expect(did).toEqual(['pulls']);
+  });
+
+  it('says of a run whether the limit or its own time comes first', () => {
+    say({ claude: 90 });
+    const root = projects();
+    turn('thing', true, root);
+    turnBeacon('thing', true, root);
+    putBoard(root, [], ranAt(1));
+    const beacon = { last: { ...twoAdded, at: ago(1) } };
+    fs.writeFileSync(path.join(root, 'thing', 'growth.json'), JSON.stringify(beacon));
+
+    const helm = known('thing', root, noon);
+
+    // In five hours, and the limit starts again after two days.
+    expect(helm.radar.next).toHaveProperty('saves');
+    // In a week.
+    expect(helm.beacon.next).not.toHaveProperty('saves');
+    // While Helm is off it starts nothing anyway.
+    turn('thing', false, root);
+    const off = known('thing', root, noon);
+    expect(off).not.toHaveProperty('saves');
+    expect(off.radar.next).not.toHaveProperty('saves');
+    expect(off.forge).not.toHaveProperty('saves');
+  });
+});
+
 describe('a run of Radar that would get nothing new', () => {
   const at = (hours: number) => new Date(noon.getTime() + hours * 3_600_000);
   /** A project whose Radar ran at noon and found nothing, and what a run would get. */
@@ -3894,144 +4180,18 @@ describe('a run of Radar that would get nothing new', () => {
 });
 
 describe('a project in which nobody does anything', () => {
-  const DAY = 86_400_000;
-  /** Some days after noon, and hours after that. */
-  const later = (days: number, hours = 0) =>
-    new Date(noon.getTime() + days * DAY + hours * 3_600_000);
-  /** A project whose Radar is due at each look, and what Helm heard of the commits on GitHub. */
-  function world(more: object = {}, name = 'thing') {
+  it('still gets each run that is due, weeks after the last act of anybody', async () => {
     const root = projects();
-    putBoard(root, [old(1, { notes: [mine('Why?')] }), old(2, { auto: true })], null);
-    const from = { on: true, forge: true, rounds: [], acted: noon.toISOString(), ...more };
-    fs.writeFileSync(file(root, 'helm', name), JSON.stringify(from));
-    const ai = tools({ tasks: [entry(1)] });
-    const scout = radar(root, twoAdded, false);
-    const forge = smith(root);
-    let at = noon;
-    const commit = vi.fn<Io['commit']>(() => Promise.resolve(null));
-    const io = { root, models: both, ask: ai.ask, radar: scout.start, forge: forge.start, commit };
-    const look = async (now: Date) => {
-      at = now;
-      const before = scout.names.length;
-      await tick({ ...io, now: () => at });
-      return scout.names.slice(before);
-    };
-    const idle = () => known(name, root, at).idle === true;
-    return { root, io, ai, forge, commit, look, idle };
-  }
-
-  it('gets no run that is due after five days', async () => {
-    const { commit, look, idle } = world();
-
-    expect(await look(later(4, 23))).toEqual(['thing']);
-    expect(commit).not.toHaveBeenCalled();
-
-    expect(await look(later(5))).toEqual([]);
-    expect(idle()).toBe(true);
-    expect(commit).toHaveBeenCalledOnce();
-    // From five days ago on, in the clone of the project.
-    expect(commit.mock.calls[0]?.[0]).toMatch(/thing\/repo$/);
-    expect(commit.mock.calls[0]?.[1]).toEqual(noon);
-  });
-
-  it('gives Forge the tasks that wait for it, and answers the owner', async () => {
-    const { ai, forge, look } = world();
-
-    expect(await look(later(6))).toEqual([]);
-    expect(ai.jobs).toHaveLength(1);
-    expect(forge.got).toHaveLength(1);
-  });
-
-  it('goes on after a commit of somebody, for which it looks once an hour', async () => {
-    const { commit, look, idle } = world();
-    await look(later(6));
-    expect(await look(later(6, 0.9))).toEqual([]);
-    expect(commit).toHaveBeenCalledTimes(1);
-
-    commit.mockResolvedValueOnce(later(5, 20).toISOString());
-    expect(await look(later(6, 1))).toEqual(['thing']);
-    expect(idle()).toBe(false);
-    // The five days count from that commit.
-    expect(await look(later(10, 19))).toEqual(['thing']);
-    expect(commit).toHaveBeenCalledTimes(2);
-    expect(await look(later(10, 20))).toEqual([]);
-  });
-
-  it('goes on at once after an act of the owner', async () => {
-    const { root, look, idle } = world();
-    await look(later(6));
-    vi.useFakeTimers({ now: later(6, 0.2), toFake: ['Date'] });
-
-    acted('nowhere', root);
-    expect(idle()).toBe(true);
-    acted('thing', root);
-    expect(idle()).toBe(false);
-    expect(await look(later(6, 0.3))).toEqual(['thing']);
-  });
-
-  it('keeps what it did when GitHub gives no answer', async () => {
-    const { commit, look, idle } = world();
-    commit.mockRejectedValue(new Error('git could not fetch the repo.'));
-
-    expect(await look(later(6))).toEqual(['thing']);
-    expect(idle()).toBe(false);
-    commit.mockResolvedValueOnce(null);
-    expect(await look(later(7))).toEqual([]);
-    expect(await look(later(8))).toEqual([]);
-    expect(idle()).toBe(true);
-  });
-
-  it('runs all the same when the owner has Helm look', async () => {
-    const { root, io, commit } = world();
-    const scout = radar(root);
-
-    await round('thing', { ...io, radar: scout.start, now: () => later(9) });
-
-    expect(scout.names).toEqual(['thing']);
-    expect(commit).not.toHaveBeenCalled();
-  });
-
-  it('is no such project where Forge gets its tasks and releases them by itself', async () => {
-    const { root, look, idle } = world({ idle: noon.toISOString() });
-    const release = { on: true, url: 'https://example.com/' };
-    fs.writeFileSync(path.join(root, 'thing', 'release.json'), JSON.stringify(release));
-
-    expect(idle()).toBe(false);
-    expect(await look(later(30))).toEqual(['thing']);
-    turnForge('thing', false, root);
-    expect(await look(later(31))).toEqual([]);
-  });
-
-  it('asks nobody for the commits of a website', async () => {
-    const { root, look, commit } = world({}, 'example.com');
-    fs.rmSync(path.join(root, 'thing'), { recursive: true });
-
-    expect(await look(later(4))).toEqual(['example.com']);
-    expect(await look(later(5))).toEqual([]);
-    expect(commit).not.toHaveBeenCalled();
-  });
-
-  it('counts from now on when the file says nothing of it, or no date', async () => {
-    for (const one of [undefined, 'yesterday', 12]) {
-      const { root, look } = world({ acted: one, idle: one });
-
-      expect(await look(later(40))).toEqual(['thing']);
-      expect(saved(root)).toMatchObject({ acted: later(40).toISOString() });
-    }
-  });
-
-  it('counts anew when the owner switches Helm on, and writes nothing down while it is off', () => {
-    const { root, idle } = world({ idle: noon.toISOString() });
-    expect(idle()).toBe(true);
-
-    turn('thing', false, root);
-    expect(idle()).toBe(false);
-    const before = saved(root);
-    acted('thing', root);
-    expect(saved(root)).toEqual(before);
+    putBoard(root, [], null);
     turn('thing', true, root);
-    expect(saved(root)).not.toHaveProperty('idle');
-    expect(saved(root)).not.toMatchObject({ acted: noon.toISOString() });
+    const scout = radar(root, twoAdded, false);
+    const io = { root, models: both, ask: tools({ tasks: [] }).ask, radar: scout.start };
+
+    for (const days of [0, 4, 5, 6, 21, 60]) {
+      await tick({ ...io, now: () => new Date(noon.getTime() + days * 86_400_000) });
+    }
+
+    expect(scout.names).toHaveLength(6);
   });
 });
 

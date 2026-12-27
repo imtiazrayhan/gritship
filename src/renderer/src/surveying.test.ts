@@ -172,6 +172,10 @@ describe('the words under the numbers', () => {
     expect(gives(helm({ next: null }))).toBe('No open task fits now');
     expect(gives(helm({ again: at(25, '14:20') }))).toBe('Helm waits until 14:20');
     expect(gives(helm({ stopped: 'EACCES' }))).toBe('Helm stopped after 3 failures');
+    const saves = { plans: [{ tool: 'claude', used: 90 }], until: null };
+    expect(gives(helm({ saves }))).toBe('Helm waits for the weekly limit');
+    expect(gives(helm({ saves, today: 3 }))).toBe('Helm waits for the weekly limit');
+    expect(gives(helm({ saves, next: null }))).toBe('No open task fits now');
     expect(gives(helm({ on: false }))).toBe('Helm gives Forge no tasks');
     expect(gives(helm({}, false))).toBe('Helm is off');
   });
@@ -246,7 +250,11 @@ describe('what an agent did last', () => {
     const quiet = { from: '22:00', to: '07:00' };
     expect(of('helm', { helm: helm({ quiet, rests: true }) })).toBe('Quiet hours until 07:00');
     expect(of('helm', { helm: helm({ quiet }) })).not.toContain('Quiet');
-    expect(of('helm', { helm: helm({ idle: true }) })).toBe('Waits until you do something here');
+    const waits = (until: string | null) =>
+      of('helm', { helm: helm({ quiet, rests: true, saves: { plans: [], until } }) });
+    expect(waits(at(28, '09:00'))).toBe('Waits for the weekly limit until Monday');
+    expect(waits(at(25, '18:00'))).toBe('Waits for the weekly limit until 18:00');
+    expect(waits(null)).toBe('Waits for the weekly limit');
     expect(of('helm', { helm: null })).toBe('');
   });
 
