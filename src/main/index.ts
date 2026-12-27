@@ -453,7 +453,7 @@ function start(): void {
     if (!up && readPrefs().notifications) {
       deliverNotice(summarizeRewatch(projectName, task), (hash) => showWindow(hash));
     }
-  });
+  }).catch((error: unknown) => console.error('forge:', error));
 
   try {
     if (canLogin()) correctLogin();

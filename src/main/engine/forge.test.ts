@@ -3172,6 +3172,70 @@ describe('the push', () => {
         expect(tip(at)).toBe(commit);
       });
 
+      /** Gives the second task a release of its own, made after the one of the first task. */
+      const later = (at: At) => {
+        const file = path.join(at.root, 'thing', 'board.json');
+        const board = JSON.parse(fs.readFileSync(file, 'utf8')) as { tasks: Task[] };
+        const [first, second] = board.tasks;
+        const did = first?.forged;
+        if (!first || !second || !did?.ok || !did.released?.ok) throw new Error('No release.');
+        const then = new Date(Date.parse(did.released.at) + 60_000).toISOString();
+        second.forged = { ...did, released: { ...did.released, at: then, test: 'held' } };
+        fs.writeFileSync(file, JSON.stringify(board));
+      };
+
+      // The newer release had a watch of its own, to its end. What the page does now is no
+      // word on the older one.
+      it('watches no page for a release that another one followed', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        later(at);
+        const page = live(false);
+
+        expect(await started(at, page)).toEqual([]);
+
+        expect(page.asked).toEqual([]);
+        expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      });
+
+      it('says nothing of a release that another one followed during the watch', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        const page = live(false);
+
+        // Forge released the next task meanwhile, and the page broke then.
+        expect(
+          await started(
+            at,
+            page,
+            waits(() => later(at)),
+          ),
+        ).toEqual([]);
+
+        expect(page.asked).toHaveLength(STRIKES);
+        expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      });
+
+      it('watches no page that is not the live page of the project any more', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        fs.writeFileSync(
+          path.join(at.root, 'thing', 'release.json'),
+          JSON.stringify({ on: true, url: 'https://other.example/' }),
+        );
+        const page = live(false);
+
+        expect(await started(at, page)).toEqual([]);
+
+        expect(page.asked).toEqual([]);
+      });
+
       it('watches no page again whose watch ended, and none a third time', async () => {
         const at = projects();
         signed();

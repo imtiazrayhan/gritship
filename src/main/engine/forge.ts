@@ -1425,9 +1425,14 @@ async function release(
 }
 
 /**
- * Watches the live page once more for each release whose watch did not end: the app was closed,
+ * Watches the live page once more after a release whose watch did not end: the app was closed,
  * or it crashed, during the watch. The app calls this when it starts. What the page did is
  * written on the task, and `found` hears of it.
+ *
+ * Only the release that the main branch of a project got last is watched, and only on the page
+ * that is the live page of the project now. An older release was followed by one with a watch
+ * of its own, so what the page does now is no word on it. The same holds when Forge releases
+ * another change during this watch: then nothing is written.
  *
  * Nothing is undone here, also when the page stopped answering. The watch that undoes a release
  * sees the page before the release and all the time after it. Here nobody knows what happened to
@@ -1441,20 +1446,31 @@ export async function rewatch(
   given: Partial<Io> = {},
 ): Promise<void> {
   const io = ready(given);
-  const watches: Promise<void>[] = [];
-  for (const project of list(io.root)) {
-    for (const task of boardOf(project.name, io.root).tasks) {
+  /** The release that the main branch of a project got last, with its task and its change. */
+  const last = (name: string) => {
+    let newest: { task: number; at: string; out: Extract<Released, { ok: true }> } | undefined;
+    for (const task of boardOf(name, io.root).tasks) {
       const change = task.forged;
       const out = change?.ok ? change.released : undefined;
-      if (!change?.ok || !out?.ok || out.test !== null || out.seen) continue;
-      watches.push(
-        holds(out.url, io.look, io.pause, io.online).then((up) => {
-          const seen = { at: new Date().toISOString(), up };
-          const kept = rewatched(project.name, task.id, change.at, seen, io.root);
-          if (kept.ok) found(project.name, task.id, up);
-        }),
-      );
+      if (!change?.ok || !out?.ok) continue;
+      // Both are dates in the form of `toISOString`, which sort as text.
+      if (!newest || out.at > newest.out.at) newest = { task: task.id, at: change.at, out };
     }
+    return newest;
+  };
+  const watches: Promise<void>[] = [];
+  for (const { name } of list(io.root)) {
+    const began = last(name);
+    if (!began || began.out.test !== null || began.out.seen) continue;
+    if (stateOf(path.join(io.root, name)).url !== began.out.url) continue;
+    watches.push(
+      holds(began.out.url, io.look, io.pause, io.online).then((up) => {
+        const now = last(name);
+        if (now?.task !== began.task || now.at !== began.at) return;
+        const seen = { at: new Date().toISOString(), up };
+        if (rewatched(name, began.task, began.at, seen, io.root).ok) found(name, began.task, up);
+      }),
+    );
   }
   await Promise.all(watches);
 }

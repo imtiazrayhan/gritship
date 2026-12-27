@@ -1913,8 +1913,7 @@ describe('forged', () => {
     expect(known('thing', root).tasks[0]?.forged).toEqual(
       change({ pushed: sent, released: { ...out, seen } }),
     );
-    // A watch that another GritShip ended meanwhile keeps what it says, and so does a release
-    // that was not made.
+    // A watch that has an end keeps what it says, and so does a release that was not made.
     const not: Released = { ok: false, at: out.at, why: 'down', detail: null, url: out.url };
     for (const ended of [{ ...out, test: 'held' }, { ...out, test: 'broke' }, not] as Released[]) {
       put(ended);

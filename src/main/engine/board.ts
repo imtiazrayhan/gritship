@@ -1388,8 +1388,8 @@ export function released(
 
 /**
  * Writes on a task what the live page did when it was watched once more, after a watch of the
- * release that did not end. A watch that ended meanwhile keeps what it says: another GritShip
- * can be at work on the same projects.
+ * release that did not end. Only such a release takes it: a watch that has an end keeps what it
+ * says.
  */
 export function rewatched(
   name: unknown,
