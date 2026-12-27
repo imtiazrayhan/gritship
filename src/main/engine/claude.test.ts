@@ -65,11 +65,17 @@ function stand(answer: unknown = { is_error: false, structured_output: { ok: tru
     input: () => seen('input'),
     folder: () => seen('folder').trim(),
     key: () => seen('key').trim(),
-    /** The names of the environment that the program got. */
-    env: () =>
-      seen('env')
-        .split('\n')
-        .map((line) => line.split('=')[0]),
+    /**
+     * What the program got in its environment under each of these names, where it got one. The
+     * rest is not returned: a test that fails must not print the environment of a person.
+     */
+    env: (...names: string[]) =>
+      Object.fromEntries(
+        seen('env')
+          .split('\n')
+          .map((line) => [line.split('=')[0] ?? '', line.slice(line.indexOf('=') + 1)] as const)
+          .filter(([name]) => names.includes(name)),
+      ),
   };
 }
 
@@ -176,16 +182,44 @@ describe('claude', () => {
       'Read,Glob',
       '--strict-mcp-config',
       '--no-session-persistence',
+      '--disable-slash-commands',
       '--permission-prompts',
       'none',
       '--model',
       'claude-opus-5-6',
+      '--effort',
+      'high',
       '--output-format',
       'stream-json',
       '--verbose',
       '--json-schema',
       JSON.stringify(schema),
     ]);
+  });
+
+  it('has each model think as long as the Gemini model that does the same work', async () => {
+    const program = stand();
+    const effort = async (model: string) => {
+      await claude({ ...job, model }, program.bin);
+      return program.args()[program.args().indexOf('--effort') + 1];
+    };
+
+    // One writes and reads code. The other does the work on the board.
+    expect(await effort('claude-opus-5-6')).toBe('high');
+    expect(await effort('claude-sonnet-5-6')).toBe('medium');
+  });
+
+  it('starts where a company set the servers of Claude Code, and gives the job none of them', async () => {
+    const program = stand();
+    const managed = path.join(temp('gritship-managed-'), 'managed-mcp.json');
+    fs.writeFileSync(managed, '{"mcpServers":{}}');
+
+    await claude(job, program.bin, managed);
+
+    // Claude Code ends at once when it gets this one beside such a file.
+    expect(program.args()).not.toContain('--strict-mcp-config');
+    const at = program.args().indexOf('--disallowedTools');
+    expect(program.args()[at + 1]).toBe('mcp__*');
   });
 
   it('gives a job that names no tools none at all', async () => {
@@ -339,15 +373,57 @@ describe('claude', () => {
       'CLAUDE_CODE_USE_FOUNDRY',
     ];
     for (const name of others) vi.stubEnv(name, '1');
-    vi.stubEnv('GRITSHIP_TEST_KEPT', 'kept');
 
     await claude(job, program.bin);
 
-    const got = program.env();
-    expect(got.filter((name) => others.includes(name))).toEqual([]);
-    // The rest of the environment is the job's as before.
-    expect(got).toContain('GRITSHIP_TEST_KEPT');
-    expect(got).toContain('PATH');
+    expect(program.env(...others)).toEqual({});
+  });
+
+  it('gives Claude Code only what it needs of the environment, and none of the secrets there', async () => {
+    const program = stand();
+    const away = [
+      'AWS_SECRET_ACCESS_KEY',
+      'GITHUB_TOKEN',
+      'SSH_AUTH_SOCK',
+      // These have Claude Code take the job for a part of the session that the app was started in.
+      'CLAUDECODE',
+      'CLAUDE_CODE_ENTRYPOINT',
+      // This would win over the level that the job is started with.
+      'CLAUDE_CODE_EFFORT_LEVEL',
+      'NODE_OPTIONS',
+      'NODE_TLS_REJECT_UNAUTHORIZED',
+    ];
+    for (const name of away) vi.stubEnv(name, 'x');
+    const kept = {
+      HOME: process.env['HOME'] ?? '',
+      USER: 'someone',
+      LANG: 'de_DE.UTF-8',
+      LC_ALL: 'de_DE.UTF-8',
+      XDG_CONFIG_HOME: '/somewhere/config',
+      // An address with a name and a password is how such a proxy lets a program through.
+      HTTPS_PROXY: 'http://someone:word@proxy.example.com:8080',
+      no_proxy: 'localhost',
+      NODE_EXTRA_CA_CERTS: '/somewhere/company.pem',
+      CLAUDE_CONFIG_DIR: '/somewhere/claude',
+      CLAUDE_CODE_OAUTH_TOKEN: 'of-the-plan',
+    };
+    for (const [name, value] of Object.entries(kept)) vi.stubEnv(name, value);
+
+    await claude(job, program.bin);
+
+    expect(program.env(...Object.keys(kept))).toEqual(kept);
+    expect(program.env('PATH')['PATH']).toContain('/usr/bin');
+    expect(program.env(...away)).toEqual({});
+  });
+
+  it('starts Claude Code without the servers of the account and without its memory', async () => {
+    const program = stand();
+    vi.stubEnv('ENABLE_CLAUDEAI_MCP_SERVERS', 'true');
+
+    await claude(job, program.bin);
+
+    const set = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+    expect(program.env(...Object.keys(set))).toEqual(set);
   });
 
   it('returns the answer in the shape that was asked for', async () => {
@@ -493,6 +569,39 @@ describe('claude', () => {
     await expect(claude(job, limit.bin)).rejects.toThrow(Later);
   });
 
+  it('reports the errors that Claude Code lists, without the lines for its makers', async () => {
+    const program = stand({
+      is_error: true,
+      subtype: 'error_during_execution',
+      errors: ['[ede_diagnostic] result_type=user', 'The connection was closed.', 7],
+    });
+    const none = stand({ is_error: true, subtype: 'error_during_execution', errors: [] });
+
+    await expect(claude(job, program.bin)).rejects.toThrow(
+      /^Claude failed: The connection was closed\.$/,
+    );
+    await expect(claude(job, none.bin)).rejects.toThrow(/^Claude failed: error_during_execution$/);
+  });
+
+  it('says how a job ended that counts as done and has no answer', async () => {
+    const done = { is_error: false, subtype: 'success' };
+    const ends: [object, string][] = [
+      [{ ...done, result: '', terminal_reason: 'prompt_too_long' }, 'prompt_too_long'],
+      [
+        { ...done, result: 'I cannot help.', stop_reason: 'refusal', terminal_reason: 'completed' },
+        'refusal: I cannot help.',
+      ],
+      [{ ...done, result: '', terminal_reason: 'completed' }, 'it ended without an answer'],
+      [{ ...done, result: 'All good.' }, 'it ended without an answer: All good.'],
+    ];
+
+    for (const [end, why] of ends) {
+      const error = await claude(job, stand(end).bin).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(Later);
+      expect((error as Later).message).toBe(`Claude failed: ${why}`);
+    }
+  });
+
   it('passes on what a job that failed got about the weekly limit', async () => {
     // A limit that is used up is why a job fails, and then the number counts most.
     const program = stand(
@@ -511,6 +620,63 @@ describe('claude', () => {
     expect(error).toBeInstanceOf(Later);
     expect((error as Later).message).toMatch(/Usage limit reached/);
     expect((error as Later).week).toEqual({ used: 100, resets: '2026-12-27T02:00:00.000Z' });
+  });
+
+  /** The failure of a job that printed these lines. */
+  const failure = async (...printed: object[]) => {
+    const error = await claude(job, stand(lines(...printed), 1).bin).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Later);
+    return error as Later;
+  };
+  const refused = {
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    result: "You've hit your session limit",
+  };
+
+  it('knows by the class of an error that Claude Code can do no job now, and why', async () => {
+    const named = (error: string) => ({ type: 'assistant', error, message: { content: [] } });
+
+    expect((await failure(named('rate_limit'), refused)).out).toBe('limit');
+    expect((await failure(named('billing_error'), refused)).out).toBe('limit');
+    expect((await failure(named('authentication_failed'), refused)).out).toBe('account');
+    expect((await failure(named('server_error'), refused)).out).toBe('service');
+    // Without a class, the number that the service answered with says it.
+    expect((await failure({ ...refused, api_error_status: 429 })).out).toBe('limit');
+    expect((await failure({ ...refused, api_error_status: 401 })).out).toBe('account');
+    expect((await failure({ ...refused, api_error_status: 529 })).out).toBe('service');
+    // These are about the one job, and the next one can go well.
+    expect((await failure(named('invalid_request'), refused)).out).toBeUndefined();
+    expect((await failure({ ...refused, api_error_status: 400 })).out).toBeUndefined();
+  });
+
+  it('takes nothing of that from words, which can be the ones of a model', async () => {
+    const wrote = 'The page says "usage limit reached", error 429.';
+    const done = { type: 'result', subtype: 'success', is_error: false, result: wrote };
+
+    expect((await failure(done)).out).toBeUndefined();
+    expect((await failure({ ...done, is_error: true })).out).toBeUndefined();
+  });
+
+  it('says when a limit starts again over which Claude Code refused the job', async () => {
+    const over = { ...refused, api_error_status: 429 };
+    const until = '2026-12-27T02:00:00.000Z';
+    const said = async (more: object, end: object = over) =>
+      (await failure(limit({}, more), end)).until;
+
+    expect(await said({ status: 'rejected', rateLimitType: 'five_hour' })).toBe(until);
+    expect(await said({ status: 'rejected', rateLimitType: 'seven_day' })).toBe(until);
+    // Another family of models has a limit of its own, which leaves the one of the job.
+    expect(await said({ status: 'rejected', rateLimitType: 'seven_day_opus' })).toBeUndefined();
+    // A warning refuses nothing.
+    expect(await said({ status: 'allowed_warning', rateLimitType: 'five_hour' })).toBeUndefined();
+    expect(
+      await said({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: 'soon' }),
+    ).toBeUndefined();
+    // The limit is used up and the owner pays for more, so what failed was something else.
+    const other = { ...refused, result: 'x', api_error_status: 400 };
+    expect(await said({ status: 'rejected', rateLimitType: 'five_hour' }, other)).toBeUndefined();
   });
 
   it('says what a job took that failed', async () => {

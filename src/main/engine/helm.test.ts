@@ -1028,6 +1028,34 @@ describe('round', () => {
     expect(later.waits).toEqual([]);
   });
 
+  it('waits longer after each job that fails in a row, and as before once one went well', async () => {
+    const root = projects();
+    putBoard(root, [old(1, { by: 'you' })]);
+    turnRadar('thing', false, root);
+    const bad = tools(new Later('No model did the job. x: out of quota'));
+    const io = { root, models: both, radar: radar(root).start };
+    const minutes = (n: number) => () => new Date(noon.getTime() + n * 60_000);
+    /** The minutes at which Helm asks an AI by itself, when it looks every ten minutes. */
+    const asks = async (tool: ReturnType<typeof tools>, from: number, to: number) => {
+      const at: number[] = [];
+      for (let n = from; n <= to; n += PACE.every) {
+        const before = tool.jobs.length;
+        await round('thing', { ...io, ask: tool.ask, now: minutes(n) }, false);
+        if (tool.jobs.length > before) at.push(n);
+      }
+      return at;
+    };
+
+    // The first tries come as often as the ones of an agent. After them the waits get longer, and
+    // none is longer than two hours.
+    expect(await asks(bad, 0, 540)).toEqual([0, 30, 60, 120, 240, 360, 480]);
+
+    const good = tools({ tasks: [entry(1)] });
+    expect(await asks(good, 550, 600)).toEqual([600]);
+    putBoard(root, [old(1, { by: 'you' })]);
+    expect(await asks(bad, 610, 700)).toEqual([610, 640, 670]);
+  });
+
   it('waits after a job that failed also when a round after it did something else', async () => {
     const root = projects();
     putBoard(root, [old(1, { by: 'you' })]);

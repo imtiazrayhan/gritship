@@ -730,8 +730,17 @@ export interface Io {
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** True while Helm waits after a round in which something failed. */
-const recent = (last: Round, now: Date) =>
-  now.getTime() - Date.parse(last.at) < PACE.retry * 60_000;
+const recent = (last: Round, now: Date, minutes = PACE.retry) =>
+  now.getTime() - Date.parse(last.at) < minutes * 60_000;
+
+/**
+ * How many minutes Helm waits before it asks an AI again, after so many jobs of its own that
+ * failed in a row. An agent stops after its tries. Helm goes on for as long as a task waits, so
+ * from then on it waits longer each time, up to two hours: a fault that stays would work on the
+ * plan of the owner every half hour, day and night.
+ */
+const patience = (failed: number) =>
+  PACE.retry * Math.min(4, 2 ** Math.max(0, failed - PACE.tries + 1));
 
 /**
  * Until when Helm gives Forge or Beacon no task by itself, as an ISO date, or null when it need
@@ -769,8 +778,10 @@ async function hear(
   // A job that failed would fail again in ten minutes, and each try works on the owner's plan.
   // So by itself Helm waits. The owner can have it look at once. A round after that job can have
   // done something else, so the last round is not always the one that tells.
-  const last = saved.rounds.find((one) => one.heard);
-  if (!force && last?.heard?.ok === false && recent(last, io.now())) return null;
+  const heard = saved.rounds.filter((one) => one.heard);
+  const well = heard.findIndex((one) => one.heard?.ok);
+  const failed = well < 0 ? heard.length : well;
+  if (!force && failed && heard[0] && recent(heard[0], io.now(), patience(failed))) return null;
   const models = await io.models();
   if (!models?.length) return null;
   try {
