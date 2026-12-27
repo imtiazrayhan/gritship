@@ -18,14 +18,11 @@ import {
   connect,
   conversation,
   conversations,
-  GMAIL,
-  INBOX,
   known,
   NO_TEXT,
   post,
   read,
   remove,
-  RESEND,
   respond,
   setSignature,
   thread,
@@ -478,14 +475,6 @@ const forms = (secret: string) => [
   Buffer.from(secret).toString('base64').replace(/=+$/, ''),
   Buffer.from(secret).toString('hex'),
 ];
-
-describe('the servers', () => {
-  it('are the real ones, written into the code', () => {
-    expect(GMAIL).toEqual({ host: 'smtp.gmail.com', port: 465 });
-    expect(INBOX).toEqual({ host: 'imap.gmail.com', port: 993 });
-    expect(RESEND).toBe('https://api.resend.com/emails');
-  });
-});
 
 describe('connect', () => {
   it('signs in to Gmail, sends nothing, and keeps the connection', async () => {

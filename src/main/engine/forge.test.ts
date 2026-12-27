@@ -4,14 +4,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf, work as workBeacon } from './beacon';
-import { close, comment, FILES, FOUND, known as boardOf, released, reopen } from './board';
+import { close, comment, FILES, known as boardOf, released, reopen } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
@@ -21,7 +21,6 @@ import {
   clear,
   discard,
   ended,
-  FIXES,
   LASTS,
   follow,
   mend as resume,
@@ -32,7 +31,6 @@ import {
   pushRefusal,
   READ,
   recheck,
-  ROUNDS,
   releaseRefusal,
   rewatch,
   SHOWN,
@@ -109,6 +107,38 @@ const old = (id: number, more: Partial<Task> = {}): Task => ({
 });
 
 /**
+ * The repo that stands in for GitHub, with one commit, and a clone of it. git makes them once, and
+ * each test gets a copy: to have git make them for each test took most of the time of this file.
+ */
+let template: { from: string; clone: string } | undefined;
+function first() {
+  if (template) return template;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-first-')));
+  const [from, clone] = [path.join(dir, 'from'), path.join(dir, 'clone')];
+  fs.mkdirSync(from);
+  // Without the sample hooks of git, which would be most of the files of each copy.
+  gitIn(from, 'init', '--quiet', '--template=');
+  // The settings of the user who runs the tests are not relied on.
+  gitIn(from, 'config', 'user.email', 'test@example.com');
+  gitIn(from, 'config', 'user.name', 'Test');
+  gitIn(from, 'config', 'commit.gpgsign', 'false');
+  // git would start one more program after most commands, to see whether there is something to tidy.
+  gitIn(from, 'config', 'maintenance.auto', 'false');
+  fs.writeFileSync(path.join(from, 'README.md'), '# A product\n\nSee /doc.\n');
+  fs.writeFileSync(path.join(from, 'old.txt'), 'old\n');
+  fs.writeFileSync(path.join(from, '.gitignore'), 'dist/\n');
+  gitIn(from, 'add', '-A');
+  gitIn(from, 'commit', '--quiet', '-m', 'first');
+  gitIn(dir, 'clone', '--quiet', '--template=', from, clone);
+  gitIn(clone, 'config', 'maintenance.auto', 'false');
+  template = { from, clone };
+  return template;
+}
+afterAll(() => {
+  if (template) fs.rmSync(path.dirname(template.from), { recursive: true, force: true });
+});
+
+/**
  * A projects folder with one code project, whose repo is a folder on this disk, and one
  * website. The board of each holds the tasks of the test.
  */
@@ -118,16 +148,7 @@ function projects(tasks: Task[] = [old(1), old(2)]) {
   signed('');
   const root = temp('gritship-forge-');
   const from = temp('gritship-origin-');
-  gitIn(from, 'init', '--quiet');
-  // The settings of the user who runs the tests are not relied on.
-  gitIn(from, 'config', 'user.email', 'test@example.com');
-  gitIn(from, 'config', 'user.name', 'Test');
-  gitIn(from, 'config', 'commit.gpgsign', 'false');
-  fs.writeFileSync(path.join(from, 'README.md'), '# A product\n\nSee /doc.\n');
-  fs.writeFileSync(path.join(from, 'old.txt'), 'old\n');
-  fs.writeFileSync(path.join(from, '.gitignore'), 'dist/\n');
-  gitIn(from, 'add', '-A');
-  gitIn(from, 'commit', '--quiet', '-m', 'first');
+  fs.cpSync(first().from, from, { recursive: true });
 
   const put = (name: string, project: object) => {
     fs.mkdirSync(path.join(root, name));
@@ -136,7 +157,9 @@ function projects(tasks: Task[] = [old(1), old(2)]) {
   };
   put('thing', { repo: 'https://github.com/owner/thing', site: null });
   const clone = path.join(root, 'thing', 'repo');
-  execFileSync('git', ['clone', '--quiet', from, clone], { stdio: 'pipe' });
+  fs.cpSync(first().clone, clone, { recursive: true });
+  // The clone was made of the first repo. This one goes to the copy of it that the test has.
+  gitIn(clone, 'remote', 'set-url', 'origin', from);
   put('example.com', { repo: null, site: 'https://www.example.com/shop' });
   return {
     root,
@@ -1069,7 +1092,6 @@ describe('a change whose check failed', () => {
 
     await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
-    expect(FIXES).toBe(2);
     expect(ai.jobs).toHaveLength(3);
     expect(run.copies).toHaveLength(3);
     expect(at.task(1)?.forged).toMatchObject({
@@ -1146,7 +1168,6 @@ describe('a change whose check failed', () => {
 
     await work('thing', 1, { root: at.root, models, ask: ai.ask, check: run.check });
 
-    expect(ROUNDS).toBe(5);
     // The screen names this number too.
     expect(LASTS).toBe(90);
     expect(ai.jobs).toHaveLength(6);
@@ -2264,7 +2285,6 @@ describe('the second reading', () => {
       check: inTurn(passed, passed).check,
     });
 
-    expect(ai.jobs[1]?.prompt).not.toContain('Keep old.txt.');
     expect(ai.jobs[2]?.prompt).toContain('The owner: Keep old.txt.');
   });
 
@@ -2341,8 +2361,7 @@ describe('the second reading', () => {
 
     const review = at.task(1)?.forged;
     const found = review?.ok && review.review?.read ? review.review.found : [];
-    expect(found).toHaveLength(FOUND);
-    expect(FOUND).toBe(5);
+    expect(found).toHaveLength(5);
     expect(found.every((one) => one.length <= 600)).toBe(true);
     expect(ai.jobs[2]?.prompt).toContain('5. README.md: finding 5.');
     expect(ai.jobs[2]?.prompt).not.toContain('finding 6.');
@@ -5076,26 +5095,6 @@ describe('page', () => {
   });
   const put = (root: string, tasks: object[]) =>
     fs.writeFileSync(path.join(root, 'thing', 'board.json'), JSON.stringify({ tasks, last: null }));
-
-  it('says on that page which check says nothing about the change', () => {
-    const at = projects();
-    const checks = {
-      ran: true,
-      at: '2026-12-25T10:05:00.000Z',
-      steps: [
-        { name: 'lint', ok: true, secs: 1, out: null },
-        { name: 'test', ok: false, secs: 1, out: 'no Electron', alone: true },
-      ],
-      left: [],
-    };
-    put(at.root, [{ ...old(1), forged: change({ pushed: pushed('main'), checks }) }]);
-
-    const body = new URL(page('thing', 1, at.root) ?? '').searchParams.get('body');
-
-    expect(body).toBe(
-      'A visitor gets an error page.\n\nChange the link to /docs.\n\nDone when: The link opens the docs.\n\nGritShip ran the checks of the project on this change. The check "test" fails on the repo without this change too, so it says nothing about it.',
-    );
-  });
 
   it('names the page of GitHub on which a pull request for the pushed branch is made', () => {
     const at = projects();

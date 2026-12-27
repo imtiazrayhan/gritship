@@ -12,6 +12,7 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
-    "test/**/*"
+    "test/**/*",
+    "vitest.config.ts"
   ]
 }

@@ -79,6 +79,7 @@ npm test         # runs the tests
 npm run lint     # ESLint and Prettier
 npm run build    # type check, then a production build in out/
 npm run dist     # the build, packed into a .dmg in dist/; publishes nothing
+node test/plant.mts faults.mjs  # breaks lines of the code, each in a copy, and says which ones no test notices
 ```
 
 Two things are run by hand, and one folder is kept as it is:

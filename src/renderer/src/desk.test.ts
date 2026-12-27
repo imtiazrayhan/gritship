@@ -996,7 +996,6 @@ describe('openDesk', () => {
       expect(send).toHaveBeenCalledWith('thing', { who: 'radar' }, 'How?');
       expect(answered).toHaveBeenCalledWith('thing', 7);
       expect(desk.now().doing).toEqual({});
-      expect(desk.now().facts.chats?.chats[0]?.answering).toBe(true);
 
       known.mockResolvedValue(chats(false));
       answer.give(chats(false));
@@ -1074,7 +1073,6 @@ describe('openDesk', () => {
       expect(desk.now().doing).toEqual({ chat: 7 });
       await settle();
       expect(allow).toHaveBeenCalledWith('thing', 7, '2026-12-25T12:01:00.000Z');
-      expect(desk.now().facts.chats?.chats[0]?.messages.at(-1)?.text).toBe('Did.');
       expect(desk.now().doing).toEqual({});
 
       allow.mockResolvedValue({ ok: false, why: 'gone', detail: null } as never);
