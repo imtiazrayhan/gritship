@@ -96,7 +96,7 @@
           </thead>
           <tbody>
             <tr><th scope="row">Claude Code</th><td>Anthropic</td><td>Claude</td><td>Yes</td></tr>
-            <tr><th scope="row">Codex CLI (source builds)</th><td>OpenAI</td><td>GPT</td><td>No</td></tr>
+            <tr><th scope="row">Codex CLI</th><td>OpenAI</td><td>GPT</td><td>No</td></tr>
             <tr><th scope="row">Antigravity (agy)</th><td>Google</td><td>Gemini</td><td>Not when it runs by itself</td></tr>
           </tbody>
         </table>
@@ -104,7 +104,7 @@
       <p>GritShip looks for <code>~/.local/bin/claude</code> and <code>~/.local/bin/agy</code>. It finds <code>codex</code> and <code>node</code> on your Terminal’s PATH or in the usual Homebrew folders.</p>
 
       <h2 id="codex">Connect Codex CLI</h2>
-      <p>Codex is available when you <a href="https://github.com/imtiazrayhan/gritship">run GritShip from source</a>. The 0.5.0 release does not include it.</p>
+      <p>Codex is off by default. If you use a version of GritShip older than 0.6.0, <a href="/docs/download">download the latest Mac app</a> first.</p>
       <ol>
         <li>Install Node.js. In Terminal, run <code>npm install -g @openai/codex</code>. If you already use Codex CLI, check for updates with <code>codex update</code>.</li>
         <li>Run <code>codex login</code> and choose “Sign in with ChatGPT”. GritShip checks <code>codex login status</code>. An API-key login cannot be used.</li>
@@ -206,7 +206,7 @@
       <p>In one case the test starts without the button: there is a new version of agy between the moment that GritShip finds it ready and the moment that a job goes to it. A job of GritShip never makes agy update itself, but an agy that you use in Terminal can. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
-      <p>In source builds, GritShip picks a model on your Mac from the kind of job and the tools that are ready. It uses no AI tokens to make that choice. “AI tools” lists the current order.</p>
+      <p>GritShip picks a model on your Mac based on the job and the tools that are ready. It uses no AI tokens to make that choice. “AI tools” lists the current order.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Which models do which work">
         <table>
           <thead>

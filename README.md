@@ -27,7 +27,7 @@ The name: grit is staying power, and to ship is to release.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool installed and signed in. The 0.5.0 release supports Claude Code and Google’s Antigravity CLI. Source builds also support OpenAI’s Codex CLI.
+You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool installed and signed in. GritShip supports Claude Code, OpenAI’s Codex CLI and Google’s Antigravity CLI.
 
 1. [Open the latest release](https://github.com/imtiazrayhan/gritship/releases/latest) and download the `.dmg` under **Assets**. No invitation is needed.
 2. Open the file and drag GritShip to Applications. The app has no Apple Developer ID and is not notarized. Read [the first launch instructions](https://www.gritship.com/docs/download#open) before opening it.
@@ -36,14 +36,14 @@ You need a Mac with Apple silicon and macOS 13 or newer, Git, and an AI tool ins
 ## Use Codex with a repository
 
 1. Install Node.js and run `npm install -g @openai/codex` in Terminal. Run `codex login` and choose **Sign in with ChatGPT**. GritShip checks `codex login status` and skips API-key logins.
-2. [Run GritShip from source](#run-from-source). Open **AI tools**, press **Check again**, then **Use Codex**. This choice applies to every project on this Mac, including autopilot. Turn it off on the same screen.
+2. Restart GritShip. Open **AI tools**, press **Check again**, then **Use Codex**. This choice applies to every project on this Mac, including autopilot. Turn it off on the same screen.
 3. Add a Git repository. Codex can read the project, answer chats, plan work and make changes. Claude Code or Gemini gets first choice for review when available. Website-only projects, Signal and Beacon’s web searches still need Claude Code.
 
 Codex receives the request and the files it reads, including any GitHub or mail context you enabled for that agent. GritShip runs `codex exec` in a separate folder with the shell, web search and plugins disabled. A local Node.js helper gives it only the file tools for that job. GritShip counts tokens and runs locally. Once you opt in, it also asks the CLI which models and reasoning levels your account offers and whether it has a weekly limit. This check sends no project data and starts no AI job.
 
 ## How GritShip chooses a model
 
-Source builds show the current order in **AI tools**. GritShip uses the kind of job and the limits reported by the installed tools. The choice happens on your Mac and costs no model tokens.
+Open **AI tools** to see which tool GritShip will try first. GritShip uses the kind of job and the limits reported by the installed tools. The choice happens on your Mac and costs no model tokens.
 
 | Work | Codex CLI | Claude Code | Antigravity |
 | --- | --- | --- | --- |
