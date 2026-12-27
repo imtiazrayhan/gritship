@@ -445,6 +445,31 @@ describe('brief', () => {
     expect(prompt).toContain('Never say that something will be done to it either.');
   });
 
+  it('tells Helm when to give answers to choose from, and which ones it gave', () => {
+    const choices = ['Every week', 'Only the open one'];
+    const asked = [
+      old(3, {
+        notes: [
+          mine('Add an export.'),
+          { at: ago(1), text: 'Which weeks?', by: 'helm', asks: true, choices },
+          mine('The second one.'),
+        ],
+      }),
+    ];
+
+    const prompt = brief(code, profile(), asked, asked);
+
+    expect(prompt).toContain('- choices: an empty list, unless asks is true');
+    expect(prompt).toContain('The owner can always write another answer instead');
+    // Without them Helm could not tell what "the second one" is.
+    expect(prompt).toContain(
+      'You: Which weeks?\nAnswers that you gave to choose from:\n1. Every week\n2. Only the open one\n\nThe owner: The second one.\n</data>',
+    );
+    expect(brief(code, profile(), [old(3, { notes: [mine('Hm.')] })], [])).not.toContain(
+      'Answers that you gave',
+    );
+  });
+
   it('says what does not show, and that a website has no repo', () => {
     const prompt = brief(site, words, [old(1, { by: 'claude', notes: [mine('Hm.')] })], []);
 
@@ -570,6 +595,35 @@ describe('round', () => {
       asks: true,
     });
     expect(first?.notes?.at(-1)).toEqual({ at: date, text: 'Noted.', by: 'helm' });
+  });
+
+  it('keeps the answers that Helm gives to choose from as short lines, beside a question alone', async () => {
+    const root = projects();
+    putBoard(
+      root,
+      [1, 2, 3].map((id) => old(id, { notes: [mine('Add an export.')] })),
+    );
+    const ai = tools({
+      tasks: [
+        entry(1, {
+          reply: 'Which?',
+          asks: true,
+          choices: ['Every\nweek', '', 'This one', 'this one'],
+        }),
+        entry(2, { reply: 'Which name?', asks: true, choices: ['Export'] }),
+        entry(3, { choices: ['Yes', 'No'] }),
+      ],
+    });
+
+    await round('thing', { root, models: both, ask: ai.ask, radar: radar(root).start, now });
+
+    expect(boardOf('thing', root).tasks.map(({ notes }) => notes?.at(-1))).toEqual([
+      { at: date, text: 'Which?', by: 'helm', asks: true, choices: ['Every week', 'This one'] },
+      { at: date, text: 'Which name?', by: 'helm', asks: true },
+      { at: date, text: 'Noted.', by: 'helm' },
+    ]);
+    const shape = ai.jobs[0]?.schema.properties?.['tasks']?.items;
+    expect(shape?.properties?.['choices']).toMatchObject({ type: 'array', maxItems: 4 });
   });
 
   it('gives the AI what the owner told Helm in the chat, after its rules', async () => {
