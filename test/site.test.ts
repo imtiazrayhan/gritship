@@ -213,6 +213,26 @@ describe('the website', () => {
     });
     expect(missing).toEqual([]);
   });
+
+  it('points robots.txt at the sitemap and lists every indexable page in sitemap.xml', () => {
+    const robots = read('robots.txt');
+    const lines = robots.split(/\r?\n/).map((line) => line.trim());
+    expect(lines).toContain('User-agent: *');
+    expect(lines).toContain('Allow: /');
+    expect(lines).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+
+    const sitemap = read('sitemap.xml');
+    const urls = all(sitemap, /<loc>([^<]+)<\/loc>/g);
+    const noindex = /<meta name="robots" content="[^"]*\bnoindex\b[^"]*">/i;
+    const indexable = pages
+      .filter((page) => !noindex.test(read(page)))
+      .map((page) => ORIGIN + addressOf(page));
+
+    expect(sitemap).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(new Set(urls).size).toBe(urls.length);
+    expect(urls.toSorted()).toEqual(indexable.toSorted());
+    expect(urls).not.toContain(`${ORIGIN}/invite/sent`);
+  });
 });
 
 describe('the docs', () => {
