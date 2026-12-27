@@ -205,6 +205,36 @@ describe('the skills of the app', () => {
   });
 });
 
+// Radar reads one of its two lists of faults only for a product that has such a part. A list
+// without its false alarms makes tasks out of what is right, and a coder then breaks it.
+describe('the lists of faults of Radar', () => {
+  const { guide = '', files = {} } = skill('radar') ?? {};
+
+  it('say for which products they are, as the guide does', () => {
+    for (const [file, parts] of [
+      ['references/security.md', ['accounts', 'payments', 'uploads', 'an AI model']],
+      ['references/ux-flows.md', ['a sign-up', 'a payment', 'another form']],
+    ] as const) {
+      const [use = ''] = /^Use this for a product with .*$/m.exec(files[file] ?? '') ?? [];
+      const [named = ''] = guide.split('\n').filter((line) => line.startsWith(`- \`${file}\``));
+      for (const part of parts) {
+        expect(use, file).toContain(part);
+        expect(named, file).toContain(part);
+      }
+    }
+  });
+
+  it('name the false alarms of forms, of payments and of a feature that asks a model', () => {
+    const parts = Object.values(files).flatMap((text) => text.split(/^## /m).slice(1));
+    for (const name of ['Forms', 'Payments that repeat', 'Features that ask an AI model']) {
+      expect(
+        parts.find((part) => part.startsWith(`${name}\n`)),
+        name,
+      ).toMatch(/^False alarms: /m);
+    }
+  });
+});
+
 // Facts of the world that a guide states. Each one was read on the page of the one who decides
 // it, on 2026-12-26. The model learned some of them as they were before.
 describe('what the guide of Beacon says of search engines', () => {
