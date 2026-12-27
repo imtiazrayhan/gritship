@@ -72,6 +72,9 @@ describe('waits', () => {
 
     expect(waits(task({ forged: stopped('failed') }))).toBe(true);
     expect(waits(task({ forged: stopped('later') }))).toBe(false);
+    // Helm never takes a task that a stranger had a part in.
+    const outside = { auto: false, outside: { able: true } } as const;
+    expect(waits(task({ ...outside, forged: stopped('later') }))).toBe(true);
   });
 
   it('counts a question of Helm until the owner answered it', () => {

@@ -45,6 +45,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- A task that needs your approval stays under "Waiting for you", and in the number in the menu bar, after a try for which no AI was there. It dropped out, although Helm never takes such a task.
 - "Changes" says of the checks what the screens of Forge and Beacon say. It showed "Test failed" for a check that fails on the repo without the change too, also for a change that was fine.
 - "Revise with Forge" and "Revise with Beacon" go on with the change that is there. They deleted the finished change, with what you had corrected in it by hand, and had the AI do the task again from the newest commit. When that failed, nothing of the change was left on the Mac. Now the agent works in the folder of the change, gets your note, and leaves the rest as it is. When it cannot do what you ask, the change stays as it was, and the task says why. "Have Forge correct it" keeps your corrections by hand in the same way.
 - "Have Forge correct it" works on all of a change that was pushed before. GritShip took what was pushed for the start of the work. So the task listed only the correction, and when a release broke the live page, the undo left the first part of the change on the main branch. And when the AI corrected nothing, GritShip removed the folder and the branch of the change and said that no file was changed. Now the task lists the whole change, the undo takes back all of it, and a change that the AI did not correct stays as it is.
