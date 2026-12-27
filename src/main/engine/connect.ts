@@ -100,7 +100,9 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
   const fields = isRecord(status) ? status : {};
   const loggedIn = fields['loggedIn'];
   const plan = fields['subscriptionType'];
-  const signedIn = typeof loggedIn === 'boolean' ? loggedIn : null;
+  // When Stop ended `--help` (130), nothing is known: a Claude Code that is signed in must not
+  // look too old for a job.
+  const signedIn = typeof loggedIn === 'boolean' && help.code !== 130 ? loggedIn : null;
   return {
     version: versionIn(version.out),
     current,
@@ -112,8 +114,24 @@ export async function claudeState(bin = claudeBin, week = weekSeen()): Promise<C
   };
 }
 
-/** agy: installed, signed in, and this version has kept to its limits in the test. */
+/** How long a yes of agy about its sign-in counts for jobs. */
+const YES = 5 * 60_000;
+
+// The newest question to agy about its sign-in: whom it went to, when, and whether the answer
+// was a yes. It goes to the network and takes most of the time of a look at the tools, so jobs
+// use a yes again. Every other answer counts once: a question that the Stop button of one
+// project ended says nothing about agy, and kept, it would hold up the jobs of all projects.
+let asked = { bin: '', at: 0, yes: false };
+
+/**
+ * agy: installed, signed in, and this version has kept to its limits in the test. This always
+ * asks agy anew, for the page shows what it says of the sign-in and of the weekly limit.
+ */
 export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgyState> {
+  // In place before the answer is there, so an older question that is still open cannot bring
+  // back a yes after this one got a no.
+  const mine = { bin, at: Date.now(), yes: false };
+  asked = mine;
   if (!fs.existsSync(bin)) {
     return {
       version: null,
@@ -137,6 +155,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
       : /not (?:logged|signed) in|log ?in|sign ?in|authenticat/i.test(usage.out + usage.err)
         ? false
         : null;
+  mine.yes = signedIn === true;
   const limits = tested(state, bin);
   return {
     version: versionIn(version.out),
@@ -147,6 +166,23 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
     ready: signedIn === true && limits?.ok === true,
     week: signedIn === true ? geminiWeek(usage.out) : null,
   };
+}
+
+/**
+ * Whether agy can be given a job now. Only its yes about the sign-in is used again. The version
+ * is still looked at each time: a job for one that was not tested would start the limits test.
+ * Null when nobody can say that the limits test is all that is missing: agy gave no clear yes
+ * about the sign-in, it was removed, or the question was stopped.
+ */
+async function agyReady(bin: string, state: string): Promise<boolean | null> {
+  if (!asked.yes || asked.bin !== bin || Date.now() - asked.at >= YES) {
+    const { signedIn, ready } = await agyState(bin, state);
+    return signedIn ? ready : null;
+  }
+  if (!fs.existsSync(bin)) return null;
+  // Also what a press of Stop ends here, so that agy does not count as ready after it.
+  const version = await question(bin, ['--version']);
+  return version.code === 0 ? tested(state, bin)?.ok === true : null;
 }
 
 /**
@@ -168,6 +204,7 @@ export function modelsFor(claude: boolean, agy: boolean): Models | null {
   return only && { board: [only.fast], coder: [only.strong], reviewer: [only.strong] };
 }
 
+/** Both tools, each asked anew. For the page, and after the limits test. */
 export async function aiState(
   bins = { claude: claudeBin, agy: agyBin },
   state = agyStateDir,
@@ -189,22 +226,24 @@ export function onUntried(listener: typeof tell): void {
 }
 
 /**
- * The models for a job that starts now. The page asks `aiState`, for it shows by itself that agy
- * waits for its test.
+ * The models for a job, from the tools that are ready now. It gives the models alone and no
+ * state of the tools: without a question to agy there is no weekly limit to show.
  */
 export async function modelsNow(
   bins = { claude: claudeBin, agy: agyBin },
   state = agyStateDir,
 ): Promise<Models | null> {
-  const { claude, agy, models } = await aiState(bins, state);
-  // Without a clear yes about the sign-in, the test is not what agy waits for.
-  const version = agy.signedIn && agy.limits === null ? untried(state, bins.agy) : null;
+  const [claude, agy] = await Promise.all([claudeState(bins.claude), agyReady(bins.agy, state)]);
+  // Without a clear answer of Claude Code, nobody can say who does the work. The next job looks
+  // again.
+  const clear = claude.version === null || claude.signedIn !== null;
+  const version = clear && agy === false ? untried(state, bins.agy) : null;
   if (version && version !== told) {
     // Noted before anything else happens: two jobs can start at the same moment.
     told = version;
     tell(claude.ready);
   }
-  return models;
+  return modelsFor(claude.ready, agy === true);
 }
 
 let testing: Promise<AiState> | null = null;
