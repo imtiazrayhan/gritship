@@ -1674,6 +1674,19 @@ describe('round with Forge', () => {
     expect(forge.got).toEqual([1]);
   });
 
+  it('does not wait for a time that comes only again, after the clock was set back', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    set(root);
+    const forge = { start: () => Promise.reject(new Error('boom')) };
+    await round('thing', ioOf(root, forge, { now: later(24 * 60) }), false);
+
+    const good = smith(root);
+    expect(known('thing', root, later(0)()).forge.again).toBeNull();
+    await round('thing', ioOf(root, good, { now: later(0) }), false);
+    expect(good.got).toEqual([1]);
+  });
+
   it('starts nothing while Forge works for the project, and names another task as the next', async () => {
     const root = projects();
     putBoard(root, [ready(1, { priority: 'p1' }), ready(2)]);
@@ -4105,6 +4118,13 @@ describe('the part of a weekly limit that is left to the owner', () => {
     models.mockClear();
     await tick({ ...io, root });
     expect(models).not.toHaveBeenCalled();
+  });
+
+  it('asks the tools again when it asked them last before the clock was set back', async () => {
+    say({ claude: 90 }, new Date(noon.getTime() + 24 * 3_600_000));
+    const { io, models } = world();
+    await tick({ ...io, now: () => noon });
+    expect(models).toHaveBeenCalled();
   });
 
   it('begins nothing when the owner switched Helm off while the tools were asked', async () => {
