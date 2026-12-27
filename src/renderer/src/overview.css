@@ -1,4 +1,4 @@
-/* The screens of the overview, the changes and the activity. What every screen shares is in app.css. */
+/* The screens of the overview and the activity. What every screen shares is in app.css. */
 
 /* ---- The chart: a place for each day, and a square bar where something was pushed */
 
@@ -75,15 +75,6 @@
 
 .pick > summary {
   gap: 6px;
-  list-style: none;
-}
-
-.pick > summary::-webkit-details-marker {
-  display: none;
-}
-
-.pick > summary:hover {
-  background: var(--soft-over);
 }
 
 .pick > div {
@@ -162,5 +153,4 @@
   color: var(--muted);
   font-size: 11.5px;
   line-height: 15px;
-  font-weight: 400;
 }

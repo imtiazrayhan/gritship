@@ -61,13 +61,7 @@ export function AgentScreen({
               return {
                 key: run.at,
                 href: place ? to(desk.project.name, place) : undefined,
-                cells: [
-                  <span key="when" className="about">
-                    {when(run.at)}
-                  </span>,
-                  result(run),
-                  found(run),
-                ],
+                cells: [<span className="about">{when(run.at)}</span>, result(run), found(run)],
               };
             })}
           />

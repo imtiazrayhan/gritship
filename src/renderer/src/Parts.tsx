@@ -16,7 +16,6 @@ const NAMES = {
   you: 'You',
 };
 
-/** Plain-English role subtitles for the five built-in agents. */
 export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', string> = {
   helm: 'Team lead',
   radar: 'QA & security',
@@ -25,11 +24,13 @@ export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', str
   signal: 'Outreach',
 };
 
+/** What a field has that takes no prose: an address, a name or a key. */
+export const PLAIN = { spellCheck: false, autoCapitalize: 'off', autoCorrect: 'off' };
+
 /** The name of an agent as a row says it. */
 export const nameOf = (who: Doer | 'you'): string =>
   typeof who === 'object' ? who.name : NAMES[who];
 
-/** The short plain-English role of a built-in agent, or undefined for custom agents. */
 export const roleOf = (who: Who): string | undefined =>
   typeof who === 'number' ? undefined : ROLES[who];
 
@@ -289,9 +290,6 @@ export function Switch({
         disabled={locked}
         onClick={() => turn(!on)}
       />
-      <span className="about" aria-hidden="true">
-        {on ? 'On' : 'Off'}
-      </span>
       <div>
         <h3>{title}</h3>
         <p className="hint">{words}</p>
@@ -301,7 +299,6 @@ export function Switch({
   );
 }
 
-/** Formats an elapsed duration in ms as a compact live clock like "42s" or "2m 15s". */
 export function formatElapsed(ms: number): string {
   const secs = Math.max(0, Math.floor(ms / 1000));
   const mins = Math.floor(secs / 60);
@@ -365,6 +362,15 @@ export function More({
       {children}
     </details>
   );
+}
+
+/** Texts that explain something, each one as a paragraph. */
+export function Paragraphs({ texts }: { texts: readonly string[] }) {
+  return texts.map((text) => (
+    <p className="about" key={text}>
+      {text}
+    </p>
+  ));
 }
 
 /** What the page says of what goes on, or of what the user asked for. It is drawn also while there is nothing to say. */

@@ -121,7 +121,8 @@ function given(words: Words, list: Listed, who: string): string {
     return `${who} got ${list.got === 1 ? one : `${list.got} ${many}`} from GitHub.${rest}`;
   }
   const ended = 'gh ended without a list, and GritShip cannot tell why.';
-  const why: Record<Unanswered, string> & Partial<Record<Unlisted, string>> = {
+  const why: Record<Exclude<Unanswered, 'lockfile' | 'broken' | 'refused'>, string> &
+    Partial<Record<Unlisted, string>> = {
     tools: 'GritShip found no gh, the command-line tool of GitHub, on this Mac.',
     signin: 'gh has no sign-in to GitHub. To sign it in, run this in the Terminal: gh auth login',
     access: `GitHub did not let the sign-in of gh read them.${access}`,
@@ -131,12 +132,8 @@ function given(words: Words, list: Listed, who: string): string {
     limit: 'GitHub has a limit for requests, and it is reached for now. The next run tries again.',
     unreadable: 'GritShip could not read a list in what gh printed.',
     failed: ended,
-    // These are ways in which the look-up of advisories ends. gh ends in none of them, and in none
-    // of those that only mail has.
-    lockfile: ended,
-    broken: ended,
-    refused: ended,
   };
+  // gh ends in no way that only the look-up of advisories or only mail has.
   return `${who} got no list of ${many}. ${why[list.why] ?? ended}`;
 }
 

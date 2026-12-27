@@ -3,7 +3,7 @@
 // be tested without a window.
 import type { AiState } from '../../shared/ai';
 import type { TopicLimits } from '../../shared/beacon';
-import type { Board, Listed, Ran, Task, Unrun } from '../../shared/board';
+import type { Board, Listed, Ran, Unrun } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { called } from './owning';
 import { count, moment, reason as radars } from './planning';
@@ -46,15 +46,6 @@ export function offer(atWork: boolean): string {
 }
 
 /**
- * What the pill says on a task that Beacon or an agent of the user's own filed: the name that the
- * agent had then. Null for a task of Radar, of Helm or of the user.
- */
-export function mark({ agent }: Pick<Task, 'agent'>): string | null {
-  if (!agent) return null;
-  return agent === 'growth' ? 'Beacon' : agent.name;
-}
-
-/**
  * Why one of these agents waits for another. The screen starts one run at a time: two at once
  * would draw on the AI plan of the user in the same minutes.
  */
@@ -63,15 +54,7 @@ export function turns(waits: 'Radar' | 'Beacon' | 'Signal', works: string): stri
 }
 
 /** Why Beacon cannot run now, or null when it can. What does not pass by itself is named first. */
-export function halt({
-  project,
-  ai,
-  board,
-  radar,
-  signal,
-  own,
-  reading,
-}: Pick<Now, 'project' | 'ai' | 'board' | 'radar' | 'signal' | 'own' | 'reading'>): string | null {
+export function halt({ project, ai, board, radar, signal, own, reading }: Now): string | null {
   // Beacon reads the project as Radar does, so the same things stand in its way.
   const unread = blocked(project, ai);
   if (unread) return unread;

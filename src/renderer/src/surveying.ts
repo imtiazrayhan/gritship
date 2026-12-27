@@ -10,7 +10,7 @@ import { dayOf, failing, filed, runsOf, type Push, type Standing } from './count
 import { working, type Facts, type Said, type State } from './desk';
 import { currentLocale } from './locale';
 import { clock } from './planning';
-import { blocked, follows, promise } from './reading';
+import { blocked, follows, promise, READING } from './reading';
 import { whoIs, type Who } from './route';
 import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
 import { again, numbered as named, result, soon, when } from './telling';
@@ -60,24 +60,17 @@ const NONE = 'Nothing now';
 /** What waits for the user, under its number: "A change, 2 questions and a failed check". */
 export function summed(
   all: readonly Pick<Standing, 'kind'>[],
-  extra: { drafts?: number; asks?: boolean } = {},
+  { drafts = 0, asks = false }: { drafts?: number; asks?: boolean } = {},
 ): string {
   const some = [
     ...KINDS.map(([kind, one, more]) => {
       const count = all.filter((stands) => stands.kind === kind).length;
       return { count, text: count === 1 ? one : `${count} ${more}` };
     }),
-    ...(extra.drafts
-      ? [
-          {
-            count: extra.drafts,
-            text: extra.drafts === 1 ? 'a draft' : `${extra.drafts} drafts`,
-          },
-        ]
-      : []),
-    ...(extra.asks ? [{ count: 1, text: 'Forge setup' }] : []),
+    { count: drafts, text: drafts === 1 ? 'a draft' : `${drafts} drafts` },
+    { count: asks ? 1 : 0, text: 'Forge setup' },
   ].filter(({ count }) => count);
-  const total = all.length + (extra.drafts ?? 0) + (extra.asks ? 1 : 0);
+  const total = all.length + drafts + (asks ? 1 : 0);
   // More than three do not fit on one line.
   const said = some.length > 3 ? some.slice(0, 2) : some;
   const left = total - said.reduce((sum, { count }) => sum + count, 0);
@@ -87,10 +80,8 @@ export function summed(
 
 /** A short summary of what the team accomplished in the last 24 hours, or null when quiet. */
 export function digest(log: readonly Entry[] | null, now = new Date()): string | null {
-  if (!log?.length) return null;
   const since = now.getTime() - 24 * 60 * 60 * 1000;
-  const recent = log.filter((entry) => Date.parse(entry.at) >= since);
-  if (!recent.length) return null;
+  const recent = (log ?? []).filter((entry) => Date.parse(entry.at) >= since);
   let prs = 0;
   let pushed = 0;
   let tasks = 0;
@@ -240,14 +231,13 @@ export function lately(
     return `Task ${facts.beacon.work.task}`;
   }
   if (!log) return '';
+  const [run] = runsOf(log, who, agents);
   if (who === 'beacon') {
-    const [run] = runsOf(log, who, agents);
     const ended = log.find((one) => one.did === 'ended' && one.who === 'beacon');
     if (ended?.did === 'ended' && (!run || ended.at > run.at)) {
       return `Worked on task ${ended.task} ${moment(ended.at, now)}`;
     }
   }
-  const [run] = runsOf(log, who, agents);
   if (!run) return 'Did not run yet';
   const did = !run.ran.ok
     ? 'Failed'
@@ -336,13 +326,7 @@ export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
 /** Said on the overview of a project that no AI has read. */
 export function unread(project: Project, ai: AiState, { facts, doing, said }: State): Line[] {
   const plain = (text: string) => ({ text, problem: false });
-  if (doing.read) {
-    return [
-      plain(
-        'Reading the project. This can take a few minutes. You can leave this screen, and the reading goes on.',
-      ),
-    ];
-  }
+  if (doing.read) return [plain(READING)];
   const stop = blocked(project, ai);
   // The app gave the same reason for a reading that it could not begin.
   if (stop && said.read && stop.startsWith(said.read)) return [{ text: stop, problem: true }];

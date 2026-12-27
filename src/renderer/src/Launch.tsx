@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Release } from '../../shared/release';
 import { mandate, proof } from './forging';
-import { More, Said, Switch } from './Parts';
+import { More, Paragraphs, PLAIN, Said, Switch } from './Parts';
 import { SAME_AS_SPEED } from './serving';
 import { further } from './steering';
 
@@ -33,11 +33,7 @@ function Proof({
       <form className="words" onSubmit={submit}>
         <label htmlFor="proof">Your script that tests the live site</label>
         <More title="What this script does">
-          {proof(release).map((text) => (
-            <p className="about" key={text}>
-              {text}
-            </p>
-          ))}
+          <Paragraphs texts={proof(release)} />
         </More>
         <input
           id="proof"
@@ -45,9 +41,7 @@ function Proof({
           value={script}
           onChange={(event) => setScript(event.target.value)}
           placeholder="test:live"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
+          {...PLAIN}
           disabled={doing}
         />
         <div className="row">
@@ -132,9 +126,7 @@ export function Launch({
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           placeholder="www.your-product.com"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
+          {...PLAIN}
           // While the switch is on, this is the page that releases are tested on.
           disabled={doing || release.on}
         />

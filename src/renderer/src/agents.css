@@ -1,16 +1,8 @@
-/* The screens of Helm, Radar, Forge and Beacon. What every screen shares is in app.css. */
+/* The screen of Helm. What every screen shares is in app.css. */
 
 /* A round of Helm is a row that opens in its place. */
 .rounds {
   --cols: 96px minmax(0, 1fr);
-}
-
-.rounds summary {
-  list-style: none;
-}
-
-.rounds summary::-webkit-details-marker {
-  display: none;
 }
 
 .rounds summary:hover {

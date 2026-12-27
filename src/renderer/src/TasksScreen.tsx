@@ -13,7 +13,6 @@ const INITIAL_ROWS = 20;
 
 type QuickFilter = 'all' | 'p1' | 'auto' | 'content' | 'needs-you' | `from:${string}`;
 
-/** Filters a task list by search query and quick filter chip. Pure so it is easy to test. */
 export function filterTasks(
   list: readonly Task[],
   allTasks: readonly Task[],

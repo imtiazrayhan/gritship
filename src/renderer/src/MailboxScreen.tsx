@@ -18,12 +18,10 @@ import type { Screen } from './desk';
 import './drafts.css';
 import './mailbox.css';
 import { KINDS } from './mailing';
-import { Columns, Head, More, Panel, Rows, Said, Two } from './Parts';
+import { Columns, Head, More, Panel, Paragraphs, Rows, Said, Two } from './Parts';
 import { moment } from './planning';
-import { to } from './route';
+import { SERVICES, to } from './route';
 import { spot, useTyped, without } from './typed';
-
-const SERVICES = ['gmail', 'resend'] as const satisfies readonly Service[];
 
 /** The conversations of one connection, or why it shows none. Strangers wrote every word of a row. */
 function Listing({
@@ -52,7 +50,7 @@ function Listing({
             key: one.id,
             href: href(one.id),
             on: one.id === open,
-            cells: [<Two key="who" title={whom(one)} sub={about(one.subject)} />, moment(one.date)],
+            cells: [<Two title={whom(one)} sub={about(one.subject)} />, moment(one.date)],
           }))}
         />
       ) : (
@@ -279,11 +277,7 @@ export function MailboxScreen({
         </div>
       )}
       <More title="What the Mailbox reads">
-        {ABOUT.map((words) => (
-          <p key={words} className="about">
-            {words}
-          </p>
-        ))}
+        <Paragraphs texts={ABOUT} />
       </More>
     </>
   );

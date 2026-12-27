@@ -3,15 +3,14 @@ import type { Helm } from '../../shared/helm';
 import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import type { Release } from '../../shared/release';
-import { agyCard, claudeCard } from './cards';
 import type { Desk, Screen } from './desk';
 import { Facts } from './Facts';
 import { Mail } from './Mail';
-import { Badge, Columns, Head, More, Panel, Said } from './Parts';
+import { Badge, Columns, Head, More, Panel, PLAIN, Said } from './Parts';
 import { AGAIN, blocked, BUILT, byline, follows, promise, READING } from './reading';
 import { hashOf } from './route';
 import { Services } from './Services';
-import { Readiness } from './ToolsScreen';
+import { ToolList } from './ToolsScreen';
 import './settings.css';
 
 /** What an AI understood of the project. The user can correct the words, or have it read again. */
@@ -173,7 +172,6 @@ function Suggested({
   );
 }
 
-/** Single editable Live Website URL shared by Page Speed and Auto-deploy. */
 function LiveUrl({
   release,
   save,
@@ -196,7 +194,7 @@ function LiveUrl({
   };
 
   return (
-    <form className="body words live-url" onSubmit={(e) => void submit(e)}>
+    <form className="body words" onSubmit={(e) => void submit(e)}>
       <label htmlFor="project-live-url">Live website URL</label>
       <p className="hint">Used by both Page speed checks and Auto-deploy verification.</p>
       <div className="beside">
@@ -206,9 +204,7 @@ function LiveUrl({
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           placeholder="https://your-product.com"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
+          {...PLAIN}
           disabled={busy}
         />
         <button type="submit" className="button" disabled={busy || !dirty}>
@@ -220,7 +216,6 @@ function LiveUrl({
   );
 }
 
-/** Safe two-step removal of a project from GritShip without touching the user's repo. */
 function RemoveProject({
   name,
   remove,
@@ -375,16 +370,7 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
               )}
             </Panel>
             <Panel title="AI tools">
-              <dl className="pairs ends">
-                {[claudeCard(ai.claude), agyCard(ai.agy)].map((card) => (
-                  <div key={card.name}>
-                    <dt>{card.name}</dt>
-                    <dd>
-                      <Readiness card={card} />
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              <ToolList ai={ai} />
               <a className="foot" href={hashOf({ at: 'tools' })}>
                 Open the AI tools
               </a>

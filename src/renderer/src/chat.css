@@ -1,4 +1,4 @@
-/* The chats: the card of the overview, one conversation, and the list of all of them. */
+/* The chats: the card of the overview, and one conversation. */
 
 /* ---- The card of the overview. What was said, and under it the field for the next message. */
 
@@ -81,7 +81,6 @@ main .write textarea {
 .talk p {
   max-width: 76ch;
   margin-top: 4px;
-  overflow-wrap: anywhere;
 }
 
 .talk p + p {
@@ -128,10 +127,6 @@ main .write textarea {
   border-top: 0;
 }
 
-.talk .list li + li .line {
-  border-top: 1px solid var(--rule);
-}
-
 .talk .list li:first-child .line {
   border-top: 0;
 }
@@ -160,7 +155,6 @@ main .write textarea {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  max-width: 1180px;
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -195,5 +189,4 @@ main .bar textarea {
 .kept li > div {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
 }

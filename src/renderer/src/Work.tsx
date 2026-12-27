@@ -72,7 +72,7 @@ function File({
         onToggle={(event) => event.currentTarget.open && patch === null && void open()}
       >
         <summary>
-          <span className="path">{named(file.path)}</span>
+          <span className="path mono">{named(file.path)}</span>
           <span className="lines">{tally(file)}</span>
         </summary>
         <div aria-live="polite">
@@ -411,7 +411,7 @@ export function Work({
                   <ul className="checks">
                     {rows(checks).map((row) => (
                       <li key={row.name}>
-                        <span className="path">{named(row.name)}</span>
+                        <span className="path mono">{named(row.name)}</span>
                         <span className={`lines ${row.state}`}>{row.said}</span>
                       </li>
                     ))}

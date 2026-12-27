@@ -6,8 +6,8 @@ import type { Added, Project } from '../../shared/project';
 import { LEAD, next, problem, STARTS, unseen, where, type Problem } from './adding';
 import { Command } from './Command';
 import { totalWaiting } from './counting';
-import { looking, working, type Facts } from './desk';
-import { Badge, By, Head, More, Panel, Rows, Said, Two } from './Parts';
+import { looking, words, working, type Facts } from './desk';
+import { Badge, By, Head, More, Panel, PLAIN, Rows, Said, Two } from './Parts';
 import { FIVE, to } from './route';
 import './settings.css';
 
@@ -29,8 +29,6 @@ export interface Seen {
   /** Why the last look did not work, when it did not. */
   fault: string | null;
 }
-
-const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * Makes a project from a link and opens it. The list is read before that, because App.tsx finds
@@ -238,9 +236,7 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
               value={link}
               onChange={(event) => setLink(event.target.value)}
               placeholder="github.com/you/your-repo"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
+              {...PLAIN}
               autoFocus
               disabled={busy}
             />
@@ -265,9 +261,7 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
             value={liveUrl}
             onChange={(event) => setLiveUrl(event.target.value)}
             placeholder="https://your-product.com"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
+            {...PLAIN}
             disabled={busy}
           />
         </form>
@@ -309,12 +303,10 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
     [projects],
   );
 
-  const hasProjects = Boolean(projects && projects.length > 0);
-
   return (
     <>
       <Head title="Projects" sub="Each project is a folder on this Mac.">
-        {hasProjects && (
+        {projects && projects.length > 0 && (
           <button
             type="button"
             className="button primary"

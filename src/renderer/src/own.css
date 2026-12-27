@@ -9,7 +9,6 @@
 /* The user wrote it with line breaks. */
 .asked {
   white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 
 .tended .row {

@@ -27,19 +27,9 @@ export function FirstRun({ first, desk, state }: Screen & { first: First }) {
           key: who,
           href: place ? to(project.name, place) : undefined,
           cells: [
-            who === 'reading' ? 'Reading' : <By key="who" who={who} />,
-            <span key="text" className="about">
-              {text}
-            </span>,
-            TONES[is] ? (
-              <Badge key="state" tone={TONES[is]}>
-                {is}
-              </Badge>
-            ) : (
-              <span key="state" className="about">
-                {is}
-              </span>
-            ),
+            who === 'reading' ? 'Reading' : <By who={who} />,
+            <span className="about">{text}</span>,
+            TONES[is] ? <Badge tone={TONES[is]}>{is}</Badge> : <span className="about">{is}</span>,
           ],
         }))}
       />

@@ -55,7 +55,6 @@ export function DraftsScreen({
               on: draft === open,
               cells: [
                 <Two
-                  key="person"
                   title={
                     <>
                       {whom(draft)}

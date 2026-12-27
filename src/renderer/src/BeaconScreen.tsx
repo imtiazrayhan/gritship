@@ -11,7 +11,6 @@ import { to } from './route';
 import { listed, nextOf, parted, passed } from './running';
 import { goes } from './steering';
 import { when } from './telling';
-import './agents.css';
 
 const FIRST = 5;
 
@@ -118,7 +117,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
                 key: task.id,
                 href: to(project.name, { on: 'task', id: task.id }),
                 cells: [
-                  <Two key="change" title={task.title} sub={`Task ${task.id}`} />,
+                  <Two title={task.title} sub={`Task ${task.id}`} />,
                   checks(task),
                   pull(task),
                 ],
