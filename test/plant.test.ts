@@ -74,3 +74,18 @@ it('plants nothing when the tests fail without a fault', async () => {
     'Without a fault the tests do not pass: adds',
   );
 }, 60_000);
+
+it('removes its copies when it is stopped', async () => {
+  const { root } = repo();
+  const copies = () => fs.readdirSync(os.tmpdir()).filter((name) => /^gritship-plant-/.test(name));
+  const before = copies();
+  const stop = new AbortController();
+
+  const run = plant([fault('wrong sum', 'a + b', 'a - b')], root, undefined, 1, stop.signal);
+  const own = copies().filter((name) => !before.includes(name));
+  stop.abort(new Error('It was stopped.'));
+
+  await expect(run).rejects.toThrow('It was stopped.');
+  expect(own.length).toBeGreaterThan(0);
+  expect(copies().filter((name) => own.includes(name))).toEqual([]);
+}, 60_000);

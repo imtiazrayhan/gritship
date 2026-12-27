@@ -42,7 +42,11 @@ interface Report {
 }
 
 /** Runs test files in a copy until one test fails. Returns the first failure, or null without one. */
-async function failure(copy: string, tests: string[]): Promise<Omit<Outcome, 'name'> | null> {
+async function failure(
+  copy: string,
+  tests: string[],
+  signal?: AbortSignal,
+): Promise<Omit<Outcome, 'name'> | null> {
   const file = path.join(copy, 'plant-report.json');
   fs.rmSync(file, { force: true });
   // vitest reads these, and they are set when a test runs this file.
@@ -53,8 +57,11 @@ async function failure(copy: string, tests: string[]): Promise<Omit<Outcome, 'na
   const args = ['run', '--bail=1', '--maxWorkers=2', '--reporter=json', `--outputFile=${file}`];
   await new Promise<void>((done) => {
     // A fault can make a loop that never ends.
-    execFile(process.execPath, [cli, ...args, ...tests], { cwd: copy, env, timeout: 180_000 }, () =>
-      done(),
+    execFile(
+      process.execPath,
+      [cli, ...args, ...tests],
+      { cwd: copy, env, signal, timeout: 180_000 },
+      () => done(),
     );
   });
   if (!fs.existsSync(file)) return { how: 'unclear', detail: 'the tests gave no answer' };
@@ -70,13 +77,17 @@ async function failure(copy: string, tests: string[]): Promise<Omit<Outcome, 'na
   return broken ? { how: 'caught', detail: `did not load: ${path.basename(broken.name)}` } : null;
 }
 
-/** Plants each fault in a copy of the repo at `root`, and tells how each one went as it ends. */
+/**
+ * Plants each fault in a copy of the repo at `root`, and tells how each one went as it ends. With
+ * `signal` it can be stopped: it ends the tests that run and removes the copies.
+ */
 export async function plant(
   faults: readonly Fault[],
   root: string,
   tell: (outcome: Outcome) => void = () => {},
   // Each run of the tests uses more than one core.
   side = Math.max(1, Math.floor(os.availableParallelism() / 3)),
+  signal?: AbortSignal,
 ): Promise<Outcome[]> {
   const files = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
     cwd: root,
@@ -103,7 +114,8 @@ export async function plant(
     const [first] = copies;
     if (!first) return [];
     // Tests that fail by themselves would catch every fault.
-    const red = await failure(first, [...new Set(faults.flatMap((one) => one.tests))]);
+    const red = await failure(first, [...new Set(faults.flatMap((one) => one.tests))], signal);
+    signal?.throwIfAborted();
     if (red) throw new Error(`Without a fault the tests do not pass: ${red.detail}`);
 
     const all: Outcome[] = [];
@@ -121,7 +133,8 @@ export async function plant(
               at,
               text.replace(from, () => to),
             );
-            how = await failure(copy, tests);
+            how = await failure(copy, tests, signal);
+            signal?.throwIfAborted();
             fs.writeFileSync(at, text);
           } else {
             how = { how: 'unclear', detail: `the text stands ${times} times in ${file}` };
@@ -147,10 +160,17 @@ if (import.meta.main) {
   const { default: faults } = (await import(pathToFileURL(path.resolve(list)).href)) as {
     default: Fault[];
   };
+  // A run that is cut off would leave the copies and the tests that run behind.
+  const stop = new AbortController();
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(name, () => stop.abort(new Error('It was stopped.')));
+  }
   const all = await plant(
     faults.filter((one) => one.name.includes(only)),
     path.dirname(import.meta.dirname),
     ({ how, name, detail }) => console.log(`${how.padEnd(8)}  ${name}: ${detail}`),
+    undefined,
+    stop.signal,
   );
   const count = (how: Outcome['how']) => all.filter((one) => one.how === how).length;
   console.log(
