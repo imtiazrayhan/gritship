@@ -414,6 +414,8 @@ export function checksOf(value: unknown): Checks | null {
         out: one['ok'] ? null : printed(one['out'], PRINTED) || null,
         // Only a step that failed can fail without the change too.
         ...(!one['ok'] && one['alone'] === true ? { alone: true as const } : {}),
+        // And only one that ended well can have run no test.
+        ...(one['ok'] && one['empty'] === true ? { empty: true as const } : {}),
       });
     }
     if (!steps.length) return null;

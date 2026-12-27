@@ -13,6 +13,7 @@ import path from 'node:path';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
+import { hasTests, ranNone } from './empty';
 import { exec, halted, PLACES, type ExecResult } from './exec';
 import { connect, Inner } from './outer';
 import { short } from './profile';
@@ -921,6 +922,20 @@ export interface Live {
   hosts: readonly string[];
 }
 
+/**
+ * How much of the output of a script is read for how many tests ran. Of more than that, the part
+ * that is missing could name the tests that did.
+ */
+const READ = 200_000;
+
+/** True for a script that ended well and ran no test, although the repo has some. */
+const isEmpty = async (did: ExecResult, repo: string): Promise<boolean> =>
+  did.code === 0 &&
+  did.out.length < READ &&
+  did.err.length < READ &&
+  ranNone(`${did.out}\n${did.err}`) &&
+  (await hasTests(repo));
+
 /** How many minutes the test of the live site may run. A release that does harm stays for as long. */
 const LIVE = 5;
 
@@ -1066,6 +1081,7 @@ export async function check(
         port: door?.port,
         pass: door?.pass,
         url: phase === 'live' ? live?.url : undefined,
+        last: phase === 'install' ? undefined : READ,
       });
     };
 
@@ -1098,7 +1114,13 @@ export async function check(
           );
         }
         const secs = Math.round((Date.now() - began) / 1000);
-        const one = { name: live.script, ok, secs, out: ok ? null : said(did, repo, LIVE) };
+        const one: Step = {
+          name: live.script,
+          ok,
+          secs,
+          out: ok ? null : said(did, repo, LIVE),
+          ...((await isEmpty(did, repo)) ? { empty: true } : {}),
+        };
         return { ran: true, at: now(), steps: [one], left: [] };
       }
       const steps: Step[] = [];
@@ -1117,6 +1139,7 @@ export async function check(
           secs,
           out: ok ? null : said(did, repo, 15),
           ...(alone ? { alone: true as const } : {}),
+          ...((await isEmpty(did, repo)) ? { empty: true as const } : {}),
         });
         if (!ok && !alone) {
           return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };

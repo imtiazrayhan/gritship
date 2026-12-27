@@ -2211,6 +2211,11 @@ describe('checked', () => {
     expect(read([{ ...lint, alone: true }])).toEqual([{ ...lint, alone: true }]);
     // The file can be changed by hand: any other value is no mark, and a check that passed has none.
     expect(read([{ ...lint, alone: 'yes' }])).toEqual([lint]);
+    // Only a step that ended well can have run no test.
+    const test = { name: 'test', ok: true, secs: 4, out: null };
+    expect(read([{ ...test, empty: true }])).toEqual([{ ...test, empty: true }]);
+    expect(read([{ ...test, empty: 'yes' }])).toEqual([test]);
+    expect(read([{ ...lint, empty: true }])).toEqual([lint]);
     expect(read([{ name: 'lint', ok: true, secs: 4, out: null, alone: true }])).toEqual([
       { name: 'lint', ok: true, secs: 4, out: null },
     ]);

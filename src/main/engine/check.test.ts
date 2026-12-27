@@ -24,6 +24,7 @@ import {
   tools,
   type Gate,
   type Installer,
+  type Live,
   type Manager,
   type Shut,
   type Tools,
@@ -1013,6 +1014,34 @@ describe('check', () => {
       left: ['typecheck', 'test', 'build'],
     });
     expect(did.ran && did.steps[0]).not.toHaveProperty('alone');
+  });
+
+  it('marks a script that ended well and ran no test, in a repo that has some', async () => {
+    const none = '      Tests  3 skipped (3)\n';
+    const tested = repoOf({
+      'package.json': pack({ lint: 'eslint .', test: 'vitest run' }),
+      'package-lock.json': lock,
+      'src/a.test.ts': '',
+    });
+    const emptyOf = async (end: Partial<ExecResult>, fill = tested, live?: Live) => {
+      const did = await check(fill, runner({ test: end }).io, live);
+      return did.ran ? did.steps.filter((step) => step.empty).map((step) => step.name) : null;
+    };
+
+    expect(await emptyOf({ out: none })).toEqual(['test']);
+    // Jest prints on the other stream.
+    expect(await emptyOf({ err: 'No tests found, exiting with code 0\n' })).toEqual(['test']);
+    const live = { script: 'test', url: 'https://thing.example/', hosts: ['thing.example:443'] };
+    expect(await emptyOf({ out: none }, tested, live)).toEqual(['test']);
+
+    // A test ran, the script is no tool for tests, or it failed.
+    expect(await emptyOf({ out: '      Tests  1 passed | 3 skipped (4)\n' })).toEqual([]);
+    expect(await emptyOf({ out: 'ok\n' })).toEqual([]);
+    expect(await emptyOf({ code: 1, out: none })).toEqual([]);
+    // There is no test that could run.
+    expect(await emptyOf({ out: none }, full)).toEqual([]);
+    // The start is missing, and it can name a test that ran.
+    expect(await emptyOf({ out: none.padStart(200_000, 'x\n') })).toEqual([]);
   });
 
   it('writes no failure down for a check that the owner stopped', async () => {
