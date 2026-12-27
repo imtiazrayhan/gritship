@@ -317,6 +317,17 @@ describe('weigh', () => {
       '.npmrc',
       'packages/a/.NPMRC',
       'pnpm-workspace.yaml',
+      '.pnpmfile.cjs',
+      '.circleci/config.yml',
+      '.gitlab-ci.yml',
+      'azure-pipelines.yml',
+      'ops/azure-pipelines-nightly.yaml',
+      '.buildkite/pipeline.yml',
+      '.travis.yml',
+      'Jenkinsfile',
+      'ops/Jenkinsfile.nightly',
+      'cloudbuild.yaml',
+      'bitbucket-pipelines.yml',
       '.gitattributes',
       '.gitmodules',
       '.husky/pre-commit',
@@ -446,6 +457,34 @@ describe('weigh', () => {
     expect(stops(packages({ a: 'github:someone/a' }))).toEqual(['release']);
     expect(stops(packages({ a: 'npm:b@1.0.0' }))).toEqual(['release']);
     expect(stops(packages({ a: 'workspace:*' }))).toEqual([]);
+
+    // Another package under the name of one that a package asks for. A version alone is none.
+    const instead = (is: object, was: object = {}): Files => ({
+      'package.json': [json({ name: 'a', ...was }), json({ name: 'a', ...is })],
+    });
+    for (const is of [
+      { overrides: { b: 'npm:c@1.0.0' } },
+      { overrides: { a: { '.': '1.0.0', b: 'https://example.com/b.tgz' } } },
+      { resolutions: { '**/b': 'someone/b' } },
+      { pnpm: { overrides: { 'a>b': 'link:../b' } } },
+    ]) {
+      expect(stops(instead(is)), json(is)).toEqual(['release']);
+      expect(stops(instead(is, is)), json(is)).toEqual([]);
+      expect(stops(instead({}, is)), json(is)).toEqual([]);
+    }
+    expect(weigh(change(instead({ overrides: { a: { b: 'npm:c@1.0.0' } } })))).toEqual([
+      {
+        stops: 'release',
+        said: 'It brings in b, which the project did not use before.',
+      },
+    ]);
+    for (const is of [
+      { overrides: { b: '^1.2.0', c: '$c' } },
+      { resolutions: { b: 'npm:1.2.0' } },
+      { pnpm: { overrides: { b: 'workspace:*' } } },
+    ]) {
+      expect(stops(instead(is)), json(is)).toEqual([]);
+    }
 
     for (const file of ['next.config.ts', 'vercel.json', 'Dockerfile', 'public/_redirects']) {
       expect(stops({ [file]: ['a', 'b'] }), file).toEqual(['release']);

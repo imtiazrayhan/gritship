@@ -195,22 +195,46 @@ function rewritten(before: Record<string, unknown>, after: Record<string, unknow
 /** Where a package.json names packages. */
 const PACKAGES = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 
+/** True for an address, a repo, a folder, or another package under the name of this one. */
+const elsewhere = (from: unknown): boolean =>
+  typeof from === 'string' && /[:/]/.test(from) && !/^(workspace|catalog):/.test(from);
+
+/**
+ * What a package.json has installed in the place of what its packages ask for, by the words that
+ * name it there. npm puts one such list into another, and "." then stands for the package itself.
+ */
+function replaced(all: Record<string, unknown>): Map<string, { name: string; from: string }> {
+  const found = new Map<string, { name: string; from: string }>();
+  const read = (some: unknown, at: string, name: string) => {
+    if (typeof some === 'string') found.set(at, { name, from: some });
+    if (!isRecord(some)) return;
+    for (const [one, to] of Object.entries(some))
+      read(to, `${at}\n${one}`, one === '.' ? name : one);
+  };
+  read(all['overrides'], 'overrides', '');
+  read(part(all, 'pnpm')['overrides'], 'pnpm', '');
+  for (const [one, from] of Object.entries(part(all, 'resolutions'))) {
+    // yarn writes a plain version in this way too.
+    if (typeof from === 'string' && /^npm:[\^~]?\d+\.\d+\.\d+[\w.+-]*$/.test(from)) continue;
+    read(from, `resolutions\n${one}`, one);
+  }
+  return found;
+}
+
 /** The packages that a change adds, and those that it takes from another place than the registry of npm. */
 function brought(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
   const had = new Set(PACKAGES.flatMap((name) => Object.keys(part(before, name))));
   const found = PACKAGES.flatMap((name) =>
     Object.entries(part(after, name))
       .filter(
-        ([one, from]) =>
-          !had.has(one) ||
-          (from !== part(before, name)[one] &&
-            typeof from === 'string' &&
-            // An address, a repo, a folder, or another package under this name.
-            /[:/]/.test(from) &&
-            !/^(workspace|catalog):/.test(from)),
+        ([one, from]) => !had.has(one) || (from !== part(before, name)[one] && elsewhere(from)),
       )
       .map(([one]) => one),
   );
+  const was = replaced(before);
+  for (const [at, { name, from }] of replaced(after)) {
+    if (from !== was.get(at)?.from && elsewhere(from)) found.push(name);
+  }
   return [...new Set(found)];
 }
 
@@ -220,9 +244,24 @@ const INLINE = ['jest', 'vitest', 'mocha', 'ava', 'eslintConfig', 'eslintIgnore'
 /**
  * The settings files of npm, pnpm, yarn and bun. Each can say how a script runs. With the line
  * `script-shell=/usr/bin/true` in `.npmrc`, npm starts that program in the place of every script,
- * and each check passes.
+ * and each check passes. A `.pnpmfile` is a program that pnpm starts at each install.
  */
-const MANAGER = ['.npmrc', '.yarnrc', '.yarnrc.yml', 'bunfig.toml', 'pnpm-workspace.yaml'];
+const MANAGER = [
+  '.npmrc',
+  '.yarnrc',
+  '.yarnrc.yml',
+  'bunfig.toml',
+  'pnpm-workspace.yaml',
+  '.pnpmfile.cjs',
+  '.pnpmfile.mjs',
+];
+
+/**
+ * What the services that build a repo obey, beside GitHub itself. Many of them begin as soon as a
+ * branch arrives on GitHub, with the secrets that the repo gave them.
+ */
+const BUILDS =
+  /(^|\/)\.(circleci|buildkite|semaphore|woodpecker|teamcity)\/|(^|\/)(\.gitlab-ci|\.travis|\.cirrus|\.drone|\.woodpecker|\.?appveyor|azure-pipelines|bitbucket-pipelines|cloudbuild|codemagic|bitrise|buildspec)([.-][^/]*)?\.(ya?ml|json)$|(^|\/)jenkinsfile([.-][^/]*)?$/i;
 
 /** Settings of what git does with files, and programs that git starts. */
 const GIT = /(^|\/)(\.gitattributes|\.gitmodules)$|(^|\/)(\.husky|\.githooks)\//i;
@@ -393,6 +432,11 @@ export function weigh(change: Change): Held[] {
     push,
     all.filter((file) => /^\.github\//i.test(file)),
     (names) => `It changes ${names}. GitHub obeys the files in .github, and can run them.`,
+  );
+  hold(
+    push,
+    all.filter((file) => BUILDS.test(file)),
+    (names) => `It changes ${names}. A service that builds the repo obeys such files.`,
   );
   const links = left.filter(({ was, mode }) => [was, mode].some((one) => /^1[26]0000$/.test(one)));
   hold(
