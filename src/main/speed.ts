@@ -6,7 +6,8 @@
 //
 // The page is the code of strangers, so the window is shut in. It has no Node.js, no preload
 // script, no cookie and no sign-in, and it gets no permission. The page can load what it loads for
-// a visitor, from any host. It cannot do what a person would see or hear. A certificate that is
+// a visitor, from any host of the internet, and nothing from this Mac or from its network. It
+// cannot do what a person would see or hear. A certificate that is
 // wrong ends the load, and a server that asks for a password gets none: Electron does both when
 // nobody listens for them, so there is no code for it here.
 import {
@@ -18,7 +19,17 @@ import {
   type WebContents,
 } from 'electron';
 import type { Speed } from '../shared/speed';
-import { AFTER, LIMIT, loadOf, pageOf, READ, reasonOf, step, type Page } from './engine/speed';
+import {
+  AFTER,
+  inward,
+  LIMIT,
+  loadOf,
+  pageOf,
+  READ,
+  reasonOf,
+  step,
+  type Page,
+} from './engine/speed';
 
 /** src/shared/speed.ts names this size too, and so does the request of Radar in engine/pagespeed.ts. */
 const SIZE = { width: 1280, height: 800 };
@@ -43,8 +54,15 @@ const GIVEN_UP = -3;
 const FAILED: Speed = { ok: false, why: 'failed' };
 
 /** The session of the window. There is one for all pages: Electron keeps each until it quits. */
-function shutIn(): Session {
+function shutIn({ hosts }: Page): Session {
   const own = session.fromPartition(PARTITION);
+  // For each request, and each step of one that a server sends on. Chromium keeps the address that
+  // is looked up here for a moment, and so it takes no longer to find the host.
+  const find = async (host: string) =>
+    (await own.resolveHost(host)).endpoints.map(({ address }) => address);
+  own.webRequest.onBeforeRequest(({ url }, answer) => {
+    void inward(url, hosts, find).then((cancel) => answer({ cancel }));
+  });
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   own.setPermissionCheckHandler(() => false);
   // Without a listener a download asks the user where to put the file.
@@ -182,7 +200,7 @@ async function visit(page: Page, contents: WebContents, own: Session): Promise<S
 async function once(url: string): Promise<Speed> {
   const page = pageOf(url);
   if (!page) return FAILED;
-  const own = shutIn();
+  const own = shutIn(page);
   // Not a BrowserWindow: src/main/index.ts takes each of those for the window of the app. It would
   // show this one, and would keep the icon in the Dock for it.
   const window = new BaseWindow({ ...SIZE, show: false, frame: false });
@@ -232,6 +250,8 @@ async function once(url: string): Promise<Speed> {
     // A page can close its window by itself, and then these are gone already.
     if (!contents.isDestroyed()) contents.close();
     if (!window.isDestroyed()) window.destroy();
+    // It counts for the page that is gone.
+    own.webRequest.onSendHeaders(null);
     await empty(own);
   }
 }

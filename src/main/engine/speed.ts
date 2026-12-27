@@ -3,9 +3,11 @@
 // also reads the record of a run again. The window itself is in src/main/speed.ts, for the engine
 // does not know Electron. What the numbers mean, and what they do not, is in src/shared/speed.ts.
 // What Radar gets of them is in pagespeed.ts.
+import net from 'node:net';
 import type { Loaded, Measured } from '../../shared/board';
 import type { Load, Unmeasured } from '../../shared/speed';
 import { isRecord } from './ask';
+import { innerName, outer } from './outer';
 import { hostsOf } from './profile';
 import { target } from './project';
 
@@ -51,6 +53,33 @@ export function step(url: string, hosts: readonly string[]): 'stay' | 'leave' | 
   }
   if (to.protocol !== 'https:' && to.protocol !== 'http:') return 'skip';
   return hosts.includes(to.hostname) ? 'stay' : 'leave';
+}
+
+/**
+ * True for a request of the page that would go to this Mac or into its network. The page is the
+ * code of strangers, and the browser would call a router or a program of this Mac for it. The site
+ * that the owner named is called wherever it is. `find` looks up the addresses of a name.
+ */
+export async function inward(
+  url: string,
+  hosts: readonly string[],
+  find: (host: string) => Promise<readonly string[]>,
+): Promise<boolean> {
+  let to: URL;
+  try {
+    to = new URL(url);
+  } catch {
+    return true;
+  }
+  // Nothing goes out for what the page holds itself.
+  if (!/^(https?|wss?):$/.test(to.protocol)) return false;
+  const host = to.hostname.replace(/^\[(.*)\]$/, '$1');
+  if (hosts.includes(host)) return false;
+  if (net.isIP(host)) return !outer(host);
+  if (innerName(host)) return true;
+  // The browser finds no address either then, or it asks a proxy that knows the name.
+  const found = await find(host).catch(() => []);
+  return found.some((address) => !outer(address));
 }
 
 /** The numbers that Chromium has for a load that got no connection. */

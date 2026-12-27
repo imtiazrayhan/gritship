@@ -1,7 +1,7 @@
 // What can be tested of the speed of a page without a window. The window needs a real Electron.
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { loadOf, measuredOf, pageOf, READ, reasonOf, step } from './speed';
+import { inward, loadOf, measuredOf, pageOf, READ, reasonOf, step } from './speed';
 
 describe('the page that is measured', () => {
   it('is on the host of the address, with and without www', () => {
@@ -65,6 +65,67 @@ describe('a step of the window to another address', () => {
       'no address',
     ]) {
       expect(step(url, hosts)).toBe('skip');
+    }
+  });
+});
+
+describe('a request of the page', () => {
+  const hosts = ['thing.example', 'www.thing.example'];
+  /** Stands in for the look-up of a name. */
+  const names: Record<string, string[]> = {
+    'cdn.example': ['1.1.1.1', '2606:4700::1111'],
+    'rebind.example': ['127.0.0.1'],
+    'both.example': ['1.1.1.1', 'fd00::1'],
+    'router.example': ['192.168.1.1'],
+    'thing.example': ['10.0.0.5'],
+  };
+  const asked: string[] = [];
+  const find = (host: string) => {
+    asked.push(host);
+    const found = names[host];
+    return found ? Promise.resolve(found) : Promise.reject(new Error('no such name'));
+  };
+  const goes = (url: string) => inward(url, hosts, find);
+
+  it('does not go to this Mac or into its network, whatever it is for', async () => {
+    for (const url of [
+      'http://127.0.0.1/',
+      'http://127.0.0.1:3000/x.png',
+      'http://2130706433/',
+      'https://[::1]:8080/',
+      'http://[::ffff:192.168.1.1]/',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://localhost:3000/',
+      'http://LOCALHOST./',
+      'http://printer.local/',
+      'ws://localhost:9222/',
+      'wss://10.0.0.1/',
+      // A name that leads there, also when it leads to the internet too.
+      'https://rebind.example/',
+      'https://router.example/admin',
+      'https://both.example/',
+      'no address',
+    ]) {
+      expect(await goes(url), url).toBe(true);
+    }
+    // No name is looked up that is never on the internet: macOS could ask the user about that.
+    expect(asked).toEqual(['rebind.example', 'router.example', 'both.example']);
+  });
+
+  it('goes to the internet, and to the site that the owner named wherever that is', async () => {
+    for (const url of [
+      'https://cdn.example/x.js',
+      'http://1.1.1.1/',
+      'https://thing.example/',
+      'https://www.thing.example/x.png',
+      // Chromium says by itself that there is no such name.
+      'https://nobody.example/',
+      // Nothing goes out for these.
+      'data:image/png;base64,AAAA',
+      'blob:https://thing.example/1',
+      'about:blank',
+    ]) {
+      expect(await goes(url), url).toBe(false);
     }
   });
 });
