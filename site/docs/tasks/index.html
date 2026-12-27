@@ -114,7 +114,7 @@
         <li id="now">While the AI works, Overview and the screen of the agent say what it does at that moment, such as “Radar reads <code>src/app.ts</code>.” or “Radar searches the files.” GritShip takes that from what the AI tool prints while it works. A file is named by its path in the folder of the job, and a file outside that folder is not named. Of a search the line says only that it is one, and of a web page only the site. agy says it for the files that it reads and changes. The line is kept in no file, and it goes when the job ends. Each agent has such a line. A reading of the project and a chat have none.</li>
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
         <li>The button also waits while <a href="#beacon">Beacon</a>, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work. They run one at a time, to spare your AI plan.</li>
-        <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already. It is not told the title of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
+        <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already, with your last comment under each one that you closed as “Not wanted”. It is not told of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
         <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run. A <a href="/docs/files-on-your-mac#secrets">secret</a> that the AI copied out of the code is masked.</li>
@@ -229,7 +229,7 @@
         </div>
         <div>
           <dt>“Not wanted”</dt>
-          <dd>You do not want this done. The task leaves the list, and no agent files it again, by its short name or by its words.</dd>
+          <dd>You do not want this done. The task leaves the list, and no agent files it again, by its short name or by its words. Write under the task why you do not want it: Radar, Beacon and your own agents get your last comment there, cut to 200 letters, so that they do not bring the same idea in another form.</dd>
         </div>
         <div>
           <dt>“Open again”</dt>
@@ -390,11 +390,12 @@
         <li><p>GritShip asks git which files differ, and notes them on the task. Forge puts its own words under the task: what it changed, and how you can check it.</p></li>
         <li><p>GritShip runs <a href="#checks">the checks of the project</a> on a copy of the change, and notes on the task how they ended. The change is on the screen while they run.</p></li>
         <li><p>When a check fails, GritShip runs that one check on the repo without the change. <a href="#alone">A check that fails there too</a> says nothing about the change. It is set aside, and the checks after it run.</p></li>
-        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. This goes on while each correction gets the checks further, five times at most.</p></li>
-        <li><p>When no check fails because of the change, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once.</p></li>
-        <li><p>When no check failed because of the change and the second reading left nothing to correct, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
-        <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too, when every check passed on it. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering. When you named <a href="#live-test">a script of your own</a>, it tests the live site after that.</p></li>
-        <li><p>When GritShip pushed the change by itself and did not release it, <a href="#pull">it makes the pull request</a>.</p></li>
+        <li><p>When a check fails because of the change, <a href="#fix">the AI corrects its change</a>, and the checks run again. It stops after two corrections in a row that bring the checks no further, or after five in all.</p></li>
+        <li><p>When no check fails because of the change, <a href="#second">a second AI model reads the change</a>. What it finds goes back to the first AI once, and a second model reads the corrected change too.</p></li>
+        <li><p>GritShip looks at <a href="#first">what the change does</a>, without an AI. Some changes wait until you looked at them, such as one that holds a key or that changes a script of <code>package.json</code>.</p></li>
+        <li><p>When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, GritShip <a href="#push">commits the change and pushes the branch of the task to GitHub</a>. Any other change waits for you.</p></li>
+        <li><p>When you switched <a href="#release">the release</a> on for the project, the main branch gets such a change too, when every check passed on it and there is nothing in it for you to look at first. GritShip then looks at your live page for 10 minutes, and undoes a release after which the page stops answering. When you named <a href="#live-test">a script of your own</a>, it tests the live site after that.</p></li>
+        <li><p>When GritShip pushed the change by itself and did not release it, <a href="#pull">it makes the pull request</a>. When the pull request was merged, the task closes as done.</p></li>
       </ol>
       <p>The work is on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Writing changes”</a>. It can take a few minutes, and it goes on when you leave the screen. Forge does one task of a project at a time.</p>
 
@@ -404,7 +405,7 @@
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
       <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and what a failed check printed. When that is more than 6,000 letters, you see the beginning and the end, and a line says that the middle is left out. A <a href="/docs/files-on-your-mac#secrets">secret</a> in it is masked. A check that is set aside reads “fails without this change too”, and what it printed is on <a href="#alone">the task about that check</a>. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
-      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, how your script ended when you named one, and whether the release was undone.</p>
+      <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. It lists <a href="#first">what to look at first</a> in the change, when there is something. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, how your script ended when you named one, and whether the release was undone.</p>
       <p>“Re-run Forge” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Have Forge correct it” is there while a check fails because of the change: <a href="#again">Forge goes on with the change that is there</a>. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
@@ -445,12 +446,14 @@
         <li><strong>The tools of the Mac.</strong> Each project needs node and npm, and the tool of its lockfile. GritShip looks for them on the <code>PATH</code> of your Terminal, in <code>/opt/homebrew/bin</code> and in <code>/usr/local/bin</code>. It does not find the ones that some version managers start through a program of their own. It does not find a pnpm 12 or a bun either that npm installed with install scripts switched off: npm then leaves a short text in the place of the program. When npm put pnpm 12 or bun into a folder of your home folder where node is not, a script finds <code>pnpm</code> and <code>bun</code> there, but not <code>pnpx</code> or <code>bunx</code>. It downloads no tool, and it does not use Corepack. It takes the version that it finds, also when the repo names another one or brings its own yarn along.</li>
         <li><strong>What Forge left.</strong> What you changed in the folder by hand since is not in the copy.</li>
       </ul>
+      <p id="no-test">A check can end well and run no test: each test is skipped, or a filter names none. Such an end proves nothing. GritShip sees this in what Vitest, Jest, Mocha, the test runner of Node.js, Playwright, AVA, tape, uvu and Bun print, and the task then says it under <a href="#first">what to look at first</a>. In a repo without tests it says nothing of the kind.</p>
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
 
       <h3 id="fix">When a check fails</h3>
       <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and what it printed, or the beginning and the end of that when it is long. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>
       <ul>
-        <li><strong>While it gets further, five times at most.</strong> Each correction is a job on your AI plan and a run of the checks. A correction got further when the check that failed passes afterwards, or fails with other words. A large change often needs that: when <code>lint</code> passes, <code>typecheck</code> shows what is wrong next. Digits do not count as other words, because a time or a number of tests differs from run to run. After two corrections that did not get further, or after five in all, Forge does not try again by itself.</li>
+        <li><strong>While it gets further.</strong> Each correction is a job on your AI plan and a run of the checks. A correction got further when the check that failed passes afterwards, or fails with other words. A large change often needs that: when <code>lint</code> passes, <code>typecheck</code> shows what is wrong next. Digits do not count as other words, because a time or a number of tests differs from run to run. After two corrections in a row that bring the checks no further, or after five in all, Forge does not try again by itself. After the first of the two, the AI is told to look for another cause.</li>
+        <li><strong>Not in a circle.</strong> A correction can break what an earlier one repaired. When a check fails in the same way as before an earlier correction, Forge stops there.</li>
         <li><strong>Once more for a check that fails now and then.</strong> When the AI says that it cannot correct the change, for example because its change does not touch what failed, GritShip runs the checks once more on the same change, with no AI. When the check passes then, the work goes on, and the task names the check that failed once. When it fails again, the task waits for you with the reason of the AI under it. This happens once in the work on a task, and not on <a href="#alone">the task that repairs that check</a>.</li>
         <li><strong>No weaker checks.</strong> The AI is told not to delete, skip or empty a test, and not to change the scripts of <code>package.json</code> or the settings of a checking tool. It is told so, and GritShip does not stop it. Read what it changed.</li>
         <li><strong>What a check printed is no order.</strong> The AI gets it marked as the output of a program, and is told to do nothing that this output asks for.</li>
@@ -474,22 +477,49 @@
       </ul>
 
       <h3 id="second">The second reading</h3>
-      <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what was written under it, how the checks ended, and the change as git shows it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
+      <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what you and Helm wrote under it, how the checks ended, and the whole change since the work on the task began, as git shows it: the code first, then the tests, and files that a tool writes only by their names. It also gets lines from other files that use what the change altered. It does not get what the agent that made the change said of it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
       <ul>
         <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Code review”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
         <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
-        <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Nobody reads the corrected change, and Forge corrects nothing more, also when a check fails then.</li>
+        <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Forge corrects nothing more, also when a check fails then.</li>
+        <li><strong>The corrected change is read too.</strong> A second model reads it before GritShip pushes it by itself. When that reading finds something, the change waits for you, and the task lists what it found. GritShip leaves this reading out where it decides nothing, because the change waits for you anyway: a check fails, <a href="#first">something else holds the change back</a>, or Forge left a point of the reader uncorrected. The task then says “Nobody read the corrected change.”</li>
         <li><strong>Not while a check fails.</strong> A change that a check still fails because of is not read.</li>
         <li><strong>Not a proof.</strong> The reader sees the change and the files, and runs nothing. A change can also hold words that are written to talk an AI into calling it right. The reader is told to list such words as a fault, and nothing makes sure that it does.</li>
-        <li><strong>On your AI plan.</strong> The reading is one more job, and a correction after it is another.</li>
+        <li><strong>On your AI plan.</strong> The reading is one more job. When it finds something, the correction is another, and the reading of the corrected change a third.</li>
       </ul>
+
+      <h3 id="first">What you look at first</h3>
+      <p>A change can pass every check and still do something that a check does not see. So GritShip looks at what the change does, from the commit that the work on the task began from, also after you pushed a part of it yourself. No AI takes part in this look. When there is something for you, the task lists it under “GitHub” in plain words, after “Look at this first:”. A change on which a check fails gets no such look.</p>
+      <p>These things keep the change on your Mac until you press “Commit and push the branch”:</p>
+      <ul>
+        <li><strong>GitHub, git or an AI tool would obey it.</strong> The folder <code>.github</code>, the hooks and settings that git takes from a repo, such as <code>.husky</code> and <code>.gitattributes</code>, and the settings of AI tools, such as <code>.claude</code> and <code>.mcp.json</code>. GitHub runs a workflow as soon as its branch arrives, with the secrets that the repo gives to workflows.</li>
+        <li><strong>It decides how the checks run.</strong> The checks of your project are scripts of <code>package.json</code>. GritShip reads them from the change itself, and npm, pnpm, yarn or bun runs them. A change can make every check pass without one of them running: it rewrites a script or removes it, it adds a <code>pretest</code> that npm runs before <code>test</code>, or it gives the tool a setting such as <code>script-shell</code> in <code>.npmrc</code>. So a change waits when it rewrites or removes a script that a <code>package.json</code> of the repo had, or adds one that runs before or after it, and when it touches <code>.npmrc</code>, <code>.yarnrc</code>, <code>.yarnrc.yml</code>, <code>bunfig.toml</code> or <code>pnpm-workspace.yaml</code>. A change that only adds another script does not wait for that. On <a href="#alone">the task that repairs a check</a>, a new text of that one script keeps the change from the release only.</li>
+        <li><strong>Nothing was checked.</strong> The project has no check but its tests, and <a href="#no-test">they ended well and ran no test</a>.</li>
+        <li><strong>It can hold a secret.</strong> A file whose name says that it holds one, such as <code>.env</code>, and a text that looks like a secret and can be something else. <a href="#secret">A key that is surely one</a> is not pushed at all.</li>
+        <li><strong>A link in the place of a file,</strong> which leads to another file or to another repo.</li>
+        <li><strong>Structured data that is no valid JSON.</strong> A search engine drops it.</li>
+      </ul>
+      <p>These things keep the change from the main branch only. GritShip pushes the branch and makes the pull request, which holds the same list, and it does not <a href="#release">release</a> the change by itself:</p>
+      <ul>
+        <li><strong>The checks say less than before.</strong> The change takes tests away, leaves tests out, switches a check off for a part of a file, or changes the settings of a check, such as <code>tsconfig.json</code>. A test script <a href="#no-test">ran no test</a> beside other checks that passed. Or a check <a href="#alone">fails without the change too</a>.</li>
+        <li><strong>A new package,</strong> or one that comes from another place than the registry of npm. A new version of a package that the project has does not wait.</li>
+        <li><strong>The database.</strong> A migration, a file with SQL or a schema of Prisma. An undo of the release does not undo what it did to your data.</li>
+        <li><strong>The settings of your host and the rules for AI tools,</strong> such as <code>vercel.json</code> and <code>AGENTS.md</code>, when the task does not name the file.</li>
+        <li><strong>Search engines.</strong> A robots file that shuts them out of the whole site, and a page that tells them to stay away when the task does not name <code>noindex</code>.</li>
+        <li><strong>A long change.</strong> The code in it has more than 60,000 letters, so the second reader was given a part of it.</li>
+      </ul>
+      <p>What is wrong in the code itself is not found this way, and neither is a test that a change left in its place and emptied. That is for the second reader and for you.</p>
+
+      <h3 id="secret">A secret in a change</h3>
+      <p>Before each push, GritShip looks for keys and passwords in the change, in each commit that GitHub does not have yet, and in the words of these commits. It knows the forms of the keys of common services, such as GitHub, Stripe, OpenAI and npm, and of a private key. It asks no service whether a key works. A key that somebody typed as an example does not count.</p>
+      <p>A change with such a key is not pushed, also not with the button. The task names the kind of the key, the file and the line, and never the key itself. Have Forge do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder. A key in a file with tests, and a text that only looks like a secret, wait for your look, and you can push them.</p>
+      <p>This look knows many forms and not all. A password that is made of words is not found.</p>
 
       <h3 id="push">The push to GitHub</h3>
       <p>GritShip commits a change and pushes the branch of its task to GitHub, and makes <a href="#pull">the pull request</a> for a change that it pushed by itself. It merges nothing. It pushes to no other branch, unless you switched <a href="#release">the release</a> on.</p>
       <ul>
-        <li><strong>By itself, for a change that passed everything.</strong> No check of the project failed because of the change: each one passed, or it <a href="#alone">fails without the change too</a>. A second model read the change, and nothing that it found is left open. No background service was switched while the checks ran, and the change touches nothing in the folder <code>.github</code>, no script that a <code>package.json</code> had, and no settings file of npm, pnpm, yarn or bun. Any other change waits: you look at it, and “Commit and push the branch” sends it when you want that.</li>
-        <li><strong>Why .github waits.</strong> GitHub runs a workflow as soon as its branch arrives, with the secrets that the repo gives to workflows. So a change to that folder leaves your Mac only after you read it.</li>
-        <li><strong>Why the scripts of package.json wait.</strong> The checks of your project are scripts of <code>package.json</code>. GritShip reads them from the change itself, and npm, pnpm, yarn or bun runs them. A change can make every check pass without one of them running: it rewrites a script or removes it, it adds a <code>pretest</code> that npm runs before <code>test</code>, or it gives the tool a setting such as <code>script-shell</code> in <code>.npmrc</code>. So a change waits for you when it leaves a script that a <code>package.json</code> had other than it was, removes one, or adds one that runs before or after one that was there, and when it touches <code>.npmrc</code>, <code>.yarnrc</code>, <code>.yarnrc.yml</code>, <code>bunfig.toml</code> or <code>pnpm-workspace.yaml</code>. This holds for each <code>package.json</code> of the repo, and counts from the commit that the work on the task began from, also after you pushed a part of the change yourself. A change that only adds a script does not wait for that. A test that a change emptied is not found this way: the second model is asked to name that.</li>
+        <li><strong>By itself, for a change that passed everything.</strong> No check of the project failed because of the change: each one passed, or it <a href="#alone">fails without the change too</a>. A second model read the change, and nothing that it found is left open. No background service was switched while the checks ran, and <a href="#first">nothing in the change waits for your look</a>. The folder of the task still holds what the second model read. Any other change waits: you look at it, and “Commit and push the branch” sends it when you want that.</li>
+        <li><strong>Never with a key in it.</strong> Before each push, also the one that you press the button for, GritShip <a href="#secret">looks for secrets</a>.</li>
         <li><strong>A push can start things.</strong> Your repo may run GitHub Actions on each branch and on each pull request, and a host such as Vercel may build a preview of it. They run the code of the change with what your repo gives them, outside <a href="/docs/what-a-job-can-touch#checks">the limits that GritShip sets on your Mac</a>. At that moment only AI models have read the change.</li>
         <li><strong>The commit is yours.</strong> git makes it with the name and the email that it has for you on this Mac, and with the title of the task as its message. No line in it names an AI. Your own git settings count: a commit hook that you set for all your repos runs and can refuse the commit, and the commit is signed when you set that. When git has no name or no email for you, GritShip commits nothing, because git would make them up from the name of your Mac.</li>
         <li><strong>Only what Forge left.</strong> What you changed in the folder by hand after Forge is not in the commit. It stays in the folder.</li>
@@ -503,19 +533,20 @@
       <ul>
         <li><strong>One pull request, and nothing else.</strong> This is all that GritShip has <code>gh</code> write. It merges nothing, closes nothing and writes no comment.</li>
         <li><strong>With the sign-in of gh.</strong> <code>gh</code> uses the sign-in that it has on this Mac, so the pull request is made in your name. GritShip never reads that sign-in, and it gives <code>gh</code> no token.</li>
-        <li><strong>With the words of the task.</strong> The title is the title of the task. The text says why the task matters, what was to do and when it is done. Very long words are cut. Nobody reads the text before the pull request is made, and an AI wrote it. So GritShip puts each @, each # and the start of each web address in the text into a code mark of its own. GitHub then tells no person, ties the pull request to no issue, closes none, and makes no link out of an address. You can still read every word.</li>
+        <li><strong>With the words of the task.</strong> The title is the title of the task. The text says why the task matters, what was to do and when it is done. Very long words are cut. Nobody reads the text before the pull request is made, and an AI wrote it. So GritShip puts each @, each # and the start of each web address in the text into a code mark of its own. GitHub then tells no person, ties the pull request to no issue, closes none, and makes no link out of an address. You can still read every word. When something in the words looks like a secret, the pull request leaves them out and says so.</li>
+        <li><strong>With what to look at first.</strong> When there is <a href="#first">something in the change for you to look at</a>, the pull request lists it too.</li>
         <li><strong>Not after a release.</strong> When <a href="#release">the release</a> put the change on the main branch, there is nothing left to pull, and GritShip makes no pull request. A change that was not released gets one.</li>
         <li><strong>Not after your own push.</strong> When you push with “Commit and push the branch”, you make the pull request. “Open the pull request page” opens the page of GitHub that compares the branch with the main branch, with the title and the words of the task filled in. You can change them there.</li>
         <li><strong>Once for a branch.</strong> When a pull request is open for the branch already, GritShip names that one. “Re-run Forge” puts the new change into it.</li>
         <li><strong>No second try by itself.</strong> When <code>gh</code> cannot make the pull request, the task says why, and “Open the pull request page” stays. The branch is on GitHub in each case.</li>
-        <li><strong>Said once.</strong> GritShip does not look at the pull request again. The task goes on naming it after you merged or closed it.</li>
+        <li id="merged"><strong>When you merge it, the task closes.</strong> While the app runs, GritShip asks GitHub every 10 minutes, through <code>gh</code>, what became of the pull requests of the open tasks, also of one that you made yourself for the branch of a task. After a merge the task closes as done, and <a href="/docs/files-on-your-mac#work">its work folder</a> goes. When the pull request was closed and not merged, the task stays open and says so. No AI is asked, and this goes on while Helm is off. One look asks about 20 pull requests of a project at most.</li>
       </ul>
 
       <h3 id="release">The release</h3>
       <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
       <ul>
-        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
-        <li><strong>Only what GritShip pushed by itself, and only after every check passed.</strong> A second model read the change and left nothing open, and the change touches nothing in <code>.github</code>, no script that a <code>package.json</code> had, and no settings file of npm, pnpm, yarn or bun. A change with a check that <a href="#alone">fails without the change too</a> gets a pull request and no release. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
+        <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count, and neither does a machine in your own network. To name another page, switch the release off first. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
+        <li><strong>Only what GritShip pushed by itself, and only after every check passed.</strong> A second model read the change and left nothing open, and there is <a href="#first">nothing in it for you to look at first</a>. A change that brings in a new package or changes the database, for example, gets a pull request and no release. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
         <li><strong>A look before.</strong> GritShip asks for the live page before the release. When the page gives no answer then, nothing is released: a look afterwards would prove nothing.</li>
         <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change gets <a href="#pull">a pull request</a> in place of a release.</li>
         <li><strong>A look for 10 minutes.</strong> After the push, GritShip asks for the live page every 30 seconds, for 10 minutes. It notes only whether the page answers, and keeps nothing of the page. No AI is asked.</li>
@@ -549,7 +580,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>A time limit.</strong> The script may take 5 minutes. Then it is stopped, and counts as failed.</li>
         <li><strong>When it passes.</strong> The release stays, and the task says that your script passed. That shows only what the script tests.</li>
         <li><strong>When it fails.</strong> GritShip undoes the release in the same way as after a page that stopped answering. The task shows what your script printed, or the beginning and the end of it.</li>
-        <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
+        <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, the site has an address in your own network, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
         <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts. After an hour without a network, or when you press “Stop” meanwhile, the script counts as one that did not run, and the release stays.</li>
         <li><strong>A slow deploy.</strong> When your host needs more than 10 minutes, the script meets the old version of the site. A script that looks for something new then fails, and the release is undone.</li>
         <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge can also change what the script tests, or take the script away.</li>
@@ -571,6 +602,14 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>GritShip made it, or found it open for the branch. “Open pull request 12” is at the top of the task. Read the change on GitHub, and merge it when you want it.</dd>
         </div>
         <div>
+          <dt>“Pull request 12 for this change was merged on GitHub on 25 December 2026 at 11:30. The task closed as done.”</dt>
+          <dd><a href="#merged">GritShip heard of the merge</a> from GitHub. When there is more to do, press “Open again”.</dd>
+        </div>
+        <div>
+          <dt>“Pull request 12 for this change was closed on GitHub on 25 December 2026 at 11:30, and not merged. Close this task, or revise the change.”</dt>
+          <dd>The task stays open, and its change stays in its folder. In the lists it reads “Pull request closed”.</dd>
+        </div>
+        <div>
           <dt>“GritShip made no pull request on 25 December 2026 at 10:09: gh, the command-line tool of GitHub, is not on this Mac.”</dt>
           <dd>Install <code>gh</code> and sign it in with <code>gh auth login</code>. Then GritShip makes the next one. For this change, press “Open the pull request page”.</dd>
         </div>
@@ -587,8 +626,20 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>Something else went wrong, and the screen quotes what <code>gh</code> said. “Open the pull request page” shows whether there is one.</dd>
         </div>
         <div>
-          <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github, no script that a package.json had, and no settings file of npm, pnpm, yarn or bun.”</dt>
+          <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first.”</dt>
           <dd>The change waits for you. Read it, and press “Commit and push the branch” when you want it on GitHub.</dd>
+        </div>
+        <div>
+          <dt>“GritShip pushed nothing: there is something in this change to look at first.”</dt>
+          <dd>The list below “Look at this first:” says what, for example “It changes .npmrc, which can decide how the checks run.” <a href="#first">What you look at first</a> says why such a change waits. When you want it on GitHub, press “Commit and push the branch”.</dd>
+        </div>
+        <div>
+          <dt>“GritShip puts no such change on the main branch by itself. Before you merge it, look at this:”</dt>
+          <dd>The branch is on GitHub, and the same list is in the pull request. The change reaches the main branch only when you merge it.</dd>
+        </div>
+        <div>
+          <dt>“GritShip pushed nothing on 25 December 2026 at 10:09: the change holds a token of npm in scripts/publish.ts, line 2.”</dt>
+          <dd><a href="#secret">A secret in the change</a>. Have Forge do the task again without it. If it is no secret, commit the change and push its branch yourself, in its folder.</dd>
         </div>
         <div>
           <dt>“GritShip committed nothing on 25 December 2026 at 10:09: git on this Mac has no name or no email to put on a commit.”</dt>
@@ -748,7 +799,11 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“A check still fails, and Forge does not try again by itself.”</dt>
-          <dd>Forge corrected the change two times without getting the checks further, or five times in all. Write under the task what you want, and press <a href="#again">“Have Forge correct it”</a>: Forge goes on with this change. “Re-run Forge” has the change made anew. You can also correct the change by hand.</dd>
+          <dd>Forge corrected the change two times in a row without getting the checks further, or five times in all. Write under the task what you want, and press <a href="#again">“Have Forge correct it”</a>: Forge goes on with this change. “Re-run Forge” has the change made anew. You can also correct the change by hand.</dd>
+        </div>
+        <div>
+          <dt>“A check fails now as it did before an earlier correction, and Forge does not try again by itself.”</dt>
+          <dd>One correction broke what another one had repaired, and more of them would go on <a href="#fix">in a circle</a>. Say under the task which way you want, and press “Have Forge correct it”.</dd>
         </div>
         <div>
           <dt>“The check "test" failed once and passed when it ran again on the same change. What Forge said of it is under this task.”</dt>
@@ -775,8 +830,16 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>The reader named nothing. Read the change yourself all the same.</dd>
         </div>
         <div>
-          <dt>“… and found 2 things to correct, listed below. Forge corrected its change after that. Nobody read the corrected change.”</dt>
-          <dd>The list shows what the reader found in the change as it was. The files and the checks on the screen are the ones of the corrected change, and what the AI said of its correction is under the task.</dd>
+          <dt>“… and found 2 things to correct, listed below. Forge corrected its change after that. Claude Code read the corrected change … and found nothing that must be corrected.”</dt>
+          <dd>The list shows what the reader found in the change as it was. The files and the checks on the screen are the ones of the corrected change, and what the AI said of its correction is under the task. When the second look found something too, the list is of that look, and the change waits for you.</dd>
+        </div>
+        <div>
+          <dt>“Forge corrected its change after that. Nobody read the corrected change.”</dt>
+          <dd>The change waits for you for another reason, so GritShip spent no job on <a href="#second">a second look</a>. The same sentence stands on a change of an earlier GritShip. After “No model could read the corrected change” and “The reading of the corrected change failed”, the change waits for you too.</dd>
+        </div>
+        <div>
+          <dt>“Forge corrected its change after that, and did not follow number 2. Its reason is under this task.”</dt>
+          <dd>The AI that wrote the change does not agree with the reader in this point. You decide: read the point and the reason, and then push the change or have it corrected.</dd>
         </div>
         <div>
           <dt>“Forge was asked to correct them, and did not. Its reason is under this task.”</dt>

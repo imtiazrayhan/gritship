@@ -107,7 +107,7 @@
       <ul>
         <li><strong>A repo on GitLab or Bitbucket.</strong> Only repos on GitHub work for now.</li>
         <li><strong>A GitHub account without a repo,</strong> such as <code>github.com/you</code>.</li>
-        <li><strong>An address on your own network,</strong> such as <code>localhost</code> or a number. A website needs a public name with a dot in it.</li>
+        <li><strong>An address on your own network,</strong> such as <code>localhost</code>, a number, or a name that ends in <code>.local</code>, <code>.internal</code>, <code>.localhost</code> or <code>.home.arpa</code>. A name that leads to a machine there is refused too. A website needs a public name with a dot in it.</li>
         <li><strong>A link with a sign-in in it,</strong> such as <code>https://name:password@yoursite.com</code>. The sign-in would be written to a file and shown on the screen.</li>
       </ul>
 
@@ -174,7 +174,7 @@
 
       <h3>What reaches GitHub, and what does not start</h3>
       <ul>
-        <li><strong>After a yes, Forge can open a pull request before you read the change.</strong> When no check of the project failed because of the change and the second reading left nothing to correct, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
+        <li><strong>After a yes, Forge can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
         <li><strong>Nothing is merged.</strong> GritShip pushes nothing to your main branch, because <a href="/docs/tasks#release">the release</a> is off until you switch it on. When you switched it on before you answered, the question warns you that a change then goes live by itself.</li>
         <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
         <li><strong>GitHub, Gmail and page speed stay off.</strong> You switch <a href="/docs/services">these services</a> on in “Settings”.</li>
@@ -225,7 +225,7 @@
         </div>
         <div>
           <dt>“No answer from yoursite.com.”</dt>
-          <dd>The website did not answer within 15 seconds. Check the address and your internet connection.</dd>
+          <dd>The website did not answer within 15 seconds, or its name leads to a machine in your own network. Check the address and your internet connection.</dd>
         </div>
         <div>
           <dt>“Another project is being added.”</dt>
