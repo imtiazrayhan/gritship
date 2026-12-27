@@ -31,7 +31,12 @@ jobs:
         run: |
           (
             set +e
-            install() { sudo apt-get install --yes --no-install-recommends zsh; }
+            # apt would then update the list of shells and look for services to restart, which takes
+            # seconds and serves nothing here. dpkg alone only puts the files in place.
+            install() {
+              sudo apt-get install --yes --no-install-recommends --download-only zsh &&
+                sudo dpkg --install --no-triggers --force-unsafe-io /var/cache/apt/archives/zsh*.deb
+            }
             install || { sudo apt-get update && install; }
             echo "$?" > "$RUNNER_TEMP/zsh-status"
           ) > "$RUNNER_TEMP/zsh.log" 2>&1 < /dev/null &
