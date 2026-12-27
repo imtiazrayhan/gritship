@@ -65,6 +65,13 @@ describe('the screen of Helm', () => {
     ]);
   });
 
+  it('says until when Helm rests in the quiet hours, also while the Mac holds it back', () => {
+    const quiet = { from: '22:00', to: '07:00' };
+    const html = drawn({ helm: { ...helm, quiet, rests: true, strain: 'battery' } });
+
+    expect(numbers(html)[0]).toEqual(['Next look', 'At 07:00', 'Quiet hours']);
+  });
+
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {
     const off = { helm: { ...helm, on: false, looks: null } };
 
@@ -74,10 +81,13 @@ describe('the screen of Helm', () => {
     ]);
   });
 
-  it('has one switch, with one line in the open and the long words folded away', () => {
+  it('has the switch of Helm, with one line in the open and the long words folded away', () => {
     const html = drawn();
 
-    expect(switches(html)).toEqual([['Helm works by itself for this project', true]]);
+    expect(switches(html)).toEqual([
+      ['Helm works by itself for this project', true],
+      ['Helm has quiet hours for this project', false],
+    ]);
     expect(seen(html)).toContain('Helm looks at the project every 10 minutes while GritShip runs.');
     for (const text of [
       duty(helm.pace),
@@ -87,6 +97,16 @@ describe('the screen of Helm', () => {
       expect(whole(html)).toContain(text);
       expect(seen(html)).not.toContain(text);
     }
+  });
+
+  it('has the two times of the quiet hours, which can be changed while the switch is on', () => {
+    const fields = (html: string) => html.match(/<input[^>]*type="time"[^>]*>/g) ?? [];
+    const off = fields(drawn());
+    const on = fields(drawn({ helm: { ...helm, quiet: { from: '23:30', to: '06:15' } } }));
+
+    expect(off.map((one) => one.includes('disabled'))).toEqual([true, true]);
+    expect(on.map((one) => /value="([^"]*)"/.exec(one)?.[1])).toEqual(['23:30', '06:15']);
+    expect(on.some((one) => one.includes('disabled'))).toBe(false);
   });
 
   it('has each round in one line that opens to the whole of it and to its tasks', () => {

@@ -64,6 +64,7 @@ import {
   known as helmOf,
   pauseAll,
   round,
+  setQuiet,
   tick,
   turn,
   turnBeacon,
@@ -541,6 +542,8 @@ function start(): void {
   answer('helm:radar', (name, on) => turnRadar(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
+  // Two times of the day are taken, or null, and nothing else.
+  answer('helm:quiet', (name, quiet) => setQuiet(name, quiet));
   answer('helm:answer', (name, start) => agree(name, start));
   answer('helm:round', (name) =>
     round(name, { agent: startAgent, radar: startRadar, beacon: startBeacon }),

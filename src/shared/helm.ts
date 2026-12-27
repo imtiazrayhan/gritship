@@ -183,6 +183,13 @@ export interface First {
   signal?: Sought | null;
 }
 
+/** The quiet hours of a project, by the clock of the Mac: two times of the day, as "22:00". */
+export interface Quiet {
+  from: string;
+  /** Earlier than `from` when the quiet hours go over midnight. Never the same. */
+  to: string;
+}
+
 /** Why Helm waits with a look that is due: the Mac is hot, its battery is low, or its memory is used up. */
 export type Strain = 'heat' | 'battery' | 'memory';
 
@@ -202,6 +209,10 @@ export interface Helm {
    * minute. A round that the owner asks for does not wait.
    */
   strain?: Strain;
+  /** The hours in which Helm starts nothing by itself. There only when the owner set them. */
+  quiet?: Quiet;
+  /** There only during these hours, while Helm is on. */
+  rests?: true;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

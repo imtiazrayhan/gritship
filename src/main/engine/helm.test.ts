@@ -27,6 +27,7 @@ import {
   pauseAll,
   pick,
   round,
+  setQuiet,
   tick,
   turn,
   turnBeacon,
@@ -221,6 +222,7 @@ function held<T>() {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -3629,6 +3631,83 @@ describe('tick', () => {
     // One of the two got its answer, and the second look asked for nothing.
     expect(ai.jobs).toHaveLength(1);
     expect(io.models).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the quiet hours', () => {
+  const NIGHT = { from: '22:00', to: '07:00' };
+  const at = (time: string) => () => new Date(`2026-12-25T${time}:00.000Z`);
+  /** A project in UTC in which a comment waits, Radar is due, and Forge has a task. */
+  function world() {
+    vi.stubEnv('TZ', 'UTC');
+    const root = projects();
+    putBoard(root, [old(1, { notes: [mine('Why?')] }), old(2, { auto: true })], null);
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, forge: true, rounds: [] }));
+    setQuiet('thing', NIGHT, root);
+    const ai = tools({ tasks: [entry(1)] });
+    const scout = radar(root);
+    const forge = smith(root);
+    const io = { root, models: both, ask: ai.ask, radar: scout.start, forge: forge.start };
+    const did = () => [ai.jobs.length, scout.names.length, forge.got.length];
+    return { root, io, did, scout };
+  }
+
+  it('have Helm start nothing by itself, and all that waits after them', async () => {
+    const { root, io, did } = world();
+
+    await tick({ ...io, now: at('22:00') });
+    await tick({ ...io, now: at('06:59') });
+    expect(did()).toEqual([0, 0, 0]);
+    expect(known('thing', root, at('23:00')())).toMatchObject({ quiet: NIGHT, rests: true });
+
+    expect(known('thing', root, at('07:00')())).not.toHaveProperty('rests');
+    await tick({ ...io, now: at('07:00') });
+    expect(did()).toEqual([1, 1, 1]);
+  });
+
+  it('do not hold back what the owner asks for', async () => {
+    const { io, did } = world();
+
+    await round('thing', { ...io, now: at('23:00') });
+
+    expect(did()).toEqual([1, 1, 1]);
+  });
+
+  it('leave a run that goes on alone, and have none begin after it', async () => {
+    const { root, io, did, scout } = world();
+    let time = at('21:59');
+    const long = async (name: string) => {
+      const board = await scout.start(name);
+      time = at('22:10');
+      return board;
+    };
+
+    await tick({ ...io, radar: long, now: () => time() });
+
+    expect(did()).toEqual([1, 1, 0]);
+    // What Helm did before them is kept as in any other round.
+    expect(known('thing', root).rounds[0]).toMatchObject({ radar: { ok: true }, forge: null });
+  });
+
+  it('are off until the owner sets them, for one project, and go away again', () => {
+    const { root } = world();
+    const kept = known('thing', root, at('23:00')());
+
+    expect(known('example.com', root)).not.toHaveProperty('quiet');
+    // Not from the page, and not from a file that was changed by hand.
+    expect(setQuiet('thing', { from: '22:00', to: '22:00' }, root).quiet).toEqual(NIGHT);
+    expect(setQuiet('thing', undefined, root).quiet).toEqual(NIGHT);
+    fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, quiet: { from: 22, to: 7 } }));
+    expect(known('thing', root, at('23:00')())).not.toHaveProperty('quiet');
+
+    setQuiet('thing', NIGHT, root);
+    turn('thing', false, root);
+    // While Helm is off it rests anyway.
+    expect(known('thing', root, at('23:00')())).not.toHaveProperty('rests');
+    expect(setQuiet('thing', null, root)).not.toHaveProperty('quiet');
+    expect(saved(root)).not.toHaveProperty('quiet');
+    expect(kept.rests).toBe(true);
+    expect(setQuiet('nowhere', NIGHT, root)).not.toHaveProperty('quiet');
   });
 });
 

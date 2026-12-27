@@ -11,7 +11,7 @@ import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/bo
 import type { Bridge } from '../../shared/bridge';
 import type { Chats, Named } from '../../shared/chat';
 import type { Forge, Patch } from '../../shared/forge';
-import type { Helm } from '../../shared/helm';
+import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
 import type { Project } from '../../shared/project';
@@ -90,7 +90,7 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'turn' | 'give' | Timer | 'look';
+  helm: 'turn' | 'give' | Timer | 'quiet' | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -195,6 +195,8 @@ export interface Acts {
   signal(): void;
   /** Turns a switch of Helm: its own, or one with which it has another agent work. */
   turn(which: 'turn' | 'give' | Timer, on: boolean): void;
+  /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
+  quiet(hours: Quiet | null): void;
   look(): void;
   /** Says whether Forge starts the work of a new project. It does nothing while nobody is asked. */
   answer(start: boolean): void;
@@ -629,6 +631,10 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     turn: (which, on) =>
       void act(['helm', which], ['helm', (words) => ({ text: words, problem: true })], async () =>
         take({ helm: await app.helm[which === 'give' ? 'forge' : which](name, on) }),
+      ),
+    quiet: (hours) =>
+      void act(['helm', 'quiet'], ['helm', (words) => ({ text: words, problem: true })], async () =>
+        take({ helm: await app.helm.quiet(name, hours) }),
       ),
     look: () =>
       void act(

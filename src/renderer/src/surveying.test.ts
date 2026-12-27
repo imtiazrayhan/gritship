@@ -243,6 +243,9 @@ describe('what an agent did last', () => {
     expect(of('helm', { helm: helm({ on: false, looks: null }) })).toBe('Off');
     expect(of('helm', { helm: helm({ looks: null }) })).toBe('On');
     expect(of('helm', { helm: helm({ strain: 'heat' }) })).toBe('Waits until the Mac is cooler');
+    const quiet = { from: '22:00', to: '07:00' };
+    expect(of('helm', { helm: helm({ quiet, rests: true }) })).toBe('Quiet hours until 07:00');
+    expect(of('helm', { helm: helm({ quiet }) })).not.toContain('Quiet');
     expect(of('helm', { helm: null })).toBe('');
   });
 

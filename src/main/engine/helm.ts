@@ -17,6 +17,7 @@ import type {
   Heard,
   Helm,
   Pace,
+  Quiet,
   Round,
   Started,
   Strain,
@@ -49,6 +50,7 @@ import {
 } from './board';
 import { told } from './direct';
 import { endOf, known as forgeOf, mend, work, workContent } from './forge';
+import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
@@ -513,6 +515,8 @@ interface Saved {
    * rounds: those are cut, and name an agent of the owner without its number.
    */
   tries: Tries[];
+  /** The hours in which Helm starts nothing by itself. There only when the owner set them. */
+  quiet?: Quiet;
   /**
    * There from the moment when the project is added until it started by itself. It stands beside
    * the switches, so that one write turns them on and takes it away. A project from before there
@@ -676,6 +680,7 @@ function load(folder: string): Saved {
   const contentStarts = listOf(saved['contentStarts'])
     .map(startOf)
     .filter((start) => start !== null);
+  const quiet = quietOf(saved['quiet']);
   return {
     on: saved['on'] === true,
     forge: saved['forge'] === true,
@@ -693,6 +698,7 @@ function load(folder: string): Saved {
     tries: listOf(saved['tries'])
       .map(triesOf)
       .filter((one) => one !== null),
+    ...(quiet ? { quiet } : {}),
     ...(saved['owed'] === true ? { owed: true } : {}),
     // Where Forge has tasks already there is nothing to ask.
     ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
@@ -740,6 +746,9 @@ export function begin(project: Project, folder: string): boolean {
   });
   return true;
 }
+
+/** True while a project has its quiet hours. */
+const rests = ({ quiet }: Saved, now: Date): boolean => quiet !== undefined && isQuiet(quiet, now);
 
 /** The first runs of new projects that go on, by project folder. */
 const firsts = new Map<string, First>();
@@ -1200,8 +1209,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     if (force) return job();
     return inTurn(folder, async () => {
       // While this waited, the owner may have stopped the project, switched Helm off, or had
-      // the project read again.
-      if (halted()) return null;
+      // the project read again. And the quiet hours can begin in the middle of a round.
+      if (halted() || rests(load(folder), io.now())) return null;
       if ((on && !load(folder).on) || readingOf(name, io.root).reading) return null;
       tell({ now });
       return job().finally(() => tell({ now: null }));
@@ -1273,6 +1282,7 @@ let strained: Strain | null = null;
 const going = new Map<string, Promise<void>>();
 
 function helmOf(folder: string, project: Project, root: string, now: Date): Helm {
+  const saved = load(folder);
   const {
     on,
     forge,
@@ -1283,8 +1293,9 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     starts,
     contentStarts = [],
     tries,
+    quiet,
     asks,
-  } = load(folder);
+  } = saved;
   const { tasks } = boardOf(project.name, root);
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
@@ -1319,6 +1330,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     busy: going.has(folder),
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     ...(on && strained ? { strain: strained } : {}),
+    ...(quiet ? { quiet } : {}),
+    ...(on && rests(saved, now) ? { rests: true } : {}),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
     radar: { on: radar, next: NEXT.radar(project.name, root, tries) },
@@ -1471,6 +1484,23 @@ export function pauseAll(root = projectsRoot): number {
   return paused;
 }
 
+/**
+ * Sets the hours in which Helm starts nothing by itself for a project, or takes them away with null.
+ * Anything else that is no such hours changes nothing.
+ */
+export function setQuiet(name: unknown, to: unknown, root = projectsRoot): Helm {
+  const project = find(name, root);
+  if (!project) return nothing();
+  const folder = path.join(root, project.name);
+  const quiet = quietOf(to);
+  if (quiet || to === null) {
+    const saved = load(folder);
+    delete saved.quiet;
+    save(folder, { ...saved, ...(quiet ? { quiet } : {}) });
+  }
+  return helmOf(folder, project, root, new Date());
+}
+
 /** Switches on or off that Helm gives Forge tasks of a project. */
 export const turnForge = (name: unknown, on: unknown, root = projectsRoot): Helm =>
   set(name, 'forge', on, root);
@@ -1519,11 +1549,12 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
  * up the look at the others.
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
-  const root = io.root ?? projectsRoot;
+  const { root = projectsRoot, now = () => new Date() } = io;
   const rounds = list(root).map(async ({ name }) => {
     const folder = path.join(root, name);
     try {
-      if (load(folder).on && !going.has(folder)) await round(name, io, false);
+      const saved = load(folder);
+      if (saved.on && !going.has(folder) && !rests(saved, now())) await round(name, io, false);
     } catch (error) {
       // One project that fails does not hold up the others.
       console.error(`helm: ${name}: ${reason(error)}`);

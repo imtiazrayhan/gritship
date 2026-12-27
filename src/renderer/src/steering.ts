@@ -8,7 +8,7 @@ import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
-import { clock, count, moment, reason } from './planning';
+import { clock, count, hour, moment, reason } from './planning';
 import { count as drafts, reason as signals } from './signaling';
 
 /** What the screen needs of a task to name it. */
@@ -150,7 +150,7 @@ const halts = (name: string, fault: string, pace: Pace): string =>
 export function coming(
   name: string,
   next: Due,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace'>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests'>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
   now = new Date(),
   zone?: string,
@@ -161,7 +161,11 @@ export function coming(
   if (!next.ok) {
     return `Helm starts no run of ${name} now, because ${undue(next.why, next.detail, name, helm.pace)}`;
   }
-  const soon = helm.busy ? 'in this round or in the next one' : 'at its next look';
+  const soon = helm.rests
+    ? 'after the quiet hours'
+    : helm.busy
+      ? 'in this round or in the next one'
+      : 'at its next look';
   if (!next.at) {
     return `${name} has not run for this project yet. Helm starts its first run ${soon}.`;
   }
@@ -173,7 +177,7 @@ export function coming(
 /** The same for Radar, Beacon or Signal. The switch of Beacon is for its content tasks too. */
 export function upcoming(
   which: Timer,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'content' | Timer>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'content' | Timer>,
   state: { atWork: boolean; stop: string | null },
   now?: Date,
   zone?: string,
@@ -235,7 +239,7 @@ const often = (times: number) =>
  * time zone of the clock: the Mac's own without it.
  */
 export function ahead(
-  { on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>,
+  { on, forge, pace, rests }: Pick<Helm, 'on' | 'forge' | 'pace' | 'rests'>,
   smith: Forge,
   tasks: readonly Titled[],
   zone?: string,
@@ -253,9 +257,11 @@ export function ahead(
     return 'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.';
   }
   const next = named(forge.next, tasks);
-  const said = forge.again
-    ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
-    : `Next, Helm gives Forge ${next}.`;
+  const said = rests
+    ? `After the quiet hours, Helm gives Forge ${next}.`
+    : forge.again
+      ? `At the last try, Forge did no work, so Helm waits. It gives Forge ${next} by itself after ${clock(forge.again, zone)}, and at once when you have it look now.`
+      : `Next, Helm gives Forge ${next}.`;
   return `${said} It gave Forge ${often(forge.today)} so far today, and it does so ${pace.day} times a day at most.`;
 }
 
@@ -517,8 +523,18 @@ export const UNTIL: Record<Strain, string> = {
   memory: 'until the Mac has free memory',
 };
 
+/** Until when Helm rests, or null when these are no quiet hours. */
+export const resting = ({ quiet, rests }: Pick<Helm, 'quiet' | 'rests'>): string | null =>
+  quiet && rests ? hour(quiet.to) : null;
+
 /** How often Helm looks, or what it waits for. It stands beside when the next look is. */
-export function paced({ looks, pace, strain }: Pick<Helm, 'looks' | 'pace' | 'strain'>): string {
+export function paced({
+  looks,
+  pace,
+  strain,
+  ...hours
+}: Pick<Helm, 'looks' | 'pace' | 'strain' | 'quiet' | 'rests'>): string {
+  if (resting(hours)) return 'Quiet hours';
   if (strain) return `Helm waits ${UNTIL[strain]}`;
   return looks ? `Every ${pace.every} minutes` : 'Only when you have it look';
 }

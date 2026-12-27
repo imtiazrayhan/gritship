@@ -322,6 +322,17 @@ describe('coming', () => {
     );
   });
 
+  it('says that a run which is due comes after the quiet hours', () => {
+    const helm = { on: true, busy: false, pace, rests: true as const };
+    const rest = { atWork: false, stop: null };
+    const said = (at: string | null) => coming('Radar', { ok: true, at }, helm, rest);
+
+    expect(said('2026-12-24T12:00:00.000Z')).toBe(
+      'A run of Radar is due now. Helm starts it after the quiet hours.',
+    );
+    expect(said(null)).toContain('Helm starts its first run after the quiet hours.');
+  });
+
   it('says of an agent that failed again and again what the fault is, and what starts it again', () => {
     const next: Due = { ok: false, why: 'stopped', detail: 'EACCES: permission denied' };
     const helm = { on: true, busy: false, pace };
@@ -430,6 +441,12 @@ describe('ahead', () => {
     expect(ahead(helm({ today: 2 }), rest, tasks)).toContain('gave Forge a task 2 times so far');
     // The board that the screen has can be some seconds older.
     expect(ahead(helm({ next: 9 }), rest, tasks)).toContain('gives Forge task 9.');
+  });
+
+  it('says that Forge gets its task after the quiet hours', () => {
+    expect(ahead({ ...helm(), rests: true }, rest, tasks)).toMatch(
+      /^After the quiet hours, Helm gives Forge the task "Fix the login"\. It gave/,
+    );
   });
 
   it('says until when Helm waits after a try in which Forge did no work', () => {

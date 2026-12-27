@@ -818,6 +818,29 @@ describe('openDesk', () => {
     }
   });
 
+  it('sets the quiet hours and takes them away, and shows what the app has then', async () => {
+    const hours = { from: '22:00', to: '07:00' };
+    let now: object = helm;
+    const known = () => Promise.resolve(now);
+    const quiet = vi.fn((_: string, to: object | null) => {
+      now = { ...helm, ...(to ? { quiet: to } : {}) };
+      return known();
+    });
+    const desk = openDesk(project, app({ helm: { known, quiet } }));
+    desk.listen(() => {});
+
+    desk.acts.quiet(hours);
+    expect(desk.now().doing.helm).toBe('quiet');
+    await settle();
+    expect(quiet).toHaveBeenLastCalledWith(project.name, hours);
+    expect(desk.now().facts.helm?.quiet).toEqual(hours);
+
+    desk.acts.quiet(null);
+    await settle();
+    expect(quiet).toHaveBeenLastCalledWith(project.name, null);
+    expect(desk.now().facts.helm).not.toHaveProperty('quiet');
+  });
+
   it('sends the first answer about Forge alone, and none while nobody is asked', async () => {
     const wait = later<object>();
     const answer = vi.fn(() => wait.promise);

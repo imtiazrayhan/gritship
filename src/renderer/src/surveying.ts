@@ -12,7 +12,7 @@ import { currentLocale } from './locale';
 import { clock } from './planning';
 import { blocked, follows, promise } from './reading';
 import { whoIs, type Who } from './route';
-import { failedFor, UNTIL } from './steering';
+import { failedFor, resting, UNTIL } from './steering';
 import { numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
@@ -216,6 +216,8 @@ export function lately(
     if (!helm) return '';
     if (helm.busy || doing.helm === 'look') return 'Looks at the tasks now';
     if (!helm.on) return 'Off';
+    const rest = resting(helm);
+    if (rest) return `Quiet hours until ${rest}`;
     if (helm.strain) return `Waits ${UNTIL[helm.strain]}`;
     const next = soon(helm.looks, now);
     return helm.looks ? `Looks again ${next[0]?.toLowerCase()}${next.slice(1)}` : 'On';
