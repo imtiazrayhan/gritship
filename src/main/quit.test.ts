@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Forge } from '../shared/forge';
-import { kept, question, riskOf, type Risk } from './quit';
+import { endings, kept, question, riskOf, type Risk } from './quit';
 
 const push: Risk = { project: 'thing', who: 'Forge', task: 7, what: 'push' };
 const release: Risk = { project: 'shop', who: 'Beacon', task: 3, what: 'release' };
@@ -21,6 +21,23 @@ describe('riskOf', () => {
 
   it('names nothing while the agent has no task', () => {
     expect(riskOf('thing', 'Forge', { task: null, step: null })).toBeNull();
+  });
+});
+
+describe('endings', () => {
+  it('ends what is asked at a logout, and nothing that is asked after one that was called off', () => {
+    const ending = endings();
+    const open = ending.signal();
+    expect(open.aborted).toBe(false);
+
+    ending.now();
+
+    expect(open.aborted).toBe(true);
+    // Electron answers a question with a signal that has ended before anybody sees it.
+    const later = ending.signal();
+    expect(later.aborted).toBe(false);
+    ending.now();
+    expect(later.aborted).toBe(true);
   });
 });
 
