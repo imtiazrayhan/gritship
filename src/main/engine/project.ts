@@ -179,7 +179,7 @@ export interface Io {
   /** True when the website answers. */
   reach: (url: string) => Promise<boolean>;
   /** Puts into the folder of a new project what else has to be there from its first moment. */
-  prepare: (folder: string) => void;
+  prepare: (folder: string, project: Pick<Project, 'repo' | 'site'>) => void | Promise<void>;
   /** True while too little is free on the disk for a clone. */
   full: () => Promise<boolean>;
 }
@@ -296,7 +296,7 @@ async function save(
     if (failed) return failed;
     const saved = { ...project, added: new Date().toISOString() };
     write(path.join(draft, 'project.json'), saved);
-    prepare(draft);
+    await prepare(draft, project);
     fs.renameSync(draft, path.join(root, name));
     return { ok: true, project: { name, folder: shown(path.join(root, name)), ...saved } };
   } finally {

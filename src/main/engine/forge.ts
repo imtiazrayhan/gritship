@@ -415,8 +415,9 @@ export function brief(
   const content = worker === 'beacon';
   return [
     content
-      ? "You are Beacon, an agent of GritShip, a Mac app that gives a product a team of AI agents. You create and edit content in the product's repository so that one content task is done. The owner of the product reads your answer and looks at every file that you changed before anything is released."
-      : 'You are Forge, an agent of GritShip, a Mac app that gives a product a team of AI agents. You change the code of a product so that one task is done. The owner of the product reads your answer and looks at every file that you changed before anything is released.',
+      ? "You are Beacon, an agent of GritShip, a Mac app that gives a product a team of AI agents. You create and edit content in the product's repository so that one content task is done."
+      : 'You are Forge, an agent of GritShip, a Mac app that gives a product a team of AI agents. You change the code of a product so that one task is done.',
+    'GritShip may release your change without human review after automated checks and AI review. Leave the task blocked if it needs a decision from the owner.',
     content
       ? `The folder that you work in holds the repository of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`
       : `The folder that you work in holds the code of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`,

@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Read a project</h1>
-      <p class="lede">GritShip reads a new project by itself, right after you add it. An AI reads it, says what it understood, and suggests which agents fit. The reading changes nothing. When it has ended well, <a href="/docs/add-a-project#starts">the agents that find work start by themselves</a>, each only when it is suggested. GritShip <a href="/docs/add-a-project#ask">asks you</a> before an agent changes files.</p>
+      <p class="lede">GritShip reads a new project as soon as you add it. An AI describes the product and suggests agents. After a successful reading, <a href="/docs/add-a-project#starts">all available built-in agents start</a>. In a repository, Forge and Beacon can <a href="/docs/add-a-project#ask">change files in the first round</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#reading">What a reading does</a>
@@ -106,7 +106,7 @@
       <p>The limits behind this, and <a href="/docs/what-a-job-can-touch#outside">what holds for text from outside</a>, are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h2 id="first-run">The first run</h2>
-      <p>The overview of a new project shows the panel “First run”. It has a row for the reading, and one each for Radar, Beacon, Signal and Forge. After the reading, an agent that it does not suggest has no row. A line above the rows says that this agent does not start, and “Settings” says why. A website has no row for Forge, because it has no code to change. One step begins when the one before it ended. Each can take a few minutes. A row says one of these things:</p>
+      <p>The “First run” panel on Overview shows the reading and progress for Radar, Beacon and Signal. Projects with a repository also show Forge. Each step can take a few minutes. Forge and Beacon can work on separate tasks at the same time.</p>
       <dl class="says">
         <div>
           <dt>“Next”</dt>
@@ -130,15 +130,15 @@
         </div>
         <div>
           <dt>“Waits for you”</dt>
-          <dd>Only the row of Forge says this. The agents that find work are done, and GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>.</dd>
+          <dd>An older project can still have a <a href="/docs/add-a-project#ask">pending question about starting Forge</a>.</dd>
         </div>
       </dl>
       <p>Above the rows the panel can say “This project waits for its turn.” When GritShip begins the work by itself, it works for two projects at a time, and it works for two others then. When Forge works in one of them, the wait can be long. A line about the Mac can stand there too, such as “Helm waits until the Mac is cooler”: see <a href="/docs/tasks#strain">when a look waits</a>.</p>
-      <p>You can leave the screen or close the window, and the first run goes on. The panel stands in the place of the list “Agents”. It stays until you say whether Forge starts. When GritShip has nothing to ask, the panel is gone as soon as the first round of Helm has ended. When you quit GritShip after the reading, the panel does not come back. Helm stays on, and it goes on one minute after the app starts again. The question about Forge comes back too, until you answer it.</p>
+      <p>You can leave this screen or close the window while the first run continues. The panel gives way to the list of agents when the first round ends. If you quit after the reading, Helm keeps its settings and resumes on the next launch.</p>
 
       <h2 id="fails">When the first reading fails</h2>
-      <p>Then GritShip turns no switch on, and no agent starts. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>
-      <p>Press the button when the reason is gone. When that reading ends well, it starts the agents that it suggests, as the first one would have. The reason is kept until you quit GritShip. After that, the overview shows the button without it.</p>
+      <p>Then Helm and the other agents wait for a successful reading. The same is true when you quit GritShip before the reading has ended. The overview says why the reading failed, and it has the button “Read the project”. The button is in “Settings” too. GritShip does not try again by itself.</p>
+      <p>Press the button when the reason is gone. When that reading ends well, the first round starts with the same defaults. The reason is kept until you quit GritShip. After that, the overview shows the button without it.</p>
 
       <h2 id="answer">What you get</h2>
       <p>After the reading, the other screens of the project work too. What the AI understood stands in “Settings”:</p>
@@ -170,7 +170,7 @@
       <p>“Built with” and the suggestions cannot be changed by hand.</p>
 
       <h2 id="agents">The four agents</h2>
-      <p>The AI says for each agent whether it fits the product as it is now. In a new project, the first reading that ends well decides what starts. Radar, Beacon and Signal <a href="/docs/add-a-project#starts">start by themselves</a>, each only when it is suggested. GritShip asks you <a href="/docs/add-a-project#ask">whether Forge starts</a>, and only when Forge is suggested. The answer is also for the work of Beacon on content tasks. An agent with the label “Not suggested” stays off until you turn its switch on. A later reading turns no switch.</p>
+      <p>The AI explains how well each agent fits the product today. These recommendations are advisory. Even agents marked “Not suggested” <a href="/docs/add-a-project#starts">start by default</a> when available. Use the agent switches to control future runs. Reading the project again keeps your settings.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="The four agents">
         <table>
           <thead>
@@ -185,7 +185,7 @@
         </table>
       </div>
       <p>One suggestion is not left to the AI. A project without a repo has no code to change, so Forge is never suggested for it and does not start.</p>
-      <p>Forge releases a change only where you <a href="/docs/tasks#release">switched that on</a>. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
+      <p>Forge and Beacon can release eligible changes when <a href="/docs/tasks#release">auto-deploy is on</a>. Helm, the fifth agent, leads the other four. It is not among the suggestions, and <a href="/docs/tasks#helm">has a screen of its own</a>.</p>
 
       <h2 id="messages">What the screen can say</h2>
       <dl class="says">

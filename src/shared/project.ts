@@ -40,5 +40,9 @@ export type Refusal =
   /** Anything else. `detail` holds the words of the program that failed. */
   | 'failed';
 
+/** A repo can still start without a usable live page. */
+export type LiveIssue = 'link' | 'down';
+
 export type Added =
-  { ok: true; project: Project } | { ok: false; why: Refusal; detail: string | null };
+  | { ok: true; project: Project; liveIssue?: LiveIssue }
+  | { ok: false; why: Refusal; detail: string | null };

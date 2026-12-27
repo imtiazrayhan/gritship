@@ -410,10 +410,7 @@ describe('OverviewScreen in the first run of a new project', () => {
         ...[null, 'Signal', 'Finds people who are worth an email and writes a draft for each.'],
         'Next',
       ],
-      [
-        ...[null, 'Forge', 'Changes the code for one task at a time. It waits for your answer.'],
-        'Next',
-      ],
+      [...[null, 'Forge', 'Changes the code for one task on a branch of its own.'], 'Next'],
     ]);
     expect(html).not.toContain('<button');
     // Also in the moment before the app was asked again.
@@ -442,9 +439,26 @@ describe('OverviewScreen in the first run of a new project', () => {
       ['Forge', 'Works on task 14. An AI changes the code.', 'Working'],
     ]);
     // The words about all of them come before the first step, or they would seem to be of the last.
-    expect(html.indexOf('One step begins')).toBeLessThan(html.indexOf('>Reading<'));
+    expect(html.indexOf('Each step can take')).toBeLessThan(html.indexOf('>Reading<'));
     expect(html).toContain('class="badge violet">Working<');
     expect(html).toContain('class="badge amber">');
+  });
+
+  it('shows auto-deploy and the pause control during the first round', () => {
+    const html = drawn(
+      { ...run({ now: 'radar', read: true }), release: { on: true, url: 'https://example.com/' } },
+      {},
+      repo,
+      {},
+      {},
+      { turn: () => {} },
+    );
+    expect(html).toContain('Pause autopilot');
+    expect(html).toContain('Auto-deploy is on');
+    expect(html).toContain('main branch');
+    expect(html).not.toContain('waits for your answer');
+    expect(html).not.toContain('You decide whether Forge');
+    expect(drawn(run({ now: 'radar', read: true }))).not.toContain('Auto-deploy is on');
   });
 
   it('says under those words that an agent was left out, and shows no step for it', () => {
@@ -460,9 +474,10 @@ describe('OverviewScreen in the first run of a new project', () => {
     });
 
     const panel = part(html, 'First run');
-    expect(panel).toContain('The reading does not suggest Signal, so it does not start.');
+    expect(panel).toContain('This round skips Signal.');
     expect(rows(panel).map(([, who]) => who)).toEqual(['Reading', 'Radar', 'Beacon', 'Forge']);
-    expect(drawn(run({ now: 'radar', read: true }))).not.toContain('does not suggest');
+    expect(panel).not.toContain('does not suggest');
+    expect(drawn(run({ now: 'radar', read: true }))).not.toContain('This round skips');
   });
 
   it('stays while the owner is asked about Forge, with what each came to', () => {
@@ -495,7 +510,7 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(titles(html)).toEqual(['GritShip has not read this project yet']);
     expect(html).toContain('<p class="note problem">GitHub said no.</p>');
     expect(html).toContain('>Read the project<');
-    expect(html).toContain('Then the agents that the reading suggests start by themselves');
+    expect(html).toContain('Helm starts the agents automatically');
   });
 });
 

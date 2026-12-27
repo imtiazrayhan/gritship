@@ -235,34 +235,31 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
     setBusy(true);
     setTrouble(null);
     const trimmedLive = liveUrl.trim();
-    let unsaved = null as string | null;
+    let warning: string | null = null;
     const why = await enter(
       link,
       async (given) => {
-        const added = await window.gritship.projects.add(given);
-        if (added.ok && added.project.repo && trimmedLive) {
+        const added = await window.gritship.projects.add(given, trimmedLive || undefined);
+        if (added.ok && added.liveIssue) {
           const { name } = added.project;
-          const reason = await window.gritship.release.url(name, trimmedLive).then(
-            (did) => (did.ok ? null : unturned(did.why)),
-            (error: unknown) => problem('failed', words(error)).text,
-          );
-          if (reason) {
-            unsaved = `The project "${name}" was added, but its live website URL was not saved. ${reason} You can type it in the Settings of the project.`;
-          }
+          warning =
+            added.liveIssue === 'down'
+              ? `The project "${name}" was added and its live URL was saved. Auto-deploy is off because the page did not pass verification. Try again on the Forge screen when the page is available.`
+              : `The project "${name}" was added, but its live website URL was not saved. ${unturned('link')} You can type it in the Settings of the project.`;
         }
         return added;
       },
       load,
       (name) => {
         // The overview would take the place of what is said here.
-        if (here.current && !unsaved) window.location.hash = to(name, { on: 'overview' });
+        if (here.current && !warning) window.location.hash = to(name, { on: 'overview' });
       },
     );
     if (!why) {
       setLink('');
       setLiveUrl('');
     }
-    setTrouble(why ?? (unsaved ? { text: unsaved, command: null } : null));
+    setTrouble(why ?? (warning ? { text: warning, command: null } : null));
     setBusy(false);
   };
 
@@ -270,6 +267,9 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
     <Panel title="Add a project">
       <div className="body">
         {first && <p className="about">{LEAD}</p>}
+        <p className="about" id="project-starts">
+          {STARTS}
+        </p>
         <form className="add-project" onSubmit={(event) => void submit(event)}>
           <div className="words">
             <label htmlFor="link">Link to the repo or the website</label>
@@ -296,7 +296,7 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
           </div>
           <div className="words">
             <label htmlFor="add-live-url">
-              Live website URL (optional, for Page speed &amp; checks)
+              Live website URL (optional, enables auto-deploy for repos)
             </label>
             <input
               id="add-live-url"
@@ -308,11 +308,15 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
               disabled={busy}
             />
           </div>
-          <button type="submit" className="button primary" disabled={busy || !link.trim()}>
+          <button
+            type="submit"
+            className="button primary"
+            aria-describedby="project-starts"
+            disabled={busy || !link.trim()}
+          >
             {busy ? 'Adding…' : 'Add project'}
           </button>
         </form>
-        <p className="about">{STARTS}</p>
         <Said
           line={[
             ...(busy

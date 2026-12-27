@@ -1,17 +1,17 @@
 // The release switch of a project, and the test of its live page. With the switch on, Forge
 // puts a change that it pushed by itself on the main branch too, and GritShip then looks at
-// the live page for a while. The switch is off until the owner turns it on, and to turn it on
-// the owner names the page. The owner can also name a script of the repo that then tests the
+// the live page for a while. The live page must answer before releases can start, including
+// when a project is added. The owner can also name a script of the repo that then tests the
 // live site. No AI is asked here, and no AI can turn the switch or name the script: its file is
 // outside the folder of every job.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Project } from '../../shared/project';
+import type { LiveIssue, Project } from '../../shared/project';
 import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { halted } from './exec';
-import { ask, Inner, only, visit, type Asking } from './outer';
+import { ask, Inner, innerName, only, visit, type Asking } from './outer';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -66,7 +66,7 @@ export function stateOf(folder: string): Release {
  * repo the page that releases are tested on, also while the release is switched off. Null when the
  * owner named none.
  */
-export const livePage = (project: Project, folder: string): string | null =>
+export const livePage = (project: Pick<Project, 'repo' | 'site'>, folder: string): string | null =>
   project.repo ? stateOf(folder).url : project.site;
 
 function save(folder: string, release: Release): void {
@@ -113,6 +113,20 @@ export async function fine(
 
 /** The same for a page that the owner names now. That one has to be on the internet itself. */
 const fineOutside = (url: string) => fine(url, undefined, () => false);
+
+/** Keep a valid address for page checks even if the site is down when the repo is added. */
+export async function prepareRelease(
+  folder: string,
+  url: unknown,
+  look = fineOutside,
+): Promise<LiveIssue | undefined> {
+  if (url === undefined || (typeof url === 'string' && !url.trim())) return;
+  const to = target(url);
+  if (to.kind !== 'site' || innerName(to.host)) return 'link';
+  const on = await look(to.url);
+  save(folder, { on, url: to.url });
+  return on ? undefined : 'down';
+}
 
 /**
  * True when this Mac reaches the internet now. GitHub is asked, because an undo of a release

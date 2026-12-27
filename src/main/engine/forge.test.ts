@@ -46,7 +46,7 @@ import type { Camera } from './pictures';
 import { ENDS, round, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import type { Form } from './pull';
-import { AWAY, LOOKS, PACE, STRIKES } from './release';
+import { AWAY, LOOKS, PACE, prepareRelease, STRIKES } from './release';
 
 const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
 
@@ -4146,6 +4146,32 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('held');
     });
 
+    it.each([true, false])(
+      'uses the live page verified at setup (verified = %s) for the first change',
+      async (verified) => {
+        const at = projects();
+        signed();
+        gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
+        const before = tip(at);
+        const page = live(verified, true);
+        await prepareRelease(path.join(at.root, 'thing'), url, page.look);
+
+        await releasing(at, page);
+
+        const forged = at.task(1)?.forged;
+        expect(forged).toMatchObject({ ok: true, pushed: { ok: true } });
+        expect(tip(at)).toBe(verified ? there(at) : before);
+        if (verified) {
+          expect(forged).toMatchObject({ released: { ok: true, url, test: 'held' } });
+          expect(page.asked).toEqual(Array.from({ length: 2 + LOOKS }, () => url));
+        } else {
+          expect(forged).toMatchObject({ opened: there12 });
+          expect(forged).not.toHaveProperty('released');
+          expect(page.asked).toEqual([url]);
+        }
+      },
+    );
+
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
       const at = projects();
       signed();
@@ -6450,6 +6476,15 @@ describe('brief', () => {
     repo: 'https://github.com/owner/thing',
     site: null,
   };
+
+  it.each(['forge', 'beacon'] as const)(
+    'warns %s that a change may ship without human review',
+    (who) => {
+      const prompt = brief(project, old(1), undefined, who);
+      expect(prompt).toContain('without human review');
+      expect(prompt).not.toContain('before anything is released');
+    },
+  );
 
   it('requires a default control for managed experiments on Radar tasks only', () => {
     const key = 'gritship-activation-0123456789abcdef';

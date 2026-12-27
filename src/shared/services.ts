@@ -4,7 +4,7 @@
 // code from here.
 import type { Release, Unturned } from './release';
 
-/** What the owner switched on for a project. Each is off until then. */
+/** New projects start with GitHub for repos and page speed where a live page is known. */
 export interface Services {
   /** Before a run, GritShip has gh read the repo of the project on GitHub. */
   github: boolean;

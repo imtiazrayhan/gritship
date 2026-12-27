@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- New projects start all available built-in agents after the first successful scan. Repositories start with GitHub checks and automatic code and content work on. Page speed starts on for projects with a live page. A live URL verified when adding a repository enables **Auto-deploy to main** for changes that pass all release checks. Otherwise automatic changes stop at pull requests. Existing projects keep their settings.
 - Helm can now assign Forge and Beacon more than three tasks a day. Each can take one eligible task per round. Today’s count shows activity, and Helm still pauses new automatic work on a plan at 85% of its reported weekly limit.
 - Choose a project from the top of the sidebar to open its Overview directly. **All projects** shows totals and a row for each project, with the form for a new project below the list.
 

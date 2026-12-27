@@ -37,7 +37,7 @@ const bridge: Bridge = {
   },
   projects: {
     list: () => ipcRenderer.invoke('projects:list'),
-    add: (link) => ipcRenderer.invoke('projects:add', link),
+    add: (link, liveUrl) => ipcRenderer.invoke('projects:add', link, liveUrl),
     known: (name) => ipcRenderer.invoke('projects:known', name),
     read: (name, going) => ipcRenderer.invoke('projects:read', name, going),
     correct: (name, words) => ipcRenderer.invoke('projects:correct', name, words),

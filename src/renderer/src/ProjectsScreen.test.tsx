@@ -62,7 +62,7 @@ describe('ProjectsScreen', () => {
     expect(html).toContain('>Pick folder…</button>');
     expect(html).toContain('id="add-live-url"');
     expect(html).toMatch(
-      /<button type="submit" class="button primary" disabled="">Add project<\/button>/,
+      /<button type="submit" class="button primary" aria-describedby="project-starts" disabled="">Add project<\/button>/,
     );
     expect(html.indexOf('id="add-live-url"')).toBeLessThan(html.indexOf('type="submit"'));
     expect(html).toContain(LEAD);
@@ -115,9 +115,15 @@ describe('ProjectsScreen', () => {
   it('says beside the form what starts by itself, for the first project and for each later one', () => {
     for (const html of [drawn({ projects: [] }), drawn()]) {
       const open = html.replace(/<details.*?<\/details>/g, '');
-      expect(open).toMatch(
-        /<\/form><p class="about">GritShip then reads the project, and the agents that it suggests start by themselves and work every day on your AI plan. It asks you once before an agent changes files and opens pull requests on your repo, and nothing is merged.<\/p>/,
-      );
+      expect(open).toContain('Autopilot starts after the first scan and uses your AI plan.');
+      expect(open).toContain('For repositories, Radar reads GitHub alerts and failed runs.');
+      expect(open).toContain('measures page speed');
+      expect(open).toContain('push changes and open pull requests');
+      expect(open).toContain('auto-deploy to the main branch');
+      expect(open).toContain('checks and AI review');
+      expect(open).toContain('Signal drafts emails for you to send.');
+      expect(open.indexOf('auto-deploy to the main branch')).toBeLessThan(open.indexOf('<form'));
+      expect(open).not.toContain('asks you once');
     }
   });
 
@@ -269,18 +275,13 @@ describe('Listed', () => {
 
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const add = async (url: () => Promise<object>) => {
-    const given = vi.fn(url);
-    vi.stubGlobal('window', {
-      gritship: {
-        projects: { add: async () => ({ ok: true, project: code }) },
-        release: { url: given },
-      },
-    });
+  const add = async (result: () => Promise<Added>) => {
+    const given = vi.fn(result);
+    vi.stubGlobal('window', { gritship: { projects: { add: given } } });
     const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
     for (const [id, text] of [
       ['link', 'github.com/o/thing'],
-      ['add-live-url', 'thing'],
+      ['add-live-url', '  product.example  '],
     ]) {
       page.drawn(screen);
       await page.does(
@@ -291,21 +292,28 @@ describe('the live website URL of a new project', () => {
     }
     page.drawn(screen);
     await page.does(page.part('form'), 'onSubmit');
-    expect(given.mock.calls).toEqual([['thing', 'thing']]);
+    expect(given.mock.calls).toEqual([['github.com/o/thing', 'product.example']]);
     return page.drawn(screen);
   };
 
   it('is said to be missing when the app did not save it, beside the project that was added', async () => {
-    const refused = await add(async () => ({ ok: false, why: 'link', release: {} }));
+    const refused = await add(async () => ({ ok: true, project: code, liveIssue: 'link' }));
     expect(refused).toContain(
       `The project "thing" was added, but its live website URL was not saved. ${unturned('link')} You can type it in the Settings of the project.`,
     );
     page.reset();
+    const down = await add(async () => ({ ok: true, project: code, liveIssue: 'down' }));
+    expect(down).toContain('Auto-deploy is off');
+    expect(down).toContain('saved');
+    expect(down).not.toContain('was not saved');
+    page.reset();
     expect(await add(() => Promise.reject(new Error('No answer.')))).toContain(
-      'was not saved. That did not work: "No answer.". Try again.',
+      'That did not work: "No answer.". Try again.',
     );
     page.reset();
-    expect(await add(async () => ({ ok: true, release: {} }))).not.toContain('was not saved');
+    const added = await add(async () => ({ ok: true, project: code }));
+    expect(added).not.toContain('was not saved');
+    expect(added).not.toContain('Auto-deploy is off');
   });
 });
 

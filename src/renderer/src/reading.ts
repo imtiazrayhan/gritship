@@ -28,7 +28,7 @@ export function promise(project: Project, again: boolean): string {
 
 /** Said after that for a new project: what begins without a press when it was read. */
 export const follows = ({ repo }: Project): string =>
-  `Then the agents that the reading suggests start by themselves, and work every day on your AI plan.${repo ? ' GritShip asks you once before an agent changes files and opens pull requests on your repo, and nothing is merged.' : ''}`;
+  `Helm starts the agents automatically on your AI plan.${repo ? ' Forge and Beacon can push changes and open pull requests. With auto-deploy on, changes that pass all release checks can reach the main branch.' : ''}`;
 
 /** Said beside "Read again" in the open: what a new reading takes away. */
 export const AGAIN = '"Read again" replaces these words, also the ones that you wrote.';
@@ -39,7 +39,7 @@ export const READING =
 
 /** Said under the suggested agents: which of them work now, and what starts each. */
 export const BUILT =
-  'Radar finds work. Beacon finds search improvements. Signal finds people and drafts an email for each. These three work when you ask them to or when you let Helm start them. Forge changes code for a task when you ask it to or when you let Helm give it tasks. Helm leads them.';
+  'These recommendations are for your reference. Helm follows your autopilot switches. New projects start with all available agents on. Forge can change code and Beacon can edit content when the project has a repository.';
 
 /** Why a project was not read, or the user's words not saved. */
 export function trouble(why: Unread, detail: string | null): string {

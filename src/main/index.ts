@@ -509,7 +509,7 @@ function start(): void {
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
   // The project then starts by itself, with or without a window.
-  answer('projects:add', (link) => add(link, alone));
+  answer('projects:add', (link, liveUrl) => add(link, alone, liveUrl));
   // A name from the page is only compared with the names of the projects on the disk, and the
   // words of the user are cut to size where they are read.
   answer('projects:known', (name) => known(name));

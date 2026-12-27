@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">A project is a product that the agents work on. You add one with a link: to its GitHub repo, or to its website when it has no repo. GritShip then reads the project, and the agents that the reading suggests start by themselves and work every day on your AI plan. None of them changes your repo before your yes: GritShip <a href="#ask">asks you once</a>. After a yes, Forge and Beacon can open pull requests on it, and nothing is merged. <a href="#starts">What starts by itself</a> says how to switch each part off.</p>
+      <p class="lede">Add a GitHub repository or website and GritShip starts <a href="#starts">all available built-in agents</a> on your AI plan. With a repository, the first run can <a href="#ask">change files and open pull requests</a>. If you also give a live URL that passes verification, eligible changes can reach the main branch automatically.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
@@ -115,7 +115,7 @@
       <ol class="steps">
         <li><p>GritShip asks GitHub whether your Mac can see the repo. It tries https first and then SSH. For a link that starts with <code>git@</code> it tries SSH first.</p></li>
         <li><p>It clones the repo into <code>~/.gritship/projects/your-repo/repo</code>. That can take a few minutes. After ten minutes GritShip gives up.</p></li>
-        <li><p>It writes a <code>project.json</code> and a <code>helm.json</code> beside the clone. The project then shows under “All projects”, and its overview opens when you are still on the screen.</p></li>
+        <li><p>It checks the optional live URL and saves the project, service and autopilot settings beside the clone. The project then shows under “All projects”, and its overview opens when you are still on the screen.</p></li>
         <li><p>It begins to <a href="/docs/read-a-project">read the project</a>, and <a href="#starts">agents start</a> after that.</p></li>
       </ol>
       <p>The clone belongs to the agents. It is a copy of its own, and your own working folder is not touched.</p>
@@ -135,18 +135,17 @@
         <p class="label">Good to know</p>
         <p>Only Claude Code can read a website. agy cannot read the web when it runs by itself. A website also has no code to change, so Forge is never suggested for it and does not start.</p>
       </div>
-      <p>A project is made from one link: a repo or a website. With a repo you can also give the address of its live page, in “Live website URL (optional, for Page speed &amp; checks)”. GritShip uses it for <a href="/docs/services#speed">page speed</a> and for <a href="/docs/tasks#release">the release</a>, once you switch them on.</p>
+      <p>For a repository, “Live website URL” is optional. Supplying a valid address starts <a href="/docs/services#speed">page speed checks</a>. If the public page also answers successfully, GritShip enables <a href="/docs/tasks#release">Auto-deploy to main</a> before the first round. Leave this field blank to stop at pull requests. If verification fails, the project is still added and auto-deploy stays off. You can try again on the Forge screen.</p>
 
       <h2 id="starts">What starts by itself</h2>
       <p>After you choose “Add project” in the form, GritShip goes on without another press. It does so too when you leave the screen or close the window.</p>
       <ol class="steps">
         <li><p>It <a href="/docs/read-a-project">reads the project</a>. When that fails, nothing else starts, and <a href="/docs/read-a-project#fails">the overview says why</a>.</p></li>
-        <li><p>When the reading has ended well, GritShip switches on Helm. Of Radar, Beacon and Signal, it switches on the ones that the reading suggests. The switches are in the table below.</p></li>
-        <li><p>Helm does its first round at once. It has these agents work one after the other, and the overview shows <a href="/docs/read-a-project#first-run">how far they are</a>.</p></li>
-        <li><p>Then GritShip asks you <a href="#ask">whether Forge starts</a>, and Beacon with the content tasks. It asks only for a project with a repo, and only when the reading suggests Forge.</p></li>
+        <li><p>After the first successful reading, Helm starts Radar, Beacon and Signal. Overview shows <a href="/docs/read-a-project#first-run">their progress</a>.</p></li>
+        <li><p>With a repository, Helm can immediately give <a href="#ask">code tasks to Forge and content tasks to Beacon</a>.</p></li>
       </ol>
       <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When <a href="/docs/tasks#weekly-limit">85% of its weekly limit</a> is used, they start nothing more by themselves on that plan until the limit starts again. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
-      <p>An agent with the label “Not suggested” does not start. The overview says that it was left out, and “Suggested agents” in “Settings” says why. To have it start all the same, turn its switch on. GritShip sets the switches once: a later reading turns none of them on or off.</p>
+      <p>The suggestions in Settings explain how each agent fits your product. A “Not suggested” label leaves the agent enabled. You can turn individual agents off, and later readings keep your choices.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What starts by itself, and how to switch it off">
         <table>
           <thead>
@@ -155,35 +154,29 @@
           <tbody>
             <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 10 minutes, starts the other agents, and answers what you write under a task.</td><td>“Run on autopilot” on the screen of Helm. This stops all the agents.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Adds tasks when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. In a project with a repo, Helm <a href="/docs/tasks#left-out">leaves out a run</a> that would get nothing new.</td><td>“Run every day” on the screen of Radar.</td></tr>
-            <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks and proposes new pages about once a week. It changes no file, until <a href="#ask">you say that it starts</a>. After that, Beacon can take one content task per round on a branch of its own.</td><td>“Run every week” on the screen of Beacon stops all of it. “Take content tasks from Helm” there stops the work on content tasks alone.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks and proposes new pages about once a week. In a repository it can also take one eligible content task per round on a branch of its own.</td><td>“Run every week” on the screen of Beacon stops all of it. “Take content tasks from Helm” there stops the work on content tasks alone.</td></tr>
             <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web, and writes drafts of emails, about once a day while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
-            <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Nothing, until <a href="#ask">you say that it starts</a>. After that, Forge can take one code task per round on a branch of its own. Only for a project with a repo.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
+            <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Takes one eligible code task per round on a branch of its own in projects with a repository.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <h3 id="ask">GritShip asks before an agent changes your repo</h3>
-      <p>Forge changes code, and Beacon changes the pages and the texts for a content task. So neither of them starts with that by itself. When the first round of the other agents has ended and at least one task is open, GritShip asks you once: “Start the work?” The question stands at the top of the project, whichever of its screens you have open, and you can go on with the app meanwhile. “Review tasks first” leads to the list of tasks and answers nothing. There are two answers:</p>
-      <ul>
-        <li><strong>“Start both now”</strong> turns on two switches: “Take tasks from Helm” for Forge, and “Take content tasks from Helm” for Beacon. When Helm does not have Beacon run, the answer is for Forge alone and says “Start Forge now”. Helm then gives Forge the most important task that Forge can do alone. It does so at once, or as soon as the job that is at work has ended. In each round, <a href="/docs/tasks#give">Helm can assign Forge one code task</a> and Beacon one content task. Neither has a daily task cap. Helm pauses new automatic work on a plan when the tool reports that <a href="/docs/tasks#weekly-limit">85% or more of its weekly limit</a> is used. When no task fits, Helm waits for one that does. A pull request can follow without another press, as the next part says.</li>
-        <li><strong>“Leave both off”</strong>, or “Leave Forge off”, leaves these switches off. The agents go on with the search for work, and so does Beacon. You can still have Forge or Beacon work on one task with the button on that task.</li>
-      </ul>
-      <p>GritShip takes the first answer and does not ask again for this project. To change it later, turn “Take tasks from Helm” on or off on the screen of Forge, and “Take content tasks from Helm” on the screen of Beacon. When you turn the switch of Forge before the question comes, GritShip does not ask.</p>
-      <p>Until you answer, Forge and Beacon get no task by themselves. The question is there each time you open the project, also after you quit GritShip. You see it only in the project. “All projects” counts it in “Waiting for you”. While Helm is off or no task is open, GritShip does not ask, and the question waits. It waits too when you have the project read again and that reading does not suggest Forge.</p>
-      <p>GritShip never asks for a website, or for a project whose first reading does not suggest Forge. In such a project, the switch “Take content tasks from Helm” is off until you turn it on. It is off in a project from an older GritShip too, unless Helm gave tasks to Forge and to Beacon there already.</p>
+      <h3 id="ask">Automatic code and content changes</h3>
+      <p>In a new repository, “Take tasks from Helm” and “Take content tasks from Helm” start on. Forge and Beacon can work at the same time, each on its own branch. Helm picks <a href="/docs/tasks#give">tasks the agents can finish alone</a>. Tasks that need your decision or come from incoming issues or mail still wait for you.</p>
+      <p>Existing projects keep their switches. If an earlier version left a “Start the work?” question open, it still waits for your answer.</p>
 
       <h3>What reaches GitHub, and what does not start</h3>
       <ul>
-        <li><strong>After a yes, Forge or Beacon can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
-        <li><strong>Nothing is merged.</strong> GritShip pushes nothing to your main branch, because <a href="/docs/tasks#release">the release</a> is off until you switch it on. When you switched it on before you answered, the question warns you that a change then goes live by itself.</li>
+        <li><strong>Forge or Beacon can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
+        <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. GritShip checks the live page again before release, watches it afterward and can undo a failed release.</li>
         <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
-        <li><strong>GitHub, Gmail and page speed stay off.</strong> You switch <a href="/docs/services">these services</a> on in “Settings”.</li>
+        <li><strong>Radar reads GitHub and measures the live page.</strong> GitHub checks start on for repositories. Page speed starts on for websites and repositories with a live URL. You can change <a href="/docs/services">these switches</a> in Settings. Gmail needs a separate connection and permission.</li>
       </ul>
 
       <h3 id="stop">When you do not want this</h3>
-      <p>The app has no switch that keeps a new project from starting. The screens of the agents open when the reading has ended, and the first agent begins at that moment.</p>
+      <p>Once the project reading finishes, you can pause autopilot on Overview even during the first round.</p>
       <ul>
-        <li><strong>To stop all of it,</strong> turn “Run on autopilot” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. When that job is the work of Forge, it can still end with a pull request. To cut the job off, press “Stop all running jobs” on the overview or on the screen of an agent that is at work. That ends all work that goes on for the project, also that of the other agents. While Helm is off, GritShip does not ask about Forge either.</li>
+        <li><strong>To stop all of it,</strong> turn “Run on autopilot” off on the screen of Helm. The job that is at work goes on to its end, and no other one begins. A change already in progress can still result in a pull request or release. To cut the job off, press “Stop all running jobs” on the overview or on the screen of an agent that is at work. That ends all work that goes on for the project, also that of the other agents.</li>
         <li><strong>To stop one agent,</strong> turn its switch off. For Beacon, that is “Run every week”. You can still start its work with the button on its screen, and the work of Forge or Beacon on a task with the button there.</li>
         <li><strong>To have nothing start at certain hours,</strong> such as at night, turn “Quiet hours” on, on the screen of Helm. <a href="/docs/tasks#quiet">Helm starts nothing by itself</a> between the two times that stand there.</li>
         <li><strong>To have no agent start,</strong> quit GritShip while it still reads the project. Nothing starts then until you press “Read the project” and that reading ends well. When Helm is on for another project, you can also press “Pause all autopilot” in the menu bar, or “Pause all projects” on the screen of Helm there. The new project is then read, and Helm stays off for it until you turn “Run on autopilot” on.</li>
@@ -191,7 +184,7 @@
 
       <h2 id="projects">Your projects</h2>
       <p>To switch projects, click the project name at the top of the sidebar. A check mark shows which project is open. Choose another name to open its overview. For a new project, the overview shows <a href="/docs/read-a-project#first-run">the first run</a>.</p>
-      <p>Choose “All projects” in the same menu to see totals for this Mac. Each row shows how many items wait for you (tasks, Signal drafts and the question about Forge), how many tasks are open and which agents are working. Click a row to open that project. The project’s settings show its folder.</p>
+      <p>Choose “All projects” in the same menu to see totals for this Mac. Each row shows how many items wait for you (tasks, Signal drafts and any older question about Forge), how many tasks are open and which agents are working. Click a row to open that project. The project’s settings show its folder.</p>
       <p>The form for a new project is below the list. “Add project” at the top takes you straight to the form.</p>
       <p>One project is added at a time. To remove one, open its “Settings” and press “Remove project”, and then “Yes, remove project”. GritShip deletes <a href="/docs/files-on-your-mac#remove">its folder</a> with the clone, the tasks and the logs. Your repo on GitHub and your own working folder stay as they are. While Forge or Beacon pushes or releases a change of the project, GritShip does not remove it and says so. When you add the project again, it is a new one, and all of this begins again.</p>
 

@@ -5,7 +5,7 @@
 
 /** The release switch of a project. */
 export interface Release {
-  /** Off until the owner switches it on. */
+  /** On for a new repo when the supplied live URL passed verification. */
   on: boolean;
   /**
    * The live page that is looked at before and after a release. Page speed measures the same one, and

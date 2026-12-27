@@ -1,18 +1,19 @@
-// The start of a new project, which needs no press: GritShip reads the project, switches Helm on
-// with its switches for the agents that find work, and has Helm do the first round at once. Whether
-// Forge then does the work, the owner is asked first. Until that happened, the folder of
-// the project says that it is owed. So after a reading that failed, or that the app was closed in,
-// the next reading that ends well does the rest.
+// A new project's first successful reading starts Helm and its agents. Keep the pending start
+// on disk so a failed or interrupted reading can still start the project on the next try.
 import path from 'node:path';
 import type { Known, Read } from '../../shared/profile';
-import type { Added, Project } from '../../shared/project';
+import type { Added, LiveIssue, Project } from '../../shared/project';
 import { begin, finish, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
 import { find, known as readingOf, read as readProject, type Io as ReadIo } from './profile';
 import { add as addProject, projectsRoot, type Io as AddIo } from './project';
+import { prepareRelease } from './release';
+import { prepareServices } from './services';
 
 export interface Io {
   /** The folder that holds the projects. */
   root: string;
+  /** Checks the live page before enabling automatic releases. */
+  look: (url: string) => Promise<boolean>;
   /** What each of the three parts gets beside that folder. */
   add: Partial<AddIo>;
   read: Partial<ReadIo>;
@@ -76,14 +77,23 @@ function start(
  * does not wait for that, and the reading waits for its turn among the jobs that GritShip began by
  * itself.
  */
-export async function add(link: unknown, io: Partial<Io> = {}): Promise<Added> {
+export async function add(link: unknown, io: Partial<Io> = {}, liveUrl?: unknown): Promise<Added> {
   const { root = projectsRoot } = io;
-  const added = await addProject(link, { ...io.add, root, prepare: owe });
-  if (added.ok) {
-    const folder = path.join(root, added.project.name);
-    void start(added.project, root, io, (job) => inTurn(folder, job));
-  }
-  return added;
+  let liveIssue: LiveIssue | undefined;
+  const added = await addProject(link, {
+    ...io.add,
+    root,
+    // The project must not be visible to the first round with only some of its settings.
+    prepare: async (folder, project) => {
+      if (project.repo) liveIssue = await prepareRelease(folder, liveUrl, io.look);
+      prepareServices(folder, project);
+      owe(folder);
+    },
+  });
+  if (!added.ok) return added;
+  const folder = path.join(root, added.project.name);
+  void start(added.project, root, io, (job) => inTurn(folder, job));
+  return liveIssue ? { ...added, liveIssue } : added;
 }
 
 /**
