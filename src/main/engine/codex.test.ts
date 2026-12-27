@@ -139,6 +139,19 @@ describe('Codex CLI', () => {
     expect(fs.existsSync(read('dir'))).toBe(false);
   });
 
+  it.each([
+    ['gpt-6-luna', 'low'],
+    ['gpt-6.1-terra', 'medium'],
+    ['gpt-6.3-astra', 'high'],
+  ])('passes the selected %s and effort to the restricted job', async (model, level) => {
+    const { bin, read } = program([final, done]);
+    await codex({ ...job, model }, bin);
+    const args = read('args').split('\n');
+    expect(args[args.indexOf('--model') + 1]).toBe(model);
+    expect(args).toContain('model_reasoning_effort="' + level + '"');
+    expect(args).toContain('--ignore-user-config');
+  });
+
   it('gives board-only jobs no file helper and accepts output without a phase', async () => {
     const { bin, read } = program([
       { type: 'item.completed', item: { type: 'agent_message', text: '{"ok":false}' } },
@@ -146,6 +159,8 @@ describe('Codex CLI', () => {
     ]);
     expect((await codex(job, bin)).value).toEqual({ ok: false });
     expect(read('args')).not.toContain('mcp_servers');
+    expect(read('args')).not.toContain('--model');
+    expect(read('args')).not.toContain('model_reasoning_effort');
     expect(fs.existsSync(bin + '.files')).toBe(false);
   });
 

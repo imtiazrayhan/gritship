@@ -17,6 +17,7 @@ import {
   type Schema,
 } from './ask';
 import { exec, findProgram, Stopped } from './exec';
+import { effort, engineFor } from './models';
 
 const files = import.meta.glob<string>('./codexFiles.mjs', {
   query: '?raw',
@@ -181,6 +182,14 @@ export async function codex(
     const schema = path.join(dir, 'answer.json');
     fs.writeFileSync(schema, JSON.stringify(strict(job.schema)), { mode: 0o600 });
     const args = [...CODEX_ARGS, '--output-schema', schema];
+    if (job.model !== 'codex' && engineFor(job.model) === 'codex') {
+      args.push(
+        '--model',
+        job.model,
+        '-c',
+        'model_reasoning_effort=' + JSON.stringify(effort(job.model)),
+      );
+    }
     let frame = 'Use the request alone. You have no tools for this job.';
     if (job.cwd && job.tools?.length) {
       args.push('-c', helper(dir, node, job.cwd, job.tools, job.dirs ?? []));

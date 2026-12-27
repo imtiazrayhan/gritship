@@ -36,6 +36,15 @@ describe('exec', () => {
     expect((await exec('/bin/cat', [], { input: 'hello' })).out).toBe('hello');
   });
 
+  it('keeps input open for a line protocol until its last reply', async () => {
+    const result = await sh('read first; echo ready; echo "$first"; read next; echo "$next"; cat', {
+      input: 'one\n',
+      nextInput: (line: string) => (line === 'one' ? 'two\n' : line === 'two' ? null : undefined),
+      timeout: 2000,
+    });
+    expect(result.out).toBe('ready\none\ntwo\n');
+  });
+
   it('runs no shell, so an argument is never read as a command', async () => {
     const text = '$(id); `id` && echo no > /dev/null';
 

@@ -6624,6 +6624,27 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     expect(fs.existsSync(at.folder(2))).toBe(false);
   });
 
+  it.each(['p1', 'p2', 'p3'] as const)(
+    'uses a lighter initial draft only for ordinary content (%s)',
+    async (priority) => {
+      const at = projects([contentTask(2, { priority })]);
+      const ai = acts(
+        { edit: writeGuide },
+        { value: said({ summary: '', blocked: 'I do not see why.' }) },
+      );
+      const usual = await models();
+      const draft = ['claude-sonnet-5-6'];
+      await workBeacon('thing', 2, {
+        root: at.root,
+        models: async () => ({ ...usual, draft }),
+        ask: ai.ask,
+        check: inTurn(failed).check,
+      });
+      expect(ai.jobs[0]?.model).toEqual(priority === 'p1' ? usual.coder : draft);
+      expect(ai.jobs[1]?.model).toEqual(usual.coder);
+    },
+  );
+
   it('runs Beacon content tasks with the content skill, Beacon directions, and Beacon attribution', async () => {
     const at = projects([contentTask(2)]);
     tell(path.join(at.root, 'thing'), 'beacon', 'Keep documentation examples concise.');

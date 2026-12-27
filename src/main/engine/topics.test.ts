@@ -243,13 +243,19 @@ describe('phrases', () => {
     const ai = tools({ seeds: { seeds: ['Split a Bill', 'rent calculator'] } });
     const web = engine({ ok: true, list: ['split a bill app', 'split rent by room'], more: 4 });
 
-    const looked = await phrases({ models: both, ask: ai.ask, suggest: web.suggest })(
-      project,
-      path.join(root, 'thing'),
-    );
+    const looked = await phrases({
+      models: (work) => {
+        expect(work).toBe('quick');
+        return both();
+      },
+      ask: ai.ask,
+      suggest: web.suggest,
+    })(project, path.join(root, 'thing'));
 
     expect(ai.jobs).toHaveLength(1);
-    const { prompt, schema, ...job } = ai.jobs[0] ?? {};
+    const { prompt, schema, check, ...job } = ai.jobs[0] ?? {};
+    expect(check?.({ seeds: ['<>'] })).toMatch(/no seed/);
+    expect(check?.({ seeds: ['rent calculator'] })).toBeNull();
     // No tool, no folder, no site and no guide: the job has two sentences to read.
     expect(job).toEqual({ model: ['gemini-4-neon-medium', 'claude-sonnet-5-6'], minutes: 3 });
     expect(prompt).toBe(seeding(profile()));

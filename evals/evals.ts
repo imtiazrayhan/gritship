@@ -133,6 +133,12 @@ export async function judge(run: () => Promise<string[]>): Promise<Outcome> {
 /** The model that the app would take first for a case, among those of one tool when one is named. */
 export const modelFor = (
   one: Case,
-  models: Readonly<Record<Case['models'], readonly string[]>>,
+  models: Readonly<
+    Record<'board' | 'coder', readonly string[]> & {
+      quick?: readonly string[];
+      draft?: readonly string[];
+    }
+  >,
   tool?: EngineName,
-): string | null => models[one.models].find((name) => !tool || engineFor(name) === tool) ?? null;
+): string | null =>
+  (models[one.models] ?? models.board).find((name) => !tool || engineFor(name) === tool) ?? null;

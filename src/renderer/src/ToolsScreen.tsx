@@ -175,18 +175,32 @@ function Work({ models, open }: { models: NonNullable<AiState['models']>; open: 
   const two = all.some(({ then }) => then);
   const name = (model: string) => <span className="mono">{model}</span>;
   const rows = (
-    <Rows
-      cols={two ? '180px minmax(0, 1fr) minmax(0, 1fr)' : '180px minmax(0, 1fr)'}
-      narrow={{
-        cols: two ? '120px minmax(0, 1fr) minmax(0, 1fr)' : '120px minmax(0, 1fr)',
-        hide: [],
-      }}
-      head={two ? ['Work', 'First', 'When the first cannot'] : ['Work', 'Model']}
-      items={all.map(({ work, first, then }) => ({
-        key: work,
-        cells: [work, name(first), ...(two ? [then && name(then)] : [])],
-      }))}
-    />
+    <>
+      <Rows
+        cols={two ? '180px minmax(0, 1fr) minmax(0, 1fr)' : '180px minmax(0, 1fr)'}
+        narrow={{
+          cols: two ? '120px minmax(0, 1fr) minmax(0, 1fr)' : '120px minmax(0, 1fr)',
+          hide: [],
+        }}
+        head={two ? ['Work', 'First', 'When the first cannot'] : ['Work', 'Model']}
+        items={all.map(({ work, first, then }) => ({
+          key: work,
+          cells: [work, name(first), ...(two ? [then && name(then)] : [])],
+        }))}
+      />
+      {models.quick && (
+        <div className="body">
+          <p className="note">
+            Chat uses the same models as finding work. High-priority content, code and corrections
+            use the models for writing changes. Only Claude Code handles web jobs.
+          </p>
+          <p className="note">
+            At 70% of a reported weekly limit, other ready plans get priority. At 85%, autopilot
+            leaves that plan for you. Reviews try a different tool from the writer first.
+          </p>
+        </div>
+      )}
+    </>
   );
   return (
     <Panel title="Which tool does which work">

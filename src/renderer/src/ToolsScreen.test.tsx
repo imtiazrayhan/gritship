@@ -69,6 +69,44 @@ describe('Codex setup', () => {
       'Install Node.js',
     );
   });
+  it('shows the account, the current order, and why a ready plan moves back', () => {
+    const html = drawn({
+      ai: {
+        ...both,
+        codex: {
+          ...codex,
+          ready: true,
+          enabled: true,
+          plan: 'plus',
+          week: { used: 77, resets: null },
+        },
+        models: {
+          quick: ['gemini-helium-low', 'gpt-6-luna'],
+          board: ['gemini-4-neon-medium', 'codex'],
+          draft: ['gemini-4-neon-medium', 'gpt-6.1-terra'],
+          coder: ['gemini-4-neon-high', 'gpt-6.3-astra'],
+          reviewer: ['claude-opus-5-6', 'gpt-6.3-astra'],
+        },
+      },
+    });
+    for (const expected of [
+      'plus plan',
+      '77% used',
+      'Gemini goes first',
+      'Search phrases',
+      'gpt-6-luna',
+      'Content drafts',
+      'gpt-6.1-terra',
+      'Writing changes',
+      'gpt-6.3-astra',
+      '70%',
+      '85%',
+    ]) {
+      expect(html).toContain(expected);
+    }
+    expect(html).not.toContain('Codex goes first');
+  });
+
   it('lets the owner switch Codex on and off and continue with Codex alone', async () => {
     const ask = vi.fn();
     const ai = { ...none, codex };

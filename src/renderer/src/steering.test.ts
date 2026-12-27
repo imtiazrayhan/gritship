@@ -376,6 +376,14 @@ describe('a weekly limit that Helm leaves to the user', () => {
     ...more,
   });
 
+  it('names all three plans when their weekly limits hold a run back', () => {
+    const all: Saving = { ...both, plans: [...both.plans, { tool: 'codex', used: 94 }] };
+    const held = helm({ radar: due(all), rests: true });
+    expect(upcoming('radar', held, free)).toBe(
+      "Gemini's weekly limit is 86% used, Claude's 91%, and Codex's 94%. Helm starts no run of Radar now.",
+    );
+  });
+
   it('is said on the switch of an agent, with the time when Helm goes on', () => {
     const held = helm({ radar: due(claude), signal: due(both), rests: true });
 

@@ -39,6 +39,8 @@ export interface ExecOptions {
   unset?: readonly string[];
   /** Written to the program's standard input. */
   input?: string;
+  /** For a line protocol, keep stdin open after input. A string sends the next request, null ends it. */
+  nextInput?: (line: string) => string | null | undefined;
   /**
    * Milliseconds before the program, and everything that it started, is stopped. The time that
    * the Mac sleeps does not count.
@@ -385,6 +387,7 @@ export function exec(
     env = {},
     unset = [],
     input,
+    nextInput,
     timeout = 120_000,
     grace = GRACE,
     soft = false,
@@ -505,6 +508,11 @@ export function exec(
     const hear = (line: string) => {
       try {
         heard?.(line);
+        if (nextInput && !child.stdin.writableEnded) {
+          const next = nextInput(line);
+          if (next === null) child.stdin.end();
+          else if (next !== undefined) child.stdin.write(next);
+        }
       } catch {
         // The one that listens failed. The program and its result are not its to end.
       }
@@ -512,7 +520,7 @@ export function exec(
     // Decoded as text by the stream, or a character that arrives in two pieces is lost.
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
       take('out', text);
-      if (!heard || flooded) return;
+      if ((!heard && !nextInput) || flooded) return;
       // A long line comes in many pieces. It is put together once, at its end, or each piece
       // would copy all of the line that came before it.
       const end = text.lastIndexOf('\n');
@@ -527,7 +535,8 @@ export function exec(
     child.stderr.setEncoding('utf8').on('data', (text: string) => take('err', text));
     // A program that ends without reading its input is no failure of ours.
     child.stdin.on('error', () => {});
-    child.stdin.end(input ?? '');
+    if (nextInput) child.stdin.write(input ?? '');
+    else child.stdin.end(input ?? '');
 
     child.on('error', (error) => {
       release();
