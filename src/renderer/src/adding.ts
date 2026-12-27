@@ -43,6 +43,8 @@ export function problem(why: Refusal, detail: string | null): Problem {
       );
     case 'busy':
       return say('Another project is being added. Wait until it is done.');
+    case 'space':
+      return say('Less than 2 GB is free on this Mac. Free some space, then try again.');
     case 'failed':
       return say(`That did not work${detail ? `: "${detail}"` : ''}. Try again.`);
   }

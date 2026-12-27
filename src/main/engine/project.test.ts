@@ -352,6 +352,19 @@ describe('add', () => {
     expect(fs.existsSync(root)).toBe(false);
   });
 
+  it('clones nothing onto a disk that is almost full', async () => {
+    const root = freshRoot();
+    const io = { root, full: () => Promise.resolve(true) };
+
+    const added = await add('github.com/owner/thing', { ...io, remotes: () => [origin()] });
+
+    expect(added).toEqual({ ok: false, why: 'space', detail: null });
+    expect(fs.existsSync(root) ? fs.readdirSync(root) : []).toEqual([]);
+    // A website takes no space.
+    const site = { ...io, reach: () => Promise.resolve(true) };
+    expect(await add('example.com', site)).toMatchObject({ ok: true });
+  });
+
   it('leaves nothing behind when the clone fails halfway', async () => {
     const root = freshRoot();
     const broken = origin();
