@@ -1,4 +1,4 @@
-import { useState, type FocusEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
@@ -49,11 +49,22 @@ export function filterTasks(
   });
 }
 
-/** The same tasks in the order that their numbers had. One that was not there then comes last. */
-export function steady(list: readonly Task[], order: readonly number[]): Task[] {
-  const places = new Map(order.map((id, n) => [id, n]));
-  const place = ({ id }: Task) => places.get(id) ?? order.length;
-  return [...list].sort((a, b) => place(a) - place(b));
+/**
+ * The rows of a list that had the rows `kept`. Each of those stays in its place, also one that left
+ * the list since: without it the next row would move up to where the pointer is. It is shown as
+ * the board has it now. A task that was not there then comes last.
+ */
+export function steady(
+  list: readonly Task[],
+  kept: readonly Task[],
+  board: readonly Task[],
+): Task[] {
+  const now = new Map(board.map((task) => [task.id, task]));
+  const had = new Set(kept.map(({ id }) => id));
+  return [
+    ...kept.map((task) => now.get(task.id) ?? task),
+    ...list.filter(({ id }) => !had.has(id)),
+  ];
 }
 
 /** The tasks of a project. `tab` is the view that is open. */
@@ -66,9 +77,16 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<QuickFilter>('all');
   const [showAll, setShowAll] = useState(false);
-  // The numbers of the rows while the pointer or the focus is on them. An agent can change the order
-  // at any time, and a press must not get another task than the one that the user aimed at.
-  const [order, setOrder] = useState<readonly number[] | null>(null);
+  // The rows from when the pointer or the focus came to them, and the list that they are of. A task
+  // can be closed or change its place at any time, and a press must not get another task than the
+  // one that the user aimed at.
+  const [kept, setKept] = useState<{ of: string; rows: readonly Task[] } | null>(null);
+  const of = JSON.stringify([name, tab, filter, query, showAll]);
+  const rows = useRef<HTMLDivElement>(null);
+  // A button that is switched off loses the focus, and the browser tells nobody.
+  useEffect(() => {
+    if (kept && !rows.current?.matches(':hover, :focus-within')) setKept(null);
+  });
 
   // What waits for the user comes first, and then what Forge works on.
   const place = (task: Task) => {
@@ -80,14 +98,15 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
     waiting: waitsForYou(facts),
     closed,
   }[tab];
-  const base = order ? steady(sorted, order) : sorted;
-  const hold = () => setOrder((now) => now ?? sorted.map(({ id }) => id));
+  const found = filterTasks(sorted, tasks, facts, query, filter);
+  const shown = kept?.of === of ? steady(found, kept.rows, tasks) : found;
+  const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
+  const base = [...sorted, ...visible];
+  const hold = () => setKept((now) => (now?.of === of ? now : { of, rows: visible }));
   const release = ({ currentTarget, relatedTarget }: FocusEvent | PointerEvent) => {
     if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
-    if (!currentTarget.matches(':hover, :focus-within')) setOrder(null);
+    if (!currentTarget.matches(':hover, :focus-within')) setKept(null);
   };
-  const shown = filterTasks(base, tasks, facts, query, filter);
-  const visible = showAll ? shown : shown.slice(0, INITIAL_ROWS);
   const left = shown.length - visible.length;
   const why = [said.task && refused(said.task, null), board ? undefined : said.radar];
 
@@ -101,6 +120,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   ];
   const canQuickClose = tab !== 'closed' && typeof desk.acts?.close === 'function';
   const locked = doing.task !== undefined;
+  /** False for a row that stays only so that no other one takes its place. */
+  const isOpen = (task: Task) => !task.closed && tasks.includes(task);
 
   const chips: { key: QuickFilter; label: string }[] = [
     { key: 'all', label: 'All' },
@@ -164,7 +185,14 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       )}
       {tab === 'closed' && closed.length > 0 && <p className="note">{tally(closed.length)}</p>}
       {board && (
-        <div onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release}>
+        <div
+          ref={rows}
+          onPointerEnter={hold}
+          onPointerMove={hold}
+          onPointerLeave={release}
+          onFocus={hold}
+          onBlur={release}
+        >
           <Panel label={TABS[tab]}>
             {visible.length > 0 ? (
               <div
@@ -210,7 +238,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                           <button
                             type="button"
                             className="button quick-btn"
-                            disabled={locked}
+                            disabled={locked || !isOpen(task)}
                             onClick={() => desk.acts.close(task.id, 'done')}
                           >
                             Done
@@ -218,7 +246,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                           <button
                             type="button"
                             className="button quick-btn"
-                            disabled={locked}
+                            disabled={locked || !isOpen(task)}
                             onClick={() => desk.acts.close(task.id, 'unwanted')}
                           >
                             Dismiss
