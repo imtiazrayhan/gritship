@@ -100,6 +100,7 @@ import {
   talk,
   type Doors,
 } from './engine/mailbox';
+import { lend, pairs } from './engine/pictures';
 import { follow, strain } from './engine/power';
 import { correct } from './engine/profile';
 import { list, remove as removeProject } from './engine/project';
@@ -144,6 +145,7 @@ import { endings, kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
+import { camera } from './camera';
 import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
 import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
@@ -449,6 +451,8 @@ const tidyWork = (name: unknown) =>
 
 function start(): void {
   shutIn(session.defaultSession);
+  // Only the app can open a window, and Forge is started from many places of the engine.
+  lend(camera);
   powerMonitor.on('shutdown', () => ending.now());
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
 
@@ -574,6 +578,7 @@ function start(): void {
   answer('forge:discard', (name, id) => discard(name, id));
   // The path of a file is only compared with the paths that the task names.
   answer('forge:patch', (name, id, file) => patch(name, id, file));
+  answer('forge:pictures', (name, id) => pairs(name, id));
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));

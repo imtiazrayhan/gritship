@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Filed, Task, Worker } from '../../shared/board';
-import type { Forge, Patch, Preview } from '../../shared/forge';
+import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
+import { Compare } from './Compare';
 import type { Project } from '../../shared/project';
 import {
   able,
@@ -192,6 +193,7 @@ export function Work({
   patch,
   reveal,
   openFolder,
+  pictures,
   preview,
   visit,
   revise,
@@ -212,6 +214,8 @@ export function Work({
   reveal?: () => void;
   /** Opens the worktree folder on this Mac. */
   openFolder?: () => void;
+  /** Reads the pictures of the change. */
+  pictures?: (id: number) => Promise<Pair[]>;
   /** Asks GitHub for the preview of a pushed change. */
   preview?: (id: number) => Promise<Preview>;
   /** Opens that preview in the browser of the user. */
@@ -417,6 +421,15 @@ export function Work({
           )}
         </div>
       </Panel>
+      {change && pictures && (
+        <Compare
+          key={change.pictures?.at ?? change.at}
+          id={task.id}
+          pictures={change.pictures}
+          taking={here && step === 'pictures'}
+          ask={pictures}
+        />
+      )}
       {change && (
         <Panel
           title="Checks"

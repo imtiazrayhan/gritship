@@ -569,6 +569,16 @@
         <li id="merged"><strong>When you merge it, the task closes.</strong> While the app runs, GritShip asks GitHub every 10 minutes, through <code>gh</code>, what became of the pull requests of the open tasks, also of one that you made yourself for the branch of a task. After a merge the task closes as done, and <a href="/docs/files-on-your-mac#work">its work folder</a> goes. When the pull request was closed and not merged, the task stays open and says so. No AI is asked, and this goes on while Helm is off. One look asks about 20 pull requests of a project at most.</li>
       </ul>
 
+      <h3 id="pictures">The pictures before and after</h3>
+      <p>When the check <code>build</code> passed and left a website, the task shows under “Before and after” what the change does to its pages. This comes last, after the push and the pull request, so nothing waits for it. No AI takes part.</p>
+      <ul>
+        <li><strong>Up to four pages.</strong> GritShip builds the website without the change too, once for each commit, on a copy that is <a href="#checks">shut in like a check</a>. Then it compares the two. It draws the pages whose own text differs first, and eight pages at most. The task says how many more the change touches. A new page has one picture.</li>
+        <li><strong>The part that differs.</strong> A picture begins a little above the first difference. “Show larger” puts the two below each other. A page is drawn 1,280 points wide, and to a height of 6,000.</li>
+        <li><strong>No internet.</strong> <a href="/docs/what-a-job-can-touch#pictures">The window that draws a page</a> reaches no other computer. So your visitor numbers do not count it. Pictures, fonts and styles that a page loads from another host are missing, before and after alike, and the task says so.</li>
+        <li><strong>HTML files.</strong> The build has to write its pages as files, with an <code>index.html</code>, into <code>dist</code>, <code>out</code>, <code>build</code>, <code>_site</code> or <code>.vercel/output/static</code>. Astro, Vite and a static export of Next.js do that. A website whose pages a server makes has no pictures. For a project with a live page the task says so, and <a href="#preview">the preview</a> of your host shows the change.</li>
+        <li><strong>On your Mac alone.</strong> The pictures are in <a href="/docs/files-on-your-mac#pictures">the folder of the project</a>. They go when you close the task or discard the change.</li>
+      </ul>
+
       <h3 id="release">The release</h3>
       <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge and Beacon release by themselves: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too, one of Beacon like one of Forge. No person reads such a change before your host deploys it.</p>
       <ul>

@@ -86,11 +86,13 @@ describe('the ways out of the app to other computers', () => {
       imapflow: ['main/engine/mail.ts'],
       'nodemailer/lib/mail-composer': ['main/engine/mail.ts'],
       'nodemailer/lib/smtp-connection': ['main/engine/mail.ts'],
-      // The page of the app itself, and the live page that is measured.
-      loadURL: ['main/index.ts', 'main/speed.ts'],
+      // A page of a folder on this Mac, whose window reaches no computer. The page of the app
+      // itself. And the live page that is measured.
+      loadURL: ['main/camera.ts', 'main/index.ts', 'main/speed.ts'],
       resolveHost: ['main/speed.ts'],
-      // This one shuts a way out: the window has to connect through a gate.
-      setProxy: ['main/speed.ts'],
+      // These shut a way out: the first window reaches no computer, and the second one has to connect
+      // through a gate.
+      setProxy: ['main/camera.ts', 'main/speed.ts'],
       // Says the word of that gate to it, and asks no computer. A test below holds that.
       'net of electron': ['main/speed.ts'],
       // A link that the user pressed, in their own browser.
@@ -127,6 +129,32 @@ describe('the ways out of the app to other computers', () => {
     expect(code).not.toContain('.free(');
     expect(code).toContain('gate?.close();');
     expect(code).toContain("setWebRTCIPHandlingPolicy('disable_non_proxied_udp')");
+  });
+
+  // The page of a change is the code of an AI. Its window gets the files of one folder.
+  it('are shut for the window that takes the pictures of a change', () => {
+    const code = fs.readFileSync(path.join(src, 'main/camera.ts'), 'utf8');
+    expect(code.match(/\.loadURL\([^)]*\)/g)).toEqual([
+      ".loadURL('about:blank')",
+      '.loadURL(HOME + encodeURI(page)',
+    ]);
+    expect(code).toContain('const HOME = `${SCHEME}://site`;');
+    expect(code).toMatch(
+      /const inside = url\.startsWith\(`\$\{HOME\}\/`\) \|\| \/\^\(\?:data\|blob\|about\):\/\.test\(url\);/,
+    );
+    expect(code).toMatch(/answer\(\{ cancel: !inside \}\);/);
+    // A page that tried got out in these two ways past the filter of requests: with WebTransport,
+    // and with a call over TCP. The policy ends the first, and the proxy that is not there the second.
+    expect(code).toMatch(
+      /const POLICY = `sandbox [a-z -]+; connect-src \$\{SCHEME\}: data: blob:`;/,
+    );
+    expect(code).toContain("'content-security-policy': POLICY,");
+    expect(code).toContain(
+      "const NOWHERE = { proxyRules: 'http://127.0.0.1:1', proxyBypassRules: '<-loopback>' };",
+    );
+    expect(code).toContain('await own.setProxy(NOWHERE);');
+    expect(code).toContain("setWebRTCIPHandlingPolicy('disable_non_proxied_udp')");
+    expect(code).toMatch(/if \(!file\.startsWith\(site \+ path\.sep\)\) continue;/);
   });
 
   it('go through the look at the address when the web names the page', () => {

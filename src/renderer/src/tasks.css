@@ -446,6 +446,43 @@
   margin: 4px 0 10px;
 }
 
+.pictured h3 {
+  margin: 14px 0 6px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.pair.large {
+  grid-template-columns: 1fr;
+}
+
+.pair figure {
+  margin: 0;
+}
+
+.pair figcaption {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.shot {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--over);
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .revise-box {
   padding: 12px;
   margin-bottom: 10px;

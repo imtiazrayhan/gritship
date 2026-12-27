@@ -411,6 +411,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               openFolder={
                 typeof acts?.openFolder === 'function' ? () => acts.openFolder(id) : undefined
               }
+              pictures={acts.pictures}
               preview={acts.preview}
               visit={acts.visit}
               revise={
