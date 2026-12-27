@@ -20,6 +20,7 @@ Layout: `src/main` is the app's main process, `src/preload` is the bridge to the
 - Type check: `npm run typecheck`
 - Build: `npm run build`
 - Make the app: `npm run dist`
+- Break lines of the code on purpose and see whether a test notices: `node test/plant.mts faults.mjs`. It works in copies, several side by side, and stops at the first test that fails. Use it in place of a loop of your own. The type `Fault` in that file says what a fault is.
 
 # Work method
 - Read the related code before you change it.
