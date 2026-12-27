@@ -243,6 +243,50 @@ describe('exec', () => {
     await expect.poll(() => alive(started)).toBe(false);
   });
 
+  describe('what a program left behind in a group of its own', () => {
+    /** Starts a sleep that no signal to the program reaches and that has its output, and says its number. */
+    const leaves = (then: string) =>
+      `const { spawn } = require('node:child_process');
+       const left = spawn('/bin/sleep', ['30'], { detached: true, stdio: 'inherit' });
+       left.unref();
+       process.stdout.write(left.pid + '\\n', () => { ${then} });`;
+    const node = (then: string, options: object) =>
+      exec(process.execPath, ['-e', leaves(then)], { soft: true, ...options });
+    /** Ends the sleep, and says how long the program was waited for. */
+    async function timed(run: Promise<{ code: number; out: string }>) {
+      const began = Date.now();
+      const { code, out } = await run;
+      const secs = (Date.now() - began) / 1000;
+      const left = Number(out);
+      expect(left).toBeGreaterThan(1);
+      process.kill(left, 'SIGKILL');
+      return { code, secs };
+    }
+
+    it('holds up nothing after the program ended, and takes away nothing that it printed', async () => {
+      const { code, secs } = await timed(node('process.exit(0)', { sweep: true }));
+
+      expect(code).toBe(0);
+      expect(secs).toBeLessThan(10);
+    });
+
+    it('holds up no program that ran too long', async () => {
+      const { code, secs } = await timed(node('process.exit(0)', { timeout: 1500, grace: 100 }));
+
+      expect(code).toBe(124);
+      expect(secs).toBeLessThan(10);
+    });
+
+    it('holds up no Stop of the owner', async () => {
+      const run = withScope('proj-group', () => node('process.exit(0)', { grace: 100 }));
+      setTimeout(() => stopScope('proj-group'), 1500);
+      const { code, secs } = await timed(run);
+
+      expect(code).toBe(130);
+      expect(secs).toBeLessThan(10);
+    });
+  });
+
   it('stops every program, and what each one started, when the app quits, and reports nothing of them', async () => {
     // A copy of the module of its own: after a quit it starts nothing, for good.
     vi.resetModules();

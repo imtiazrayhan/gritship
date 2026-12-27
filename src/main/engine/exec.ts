@@ -219,6 +219,8 @@ export function stopwatch(): Stopwatch {
 
 /** How long a program that is stopped has to end by itself, in milliseconds. */
 const GRACE = 3000;
+/** How long the output of a program may stay open after the program was ended by force, in milliseconds. */
+const LINGER = 1000;
 /** The same for all programs together when the app quits: the owner waits for that. */
 const QUIT = 500;
 
@@ -410,9 +412,22 @@ export function exec(
     };
     let timer: NodeJS.Timeout | undefined;
     let forced: NodeJS.Timeout | undefined;
+    let deaf: NodeJS.Timeout | undefined;
     const kill = () => {
       clearTimeout(forced);
       signal('SIGKILL');
+      // What the program started can have a group of its own, where no signal of ours reaches it.
+      // It then holds the output open for as long as it likes, and the wait for its end would have
+      // no end either: no time limit and no Stop could free it. What is written until now is
+      // there to be read, so it is read first.
+      deaf ??= setTimeout(
+        () =>
+          setImmediate(() => {
+            child.stdout.destroy();
+            child.stderr.destroy();
+          }),
+        LINGER,
+      );
     };
     // A program is told to end before it is ended by force. git then removes its lock files,
     // which would block the repo for each later git, and a tool can end what it started.
@@ -446,6 +461,7 @@ export function exec(
         if (group?.size === 0) scoped.delete(scope);
       }
       clearTimeout(timer);
+      clearTimeout(deaf);
     };
     const count = (left: number) => {
       timer = setTimeout(

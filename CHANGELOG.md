@@ -96,6 +96,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Beacon gets phrases of every kind that it asks for. The phrases of the first kind of question could fill the whole list, so the ones with "for", "without" and "best" were asked for and thrown away.
 - When GitHub takes no more requests for now, the run says that, and not that your sign-in is at fault. A repo with a name such as `saml-toolkit` or `disabled-list` no longer gets a wrong reason because of its name.
 - The screen "AI tools" says "1.0M" and not "1000.0k" for a number of tokens just below a million.
+- A program that a check leaves behind no longer holds the check up. When a script started a program in a process group of its own, such as a server that detaches itself, GritShip waited until that program ended. The time limit of the check and the Stop button did nothing. Now GritShip goes on a second after the script ended or was ended.
 
 ### Changed
 
