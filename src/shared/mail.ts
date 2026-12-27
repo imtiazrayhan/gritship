@@ -67,6 +67,8 @@ export type Unconnected =
   | 'form'
   /** The Mac cannot encrypt the secret, so it is not stored. */
   | 'keychain'
+  /** Somebody else can have written the file of the connections, so it is not read and not written. */
+  | 'file'
   | Refusal;
 
 /** What came of a try to connect: the connections after it, or why there is no new one. */

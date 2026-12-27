@@ -137,7 +137,7 @@ describe('Work', () => {
 
       expect(html).toContain(`<p class="note problem">${launched(did, false)?.said}</p>`);
       expect(html).toContain(
-        '<pre tabindex="0" aria-label="The end of what your script printed">expected &lt;h1&gt;, got\\u{202e} nothing</pre>',
+        '<pre tabindex="0" aria-label="What your script printed">expected &lt;h1&gt;, got\\u{202e} nothing</pre>',
       );
     });
 

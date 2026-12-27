@@ -25,7 +25,7 @@ export interface Closed {
 export interface Repairs {
   /** The script of package.json. */
   script: string;
-  /** The end of what it printed on the repo without any change. */
+  /** What it printed on the repo without any change: all of it, or the beginning and the end. */
   out: string | null;
 }
 
@@ -70,7 +70,7 @@ export interface Step {
   ok: boolean;
   /** How long it ran, in seconds. */
   secs: number;
-  /** The end of what it printed, kept only for a step that failed. */
+  /** What it printed, or its beginning and its end. Kept only for a step that failed. */
   out: string | null;
   /**
    * There on a step that failed when its script fails on the repo without the change too. Such

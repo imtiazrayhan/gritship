@@ -7,6 +7,7 @@ const whys = [
   'name',
   'form',
   'keychain',
+  'file',
   'signin',
   'sender',
   'limit',

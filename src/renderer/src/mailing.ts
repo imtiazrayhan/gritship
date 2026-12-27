@@ -90,6 +90,8 @@ function reason(service: Service, why: Unconnected): string {
         : `This is not an API key of Resend. A key begins with re_. ${RESEND}`;
     case 'keychain':
       return `GritShip could not encrypt the ${gmail ? 'app password' : 'API key'} with your keychain. If macOS asks whether GritShip may use the keychain, allow it. Then try again.`;
+    case 'file':
+      return 'GritShip does not read the file ~/.gritship/mail.json, because somebody else can have written it: it is a link, or other users of this Mac can change it. Delete the file, then connect again.';
     case 'signin':
       return gmail
         ? `Gmail did not take this sign-in. Usually what you typed is not an app password, or 2-Step Verification is off. ${GOOGLE} Check the address too.`

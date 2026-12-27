@@ -137,7 +137,7 @@ describe('one task', () => {
 
     expect(html).toContain('Task 9. Broken or unsafe. From Forge.');
     expect(html).toContain(
-      '<dt>What the check printed</dt><dd><pre tabindex="0" aria-label="The end of what the check printed">Error: no &lt;b&gt;Electron&lt;/b&gt;',
+      '<dt>What the check printed</dt><dd><pre tabindex="0" aria-label="What the check printed">Error: no &lt;b&gt;Electron&lt;/b&gt;',
     );
     // Without a printout there is no such part.
     expect(drawn({ repairs: { script: 'test', out: null } })).not.toContain(

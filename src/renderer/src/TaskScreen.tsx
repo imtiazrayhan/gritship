@@ -382,7 +382,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                         <dt>What the check printed</dt>
                         <dd>
                           {/* What a check printed is shown as text. Nothing in it is run or read as a page. */}
-                          <pre tabIndex={0} aria-label="The end of what the check printed">
+                          <pre tabIndex={0} aria-label="What the check printed">
                             {plain(task.repairs.out)}
                           </pre>
                         </dd>

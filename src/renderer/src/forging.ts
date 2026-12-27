@@ -222,7 +222,7 @@ export function rows(
   ];
 }
 
-/** The end of what was printed by the check that failed, or by the tool that could not install the packages. */
+/** What was printed by the check that failed, or by the tool that could not install the packages. */
 export function printout(checks: Checks | null | undefined): string | null {
   if (!checks) return null;
   // What a check printed that fails without the change too is on the task about that check.

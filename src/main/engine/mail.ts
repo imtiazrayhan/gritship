@@ -130,6 +130,9 @@ function nameOf(value: unknown): string | null {
 
 const fileOf = (root: string) => path.join(root, 'mail.json');
 
+/** Somebody else may have written the file of the connections. */
+class Foreign extends Error {}
+
 /**
  * The text of the file, or null when there is none. It throws for a file that somebody else may
  * have written: one that others may write, and one that a link leads to. A file that others may
@@ -140,13 +143,15 @@ function onDisk(root: string): string | null {
   try {
     file = fs.openSync(fileOf(root), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT') return null;
+    // What O_NOFOLLOW gives for a link.
+    throw code === 'ELOOP' ? new Foreign('The file mail.json is a link.') : error;
   }
   try {
     // Asked of the open file, so that no other one can take its place in between.
     const { mode } = fs.fstatSync(file);
-    if (mode & 0o022) throw new Error('Others may write the file mail.json.');
+    if (mode & 0o022) throw new Foreign('Others may write the file mail.json.');
     if (mode & 0o044) fs.fchmodSync(file, 0o600);
     return fs.readFileSync(file, 'utf8');
   } finally {
@@ -510,9 +515,9 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
     save(at.root, saved);
     if (service === 'resend') await inspect(saved, at.lacking);
     return { ok: true, connections: shown(saved) };
-  } catch {
+  } catch (error) {
     // The error of a library can hold what it was given, so it is told to nobody.
-    return no('failed');
+    return no(error instanceof Foreign ? 'file' : 'failed');
   }
 }
 

@@ -414,7 +414,7 @@ export function Work({
                 <div className="body">
                   {printed && (
                     // What a check printed is shown as text. Nothing in it is run or read as a page.
-                    <pre ref={toEnd} tabIndex={0} aria-label="The end of what it printed">
+                    <pre ref={toEnd} tabIndex={0} aria-label="What it printed">
                       {plain(printed)}
                     </pre>
                   )}
@@ -485,7 +485,7 @@ export function Work({
             ))}
             {proved && (
               // What the script printed is shown as text, like the words of a check.
-              <pre ref={toEnd} tabIndex={0} aria-label="The end of what your script printed">
+              <pre ref={toEnd} tabIndex={0} aria-label="What your script printed">
                 {plain(proved)}
               </pre>
             )}

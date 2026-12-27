@@ -787,7 +787,7 @@ describe('the file of the connections', () => {
       fs.chmodSync(file(), mode);
 
       expect(known(io.root)).toEqual([]);
-      expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+      expect(await connect(api, io)).toEqual({ ok: false, why: 'file' });
 
       expect(fs.readFileSync(file(), 'utf8')).toBe(before);
       expect(fs.statSync(file()).mode & 0o777).toBe(mode);
@@ -804,7 +804,7 @@ describe('the file of the connections', () => {
     fs.symlinkSync(other, file());
 
     expect(known(io.root)).toEqual([]);
-    expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+    expect(await connect(api, io)).toEqual({ ok: false, why: 'file' });
 
     expect(fs.readlinkSync(file())).toBe(other);
     expect(fs.readFileSync(other, 'utf8')).toBe(before);
