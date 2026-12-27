@@ -277,6 +277,63 @@ describe('pick', () => {
     ...(asks ? { asks } : {}),
   });
 
+  it('checks every initiative prerequisite across both workers, even for an urgent preferred step', () => {
+    const initiative = { title: 'New version', acceptance: 'Matches the docs', steps: [1, 2, 3] };
+    const at = ago(1);
+    const closed = { as: 'done', at } as const;
+    const commit = 'a'.repeat(40);
+    const pushed = { ok: true, at, commit, base: 'main' } as const;
+    const checks = {
+      ran: true as const,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    };
+    const opened = { ok: true, at, number: 1, end: { as: 'merged', at } } as const;
+    const released = {
+      ok: true,
+      at,
+      url: 'https://thing.example/',
+      test: 'held',
+      commit,
+      base: 'main',
+      deployment: { at, revision: commit },
+    } as const;
+    const step = ready(2, { kind: 'content', priority: 'p1' });
+    const last = ready(3, { priority: 'p1' });
+    const first = ready(1, { initiative, priority: 'p3' });
+    const merged = { ...first, closed, forged: change({ pushed, checks, opened }) };
+    const available = (start: Task) => pick([start, step, last], [], 'content', [2]);
+    expect(pick([first, step, last], [], 'code', [3])?.id).toBe(1);
+    expect(available({ ...first, closed })).toBeNull();
+    expect(available({ ...merged, closed: undefined })).toBeNull();
+    expect(
+      available({
+        ...merged,
+        forged: change({ pushed, checks, opened: { ...opened, end: undefined } }),
+      }),
+    ).toBeNull();
+    expect(available(merged)?.id).toBe(2);
+    const passed = { ...first, forged: change({ pushed, checks, released }) };
+    expect(available(passed)?.id).toBe(2);
+    const next = { ...step, closed, forged: merged.forged };
+    expect(pick([passed, next, last])?.id).toBe(3);
+    for (const forged of [
+      change({ pushed, checks, released: { ...released, expectsTrial: true } }),
+      change({ pushed, checks, released: { ...released, deployment: undefined } }),
+      change({ pushed, checks, released: { ...released, undo: { ok: true, at, commit } } }),
+      change({ pushed, checks: { ...checks, steps: [] }, released }),
+      change({
+        pushed,
+        checks: { ...checks, workflow: { status: 'failed', step: 2, fingerprint: 'a'.repeat(64) } },
+        released,
+      }),
+      change({ pushed, checks: { ...checks, left: ['test'] }, released }),
+    ])
+      expect(pick([{ ...first, forged }, next, last])).toBeNull();
+    expect(pick([merged, { ...step, auto: false }, last], [], 'content')).toBeNull();
+  });
+
   it('prefers a linked outcome only among equally eligible tasks', () => {
     const tasks = [ready(1), ready(2), ready(3, { auto: false })];
     expect(pick(tasks, [], 'code', [3, 2])?.id).toBe(2);

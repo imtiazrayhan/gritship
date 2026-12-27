@@ -4001,6 +4001,53 @@ describe('the push', () => {
         open,
       });
 
+    it('blocks manual initiative work, then passes the verified deployment to Beacon and its reader', async () => {
+      const initiative = {
+        title: 'Better docs',
+        acceptance: 'The link opens the correct guide.',
+        steps: [1, 2],
+      };
+      const at = projects([old(1, { initiative }), old(2, { kind: 'content' })]);
+      signed();
+      on(at);
+      const ai = acts({ edit: add('guide.md') }, { value: fine });
+      const io = {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: checks().check,
+        open: gh().open,
+        ...roomy,
+      };
+      expect(await workBeacon('thing', 2, io)).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('task #1'),
+      });
+      expect(await goOn('thing', 2, io)).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('task #1'),
+      });
+      expect(ai.jobs).toEqual([]);
+      const page = live(true);
+      page.look = async (_url, report?: (value: string) => void) => {
+        report?.(tip(at));
+        return true;
+      };
+      await releasing(at, page);
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'release.json'),
+        JSON.stringify({ on: false, url }),
+      );
+      await workBeacon('thing', 2, io);
+      expect(ai.jobs.length).toBe(2);
+      for (const job of ai.jobs) {
+        expect(job.prompt).toContain('Step 2 of 2');
+        expect(job.prompt).toContain('Previous step #1 (deployed)');
+        expect(job.prompt).toContain('Changed files: README.md');
+        expect(job.prompt).toContain(initiative.acceptance);
+      }
+    });
+
     it.each([0, 2, null])(
       'only releases after a passing local workflow, result %s',
       async (step) => {

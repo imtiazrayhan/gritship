@@ -51,6 +51,7 @@ import { jobs } from './engine/jobs';
 import {
   clear,
   discard,
+  atWork,
   known as forgeOf,
   mend,
   page,
@@ -623,7 +624,7 @@ function start(): void {
   answer('board:reopen', (name, id) => reopen(name, id));
   answer('board:comment', (name, id, words) => comment(name, id, words));
   answer('board:add', (name, own) => addTask(name, own));
-  answer('board:edit', (name, id, patch) => editTask(name, id, patch));
+  answer('board:edit', (name, id, patch) => editTask(name, id, patch, undefined, atWork));
   answer('beacon:known', (name) => beaconOf(name));
   answer('beacon:run', (name) => startBeacon(name));
   answer('beacon:work', (name, id) => workContent(name, id));

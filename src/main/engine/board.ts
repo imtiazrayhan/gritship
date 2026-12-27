@@ -3,6 +3,7 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
+import { initiativeOf, maxSteps } from '../../shared/initiative';
 import { workflowOf } from './workflow';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -179,6 +180,7 @@ const SAVED: Schema = {
   type: 'object',
   properties: {
     ...SAID,
+    initiative: {},
     defect: { type: 'boolean' },
     id: { type: 'integer' },
     added: text,
@@ -897,6 +899,22 @@ function load(folder: string): Saved | null {
   return structuredClone(had.saved);
 }
 
+function initiativeFrom(value: unknown, first: number): Task['initiative'] {
+  if (!isRecord(value) || !Array.isArray(value.steps)) return;
+  const steps = value.steps as unknown[];
+  if (
+    steps.length < 2 ||
+    steps.length > maxSteps ||
+    steps[0] !== first ||
+    !steps.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0) ||
+    new Set(steps).size !== steps.length
+  )
+    return;
+  const title = redact(line(visible(value.title), 120));
+  const acceptance = redact(lines(visible(value.acceptance), 1200));
+  return title && acceptance ? { title, acceptance, steps } : undefined;
+}
+
 /** The board that the text of a file holds. Null when the text cannot be trusted. */
 function savedOf(raw: string): Saved | null {
   let saved: unknown;
@@ -918,6 +936,11 @@ function savedOf(raw: string): Saved | null {
     if (!isDate(added)) return null;
     if (!isEngine(by) && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
+    if (one.initiative !== undefined) {
+      const group = initiativeFrom(one.initiative, id);
+      if (!group) return null;
+      task.initiative = group;
+    }
     if (one['agent'] !== undefined) {
       const mark = markOf(one['agent']);
       if (!mark) return null;
@@ -955,6 +978,15 @@ function savedOf(raw: string): Saved | null {
     const did = forgedOf(one['forged']);
     if (did) task.forged = did;
     tasks.push(task);
+  }
+  // Dropping an unreadable link would let a dependent step start by itself.
+  const linked = new Set<number>();
+  const members = new Set(tasks.filter((t) => !t.outside).map((t) => t.id));
+  for (const task of tasks) {
+    for (const id of task.initiative?.steps ?? []) {
+      if (!members.has(id) || linked.has(id)) return null;
+      linked.add(id);
+    }
   }
   // How the last run ended is of no worth without its tasks, so a bad one is only left out.
   return { tasks, last: ranOf(saved['last']) };
@@ -1670,7 +1702,13 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
 }
 
 /** Changes the fields of a task that the owner edited. */
-export function edit(name: unknown, id: unknown, patch: unknown, root = projectsRoot): Changed {
+export function edit(
+  name: unknown,
+  id: unknown,
+  patch: unknown,
+  root = projectsRoot,
+  working?: (folder: string, id: number) => boolean,
+): Changed {
   if (!isRecord(patch)) return not('failed', 'Nothing to change.');
   if (patch['title'] !== undefined && !line(patch['title'], 120)) return not('empty');
   if (patch['priority'] !== undefined && !PRIORITIES.includes(patch['priority'] as Priority)) {
@@ -1682,6 +1720,30 @@ export function edit(name: unknown, id: unknown, patch: unknown, root = projects
   return change(name, root, (tasks, project) =>
     one(tasks, id, (task) => {
       const next: Task = { ...task };
+      if (patch.initiative !== undefined) {
+        const remove = patch.initiative === null;
+        const group = remove ? task.initiative : initiativeFrom(patch.initiative, task.id);
+        if (!project.repo || !group)
+          return not(
+            'failed',
+            'Choose a name, shared acceptance criteria and two to ten distinct tasks.',
+          );
+        for (const id of group.steps) {
+          const member = tasks.find((t) => t.id === id);
+          if (working?.(path.join(root, project.name), id))
+            return not('failed', 'Wait for work on task #' + id + ' to finish.');
+          if (
+            !remove &&
+            (!member || member.closed || member.forged || member.outside || initiativeOf(tasks, id))
+          )
+            return not(
+              'failed',
+              'Task #' + id + ' must be open, unstarted, unlinked and free of outside input.',
+            );
+        }
+        if (remove) delete next.initiative;
+        else next.initiative = group;
+      }
       if (patch['title'] !== undefined) next.title = line(patch['title'], 120);
       if (patch['priority'] !== undefined) next.priority = patch['priority'] as Priority;
       if (patch['kind'] !== undefined) next.kind = patch['kind'] as TaskKind;

@@ -1,3 +1,4 @@
+import { prerequisite } from '../../shared/initiative';
 import type { Task } from '../../shared/board';
 import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
 import type { Profile } from '../../shared/profile';
@@ -204,7 +205,7 @@ export function plan(
   const start = now.toISOString().slice(0, 10);
   const goal = report?.goal;
   const open = tasks
-    .filter((t) => !t.closed && !t.forged?.ok)
+    .filter((t) => !t.closed && !t.forged?.ok && prerequisite(tasks, t.id) === null)
     .sort((a, b) => a.priority.localeCompare(b.priority) || a.id - b.id);
   const search = searchPriority(folder, now, drafts && skippedResources(drafts, now));
   const { focus, reason, lead } = choose(

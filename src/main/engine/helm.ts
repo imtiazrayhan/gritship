@@ -4,6 +4,7 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
+import { prerequisite } from '../../shared/initiative';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
 import type { Objective } from '../../shared/strategy';
@@ -484,6 +485,7 @@ export function pick(
     (task) =>
       task.auto &&
       kindOf(task) === kind &&
+      prerequisite(tasks, task.id) === null &&
       !task.closed &&
       untouched(task.forged) &&
       !unheard.includes(task) &&
@@ -528,7 +530,8 @@ function cutOff(
   if (!line || !('did' in line) || line.did !== 'began' || !('task' in line)) return null;
   const task = tasks.find((one) => one.id === line.task);
   const change = task?.forged;
-  if (!task || task.closed || !change?.ok || change.pushed) return null;
+  if (!task || task.closed || !change?.ok || change.pushed || prerequisite(tasks, task.id) !== null)
+    return null;
   const at = Date.parse(change.at);
   const given = starts.some((one) => one.ended && one.task === task.id && Date.parse(one.at) >= at);
   return given || at < Date.parse(line.at) ? null : task;

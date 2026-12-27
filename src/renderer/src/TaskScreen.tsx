@@ -1,5 +1,7 @@
 import type { FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
+import { waitingForStep } from '../../shared/initiative';
+import { Initiative } from './Initiative';
 import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { plain, stopped } from './forging';
@@ -168,13 +170,14 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
   const busy = working(state);
+  const dependency = waitingForStep(board?.tasks ?? [], id);
   const smith = {
     task,
     project,
     worker,
     at: active.task,
-    stop: stopped(ai, busy.reading, worker),
-    locked,
+    stop: dependency ?? stopped(ai, busy.reading, worker),
+    locked: locked || !!dependency,
     start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
   };
 
@@ -407,6 +410,13 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                 </div>
               )}
             </Panel>
+            <Initiative
+              key={id}
+              task={task}
+              tasks={board?.tasks ?? []}
+              desk={desk}
+              locked={locked || active.task === id}
+            />
             <Work
               {...smith}
               maker={atWork}

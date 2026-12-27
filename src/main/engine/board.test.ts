@@ -3454,6 +3454,69 @@ describe('choose', () => {
 });
 
 describe('edit', () => {
+  it('persists ordered initiatives, preserves permissions and lets the first task unlink them', () => {
+    const root = projects();
+    putBoard(root, {
+      tasks: [old(1), old(2, { kind: 'content', auto: true }), old(3)],
+      last: null,
+    });
+    const initiative = {
+      title: '  Release ',
+      acceptance: '  New docs match the feature. ',
+      steps: [1, 3, 2],
+    };
+    const first = after(edit('thing', 1, { initiative }, root));
+    expect(first.tasks[0]?.initiative).toEqual({
+      title: 'Release',
+      acceptance: 'New docs match the feature.',
+      steps: [1, 3, 2],
+    });
+    expect(first.tasks.map((t) => t.auto)).toEqual([false, true, false]);
+    after(edit('thing', 3, { priority: 'p1' }, root));
+    expect(known('thing', root).tasks[0]?.initiative).toEqual(first.tasks[0]?.initiative);
+    expect(edit('thing', 2, { initiative: { ...initiative, steps: [2, 1] } }, root).ok).toBe(false);
+    expect(edit('thing', 1, { initiative: null }, root, (_, id) => id === 2).ok).toBe(false);
+    expect(
+      after(edit('thing', 1, { initiative: null }, root)).tasks[0]?.initiative,
+    ).toBeUndefined();
+  });
+
+  it('rejects malformed, cyclic, outside, active or missing initiative members without changing the board', () => {
+    const root = projects();
+    const tasks = [
+      old(1),
+      old(2),
+      old(3, { outside: { able: true } }),
+      old(4, { closed: { as: 'done', at: new Date().toISOString() } }),
+    ];
+    putBoard(root, { tasks, last: null });
+    const before = fs.readFileSync(boardFile(root), 'utf8');
+    const group = { title: 'Update', acceptance: 'The page works.', steps: [1, 2] };
+    for (const bad of [
+      { title: '' },
+      { acceptance: '' },
+      { steps: [] },
+      { steps: [1, 1] },
+      { steps: [1, 3] },
+      { steps: [1, 4] },
+      { steps: [2, 1] },
+      { steps: [1, 7] },
+      { steps: [1, '2'] },
+    ]) {
+      expect(edit('thing', 1, { initiative: { ...group, ...bad } }, root).ok).toBe(false);
+    }
+    expect(edit('thing', 1, { initiative: group }, root, (_, id) => id === 2).ok).toBe(false);
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(before);
+    putBoard(root, {
+      tasks: [old(1, { initiative: group }), old(2, { initiative: { ...group, steps: [2, 1] } })],
+      last: null,
+    });
+    expect(edit('thing', 2, { priority: 'p1' }, root)).toMatchObject({
+      ok: false,
+      why: 'unreadable',
+    });
+  });
+
   it('updates priority, title, text fields, and auto directly on an existing task', () => {
     const root = projects();
     putBoard(root, { tasks: [old(1, { auto: false, priority: 'p3' })], last: null });

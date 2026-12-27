@@ -6,6 +6,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- Link code and content tasks in an initiative with shared acceptance criteria. Each handoff waits for passing checks and a confirmed deployment or merged pull request.
+
 - Forge can replay a browser workflow you save against each static build and hold automatic deployment for review if it cannot pass.
 
 - Save a product brief in project settings. Review suggestions separately and keep approved facts when the project is read again.

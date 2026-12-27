@@ -129,6 +129,12 @@ You can also set up your own agents and connect the services they need. You give
 
 You can write to each agent, in a chat at the top of the overview. The agent answers from your code or your site, with tools that only read. A message can also start work: a run of the agent, a new task, a comment under a task, Forge on a code task, Beacon on a content task, or a direction that the agent, or each agent of the project, keeps for all its later work. What GritShip keeps or writes is your message, word for word, and never the words of the AI. [Chat](https://www.gritship.com/docs/chat) in the docs says what each message can lead to.
 
+## Coordinate work across agents
+
+Open the first of two or more unstarted tasks in a repository and choose **Start an initiative**. Name the initiative, write acceptance criteria shared by the steps, and add each task in order. For example, Forge can implement a new search filter before Beacon updates the guide. A task with outside input can’t join. Up to ten tasks can share one initiative, and the first task can unlink them later.
+
+Helm and manual starts wait for every earlier step to pass its checks and have a confirmed deployment or a merged pull request. Closing a task by hand does not establish either. Each agent and reviewer gets the shared criteria and a handoff with the previous step’s title and changed filenames. A task’s existing permissions still apply. The task page links to every step and shows which one is holding up the rest.
+
 ## How a change reaches your live site
 
 GritShip verifies the public live page you provide when adding a repository. If the page answers successfully, automatic releases start enabled. You can turn **Auto-deploy to main** off or on later. Only changes that pass all release checks and need no owner review can reach the main branch automatically.

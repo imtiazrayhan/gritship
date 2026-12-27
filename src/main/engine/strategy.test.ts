@@ -61,6 +61,17 @@ const failed = (when: string) =>
     },
   });
 
+it('keeps blocked initiative steps off the weekly plan', () => {
+  const initiative = { title: 'Publish', acceptance: 'Live', steps: [1, 2] };
+  const { preferred } = plan(
+    project(),
+    [task(1, 'Fix', { initiative }), task(2, 'Docs', { priority: 'p1' })],
+    launch,
+    now,
+  );
+  expect(preferred).toEqual([1]);
+});
+
 it('rolls across year boundaries, groups real work and respects priority before strategic fit', () => {
   const folder = project();
   const tasks = [

@@ -77,10 +77,15 @@ const drawn = (
     doing = {},
     said = {},
     models = {} as object | null,
+    others = [] as Task[],
   } = {},
 ) => {
   pressed.length = 0;
-  const board = more && { tasks: [{ ...task, ...more }], last: null, limits: { open: 40, run: 5 } };
+  const board = more && {
+    tasks: [{ ...task, ...more }, ...others],
+    last: null,
+    limits: { open: 40, run: 5 },
+  };
   return renderToStaticMarkup(
     <TaskScreen
       {...({
@@ -112,6 +117,23 @@ const press = (text: string) => {
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
 
 describe('one task', () => {
+  it('offers ordered initiatives only for eligible tasks and shows the blocking step', () => {
+    const first = { ...task, id: 1, title: 'Build a demo' };
+    const initiative = { title: 'Release demo', acceptance: 'Works offline.', steps: [1, 9] };
+    expect(drawn({}, { others: [first] })).toContain('Start an initiative');
+    expect(drawn({}, { others: [{ ...first, outside: { able: true } }] })).not.toContain(
+      'Start an initiative',
+    );
+    const html = drawn({}, { others: [{ ...first, initiative }] });
+    expect(html).toContain('Waiting for #1');
+    expect(html).toContain(initiative.acceptance);
+    expect(html).toContain('#1 Build a demo');
+    expect(html).toContain('Waiting for passing checks');
+    expect(html).not.toContain('Unlink steps');
+    expect(drawn({ initiative: { ...initiative, steps: [9, 1] } }, { others: [first] })).toContain(
+      'Unlink steps',
+    );
+  });
   it('shows every part of the task, and who it waits for', () => {
     const html = drawn();
 

@@ -463,8 +463,16 @@ export interface Author {
   name: string;
 }
 
+export interface Initiative {
+  title: string;
+  acceptance: string;
+  steps: number[];
+}
+
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
+  /** Stored once, on the first task. All step IDs refer to this same board. */
+  initiative?: Initiative;
   defect?: true;
   /** Counted up within the project, from 1. */
   id: number;
@@ -531,6 +539,7 @@ export interface Own {
 
 /** Direct edits an owner can make to any task on the board. */
 export interface TaskEdit {
+  initiative?: Initiative | null;
   title?: string;
   priority?: Priority;
   why?: string;
