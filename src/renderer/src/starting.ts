@@ -126,7 +126,7 @@ export function meanwhile({ now, over }: First): Line {
   const text = over
     ? 'The agents that find work are done. Forge waits for your answer.'
     : now === null
-      ? 'This project waits for its turn. GritShip does one job at a time, and it works for another project now.'
+      ? 'This project waits for its turn. GritShip works for two projects at a time, and it works for two others now.'
       : 'One step begins when the one before it ended. Each can take a few minutes. You can leave this screen, and the work goes on.';
   return { text, problem: false };
 }

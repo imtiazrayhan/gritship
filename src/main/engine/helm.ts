@@ -682,19 +682,47 @@ export function finish(project: Project, folder: string, root: string): void {
   if (!asked(project, folder, root)) mark(folder, null);
 }
 
-/** The end of the last job in the line. */
-let last: Promise<unknown> = Promise.resolve();
+/**
+ * So many projects are at work at the same time by themselves. Every job draws on the plan of the
+ * owner, so they must not pile up. With one place alone, work of Forge that takes an hour, or the
+ * watch of a page after a release, held up all the other projects.
+ */
+const PLACES = 2;
+
+/** The projects that have a job of the line at work, by their folders. */
+const atWork = new Set<string>();
+
+/** The jobs that wait, the first one to begin in front. */
+const queue: { folder: string; begin: () => void }[] = [];
+
+/** Begins the jobs that have a place now. */
+function advance(): void {
+  while (atWork.size < PLACES) {
+    const at = queue.findIndex(({ folder }) => !atWork.has(folder));
+    const [next] = at < 0 ? [] : queue.splice(at, 1);
+    if (!next) return;
+    atWork.add(next.folder);
+    next.begin();
+  }
+}
 
 /**
- * Has a job done after all the ones that GritShip began by itself before it, whatever the project
- * is: two at the same time would both draw on the plan of the owner. A job in the line must not
- * wait for another one that is put there.
+ * Has a job of a project done that GritShip begins by itself, when it is its turn: after the ones
+ * of that project that came before it, and with one other project at work at most. A job in the line
+ * must not wait for another one that is put there.
  */
-export function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const mine = last.then(job);
-  // A job that fails does not hold up the next one.
-  last = mine.catch(() => {});
-  return mine;
+export async function inTurn<T>(folder: string, job: () => Promise<T>): Promise<T> {
+  await new Promise<void>((begin) => {
+    queue.push({ folder, begin });
+    advance();
+  });
+  try {
+    return await job();
+  } finally {
+    // A job that fails does not hold up the next one.
+    atWork.delete(folder);
+    advance();
+  }
 }
 
 /** What Helm did in a project folder: its rounds, and what it gave Forge and Beacon. */
@@ -1018,14 +1046,14 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const tell = (did: Partial<First>) => {
     if (early(folder)) mark(folder, did);
   };
-  // One run after the other: two at the same time would both draw on the plan of the owner. A round
-  // that the owner asked for does not wait for what goes on in the other projects.
+  // One run after the other, and beside one other project at most: each draws on the plan of the
+  // owner. A round that the owner asked for does not wait for what goes on in the other projects.
   const step: Step = (now, job) => {
     // The owner stopped the project. What is left of the round would be new work in place of
     // the work that was stopped, so none of it starts.
     if (halted()) return Promise.resolve(null);
     if (force) return job();
-    return inTurn(async () => {
+    return inTurn(folder, async () => {
       // While this waited, the owner may have stopped the project, switched Helm off, or had
       // the project read again.
       if (halted()) return null;
@@ -1278,8 +1306,8 @@ export const turnSignal = (name: unknown, on: unknown, root = projectsRoot): Hel
 /**
  * Takes the answer of the owner to the question whether Forge starts the work of a new project, and
  * returns what is known of Helm after it. Only a plain yes or no is one, and only the first one
- * while the question is there. After a yes Helm gives Forge a task as soon as the job that goes on
- * has ended, and nobody waits for that.
+ * while the question is there. After a yes Helm gives Forge a task as soon as it is its turn, and
+ * nobody waits for that.
  */
 export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm {
   const at = whole(io);
@@ -1292,7 +1320,7 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
     save(folder, { ...saved, forge: start });
     mark(folder, null);
     if (start) {
-      void inTurn(async () => {
+      void inTurn(folder, async () => {
         const forge = await give(project, folder, at, false);
         if (forge) keep(folder, at.now(), { forge });
       }).catch((error: unknown) => console.error(`helm: ${project.name}: ${reason(error)}`));
@@ -1301,30 +1329,23 @@ export function agree(name: unknown, start: unknown, io: Partial<Io> = {}): Helm
   return helmOf(folder, project, at.root, at.now());
 }
 
-let ticking = false;
-
 /**
- * One look by itself: a round for each project where Helm is on, one after the other, so that
- * no two of them work on the user's plan at the same time. A look that begins while another
- * goes on does nothing.
+ * One look by itself: a round for each project where Helm is on. `inTurn` says how much of them
+ * goes on at the same time. A project whose round still goes on is left alone, and it does not hold
+ * up the look at the others.
  */
 export async function tick(io: Partial<Io> = {}): Promise<void> {
-  if (ticking) return;
-  ticking = true;
-  try {
-    const root = io.root ?? projectsRoot;
-    for (const project of list(root)) {
-      if (!load(path.join(root, project.name)).on) continue;
-      try {
-        await round(project.name, io, false);
-      } catch (error) {
-        // One project that fails does not hold up the others.
-        console.error(`helm: ${project.name}: ${reason(error)}`);
-      }
+  const root = io.root ?? projectsRoot;
+  const rounds = list(root).map(async ({ name }) => {
+    const folder = path.join(root, name);
+    try {
+      if (load(folder).on && !going.has(folder)) await round(name, io, false);
+    } catch (error) {
+      // One project that fails does not hold up the others.
+      console.error(`helm: ${name}: ${reason(error)}`);
     }
-  } finally {
-    ticking = false;
-  }
+  });
+  await Promise.all(rounds);
 }
 
 /**

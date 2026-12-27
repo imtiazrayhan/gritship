@@ -154,8 +154,8 @@ export interface Timed {
 export interface First {
   /**
    * What goes on now: the reading, something that Helm does itself, or the run of an agent. 'own'
-   * is an agent of the owner. Null while the project waits for its turn, because GritShip has a job
-   * done for another project.
+   * is an agent of the owner. Null while the project waits for its turn, because GritShip works
+   * for two others.
    */
   now: 'reading' | 'helm' | 'radar' | 'beacon' | 'signal' | 'own' | 'forge' | null;
   /** True once the project was read. */
