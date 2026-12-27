@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRINTED } from './board';
 import {
   auditGate,
@@ -1393,6 +1393,25 @@ describe('check', () => {
 
     expect(fs.existsSync(base)).toBe(false);
     expect(fs.readdirSync(io.temp)).toEqual([path.basename(other)]);
+  });
+
+  it('holds nothing up while a copy is removed, and a quit of the app still ends that', async () => {
+    const { io, steps } = runner();
+    // The packages of a repo are tens of thousands of files. Their removal takes seconds.
+    const rm = vi.spyOn(fs.promises, 'rm').mockImplementation(() => new Promise(() => {}));
+    try {
+      void check(repoOf({ 'package.json': pack({ test: 'x' }), 'package-lock.json': lock }), io);
+      await expect.poll(() => rm.mock.calls.length).toBe(1);
+      const base = steps[0]?.base ?? '';
+      expect(rm.mock.calls[0]?.[0]).toBe(base);
+      expect(fs.existsSync(base)).toBe(true);
+
+      tidy();
+
+      expect(fs.existsSync(base)).toBe(false);
+    } finally {
+      rm.mockRestore();
+    }
   });
 
   it('starts nothing for a repo that it cannot check', async () => {

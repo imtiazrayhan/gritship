@@ -433,7 +433,7 @@ export async function audit(clone: string, io: Partial<Io> = {}): Promise<Audit>
   } catch {
     return no('failed');
   } finally {
-    if (base) drop(base);
+    if (base) await drop(base);
   }
 }
 

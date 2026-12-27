@@ -144,7 +144,8 @@ function ours(admin: string, work: string): boolean {
  * is then told to forget it: git is never run on what is in the folder. Caller holds clone lock.
  */
 async function dropUnlocked(clone: string, work: string, id: number): Promise<void> {
-  fs.rmSync(work, { recursive: true, force: true });
+  // A copy of a whole repo. The app must not stand still while its files go.
+  await fs.promises.rm(work, { recursive: true, force: true });
   // git that was ended while it made the folder left its record locked, and git forgets no
   // record that is locked. The branch would stay with it, and each later start of the task
   // would end on a branch of that name.
