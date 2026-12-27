@@ -11,7 +11,7 @@ import {
   tested,
   untried,
 } from './agy';
-import { isRecord } from './ask';
+import { isRecord, type EngineName } from './ask';
 import { claudeBin, surroundings as claudeAround } from './claude';
 import { exec, type ExecResult } from './exec';
 
@@ -59,6 +59,20 @@ export function weekSeen(now = Date.now()): Week | null {
   const until = seen.week.resets === null ? seen.at + 7 * DAY : Date.parse(seen.week.resets);
   return now < until ? seen.week : null;
 }
+
+// Until when the limit of a tool is used up, as that tool said it with a job. It decides which
+// tool is asked first, and it is shown nowhere. Kept here and in no file, like the limit above.
+const until: Partial<Record<EngineName, number>> = {};
+
+/** Notes until when the limit of a tool is used up, or with null that it is not. */
+export function noteSpent(engine: EngineName, date: string | null): void {
+  const time = date === null ? NaN : Date.parse(date);
+  if (Number.isNaN(time)) delete until[engine];
+  else until[engine] = time;
+}
+
+/** Whether the limit of a tool is used up, as far as that is known. */
+export const spent = (engine: EngineName, now = Date.now()): boolean => now < (until[engine] ?? 0);
 
 /**
  * How much of the weekly limit for Gemini is used, from the quota list of agy. The list is

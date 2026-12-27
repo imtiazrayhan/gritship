@@ -4,7 +4,16 @@ import path from 'node:path';
 import type { Week } from '../../shared/ai';
 import type { Action } from '../../shared/acting';
 import { heardBy, hostOf, inside } from './acting';
-import { around, isRecord, Later, usageOf, type Handed, type Reply, type Usage } from './ask';
+import {
+  around,
+  isRecord,
+  Later,
+  usageOf,
+  type Handed,
+  type Out,
+  type Reply,
+  type Usage,
+} from './ask';
 import { exec } from './exec';
 
 /** Where Claude Code's own installer puts the program. */
@@ -45,6 +54,10 @@ function record(line: string): Record<string, unknown> | null {
   }
 }
 
+/** A time in seconds since 1970 as an ISO date. Null for a number that is far from any date. */
+const dateOf = (at: unknown): string | null =>
+  typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
+
 /**
  * What a line of Claude Code says of the weekly limit of the plan, or null. Claude Code prints
  * such a line with a job, and its docs do not describe it for a job that is started this way.
@@ -64,11 +77,45 @@ function weekIn(line: Record<string, unknown>): Week | null {
   if (!isRecord(week)) return null;
   const share = week['utilization'];
   if (typeof share !== 'number' || !(share >= 0)) return null;
-  const at = week['resetsAt'];
-  // Seconds since 1970. A number far from any date would be no date at all.
-  const resets =
-    typeof at === 'number' && at > 0 && at < 1e11 ? new Date(at * 1000).toISOString() : null;
-  return { used: Math.min(100, Math.round(share * 100)), resets };
+  return { used: Math.min(100, Math.round(share * 100)), resets: dateOf(week['resetsAt']) };
+}
+
+/**
+ * When the limit starts again that is used up, by the last line about the limits, or null. The
+ * plan has one for five hours and one for the week. A third kind holds for one family of models
+ * and leaves the others, and a warning refuses nothing, so neither counts here.
+ */
+function untilOf(printed: Record<string, unknown>[]): string | null {
+  const info = printed.findLast((line) => line['type'] === 'rate_limit_event')?.['rate_limit_info'];
+  if (!isRecord(info) || info['status'] !== 'rejected') return null;
+  const which = info['rateLimitType'];
+  return which === 'five_hour' || which === 'seven_day' ? dateOf(info['resetsAt']) : null;
+}
+
+/** The classes of an error with which Claude Code can do no other job either. */
+const CLASSES: Record<string, Out> = {
+  rate_limit: 'limit',
+  billing_error: 'limit',
+  authentication_failed: 'account',
+  oauth_org_not_allowed: 'account',
+  account_on_hold: 'account',
+  overloaded: 'service',
+  server_error: 'service',
+};
+
+/**
+ * Why Claude Code can do no job now, or null. The turn that met an error names its class, and the
+ * last line the number that the service answered with. The words of the last line do not count:
+ * they are for a person, and the ones of a model stand in the same place.
+ */
+function outOf(out: Record<string, unknown>, printed: Record<string, unknown>[]): Out | null {
+  if (!out['is_error']) return null;
+  const named = printed.findLast((line) => line['type'] === 'assistant')?.['error'];
+  if (typeof named === 'string' && Object.hasOwn(CLASSES, named)) return CLASSES[named] ?? null;
+  const code = out['api_error_status'];
+  if (code === 402 || code === 429) return 'limit';
+  if (code === 401) return 'account';
+  return typeof code === 'number' && code >= 500 ? 'service' : null;
 }
 
 /**
@@ -258,7 +305,15 @@ export async function claude(job: Handed, bin = claudeBin, managed = managedMcp)
     // cause of a failure, and then the number counts most. It takes along what it took as well.
     const failed = (message: string) => {
       const usage = usageOf(out?.['usage'], COUNTS) ?? turnsOf(printed);
-      return Object.assign(new Later(message), week ? { week } : {}, usage ? { usage } : {});
+      const why = out ? outOf(out, printed) : null;
+      const until = why === 'limit' ? untilOf(printed) : null;
+      return Object.assign(
+        new Later(message),
+        week ? { week } : {},
+        usage ? { usage } : {},
+        why ? { out: why } : {},
+        until ? { until } : {},
+      );
     };
     if (!out) {
       // The lines of a job that was cut short name its folder, and say nothing to a person.

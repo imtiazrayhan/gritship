@@ -607,6 +607,63 @@ describe('claude', () => {
     expect((error as Later).week).toEqual({ used: 100, resets: '2026-12-27T02:00:00.000Z' });
   });
 
+  /** The failure of a job that printed these lines. */
+  const failure = async (...printed: object[]) => {
+    const error = await claude(job, stand(lines(...printed), 1).bin).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Later);
+    return error as Later;
+  };
+  const refused = {
+    type: 'result',
+    subtype: 'success',
+    is_error: true,
+    result: "You've hit your session limit",
+  };
+
+  it('knows by the class of an error that Claude Code can do no job now, and why', async () => {
+    const named = (error: string) => ({ type: 'assistant', error, message: { content: [] } });
+
+    expect((await failure(named('rate_limit'), refused)).out).toBe('limit');
+    expect((await failure(named('billing_error'), refused)).out).toBe('limit');
+    expect((await failure(named('authentication_failed'), refused)).out).toBe('account');
+    expect((await failure(named('server_error'), refused)).out).toBe('service');
+    // Without a class, the number that the service answered with says it.
+    expect((await failure({ ...refused, api_error_status: 429 })).out).toBe('limit');
+    expect((await failure({ ...refused, api_error_status: 401 })).out).toBe('account');
+    expect((await failure({ ...refused, api_error_status: 529 })).out).toBe('service');
+    // These are about the one job, and the next one can go well.
+    expect((await failure(named('invalid_request'), refused)).out).toBeUndefined();
+    expect((await failure({ ...refused, api_error_status: 400 })).out).toBeUndefined();
+  });
+
+  it('takes nothing of that from words, which can be the ones of a model', async () => {
+    const wrote = 'The page says "usage limit reached", error 429.';
+    const done = { type: 'result', subtype: 'success', is_error: false, result: wrote };
+
+    expect((await failure(done)).out).toBeUndefined();
+    expect((await failure({ ...done, is_error: true })).out).toBeUndefined();
+  });
+
+  it('says when a limit starts again over which Claude Code refused the job', async () => {
+    const over = { ...refused, api_error_status: 429 };
+    const until = '2026-12-27T02:00:00.000Z';
+    const said = async (more: object, end: object = over) =>
+      (await failure(limit({}, more), end)).until;
+
+    expect(await said({ status: 'rejected', rateLimitType: 'five_hour' })).toBe(until);
+    expect(await said({ status: 'rejected', rateLimitType: 'seven_day' })).toBe(until);
+    // Another family of models has a limit of its own, which leaves the one of the job.
+    expect(await said({ status: 'rejected', rateLimitType: 'seven_day_opus' })).toBeUndefined();
+    // A warning refuses nothing.
+    expect(await said({ status: 'allowed_warning', rateLimitType: 'five_hour' })).toBeUndefined();
+    expect(
+      await said({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: 'soon' }),
+    ).toBeUndefined();
+    // The limit is used up and the owner pays for more, so what failed was something else.
+    const other = { ...refused, result: 'x', api_error_status: 400 };
+    expect(await said({ status: 'rejected', rateLimitType: 'five_hour' }, other)).toBeUndefined();
+  });
+
   it('says what a job took that failed', async () => {
     const program = stand(
       {

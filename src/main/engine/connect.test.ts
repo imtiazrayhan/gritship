@@ -12,8 +12,10 @@ import {
   geminiWeek,
   modelsFor,
   modelsNow,
+  noteSpent,
   noteWeek,
   onUntried,
+  spent,
   testAgy,
   weekSeen,
 } from './connect';
@@ -340,6 +342,27 @@ describe('the weekly limit that a job of Claude Code got', () => {
   });
 });
 
+describe('a limit that is used up', () => {
+  const at = (text: string) => Date.parse(text);
+
+  it('is known until the time that the tool named, and for that tool alone', () => {
+    noteSpent('claude', '2020-01-02T05:00:00.000Z');
+
+    expect(spent('claude', at('2020-01-02T04:59:59Z'))).toBe(true);
+    expect(spent('agy', at('2020-01-02T04:59:59Z'))).toBe(false);
+    expect(spent('claude', at('2020-01-02T05:00:00Z'))).toBe(false);
+  });
+
+  it('is forgotten when the tool gave an answer, or named a time that is none', () => {
+    for (const after of [null, 'soon']) {
+      noteSpent('claude', '2020-01-02T05:00:00.000Z');
+      noteSpent('claude', after);
+
+      expect(spent('claude', at('2020-01-02T01:00:00Z'))).toBe(false);
+    }
+  });
+});
+
 describe('modelsFor', () => {
   it('gives no models while no tool is ready', () => {
     expect(modelsFor(false, false)).toBeNull();
@@ -575,7 +598,7 @@ describe('testAgy', () => {
   it('says why when the test could not run, and leaves agy untested', async () => {
     const bins = { claude: '/no/claude', agy: agy().bin };
     const quota: Run = async () => {
-      throw new Later('agy failed: RESOURCE_EXHAUSTED');
+      throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
     };
 
     const after = await testAgy(bins, temp('gritship-state-'), quota);

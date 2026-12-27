@@ -20,7 +20,7 @@ import {
   type Schema,
 } from './ask';
 import { claude } from './claude';
-import { modelsNow, noteWeek } from './connect';
+import { modelsNow, noteSpent, noteWeek, spent } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
@@ -243,6 +243,8 @@ export const live =
       onWeek: (engine, week) => {
         if (engine === 'claude') noteWeek(week);
       },
+      spent,
+      onSpent: noteSpent,
       skill,
       // When the job has ended, what its tool did last says nothing any more.
     }).finally(() => acts(project, job.skill, null));

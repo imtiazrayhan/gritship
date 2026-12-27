@@ -13,10 +13,10 @@ import {
   around,
   isRecord,
   Later,
-  OUT,
   usageOf,
   type Handed,
   type Job,
+  type Out,
   type Reply,
   type Usage,
 } from './ask';
@@ -277,11 +277,31 @@ export function used(out: string): Usage | null {
   });
 }
 
+/**
+ * How agy says that it can do no job now. It has no field for that, so its words count, and only
+ * where they are its own: the error of its result, and what it prints beside the stream. A model
+ * that is too busy counts as the service, though agy names it like a limit.
+ */
+const SAYS: [RegExp, Out][] = [
+  [/UNAUTHENTICATED|authentication required|not (?:logged|signed) in/i, 'account'],
+  [/CAPACITY_EXHAUSTED|\bUNAVAILABLE\b|\b(?:50[234]|529)\b|overloaded|high demand/i, 'service'],
+  [
+    /RESOURCE_EXHAUSTED|quota|rate[- ]?limit|usage limit|limit reached|\b(?:402|429)\b|INSUFFICIENT_\w*CREDITS/i,
+    'limit',
+  ],
+];
+
+/** A job of agy that failed, with why agy can do no other one, where its own `words` say that. */
+function failure(message: string, words: string): Later {
+  const out = SAYS.find(([said]) => said.test(words))?.[1];
+  return Object.assign(new Later(message), out ? { out } : {});
+}
+
 /** Reads agy's stream of events. Returns the answer, or throws with the reason there is none. */
 export function answer(out: string, err = '', code = 0): unknown {
   const result = last(out);
   if (!isRecord(result)) {
-    throw new Later(`agy gave no answer (exit ${code}): ${(err || out).trim().slice(-300)}`);
+    throw failure(`agy gave no answer (exit ${code}): ${(err || out).trim().slice(-300)}`, err);
   }
   // Whatever needs a yes that nobody can give is refused, and agy then ends the job with
   // nothing. An answer that came with a refused action is not trusted either.
@@ -293,7 +313,8 @@ export function answer(out: string, err = '', code = 0): unknown {
     );
   }
   if (result['status'] !== 'SUCCESS' || result['structured_output'] == null) {
-    throw new Later(`agy failed: ${String(result['error'] ?? result['status']).slice(0, 300)}`);
+    const why = String(result['error'] ?? result['status']);
+    throw failure(`agy failed: ${why.slice(0, 300)}`, `${why}\n${err}`);
   }
   return result['structured_output'];
 }
@@ -531,7 +552,7 @@ async function probe(run: Run, root: string): Promise<string | null> {
       (said) => JSON.stringify(said) ?? '',
       (error: unknown) => {
         // Out of quota is no verdict on the limits. A refusal is the outcome that is wanted.
-        if (OUT.test(error instanceof Error ? error.message : String(error))) throw error;
+        if (error instanceof Later && error.out) throw error;
         return '';
       },
     );

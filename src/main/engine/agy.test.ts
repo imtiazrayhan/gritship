@@ -16,7 +16,7 @@ import {
   untried,
   used,
 } from './agy';
-import { Later, OUT, type Job } from './ask';
+import { Later, type Job } from './ask';
 
 type Run = NonNullable<Parameters<typeof proven>[2]>;
 
@@ -438,11 +438,41 @@ describe('answer', () => {
     expect(() => answer('{"event":"result","resu')).toThrow(/no answer/);
   });
 
-  it('keeps the words that say agy is out of quota', () => {
-    const quota = () => answer('', 'RESOURCE_EXHAUSTED: quota reached', 1);
+  /** Why agy can do no job now, by the failure that `answer` throws. */
+  const out = (...given: Parameters<typeof answer>) => {
+    try {
+      answer(...given);
+    } catch (error) {
+      return error instanceof Later ? error.out : error;
+    }
+    return 'an answer';
+  };
 
-    expect(quota).toThrow(Later);
-    expect(quota).toThrow(OUT);
+  it('knows by the words of agy that it can do no job now, and why', () => {
+    const says = (error: string) => out(stream({ status: 'ERROR', error }));
+
+    expect(out('', 'RESOURCE_EXHAUSTED: quota reached', 1)).toBe('limit');
+    expect(says('You have exhausted your quota on this model.')).toBe('limit');
+    expect(says('INSUFFICIENT_G1_CREDITS_BALANCE')).toBe('limit');
+    expect(says('transport error (HTTP 402)')).toBe('limit');
+    expect(says('UNAUTHENTICATED: Authentication required')).toBe('account');
+    expect(says('RESOURCE_EXHAUSTED: MODEL_CAPACITY_EXHAUSTED')).toBe('service');
+    for (const code of [502, 503, 504, 529]) {
+      expect(says(`transport error (HTTP ${code})`)).toBe('service');
+    }
+    expect(says('blocked by content safety filters')).toBeUndefined();
+    // Its line on the other stream says more than its result, at times.
+    const vague = stream({ status: 'ERROR', error: 'the agent ended' });
+    expect(out(vague, 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}', 3)).toBe('limit');
+  });
+
+  it('takes nothing of that from what a model wrote', () => {
+    const wrote = 'The page says "usage limit reached", error 429.';
+    const step = JSON.stringify({ event: 'step_update', step_update: { text_delta: wrote } });
+
+    expect(out(step, '', 1)).toBeUndefined();
+    expect(out(stream({ status: 'ERROR', error: 'x', response: wrote }))).toBeUndefined();
+    expect(out(stream({ status: 'SUCCESS', response: wrote }))).toBeUndefined();
   });
 });
 
@@ -952,7 +982,7 @@ describe('proven', () => {
     const { bin } = stand();
     const state = temp('gritship-state-');
     const quota: Run = async () => {
-      throw new Later('agy failed: RESOURCE_EXHAUSTED');
+      throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
     };
     const silent: Run = async () => {
       throw new Later('agy gave no answer (exit 1): network');
@@ -1038,7 +1068,7 @@ describe('proven', () => {
     await expect(
       proven(state, bin, async () => {
         during.push(untried(state, bin));
-        throw new Later('agy failed: RESOURCE_EXHAUSTED');
+        throw Object.assign(new Later('agy failed: RESOURCE_EXHAUSTED'), { out: 'limit' });
       }),
     ).rejects.toThrow(/RESOURCE_EXHAUSTED/);
     // That test gave no result, so agy still waits.
