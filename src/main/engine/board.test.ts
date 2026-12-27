@@ -3329,6 +3329,9 @@ describe('keyOf', () => {
   it('makes a short name of lower-case words with hyphens', () => {
     expect(keyOf('  Fix the  Link!! (now) ')).toBe('fix-the-link-now');
     expect(keyOf('x'.repeat(200))).toHaveLength(80);
+    // A key that is cut right after a hyphen is still the key of itself, or its task comes twice.
+    const cut = keyOf(`${'x'.repeat(79)} and more`);
+    expect(keyOf(cut)).toBe(cut);
     expect(keyOf('!!')).toBe('');
   });
 });

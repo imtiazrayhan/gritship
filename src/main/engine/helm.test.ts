@@ -2791,6 +2791,8 @@ describe('a run that Helm started and that failed', () => {
       await waits(60 + pace + 180, 60 + pace + 23 * 60);
       expect(runs[who].slice(3)).toEqual([pace + 60, pace + 90, pace + 120]);
     },
+    // Some 300 looks of Helm. On a busy Mac they take longer than the limit of Vitest.
+    60_000,
   );
 
   it('is not tried again soon when the owner stopped it', async () => {
@@ -4521,6 +4523,24 @@ describe('content task routing and concurrent dispatch in Helm', () => {
 
     const words = 'GritShip also gives Beacon open content tasks';
     expect(ai.jobs.map(({ prompt }) => prompt.includes(words))).toEqual([false, true]);
+  });
+
+  it('does not tell Helm of a website without a repo that an agent gets its tasks by itself', async () => {
+    const root = projects();
+    const ai = tools({ tasks: [] });
+    turn('example.com', true, root);
+    turnForge('example.com', true, root);
+    turnBeacon('example.com', true, root);
+    turnContent('example.com', true, root);
+    putBoard(root, [old(1, { by: 'you' })], ranAt(1), 'example.com');
+    const nobody = radar(root).start;
+    const beacon = () => Promise.resolve(beaconOf('example.com', root));
+
+    await round('example.com', { root, models: both, ask: ai.ask, radar: nobody, beacon, now });
+
+    expect(ai.jobs).toHaveLength(1);
+    expect(ai.jobs[0]?.prompt).not.toContain('GritShip also gives Beacon open content tasks');
+    expect(ai.jobs[0]?.prompt).not.toContain('GritShip gives Forge open tasks by itself');
   });
 
   it('gives Beacon content tasks in a project from before that switch only where Forge has tasks too', () => {

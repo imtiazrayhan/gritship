@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Direction, Named, Undone } from '../../shared/chat';
 import { isRecord } from './ask';
 import { write } from './atomic';
+import { dayOf } from './day';
 import { block } from './fence';
 
 /**
@@ -168,7 +169,7 @@ export function told(folder: string, who: Named, run = true): string {
             directions
               .map(
                 (one) =>
-                  `On ${one.at.slice(0, 10)}${one.who === 'all' ? ', to all agents' : ''}:\n${one.text}`,
+                  `On ${dayOf(new Date(one.at))}${one.who === 'all' ? ', to all agents' : ''}:\n${one.text}`,
               )
               .join('\n\n'),
           ),

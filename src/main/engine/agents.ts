@@ -19,6 +19,7 @@ import type { Project } from '../../shared/project';
 import { isRecord, not as no } from './ask';
 import { write } from './atomic';
 import { withScope } from './exec';
+import { kept } from './direct';
 import { block, data } from './fence';
 import {
   isDate,
@@ -274,13 +275,17 @@ function edit(
 
 /** Adds an agent with a name and an assignment. Helm starts it only after the owner chose that. */
 export function add(name: unknown, words: unknown, root = projectsRoot): Kept {
-  return edit(name, root, ({ next, agents }) => {
+  return edit(name, root, ({ next, agents }, folder) => {
     if (agents.length >= LIMITS.agents) return no('many');
     const said = wordsOf(words, agents);
     if ('ok' in said) return said;
     const added = new Date().toISOString();
+    // An owner can delete agents.json. What an agent from before then was told is still kept by its
+    // number, and is not meant for this one.
+    const told = (kept(folder) ?? []).map(({ who }) => (typeof who === 'number' ? who : 0));
+    const id = Math.max(next, ...told.map((one) => one + 1));
     const agent: Held = {
-      id: next,
+      id,
       ...said,
       added,
       often: 'never',
@@ -288,7 +293,7 @@ export function add(name: unknown, words: unknown, root = projectsRoot): Kept {
       gmail: false,
       last: null,
     };
-    return { next: next + 1, agents: [...agents, agent] };
+    return { next: id + 1, agents: [...agents, agent] };
   });
 }
 

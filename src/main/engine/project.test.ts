@@ -352,6 +352,22 @@ describe('add', () => {
     expect(fs.existsSync(root)).toBe(false);
   });
 
+  it('says why a clone failed, and not what git advises for a folder that is gone', async () => {
+    const root = freshRoot();
+    const from = origin();
+    commit(from, '.gitattributes', '*.md filter=big\n');
+    // As when Git LFS cannot fetch a file: git has the repo, and cannot write out its files.
+    const settings = path.join(temp('gritship-git-'), 'gitconfig');
+    fs.writeFileSync(settings, '[filter "big"]\n\tsmudge = false\n\trequired = true\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', settings);
+
+    const added = await add('github.com/owner/thing', { root, remotes: () => [from] });
+
+    expect(added).toMatchObject({ ok: false, why: 'failed' });
+    expect(!added.ok && added.detail).toMatch(/^(?:fatal|error): .*filter/);
+    expect(drafts(root)).toEqual([]);
+  });
+
   it('clones nothing onto a disk that is almost full', async () => {
     const root = freshRoot();
     const io = { root, full: () => Promise.resolve(true) };

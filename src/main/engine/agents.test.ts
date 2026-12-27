@@ -9,6 +9,7 @@ import { add, brief, change, known, pace, reads, remove, run } from './agents';
 import { Later, type Job } from './ask';
 import { brief as beaconBrief, run as beacon } from './beacon';
 import { brief as radarBrief, known as boardOf, look, looked, OPEN, type Kind } from './board';
+import { keep } from './direct';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -152,6 +153,15 @@ describe('add', () => {
     expect(known('thing', root)).toEqual(kept.ok && kept.agents);
     // The other project has none.
     expect(known('example.com', root).agents).toEqual([]);
+  });
+
+  it('gives no agent the number of one whose directions are still there', () => {
+    const root = projects();
+    // The owner deleted agents.json by hand, and the numbers would begin at 1 again.
+    keep(path.join(root, 'thing'), 2, 'Look at the prices only.');
+    keep(path.join(root, 'thing'), 'all', 'Write short.');
+
+    expect(after(add('thing', words(), root)).map(({ id }) => id)).toEqual([3]);
   });
 
   it('takes a name of 2 to 40 letters, on one line', () => {

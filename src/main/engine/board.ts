@@ -177,8 +177,10 @@ export const keyOf = (name: string) =>
   name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 80);
+    .replace(/^-/, '')
+    .slice(0, 80)
+    // Last, since the cut can leave a hyphen at the end, and a key must be the key of itself.
+    .replace(/-$/, '');
 
 const wordsOf = (title: string) =>
   new Set(

@@ -1045,8 +1045,9 @@ async function hear(
           profile,
           asked,
           board.tasks.filter(own),
-          !alone && saved.on && saved.forge,
-          !alone && saved.on && saved.beacon && saved.content,
+          // Work on a task needs a repo.
+          !alone && saved.on && saved.forge && project.repo !== null,
+          !alone && saved.on && saved.beacon && saved.content && project.repo !== null,
         ),
         // After the rules, which these words of the owner cannot change.
         told(folder, 'helm'),

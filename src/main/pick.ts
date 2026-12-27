@@ -21,7 +21,8 @@ export function originFromFolder(folder: string): string | null {
     if (!inOrigin) continue;
     const match = /^url\s*=\s*(.+)$/i.exec(line);
     if (!match?.[1]) continue;
-    const parsed = target(match[1].trim());
+    // `target` takes no address with a sign-in in it, and git can keep one there.
+    const parsed = target(match[1].trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1'));
     if (parsed.kind === 'repo') {
       return `https://github.com/${parsed.owner}/${parsed.repo}`;
     }
@@ -41,7 +42,7 @@ export async function pickGitFolder(): Promise<
   if (!url) {
     return {
       ok: false,
-      why: 'No GitHub origin remote was found in that folder (.git/config). Paste a GitHub link or website URL instead.',
+      why: 'GritShip could not read a GitHub origin in that folder. Paste a GitHub link or website URL instead.',
     };
   }
   return { ok: true, url };

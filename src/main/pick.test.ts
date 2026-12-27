@@ -34,6 +34,18 @@ describe('originFromFolder', () => {
     expect(originFromFolder(https)).toBe('https://github.com/acme/web');
   });
 
+  it('reads an address with a sign-in in it, and passes on nothing of that', () => {
+    const at = temp();
+    fs.mkdirSync(path.join(at, '.git'));
+    for (const own of ['ada', 'ada:a-token', 'x-access-token:a-token']) {
+      fs.writeFileSync(
+        path.join(at, '.git', 'config'),
+        `[remote "origin"]\n\turl = https://${own}@github.com/acme/web.git\n`,
+      );
+      expect(originFromFolder(at), own).toBe('https://github.com/acme/web');
+    }
+  });
+
   it('returns null when the folder is not a git repo or uses a non-GitHub host', () => {
     const plain = temp();
     expect(originFromFolder(plain)).toBeNull();
