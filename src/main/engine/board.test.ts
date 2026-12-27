@@ -1476,6 +1476,45 @@ describe('comment', () => {
     ]);
   });
 
+  it('reads the answers that Helm gives to choose from, beside a question alone', () => {
+    const root = projects();
+    const read = (note: object) => {
+      const board = JSON.stringify({ tasks: [{ ...old(1), notes: [note] }], last: null });
+      fs.writeFileSync(boardFile(root), board);
+      return known('thing', root).tasks[0]?.notes?.[0];
+    };
+    const asking = (choices: unknown) => read(helms('Which?', { asks: true, choices }));
+    const which = (choices: string[]) => helms('Which?', { asks: true, choices });
+
+    expect(asking(['Every week', 'Only this one'])).toEqual(which(['Every week', 'Only this one']));
+    expect(asking(['1', '2', '3', '4', '5'])).toEqual(which(['1', '2', '3', '4']));
+    // An empty one and one that is there already do not count.
+    expect(asking([' ', 'Yes', 'yes ', 7, 'No'])).toEqual(which(['Yes', 'No']));
+    // A click sends the answer as words of the owner. So nothing in it is hidden from them.
+    const key = `ghp_${'a1'.repeat(18)}`;
+    expect(asking(['Every\n\tweek', `N\u200bo\u202e, ${key}`])).toEqual(
+      which(['Every week', 'No, ghp_[secret]']),
+    );
+    const long = '\u{1f600}'.repeat(200);
+    expect(asking([long, 'No'])).toEqual(which(['\u{1f600}'.repeat(120), 'No']));
+    // Two that are equal after the cut are one, and the question stays without a choice then.
+    for (const bad of [
+      [long, `${long}!`],
+      ['Yes'],
+      ['Yes', ''],
+      [],
+      'Yes',
+      { 0: 'Yes', 1: 'No' },
+    ]) {
+      expect(asking(bad), JSON.stringify(bad)).toEqual(helms('Which?', { asks: true }));
+    }
+    // Only a question of Helm has answers to choose from.
+    const choices = ['Yes', 'No'];
+    expect(read(helms('Done.', { choices }))).toEqual(helms('Done.'));
+    expect(read({ ...mine('Hm.'), asks: true, choices })).toEqual(mine('Hm.'));
+    expect(read({ ...forges('Hm.'), asks: true, choices })).toEqual(forges('Hm.'));
+  });
+
   it('takes a comment of an agent that it does not know for one of the owner', () => {
     const root = projects();
     putBoard(root, {
@@ -2724,6 +2763,36 @@ describe('settle', () => {
     expect(known('thing', root).tasks).toEqual(after(changed).tasks);
     // Helm has answered, so nothing waits.
     expect(waiting(known('thing', root).tasks)).toEqual([]);
+  });
+
+  it('puts the answers to choose from beside a question, and beside no other words', () => {
+    const root = projects();
+    const asked = [1, 2, 3].map((id) => old(id, { notes: [mine('Hm.')] }));
+    putBoard(root, { tasks: asked, last: null });
+    const choices = ['Every week', 'Only this one'];
+
+    const { changed } = settle(
+      'thing',
+      [
+        decision(1, { reply: 'Which weeks?', asks: true, choices }),
+        decision(2, { reply: 'Which name?', asks: true, choices: [] }),
+        decision(3, { reply: 'It is first now.', choices }),
+      ],
+      asked,
+      'claude',
+      root,
+    );
+
+    const said = after(changed).tasks.map(({ notes }) => notes?.at(-1));
+    expect(said).toEqual([
+      { at: date, text: 'Which weeks?', by: 'helm', asks: true, choices },
+      { at: date, text: 'Which name?', by: 'helm', asks: true },
+      { at: date, text: 'It is first now.', by: 'helm' },
+    ]);
+    expect(known('thing', root).tasks).toEqual(after(changed).tasks);
+    // The answer that the owner chose is a comment like any other, and Helm reads it next.
+    after(comment('thing', 1, 'Every week', root));
+    expect(waiting(known('thing', root).tasks).map(({ id }) => id)).toEqual([1]);
   });
 
   it('leaves alone what Helm was not asked about, and what the owner wrote under meanwhile', () => {

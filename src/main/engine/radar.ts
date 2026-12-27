@@ -150,8 +150,8 @@ export async function unchanged(
     root = projectsRoot,
     now = new Date(),
     looks = LOOKS,
-    fetch = newest,
-  }: { root?: string; now?: Date; looks?: readonly Look[]; fetch?: typeof newest } = {},
+    pull = newest,
+  }: { root?: string; now?: Date; looks?: readonly Look[]; pull?: typeof newest } = {},
 ): Promise<boolean> {
   const project = find(name, root);
   const folder = path.join(root, project?.name ?? '');
@@ -164,7 +164,7 @@ export async function unchanged(
     // What is on this Mac first. Only when that is the same, GitHub is asked.
     if (askedOf(project, folder, root) !== read.asked) return false;
     const clone = path.join(folder, 'repo');
-    const at = await withCloneLock(clone, () => fetch(clone));
+    const at = await withCloneLock(clone, () => pull(clone));
     if (!at.ok || at.commit !== read.commit) return false;
     return foundOf(await Promise.all(looks.map((one) => one(project, folder)))) === read.found;
   } catch {

@@ -518,7 +518,8 @@ describe('claude', () => {
       );
       expect((await claude(job, program.bin)).week).toBeNull();
     }
-  });
+    // Each case starts a stand-in of its own, and macOS looks at a new program before its first start.
+  }, 30_000);
 
   it('names no time for a limit whose time is no time', async () => {
     for (const resetsAt of ['tomorrow', -5, 0, 1e300, Number.NaN]) {
@@ -645,7 +646,8 @@ describe('claude', () => {
     // These are about the one job, and the next one can go well.
     expect((await failure(named('invalid_request'), refused)).out).toBeUndefined();
     expect((await failure({ ...refused, api_error_status: 400 })).out).toBeUndefined();
-  });
+    // Each case starts a stand-in of its own, and macOS looks at a new program before its first start.
+  }, 30_000);
 
   it('takes nothing of that from words, which can be the ones of a model', async () => {
     const wrote = 'The page says "usage limit reached", error 429.';

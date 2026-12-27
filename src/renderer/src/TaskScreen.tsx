@@ -20,7 +20,7 @@ import {
 } from './planning';
 import { to } from './route';
 import { Standing } from './Standing';
-import { hint } from './steering';
+import { hint, wait } from './steering';
 import { day } from './telling';
 import { spot, useTyped, without } from './typed';
 import { Next, Work } from './Work';
@@ -186,6 +186,12 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   };
 
   const canLook = Boolean(ai.models) && !busy.helm && !busy.reading;
+
+  // The question of Helm that waits for the user. Forge or Beacon can have written since then.
+  const question =
+    !task.closed && wait(task, helm?.waits ?? []) === 'you'
+      ? task.notes?.findLast((note) => note.by === 'helm')
+      : undefined;
 
   return (
     <>
@@ -432,6 +438,22 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                     {paragraphs(note.text).map((text, m) => (
                       <p key={m}>{text}</p>
                     ))}
+                    {note === question && note.choices && (
+                      <div className="answers" role="group" aria-label="Answers to choose from">
+                        {note.choices.map((answer) => (
+                          // What the user began to write below stays: the click did not send it.
+                          <button
+                            key={answer}
+                            type="button"
+                            className="button"
+                            disabled={locked}
+                            onClick={() => void acts.comment(id, answer)}
+                          >
+                            {answer}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ol>
