@@ -790,13 +790,18 @@ async function reread(
   }
 }
 
-/** How a script of a project ended on the repo without any change, by folder, script and commit. */
-const alone = new Map<string, { failed: boolean; out: string | null }>();
+/**
+ * How a script of a project ended on the repo without any change, by folder, script and commit. It
+ * holds for an hour. A script can fail there once for a reason that passes, such as a network that
+ * was away, and must not be set aside on every later change for that.
+ */
+const alone = new Map<string, { failed: boolean; out: string | null; until: number }>();
+const ALONE = 60 * 60_000;
 
 /**
  * True when a script of the project fails on the repo without the change of a task too: on the
- * commit that the work folder of the task began from. It is run there once for each commit
- * while the app runs, with no AI. For a script that fails so, the board gets a task to repair it.
+ * commit that the work folder of the task began from. It is run there once an hour at most for each
+ * commit, with no AI. For a script that fails so, the board gets a task to repair it.
  */
 async function failsAlone(
   project: Project,
@@ -828,6 +833,7 @@ async function failsAlone(
   }
   if (!base) return false;
   const key = [folder, script, base].join('\n');
+  for (const [one, { until }] of alone) if (until <= Date.now()) alone.delete(one);
   let known = alone.get(key);
   if (!known) {
     const end = await io.check((to) => copy(adminOf(clone, id), workOf(folder, id), to, base), {
@@ -836,7 +842,7 @@ async function failsAlone(
     const step = end.ran ? end.steps.find((one) => one.name === script) : undefined;
     // A run that did not get to the script says nothing of it.
     if (!step) return false;
-    known = { failed: !step.ok, out: step.out };
+    known = { failed: !step.ok, out: step.out, until: Date.now() + ALONE };
     alone.set(key, known);
   }
   if (known.failed && task.forged?.ok) {

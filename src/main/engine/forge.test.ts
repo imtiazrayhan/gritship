@@ -1549,6 +1549,37 @@ describe('a check that fails without the change too', () => {
     expect(repair(at)).toHaveLength(1);
   });
 
+  it('is run there again after an hour, so that one bad moment hides no check for good', async () => {
+    const at = projects([old(1), old(2), old(3)]);
+    let bad = true;
+    // The test needs a network, and there was none when it ran on the repo without the change.
+    const run = scripts((name, readme) =>
+      name === 'test' && (bad || readme === changed) ? 'no network' : null,
+    );
+    const io = { root: at.root, models, check: run.check, ask: tools().ask };
+    const clock = vi.spyOn(Date, 'now');
+    const start = Date.now();
+    try {
+      await work('thing', 1, io);
+      bad = false;
+      clock.mockImplementation(() => start + 59 * 60_000);
+      await work('thing', 2, io);
+      expect(run.runs.map((one) => one.only)).toEqual([null, ['test'], null]);
+
+      clock.mockImplementation(() => start + 61 * 60_000);
+      await work('thing', 3, io);
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(run.runs.slice(3, 5).map((one) => one.only)).toEqual([null, ['test']]);
+    const failed = { name: 'test', ok: false, secs: 1, out: 'no network' };
+    expect(at.task(2)?.forged).toMatchObject({
+      checks: { steps: [ok('lint'), { ...failed, alone: true }, ok('build')] },
+    });
+    expect(at.task(3)?.forged).toMatchObject({ checks: { steps: [ok('lint'), failed] } });
+  });
+
   it('does not hide a check that fails because of the change', async () => {
     const at = projects();
     // lint fails on every copy. The test fails on the change alone, until the link is /help.
