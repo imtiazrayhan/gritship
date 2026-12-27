@@ -36,6 +36,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Temporary: measures the race, and goes with the next commit.
+      - run: git version; for m in default default off off; do node .github/race-probe.mjs $m & done; wait
       - run: npm run lint
       # Vitest leaves one core free by itself. This runner has two, so the test files would run one
       # after the other.
