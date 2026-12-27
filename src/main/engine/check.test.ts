@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRINTED } from './board';
 import {
   auditGate,
@@ -1809,18 +1809,36 @@ describe.skipIf(!online)('gate', () => {
   });
 
   it('opens to the registry of npm when it is given no other host', async () => {
+    const far = await serving('far');
     const door = await gate();
+    // A test asks nothing of the internet: a call that leaves this Mac ends at a server on it.
+    const connect = net.connect.bind(net) as (port: number, ...rest: unknown[]) => net.Socket;
+    const left: unknown[][] = [];
+    const calls = vi.spyOn(net, 'connect').mockImplementation(((
+      port: number,
+      ...rest: unknown[]
+    ) => {
+      if (rest[0] === '127.0.0.1') return connect(port, ...rest);
+      left.push([port, ...rest]);
+      return connect(far.port, '127.0.0.1');
+    }) as typeof net.connect);
 
     try {
-      // No tunnel to the registry is opened here: a test asks nothing of the internet.
+      const ask = 'CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n';
+      expect(await through(door.port, ask, 'hello')).toBe(
+        'HTTP/1.1 200 Connection Established\r\n\r\nfar:hello',
+      );
       expect(await through(door.port, 'CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
       expect(await through(door.port, 'CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n')).toBe(
         'HTTP/1.1 403 Forbidden\r\n\r\n',
       );
+      expect(left).toEqual([[443, 'registry.npmjs.org']]);
     } finally {
+      calls.mockRestore();
       door.close();
+      far.close();
     }
   });
 });
