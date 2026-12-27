@@ -48,15 +48,25 @@ function start(
   const folder = path.join(root, project.name);
   mark(folder, {});
   const reading = turn(() => {
+    // Removed while it waited, and added again: the new one has a reading of its own.
+    const there = find(project.name, root);
+    if (there && there.added !== project.added) {
+      return Promise.resolve({ ok: false, why: 'unknown', detail: null });
+    }
     mark(folder, { now: 'reading' });
     return readProject(project.name, { ...io.read, root });
   })
     .then((did) => {
+      if (!own()) return did;
       if (did.ok) goOn(project, folder, root, io);
       else mark(folder, null);
       return did;
     })
-    .finally(() => starting.delete(folder));
+    .finally(() => {
+      if (own()) starting.delete(folder);
+    });
+  /** False once a later start of the same folder took the place of this one. */
+  const own = () => starting.get(folder) === reading;
   starting.set(folder, reading);
   return reading;
 }

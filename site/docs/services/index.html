@@ -231,7 +231,7 @@ gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</c
       <p>GritShip writes the lists and the mails to no file. It keeps <a href="/docs/files-on-your-mac#services">the switches</a>, and of a run how many entries the agent got, or why it got none. Of the live page it keeps the four numbers that the screen names. It keeps this for the last run of each agent, for the runs in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>, and in <code>helm.json</code> for the runs in <a href="/docs/files-on-your-mac#helm">the last rounds of Helm</a>. What an agent writes about an entry is in its tasks and in what it said about its run. But agy keeps a record of each job on your Mac, with all that the agent got: see <a href="/docs/files-on-your-mac#never">What GritShip never keeps</a>.</p>
 
       <h2 id="messages">What the screen can say</h2>
-      <p>After a run, the screen of the agent has one line for each list, one for the mails, and one for the live page. For Radar they are in a part below its runs that you open.</p>
+      <p>After a run, the screen of the agent has one line for each list, one for the mails, and one for the live page. They are in a part below its runs that you open.</p>
       <dl class="says">
         <div>
           <dt>“Radar got 3 failed runs from GitHub.”</dt>
@@ -277,7 +277,7 @@ gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</c
           <dd>GitHub limits how much an account may ask in an hour. The next run tries again.</dd>
         </div>
         <div>
-          <dt>“gh could not reach GitHub.”</dt>
+          <dt>“GritShip got no connection to GitHub.”</dt>
           <dd>Your Mac was offline, or GitHub was.</dd>
         </div>
         <div>
@@ -289,7 +289,7 @@ gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</c
           <dd>The answer did not have the form that GritShip knows. An old or a very new <code>gh</code> can be the reason.</dd>
         </div>
         <div>
-          <dt>“gh ended without a list, and GritShip cannot tell why.”</dt>
+          <dt>“GritShip cannot tell why.”</dt>
           <dd>Something else went wrong. It is tried again before the next run.</dd>
         </div>
       </dl>

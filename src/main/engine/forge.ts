@@ -86,7 +86,7 @@ import {
 } from './pictures';
 import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
-import { open, type Form } from './pull';
+import { inert, open, type Form } from './pull';
 import { altered, listed, pack, uses, type Shown } from './reading';
 import { redact } from './redact';
 import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
@@ -700,6 +700,13 @@ const asking =
 const directed = (folder: string, request: string, worker: Worker) =>
   [request, told(folder, worker, false)].filter(Boolean).join('\n\n');
 
+/**
+ * The agent that a task is with now. A change stays with the one that made it, also when its task
+ * became one for the other. Forge writes no name into its changes.
+ */
+const makerOf = (task: Task): Worker =>
+  task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
+
 const skillFor = (worker: Worker) => (worker === 'beacon' ? 'content' : 'forge');
 const markWorker = (worker: Worker) => (worker === 'beacon' ? ({ worker: 'beacon' } as const) : {});
 
@@ -732,6 +739,8 @@ async function attempt(
       edit: true,
       minutes: 20,
       skill: skillFor(worker),
+      // A new page has to fit the others of its kind, and its task seldom names one of them.
+      ...(worker === 'beacon' && { names: true }),
     },
     async () => {
       mark = await make(clone, work, id, commit);
@@ -1659,7 +1668,7 @@ async function send(folder: string, task: Task): Promise<Pushed> {
     if (secret) return fail('secret', secret);
     // A change that was committed at an earlier push is not committed again.
     if ((await said(['write-tree'])) !== (await said(['rev-parse', 'HEAD^{tree}']))) {
-      await said(['commit', '--quiet', '-m', task.title]);
+      await said(['commit', '--quiet', '-m', inert(task.title)]);
     }
     const sha = commitName(await said(['rev-parse', '--verify', 'HEAD^{commit}']));
     if (!sha) throw new Error('git did not name the commit.');
@@ -1784,7 +1793,9 @@ async function release(
     // A page that gives no answer now cannot show later that the release broke it.
     if (!(await io.look(url))) return not('down');
     // Seen before the release, so that the change has no say in what its own test may reach.
-    const reach = stateOf(folder).script ? await io.hosts(url) : null;
+    // Without all of them the script could fail on a site that is fine, and undo a good release.
+    const reach = stateOf(folder).script ? await io.hosts(url).catch(() => undefined) : null;
+    if (reach === undefined) return not('down');
     // The owner stopped the project while the page was looked at, where no program runs that
     // a stop could end. Asked here, the last moment before the main branch is written. After
     // that the watch goes on whatever the owner stops: it is what undoes a release that broke.
@@ -1950,7 +1961,7 @@ async function undo(
           '-p',
           commit,
           '-m',
-          `Revert "${task.title}"`,
+          `Revert "${inert(task.title)}"`,
           '-m',
           `This reverts commit ${commit}.`,
           '-m',
@@ -2072,7 +2083,7 @@ function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Pro
   const folder = path.join(root, project.name);
   const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
   // The agent that made the change corrects it.
-  const worker: Worker = task?.forged?.worker ?? (task ? workerOf(task) : 'forge');
+  const worker: Worker = task ? makerOf(task) : 'forge';
   const at = ready(io, worker);
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
@@ -2168,7 +2179,7 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
   if (!project) return Promise.resolve(no('unknown'));
   const folder = path.join(at.root, project.name);
   const task = boardOf(project.name, at.root).tasks.find((one) => one.id === id);
-  const worker: Worker = task?.forged?.worker ?? (task ? workerOf(task) : 'forge');
+  const worker: Worker = task ? makerOf(task) : 'forge';
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
   if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
@@ -2200,7 +2211,7 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
   if (!project) return Promise.resolve(no('unknown'));
   const folder = path.join(root, project.name);
   const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
-  const worker: Worker = task?.forged?.worker ?? (task ? workerOf(task) : 'forge');
+  const worker: Worker = task ? makerOf(task) : 'forge';
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
   if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
@@ -2372,7 +2383,7 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   const folder = path.join(root, project.name);
   const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
   if (!task) return no('gone');
-  const worker: Worker = task.forged?.worker ?? workerOf(task);
+  const worker: Worker = makerOf(task);
   if (going.has(slotOf(folder, worker))) {
     const label = worker === 'beacon' ? 'Beacon' : 'Forge';
     return no('failed', `${label} is at work. Its change can go when it is done.`);

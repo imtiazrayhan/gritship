@@ -6,14 +6,14 @@ import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
-import { dayOf, failing, filed, runsOf, type Push, type Standing } from './counting';
+import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
 import { working, type Facts, type Said, type State } from './desk';
 import { currentLocale } from './locale';
 import { clock } from './planning';
 import { blocked, follows, promise, READING } from './reading';
 import { whoIs, type Who } from './route';
 import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
-import { again, numbered as named, result, soon, when } from './telling';
+import { again, isToday, numbered as named, result, soon, when } from './telling';
 
 const form = (day: Date | number, how: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(currentLocale(), how).format(day);
@@ -23,10 +23,12 @@ const dated = (day: Date | number) => form(day, { day: 'numeric', month: 'long' 
 export const today = (now = new Date()): string =>
   `${form(now, { weekday: 'long' })}, ${dated(now)}`;
 
-/** From one day to another: "12 to 25 December". */
+/** From one day to another: "12 to 25 December", or "December 12 to December 25". */
 export function span(from: number, to: number): string {
   const same = new Date(from).getMonth() === new Date(to).getMonth();
-  return `${same ? new Date(from).getDate() : dated(from)} to ${dated(to)}`;
+  // A number alone reads well only where the month comes after it.
+  const short = same && /^\d/.test(dated(from));
+  return `${short ? new Date(from).getDate() : dated(from)} to ${dated(to)}`;
 }
 
 /** The chart of the pushes for a user who does not see it. */
@@ -90,12 +92,12 @@ export function digest(log: readonly Entry[] | null, now = new Date()): string |
   for (const entry of recent) {
     if (entry.did === 'ended') {
       if (entry.pull) prs++;
-      else if (entry.end === 'pushed' || entry.end === 'released') pushed++;
+      else if (PUSHED.includes(entry.end)) pushed++;
     } else if (entry.did === 'ran' && entry.ran.ok) {
       tasks += entry.ran.added;
     } else if (entry.did === 'sought' && entry.ran.ok) {
       drafts += entry.ran.added;
-    } else if (entry.did === 'answered') {
+    } else if (entry.did === 'answered' && !entry.asks) {
       answers++;
     }
   }
@@ -193,7 +195,7 @@ export function about({ id, forged }: Task): string {
 function moment(at: string, now: Date): string {
   const text = when(at, now);
   if (text === 'Yesterday') return 'yesterday';
-  return `${/^\d\d:/.test(text) ? 'at' : 'on'} ${text}`;
+  return `${isToday(at, now) ? 'at' : 'on'} ${text}`;
 }
 
 /** What an agent does now, or did last. Empty until the app said it. */
@@ -250,7 +252,7 @@ export function lately(
 /** True while an agent works. */
 export function atWork(who: Who, state: State): boolean {
   const works = working(state);
-  if (typeof who === 'number') return works.own?.id === who;
+  if (typeof who === 'number') return works.own.some(({ id }) => id === who);
   if (who === 'forge') return works.forge !== null;
   if (who === 'beacon') return works.beacon || works.beaconWork !== null;
   return works[who];

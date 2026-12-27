@@ -470,6 +470,23 @@ describe('run', () => {
     expect(known('thing', root, noon)).toEqual(signal);
   });
 
+  it('counts the room by the day on which the run ended, also after midnight', async () => {
+    const root = projects();
+    put(root, { drafts: [old(1, { added: noon.toISOString() })], last: null });
+    let clock = new Date(2026, 11, 25, 23, 55);
+    const ai = tools();
+    const ask = (job: Job) => {
+      clock = new Date(2026, 11, 26, 0, 5);
+      return ai.ask(job);
+    };
+
+    const signal = await run('thing', { root, models: both, ask, now: () => clock, log: quiet });
+
+    // The two of this run. The one of the day before takes no room of the new day.
+    expect(signal.room).toBe(PER_DAY - 2);
+    expect(signal.room).toBe(known('thing', root, clock).room);
+  });
+
   it('asks for an answer of a fixed shape, with no kind of person but the two', async () => {
     const root = projects();
     const ai = tools();

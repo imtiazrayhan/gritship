@@ -1,10 +1,20 @@
 // The list of the tasks, as text without a window: its rows and where they lead, its views, and
 // what it says when it is empty.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Forged, Task } from '../../shared/board';
 import type { Screen } from './desk';
 import { filterTasks, steady, TasksScreen } from './TasksScreen';
+
+// There is no window here to press in, so a screen can begin with what a press left: the state that
+// begins with the first value begins with the second.
+const { left } = vi.hoisted(() => ({ left: new Map<unknown, unknown>() }));
+vi.mock('react', async (real) => {
+  const react = await real<typeof import('react')>();
+  const useState = (first: unknown) => react.useState(left.has(first) ? left.get(first) : first);
+  return { ...react, useState };
+});
+beforeEach(() => left.clear());
 
 const at = '2026-12-20T08:00:00.000Z';
 const ran = { ok: true, at, by: 'claude', added: 1, summary: '' };
@@ -112,6 +122,25 @@ describe('the tasks', () => {
     expect(drawn('open', many)).toContain('Show 3 more');
   });
 
+  it('shows all rows only in the view in which the user asked for them', () => {
+    const shut = { closed: { at, as: 'done' } } as const;
+    const many = Array.from({ length: 50 }, (_, n) => task(n + 1, n < 25 ? {} : shut));
+    left.set(false, 'open');
+    expect(rows(drawn('open', many))).toHaveLength(25);
+    expect(rows(drawn('closed', many))).toHaveLength(20);
+    expect(drawn('closed', many)).toContain('Show 5 more');
+  });
+
+  it('uses a quick filter only in a view that shows its button', () => {
+    const lit = (html: string) =>
+      [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map(([, text]) => text);
+    left.set('all', 'needs-you');
+    expect(rows(drawn('open')).map(([, id]) => id)).toEqual(['2']);
+    expect(lit(drawn('open'))).toEqual(['Needs you']);
+    expect(rows(drawn('closed')).map(([, id]) => id)).toEqual(['7', '6']);
+    expect(lit(drawn('closed'))).toEqual(['All']);
+  });
+
   it('renders search box, filter chips, and inline quick Done/Dismiss buttons on open tasks', () => {
     const html = renderToStaticMarkup(
       <TasksScreen
@@ -157,6 +186,17 @@ describe('the tasks', () => {
     expect(filterTasks(open, tasks, facts, '', 'p1').map((t) => t.id)).toEqual([1]);
     expect(filterTasks(open, tasks, facts, '', 'needs-you').map((t) => t.id)).toEqual([2]);
     expect(filterTasks(open, tasks, facts, '', 'from:Beacon').map((t) => t.id)).toEqual([4]);
+  });
+
+  it('lists under Forge-ready only what Forge does: code tasks', () => {
+    const all = [
+      task(1, { auto: true }),
+      task(2, { auto: true, kind: 'content' }),
+      task(3, { auto: false }),
+      task(4, { auto: true, kind: 'code' }),
+    ];
+    const facts = { board: board(all) } as unknown as Screen['state']['facts'];
+    expect(filterTasks(all, all, facts, '', 'auto').map((t) => t.id)).toEqual([1, 4]);
   });
 
   it('keeps the place of each row, also of one that left the list, and puts a new one last', () => {

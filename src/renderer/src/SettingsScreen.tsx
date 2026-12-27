@@ -332,6 +332,8 @@ export function SettingsScreen({ desk, state, ai }: Screen) {
                 turn={acts.turn}
               />
             )}
+            {/* A turn of a switch says nothing when it worked. */}
+            <Said line={said.helm?.problem ? said.helm : null} />
             <Mail
               connections={mail}
               busy={doing.mail ?? null}

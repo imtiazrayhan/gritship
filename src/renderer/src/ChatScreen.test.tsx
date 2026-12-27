@@ -121,6 +121,22 @@ describe('ChatScreen', () => {
       expect(came(led(began, 'forge'))).toEqual(['Forge began on task 22 | Show task 22']);
     });
 
+    it('links each draft that a run of Signal wrote to the view that has it', () => {
+      const draft = (id: number, as?: string) => ({
+        ...{ id, subject: `Subject ${id}`, site: 'a.example', added: at(25, '13:20') },
+        ...(as && { closed: { at: at(25, '13:30'), as } }),
+      });
+      const html = led({ did: 'ran', ended: at(25, '13:20') }, 'signal', {
+        signal: { drafts: [draft(1), draft(2, 'sent'), draft(3, 'dismissed')] },
+      });
+      const links = [...html.matchAll(/href="([^"]*drafts[^"]*)"/g)].map(([, to]) => to);
+      expect(links.sort()).toEqual([
+        '#/p/thing/drafts/1',
+        '#/p/thing/drafts/2?tab=sent',
+        '#/p/thing/drafts/3?tab=dismissed',
+      ]);
+    });
+
     it('says that a run goes on, and then lists what it added', () => {
       expect(came(led({ did: 'ran' }))).toEqual(['Working | Radar runs now']);
       const tasks = [
@@ -199,12 +215,12 @@ describe('ChatScreen', () => {
       { id: 2, who: 'beacon', at: at(25, '13:04'), text: 'Write for founders.' },
       { id: 3, who: 2, at: at(24, '10:00'), text: 'Read the issues first.' },
     ];
-    const beside = (who: unknown) =>
+    const beside = (who: unknown, kept: object[] | null = directions) =>
       /<h2[^>]*>Directions for .*?<\/section>/.exec(
         drawn(chat([you('13:02', 'How?')], { who }), {
           chats: {
             chats: [chat([you('13:02', 'How?')], { who })],
-            directions,
+            directions: kept,
             readable: true,
             limits,
           },
@@ -233,6 +249,13 @@ describe('ChatScreen', () => {
       expect(words(beside('forge'))).toEqual([
         'Directions for Forge',
         'None. Tell Forge in a chat how to work from now on, and it is kept here.',
+      ]);
+    });
+
+    it('are not said to be none when their file cannot be read', () => {
+      expect(words(beside('radar', null))).toEqual([
+        'Directions for Radar',
+        'The file directions.json in the folder of this project cannot be read, so the agents work without your directions. Correct the file or move it away.',
       ]);
     });
 

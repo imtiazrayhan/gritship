@@ -11,7 +11,7 @@ import type { Release, Turned, Unturned } from '../../shared/release';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { halted } from './exec';
-import { ask, only, visit, type Asking } from './outer';
+import { ask, Inner, only, visit, type Asking } from './outer';
 import { find } from './profile';
 import { projectsRoot, target } from './project';
 
@@ -134,7 +134,8 @@ export async function online(url = 'https://github.com/', timeout = 10_000): Pro
 
 /**
  * Where a page sends a visitor on to, or null when it sends the visitor nowhere. No machine in
- * the network of this Mac is asked: a site can name one as its next page.
+ * the network of this Mac is asked: a site can name one as its next page. It throws when the page
+ * gave no answer: nobody knows then where it leads.
  */
 export async function onward(
   url: string,
@@ -143,15 +144,17 @@ export async function onward(
 ): Promise<string | null> {
   try {
     return (await ask(url, { timeout, known })).onward;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof Inner) return null;
+    throw error;
   }
 }
 
 /**
  * The hosts that a visitor of a page gets to, each with its port of https: the one of the
  * address, and each one that the site sends the visitor on to. The test of the owner reaches
- * these and no other. So a host of a network at home is left out, whatever the site says.
+ * these and no other. So a host of a network at home is left out, whatever the site says. It
+ * throws when one of the pages gave no answer.
  */
 export async function hosts(url: string, ask = onward): Promise<string[]> {
   const found = new Set<string>();

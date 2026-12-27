@@ -38,6 +38,15 @@ function words({ does, on }: Action): Pick<Deed, 'does' | 'on'> {
 }
 
 /**
+ * The name of the agent of the owner that works. Its tool says only that one does. The page knows
+ * which ones run, and with two of them nobody knows whose tool it is.
+ */
+function ownName(state: State): string {
+  const [one, second] = working(state).own;
+  return one && !second ? one.name : 'Your agent';
+}
+
+/**
  * What the agents of the project do at this moment, as their AI tools say it, one for each
  * agent. With `only`, what that agent does alone. Empty while no tool says anything.
  */
@@ -48,8 +57,7 @@ export function deeds(state: State, only?: Who): Deed[] {
   return ORDER.flatMap((who) => {
     const action = acting[who];
     if (!action || (only && who !== only)) return [];
-    // The tool says only that an agent of the owner works. The page knows which one runs.
-    const name = who === 'own' ? (working(state).own?.name ?? 'Your agent') : NAMES[who];
+    const name = who === 'own' ? ownName(state) : NAMES[who];
     return [{ who, name, ...words(action) }];
   });
 }

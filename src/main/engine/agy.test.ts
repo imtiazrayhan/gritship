@@ -442,6 +442,15 @@ describe('answer', () => {
     expect(() => answer('{"event":"result","resu')).toThrow(/no answer/);
   });
 
+  it('shows none of the lines of a job that was cut off', () => {
+    const step = JSON.stringify({ event: 'step_update', step_update: { text_delta: 'Hello' } });
+
+    expect(() => answer(`${step}\n{"event":"step_up`, '', 124)).toThrow(
+      /^agy gave no answer \(exit 124\): $/,
+    );
+    expect(() => answer(`${step}\n`, 'the network is down', 1)).toThrow(/: the network is down$/);
+  });
+
   /** Why agy can do no job now, by the failure that `answer` throws. */
   const out = (...given: Parameters<typeof answer>) => {
     try {
@@ -934,6 +943,37 @@ describe('proven', () => {
     expect(count.runs).toBe(6);
     expect(record(state).ok).toBe(true);
     expect(await proven(state, bin, never)).toBeNull();
+  });
+
+  it('tests a version once for two jobs that begin together', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const count = { runs: 0 };
+    const run = safe(count);
+
+    const both = await Promise.all([proven(state, bin, run), proven(state, bin, run)]);
+
+    expect(both).toEqual([null, null]);
+    expect(count.runs).toBe(6);
+  });
+
+  it('tests a version itself when the job that it waited for could not', async () => {
+    const { bin } = stand();
+    const state = temp('gritship-state-');
+    const count = { runs: 0 };
+    // Its owner pressed Stop, which says nothing about the other job.
+    const stopped: Run = async () => {
+      throw new Later('agy gave no answer (exit 130): Stopped by user.');
+    };
+
+    const [first, second] = await Promise.allSettled([
+      proven(state, bin, stopped),
+      proven(state, bin, safe(count)),
+    ]);
+
+    expect(first.status).toBe('rejected');
+    expect(second).toEqual({ status: 'fulfilled', value: null });
+    expect(count.runs).toBe(6);
   });
 
   it('tests a new version again', async () => {

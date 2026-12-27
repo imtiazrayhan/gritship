@@ -769,7 +769,9 @@ export async function run(name: unknown, io: Partial<Io> = {}): Promise<Signal> 
     now = { since: at.now().toISOString(), done };
     running.set(folder, now);
   }
-  return signalOf(folder, at.now(), await now.done);
+  const last = await now.done;
+  // The clock is read after the run: it takes minutes, and a new day has room of its own.
+  return signalOf(folder, at.now(), last);
 }
 
 /**

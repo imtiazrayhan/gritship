@@ -114,6 +114,8 @@ describe('Account', () => {
       signature: () => {},
     });
     expect(html).toContain('Default email signature (optional)');
+    // Two lines, and not the letters that stand for a new line in code.
+    expect(html).toContain('placeholder="Best,\nYour Name"');
     expect(html).toContain('Best,\nSam');
     expect(buttons(html)).toContain('Save signature (off)');
   });

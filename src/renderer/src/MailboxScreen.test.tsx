@@ -250,7 +250,7 @@ describe('the conversation that is open', () => {
   it('shows the text of a mail as text: no tag of it is one of the page, and no address is a link', () => {
     const text = 'See <a href="https://evil.example/">here</a>\n<script>alert(1)</script>';
     const html = drawn(box, open, kept(opened([mail({ text })], '<b>Hi</b>')));
-    const talk = /<ol class="body talk">.*<\/ol>/s.exec(html)?.[0] ?? '';
+    const talk = /<ol class="body mails">.*<\/ol>/s.exec(html)?.[0] ?? '';
 
     expect(talk).not.toMatch(/<a |<script/);
     expect(talk).toContain('See &lt;a href=&quot;https://evil.example/&quot;&gt;here&lt;/a&gt;');

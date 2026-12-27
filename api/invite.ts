@@ -97,7 +97,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!answer.ok) {
     // For the owner, in the logs of Vercel: Resend says here what to put right, such as a key
     // that it does not know or a sender whose domain it has not verified.
-    const said = (await answer.text()).slice(0, 300);
+    const said = (await answer.text().catch(() => '')).slice(0, 300);
     console.error(`invite: Resend refused the mail with ${answer.status}: ${said}`);
     return go(FAILED);
   }

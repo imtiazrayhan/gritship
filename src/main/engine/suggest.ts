@@ -73,7 +73,7 @@ function whyOf(error: unknown): Unanswered {
 /** What one engine completes for one phrase. Throws when it gives no list. */
 async function asked(url: string, get: Get): Promise<string[]> {
   // An engine that sends the app on to another address has changed, and is not followed there.
-  const response = await get(url, { redirect: 'error', signal: AbortSignal.timeout(WAIT) });
+  const response = await get(url, { redirect: 'manual', signal: AbortSignal.timeout(WAIT) });
   if (!response.ok) throw new Error(`The engine answered with the status ${response.status}.`);
   const said = await response.text();
   if (said.length > SIZE) throw new Error('The answer of the engine is too long.');

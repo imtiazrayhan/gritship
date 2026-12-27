@@ -66,7 +66,11 @@ function Came({
       chat.who === 'signal'
         ? drafted(signal?.drafts ?? [], led.ended).map((draft) => ({
             key: draft.id,
-            href: to(project.name, { on: 'drafts', tab: 'waiting', id: draft.id }),
+            href: to(project.name, {
+              on: 'drafts',
+              tab: draft.closed?.as ?? 'waiting',
+              id: draft.id,
+            }),
             cells: [<Two title={draft.subject} sub={`Draft for ${draft.site}`} />],
           }))
         : added(board?.tasks ?? [], chat.who, led.ended, led.proposed).map((one) => ({

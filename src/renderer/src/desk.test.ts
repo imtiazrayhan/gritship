@@ -375,6 +375,42 @@ describe('openDesk', () => {
         expect(desk.now().talks, way).toBeUndefined();
       }
     });
+
+    it('drops the mail of a look that began before a connection was removed, and looks again when asked', async () => {
+      const [old, other] = [later<Mailbox>(), later<Mailbox>()];
+      const oldTalk = later<Opened>();
+      const known = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(other.promise);
+      const mailbox = { known, read: () => oldTalk.promise };
+      const mail = { remove: () => Promise.resolve([]) };
+      const desk = openDesk(project, app({ mailbox, mail }));
+      desk.listen(() => {});
+      desk.acts.mailbox();
+      desk.acts.talk('gmail', '77');
+      desk.acts.disconnect('gmail');
+      await settle();
+      // The user comes back to the Mailbox while the old look still goes on.
+      desk.acts.mailbox();
+      expect(known).toHaveBeenCalledTimes(2);
+
+      old.give(listed);
+      oldTalk.give(talk);
+      await settle();
+      expect(desk.now().mailbox).toBeUndefined();
+      expect(desk.now().talks).toBeUndefined();
+      expect(desk.now().doing.mailbox).toBe(true);
+      other.give({});
+      await settle();
+      expect(desk.now().mailbox).toEqual({});
+      expect(desk.now().doing.mailbox).toBeUndefined();
+    });
+  });
+
+  it('knows each agent of the user that runs, also when more than one does', () => {
+    const own = (id: number, running: boolean) => ({ id, name: `Agent ${id}`, running });
+    const agents = { agents: [own(1, false), own(2, true), own(3, true), own(4, false)] };
+    const state = { ...screen({ agents: agents as never }).state, doing: { agent: 4 } };
+    expect(working(state).own.map(({ id }) => id)).toEqual([2, 3, 4]);
+    expect(working(screen().state).own).toEqual([]);
   });
 
   it('asks nothing before somebody listens, looks at its pace, and stops with the last one', async () => {
@@ -776,6 +812,9 @@ describe('openDesk', () => {
       ['task', { on: 'task', id: 1 }, ({ acts }) => acts.pull(1)],
       ['helm', { on: 'agent', who: 'helm' }, ({ acts }) => acts.look()],
       ['helm', { on: 'agent', who: 'beacon' }, ({ acts }) => acts.turn('beacon', true)],
+      ['helm', { on: 'overview' }, ({ acts }) => acts.turn('beacon', true)],
+      ['helm', { on: 'settings' }, ({ acts }) => acts.turn('beacon', true)],
+      ['helm', { on: 'task', id: 1 }, ({ acts }) => acts.look()],
       ['release', { on: 'agent', who: 'forge' }, ({ acts }) => acts.release(true, 'a.example')],
       ['script', { on: 'agent', who: 'forge' }, ({ acts }) => acts.script('test:live')],
       ['services', { on: 'settings' }, ({ acts }) => acts.speed(true, 'a.example')],
@@ -964,6 +1003,40 @@ describe('openDesk', () => {
     expect(desk.now().facts.forge).toEqual({ task: null, step: null });
   });
 
+  // The change stays with the agent that made it, also when its task became one for the other.
+  it('shows the agent that made a change at work on it, whatever the type of the task is now', async () => {
+    const mend = later();
+    const tasks = board(['One', 'Two']);
+    const made = { ok: true, files: [], more: 0 };
+    tasks.tasks[0] = { ...tasks.tasks[0], kind: 'content', forged: made } as unknown as Task;
+    tasks.tasks[1] = {
+      ...tasks.tasks[1],
+      ...{ kind: 'code', forged: { ...made, worker: 'beacon' } },
+    } as unknown as Task;
+    const open = async () => {
+      const desk = openDesk(
+        project,
+        app({
+          board: { known: () => Promise.resolve(tasks) },
+          forge: { mend: () => mend.promise, work: () => mend.promise },
+        }),
+      );
+      desk.listen(() => {});
+      await settle();
+      return desk;
+    };
+    const [content, code, again] = [await open(), await open(), await open()];
+    content.acts.forge(1, 'fix');
+    expect(content.now().facts.forge).toEqual({ task: 1, step: 'checks' });
+    expect(content.now().facts.beacon?.work).toBeUndefined();
+    code.acts.forge(2, 'fix');
+    expect(code.now().facts.beacon?.work).toEqual({ task: 2, step: 'checks' });
+    expect(code.now().facts.forge.task).toBeNull();
+    // New work begins with the agent of the type.
+    again.acts.forge(2, 'code');
+    expect(again.now().facts.forge).toEqual({ task: 2, step: 'code' });
+  });
+
   it('gives what git shows of one file of a change, and says why when nobody could ask', async () => {
     const asked = vi.fn(() => Promise.resolve({ ok: true, text: '+one', cut: false } as object));
     const desk = openDesk(project, app({ forge: { patch: asked } }));
@@ -1137,11 +1210,47 @@ describe('openDesk', () => {
       const forget = vi.fn(() => Promise.resolve(left));
       const desk = openDesk(project, app({ chat: { forget } }));
       desk.listen(() => {});
-      desk.acts.forget(3);
+      desk.acts.forget(3, 7);
       await settle();
       expect(forget).toHaveBeenCalledWith('thing', 3);
       expect(desk.now().facts.chats).toEqual(left);
     });
+
+    it('says in the chat when a direction could not be taken away, until it can', async () => {
+      const forget = vi.fn(() => Promise.reject(new Error('No space is left.')));
+      const desk = openDesk(project, app({ chat: { forget } }));
+      desk.listen(() => {});
+      desk.acts.forget(3, 7);
+      await settle();
+      expect(desk.now().said.chat).toEqual({
+        at: 7,
+        text: 'That did not work: "No space is left.". Try again.',
+      });
+
+      forget.mockResolvedValueOnce({ ...chats(false), directions: [] } as never);
+      desk.acts.forget(3, 7);
+      await settle();
+      expect(desk.now().said.chat).toBeUndefined();
+    });
+  });
+
+  it('says why the folder of a change did not open, until it opens', async () => {
+    const folder = vi.fn(() => Promise.reject(new Error('No application knows it.')));
+    const desk = openDesk(project, app({ forge: { folder } }));
+    desk.listen(() => {});
+    desk.acts.openFolder(4);
+    await settle();
+    expect(desk.now().said.task?.text).toContain('No application knows it.');
+
+    folder.mockResolvedValueOnce(false as never);
+    desk.acts.openFolder(4);
+    await settle();
+    expect(desk.now().said.task?.text).toContain('no longer on disk');
+
+    folder.mockResolvedValueOnce(true as never);
+    desk.acts.openFolder(4);
+    await settle();
+    expect(desk.now().said.task).toBeUndefined();
   });
 
   it('gives the number of a task that was added, and none when it was not', async () => {

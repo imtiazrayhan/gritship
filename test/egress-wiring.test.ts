@@ -16,6 +16,8 @@ const QUIET = new Set([
   ...['node:async_hooks', 'node:child_process', 'node:crypto', 'node:fs', 'node:os', 'node:path'],
   ...['node:stream', 'node:events', 'node:url', 'node:util'],
   ...['react', 'react-dom', 'react-dom/client'],
+  // It draws a screen as a text, for the tests alone.
+  'react-dom/server',
   // Its ways out have names, which are below.
   'electron',
 ]);
@@ -164,7 +166,7 @@ describe('the ways out of the app to other computers', () => {
     expect(of('main/engine/release.ts')).toMatch(
       /function online\(url = 'https:\/\/github\.com\/'[^]*?await fetch\(url, \{\s*method: 'HEAD',\s*redirect: 'manual'/,
     );
-    // An engine that sends the app on to another address is not followed.
-    expect(of('main/engine/suggest.ts')).toMatch(/await get\(url, \{ redirect: 'error'/);
+    // An engine that sends the app on to another address is not followed: its answer comes as it is.
+    expect(of('main/engine/suggest.ts')).toMatch(/await get\(url, \{ redirect: 'manual'/);
   });
 });

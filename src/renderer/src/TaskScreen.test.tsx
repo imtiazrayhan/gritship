@@ -354,6 +354,41 @@ describe('one task', () => {
     expect(texts()).toContain('Send & Ask Helm now');
   });
 
+  it('leads from each task that waits to the next one, and from the last to the first', () => {
+    const own = (id: number, more: Partial<Task> = {}): Task => ({
+      ...task,
+      id,
+      auto: false,
+      ...more,
+    });
+    const next = (id: number, tasks: Task[]) => {
+      const facts = {
+        board: { tasks, last: null, limits: { open: 40, run: 5 } },
+        ...{ helm: { on: true, waits: [] }, forge: { task: null, step: null } },
+        ...{ beacon: null, agents: null, release: null },
+      };
+      const html = renderToStaticMarkup(
+        <TaskScreen
+          {...({
+            desk: { project: { name: 'thing', repo: 'https://github.com/o/thing' }, acts },
+            state: { facts, doing: {}, said: {} },
+            ai: { models: {} },
+          } as unknown as Screen)}
+          id={id}
+        />,
+      );
+      return /href="([^"]*)">Next waiting/.exec(html)?.[1];
+    };
+    const at = (id: number) => `#/p/thing/tasks/${id}`;
+    const three = [own(9), own(10), own(11)];
+    // The list has the newest first.
+    expect([11, 10, 9].map((id) => next(id, three))).toEqual([at(10), at(9), at(11)]);
+    expect(next(9, [own(9)])).toBeUndefined();
+    // One that does not wait any more leads to the first that does.
+    const done = own(10, { closed: { at: '2020-03-06T10:00:00', as: 'done' } });
+    expect(next(10, [own(9), done, own(11)])).toBe(at(11));
+  });
+
   it('says why Forge cannot begin', () => {
     const off = () => pressed.find(({ children }) => children === 'Run Forge on this')?.disabled;
 
@@ -388,6 +423,35 @@ describe('one task', () => {
     expect(drawn(null)).toContain('Looking…');
     expect(drawn(null, { said: { radar: 'It broke.' } })).toContain('It broke.');
     expect(drawn(null, { said: { radar: 'It broke.' } })).not.toContain('Looking…');
+  });
+
+  it('says what came of a look of Helm that was asked for here', () => {
+    const helm = (problem: boolean) => ({ said: { helm: { text: 'Helm looked.', problem } } });
+    expect(drawn({}, helm(false))).toContain('<p class="note">Helm looked.</p>');
+    expect(drawn({}, helm(true))).toContain('<p class="note problem">Helm looked.</p>');
+  });
+
+  it('shows the work of Beacon on its own change after the task became a code task', () => {
+    const facts = {
+      board: { tasks: [{ ...task, kind: 'code', forged: { ...forged, worker: 'beacon' } }] },
+      ...{ helm: { on: true, waits: [] }, forge: { task: null, step: null } },
+      ...{ beacon: { work: { task: 9, step: 'checks' } }, agents: null, release: null },
+    };
+    const html = renderToStaticMarkup(
+      <TaskScreen
+        {...({
+          desk: {
+            project: { name: 'thing', repo: 'https://github.com/o/thing' },
+            acts: { ...acts, stop: () => {} },
+          },
+          state: { facts, doing: {}, said: {} },
+          ai: { models: {} },
+        } as unknown as Screen)}
+        id={9}
+      />,
+    );
+    expect(html).toContain('>Stop all running jobs</button>');
+    expect(html).toContain('GritShip runs the checks of the project on a copy of this change now');
   });
 
   it('shows a Stop button while Forge is working on this task', () => {

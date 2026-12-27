@@ -24,10 +24,16 @@ const known = (agents: number, readable = true) => ({
   limits,
 });
 
-const drawn = (agents: object | null, more: object = {}, on = false, writes = false) =>
+const drawn = (
+  agents: object | null,
+  more: object = {},
+  on = false,
+  writes = false,
+  of: object = project,
+) =>
   renderToStaticMarkup(
     <NewAgentScreen
-      desk={{ project, acts: {} } as unknown as Desk}
+      desk={{ project: of, acts: {} } as unknown as Desk}
       state={
         {
           facts: { agents, helm: { forge: { on }, content: { on: writes } } },
@@ -54,6 +60,14 @@ describe('the screen that adds an agent', () => {
     expect(html).toContain('Accessibility Auditor');
     // Nothing is written yet, so nothing can be added.
     expect(html).toMatch(/<button type="submit" class="button primary" disabled="">Add the agent</);
+  });
+
+  it('offers no recipe that needs a repo for a website without one', () => {
+    const site = { ...project, repo: null, site: 'https://thing.example/' };
+    const html = drawn(known(0), {}, false, false, site);
+    expect(html).not.toContain('GitHub Issue Triager');
+    expect(html).not.toContain('Pricing &amp; Docs Drift');
+    expect(html).toContain('Accessibility Auditor');
   });
 
   it('says it in short when the project has one, and by which rule Helm starts them', () => {

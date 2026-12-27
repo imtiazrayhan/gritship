@@ -61,6 +61,17 @@ describe('summarizeNote', () => {
     });
   });
 
+  it('notifies when a check fails on a change, and stays quiet on one that waits for the owner', () => {
+    const entry = { did: 'ended', at, task: 5, end: 'waits', pull: null } as const;
+
+    expect(summarizeNote('thing', { ...entry, who: 'beacon', failed: 'test' })).toEqual({
+      title: 'thing: Check failed',
+      body: 'The check test failed on the change of Beacon for task 5.',
+      hash: '#/p/thing/tasks/5',
+    });
+    expect(summarizeNote('thing', { ...entry, who: 'forge', failed: null })).toBeNull();
+  });
+
   it('notifies when Helm asks a question and stays quiet on routine answers', () => {
     expect(
       summarizeNote('thing', {

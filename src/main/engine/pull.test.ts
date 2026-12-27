@@ -131,6 +131,15 @@ describe('open', () => {
     expect(Object.keys(env ?? {}).filter((name) => /^(GH|GITHUB)_.*TOKEN$/.test(name))).toEqual([]);
   });
 
+  it('gives the title no mark that GitHub reads, since a merge can make it a commit', async () => {
+    gh({ out: `${repo}/pull/12\n` });
+
+    await open(repo, { ...form, title: 'Fix #12: ask @ada' }, bin);
+
+    const args = calls()[0]?.args ?? [];
+    expect(args[args.indexOf('--title') + 1]).toBe('Fix `#`12: ask `@`ada');
+  });
+
   it('passes the words of a task on letter for letter, and never to a shell', async () => {
     gh({ out: `${repo}/pull/12\n` });
     const title = '--web $(touch /tmp/x) `id` "quoted" \'too\'; rm -rf ~';

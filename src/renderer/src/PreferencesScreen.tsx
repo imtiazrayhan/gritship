@@ -4,8 +4,9 @@ import type { Connection, Form, Service } from '../../shared/mail';
 import type { Prefs } from '../../shared/prefs';
 import { words } from './desk';
 import { Mail } from './Mail';
-import { snag } from './mailing';
-import { Columns, Head, Panel, Switch } from './Parts';
+import { BROKEN, snag } from './mailing';
+import { Columns, Head, Panel, Said, Switch } from './Parts';
+import { trouble } from './reading';
 import { hashOf } from './route';
 import { ToolList } from './ToolsScreen';
 import './settings.css';
@@ -25,6 +26,8 @@ export function PreferencesScreen({
   const [busyMail, setBusyMail] = useState<Service | null>(null);
   const [mailSaid, setMailSaid] = useState<{ at: Service; text: string } | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
+  /** Why the last turn of the switch was not saved. */
+  const [prefsSaid, setPrefsSaid] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialPrefs === null && window.gritship?.prefs) {
@@ -41,10 +44,26 @@ export function PreferencesScreen({
     }
   }, [initialPrefs, initialMail]);
 
+  // The menu bar has the switch too. What names a project is no change of the preferences.
+  useEffect(
+    () =>
+      window.gritship?.events?.onChanged((project) => {
+        if (project !== null) return;
+        void window.gritship.prefs
+          .known()
+          .then(setPrefs)
+          .catch(() => {});
+      }),
+    [],
+  );
+
   const toggleNotifications = async (on: boolean) => {
     setSavingPrefs(true);
+    setPrefsSaid(null);
     try {
       setPrefs(await window.gritship.prefs.notifications(on));
+    } catch (error) {
+      setPrefsSaid(trouble('failed', words(error)));
     } finally {
       setSavingPrefs(false);
     }
@@ -65,27 +84,22 @@ export function PreferencesScreen({
     }
   };
 
+  // `busyMail` stands for a sign-in, and the card says so. These two are done at once.
   const remove = async (service: Service) => {
-    setBusyMail(service);
     setMailSaid(null);
     try {
       setMail(await window.gritship.mail.remove(service));
-    } catch (error) {
-      setMailSaid({ at: service, text: words(error) });
-    } finally {
-      setBusyMail(null);
+    } catch {
+      setMailSaid({ at: service, text: BROKEN });
     }
   };
 
   const signature = async (service: Service, text: string) => {
-    setBusyMail(service);
     setMailSaid(null);
     try {
       setMail(await window.gritship.mail.signature(service, text));
-    } catch (error) {
-      setMailSaid({ at: service, text: words(error) });
-    } finally {
-      setBusyMail(null);
+    } catch {
+      setMailSaid({ at: service, text: BROKEN });
     }
   };
 
@@ -110,6 +124,7 @@ export function PreferencesScreen({
                     turn={(on) => void toggleNotifications(on)}
                   />
                 )}
+                <Said line={prefsSaid ? { text: prefsSaid, problem: true } : null} />
               </div>
             </Panel>
             <Mail

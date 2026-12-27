@@ -498,6 +498,8 @@ export function openGate(
     far.on('close', () => {
       clearTimeout(late);
       if (says && !through) near.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      // The far side can be done before the client has read all that it sent.
+      else if (through) near.destroySoon();
       else near.destroy();
     });
     near.on('close', () => far.destroy());

@@ -316,9 +316,16 @@ export function Rules({
 }
 
 /** Starter recipes for 1-click custom agent creation. */
-export const RECIPES: readonly { label: string; name: string; assignment: string }[] = [
+export const RECIPES: readonly {
+  label: string;
+  name: string;
+  assignment: string;
+  /** Its work is in the issues or the code of a repo, so a website without one has no use for it. */
+  repo?: true;
+}[] = [
   {
     label: 'GitHub Issue Triager',
+    repo: true,
     name: 'Issue triager',
     assignment:
       'Review open GitHub issues, identify reproducible bugs or high-impact user requests, and file concise tasks with clear reproduction steps and acceptance criteria.',
@@ -331,6 +338,7 @@ export const RECIPES: readonly { label: string; name: string; assignment: string
   },
   {
     label: 'Pricing & Docs Drift',
+    repo: true,
     name: 'Docs & pricing check',
     assignment:
       'Compare pricing tiers, feature limits, and setup instructions in docs and marketing pages against the actual codebase. File a task whenever documentation and code disagree.',
@@ -343,18 +351,21 @@ export const RECIPES: readonly { label: string; name: string; assignment: string
   },
   {
     label: 'Unannounced Features',
+    repo: true,
     name: 'Feature news',
     assignment:
       'Compare what the product can do now, in its code and its changelog, with what its public pages and docs say. For each feature that a user would want and that no page names, file a content task that says which page should name it and what it does for the user. Leave out what is switched off or not finished.',
   },
   {
     label: 'Repeated Questions',
+    repo: true,
     name: 'Questions to docs',
     assignment:
       'Read the GitHub issues and customer emails that you may read, and find questions that more than one person asked. Check whether the docs or the site answer each one. When they do not, file a content task with the question in plain words, the page where the answer belongs, and the place in the code that holds the answer. Name no person.',
   },
   {
     label: 'Upgrade Path',
+    repo: true,
     name: 'Upgrade path',
     assignment:
       'Find each place where a user reaches a limit of their plan. Check that the message there says which limit it is and which plan lifts it, that it leads to the prices or the payment, and that the prices page states the same limit. File a task for each place that fails. Do not propose new limits, prices or plans.',

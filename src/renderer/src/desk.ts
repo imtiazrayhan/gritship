@@ -24,7 +24,7 @@ import { untaken } from './chatting';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
-import { refusal, workerOf } from './planning';
+import { makerOf, refusal } from './planning';
 import { trouble } from './reading';
 import type { Place } from './route';
 import { refusal as unmarked, unopened, unsent } from './signaling';
@@ -273,8 +273,8 @@ export interface Acts {
   tell(to: { chat: number } | { who: Named }, words: string): Promise<number | null>;
   /** Has done what an answer waits for with a button. `at` is the moment of that answer. */
   allow(chat: number, at: string): void;
-  /** Takes away one thing that an agent was told for all its runs. */
-  forget(direction: number): void;
+  /** Takes away one thing that an agent was told for all its runs. The chat says why when it did not work. */
+  forget(direction: number, chat: number): void;
 }
 
 export interface Desk {
@@ -316,12 +316,15 @@ type Stays = 'read' | 'radar' | 'beacon' | 'signal' | 'agent' | 'log' | 'answer'
 const STANDS: {
   [K in Exclude<keyof Said, Stays>]: (said: Said[K], place: Place, project: Project) => boolean;
 } = {
-  // The screens with a switch of Helm say why it was not turned, and no other word of Helm.
+  // The screens with a switch of Helm say why it was not turned, and no other word of Helm. A task
+  // has the button that asks Helm to look.
   helm: ({ problem }, place, { repo }) =>
-    place.on === 'agent' &&
-    (place.who === 'helm' ||
-      (problem && (place.who === 'radar' || place.who === 'beacon' || place.who === 'signal')) ||
-      (problem && place.who === 'forge' && repo !== null)),
+    place.on === 'task' ||
+    (problem && (place.on === 'overview' || place.on === 'settings')) ||
+    (place.on === 'agent' &&
+      (place.who === 'helm' ||
+        (problem && (place.who === 'radar' || place.who === 'beacon' || place.who === 'signal')) ||
+        (problem && place.who === 'forge' && repo !== null))),
   task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task',
   tend: ({ at }, place) =>
     at === null ? place.on === 'new-agent' : place.on === 'agent' && place.who === at,
@@ -550,11 +553,33 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     }
   };
 
+  /** How often a mail connection was made or removed here. */
+  let joins = 0;
   /** Takes the mail connections as they are now, after the user made or removed one. */
   const joined = (mail: Connection[]) => {
+    joins++;
     take({ mail });
     // What was read is the mail of an account that may not be connected any more.
     set({ mailbox: undefined, talks: undefined, replies: undefined });
+    // A look that still goes on is at that account too. The next one does not wait for it.
+    const doing = { ...state.doing };
+    delete doing.mailbox;
+    delete doing.talk;
+    set({ doing });
+  };
+  /** An answer about mail, unless the connections changed since it was asked for: then none comes. */
+  const fresh = <T>(ask: Promise<T>): Promise<T> => {
+    const at = joins;
+    return new Promise((done, no) => {
+      ask.then(
+        (answer) => {
+          if (at === joins) done(answer);
+        },
+        (error: unknown) => {
+          if (at === joins) no(error);
+        },
+      );
+    });
   };
 
   const reading = (what: Doing['read'], ask: () => Promise<Read>) =>
@@ -708,7 +733,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         .catch((error: unknown) => ({ ok: false, why: 'failed', detail: words(error) })),
     forge: (id, step) => {
       const task = state.facts.board?.tasks.find((one) => one.id === id);
-      const isBeacon = step !== 'code' && task !== undefined && workerOf(task) === 'beacon';
+      const isBeacon = step !== 'code' && task !== undefined && makerOf(task) === 'beacon';
       const ask = {
         code: app.forge.work,
         checks: app.forge.check,
@@ -811,23 +836,23 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     reveal: (id) =>
       void app.forge.reveal(name, id).then(
         (found) =>
-          found
-            ? null
-            : say('task', {
-                at: id,
-                text: 'The change folder for this task is no longer on disk.',
-              }),
+          say(
+            'task',
+            found
+              ? null
+              : { at: id, text: 'The change folder for this task is no longer on disk.' },
+          ),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
     openFolder: (id) =>
       void app.forge.folder(name, id).then(
         (found) =>
-          found
-            ? null
-            : say('task', {
-                at: id,
-                text: 'The change folder for this task is no longer on disk.',
-              }),
+          say(
+            'task',
+            found
+              ? null
+              : { at: id, text: 'The change folder for this task is no longer on disk.' },
+          ),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
     release: (on, url) =>
@@ -940,14 +965,14 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       // One look at a time: each one signs in to the mail of the user.
       if (state.doing.mailbox) return;
       void act(['mailbox', true], ['mailbox', text], async () =>
-        set({ mailbox: await app.mailbox.known(name) }),
+        set({ mailbox: await fresh(app.mailbox.known(name)) }),
       );
     },
     talk: (service, id) => {
       const key = keyOf(service, id);
       if (state.doing.talk === key) return;
       void act(['talk', key], ['mailbox', text], async () => {
-        const opened = await app.mailbox.read(name, service, id);
+        const opened = await fresh(app.mailbox.read(name, service, id));
         set({ talks: { ...state.talks, [key]: opened } });
       });
     },
@@ -1011,10 +1036,13 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         if (did.ok) take({ chats: did.chats });
         else say('chat', { at: chat, text: untaken(did.why, did.detail) });
       }),
-    forget: (direction) =>
+    forget: (direction, chat) =>
       void app.chat.forget(name, direction).then(
-        (chats) => take({ chats }),
-        () => {},
+        (chats) => {
+          say('chat', null);
+          take({ chats });
+        },
+        (error: unknown) => say('chat', { at: chat, text: failed(error) }),
       ),
   };
 
@@ -1065,8 +1093,8 @@ export interface Works {
   signal: boolean;
   /** The task that Forge works on, or null. */
   forge: number | null;
-  /** The agent of the user that runs, or null. */
-  own: Agent | null;
+  /** The agents of the user that run. A chat can start a second one. */
+  own: Agent[];
   /**
    * True while GritShip reads the project or saves words about it, and until the app said whether
    * it does. A run waits for that.
@@ -1082,7 +1110,7 @@ export function working({ facts, doing }: State): Works {
     beaconWork: facts.beacon?.work?.task ?? null,
     signal: facts.signal?.running === true || doing.signal === true,
     forge: facts.forge.task,
-    own: facts.agents?.agents.find((one) => one.running || one.id === doing.agent) ?? null,
+    own: facts.agents?.agents.filter((one) => one.running || one.id === doing.agent) ?? [],
     reading: doing.read !== undefined || facts.profile === null,
   };
 }

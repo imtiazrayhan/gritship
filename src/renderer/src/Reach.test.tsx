@@ -1,15 +1,22 @@
 // The parts of the drafts of Signal, drawn as text without a window: which buttons a draft has, and
 // that the words of a draft stay words. What the sentences say is tested in signaling.test.ts.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Connection } from '../../shared/mail';
 import type { Draft, Signal } from '../../shared/signal';
 import type { Line } from './beaconing';
 import type { Desk, State } from './desk';
+import * as page from './pressFixture';
 import { Confirm, Letter, Preface } from './Reach';
 import { ABOUT, ABOUT_CONNECTED, CAUTION, FINAL, LAST, split } from './signaling';
 import { SignalScreen } from './SignalScreen';
+
+vi.mock('react', async (real) => (await import('./pressFixture')).holding(await real()));
+vi.mock('react/jsx-dev-runtime', async (real) =>
+  (await import('./pressFixture')).keeping(await real()),
+);
+beforeEach(page.reset);
 
 const ai: AiState = {
   claude: {
@@ -298,6 +305,53 @@ describe('Reach', () => {
     expect(buttons(html)).toContain('Copy');
     expect(html).toContain('href="#/p/thing/drafts/2"');
     expect(html).toContain('Next draft →');
+  });
+});
+
+describe('the form of a draft', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const letter = (connections: Connection[], one = draft(1), project = 'thing') => (
+    <Letter
+      {...{ project, draft: one, connections, last: null, locked: false, posted: undefined }}
+      mail={() => {}}
+      page={() => {}}
+      mark={() => {}}
+      edit={async () => true}
+      send={() => {}}
+    />
+  );
+
+  it('offers the signature of each connection by its name, and none after one is there', async () => {
+    const [ofGmail, ofResend] = [
+      { ...gmail, signature: 'Best,\nSam' },
+      { ...resend, signature: 'Sam of Example' },
+    ];
+    const all = letter([ofGmail, ofResend]);
+    page.drawn(all);
+    await page.press('Edit');
+    expect(buttons(page.drawn(all)).filter((text) => text.startsWith('Add'))).toEqual([
+      'Add Gmail signature',
+      'Add Resend signature',
+    ]);
+    await page.press('Add Resend signature');
+    expect(buttons(page.drawn(all)).filter((text) => text.startsWith('Add'))).toEqual([]);
+    expect(page.part('textarea')['value']).toBe(`${draft(1).body}\n\nSam of Example`);
+    await page.press('Cancel');
+    page.drawn(letter([ofGmail, resend]));
+    await page.press('Edit');
+    // With one there is nothing to tell apart.
+    expect(buttons(page.drawn(letter([ofGmail, resend])))).toContain('Add signature');
+    await page.press('Cancel');
+  });
+
+  it('says that it copied only the words that it copied', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    page.drawn(letter([]));
+    await page.press('Copy');
+    expect(buttons(page.drawn(letter([])))).toContain('Copied');
+    const edited = page.drawn(letter([], draft(1, { body: 'Hello again.' })));
+    expect(buttons(edited)).toContain('Copy');
+    expect(buttons(edited)).not.toContain('Copied');
   });
 });
 

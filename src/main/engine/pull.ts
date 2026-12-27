@@ -115,7 +115,8 @@ const cut = (text: string, max: number) => {
  * stands before the mark, a backtick then follows it, and GitHub never reads the mark together
  * with what comes after it. Every letter stays there to read.
  */
-const inert = (words: string) => words.replace(/@|#|:\/\/|www\.|GH-/gi, (mark) => `\`${mark}\``);
+export const inert = (words: string) =>
+  words.replace(/@|#|:\/\/|www\.|GH-/gi, (mark) => `\`${mark}\``);
 
 /**
  * Has gh make a pull request in a repo for a branch that is on GitHub. One that is open for the
@@ -145,7 +146,7 @@ export async function open(repo: string, form: Form, bin = find()): Promise<Open
         form.head,
         ...(form.base ? ['--base', form.base] : []),
         '--title',
-        cut(form.title, TITLE),
+        cut(inert(form.title), TITLE),
         '--body-file',
         '-',
       ],

@@ -1150,6 +1150,28 @@ describe('one job at a time for a project, and two projects at most', () => {
     });
   });
 
+  it('reads a project once that was removed and added again while it waited', async () => {
+    const place = world();
+    const { root, io, order, first, over, hold, end } = place;
+    await busy(place);
+    hold.add('read thing');
+    await add(REPO, io);
+    await add(SITE, io);
+    fs.rmSync(path.join(root, SITE), { recursive: true });
+    await new Promise((done) => setTimeout(done, 5));
+    await add(SITE, io);
+    hold.add('beacon example.com');
+
+    await end('read thing');
+    // The first round goes on, and the screen still has its steps.
+    await vi.waitFor(() => expect(first(SITE)).toMatchObject({ now: 'beacon' }));
+    await end('beacon example.com');
+    await over(SITE);
+
+    expect(order.filter((one) => one === 'read example.com')).toHaveLength(1);
+    expect(helmOf(SITE, root)).toMatchObject({ on: true });
+  });
+
   it('does not hold up a project whose reading failed, or that was removed meanwhile', async () => {
     const place = world();
     const { root, io, order, over, hold, end, bad } = place;

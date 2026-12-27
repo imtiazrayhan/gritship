@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { UsageBucket, UsageSummary } from '../../shared/usage';
 import { isRecord, type EngineName, type Usage } from './ask';
 import { write } from './atomic';
+import { dayOf } from './day';
 import { projectsRoot } from './project';
 
 const DAYS_KEPT = 14;
@@ -25,12 +26,9 @@ const emptyBucket = (): UsageBucket => ({
   byEngine: { claude: 0, agy: 0 },
 });
 
-const dayKey = (date: Date): string => {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
+/** A project can have a name that every object has, such as `constructor`. This one has none. */
+const byName = (): Record<string, UsageBucket> =>
+  Object.create(null) as Record<string, UsageBucket>;
 
 const safeCount = (v: unknown): number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
@@ -76,7 +74,7 @@ function load(root: string): Stored {
     const days: Record<string, StoredDay> = {};
     for (const [day, entry] of Object.entries(raw['days'])) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isRecord(entry)) continue;
-      const projects: Record<string, UsageBucket> = {};
+      const projects = byName();
       if (isRecord(entry['projects'])) {
         for (const [project, bucket] of Object.entries(entry['projects'])) {
           if (project.length > 0 && project.length <= 120) projects[project] = readBucket(bucket);
@@ -106,8 +104,8 @@ export function recordUsage(
   now = new Date(),
 ): void {
   const stored = load(root);
-  const key = dayKey(now);
-  const day = stored.days[key] ?? { ...emptyBucket(), projects: {} };
+  const key = dayOf(now);
+  const day = stored.days[key] ?? { ...emptyBucket(), projects: byName() };
   addInto(day, entry.engine, entry.usage);
   if (entry.project) {
     const bucket = day.projects[entry.project] ?? emptyBucket();
@@ -128,14 +126,14 @@ export function recordUsage(
 /** Summarizes local AI plan usage for today, the last 7 days, and each project (last 7 days). */
 export function usageSummary(root = defaultRoot(), now = new Date()): UsageSummary {
   const stored = load(root);
-  const todayKey = dayKey(now);
+  const todayKey = dayOf(now);
   const today = stored.days[todayKey] ? readBucket(stored.days[todayKey]) : emptyBucket();
   const week = emptyBucket();
-  const byProject: Record<string, UsageBucket> = {};
+  const byProject = byName();
   // From the oldest day on: the screen keeps this order for projects with as many runs.
   for (let back = 6; back >= 0; back--) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
-    const saved = stored.days[dayKey(day)];
+    const saved = stored.days[dayOf(day)];
     if (!saved) continue;
     mergeInto(week, readBucket(saved));
     for (const [project, bucket] of Object.entries(saved.projects)) {

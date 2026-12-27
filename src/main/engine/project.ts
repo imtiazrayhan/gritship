@@ -333,7 +333,7 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   }
   if (!remote) {
     const why = gitRefusal(said, timedOut);
-    return no(why, why === 'failed' ? lastLine(said) : null);
+    return no(why, why === 'failed' ? fault(said) : null);
   }
   return save(io, name, { repo: address, site: null }, async (draft) => {
     const clone = path.join(draft, 'repo');
@@ -342,7 +342,7 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
     });
     if (cloned.code === 0) return null;
     const why = gitRefusal(cloned.err, cloned.code === 124);
-    return no(why, why === 'failed' ? lastLine(cloned.err) : null);
+    return no(why, why === 'failed' ? fault(cloned.err) : null);
   });
 }
 

@@ -208,6 +208,9 @@ describe('a look-up on GitHub', () => {
       expect(await said(look({ ...io, bin: path.join(dir, 'none') }))).toEqual(no('failed'));
     }
     expect(await said(runs({ ...io, main: () => Promise.resolve(null) }))).toEqual(no('failed'));
+    expect(await said(runs({ ...io, main: () => Promise.resolve({ why: 'offline' }) }))).toEqual(
+      no('offline'),
+    );
     expect(await said(runs({ ...io, main: () => Promise.reject(new Error('x')) }))).toMatchObject({
       why: 'failed',
     });

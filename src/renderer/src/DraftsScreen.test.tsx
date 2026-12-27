@@ -93,6 +93,20 @@ describe('the list of the drafts', () => {
     ]);
   });
 
+  it('leads from each draft that waits to the next one in the list, and from the last to the first', () => {
+    const next = (id: number, drafts: Draft[]) =>
+      /href="([^"]*)">Next draft/.exec(drawn(known(drafts), 'waiting', id))?.[1];
+    const three = [draft(4), draft(5), draft(6)];
+    expect([6, 5, 4].map((id) => next(id, three))).toEqual([
+      '#/p/thing/drafts/5',
+      '#/p/thing/drafts/4',
+      '#/p/thing/drafts/6',
+    ]);
+    // It stays open after it was sent, and goes on from its place.
+    expect(next(5, [draft(4), draft(5, shut(25, 'sent')), draft(6)])).toBe('#/p/thing/drafts/4');
+    expect(next(4, [draft(4)])).toBeUndefined();
+  });
+
   it('has those that were sent and those that were dismissed apart, and keeps the view', () => {
     expect(rows(drawn(known(all), 'sent')).map(({ to }) => to)).toEqual([
       '#/p/thing/drafts/3?tab=sent',

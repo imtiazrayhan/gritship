@@ -47,7 +47,10 @@ export function ForgeScreen({ desk, state }: Screen) {
   ].flatMap((text): Line[] => (text ? [{ text, problem: true }] : []));
 
   const at = tasks.find(({ id }) => id === forge.task);
-  const made = changes(tasks).filter((one) => one !== at && one.forged.worker !== 'beacon');
+  // Beacon has a screen of its own for what it changed.
+  const its = tasks.filter(({ forged }) => forged?.worker !== 'beacon');
+  const made = changes(its).filter((one) => one !== at);
+  const pushed = pushes(its, log?.filter(({ who }) => who !== 'beacon') ?? null);
   const list: Task[] = [...(at ? [at] : []), ...made].slice(0, FIRST);
   const checks = (task: Task): ReactNode => {
     if (task === at) return <Badge tone="violet">Running</Badge>;
@@ -83,7 +86,7 @@ export function ForgeScreen({ desk, state }: Screen) {
             ? [
                 {
                   name: 'Pushed this week',
-                  value: week(pushes(tasks, log)).length,
+                  value: week(pushed).length,
                   words: 'Since Monday',
                 },
               ]

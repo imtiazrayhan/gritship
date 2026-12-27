@@ -8,15 +8,15 @@ import { refusal as unstarted } from './forging';
 import { clock, moment } from './planning';
 import { trouble } from './reading';
 import { reason as signals } from './signaling';
-import { unrun, when } from './telling';
+import { isToday, unrun } from './telling';
 
 /** When something was said: the clock today, and the day with the clock before that. */
 export const saidAt = (at: string, now = new Date()): string =>
-  /^\d\d:/.test(when(at, now)) ? clock(at) : moment(at);
+  isToday(at, now) ? clock(at) : moment(at);
 
 /** When a chat began, under its title. */
 export const started = (at: string, now = new Date()): string =>
-  /^\d\d:/.test(when(at, now)) ? `Started today at ${clock(at)}` : `Started on ${moment(at)}`;
+  isToday(at, now) ? `Started today at ${clock(at)}` : `Started on ${moment(at)}`;
 
 /** What a chat is called in a list: the message that it began with, as one line. */
 export const titleOf = (chat: Pick<Chat, 'messages'>): string =>

@@ -31,7 +31,7 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       atWork: works.beacon,
       radar: works.radar,
       signal: works.signal,
-      own: works.own?.name ?? null,
+      own: works.own[0]?.name ?? null,
       reading: works.reading,
       fault: said.beacon ?? null,
     };

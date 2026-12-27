@@ -68,6 +68,20 @@ describe('Next and Work', () => {
   });
 });
 
+describe('Work', () => {
+  it('does not say that Forge stopped correcting a change while it corrects it', () => {
+    const steps = [{ name: 'test', ok: false, secs: 1, out: null }];
+    const failed = change({
+      ...{ pushed: undefined, checks: { ran: true, at, steps, left: [] } },
+      fixes: { made: 1, stop: null, detail: null },
+    });
+    const stopped = 'Forge does not try again by itself.';
+    expect(drawn(failed)).toContain(stopped);
+    expect(drawn(failed, 'fix')).toContain('Forge corrects its change now.');
+    expect(drawn(failed, 'fix')).not.toContain(stopped);
+  });
+});
+
 describe('Visit', () => {
   const button = (preview: Preview) =>
     renderToStaticMarkup(<Visit preview={preview} visit={() => {}} />);
@@ -190,11 +204,12 @@ describe('Work', () => {
     expect(drawn(none, 'fix')).not.toContain('Forge was asked to revise the change on');
   });
 
-  it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {
-    const html = renderToStaticMarkup(
+  const wired = (task: object, worker?: 'beacon') =>
+    renderToStaticMarkup(
       <Work
-        task={{ id: 4, auto: true, forged: change() } as Task}
+        task={{ id: 4, auto: true, forged: change(), ...task } as Task}
         project={project}
+        worker={worker}
         at={null}
         step={null}
         stop={null}
@@ -210,6 +225,16 @@ describe('Work', () => {
         revise={async () => true}
       />,
     );
+
+  it('names the agent that made the change, also when its task became one for the other', () => {
+    const all = buttons(wired({ kind: 'content' }, 'beacon'));
+    expect(all).toContain('Revise with Forge');
+    // To start over is work for the agent that has such tasks now.
+    expect(all).toContain('Re-run Beacon');
+  });
+
+  it('shows Copy branch, Reveal in Finder, Open folder, and Revise with Forge when wired', () => {
+    const html = wired({});
     expect(buttons(html)).toContain('Copy branch');
     expect(buttons(html)).toContain('Reveal in Finder');
     expect(buttons(html)).toContain('Open folder');

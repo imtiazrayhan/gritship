@@ -159,6 +159,15 @@ describe('what the request of an agent says of the words of the owner', () => {
     expect(told(folder, 'radar')).not.toContain('<focus>');
   });
 
+  it('dates a direction by the clock of the Mac, as the rest of a request', () => {
+    const folder = temp('gritship-direct-');
+    // In every time zone but the one of Greenwich, one of the two is another day there.
+    keep(folder, 'radar', 'Early.', new Date(2026, 11, 26, 0, 5));
+    keep(folder, 'radar', 'Late.', new Date(2026, 11, 26, 23, 55));
+
+    expect(told(folder, 'radar')).toContain('On 2026-12-26:\nEarly.\n\nOn 2026-12-26:\nLate.');
+  });
+
   it('keeps the newer words when the end of an older run takes its own away', () => {
     const folder = temp('gritship-direct-');
     const first = aim(folder, 'signal', 'Look for blogs.');

@@ -7,6 +7,7 @@ import {
   By,
   Columns,
   Elapsed,
+  focusRow,
   formatElapsed,
   Head,
   More,
@@ -133,6 +134,21 @@ describe('Rows', () => {
     expect(
       count(renderToStaticMarkup(<Rows cols={cols} items={items} first={3} />), 'class="line"'),
     ).toBe(3);
+  });
+
+  it('gives the focus to the first link among the rows that were not there', () => {
+    const pressed: string[] = [];
+    const row = (name: string, link = true) => ({
+      querySelector: () => (link ? { focus: () => pressed.push(name) } : null),
+    });
+    const list = (...children: object[]) => ({ children }) as unknown as HTMLElement;
+
+    focusRow(list(row('1'), row('2'), row('3'), row('4')), 2);
+    // A row without a link, such as a run that failed.
+    focusRow(list(row('1'), row('2'), row('3', false), row('4')), 2);
+    focusRow(list(row('1'), row('2', false)), 1);
+    focusRow(null, 1);
+    expect(pressed).toEqual(['3', '4']);
   });
 
   it('marks the columns that a narrow window leaves out, in the rows and above them', () => {

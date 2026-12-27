@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Unanswered, Unlisted } from '../../shared/mail';
-import { about, keyOf, none, unanswered, unlisted, unopened, whom } from './conversing';
+import { ABOUT, about, keyOf, none, unanswered, unlisted, unopened, whom } from './conversing';
+
+describe('ABOUT', () => {
+  it('names the most conversations and inboxes that the Mailbox shows', () => {
+    expect(ABOUT[0]).toContain('the first 5 inboxes of your Resend account');
+    expect(ABOUT[0]).toContain(
+      'The Mailbox shows the 30 newest conversations of each service at most.',
+    );
+  });
+});
 
 describe('unlisted', () => {
   const all: Unlisted[] = [

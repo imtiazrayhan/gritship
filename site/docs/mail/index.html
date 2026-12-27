@@ -141,7 +141,7 @@
       <p>GritShip names only a record that is surely missing. When it cannot tell, for example because your Mac is offline, it says nothing. So no message is no proof that all is right. GritShip looks when it starts and when you open a project. A line about a record that you added a moment ago can stay until you open the project the next time. It does not look at the SPF record, because Resend can keep that one at a name that GritShip does not know.</p>
 
       <h2 id="stores">What GritShip stores</h2>
-      <p>GritShip writes both connections into one file, <a href="/docs/files-on-your-mac#mail"><code>~/.gritship/mail.json</code></a>. It holds the address, the name, the day on which you connected, and the secret.</p>
+      <p>GritShip writes both connections into one file, <a href="/docs/files-on-your-mac#mail"><code>~/.gritship/mail.json</code></a>. It holds the address, the name, the day on which you connected, the secret, and your signature when you saved one. Only the secret is encrypted.</p>
       <ul>
         <li><strong>The secret is encrypted before it is written.</strong> The key for that is in the keychain of your Mac, in an entry with the name “GritShip Safe Storage”. The file is of no use without that key.</li>
         <li><strong>Only your user account can read the file.</strong> The other user accounts of the Mac cannot. When GritShip finds that they can, it takes that away. When they could also have written the file, or when it is a link, GritShip does not read it: see <a href="#connecting">If a connection does not work</a>.</li>
@@ -154,7 +154,7 @@
         <li>An app password goes to <code>smtp.gmail.com</code>, on port 465, to send, and to <code>imap.gmail.com</code>, on port 993, to read.</li>
         <li>An API key goes to <code>api.resend.com</code>: to send, and, for the Mailbox, to read your inboxes there.</li>
       </ul>
-      <p>These names are written into the code, and no setting changes them. No AI gets the secret, and neither does any program that GritShip starts. The screen does not get it back either: the field is emptied when you press “Connect”, and after that the screen knows only the address, the name and the day.</p>
+      <p>These names are written into the code, and no setting changes them. No AI gets the secret, and neither does any program that GritShip starts. The screen does not get it back either: the field is emptied when you press “Connect”, and after that the screen knows only the address, the name, the day and your signature.</p>
 
       <h2 id="send">Send a draft</h2>
       <p>A draft of Signal that waits has one more button for each connection: “Send with Gmail”, “Send with Resend”, or both.</p>
@@ -166,7 +166,7 @@
       <ul>
         <li><strong>A sent email cannot be taken back.</strong></li>
         <li><strong>One draft at a time.</strong> No button sends more than one, and GritShip sends nothing without the two presses. While a draft goes out, GritShip refuses to send it a second time.</li>
-        <li><strong>The email goes out as it stands.</strong> It is plain text. GritShip adds nothing to it by itself, not even your name at the end. To change the words, press “Edit” at the draft before you send it. When you saved a “Default email signature” in the part “Mail”, “Add signature” puts it below the text there.</li>
+        <li><strong>The email goes out as it stands.</strong> It is plain text. GritShip adds nothing to it by itself, not even your name at the end. To change the words, press “Edit” at the draft before you send it. When you saved a “Default email signature” in the part “Mail”, “Add signature” puts it below the text there. When you saved one for Gmail and one for Resend, there is a button for each.</li>
         <li><strong>GritShip checks it once more.</strong> It looks at the address, at the subject and at the lengths right before it sends.</li>
         <li><strong>GritShip writes the try down before it sends.</strong> So a draft whose email may be out says so, also after GritShip was closed in the middle of it: see <a href="#unclear">what it says then</a>.</li>
         <li><strong>The draft is then marked as sent.</strong> It says “Sent with Gmail” or “Sent with Resend”, and when. You do not press “I sent it”.</li>

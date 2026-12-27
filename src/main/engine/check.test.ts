@@ -2001,6 +2001,43 @@ describe.skipIf(!online)('gate', () => {
     }
   });
 
+  it('passes on the end of an answer to a client that reads slowly', async () => {
+    const size = 2 * 1024 * 1024;
+    const server = net.createServer((socket) => {
+      socket.on('error', () => {});
+      socket.once('data', () => socket.end(Buffer.alloc(size, 'x')));
+    });
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const host = `127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+    const door = await near(host);
+
+    try {
+      const got = await new Promise<number>((resolve) => {
+        let bytes = -1;
+        const socket = net.connect(door.port, '127.0.0.1', () =>
+          socket.write(connectTo(host, door)),
+        );
+        socket.on('error', () => {});
+        socket.on('data', (said) => {
+          // The first words are the ones of the gate.
+          if (bytes < 0) {
+            bytes = 0;
+            socket.write('hello');
+            return;
+          }
+          bytes += said.length;
+          socket.pause();
+          setTimeout(() => socket.resume(), 5);
+        });
+        socket.on('close', () => resolve(bytes));
+      });
+      expect(got).toBe(size);
+    } finally {
+      door.close();
+      server.close();
+    }
+  });
+
   it('gives up on a host that does not answer', async () => {
     // A call that nobody ever takes.
     const dial = () => new net.Socket();

@@ -40,13 +40,13 @@ export function OwnScreen({ desk, state, ai, who }: Screen & { who: number }) {
   const { board, helm, agents, services } = state.facts;
   const agent = agents?.agents.find((one) => one.id === who);
   const works = working(state);
-  const atWork = works.own?.id === who;
+  const atWork = works.own.some(({ id }) => id === who);
   const now = board && {
     project,
     ai,
     board,
     other: works.radar ? 'Radar' : works.beacon ? 'Beacon' : works.signal ? 'Signal' : null,
-    own: works.own?.name ?? null,
+    own: (atWork ? agent : works.own[0])?.name ?? null,
     reading: works.reading,
   };
   const its = agent && { agent, now, atWork };

@@ -90,4 +90,18 @@ describe('usage', () => {
     expect(summary.byProject['beta']).toMatchObject({ runs: 1, input: 2000 });
     expect(fs.statSync(path.join(root, 'usage.json')).mode & 0o777).toBe(0o600);
   });
+
+  it('counts a project whose name every object has', () => {
+    const root = temp();
+    const now = new Date(2026, 11, 25, 12, 0);
+    const usage = { input: 5, cached: 0, output: 1 };
+
+    for (const project of ['constructor', 'constructor', '__proto__']) {
+      recordUsage({ engine: 'claude', project, usage }, root, now);
+    }
+
+    const { byProject } = usageSummary(root, now);
+    expect(Object.keys(byProject)).toEqual(['constructor', '__proto__']);
+    expect(byProject['constructor']).toMatchObject({ runs: 2, input: 10 });
+  });
 });

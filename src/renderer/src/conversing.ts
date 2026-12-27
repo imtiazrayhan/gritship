@@ -17,7 +17,7 @@ export const keyOf = (service: Service, id: string): string => `${service}/${id}
 
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
 export const ABOUT: readonly string[] = [
-  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in the inboxes of your Resend account. An inbox whose address is at the site of this project shows all of them. Of another inbox, only the conversations that name the product show. For that, the API key of Resend needs full access.',
+  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in the first 5 inboxes of your Resend account. In an inbox whose address is at the site of this project, a conversation does not have to name the product. In another inbox, it has to. The API key of Resend needs full access for this. The Mailbox shows the 30 newest conversations of each service at most.',
   'GritShip reads when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. Resend it asks only to read your inboxes and to take your answer. It shows a mail as plain text, without its attachments.',
   'Your answer goes out as plain text when you press “Send answer”: from your Gmail address, or from the address of the inbox of Resend. No AI writes it. Gmail or Resend keeps it with your sent mail.',
 ];

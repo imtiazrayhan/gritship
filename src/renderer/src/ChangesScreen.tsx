@@ -42,7 +42,8 @@ function way(
     Stage,
   ];
   const { checks, opened, released } = task.forged;
-  const out = shipped.state === 'now' || released?.ok;
+  // While an agent works again on a task that was released, that release says nothing of the new work.
+  const out = shipped.state === 'now' || (released?.ok && shipped.state !== 'open');
   return [
     <At stage={change} />,
     <At stage={checked} text={checks?.ran ? passed(checks)[0] : undefined} />,
@@ -102,63 +103,14 @@ export function ChangesScreen({ desk, state }: Screen) {
       {board && (
         <Panel label="Changes">
           {all.length > 0 ? (
-            typeof desk.acts?.pull === 'function' ? (
-              <div
-                className="list"
-                style={
-                  {
-                    '--cols': 'minmax(0, 1fr) 76px 140px 130px 130px 90px',
-                    '--narrow': 'minmax(0, 1fr) 140px 130px 90px',
-                  } as React.CSSProperties
-                }
-              >
-                <div className="names">
-                  <span>Change</span>
-                  <span className="wide">Files</span>
-                  <span>Checks</span>
-                  <span className="wide">Code review</span>
-                  <span>Pull request</span>
-                  <span>When</span>
-                </div>
-                <ul>
-                  {all.map((task) => {
-                    const pr = task.forged.opened?.ok ? task.forged.opened.number : null;
-                    const [files, checks, read, prCell] = way(task, forge, release, beacon?.work);
-                    return (
-                      <li key={task.id} className="task-row-wrap">
-                        <a className="line" href={to(project.name, { on: 'task', id: task.id })}>
-                          <span>
-                            <Two title={task.title} sub={`Task ${task.id}`} />
-                          </span>
-                          <span className="wide">{files}</span>
-                          <span>{checks}</span>
-                          <span className="wide">{read}</span>
-                          <span>{prCell}</span>
-                          <span className="about">{when(task.forged.at)}</span>
-                          <span className="go" aria-hidden="true">
-                            ›
-                          </span>
-                        </a>
-                        {pr !== null && (
-                          <button
-                            type="button"
-                            className="button quick-btn pr-btn"
-                            onClick={() => desk.acts.pull(task.id)}
-                          >
-                            {`PR #${pr} ↗`}
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : (
-              <Rows
-                head={['Change', 'Files', 'Checks', 'Code review', 'Pull request', 'When']}
-                cols="minmax(0, 1fr) 76px 140px 130px 130px 90px"
-                narrow={{ cols: 'minmax(0, 1fr) 140px 130px 90px', hide: [1, 3] }}
-                items={all.map((task) => ({
+            <Rows
+              head={['Change', 'Files', 'Checks', 'Code review', 'Pull request', 'When']}
+              cols="minmax(0, 1fr) 76px 140px 130px 130px 90px"
+              narrow={{ cols: 'minmax(0, 1fr) 140px 130px', hide: [1, 3, 5], acts: '30px' }}
+              acts="90px"
+              items={all.map((task) => {
+                const { opened } = task.forged;
+                return {
                   key: task.id,
                   href: to(project.name, { on: 'task', id: task.id }),
                   cells: [
@@ -166,9 +118,20 @@ export function ChangesScreen({ desk, state }: Screen) {
                     ...way(task, forge, release, beacon?.work),
                     <span className="about">{when(task.forged.at)}</span>,
                   ],
-                }))}
-              />
-            )
+                  act: opened?.ok && (
+                    <button
+                      type="button"
+                      className="button quick-btn"
+                      aria-label={`PR #${opened.number}`}
+                      onClick={() => desk.acts.pull(task.id)}
+                    >
+                      {/* A narrow window has room for the arrow alone. The column has the number. */}
+                      <span className="wide">{`PR #${opened.number}\u00a0`}</span>↗
+                    </button>
+                  ),
+                };
+              })}
+            />
           ) : (
             <p className="body note">
               {project.repo ? 'No change has been made yet.' : refusal('repo', null)}

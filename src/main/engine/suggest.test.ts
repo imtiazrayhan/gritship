@@ -78,7 +78,7 @@ describe('suggest', () => {
     ]);
     // An engine that sends the app on to another address is not followed, and each try ends.
     for (const init of web.inits) {
-      expect(init.redirect).toBe('error');
+      expect(init.redirect).toBe('manual');
       expect(init.signal).toBeInstanceOf(AbortSignal);
     }
     // No word of the request but the form itself: no key, no header, nothing of the project.
@@ -199,6 +199,8 @@ describe('suggest', () => {
       [named('AbortError'), 'late'],
       [named('TypeError'), 'offline'],
       [429, 'unreadable'],
+      // An engine that sends the app on to another address answered, so the network is fine.
+      [302, 'unreadable'],
       ['<html>blocked</html>', 'unreadable'],
     ];
     for (const [fault, why] of whys) {

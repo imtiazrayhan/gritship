@@ -121,7 +121,7 @@ export function outlook({ claude, agy }: AiState): { canContinue: boolean; note:
   if (claude.ready && agy.ready) {
     return {
       canContinue: true,
-      note: 'Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web.',
+      note: 'Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. Code review goes to Claude Code first.',
     };
   }
   if (claude.ready) {

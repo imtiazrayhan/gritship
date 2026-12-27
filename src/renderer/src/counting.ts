@@ -123,7 +123,7 @@ export interface Push {
 }
 
 /** The ends of the work of Forge or Beacon that left a branch on GitHub. */
-const PUSHED: readonly End[] = ['pushed', 'unreleased', 'released', 'broke', 'failing'];
+export const PUSHED: readonly End[] = ['pushed', 'unreleased', 'released', 'broke', 'failing'];
 
 /**
  * The changes that got to GitHub, each task once a day. The log has the ones of Forge and Beacon

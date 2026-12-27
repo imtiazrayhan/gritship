@@ -1,5 +1,7 @@
 // What the overview says of the first run of a new project. Words only, so they can be tested
 // without a window.
+import type { Worker } from '../../shared/board';
+import type { Forge } from '../../shared/forge';
 import type { First } from '../../shared/helm';
 import type { AgentId } from '../../shared/profile';
 import type { Project } from '../../shared/project';
@@ -66,12 +68,17 @@ export function leftOut(facts: Facts): Line | null {
 
 /** The steps of the first run in their order. An agent that does not start has none. */
 export function steps(first: First, facts: Facts, project: Project): Step[] {
-  const { forge, helm, profile } = facts;
+  const { beacon: tends, forge, helm, profile } = facts;
   const out = unsuggested(facts).map(({ id }) => IDS[id]);
   const { read, radar, beacon, signal } = first;
   // The user is asked before Forge starts. Until the project was read, nobody knows of any other case.
   const owed = helm?.asks !== undefined || !read;
   const at = (who: Step['who']) => (first.now === who ? 'Working' : 'Next');
+  /** What an agent does on a task. The user can have it work on one before its turn. */
+  const works = ({ task, step }: Forge, worker: Worker) => ({
+    text: `Works on task ${task}. ${goes(step, worker)}.`,
+    state: 'Working' as const,
+  });
   /** `run` is null for an agent that Helm had no reason to start, and is not there before its turn is over. */
   const step = (who: 'radar' | 'beacon' | 'signal', run: Run | null | undefined): Step => {
     const own: Place = { on: 'agent', who };
@@ -95,18 +102,20 @@ export function steps(first: First, facts: Facts, project: Project): Step[] {
     },
     // As the log has them. A run that could not begin is in no log, and is told of only here.
     step('radar', radar && { did: 'ran', who: 'radar', at: radar.at, ran: radar }),
-    step('beacon', beacon && { did: 'ran', who: 'beacon', at: beacon.at, ran: beacon }),
+    {
+      ...step('beacon', beacon && { did: 'ran', who: 'beacon', at: beacon.at, ran: beacon }),
+      ...(tends?.work && {
+        ...works(tends.work, 'beacon'),
+        place: read ? { on: 'agent', who: 'beacon' } : null,
+      }),
+    },
     step('signal', signal && { did: 'sought', who: 'signal', at: signal.at, ran: signal }),
     ...(project.repo && (owed || forge.task !== null || helm?.forge.on)
       ? [
           {
             who: 'forge',
             ...(forge.task !== null
-              ? // The user can have it work on a task before its turn.
-                {
-                  text: `Works on task ${forge.task}. ${goes(forge.step)}.`,
-                  state: 'Working',
-                }
+              ? works(forge, 'forge')
               : owed
                 ? {
                     text: 'Changes the code for one task at a time. It waits for your answer.',

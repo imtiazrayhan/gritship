@@ -29,8 +29,11 @@ export function DraftsScreen({
   const held = keep(last, { at: `${tab}/${id}`, id }, drafts, listed);
   if (held !== last) setLast(held);
   const open = drafts.find((draft) => draft.id === held.id);
+  // The one below the open draft, and after the last one the first.
   const nextWaiting =
-    tab === 'waiting' && open ? waiting.find((one) => one.id !== open.id) : undefined;
+    tab === 'waiting' && open
+      ? (waiting.find((one) => one.id < open.id) ?? waiting.find((one) => one.id !== open.id))
+      : undefined;
 
   const undone = state.said.draft;
   const other = undone && drafts.find((draft) => draft.id === undone.at && draft !== open);

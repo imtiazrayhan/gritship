@@ -4,6 +4,64 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- Beacon gets the names of the files in the repo for its work on a content task. On agy a job has no search, so Beacon could open only the files that the task named.
+
+### Fixed
+
+- A good release is no longer undone when the live page gives no answer for a moment. When you named a script for the live site, GritShip asks before the release to which other hosts the page leads. A page that did not answer then counted as one that leads nowhere else, and the script could fail for that reason alone.
+- A change stays with the agent that made it. When Helm turned a code task into a content task after Forge had worked on it, Beacon took over the buttons for the change of Forge.
+- The title of a task closes no issue on GitHub. A title such as "Fix #12: blank page" was the message of the commit as it stood, and GitHub acts on such words.
+- "Check failed" is a notification. GritShip had it on record but told you nothing when a check stopped a change.
+- agy is tested once when two jobs begin at the same moment after its update. Each of them started a limits test of its own.
+- A tool that says that its limit is reached, and not until when, gets no job for 10 minutes. Each job asked it again first and lost time.
+- The reason of a job that failed is one that you can read. A job of agy that was cut off showed lines of JSON.
+- A run says that GritShip got no connection to GitHub when that is so. It said that `gh` had ended for a reason that it does not know.
+- Beacon no longer says that no search engine could be reached when one answered with a redirect.
+- Two mails of a Gmail conversation no longer go missing when it holds a draft of yours. The Mailbox shows the 20 newest that were sent or received.
+- The Mailbox says that Resend did not finish within a minute when its answer stopped halfway. It said that it cannot tell why.
+- The dates that an agent gets follow the clock of your Mac. In the evening or in the morning, a direction, the plan usage and the last run could have the day before or after.
+- A project that you remove and add again while its reading waits is read once, and the new project has its own start.
+- A repo that could not be cloned says why. The last line of git, which often says little, stood there.
+- A folder is taken when the address of its repo holds a user name or a token. GritShip leaves that part out and does not keep it. When it cannot read the address, it says so, and no longer that the folder has none.
+- A project can have the name "constructor". Each AI job of such a project failed after it had used your plan.
+- A new agent of your own gets no directions that you gave to an agent before it, also after you deleted `agents.json`.
+- Helm no longer tells an AI that Forge or Beacon can work on the tasks of a website without a repo.
+- A run knows a task with a very long key again. In a rare case it added the same task a second time.
+- After a run of Signal that went on past midnight, its screen counts the drafts of the new day.
+- A chat says when the file `directions.json` cannot be read. It said that the agent has no directions.
+- "Remove" beside a direction says when it did not work. The direction stayed, and nothing said so.
+- "Open folder" says when macOS did not open the folder of a change. It said that the folder is no longer on disk.
+- The switch "Desktop notifications" in App preferences follows the one in the menu bar while the screen is open.
+- The form for an invitation leads to its error page when the mail service breaks off in the middle of its answer.
+- With two agents of your own at work, each one is shown as working and has its Stop button. Only the first one was.
+- When a switch of Helm on the overview or in Settings cannot be saved, the screen says why. It said nothing.
+- "Send & Ask Helm now" on a task says there what came of it. The words stood only on the screen of Helm.
+- The overview shows its Stop button only while a job runs. It also showed it until the app had answered.
+- A task keeps its clock and its Stop button while an agent works on its own change, also after you changed the type of the task.
+- While Forge corrects a change again, the task no longer says that Forge does not try again.
+- When you remove or change a mail connection while the Mailbox reads, the mail of the old account does not come back.
+- With a signature for Gmail and one for Resend, a draft offers both. It offered only the first.
+- "Copied" goes away when a draft was edited, or when the next command stands there.
+- When the live website URL of a new project cannot be saved, GritShip says so. It dropped the URL without a word.
+- App preferences says why the switch for notifications could not be saved. It no longer says that it signs in to Gmail while it removes a connection or saves a signature.
+- A website without a repo is no longer offered recipes that need a repo.
+- "Next draft" and "Next waiting" go through the whole list. They went back and forth between two.
+- "Forge-ready" lists only code tasks, and a quick filter no longer stays on in a view without its button.
+- "Show more" in the list of tasks counts only for the view in which you pressed it, and moves the focus to the first new row.
+- Changes shows the eight newest changes and how many more there are. It says nothing of an old release while an agent works on the task again, and in a small window the titles have more room.
+- The names of the columns stand above their columns in Tasks and in Changes.
+- The screen of Forge no longer counts what Beacon pushed.
+- The recent progress on the overview counts every change that went out, and no longer counts a question of Helm as an answer.
+- The first run shows Beacon as working while it does a content task.
+- The screen of Signal says in the open what a run does and costs before the first run.
+- Dates and times read correctly on a Mac with a 12-hour clock or with the month first.
+- A draft that a chat led to opens in the view that has it, also after it was sent or dismissed.
+- The Mailbox says how many conversations and inboxes it shows at most.
+- AI tools says that code review goes to Claude Code first.
+- Chats and the Mailbox no longer take each other's look, and the box that asks before a draft is sent has one border.
+
 ## 0.3.0 - 2026-12-27
 
 ### Added
@@ -184,8 +242,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - A link for the people who are invited. An invitation holds one address of `www.gritship.com` that cannot be guessed, and that stays the same for every version. It leads to the newest `.dmg`, which is in a Blob store of Vercel. The README says how a release gets there.
 - Unified "Waiting for you" inbox and inline agent controls on Overview. Overview surfaces ready PRs, Helm questions, Beacon page proposals, high-priority tasks needing you, and pending Signal outreach drafts in one place. Sidebar and Overview show plain-English role subtitles for built-in agents, and both Overview and Suggested agents provide inline autopilot toggles.
 - Direct task and Signal draft editing, task search/filtering, and instant Helm check-in. Tasks can be edited inline (title, details, priority, and Forge-ready status), searched and filtered by priority or agent, closed inline from the list, and sent straight to Helm after commenting ("Send & Ask Helm now"). Signal drafts can be edited inline (subject and body), copied to the clipboard, and appended with a saved default email signature.
-- Job cancellation and global pause. Any running agent job can be stopped from Overview or its agent screen, and all autopilot schedules across projects can be paused or resumed from the menu bar.
-- Live updates, elapsed timers, opt-in macOS notifications, and rich menu bar status. Main-to-renderer push events update screens as files change and show live elapsed clocks on running jobs. Optional macOS desktop notifications alert you when Forge opens a PR or fails checks, when Helm asks a question, or when Signal adds drafts. The menu bar lists running jobs, waiting items, quick project jumps, and global autopilot pause/resume.
+- Job cancellation and global pause. Any running agent job can be stopped from Overview, from the screen of its agent, or, for Forge, from its task. All autopilot schedules across projects can be paused from the menu bar, and each project is switched on again on its own screen of Helm.
+- Live updates, elapsed timers, macOS notifications, and rich menu bar status. Main-to-renderer push events update screens as files change and show live elapsed clocks on running jobs. macOS desktop notifications, on until you switch them off, alert you when Forge opens a PR or fails checks, when Helm asks a question, or when Signal adds drafts. The menu bar lists running jobs, waiting items, quick project jumps, and a global autopilot pause.
 - Dedicated App Preferences screen, unified Live Website URL, safe project removal, and local git folder import. Global settings (mail connections, default email signature, desktop notifications, and AI tools) live in App Preferences. Live Website URL is configured once per project in Settings for both Page speed and Release. Projects can be removed with a two-step confirmation in Settings, the last active project reopens automatically on launch, and Add project supports selecting a local git folder as well as entering a GitHub or website URL.
 - Forge developer workflow actions and 1-click custom agent recipes. Changes and task screens add Reveal in Finder, Open folder, Copy branch, Revise with note, and clickable PR links. Add agent provides 1-click starter recipes for common custom agents.
 - Command Palette (`⌘K`), native macOS keyboard shortcuts (`⌘,`, `⌘N`, `⌘1–5`), native `hiddenInset` titlebar with the GritShip sailboat emblem, system-locale date/time formatting, responsive stacked Drafts layout on narrow windows, and dimmed locked sidebar rows until the initial project scan completes.
@@ -193,9 +251,9 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
-- AI tools onboarding now provides a clear "Continue to Projects" button as soon as one tool is ready, automatically rechecks installed tools when the window regains focus, and collapses model-routing details behind a toggle.
+- AI tools onboarding now provides a clear "Continue to add a project" button as soon as one tool is ready, automatically rechecks installed tools when the window regains focus, and collapses model-routing details behind a toggle.
 - The first-run Forge prompt is now a non-blocking inline decision banner instead of an interruptive modal dialog, and dismissing or navigating away no longer permanently declines Forge.
-- UI copy across screens was modernized from spec-style prose to plain English (such as "Autopilot", "Build fix with Forge", "AI Code Review", and "Product Profile"), with Forge autopilot disclosures formatted as concise bullet points.
+- UI copy across screens was modernized from spec-style prose to plain English (such as "Run on autopilot", "Run Forge on this", "Code review", and "Auto-deploy to main"), with Forge autopilot disclosures formatted as concise bullet points.
 - What the screen says before you connect mail. It now says that the Mailbox reads through Gmail without a switch, and that a key of Resend needs full access to read, which is more than a draft of Signal needs.
 
 ### Fixed

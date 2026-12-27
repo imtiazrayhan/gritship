@@ -139,8 +139,8 @@ export interface Direction {
 export interface Chats {
   /** The chat with the newest message first. */
   chats: Chat[];
-  /** The oldest first. */
-  directions: Direction[];
+  /** The oldest first. Null when directions.json is there and cannot be read. */
+  directions: Direction[] | null;
   /** False when chat.json is there and cannot be read. Nothing is sent then. */
   readable: boolean;
   limits: Limits;
