@@ -459,7 +459,8 @@ const BY_HAND =
 
 /**
  * What the screen says of the way of a change to GitHub, or null for work that left no change.
- * `sent` is true when the branch of the task is on GitHub.
+ * `sent` is true when the branch of the task is on GitHub and no release brought the change to the
+ * main branch: `next` then has the button for the pull request.
  */
 export function shipped(
   did: Forged | undefined,
@@ -715,7 +716,7 @@ export function mandate(release: Release): string {
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url
-    ? `Forge and Beacon release by themselves for this project: ${what} ${test(release.url)} Switch it off to name another page.`
+    ? `Forge and Beacon release by themselves for this project: ${what} ${test(release.url)} To name another page, change "Live website URL" in Settings.`
     : `With this switch on, Forge and Beacon release by themselves: ${what} ${test('the live page')} To switch it on, name the live page of the product. GritShip looks at it once, and it must answer.`;
 }
 
@@ -824,12 +825,18 @@ const seen = (letter: string) => `\\u{${(letter.codePointAt(0) ?? 0).toString(16
  * cannot be seen can turn the others around, so that one name reads as another.
  */
 export function named(path: string): string {
-  return path.replace(/[\p{Cc}\p{Cf}]/gu, seen);
+  return path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, seen);
 }
 
-/** The text of a change with every letter in sight. Its tabs and its line ends stay. */
+/**
+ * The text of a change with every letter in sight. Its tabs and its line ends stay, and so does the
+ * mark that gives a sign such as ⚠ its colors.
+ */
 export function plain(text: string): string {
-  return text.replace(/(?![\n\t]|\r\n)[\p{Cc}\p{Cf}]/gu, seen);
+  return text.replace(
+    /(?![\n\t]|\r\n|(?<=\p{Extended_Pictographic})\ufe0f)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu,
+    seen,
+  );
 }
 
 /** One line of the text of a change. head: what git says about the file and the place in it. */

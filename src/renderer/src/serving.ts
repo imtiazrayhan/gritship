@@ -53,13 +53,12 @@ export const measures = (site: string): string =>
 
 /**
  * Said under the address of the live page at the switch of page speed. A project with a repo has one
- * such address, and the release uses it too. `on` is how the switch of page speed stands, and
- * `released` how the one of the release does.
+ * such address, and the release uses it too. `closed` is true while one of the two is on: the field
+ * here takes no other address then.
  */
-export function sameAddress(on: boolean, released: boolean): string {
+export function sameAddress(closed: boolean): string {
   const one = 'The part "Release" on the screen of Forge uses the same address.';
-  if (released) return `${one} The release is on, so you change the address there.`;
-  return on ? `${one} To change it, turn this switch off first.` : one;
+  return closed ? `${one} To change it, use "Live website URL" in the part "Project".` : one;
 }
 
 /** The same, said in the part "Release". */
