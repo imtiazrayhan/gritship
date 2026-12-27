@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-27
+
 ### Added
 
 - Pictures of your website before and after a change. You had to read the files of a change, or open its branch, to know what it does to a page. Now the task shows up to four pages that look different, each before and after the change, from the place where the difference begins. A new page has one picture. GritShip takes them when all else is done for a change whose checks built the website, so no push waits for them. It builds the website without the change once for each commit, and uses no AI. The window that takes them never shows and reaches no other computer, so no visit is counted. Your website needs a build that writes HTML files, as Astro, Vite and a static export of Next.js do. The task says why when there are no pictures. They stay on your Mac, and go when the task closes.
