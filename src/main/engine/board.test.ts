@@ -2872,6 +2872,39 @@ describe('settle', () => {
     ]);
   });
 
+  it('leaves a task alone that the owner changed while Helm worked', () => {
+    const root = projects();
+    const notes = [mine('First.')];
+    const ids = [1, 2, 3, 4, 5];
+    const now = [
+      old(1, { notes, title: 'My own title' }),
+      old(2, { notes, priority: 'p3' }),
+      old(3, { notes, kind: 'content' }),
+      old(4, { notes, auto: true }),
+      old(5, { notes, closed: done }),
+    ];
+    putBoard(root, { tasks: now, last: null });
+
+    const { changed, settled } = settle(
+      'thing',
+      ids.map((id) =>
+        decision(id, {
+          title: 'The title of Helm',
+          priority: 'p1',
+          kind: 'code',
+          auto: false,
+          status: 'open',
+        }),
+      ),
+      ids.map((id) => old(id, { notes })),
+      'claude',
+      root,
+    );
+
+    expect(settled).toBe(0);
+    expect(after(changed).tasks).toEqual(now);
+  });
+
   it('settles a task under which Forge or Beacon wrote while Helm worked', () => {
     const root = projects();
     const words = [mine('Make this the first thing.')];

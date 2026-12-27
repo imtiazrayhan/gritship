@@ -1068,7 +1068,7 @@ async function hear(
         detail: changed.why === 'unreadable' ? unreadable : changed.detail,
       };
     }
-    // The owner wrote under every one of the tasks meanwhile. The next round answers.
+    // The owner wrote under or changed every one of the tasks meanwhile. The next round answers.
     return settled ? { ok: true, by: answer.by, settled, added } : null;
   } catch (error) {
     // The owner stopped the job. Nothing failed, so no failure is on the screen, and Helm does

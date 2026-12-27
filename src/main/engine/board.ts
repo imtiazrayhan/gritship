@@ -1791,9 +1791,9 @@ const PARTS = 3;
 
 /**
  * Puts on the board what Helm decided about the tasks that it was asked about, and its answer
- * under each. `asked` are those tasks as Helm saw them. A task that the owner wrote under since
- * then is left for the next round: Helm did not see those words. `by` is the tool that did
- * Helm's job.
+ * under each. `asked` are those tasks as Helm saw them. A task that the owner wrote under or
+ * changed since then is left for the next round: Helm did not see that. `by` is the tool that
+ * did Helm's job.
  */
 export function settle(
   name: unknown,
@@ -1816,6 +1816,7 @@ export function settle(
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
       if (talkOf(task).length !== talkOf(seen).length) continue;
+      if (wordsIn(task) !== wordsIn(seen)) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,
