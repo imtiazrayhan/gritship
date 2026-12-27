@@ -9,7 +9,7 @@ import { known } from './activity';
 import { run as runAgent } from './agents';
 import { run as runBeacon } from './beacon';
 import { known as boardOf, OPEN, run as runRadar, settle, type Decision } from './board';
-import { ALL, EACH, note } from './log';
+import { ALL, EACH, note, onNote } from './log';
 import { run as runSignal, WAITING } from './signal';
 
 const roots: string[] = [];
@@ -558,6 +558,25 @@ describe('note', () => {
     expect(logged).toHaveBeenCalledWith('activity: The file activity.json cannot be read.');
     fs.chmodSync(file, 0o600);
     expect(inFile(saved())).toEqual([forge(1)]);
+  });
+
+  it('keeps no secret, and tells none to who listens', () => {
+    const { folder, saved } = projects();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const heard: unknown[] = [];
+    const stop = onNote((_folder, lines) => heard.push(...lines));
+    const line = (detail: string): Logged => ({
+      did: 'ran',
+      who: 'radar',
+      at: at(1),
+      ran: { ok: false, at: at(1), why: 'failed', detail },
+    });
+
+    note(folder, line(`gh said: bad token ${key}`));
+    stop();
+
+    expect(inFile(saved())).toEqual([line('gh said: bad token ghp_[secret]')]);
+    expect(heard).toEqual([line('gh said: bad token ghp_[secret]')]);
   });
 
   it('is for the eyes of the user alone, leaves no draft, and never throws', () => {

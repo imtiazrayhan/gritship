@@ -49,6 +49,7 @@ import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot, refresh } from './project';
 import { radar } from './radar';
+import { redacted } from './redact';
 import { known as signalOf, run as runSignal } from './signal';
 
 /** The letters of one message of the owner. */
@@ -788,7 +789,7 @@ async function answer(
         { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
       : { tools: ['WebFetch'], sites: hosts }),
   });
-  const value = isRecord(got.value) ? got.value : {};
+  const value = isRecord(got.value) ? redacted(got.value) : {};
   let done: Done | null;
   try {
     done = await lead(chat, project, folder, words, value, io);

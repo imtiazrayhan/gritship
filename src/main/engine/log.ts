@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Logged } from '../../shared/activity';
 import { isRecord } from './ask';
 import { write } from './atomic';
+import { redacted } from './redact';
 
 /**
  * The lines that are kept of one agent, and of all together. Each agent has its own number, so
@@ -70,8 +71,10 @@ export function onNote(listener: (folder: string, lines: readonly Logged[]) => v
  * moment lose nothing of each other. It never throws: the work is done and kept, and a line that
  * cannot be written must not make it look failed.
  */
-export function note(folder: string, ...lines: readonly Logged[]): void {
-  if (!lines.length) return;
+export function note(folder: string, ...said: readonly Logged[]): void {
+  if (!said.length) return;
+  // Why a run failed is told in the words of a program, and those can hold a secret.
+  const lines = redacted(said);
   try {
     write(fileOf(folder), { entries: kept([...lines, ...load(folder)]) });
     for (const listener of listeners) {

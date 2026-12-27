@@ -593,6 +593,19 @@ describe('run', () => {
     expect(board.last?.ok === true && board.last.summary).toHaveLength(300);
   });
 
+  it('keeps no secret that the agent read in the product', async () => {
+    const root = projects();
+    const key = ['sk', 'live', 'abcdefgh12345678ijklmnop'].join('_');
+    const evidence = `src/pay.ts, line 4, holds the key ${key}.`;
+    const ai = tools({ tasks: [{ ...link(), evidence }], summary: `One key: ${key}` });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]?.evidence).toBe('src/pay.ts, line 4, holds the key sk_live_[secret].');
+    expect(board.last).toMatchObject({ summary: 'One key: sk_live_[secret]' });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).not.toContain(key);
+  });
+
   it('keeps no sign that would hide words of a task from the owner', async () => {
     const root = projects();
     // Zero width, a word turned round, and a letter that only a model reads.
@@ -2168,6 +2181,16 @@ describe('printed', () => {
     expect(printed('10%\r20%\rdone', 500)).toBe('10%\n20%\ndone');
     expect(printed(5, 500)).toBe('');
     expect(printed(null, 500)).toBe('');
+  });
+
+  it('masks a secret, also one that the cut goes through', () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    expect(printed(`Refused: ${key}\nthe end`, 500)).toBe('Refused: ghp_[secret]\nthe end');
+    // Cut first, the rest of the key would have no form that shows what it is.
+    expect(printed(`Refused: ${key}`, 20)).toBe('efused: ghp_[secret]');
+    // A commit is none.
+    expect(printed(`HEAD is ${'0a1b'.repeat(10)}`, 500)).toBe(`HEAD is ${'0a1b'.repeat(10)}`);
   });
 
   it('keeps the end of a long text, which says how it went', () => {

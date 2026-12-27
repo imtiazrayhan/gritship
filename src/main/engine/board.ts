@@ -54,6 +54,7 @@ import { data, visible } from './fence';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import { redact, redacted } from './redact';
 import { measuredOf } from './speed';
 
 // The agents that file tasks take the fence of outside text from here, with the rest of a request.
@@ -202,8 +203,8 @@ const STYLED = new RegExp(String.fromCharCode(27) + '\\[[0-?]*[ -/]*[@-~]', 'g')
 
 /**
  * What a program printed, as text for the screen. Its spaces and line breaks stay, since they
- * line up what it shows. Colors and control characters go, and the newest `max` letters are
- * kept, from the start of a line: the end says how it went.
+ * line up what it shows. Colors, control characters and secrets go, and the newest `max` letters
+ * are kept, from the start of a line: the end says how it went.
  */
 export function printed(value: unknown, max: number): string {
   const said = typeof value === 'string' ? value : '';
@@ -213,7 +214,8 @@ export function printed(value: unknown, max: number): string {
     .replace(/[^\P{Cc}\n\t]/gu, '')
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n');
-  const letters = [...clean];
+  // Before the cut, which can leave a secret without the start that shows what it is.
+  const letters = [...redact(clean)];
   const kept = letters.slice(-max).join('');
   // A cut leaves the rest of a line at the top, which reads as a line of its own.
   const whole = letters.length > max && kept.includes('\n') ? kept.replace(/^.*\n/, '') : kept;
@@ -1036,7 +1038,8 @@ async function work(
           { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
         : { tools: ['WebFetch'], sites: hosts }),
   });
-  const value = isRecord(answer.value) ? answer.value : {};
+  // The agent can quote a key that it found in the code. The task says where it is all the same.
+  const value = isRecord(answer.value) ? redacted(answer.value) : {};
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
@@ -1332,7 +1335,7 @@ export function forged(
   root = projectsRoot,
   by: Worker = did?.worker ?? 'forge',
 ): Changed {
-  const words = lines(wrote, 1200);
+  const words = lines(redact(wrote), 1200);
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const next = { ...task };
@@ -1452,7 +1455,7 @@ export function reviewed(
   return change(name, root, (tasks) =>
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, review } }
+        ? { ...task, forged: { ...task.forged, review: redacted(review) } }
         : not('gone'),
     ),
   );

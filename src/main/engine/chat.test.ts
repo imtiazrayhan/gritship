@@ -306,6 +306,17 @@ describe('a message of the owner', () => {
     expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
   });
 
+  it('is kept as it was written, and a secret in the answer is not kept', async () => {
+    const root = projects();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const { io } = world(root, says(`The file src/a.ts holds ${key}.`));
+
+    const after = await said(root, { who: 'radar' }, `Is ${key} in the code?`, io);
+
+    expect(after.chats[0]?.messages[0]?.text).toBe(`Is ${key} in the code?`);
+    expect(last(after)?.text).toBe('The file src/a.ts holds ghp_[secret].');
+  });
+
   it('that GritShip was closed on says that it has no answer, and the chat goes on', async () => {
     const root = projects();
     const { io, jobs } = world(root);

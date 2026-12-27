@@ -12,6 +12,7 @@ import { exec, type ExecResult } from './exec';
 import { line } from './profile';
 import { git, target } from './project';
 import { find, GH, refusal, START } from './pull';
+import { redacted } from './redact';
 import { stateOf } from './services';
 
 /** The most that an agent gets of each. */
@@ -70,7 +71,8 @@ async function read(args: readonly string[], bin: string | null): Promise<unknow
   if (did.code !== 0) return no(reason(did));
   // A text that was cut lacks its beginning.
   const all = did.out.length < LONG ? json(did.out) : null;
-  return Array.isArray(all) ? (all as unknown[]) : no('unreadable');
+  // Before a title or a text is cut: the rest of a secret has no form that shows what it is.
+  return Array.isArray(all) ? redacted(all as unknown[]) : no('unreadable');
 }
 
 /**
