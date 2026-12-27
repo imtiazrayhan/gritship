@@ -153,7 +153,7 @@ click #find
 expect @result Example
 ```
 
-Use one local page, up to ten lines, unique IDs (`#`) or test IDs (`@`), and a final `expect` for visibility or exact text. The synthetic inputs `sample`, `name` and `email` type “Example”, “Test Person” and “test@example.invalid”. Leave out private data. The isolated browser has no network access and stays on that page. A missing static build, a failure or a changed workflow holds automatic deployment for review. A branch and pull request can still be made. The task shows the result when you run checks. Clear and save to remove the workflow.
+Use one local page, up to ten lines, unique IDs (`#`) or test IDs (`@`), and a final `expect` for visibility or exact text. The synthetic inputs `sample`, `name` and `email` type “Example”, “Test Person” and “test@example.invalid”. Leave out private data. The isolated browser starts with clean storage, has no network access and stays on that page. A missing static build, a failure or a changed workflow holds automatic deployment for review. A branch and pull request can still be made. The task shows the result when you run checks. Clear and save to remove the workflow.
 
 **Confirm the deployment.** Configure the live HTTPS page to return `X-GritShip-Commit` with the full 40- or 64-character Git ID of the build serving the response. Use its final origin. A successful HTTP response checks availability. Only a matching revision confirms the build for automatic PostHog experiments, including previously saved tasks. The host supplies this evidence. Use an owner-selected live test to check the behavior itself. A different reported build skips the script and needs review. If the header is absent the usual live script and rollback rules still apply.
 

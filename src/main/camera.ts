@@ -127,6 +127,9 @@ async function once(site: string, page: string): Promise<Shot | null>;
 async function once(site: string, page: string, flow: Workflow): Promise<number | null>;
 async function once(site: string, page: string, flow?: Workflow): Promise<Shot | number | null> {
   const own = session.fromPartition(PARTITION);
+  // Chromium's general browsing-data cleanup can leave local storage for a custom
+  // scheme. Require a clean origin before showing a different build to this session.
+  await own.clearStorageData({ origin: HOME });
   let bare = false;
   let away = false;
   if (own.protocol.isProtocolHandled(SCHEME)) own.protocol.unhandle(SCHEME);
