@@ -73,6 +73,8 @@ describe('the ways out of the app to other computers', () => {
       // Both hosts are fixed and neither request follows redirects. Other uses are Resend, GitHub and autocomplete.
       fetch: [
         'main/engine/mail.ts',
+        // Fixed PostHog, Stripe and Sentry API hosts only. No redirects or user-supplied origins.
+        'main/engine/outcomeRequest.ts',
         'main/engine/release.ts',
         'main/engine/searchConsole.ts',
         'main/engine/suggest.ts',
