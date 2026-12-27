@@ -100,9 +100,6 @@ function world() {
     },
     helm: {
       models: () => Promise.resolve(['claude-sonnet-5-6']),
-      // Somebody works on the product. Without that the runs wait after some days.
-      commit: (_clone, since) =>
-        Promise.resolve(new Date(since.getTime() + 4 * 86_400_000).toISOString()),
       ask: () => job('helm', () => Promise.reject(new Later('No model did the job.'))),
       radar: (name) =>
         job(`radar ${name}`, () => {

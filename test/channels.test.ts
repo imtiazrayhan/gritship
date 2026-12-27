@@ -38,16 +38,6 @@ describe('the channels between the page and the app', () => {
     expect([...told].sort()).toEqual([...heard].sort());
   });
 
-  // A name in that list that is no channel would let the runs of a project wait after such an act.
-  it('notes as acts of the owner only what the page can ask for in a project, and no look', () => {
-    const [, list = ''] = /const ACTS[^[]*\[([\s\S]*?)\n\]\)/.exec(read('main/index.ts')) ?? [];
-    const acts = all(list, /'([^']+)'/g);
-
-    expect(acts.length).toBeGreaterThan(0);
-    expect(acts.filter((channel) => !answered.includes(channel))).toEqual([]);
-    expect(acts.filter((channel) => channel?.endsWith(':known'))).toEqual([]);
-  });
-
   it('runs no text as code in the page', () => {
     expect(read('main/index.ts')).not.toMatch(/executeJavaScript/);
   });

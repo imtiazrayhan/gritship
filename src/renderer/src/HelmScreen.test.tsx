@@ -72,17 +72,6 @@ describe('the screen of Helm', () => {
     expect(numbers(html)[0]).toEqual(['Next look', 'At 07:00', 'Quiet hours']);
   });
 
-  it('says in the open that the runs of an idle project wait, and names a commit only for a repo', () => {
-    const idle = { helm: { ...helm, idle: true as const } };
-
-    expect(seen(drawn(idle))).toContain(
-      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work.',
-    );
-    expect(seen(drawn(idle))).toContain('and after a commit on GitHub.');
-    expect(seen(drawn(idle, { project: website }))).not.toContain('commit');
-    expect(seen(drawn())).not.toContain('Nobody did anything');
-  });
-
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {
     const off = { helm: { ...helm, on: false, looks: null } };
 

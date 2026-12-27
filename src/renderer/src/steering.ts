@@ -150,7 +150,7 @@ const halts = (name: string, fault: string, pace: Pace): string =>
 export function coming(
   name: string,
   next: Due,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle'>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests'>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
   now = new Date(),
   zone?: string,
@@ -160,9 +160,6 @@ export function coming(
   if (stop) return `Helm can start no run of ${name} now. ${stop}`;
   if (!next.ok) {
     return `Helm starts no run of ${name} now, because ${undue(next.why, next.detail, name, helm.pace)}`;
-  }
-  if (helm.idle) {
-    return `Helm starts no run of ${name} now, because nobody did anything in this project for ${helm.pace.idle} days. It starts runs again after anything that you do here, such as a comment or a run.`;
   }
   const soon = helm.rests
     ? 'after the quiet hours'
@@ -180,7 +177,7 @@ export function coming(
 /** The same for Radar, Beacon or Signal. The switch of Beacon is for its content tasks too. */
 export function upcoming(
   which: Timer,
-  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'idle' | 'passed' | 'content' | Timer>,
+  helm: Pick<Helm, 'on' | 'busy' | 'pace' | 'rests' | 'passed' | 'content' | Timer>,
   state: { atWork: boolean; stop: string | null },
   now?: Date,
   zone?: string,
@@ -482,13 +479,12 @@ export function cadence(which: Timer, pace: Pace): { title: string; words: strin
 /** False while the switch for an agent can do nothing. `upcoming` says why, and that must be seen. */
 export const runs = (
   which: Timer,
-  helm: Pick<Helm, 'on' | 'idle' | 'content' | Timer>,
+  helm: Pick<Helm, 'on' | 'content' | Timer>,
   { atWork, stop }: { atWork: boolean; stop: string | null },
 ): boolean =>
   atWork ||
   (helm.on &&
     stop === null &&
-    !helm.idle &&
     helm[which].next.ok &&
     !(which === 'beacon' && helm.content?.stopped));
 
@@ -504,21 +500,6 @@ export const gets = (
   (on &&
     !forge.stopped &&
     (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
-
-/** Said in short where the runs of a project wait, because nobody did anything in it for days. */
-export const WAITS = 'Waits until you do something here';
-
-/**
- * Why the runs of a project wait and what ends that, or null while they do not. A commit ends it
- * only where the project has a `repo`.
- */
-export const idled = (
-  { idle, forge, pace }: Pick<Helm, 'idle' | 'forge' | 'pace'>,
-  repo: boolean,
-): string | null =>
-  idle
-    ? `Nobody did anything in this project for ${pace.idle} days, so Helm starts no runs that look for work. ${repo && forge.on && forge.next !== null ? 'Forge still gets the tasks that wait. ' : ''}Helm starts runs again after anything that you do here, such as a comment or a run${repo ? ', and after a commit on GitHub' : ''}.`
-    : null;
 
 /** Said in short where Helm starts an agent no more, because it failed again and again. */
 export const failedFor = (pace: Pace): string => `Helm stopped after ${pace.tries} failures`;

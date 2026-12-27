@@ -18,7 +18,6 @@ import {
   errand,
   gets,
   habit,
-  idled,
   NAMES,
   NO_ROUND,
   queue,
@@ -116,11 +115,9 @@ export function Going({
   said: Line | null;
 }) {
   const quiet = (text: string): Line => ({ text, problem: false });
-  const idle = idled(told.helm, told.release !== null);
   const line = [
     ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm)))] : []),
     ...(stop ? [quiet(stop)] : []),
-    ...(idle ? [quiet(idle)] : []),
     ...(said ? [said] : []),
   ];
   return <Said line={line} />;
