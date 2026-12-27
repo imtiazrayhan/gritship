@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 /**
  * Where Homebrew and many installers put programs, such as node and npm. An app that the Finder
@@ -109,6 +112,102 @@ export function stopAll(): void {
   for (const stop of running) stop();
 }
 
+/** Where the app writes down which programs run, in a folder for each start of the app. */
+export const ledgerRoot = path.join(os.homedir(), '.cache', 'gritship', 'pids');
+
+/**
+ * The folder in which each program that runs has a file with its number as the name, or null
+ * while nobody asked for that. It is the folder of this start of the app alone.
+ */
+let ledger: string | null = null;
+
+/** Writes down that a program runs, or with `false` that it ended. Never a reason to fail. */
+function note(pid: number | undefined, runs: boolean): void {
+  if (!ledger || !pid) return;
+  try {
+    const file = path.join(ledger, String(pid));
+    if (runs) fs.writeFileSync(file, '');
+    else fs.rmSync(file, { force: true });
+  } catch {
+    // Without the file the program is not ended after a crash of the app. It runs all the same.
+  }
+}
+
+/** True when a process has this number now. One that this user may not signal is there too. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** A process started this long after it was written down is another one with the same number. */
+const SLACK = 2000;
+
+/**
+ * Ends the programs that an earlier start of the app left running, and from now on writes down
+ * in `dir` each program that this start has run. Returns how many it ended.
+ *
+ * `stopAll` ends every program when the app quits. An app that crashed, or that was forced to
+ * quit, ends none: each program runs in a group of its own, so that it outlives the app. An AI
+ * tool then goes on to work on the plan of the owner for an answer that nobody reads, and a
+ * script of a repo that does not end by itself runs for good.
+ *
+ * `dir` holds one folder for each start of the app, named by the number of its process. A start
+ * that still runs is left alone, with all it wrote down: an installed app and one that runs from
+ * its source code use the same folder. A number is given to another process once its program
+ * ended, so a program is ended only when it leads its own group, as every program does that
+ * `exec` starts, and began no later than its file was written.
+ */
+export async function reap(dir = ledgerRoot): Promise<number> {
+  const found: { pid: number; noted: number }[] = [];
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const app = Number(name);
+      if (!Number.isSafeInteger(app) || app < 1) continue;
+      // Our own number in the list is of an earlier process that had it.
+      if (app !== process.pid && alive(app)) continue;
+      const folder = path.join(dir, name);
+      for (const file of fs.readdirSync(folder)) {
+        const pid = Number(file);
+        if (!Number.isSafeInteger(pid) || pid < 2) continue;
+        found.push({ pid, noted: fs.statSync(path.join(folder, file)).mtimeMs });
+      }
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  } catch {
+    // No folder yet, or one that cannot be read: nothing is known of an earlier start.
+  }
+  try {
+    const own = path.join(dir, String(process.pid));
+    fs.mkdirSync(own, { recursive: true });
+    ledger = own;
+  } catch {
+    // Without the folder nothing is written down, and the next start ends nothing.
+  }
+  if (!found.length) return 0;
+  // In the form of no language of the user, so that the date reads the same on every Mac.
+  const list = ['-o', 'pid=,pgid=,lstart=', '-p', found.map(({ pid }) => pid).join(',')];
+  const said = await exec('/bin/ps', list, { soft: true, env: { LC_ALL: 'C' } });
+  let ended = 0;
+  for (const line of said.out.split('\n')) {
+    const [, pid, group, began] = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line) ?? [];
+    const one = found.find((each) => each.pid === Number(pid));
+    if (!one || Number(group) !== one.pid) continue;
+    // A date that cannot be read is not before anything, so that process is left alone.
+    if (!(Date.parse(began ?? '') <= one.noted + SLACK)) continue;
+    try {
+      process.kill(-one.pid, 'SIGKILL');
+      ended++;
+    } catch {
+      // It ended by itself in the same moment.
+    }
+  }
+  return ended;
+}
+
 /** Runs a program without a shell, so no argument is ever read as a command. */
 export function exec(
   bin: string,
@@ -142,6 +241,7 @@ export function exec(
 
     // Its own process group, so that a timeout stops what the program started as well.
     const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
+    note(child.pid, true);
     const scope = scopeStore.getStore()?.scope;
     let out = '';
     let err = '';
@@ -169,6 +269,7 @@ export function exec(
       group.add(cancel);
     }
     const release = () => {
+      note(child.pid, false);
       running.delete(stop);
       if (scope) {
         const group = scoped.get(scope);

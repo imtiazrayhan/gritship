@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -224,5 +225,117 @@ describe('exec', () => {
     // A run that begins after the stop is not stopped, and neither is work outside any scope.
     expect(withScope('proj-run', () => halted())).toBe(false);
     expect(halted()).toBe(false);
+  });
+});
+
+describe('what an earlier start of the app left running', () => {
+  const made: string[] = [];
+  const left: number[] = [];
+  const temp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-reap-'));
+    made.push(dir);
+    return dir;
+  };
+  /** A program in a group of its own, as `exec` starts one, that nobody waits for. */
+  const lone = () => {
+    const child = spawn('/bin/sleep', ['30'], { stdio: 'ignore', detached: true });
+    child.unref();
+    left.push(child.pid ?? 0);
+    return child.pid ?? 0;
+  };
+  /** The number of a process that ended: of a start of the app that is gone. */
+  const gone = () => spawnSync('/usr/bin/true').pid;
+  /** Writes down that a start of the app has a program run, the way `exec` does. */
+  const noted = (dir: string, app: number, program: number) => {
+    fs.mkdirSync(path.join(dir, String(app)), { recursive: true });
+    const file = path.join(dir, String(app), String(program));
+    fs.writeFileSync(file, '');
+    return file;
+  };
+  /** A copy of the module of its own: where it writes programs down is set once, for good. */
+  const fresh = async () => {
+    vi.resetModules();
+    return import('./exec');
+  };
+
+  afterEach(() => {
+    for (const pid of left.splice(0)) {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        // Ended already.
+      }
+    }
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('is ended when the app starts, with what it started', async () => {
+    const dir = temp();
+    const program = lone();
+    noted(dir, gone(), program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(program)).toBe(false);
+    // Only the folder of this start is left, for the programs that it starts.
+    expect(fs.readdirSync(dir)).toEqual([String(process.pid)]);
+  });
+
+  it('is left alone when the start of the app that began it still runs', async () => {
+    const dir = temp();
+    // A run from the source code beside the installed app: both write into the same folder.
+    const app = lone();
+    const program = lone();
+    const file = noted(dir, app, program);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('is not taken for a process that only got the number of a program that ended', async () => {
+    const dir = temp();
+    const program = lone();
+    const file = noted(dir, gone(), program);
+    // Written down an hour before this process began: the number was another program's then.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(file, before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(program)).toBe(true);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('is nothing when the folder is not there yet, and each program is written down from then on while it runs', async () => {
+    const dir = path.join(temp(), 'pids');
+    const { exec: run, reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    const own = path.join(dir, String(process.pid));
+    const going = run('/bin/sh', ['-c', 'echo $$; sleep 0.5']);
+    await expect.poll(() => fs.readdirSync(own).length).toBe(1);
+    const { out } = await going;
+    expect(fs.readdirSync(own)).toEqual([]);
+    // The name was the number of the program.
+    expect(Number(out)).toBeGreaterThan(0);
+  });
+
+  it('writes down the number of the program that runs', async () => {
+    const dir = temp();
+    const { exec: run, reap } = await fresh();
+    await reap(dir);
+    const own = path.join(dir, String(process.pid));
+
+    const going = run('/bin/sh', ['-c', 'echo $$; sleep 0.5']);
+    await expect.poll(() => fs.readdirSync(own).length).toBe(1);
+    const [name] = fs.readdirSync(own);
+
+    expect((await going).out.trim()).toBe(name);
   });
 });

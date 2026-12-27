@@ -28,7 +28,7 @@ import {
 } from './engine/chat';
 import { tidy } from './engine/check';
 import { aiState, testAgy } from './engine/connect';
-import { stopAll, stopScope } from './engine/exec';
+import { reap, stopAll, stopScope } from './engine/exec';
 import {
   discard,
   known as forgeOf,
@@ -276,6 +276,11 @@ const startBeacon = (name: unknown) => runBeacon(name, { suggest });
 const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
 
 function start(): void {
+  // Before this start has a program run: an app that crashed, or that was forced to quit, left
+  // its programs running, and an AI tool among them works on for an answer that nobody reads.
+  void reap().then((ended) => {
+    if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
+  });
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
 
