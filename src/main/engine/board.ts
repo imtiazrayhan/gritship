@@ -75,6 +75,8 @@ export const OPEN = 40;
 const LIMITS: Limits = { open: OPEN, run: PER_RUN };
 /** The comments that one task takes. */
 export const NOTES = 50;
+/** The letters of one comment. */
+export const NOTE = 1200;
 /** The closed tasks of each kind that an agent is told of: the ones that were closed last. */
 const TOLD = 30;
 /** The files of one change of Forge that the board names. */
@@ -92,7 +94,7 @@ const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
 const KINDS: readonly TaskKind[] = ['code', 'content'];
 export const text: Schema = { type: 'string' };
 
-/** What the agent says of one task. A saved task has the same fields, and three more. */
+/** What the agent says of one task. A saved task has the same fields, and those that `SAVED` adds. */
 const SAID = {
   title: text,
   key: text,
@@ -131,7 +133,7 @@ function unread(value: unknown, what = 'read the product'): string | null {
 /** The same for an agent whose job is on the web. */
 const unsearched = (value: unknown) => unread(value, 'search the web');
 
-/** The shape of a task in board.json. An open task without comments lacks the last two fields. */
+/** The shape of a task in board.json. */
 const SAVED: Schema = {
   type: 'object',
   properties: {
@@ -433,7 +435,6 @@ const UNCHECKED: readonly Unchecked[] = [
   ...(['none', 'manager', 'tools', 'install', 'space', 'failed'] as const),
 ];
 
-/** How the checks ended on a change, as it was saved. Null when it does not show. */
 function marksOf(value: unknown): Marks | null {
   if (!isRecord(value) || !Array.isArray(value['changed'])) return null;
   const changed: Mark[] = [];
@@ -452,6 +453,7 @@ function marksOf(value: unknown): Marks | null {
   return { changed: changed.slice(0, 20), more: count(value['more']) ?? 0 };
 }
 
+/** How the checks ended on a change, as it was saved. Null when it does not show. */
 export function checksOf(value: unknown): Checks | null {
   if (!isRecord(value)) return null;
   const { at, why } = value;
@@ -533,7 +535,6 @@ function picturesOf(value: unknown): Pictures | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
-/** What Forge did for a task, as it was saved. Null when it does not show. */
 const UNREVISED: readonly Unrevised['stop'][] = ['blocked', 'same', 'later', 'failed'];
 const UNFIXED: readonly Unfixed[] = [...UNREVISED, 'marks', 'time'];
 
@@ -731,6 +732,7 @@ function openedOf(value: unknown): Opened | null {
   return { ok: false, at, why, detail: line(value['detail'], 300) || null };
 }
 
+/** What Forge or Beacon did for a task, as it was saved. Null when it does not show. */
 export function forgedOf(value: unknown): Forged | null {
   if (!isRecord(value)) return null;
   const { at, by, why, detail } = value;
@@ -872,7 +874,7 @@ function savedOf(raw: string): Saved | null {
     if (one['notes'] !== undefined) {
       const notes = (one['notes'] as NonNullable<Task['notes']>).map((note): Note => ({
         at: note.at,
-        text: lines(note.text, 1200),
+        text: lines(note.text, NOTE),
         ...(note.by ? { by: note.by } : {}),
         // Only Helm asks. On any other words the mark means nothing.
         ...(note.by === 'helm' && note.asks === true ? asking(choicesOf(note.choices)) : {}),
@@ -1464,7 +1466,7 @@ export function reopen(name: unknown, id: unknown, root = projectsRoot): Changed
 
 /** Puts the words of the owner under a task. */
 export function comment(name: unknown, id: unknown, wrote: unknown, root = projectsRoot): Changed {
-  const words = lines(wrote, 1200);
+  const words = lines(wrote, NOTE);
   if (!words) return not('empty');
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
@@ -1535,7 +1537,7 @@ export function forged(
   root = projectsRoot,
   by: Worker = did?.worker ?? 'forge',
 ): Changed {
-  const words = lines(redact(wrote), 1200);
+  const words = lines(redact(wrote), NOTE);
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const next = { ...task };

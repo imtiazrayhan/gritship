@@ -1514,7 +1514,7 @@ describe('comment', () => {
     expect(read({ ...forges('Hm.'), asks: true, choices })).toEqual(forges('Hm.'));
   });
 
-  it('takes a comment of an agent that it does not know for one of the owner', () => {
+  it('drops the mark of a question on the words of Forge, and trusts no board with an unknown name', () => {
     const root = projects();
     putBoard(root, {
       tasks: [old(1, { notes: [{ ...forges('Changed.'), asks: true }] })],

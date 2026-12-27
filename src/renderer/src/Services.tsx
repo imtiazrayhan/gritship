@@ -122,7 +122,7 @@ function PageSpeed({
             {...PLAIN}
             disabled={doing || closed}
           />
-          <p className="note">{sameAddress(on, released)}</p>
+          <p className="note">{sameAddress(closed)}</p>
         </form>
       )}
     </Service>

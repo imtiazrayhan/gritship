@@ -122,6 +122,14 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Helm asks no AI while the folder of the project cannot be written, for example on a full disk. It could not keep what the AI found, nor that it had asked. So it asked again at each look, every 10 minutes, on your AI plan. Now it tries the folder first.
 - A push that GitHub took and that GritShip saw no end of no longer blocks the task. When the app was closed, or the push ran out of time, after GitHub had the commit, each later push of that task ended with the words that the branch holds something that GritShip did not push. GritShip now notes a commit before it pushes it, so it knows the branch as its own.
 - Helm does not wait for hours after you set the clock of the Mac back. After a round that failed it waits for half an hour, and it counted from a time that was still to come.
+- A limits test of agy in which a step failed counts as no test. A step that ended for another reason than a refusal, such as a lost connection, counted as a limit that held, so agy could get jobs after a test that had tried nothing. Now the screen says that agy could not be tested, and you can run the test again.
+- The note under a task shows all that the AI says about how to check a change. The end of a long one was cut off with no sign of it, and there Beacon names what it could not confirm in a text. A note that is still too long now ends with "…".
+- A draft that is too long is not saved, and the screen says how many letters it has and can have. "Add signature" could make a message longer than 1000 letters, and saving cut off its end without a word.
+- A chat says when a run that you asked for was cut off because GritShip was closed. It said that the run still went on, for good.
+- The work of Beacon on a content task no longer gets the message with which you started a run in a chat. When that run and the work went on at the same time, the work took the message for its own.
+- The list of the changed files and the text of a change show every sign that nobody can see, such as a mark that joins letters or a sign that breaks a line. Some of these passed, so a name or a line could look like another one.
+- Settings and the screen of Forge say where to change the live page while page speed or the release is on: in "Live website URL". They told you to switch the one or the other off first.
+- The docs say what is true today. The pages about files name `usage.json` and `prefs.json`, and say that the app keeps the name of the project that you opened last. The pages about jobs say that Signal and the look for new pages get your directions, and that two jobs can reach the whole web. The website says that a project that is a website needs Claude Code.
 
 ### Changed
 

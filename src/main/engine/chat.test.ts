@@ -554,6 +554,25 @@ describe('what a message leads to', () => {
     expect(told(path.join(root, 'thing'), 'radar')).toBe('');
   });
 
+  // Only this GritShip knows of a run that goes on, and nothing writes an end when it is closed.
+  it('is a run that was cut off when GritShip was closed before its end', async () => {
+    const root = projects();
+    const { io } = world(root, says('I look now.', 'run'));
+    let end: (board: Board) => void = () => {};
+    const radar = () => new Promise<Board>((done) => (end = done));
+    await said(root, { who: 'radar' }, 'Look for something new now.', { ...io, radar });
+    expect(last(known('thing', root))).toHaveProperty('led', { did: 'ran' });
+
+    // The files as the next start of the app finds them.
+    const next = projects();
+    fs.cpSync(root, next, { recursive: true });
+    expect(last(known('thing', next))).toHaveProperty('led', { did: 'ran', cut: true });
+
+    end({ last: null } as Board);
+    await new Promise((done) => setImmediate(done));
+    expect(last(known('thing', root))).toHaveProperty('led.ended');
+  });
+
   describe('and when the run is over', () => {
     const ran = (at: string, more: object = {}) =>
       ({ ok: true, at, by: 'claude', added: 1, summary: '', ...more }) as Ran;

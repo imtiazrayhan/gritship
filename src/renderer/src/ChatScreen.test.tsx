@@ -139,6 +139,14 @@ describe('ChatScreen', () => {
       ]);
     });
 
+    it('says that a run was cut off when GritShip was closed, and leads to the agent', () => {
+      const html = led({ did: 'ran', cut: true });
+      expect(came(html)).toEqual([
+        'The run of Radar was cut off. GritShip may have been closed meanwhile. | Show Radar',
+      ]);
+      expect(html).toContain('<a href="#/p/thing/agents/radar">Show Radar</a>');
+    });
+
     it('lists the new pages that a run of Beacon proposed after its check', () => {
       const tasks = [task(30, { agent: 'growth', added: at(25, '13:12') })];
       const ran = { did: 'ran', ended: at(25, '13:09'), proposed: at(25, '13:12') };

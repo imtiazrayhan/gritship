@@ -444,7 +444,6 @@ describe('the start that is owed', () => {
       profile: profileOf(path.join(root, 'thing')),
     });
     expect(order).toHaveLength(done);
-    // Only a plain yes is one.
     expect(await read('nothing', io, true)).toMatchObject({ ok: false, why: 'unknown' });
   });
 });
@@ -914,8 +913,8 @@ describe('the question whether Forge starts the work', () => {
   });
 });
 
-describe('a project from before this', () => {
-  /** A project as an older version of the app left it. */
+describe('a project to which no start is owed', () => {
+  /** A project without helm.json, as when the owner deleted that file. */
   const older = async (place: ReturnType<typeof world>, link = REPO) => {
     const added = await addOnly(link, { ...place.io.add, root: place.root });
     if (!added.ok) throw new Error(added.why);

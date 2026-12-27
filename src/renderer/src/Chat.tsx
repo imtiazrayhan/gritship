@@ -45,6 +45,15 @@ function Came({
     );
   }
   if (led.did === 'ran') {
+    const closed = (words: string) => (
+      <div className="came">
+        <span>{words}</span>
+        <a href={to(project.name, { on: 'agent', who: whoIs(chat.who) })}>{`Show ${name}`}</a>
+      </div>
+    );
+    if (led.cut) {
+      return closed(`The run of ${name} was cut off. GritShip may have been closed meanwhile.`);
+    }
     if (!led.ended) {
       return (
         <div className="came">
@@ -66,12 +75,7 @@ function Came({
             cells: [<Two title={one.title} sub={`Task ${one.id}, ${one.priority}`} />],
           }));
     if (rows.length) return <Rows cols="minmax(0, 1fr)" items={rows} />;
-    return (
-      <div className="came">
-        <span>{`The run of ${name} ended, and added nothing`}</span>
-        <a href={to(project.name, { on: 'agent', who: whoIs(chat.who) })}>{`Show ${name}`}</a>
-      </div>
-    );
+    return closed(`The run of ${name} ended, and added nothing`);
   }
   const line = came(led, name, chat.who);
   if (!line) return null;

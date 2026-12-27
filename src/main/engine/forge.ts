@@ -53,6 +53,7 @@ import {
   known as boardOf,
   lines,
   mending,
+  NOTE,
   object,
   opened,
   pushed,
@@ -497,7 +498,9 @@ export function brief(
             '- left: the numbers of the findings that you did not follow or could not correct. An empty list when your correction settles each of them.',
           ]
         : []),
-      '- verify: one or two sentences. How the owner can check the change: a command to run, or what to look at. You ran nothing, so do not say that anything passes.',
+      content
+        ? '- verify: a few short sentences. What the owner should open and look at, and then each statement that you could not confirm and what you left out. You ran nothing, so do not say that anything passes.'
+        : '- verify: one or two sentences. How the owner can check the change: a command to run, or what to look at. You ran nothing, so do not say that anything passes.',
       revises
         ? '- blocked: empty when you revised the change. Otherwise one to three sentences that say why you could not, and what the owner could ask for in its place.'
         : again
@@ -691,10 +694,11 @@ const asking =
 
 /**
  * A request of Forge or Beacon with what the owner told it in the chat for all its work. That
- * comes after the rules, which these words cannot change.
+ * comes after the rules, which these words cannot change. The message that a run of Beacon was
+ * started for is not in it: such a run can go on beside the work on a task.
  */
 const directed = (folder: string, request: string, worker: Worker) =>
-  [request, told(folder, worker)].filter(Boolean).join('\n\n');
+  [request, told(folder, worker, false)].filter(Boolean).join('\n\n');
 
 const skillFor = (worker: Worker) => (worker === 'beacon' ? 'content' : 'forge');
 const markWorker = (worker: Worker) => (worker === 'beacon' ? ({ worker: 'beacon' } as const) : {});
@@ -768,10 +772,12 @@ async function attempt(
 
 /** What an AI said of a change that it made, for the owner to read under the task. */
 function wordsOf(said: Record<string, unknown>): string {
-  const verify = lines(said['verify'], 400);
-  return [lines(said['summary'], 700), verify && `To check it: ${verify}`]
+  const verify = lines(said['verify'], NOTE + 1);
+  const words = [lines(said['summary'], 700), verify && `To check it: ${verify}`]
     .filter(Boolean)
     .join('\n\n');
+  // What the AI could not confirm stands last, so the owner has to see that something is missing.
+  return [...words].length > NOTE ? `${lines(words, NOTE - 1)}…` : words;
 }
 
 /** How a correction ended: the change as it is after it, or why it was not corrected. */

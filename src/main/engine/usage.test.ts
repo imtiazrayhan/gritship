@@ -64,7 +64,7 @@ describe('usage', () => {
       root,
       yesterday,
     );
-    // Older than 7 days: stays in 14d window if within 14d, excluded from 7d week summary.
+    // This run is 15 days old, so it counts in no number below.
     recordUsage(
       { engine: 'claude', project: 'alpha', usage: { input: 9999, cached: 0, output: 999 } },
       root,

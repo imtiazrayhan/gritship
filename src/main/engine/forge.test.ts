@@ -13,7 +13,7 @@ import { Later, type Answer, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { close, comment, FILES, known as boardOf, released, reopen } from './board';
 import { check as shipped, tools as nodeTools } from './check';
-import { keep as tell } from './direct';
+import { aim, keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
 import {
   branchOf,
@@ -6166,7 +6166,7 @@ describe('a .git that an AI left in the folder', () => {
     expect(fs.existsSync(fired)).toBe(false);
   });
 
-  it('is found in a folder below, under any spelling, and behind no link', async () => {
+  it('is found in a folder below, before git looks there', async () => {
     const at = projects();
     let fired = '';
     const ai = tools((dir) => {
@@ -6618,6 +6618,36 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     ]);
   });
 
+  // The guide has Beacon name last what it could not confirm.
+  it('keeps long words on how to check a page, and shows where they were cut', async () => {
+    const words = async (verify: string) => {
+      const at = projects([contentTask(2)]);
+      const { ask } = tools(writeGuide, { summary: 'Added docs/guide.md.', verify, blocked: '' });
+      await workBeacon('thing', 2, { root: at.root, models, ask, check: checks().check });
+      return at.task(2)?.notes?.at(-1)?.text ?? '';
+    };
+    const long = `${'Open the page. '.repeat(50)}The price of the Pro plan is not confirmed.`;
+
+    expect(await words(long)).toBe(`Added docs/guide.md.\n\nTo check it: ${long}`);
+    const cut = await words('word '.repeat(400));
+    expect(cut).toHaveLength(1200);
+    expect(cut).toMatch(/word…$/);
+  });
+
+  it('leaves the message that a run of Beacon was started for out of the work on a task', async () => {
+    const at = projects([contentTask(2)]);
+    const folder = path.join(at.root, 'thing');
+    tell(folder, 'beacon', 'Keep documentation examples concise.');
+    const over = aim(folder, 'beacon', 'Look at the page of the prices.');
+    const ai = tools(writeGuide);
+
+    await workBeacon('thing', 2, { root: at.root, models, ask: ai.ask, check: checks().check });
+    over();
+
+    expect(ai.jobs[0]?.prompt).toContain('Keep documentation examples concise.');
+    expect(ai.jobs[0]?.prompt).not.toContain('Look at the page of the prices.');
+  });
+
   it('runs a Beacon content task to completion while Forge is actively working on a code task', async () => {
     const at = projects([old(1, { kind: 'code' }), contentTask(2)]);
     let releaseForge!: () => void;
@@ -6668,7 +6698,7 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       files: [{ path: 'docs/guide.md' }],
     });
 
-    // Recheck and discard on task 2 also run in Beacon's slot without blocking on Forge.
+    // The checks of task 2 run again in the slot of Beacon, while Forge still works.
     const rechecked = await recheck('thing', 2, { root: at.root, check: checks().check });
     expect(rechecked.ok).toBe(true);
 
@@ -6680,7 +6710,7 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
     expect(at.task(1)?.forged?.worker).toBeUndefined();
     expect(at.task(2)?.forged).toMatchObject({ ok: true, worker: 'beacon' });
 
-    // Both Forge and Beacon logged their own began/ended entries.
+    // The log has an end of the work for each of the two.
     const log = activityOf('thing', at.root);
     expect(log.some((one) => one.did === 'ended' && one.who === 'forge' && one.task === 1)).toBe(
       true,

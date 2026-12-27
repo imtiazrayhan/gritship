@@ -66,7 +66,7 @@ export type Unmeasured =
   | 'offline'
   /** The site did not prove that it is the right one, so nothing was loaded from it. */
   | 'certificate'
-  /** The page was not loaded within 30 seconds. */
+  /** The page was not loaded and measured within 30 seconds. */
   | 'late'
   /** The page sent the browser on to another site. */
   | 'left'

@@ -133,7 +133,7 @@ export function gaps({ address, lacks = [] }: Connection): Line[] {
   return lacks.map((lack) => lines[lack]);
 }
 
-/** What the screen shows about a connection. The app does not tell the page more than this. */
+/** What the screen shows about a connection. Its signature has a field of its own there. */
 export function facts(connection: Connection, zone?: string): { label: string; value: string }[] {
   const { address, name, added } = connection;
   return [

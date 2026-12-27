@@ -366,7 +366,6 @@ describe('the test of the owner', () => {
 
   it('is not there in a file that names none, or that names what is no script', () => {
     const at = projects();
-    // A file from before there was such a test.
     fs.writeFileSync(at.file, JSON.stringify({ on: true, url }));
     expect(known('thing', at.root)).toEqual({ on: true, url });
     expect(known('thing', at.root)).not.toHaveProperty('script');

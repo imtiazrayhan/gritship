@@ -28,7 +28,7 @@ In a repository:
 
 Read two or three pages whole, the ones that a visitor from a search needs most: the home page, the prices, the main feature or the start of the docs. Search the rest, when you have a search. Every file that you read costs the owner usage.
 
-On a website: fetch the robots file and the sitemap first, then the home page and the pages named above.
+On a website: fetch the home page first, then the robots file and the sitemap, then the other pages named above.
 
 ## Can an answer be lifted from the page
 

@@ -75,11 +75,12 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · On your Mac</p>
       <h1>Files on your Mac</h1>
-      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. When you connect mail, one key is in your keychain too. The window of the app has a third folder, with nothing of your projects in it. This page lists what it writes there, what it never keeps, and how to remove it.</p>
+      <p class="lede">GritShip has no server and no account. What it knows is in two folders on your Mac. When you connect mail, one key is in your keychain too. The window of the app has a third folder. Of your projects it holds only the name of the one that you opened last. This page lists what it writes there, what it never keeps, and how to remove it.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#projects">The projects</a>
         <a href="#mail">Your mail connections</a>
+        <a href="#all">Your plan usage and your notifications</a>
         <a href="#cache">The cache folder</a>
         <a href="#temporary">Temporary folders</a>
         <a href="#login">The file for the start at login</a>
@@ -107,7 +108,7 @@
     directions.json <span class="say">what you told an agent for all its later work</span>
     pictures/       <span class="say">pages of the website before and after a change</span>
     repo/           <span class="say">the clone of the repo</span>
-    work/           <span class="say">the folders in which Forge changes code, one for each task</span>
+    work/           <span class="say">the folders in which Forge and Beacon change files, one for each task</span>
   yoursite.com/
     project.json
     profile.json
@@ -469,7 +470,7 @@
       <p>This file holds <a href="/docs/chat#directions">the directions</a>: each message with which you told an agent how to work from now on, word for word. It is there after the first one. <code>who</code> is one of the five agents of GritShip, the number of an agent of your own, or <code>all</code> for a direction that every agent gets. An agent gets its directions with each later piece of work, the oldest first, and 10 at most. “Remove” beside a chat takes one out of this file. When you remove an agent of your own, its directions stay here, and no other agent gets them: a new agent has a new number.</p>
 
       <h3 id="work">The work folders of Forge</h3>
-      <p>When <a href="/docs/tasks#forge">Forge</a> works on task 4, GritShip makes the folder <code>work/task-4</code> in the folder of the project. It holds the code of the repo at its newest commit, with what the AI changed. git knows the folder as a second working folder of the clone, on the branch <code>gritship/task-4</code>. The change is staged there. It is committed when <a href="/docs/tasks#push">the branch is pushed to GitHub</a>, as one commit, and before that the branch exists only in the clone on your Mac. The clone also keeps, under <code>refs/gritship/pushed</code>, which commit GritShip pushed last for each task, under <code>refs/gritship/pushing</code> the one that it last began to push, and under <code>refs/gritship/base</code> the commit that the work on each task began from.</p>
+      <p>When <a href="/docs/tasks#forge">Forge</a>, or Beacon on a content task, works on task 4, GritShip makes the folder <code>work/task-4</code> in the folder of the project. It holds the code of the repo at its newest commit, with what the AI changed. git knows the folder as a second working folder of the clone, on the branch <code>gritship/task-4</code>. The change is staged there. It is committed when <a href="/docs/tasks#push">the branch is pushed to GitHub</a>, as one commit, and before that the branch exists only in the clone on your Mac. The clone also keeps, under <code>refs/gritship/pushed</code>, which commit GritShip pushed last for each task, under <code>refs/gritship/pushing</code> the one that it last began to push, and under <code>refs/gritship/base</code> the commit that the work on each task began from.</p>
       <p>A work folder holds the whole code of the repo, and each task that Forge worked on keeps one. When you close a task whose change was pushed, GritShip removes its work folder and its branch in the clone. It does so only when the folder holds the commit that was pushed and nothing else, so all that was in it is on GitHub. A file that git ignores, such as an <code>.env</code> that you put there, keeps the folder too. <code>node_modules</code> and <code>.DS_Store</code> do not. GitHub keeps the branch. A change that was not pushed keeps its folder until you discard the change. At each start, GritShip does the same for the tasks that were closed before, by you or by Helm.</p>
       <p>Otherwise the folder stays until you press “Discard the change” on the task, or have Forge start again. Work that left no change leaves no folder and no branch.</p>
 
@@ -527,6 +528,14 @@
       <p>The file holds only the kinds that you connected. <code>name</code> is empty when you gave none. <code>secret</code> is the app password or the API key, encrypted. The key for it is not in the file. It is in the keychain of your Mac, in the entry “GritShip Safe Storage”. GritShip makes that entry when you connect mail for the first time.</p>
       <p>GritShip writes the file with the mode <code>0600</code>, as it does the files of a project. It does not read a <code>mail.json</code> that somebody else can have written: one that is a link, or one that other users of this Mac can change. Your connections then count as not there, and the form for a new one says why. Delete the file, then connect again. A file that others can only read gets the mode <code>0600</code> at once. A connection that does not have this shape, for example after a change by hand, counts as not connected. When you connect again, GritShip writes the file anew. “Remove” takes a connection out of it, and with the last one the file is deleted. The entry in the keychain stays: see <a href="/docs/mail#remove">Remove a connection</a>.</p>
 
+      <h2 id="all">Your plan usage and your notifications</h2>
+      <p>Two more files stand beside the folder <code>projects</code>, because they are for all your projects. Both have the mode <code>0600</code>.</p>
+<pre tabindex="0"><code>~/.gritship/
+  usage.json        <span class="say">how many runs the agents had, and how many tokens these took</span>
+  prefs.json        <span class="say">whether “Desktop notifications” is on</span></code></pre>
+      <p><code>usage.json</code> is what the panel “AI plan usage” on the screen “AI tools” counts from. It holds the last 14 days on which an AI worked: for each day the number of runs and of tokens, for each AI tool and for each project by its name. It holds no word of a request or of an answer. The name of a project that you removed stays in it until those days are gone.</p>
+      <p><code>prefs.json</code> is there once you turned the switch “Desktop notifications”. Without the file, notifications are on.</p>
+
       <h2 id="cache">The cache folder</h2>
 <pre tabindex="0"><code>~/.cache/gritship/
   agy-limits.json   <span class="say">the result of the limits test of agy</span>
@@ -537,7 +546,7 @@
   bun/              <span class="say">the same, for bun</span>
   skills/           <span class="say">the other files of a guide, for the job that reads them</span>
   pids/             <span class="say">which programs GritShip has running now</span></code></pre>
-      <p>Each of the last four is there after the first <a href="/docs/tasks#checks">checks of a project</a> that installed packages with that tool. The tool keeps what it downloaded there, so that the next install fetches less. Only the install writes in it, and a check cannot read it. pnpm 12 also keeps the empty files there with which it locks the folder. You can delete it at any time.</p>
+      <p>Each of the folders <code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> is there after the first <a href="/docs/tasks#checks">checks of a project</a> that installed packages with that tool. The tool keeps what it downloaded there, so that the next install fetches less. Only the install writes in it, and a check cannot read it. pnpm 12 also keeps the empty files there with which it locks the folder. You can delete it at any time.</p>
       <p>yarn 2 and later keep nothing here. A check of such a project reads the packages out of the folder of downloads, so that folder is in the copy of the change and is removed with it.</p>
       <p>The first two are there only after a first test. The file says which version of agy was tested, whether it passed, which limit it broke when it failed, and when the test ran. See <a href="/docs/connect-an-ai#limits-test">the limits test of agy</a>. agy names no build that a file can be matched to, so the size and the date of the program stand for the version.</p>
       <p><code>skills</code> is there after the first job whose <a href="/docs/what-a-job-can-touch#guide">guide</a> has more files than one. GritShip writes a copy of those files into a folder of its own there, for that one job, and removes it when the job ends. The files are shut for writing, so a job can only read them. A copy that is a day old, because you quit GritShip while its job ran, is removed when the next such job starts.</p>
@@ -573,7 +582,7 @@
       <p>To remove the file, take the tick away, or delete it by hand. The file itself is the switch, and GritShip keeps no other note of it. macOS lists GritShip for this in System Settings, under “General” and “Login Items &amp; Extensions”. When it is switched off there, macOS does not start it, and the tick in the menu does not show that.</p>
 
       <h2 id="window">The folder of the window</h2>
-      <p>GritShip is built with Electron, which shows the window of the app with the browser Chromium. Chromium keeps a folder of its own for each app, and the one of the downloaded app is <code>~/Library/Application Support/GritShip</code>. It holds what a browser keeps for a page: caches of code and of drawing, and a few small files of settings. Its page stores nothing in the browser. In two trials with a project, no file of Chromium there held the name of the project or a word of a task. macOS also keeps one small file of settings for the app, <code>~/Library/Preferences/com.gritship.app.plist</code>. You can delete both while GritShip is closed, and the next start makes them again.</p>
+      <p>GritShip is built with Electron, which shows the window of the app with the browser Chromium. Chromium keeps a folder of its own for each app, and the one of the downloaded app is <code>~/Library/Application Support/GritShip</code>. It holds what a browser keeps for a page: caches of code and of drawing, and a few small files of settings. The page of GritShip stores one thing there: the name of the project that you opened last, so that the next start opens it again. In two trials with a project, no file of Chromium there held a word of a task. macOS also keeps one small file of settings for the app, <code>~/Library/Preferences/com.gritship.app.plist</code>. You can delete both while GritShip is closed, and the next start makes them again.</p>
       <p>GritShip writes two small files of its own there:</p>
       <ul>
         <li><code>window.json</code> holds the place and the size that the window had when you closed it. The next window opens there.</li>
@@ -621,6 +630,7 @@
             <tr><td>Forget your chats with the agents of a project</td><td><code>chat.json</code> in the folder of the project. The directions stay.</td></tr>
             <tr><td>Take every direction from the agents of a project</td><td><code>directions.json</code> in the folder of the project. To take one away, press “Remove” beside a chat with that agent.</td></tr>
             <tr><td>Remove a mail connection</td><td>Nothing by hand: press “Remove” in the part “Mail” of the settings of any project.</td></tr>
+            <tr><td>Forget how much of your AI plans the work took</td><td><code>~/.gritship/usage.json</code></td></tr>
             <tr><td>Have agy tested again</td><td><code>~/.cache/gritship/agy-limits.json</code></td></tr>
             <tr><td>Remove the packages that the checks downloaded</td><td><code>npm</code>, <code>pnpm</code>, <code>yarn</code> and <code>bun</code> in <code>~/.cache/gritship</code></td></tr>
             <tr><td>Have macOS no longer start GritShip when you log in</td><td><code>~/Library/LaunchAgents/com.gritship.app.plist</code></td></tr>

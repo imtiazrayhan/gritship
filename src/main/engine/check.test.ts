@@ -1806,8 +1806,9 @@ describe('check', () => {
   });
 });
 
-// GritShip runs its own checks shut in too. There no port can be opened and no sandbox can be
-// started inside the sandbox, so the tests below cannot run.
+// GritShip runs its own checks shut in too. No sandbox can be started inside the sandbox, and a port
+// can be opened there only when the Mac says which ports are taken. A test below that needs one of
+// the two is skipped without it.
 const online = await new Promise<boolean>((resolve) => {
   const probe = net.createServer();
   probe.once('error', () => resolve(false));

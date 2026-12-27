@@ -1183,6 +1183,25 @@ describe('edit', () => {
     });
     expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
   });
+
+  // "Add signature" can make a mail longer than its field lets the owner type.
+  it('refuses words that are too long, and does not cut them', () => {
+    const root = projects();
+    put(root, { drafts: olds(1), last: null });
+    const before = fs.readFileSync(file(root), 'utf8');
+    const save = (subject: string, body: string) => edit('thing', 1, { subject, body }, root, noon);
+
+    expect(save('Hi', 'x'.repeat(BODY + 1))).toEqual({
+      ok: false,
+      why: 'failed',
+      detail: 'The message has 1001 letters, and it can have at most 1000. Shorten it first.',
+    });
+    expect(save('x'.repeat(SUBJECT + 1), 'Hello')).toMatchObject({
+      detail: 'The subject has 91 letters, and it can have at most 90. Shorten it first.',
+    });
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+    expect(save('x'.repeat(SUBJECT), 'x'.repeat(BODY))).toMatchObject({ ok: true });
+  });
 });
 
 describe('send', () => {

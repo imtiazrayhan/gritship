@@ -24,7 +24,7 @@ describe('prefs', () => {
     expect(readPrefs(root)).toEqual({ notifications: true });
   });
 
-  it('persists notification changes atomically with private file permissions', () => {
+  it('keeps a change of the notifications in a file that only the user can read', () => {
     const root = temp();
     expect(setNotifications(false, root)).toEqual({ notifications: false });
     expect(readPrefs(root)).toEqual({ notifications: false });

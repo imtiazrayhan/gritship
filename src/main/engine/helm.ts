@@ -1,8 +1,9 @@
 // Helm, the agent that leads the others. In a round it deals with what the owner wrote on the
-// board. Where the owner switched that on, it also has Radar, Beacon and Signal run and gives Forge
-// one task, each by a rule and behind a switch of its own. It has each agent of the owner run as
-// often as the owner chose for it. Helm itself changes only the board. What an AI answers for it is
-// outside text: it is checked, cut to size and kept as words. None of it is run.
+// board. Where the owner switched that on, it also has Radar, Beacon and Signal run, and gives Forge
+// one task and Beacon one content task, each by a rule and behind a switch of its own. It has each
+// agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
+// What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
+// it is run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -807,8 +807,8 @@ describe('when a project was added', () => {
   });
 });
 
-// GritShip runs the checks of a project shut in, and its own are such checks. There no port can
-// be opened, and these tests need one.
+// GritShip runs the checks of a project shut in, and its own are such checks. These tests need a
+// port, and one can be opened there only when the Mac says which ports are taken.
 const online = await new Promise<boolean>((resolve) => {
   const probe = http.createServer();
   probe.once('error', () => resolve(false));
