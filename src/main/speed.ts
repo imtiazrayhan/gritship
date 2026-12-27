@@ -19,6 +19,9 @@ import {
   type Session,
   type WebContents,
 } from 'electron';
+import type { Journey, Visit, Destination } from '../shared/journey';
+import { allowedRequest, publicPage } from './engine/journey';
+import { PROBE, probeOf } from './engine/probe';
 import type { Speed } from '../shared/speed';
 import { openGate, type Gate } from './engine/check';
 import {
@@ -59,14 +62,30 @@ const GIVEN_UP = -3;
 const FAILED: Speed = { ok: false, why: 'failed' };
 
 /** The session of the window. There is one for all pages: Electron keeps each until it quits. */
-function shutIn({ hosts }: Page): Session {
-  const own = session.fromPartition(PARTITION);
+function shutIn({ hosts, url: start }: Page, checking: boolean): Session {
+  const own = session.fromPartition(checking ? 'journey' : PARTITION);
   // For each request, and each step of one that a server sends on. Chromium keeps the address that
   // is looked up here for a moment, and so it takes no longer to find the host.
   const find = async (host: string) =>
     (await own.resolveHost(host)).endpoints.map(({ address }) => address);
   const proxied = async (url: string) => (await own.resolveProxy(url)) !== 'DIRECT';
-  own.webRequest.onBeforeRequest(({ url }, answer) => {
+  let budget = 150;
+  own.webRequest.onBeforeRequest((details, answer) => {
+    const { url } = details;
+    if (checking) {
+      if (--budget < 0 || !allowedRequest(start, details)) return answer({ cancel: true });
+      void inward(
+        url,
+        [],
+        async (host) => {
+          const addresses = await find(host);
+          if (!addresses.length) throw new Error('No addresses');
+          return addresses;
+        },
+        async () => false,
+      ).then((cancel) => answer({ cancel }));
+      return;
+    }
     void inward(url, hosts, find, proxied).then((cancel) => answer({ cancel }));
   });
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
@@ -74,19 +93,32 @@ function shutIn({ hosts }: Page): Session {
   // Without a listener a download asks the user where to put the file.
   own.removeAllListeners('will-download');
   own.on('will-download', (event) => event.preventDefault());
-  const pages = { urls: ['<all_urls>'], types: ['mainFrame' as const] };
+  const pages = { urls: ['<all_urls>'], ...(!checking && { types: ['mainFrame' as const] }) };
   // A page can have the browser fetch the next one ahead of time. That one is no part of the load
   // of this page, and it would come without SANDBOX. So it is not fetched.
-  own.webRequest.onBeforeSendHeaders(pages, ({ requestHeaders }, answer) =>
-    answer({ cancel: Object.keys(requestHeaders).some((name) => /^sec-purpose$/i.test(name)) }),
-  );
+  own.webRequest.onBeforeSendHeaders(pages, ({ requestHeaders }, answer) => {
+    if (checking)
+      for (const key of Object.keys(requestHeaders))
+        if (/^(cookie|authorization|referer)$/i.test(key)) delete requestHeaders[key];
+    answer({
+      requestHeaders,
+      cancel: Object.keys(requestHeaders).some((name) => /^sec-purpose$/i.test(name)),
+    });
+  });
   own.webRequest.onHeadersReceived(pages, ({ responseHeaders }, answer) => {
     const headers = { ...responseHeaders };
+    if (checking)
+      for (const key of Object.keys(headers)) if (/^set-cookie$/i.test(key)) delete headers[key];
     // Beside the policy of the site, which stays as it is.
     const name =
       Object.keys(headers).find((one) => one.toLowerCase() === 'content-security-policy') ??
       'Content-Security-Policy';
-    headers[name] = [...(headers[name] ?? []), SANDBOX];
+    headers[name] = [
+      ...(headers[name] ?? []),
+      checking
+        ? "sandbox allow-same-origin allow-scripts; form-action 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'self'"
+        : SANDBOX,
+    ];
     answer({ responseHeaders: headers });
   });
   return own;
@@ -241,10 +273,17 @@ async function visit(page: Page, contents: WebContents, own: Session): Promise<S
  * still list an empty shell of it, of 2 KB, until the next window opens. That is so for each window
  * that never showed, and the shells do not add up, however many pages are measured.
  */
-async function once(url: string): Promise<Speed> {
+async function once<T>(
+  url: string,
+  inspect: (page: Page, contents: WebContents, own: Session) => Promise<T>,
+  failed: T,
+  late: T,
+  checking = false,
+): Promise<T> {
   const page = pageOf(url);
-  if (!page) return FAILED;
-  const own = shutIn(page);
+  if (!page) return failed;
+  const own = shutIn(page, checking);
+  if (checking) await empty(own);
   const gate = await guard(own, page);
   // Not a BrowserWindow: src/main/index.ts takes each of those for the window of the app. It would
   // show this one, and would keep the icon in the Dock for it.
@@ -282,13 +321,13 @@ async function once(url: string): Promise<Speed> {
 
   let timer: NodeJS.Timeout | undefined;
   let quit = () => {};
-  const over = new Promise<Speed>((resolve) => {
-    timer = setTimeout(resolve, LIMIT, { ok: false, why: 'late' });
-    quit = () => resolve(FAILED);
+  const over = new Promise<T>((resolve) => {
+    timer = setTimeout(resolve, checking ? 15000 : LIMIT, late);
+    quit = () => resolve(failed);
     app.once('before-quit', quit);
   });
   try {
-    return await Promise.race([over, visit(page, contents, own)]);
+    return await Promise.race([over, inspect(page, contents, own)]);
   } finally {
     clearTimeout(timer);
     app.off('before-quit', quit);
@@ -311,7 +350,73 @@ let last: Promise<unknown> = Promise.resolve();
  * seconds begin then.
  */
 export function measure(url: string): Promise<Speed> {
-  const speed = last.then(() => once(url)).catch(() => FAILED);
+  const speed = last
+    .then(() => once<Speed>(url, visit, FAILED, { ok: false, why: 'late' }))
+    .catch(() => FAILED);
   last = speed;
   return speed;
+}
+
+type ReadPage = { visit: Visit; route?: Destination; slash?: boolean };
+const unavailable: ReadPage = { visit: { ok: false, why: 'unavailable' } };
+const blocked: ReadPage = { visit: { ok: false, why: 'blocked' } };
+
+async function inspect({ url }: Page, contents: WebContents): Promise<ReadPage> {
+  let status = 0;
+  contents.on('did-navigate', (_event, _url, code) => {
+    status = code;
+  });
+  contents.on('will-navigate', (event) => event.preventDefault());
+  const here = () =>
+    allowedRequest(url, { url: contents.getURL(), method: 'GET', resourceType: 'mainFrame' });
+  const read = async (width: number) =>
+    probeOf(
+      await contents.executeJavaScriptInIsolatedWorld(WORLD, [
+        { code: 'window.innerWidth === ' + width + ' && ' + PROBE },
+      ]),
+    );
+  try {
+    await contents.loadURL(url);
+  } catch (error) {
+    if ((error as { errno?: number }).errno === -20) return blocked;
+    if (status < 400) return { visit: { ok: false, why: 'network' } };
+  }
+  if (status >= 400 && status <= 599) return { visit: { ok: false, why: 'status', status } };
+  if (status < 200 || status >= 300 || !here()) return blocked;
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  // Offscreen views can retain their original viewport after a native resize.
+  contents.debugger.attach('1.3');
+  const resize = (width: number, height: number) =>
+    contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  await resize(SIZE.width, SIZE.height);
+  await wait(750);
+  const desktop = await read(SIZE.width);
+  await resize(390, 844);
+  await wait(300);
+  const mobile = await read(390);
+  if (!here() || !desktop || !mobile) return unavailable;
+  const { page, ...destination } = desktop;
+  return { visit: { ok: true, desktop: page, mobile: mobile.page }, ...destination };
+}
+
+export function browse(url: string): Promise<Journey> {
+  const check = (to: string) =>
+    once<ReadPage>(to, inspect, unavailable, { visit: { ok: false, why: 'timeout' } }, true).catch(
+      () => unavailable,
+    );
+  const trip = last.then(async (): Promise<Journey> => {
+    if (!publicPage(url)) return { home: blocked.visit };
+    const { visit: home, route, slash } = await check(url);
+    if (!home.ok || !route || new URL(url).pathname.replace(/\/$/, '') === '/' + route)
+      return { home };
+    const to = new URL('/' + route + (slash ? '/' : ''), url);
+    return { home, next: { route, visit: (await check(to.href)).visit } };
+  });
+  last = trip;
+  return trip;
 }

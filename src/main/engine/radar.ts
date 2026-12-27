@@ -38,6 +38,7 @@ interface Given {
    * one. Without it no page is measured.
    */
   measure: Measure;
+  journey: (name: unknown) => Promise<unknown>;
   looks: readonly Look[];
 }
 
@@ -96,6 +97,7 @@ const readsRepo = (project: Project | null, folder: string): project is Project 
 /** Has Radar run once for a project. */
 export async function radar(name: unknown, io: Partial<Io & Given> = {}): Promise<Board> {
   const {
+    journey,
     measure = () => Promise.reject(new Error('Nothing here can open a window.')),
     looks = LOOKS,
     ask = live('board'),
@@ -116,6 +118,10 @@ export async function radar(name: unknown, io: Partial<Io & Given> = {}): Promis
             (found[n] = await one(...of)),
       ),
       speed(measure),
+      async () => {
+        await journey?.(name);
+        return null;
+      },
     ],
     ask: async (job) => {
       if (readsRepo(project, folder)) {
