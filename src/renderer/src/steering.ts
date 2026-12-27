@@ -3,12 +3,12 @@
 import type { Answered, Entry } from '../../shared/activity';
 import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Helm, Pace, Round, Strain, Undue } from '../../shared/helm';
+import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain, Undue } from '../../shared/helm';
 import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
 import { called, reason as owns } from './owning';
-import { clock, count, hour, moment, reason } from './planning';
+import { clock, count, hour, moment, reason, weekly } from './planning';
 import { count as drafts, reason as signals } from './signaling';
 
 /** What the screen needs of a task to name it. */
@@ -32,9 +32,12 @@ export const timed = (helm: Pick<Helm, (typeof TIMERS)[number] | 'agents'>): str
   ...(helm.agents.length ? ['one of your agents'] : []),
 ];
 
-/** The agents that Helm has run: "Radar, Beacon or Signal". Empty when every switch is off. */
+/** Names in a row: "Radar, Beacon or Signal". */
+const either = (names: readonly string[]) => names.join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
+/** The agents that Helm has run. Empty when every switch is off. */
 const runners = (others: readonly string[], radar: boolean) =>
-  [...(radar ? ['Radar'] : []), ...others].join(', ').replace(/, (?=[^,]*$)/, ' or ');
+  either([...(radar ? ['Radar'] : []), ...others]);
 
 /** The age at which a run of Radar is due. */
 const aged = (pace: Pace): string =>
@@ -141,6 +144,22 @@ const undue = (why: Undue, detail: string | undefined, name: string, pace: Pace)
 const halts = (name: string, fault: string, pace: Pace): string =>
   `Helm gives ${name} no task now, because its work failed ${pace.tries} times in a row with the same fault${quoted(fault)}. Correct that, then have ${name} work on a task. When that goes well, Helm goes on.`;
 
+const PLANS = { claude: 'Claude', agy: 'Gemini' } as const;
+
+/** How much is used of the plans of which Helm leaves the rest to the user. */
+const spent = ({ plans: [one, other] }: Saving): string =>
+  one
+    ? `${PLANS[one.tool]}'s weekly limit is ${one.used}% used${other ? `, and ${PLANS[other.tool]}'s ${other.used}%` : ''}`
+    : '';
+
+/** What Helm does not do because of that, and until when: `what` is "starts no run of Radar". */
+const saving = (what: string, saves: Saving, zone?: string): string =>
+  `${spent(saves)}. Helm ${what} ${saves.until ? `before ${weekly(saves.until, zone)}` : 'now'}.`;
+
+/** The limit that holds back the next task of an agent. Null when none is there to hold back. */
+export const held = ({ next, stopped, saves }: Giving): Saving | null =>
+  (next !== null && !stopped && saves) || null;
+
 /**
  * When Helm has an agent run next, or why it does not. `name` is the agent and `next` says when
  * its next run is due. `atWork` is true while that agent runs, also when the user started it.
@@ -161,6 +180,7 @@ export function coming(
   if (!next.ok) {
     return `Helm starts no run of ${name} now, because ${undue(next.why, next.detail, name, helm.pace)}`;
   }
+  if (next.saves) return saving(`starts no run of ${name}`, next.saves, zone);
   const soon = helm.rests
     ? 'after the quiet hours'
     : helm.busy
@@ -186,8 +206,13 @@ export function upcoming(
   if (which === 'radar' && helm.on && helm.passed) {
     return `Helm left out a run of Radar on ${moment(helm.passed, zone)}, because nothing that Radar reads had changed. ${said}`;
   }
-  const fault = which === 'beacon' && helm.on ? helm.content?.stopped : undefined;
-  return fault ? `${halts('Beacon', fault, helm.pace)} ${said}` : said;
+  const content = which === 'beacon' && helm.on ? helm.content : undefined;
+  if (content?.stopped) return `${halts('Beacon', content.stopped, helm.pace)} ${said}`;
+  const saves = content && held(content);
+  const { next } = helm[which];
+  // Said of the run already, and that is the same limit.
+  if (!saves || (next.ok && next.saves)) return said;
+  return `${saving('gives Beacon no task', saves, zone)} ${said}`;
 }
 
 /**
@@ -253,6 +278,9 @@ export function ahead(
   }
   if (!on) return 'Helm is off, so it gives Forge no task now.';
   if (forge.stopped) return halts('Forge', forge.stopped, pace);
+  // Before the number of the day, which would promise a task for tomorrow.
+  const saves = held(forge);
+  if (saves) return saving('gives Forge no task', saves, zone);
   if (forge.today >= pace.day) {
     return `Helm gave Forge ${often(forge.today)} today, and that is the most for one day. It can give the next one tomorrow.`;
   }
@@ -439,6 +467,45 @@ export function wait(
 
 // ---- The short words of the screens: under a switch, beside a number and in a row.
 
+/** Said where Helm would go on, while a weekly limit holds it back. The switches say until when. */
+export const LIMIT = 'Helm waits for the weekly limit';
+
+/**
+ * What a weekly limit holds back while the rest of the work of Helm goes on, or null. When it holds
+ * back all of it, that stands beside the next look. `gives` is true when Helm gives Forge tasks.
+ */
+export function partly(
+  helm: Pick<Helm, 'saves' | 'forge' | 'content' | 'agents' | Timer>,
+  gives: boolean,
+  zone?: string,
+): string | null {
+  if (helm.saves) return null;
+  const run = (next: Due) => (next.ok && next.saves) || null;
+  const tasks = [
+    { name: 'Forge', saves: gives ? held(helm.forge) : null },
+    { name: 'Beacon', saves: helm.beacon.on && helm.content ? held(helm.content) : null },
+  ].filter((one) => one.saves);
+  const starts = [
+    ...(['radar', ...TIMERS] as const).map((one) => ({
+      name: NAMES[one] as string,
+      saves: helm[one].on ? run(helm[one].next) : null,
+    })),
+    {
+      name: 'one of your agents',
+      saves: helm.agents.map(({ next }) => run(next)).find(Boolean) ?? null,
+    },
+  ].filter((one) => one.saves);
+  // The plan of one tool is held back and the other one is not, so it is the same limit each time.
+  const saves = [...tasks, ...starts][0]?.saves;
+  if (!saves) return null;
+  const names = (all: typeof tasks) => all.map((one) => one.name);
+  const what = [
+    ...(tasks.length ? [`gives ${names(tasks).join(' and ')} no task`] : []),
+    ...(starts.length ? [`starts no run of ${either(names(starts))}`] : []),
+  ];
+  return saving(what.join(' and '), saves, zone);
+}
+
 /** What Helm does while its own switch is on. */
 export const habit = (pace: Pace): string =>
   `Helm looks at the project every ${pace.every} minutes while GritShip runs.`;
@@ -486,7 +553,8 @@ export const runs = (
   (helm.on &&
     stop === null &&
     helm[which].next.ok &&
-    !(which === 'beacon' && helm.content?.stopped));
+    !helm[which].next.saves &&
+    !(which === 'beacon' && helm.content && (helm.content.stopped || held(helm.content))));
 
 /**
  * False while the switch for Forge can do nothing. `ahead` says why, and that must be seen. That
@@ -499,6 +567,7 @@ export const gets = (
   smith.task !== null ||
   (on &&
     !forge.stopped &&
+    !held(forge) &&
     (forge.today >= pace.day || (forge.next !== null && forge.again === null)));
 
 /** Said in short where Helm starts an agent no more, because it failed again and again. */
@@ -512,6 +581,7 @@ export function spare(
   if (!gives) return 'Helm gives Forge no task';
   if (!on) return 'Helm is off';
   if (forge.stopped) return failedFor(pace);
+  if (held(forge)) return LIMIT;
   const left = pace.day - forge.today;
   if (left <= 0) return 'Helm gives the next one tomorrow';
   if (forge.next === null) return 'No open task fits now';
@@ -535,8 +605,11 @@ export function paced({
   looks,
   pace,
   strain,
+  saves,
   ...hours
-}: Pick<Helm, 'looks' | 'pace' | 'strain' | 'quiet' | 'rests'>): string {
+}: Pick<Helm, 'looks' | 'pace' | 'strain' | 'quiet' | 'rests' | 'saves'>): string {
+  // It lasts for days, and quiet hours for a night.
+  if (saves) return spent(saves);
   if (resting(hours)) return 'Quiet hours';
   if (strain) return `Helm waits ${UNTIL[strain]}`;
   return looks ? `Every ${pace.every} minutes` : 'Only when you have it look';

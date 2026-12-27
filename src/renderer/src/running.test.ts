@@ -176,6 +176,14 @@ describe('when Helm starts a run', () => {
     expect(nextOf(helm({ beacon: { on: true, next: full } }))).toBe('No run is due now');
   });
 
+  it('is not said while Helm leaves a weekly limit to the user', () => {
+    const saves = { plans: [{ tool: 'claude', used: 90 }], until: null };
+    const next = { ok: true, at: null, saves };
+
+    expect(starts(helm({ radar: { on: true, next } }))).toBe('Helm waits for the weekly limit');
+    expect(nextOf(helm({ beacon: { on: true, next } }))).toBe('Helm waits for the weekly limit');
+  });
+
   it('is not said of an agent that failed again and again', () => {
     const next = { ok: false, why: 'stopped', detail: 'EACCES' };
 

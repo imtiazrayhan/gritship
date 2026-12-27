@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
-import type { Due, End, Giving, Pace, Round, Strain } from '../../shared/helm';
+import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain } from '../../shared/helm';
 import type { Sought } from '../../shared/signal';
 import { nextOf } from './running';
 import {
@@ -20,6 +20,7 @@ import {
   hint,
   idle,
   paced,
+  partly,
   queue,
   rhythm,
   routine,
@@ -370,6 +371,120 @@ describe('coming', () => {
     expect(runs('beacon', helm, works)).toBe(false);
     expect(upcoming('radar', helm, works)).not.toContain('Beacon');
     expect(runs('radar', helm, works)).toBe(true);
+  });
+});
+
+describe('a weekly limit that Helm leaves to the user', () => {
+  const claude: Saving = { plans: [{ tool: 'claude', used: 87 }], until: '2026-12-28T09:00:00Z' };
+  const both: Saving = {
+    plans: [
+      { tool: 'agy', used: 86 },
+      { tool: 'claude', used: 91 },
+    ],
+    until: null,
+  };
+  const free = { atWork: false, stop: null };
+  const calm: Forge = { task: null, step: null };
+  const due = (saves?: Saving, on = true) => ({
+    on,
+    next: { ok: true, at: null, ...(saves ? { saves } : {}) } as Due,
+  });
+  const giving = (more: Partial<Giving> = {}): Giving => ({
+    ...{ on: true, next: 4, today: 1, again: null },
+    ...more,
+  });
+  const helm = (more: Partial<Helm> = {}): Helm => ({
+    ...{ on: true, busy: false, looks: at, waits: [], rounds: [], agents: [], pace },
+    ...{ radar: due(), beacon: due(), signal: due(), forge: giving() },
+    ...more,
+  });
+
+  it('is said on the switch of an agent, with the time when Helm goes on', () => {
+    const held = helm({ radar: due(claude), signal: due(both), rests: true });
+
+    expect(upcoming('radar', held, free, new Date(at), 'UTC')).toBe(
+      "Claude's weekly limit is 87% used. Helm starts no run of Radar before Monday at 09:00.",
+    );
+    expect(runs('radar', held, free)).toBe(false);
+    // No tool named a time.
+    expect(upcoming('signal', held, free)).toBe(
+      "Gemini's weekly limit is 86% used, and Claude's 91%. Helm starts no run of Signal now.",
+    );
+    expect(runs('beacon', held, free)).toBe(true);
+    // A press on the button starts a run all the same.
+    expect(upcoming('radar', held, { atWork: true, stop: null })).toBe('Radar is at work now.');
+    expect(runs('radar', held, { atWork: true, stop: null })).toBe(true);
+  });
+
+  it('is said on the switch of Forge, and in short beside the number of its tasks', () => {
+    const { forge } = helm({ forge: giving({ saves: claude, again: at }) });
+    const held = helm({ forge });
+
+    expect(ahead(held, calm, [], 'UTC')).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge no task before Monday at 09:00.",
+    );
+    expect(gets(held, calm)).toBe(false);
+    expect(spare(held, true)).toBe('Helm waits for the weekly limit');
+    // There is none tomorrow either.
+    const last = helm({ forge: giving({ saves: claude, today: 3 }) });
+    expect([ahead(last, calm, [], 'UTC'), spare(last, true)]).toEqual([
+      ahead(held, calm, [], 'UTC'),
+      spare(held, true),
+    ]);
+    // What holds a task back in any case is said before it.
+    for (const more of [{ next: null }, { today: 3, next: null }, { stopped: 'EACCES' }]) {
+      const other = helm({ forge: giving(more) });
+      const same = helm({ forge: giving({ ...more, saves: claude }) });
+      expect(ahead(same, calm, [])).toBe(ahead(other, calm, []));
+      expect(gets(same, calm)).toBe(gets(other, calm));
+      expect(spare(same, true)).toBe(spare(other, true));
+    }
+  });
+
+  it('is said on the switch of Beacon when only a content task waits for it', () => {
+    const said = (content: Giving, saves?: Saving) => {
+      const all = helm({ content, beacon: due(saves) });
+      return [runs('beacon', all, free), upcoming('beacon', all, free, new Date(at), 'UTC')];
+    };
+    const task =
+      "Claude's weekly limit is 87% used. Helm gives Beacon no task before Monday at 09:00.";
+
+    expect(said(giving({ saves: claude }))).toEqual([
+      false,
+      `${task} Beacon has not run for this project yet. Helm starts its first run at its next look.`,
+    ]);
+    // No task is there, or the limit is said of the run already.
+    expect(said(giving({ saves: claude, next: null }))[0]).toBe(true);
+    expect(said(giving({ saves: claude }), claude)).toEqual([
+      false,
+      "Claude's weekly limit is 87% used. Helm starts no run of Beacon before Monday at 09:00.",
+    ]);
+  });
+
+  it('is said beside the next look when all waits, and else only what waits is named', () => {
+    const all = helm({ saves: claude, radar: due(claude), forge: giving({ saves: claude }) });
+    expect(
+      paced({ ...all, strain: 'heat', quiet: { from: '22:00', to: '07:00' }, rests: true }),
+    ).toBe("Claude's weekly limit is 87% used");
+    expect(partly(all, true)).toBeNull();
+    expect(partly(helm(), true)).toBeNull();
+
+    const forge = giving({ saves: claude });
+    const only = (more: Partial<Helm>, gives = true) => partly(helm(more), gives, 'UTC');
+    expect(only({ forge })).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge no task before Monday at 09:00.",
+    );
+    expect(only({ forge, content: forge, signal: due(claude) })).toBe(
+      "Claude's weekly limit is 87% used. Helm gives Forge and Beacon no task and starts no run of Signal before Monday at 09:00.",
+    );
+    const own = { id: 1, next: due(claude).next };
+    expect(only({ radar: due(claude), signal: due(claude), agents: [own] })).toBe(
+      "Claude's weekly limit is 87% used. Helm starts no run of Radar, Signal or one of your agents before Monday at 09:00.",
+    );
+    // Nothing waits for it: the switch is off, or there is no task.
+    expect(only({ forge }, false)).toBeNull();
+    expect(only({ forge: giving({ saves: claude, next: null }) })).toBeNull();
+    expect(only({ signal: due(claude, false) })).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ import { dayOf, failing } from './counting';
 import { called } from './owning';
 import { held, outcome, pledge } from './planning';
 import { lookedUp } from './serving';
-import { failedFor } from './steering';
+import { failedFor, LIMIT } from './steering';
 
 /** What the screen knows at the moment when it speaks of Radar. */
 export interface Now extends Omit<Beacons, 'last' | 'topics' | 'limits' | 'radar'> {
@@ -85,6 +85,7 @@ export function starts({ on, radar, pace }: Pick<Helm, 'on' | 'radar' | 'pace'>)
   if (!radar.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   if (!radar.next.ok && radar.next.why === 'stopped') return failedFor(pace);
+  if (radar.next.ok && radar.next.saves) return LIMIT;
   return `Helm starts it at least ${pace.stale === 24 ? 'once a day' : `every ${pace.stale} hours`}`;
 }
 
@@ -97,6 +98,7 @@ export function nextOf(
   if (!on) return BY_HAND;
   if (!beacon.next.ok && beacon.next.why === 'stopped') return failedFor(pace);
   if (!beacon.next.ok) return 'No run is due now';
+  if (beacon.next.saves) return LIMIT;
   const { at } = beacon.next;
   if (!at || Date.parse(at) <= now.getTime()) return 'Helm starts it at its next look';
   // A day on which the clocks change has 23 or 25 hours.

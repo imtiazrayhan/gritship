@@ -4,7 +4,7 @@ import { Now } from './Now';
 import { Columns, Head, Panel, Said, Stats } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, resting, spare } from './steering';
-import { soon } from './telling';
+import { back, soon } from './telling';
 import './agents.css';
 
 /** The agent that leads the others: its rounds and its switch. */
@@ -51,11 +51,13 @@ export function HelmScreen({ desk, state, ai }: Screen) {
                 name: 'Next look',
                 value: works.helm
                   ? 'Now'
-                  : rest
-                    ? `At ${rest}`
-                    : told.helm.strain
-                      ? 'Later'
-                      : soon(told.helm.looks),
+                  : told.helm.saves
+                    ? back(told.helm.saves)
+                    : rest
+                      ? `At ${rest}`
+                      : told.helm.strain
+                        ? 'Later'
+                        : soon(told.helm.looks),
                 words: paced(told.helm),
               },
               // Forge changes code, so without a repo Helm can give it nothing.

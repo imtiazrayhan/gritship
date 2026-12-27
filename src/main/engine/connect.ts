@@ -1,8 +1,10 @@
 // Which AI tools on this Mac can be given jobs. The app asks each tool about itself. It never
 // reads a sign-in, and it writes none of what a tool says about the account to a file.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
+import type { Saving } from '../../shared/helm';
 import {
   agyBin,
   agyState as agyStateDir,
@@ -11,9 +13,9 @@ import {
   tested,
   untried,
 } from './agy';
-import { isRecord, type EngineName } from './ask';
+import { engineFor, isRecord, type EngineName } from './ask';
 import { claudeBin, surroundings as claudeAround } from './claude';
-import { exec, type ExecResult } from './exec';
+import { exec, halted, type ExecResult } from './exec';
 import { redact } from './redact';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
@@ -45,24 +47,106 @@ function said({ out, err }: ExecResult): string | null {
 
 const DAY = 86_400_000;
 
-// What a job of Claude Code last got about the weekly limit, and when. Claude Code has no
-// question for it, so the app knows of that limit only what a job brings along. It is kept
-// here and in no file: the app says of an account only what it saw while it ran.
-let seen: { week: Week; at: number } | null = null;
+// What each tool last said of the weekly limit of its plan, and when. Claude Code has no
+// question for it, so the app knows of that limit only what a job brings along. agy says it with
+// its quota list. It is kept here and in no file: the app says of an account only what it saw
+// while it ran.
+const seen: Partial<Record<EngineName, { week: Week; at: number }>> = {};
 
-/** Notes what a job of Claude Code got about the weekly limit of the plan. */
-export function noteWeek(week: Week, now = Date.now()): void {
-  seen = { week, at: now };
+/** Notes what a tool said of the weekly limit of its plan. */
+export function noteWeek(week: Week, now = Date.now(), tool: EngineName = 'claude'): void {
+  seen[tool] = { week, at: now };
 }
 
 /**
- * What is known of the weekly limit of the Claude plan. Nothing once that limit has started
- * again: the share was of the week before. A limit without a time counts for seven days.
+ * What is known of the weekly limit of a plan. Nothing once that limit has started again: the
+ * share was of the week before. A limit without a time counts for seven days.
  */
-export function weekSeen(now = Date.now()): Week | null {
-  if (!seen) return null;
-  const until = seen.week.resets === null ? seen.at + 7 * DAY : Date.parse(seen.week.resets);
-  return now < until ? seen.week : null;
+export function weekSeen(now = Date.now(), tool: EngineName = 'claude'): Week | null {
+  const last = seen[tool];
+  if (!last) return null;
+  const until = last.week.resets === null ? last.at + 7 * DAY : Date.parse(last.week.resets);
+  return now < until ? last.week : null;
+}
+
+/**
+ * From this share of a weekly limit on, in percent, the agents start nothing by themselves on that
+ * plan. The rest of the week is for the owner. The owner chose the number.
+ */
+const LEFT_FROM = 85;
+
+// Which tools were ready at the last look at both of them, and when that was.
+let ready: { tools: readonly EngineName[]; at: number } = { tools: [], at: 0 };
+
+/** Notes which tools are ready. */
+export function noteReady(claude: boolean, agy: boolean, now = Date.now()): void {
+  ready = {
+    tools: [...(claude ? ['claude' as const] : []), ...(agy ? ['agy' as const] : [])],
+    at: now,
+  };
+}
+
+/** When both tools were looked at last, in milliseconds. 0 before the first look. */
+export const lookedAt = (): number => ready.at;
+
+/** Whether so much of the week of a plan is used that the rest is for the owner. Unknown is no. */
+const scarce = (tool: EngineName, now: number): boolean =>
+  (weekSeen(now, tool)?.used ?? 0) >= LEFT_FROM;
+
+/** The plans of these tools with their share. The one that starts again first is in front. */
+const plansOf = (tools: readonly EngineName[], now: number) =>
+  tools
+    .flatMap((tool) => {
+      const week = weekSeen(now, tool);
+      return week ? [{ tool, ...week }] : [];
+    })
+    // One without a time comes last. Dates in this form sort by time.
+    .sort((a, b) => (a.resets ?? '9999').localeCompare(b.resets ?? '9999'));
+
+const shares = (plans: ReturnType<typeof plansOf>): Saving['plans'] =>
+  plans.map(({ tool, used }) => ({ tool, used }));
+
+/**
+ * What holds back a run that nobody asked for and that any one of `tools` can do, or null. One plan
+ * with enough left is all that it takes. It goes by what is known, and asks nobody.
+ */
+export function heldRun(tools: readonly EngineName[], now: Date): Saving | null {
+  const can = ready.tools.filter((tool) => tools.includes(tool));
+  if (!can.length || !can.every((tool) => scarce(tool, now.getTime()))) return null;
+  const plans = plansOf(can, now.getTime());
+  return { plans: shares(plans), until: plans[0]?.resets ?? null };
+}
+
+/**
+ * The same for a task of Forge or Beacon. One model writes a change and another one reads it, so
+ * with two tools both plans need enough. A change that the model read which wrote it is not worth
+ * the same, and it can be released with no person looking at it.
+ */
+export function heldTask(now: Date): Saving | null {
+  const plans = plansOf(
+    ready.tools.filter((tool) => scarce(tool, now.getTime())),
+    now.getTime(),
+  );
+  return plans.length ? { plans: shares(plans), until: plans.at(-1)?.resets ?? null } : null;
+}
+
+const alone = new AsyncLocalStorage<{ held?: readonly EngineName[] }>();
+
+/** Does a run that nobody asked for. Each job in it gets its models by `spare`. */
+export const bySelf = <T>(run: () => T): T => alone.run({}, run);
+
+/**
+ * The models for a job, without the ones whose plan is left to the owner, where nobody asked for the
+ * run. So such a plan does not take over either when the first model fails. All of them when none
+ * would be left: to say that no AI is ready would be wrong.
+ */
+export function spare(models: readonly string[]): readonly string[] {
+  const run = alone.getStore();
+  if (!run) return models;
+  // Once for a run, at its first job: one that has begun goes to its end.
+  const held = (run.held ??= (['claude', 'agy'] as const).filter((one) => scarce(one, Date.now())));
+  const left = models.filter((model) => !held.includes(engineFor(model)));
+  return left.length ? left : models;
 }
 
 // Until when the limit of a tool is used up, as that tool said it. It decides which tool is
@@ -246,6 +330,10 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
         : null;
   mine.yes = signedIn === true;
   if (quota) noteSpent('agy', quota.until);
+  const week = quota ? quota.week : signedIn === true ? geminiWeek(usage.out) : null;
+  if (week) noteWeek(week, mine.at, 'agy');
+  // An account that is signed in and has no such limit. Any other answer says nothing of it.
+  else if (signedIn) delete seen.agy;
   const limits = tested(state, bin);
   return {
     version: versionIn(version.out),
@@ -254,7 +342,7 @@ export async function agyState(bin = agyBin, state = agyStateDir): Promise<AgySt
     limits: limits ? limits.ok : null,
     limitsWhy: limits?.why ?? null,
     ready: signedIn === true && limits?.ok === true,
-    week: quota ? quota.week : signedIn === true ? geminiWeek(usage.out) : null,
+    week,
   };
 }
 
@@ -300,6 +388,7 @@ export async function aiState(
   state = agyStateDir,
 ): Promise<AiState> {
   const [claude, agy] = await Promise.all([claudeState(bins.claude), agyState(bins.agy, state)]);
+  noteReady(claude.ready, agy.ready);
   return { claude, agy, models: modelsFor(claude.ready, agy.ready) };
 }
 
@@ -333,6 +422,8 @@ export async function modelsNow(
     told = version;
     tell(claude.ready);
   }
+  // Questions that the Stop button ended say nothing about the tools.
+  if (!halted()) noteReady(claude.ready, agy === true);
   return modelsFor(claude.ready, agy === true);
 }
 

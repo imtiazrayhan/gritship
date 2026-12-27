@@ -56,6 +56,10 @@ const LIVE = [
   '.agents/workflows.json',
 ];
 
+/** What agy would run by itself in a folder, by its name, so that agy gets no job there. */
+export const startedIn = (cwd: string): string | undefined =>
+  LIVE.find((name) => fs.existsSync(path.join(cwd, name)));
+
 /**
  * The most letters that the list of the files of a folder takes in a request, which is about
  * 4,000 tokens. A turn of agy reads its whole request again, so a longer list would cost a job
@@ -188,7 +192,7 @@ export function unfit({ tools = [], cwd }: Pick<Job, 'tools' | 'cwd'>, bin = agy
     return 'it cannot fetch a web page when it runs unattended';
   }
   if (!fs.existsSync(bin)) return 'agy is not installed';
-  const live = cwd && LIVE.find((name) => fs.existsSync(path.join(cwd, name)));
+  const live = cwd && startedIn(cwd);
   return live ? `${live} in the folder would run by itself` : null;
 }
 

@@ -12,6 +12,7 @@ import type { Sought } from '../../shared/signal';
 import { Later, type Job } from './ask';
 import { known as beaconOf } from './beacon';
 import { forged, known as boardOf } from './board';
+import { noteReady, noteWeek } from './connect';
 import { agree, known as helmOf, PACE, tick, turn, turnBeacon, turnForge, turnRadar } from './helm';
 import { load as profileOf } from './profile';
 import { add as addOnly, list } from './project';
@@ -270,6 +271,29 @@ describe('a project that is added', () => {
     await over('thing');
     expect(first('thing')?.signal).toEqual(no);
     expect(helmOf('thing', root).rounds[0]?.signal).toBeNull();
+  });
+
+  it('is read, and has its first runs once a weekly limit that is left to the owner started again', async () => {
+    const { root, io, order, first, over } = world();
+    const resets = Date.now() + 86_400_000;
+    noteWeek({ used: 90, resets: new Date(resets).toISOString() });
+    noteReady(true, false);
+    try {
+      await add(REPO, io);
+      await over('thing');
+
+      // The owner asked for the reading by adding the project.
+      expect(order).toEqual(['read thing']);
+      expect(helmOf('thing', root)).toMatchObject({ ...all, rounds: [], saves: {} });
+      // No step was there to tell of.
+      expect(first('thing')).toBeUndefined();
+
+      await tick({ ...io.helm, root, now: () => new Date(resets) });
+      expect(order.slice(1)).toEqual(['radar thing', 'beacon thing', 'signal thing']);
+    } finally {
+      noteWeek({ used: 0, resets: null });
+      noteReady(false, false, 0);
+    }
   });
 
   it('goes on to the next agent when the run of one failed', async () => {

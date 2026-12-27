@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../../shared/activity';
-import type { Round } from '../../shared/helm';
+import type { Round, Saving } from '../../shared/helm';
 import {
   at,
   filled,
@@ -70,6 +70,32 @@ describe('the screen of Helm', () => {
     const html = drawn({ helm: { ...helm, quiet, rests: true, strain: 'battery' } });
 
     expect(numbers(html)[0]).toEqual(['Next look', 'At 07:00', 'Quiet hours']);
+  });
+
+  it('says when Helm goes on after a weekly limit, or which part of its work waits for one', () => {
+    const now = new Date();
+    const later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 9);
+    const day = later.toLocaleDateString('en-GB', { weekday: 'long' });
+    const saves: Saving = {
+      plans: [{ tool: 'claude', used: 87 }],
+      until: later.toISOString(),
+    };
+    const used = "Claude's weekly limit is 87% used";
+    const forge = { ...helm.forge, saves };
+
+    const all = drawn({ helm: { ...helm, forge, saves } });
+    expect(numbers(all).slice(0, 2)).toEqual([
+      ['Next look', day, used],
+      ['Tasks for Forge today', '2 of 3', 'Helm waits for the weekly limit'],
+    ]);
+    // Once is enough.
+    expect(whole(all).split(used)).toHaveLength(2);
+    const open = drawn({ helm: { ...helm, saves: { ...saves, until: null } } });
+    expect(numbers(open)[0]?.[1]).toBe('Later');
+
+    const some = drawn({ helm: { ...helm, forge } });
+    expect(numbers(some)[0]).toEqual(['Next look', 'In 6 minutes', 'Every 10 minutes']);
+    expect(seen(some)).toContain(`${used}. Helm gives Forge no task before ${day} at 09:00.`);
   });
 
   it('counts no task for Forge where there is no repo, and no next look while Helm is off', () => {

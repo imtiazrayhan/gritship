@@ -20,6 +20,7 @@ import {
   habit,
   NAMES,
   NO_ROUND,
+  partly,
   queue,
   rhythm,
   routine,
@@ -115,9 +116,11 @@ export function Going({
   said: Line | null;
 }) {
   const quiet = (text: string): Line => ({ text, problem: false });
+  const waits = partly(told.helm, gives(told));
   const line = [
     ...(atWork(told) ? [quiet(busy(gives(told), timed(told.helm)))] : []),
     ...(stop ? [quiet(stop)] : []),
+    ...(waits ? [quiet(waits)] : []),
     ...(said ? [said] : []),
   ];
   return <Said line={line} />;
