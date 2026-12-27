@@ -309,6 +309,34 @@ async function tree(admin: string, work: string): Promise<string> {
   return did.out.trim();
 }
 
+/**
+ * Makes the change of a task one change again before work goes on with it. A push commits what
+ * is in the folder, and git compares with the last commit. So without this only what came after
+ * the push would count as the change: in the list of its files, and in the undo of a release.
+ * The files stay as they are, and the next push writes them as one commit.
+ */
+async function rejoin(clone: string, work: string, id: number, change: Made): Promise<void> {
+  const { released: out, opened, pushed } = change;
+  // The main branch has this commit. What follows is a change to it, and an undo stops there.
+  const landed =
+    out?.ok && !out.undo?.ok
+      ? out.commit
+      : opened?.ok && opened.end?.as === 'merged'
+        ? pushed?.commit
+        : null;
+  if (landed) await inClone(clone, ['update-ref', baseOf(id), landed]);
+  const base = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${baseOf(id)}^{commit}`]);
+  // A work folder that an earlier version of GritShip made has no such name.
+  if (base.code !== 0) return;
+  const did = await inWork(adminOf(clone, id), work, [
+    'reset',
+    '--quiet',
+    '--soft',
+    base.out.trim(),
+  ]);
+  if (did.code !== 0) throw new Error(fault(did.err) ?? 'git reset failed in the folder.');
+}
+
 /** A task as an AI gets it, and what was written under it. `self` names notes written by the running agent. */
 function asked(task: Task, self: string, who: Worker | 'review' = 'forge'): string[] {
   const WROTE = {
@@ -782,12 +810,13 @@ async function correct(
       return { did, words: '', left: [] };
     }
     const { files, more } = await changed(admin, work);
+    // The same files would fail the same check. What the AI says that it did is not kept then.
+    // Asked before the next question, which removes the folder: these files are the change.
+    if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
     if (!files.length) {
       const did: Forged = { ok: false, at, ...stamp, why: 'empty', detail: null };
       return { did, words: '', left: [] };
     }
-    // The same files would fail the same check. What the AI says that it did is not kept then.
-    if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
     const found = 'found' in cause ? cause.found : [];
     const left = Array.isArray(said['left']) ? (said['left'] as unknown[]) : [];
     return {
@@ -1040,7 +1069,7 @@ async function once(
   io: Io,
   now: Going,
   worker: Worker,
-  from?: { at: string; mark: string },
+  from?: { change: Made; mark: string },
 ): Promise<Forging> {
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
@@ -1061,6 +1090,8 @@ async function once(
       const got = await withCloneLock(clone, () => io.newest(clone));
       if (!got.ok) return no('fetch', short(got.why));
       commit = got.commit;
+    } else {
+      await rejoin(clone, work, id, from.change);
     }
   } catch (error) {
     return no('failed', short(reason(error)));
@@ -1111,7 +1142,7 @@ async function once(
     if (!noted.ok && how.ok) await clear();
     return told(noted);
   };
-  let at = from?.at ?? '';
+  let at = from?.change.at ?? '';
   if (did) {
     const first = await keep(did, words);
     if (!first.ok || !did.ok) return first;
@@ -1909,7 +1940,7 @@ export function mend(name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
     return Promise.resolve(no('failed', 'This task has no change in its folder to correct.'));
   }
   const begun: Going = { id: task.id, step: 'checks' };
-  const from = { at: change.at, mark };
+  const from = { change, mark };
   const done = withScope(project.name, () =>
     once(project, folder, task.id, at, begun, worker, from),
   ).finally(() => {

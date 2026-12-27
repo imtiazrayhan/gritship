@@ -5340,6 +5340,171 @@ describe('going on with the change that a task has', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
+  // A push commits what is in the folder. What came before it is the change as much as what follows.
+  describe('after a push of it', () => {
+    /** A change of two files whose check fails, which the owner pushed with the button. */
+    const pushedBroken = async (at: ReturnType<typeof projects>) => {
+      signed();
+      const both = (dir: string) => {
+        fixLink(dir);
+        fs.writeFileSync(path.join(dir, 'page.html'), 'new\n');
+      };
+      const ai = acts(
+        { edit: both },
+        { value: said({ summary: '', blocked: 'I cannot see why.' }) },
+      );
+      await work('thing', 1, { root: at.root, models, ask: ai.ask, check: inTurn(failed).check });
+      await publish('thing', 1, at.root);
+    };
+    const names = (at: ReturnType<typeof projects>) => {
+      const change = at.task(1)?.forged;
+      return change?.ok ? change.files.map((file) => file.path) : change;
+    };
+    const main = (at: ReturnType<typeof projects>) => gitIn(at.from, 'branch', '--show-current');
+    const files = (at: ReturnType<typeof projects>, commit: string) =>
+      gitIn(at.from, 'ls-tree', '-r', '--name-only', commit).split('\n');
+    /** The release is on. The live page answers as the list says, and then as its last entry says. */
+    const live = (at: ReturnType<typeof projects>, ...answers: boolean[]) => {
+      const says = JSON.stringify({ on: true, url: 'https://thing.example/' });
+      fs.writeFileSync(path.join(at.root, 'thing', 'release.json'), says);
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
+      let looks = 0;
+      return {
+        look: () => Promise.resolve(answers[Math.min(++looks, answers.length) - 1] ?? true),
+        pause: () => Promise.resolve(),
+        online: () => Promise.resolve(true),
+      };
+    };
+
+    it('keeps the change when the AI corrected nothing in it', async () => {
+      const at = projects();
+      await pushedBroken(at);
+
+      await goOn('thing', 1, {
+        root: at.root,
+        models,
+        ask: acts({ edit: () => {} }).ask,
+        check: inTurn(failed).check,
+        newest,
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, fixes: { stop: 'same' } });
+      expect(names(at)).toEqual(['README.md', 'page.html']);
+      expect(at.branches()).toContain('gritship/task-1');
+      expect(fs.readFileSync(path.join(at.folder(1), 'page.html'), 'utf8')).toBe('new\n');
+    });
+
+    it('lists all of the change, and pushes it as one commit', async () => {
+      const at = projects();
+      await pushedBroken(at);
+
+      await goOn('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: mend }, { value: fine }).ask,
+        check: inTurn(failed, passed).check,
+        newest,
+      });
+
+      expect(names(at)).toEqual(['README.md', 'page.html']);
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true }, opened: { ok: true } });
+      const pushed = 'refs/heads/gritship/task-1';
+      expect(files(at, pushed)).toContain('page.html');
+      expect(gitIn(at.from, 'rev-parse', `${pushed}^`)).toBe(gitIn(at.from, 'rev-parse', main(at)));
+      expect(await patch('thing', 1, 'page.html', at.root)).toMatchObject({
+        ok: true,
+        text: expect.stringContaining('+new') as unknown,
+      });
+    });
+
+    it('has all of it undone after a release that broke the page', async () => {
+      const at = projects();
+      const before = gitIn(at.from, 'rev-parse', `${main(at)}^{tree}`);
+      await pushedBroken(at);
+
+      await goOn('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: mend }, { value: fine }).ask,
+        check: inTurn(failed, passed).check,
+        newest,
+        ...live(at, true, false),
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { ok: true, test: 'broke', undo: { ok: true } },
+      });
+      expect(gitIn(at.from, 'rev-parse', `${main(at)}^{tree}`)).toBe(before);
+    });
+
+    // The owner corrected something by hand after the merge, so the folder was kept.
+    it('starts from what was merged', async () => {
+      const at = projects();
+      signed();
+      const ai = acts({ edit: fixLink }, { value: fine });
+      const check = inTurn(passed).check;
+      await work('thing', 1, { root: at.root, models: readers, ask: ai.ask, check });
+      const merged = gitIn(at.from, 'rev-parse', 'refs/heads/gritship/task-1');
+      fs.writeFileSync(path.join(at.folder(1), 'hand.txt'), 'mine\n');
+      const end = { as: 'merged', at: new Date(Date.now() + 60_000).toISOString() } as const;
+      const now = { number: 12, head: 'gritship/task-1', end };
+      await follow('thing', at.root, () => Promise.resolve(now));
+      reopen('thing', 1, at.root);
+
+      await goOn('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: acts({ edit: mend }, { value: fine }).ask,
+        check: inTurn(failed, passed).check,
+        newest,
+      });
+
+      const pushed = 'refs/heads/gritship/task-1';
+      expect(gitIn(at.from, 'rev-parse', `${pushed}^`)).toBe(merged);
+      expect(names(at)).toEqual(['README.md', 'hand.txt']);
+    });
+
+    // The main branch has the released commit. GitHub takes the next release only on top of it.
+    it('starts from a release that stands, and has only what follows it undone', async () => {
+      const at = projects();
+      signed();
+      const io = { root: at.root, models: readers };
+      await work('thing', 1, {
+        ...io,
+        ...live(at, true),
+        ask: acts({ edit: fixLink }, { value: fine }).ask,
+        check: inTurn(passed).check,
+      });
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, test: 'held' } });
+      const stands = gitIn(at.from, 'rev-parse', main(at));
+
+      await goOn('thing', 1, {
+        ...io,
+        ...live(at, true),
+        newest,
+        ask: acts({ edit: mend }, { value: fine }).ask,
+        check: inTurn(failed, passed).check,
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, test: 'held' } });
+      expect(gitIn(at.from, 'rev-parse', `${main(at)}^`)).toBe(stands);
+      expect(gitIn(at.from, 'show', `${main(at)}:README.md`)).toContain('See /help.');
+
+      const add = (dir: string) => fs.writeFileSync(path.join(dir, 'page.html'), 'new\n');
+      await goOn('thing', 1, {
+        ...io,
+        ...live(at, true, false),
+        newest,
+        ask: acts({ edit: add }, { value: fine }).ask,
+        check: inTurn(failed, passed).check,
+      });
+
+      expect(at.task(1)?.forged).toMatchObject({ released: { test: 'broke', undo: { ok: true } } });
+      expect(gitIn(at.from, 'show', `${main(at)}:README.md`)).toContain('See /help.');
+      expect(files(at, main(at))).not.toContain('page.html');
+    });
+  });
+
   it('asks no AI to correct a change whose checks pass now', async () => {
     const at = projects();
     await stuck(at);
