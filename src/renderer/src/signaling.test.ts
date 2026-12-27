@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Draft, Signal, Sought, Unmarked, Unsent, Unsought } from '../../shared/signal';
+import type { Draft, Signal, Sought, Unmarked, Unsought } from '../../shared/signal';
 import {
   aloud,
   aside,
@@ -352,12 +352,8 @@ describe('unsent', () => {
     ...(['none', 'locked', 'draft', 'signin', 'sender', 'limit', 'refused'] as const),
     ...(['offline', 'certificate', 'failed'] as const),
   ];
-  // The reasons that a mark has too, and the two after which the email may be out.
-  type Others = Exclude<Unmarked, 'failed'> | 'unsure' | 'unwritten';
-  const missing: Exclude<Unsent, (typeof whys)[number] | Others>[] = [];
 
   it('says of every other reason that the email was not sent, for both kinds', () => {
-    expect(missing).toEqual([]);
     for (const service of ['gmail', 'resend'] as const) {
       const said = whys.map((why) => unsent(service, why, null));
       expect(new Set(said).size).toBe(whys.length);

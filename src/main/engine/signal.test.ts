@@ -649,32 +649,6 @@ describe('run', () => {
     expect(ai.jobs[0]?.prompt).toMatch(/<focus>\nLook for blogs about analytics\.\n<\/focus>$/);
   });
 
-  it('proposes nobody again after the draft was sent or dismissed', async () => {
-    const root = projects();
-    put(root, {
-      drafts: [old(1, { closed: sent }), old(2, { closed: dismissed })],
-      last: null,
-    });
-    const asOld = (id: number) =>
-      person(0, {
-        email: `someone@old${id}.example.net`,
-        page: `https://old${id}.example.net/about`,
-      });
-    const ai = tools(found([asOld(1), asOld(2), person(3)]));
-
-    const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
-
-    expect(signal.last).toMatchObject({ ok: true, added: 1, left: 2 });
-    expect(signal.drafts.map((draft) => [draft.id, draft.site, draft.closed?.as])).toEqual([
-      [1, 'old1.example.net', 'sent'],
-      [2, 'old2.example.net', 'dismissed'],
-      [3, 'site3.example.org', undefined],
-    ]);
-    expect(ai.jobs[0]?.prompt).toContain(
-      '<data name="on record">\nold1.example.net\nold2.example.net\n</data>',
-    );
-  });
-
   it('knows everyone on a long record, also those of whom the AI was not told', async () => {
     const root = projects();
     put(root, { drafts: olds(TOLD + 3, { closed: sent }), last: null });

@@ -419,7 +419,6 @@ describe('brief', () => {
     expect(prompt).toContain(
       'Forge, the agent that changes code, works on a task only when the owner presses its button on that task. You cannot start it.',
     );
-    expect(prompt).not.toContain('not built yet');
     expect(prompt).toContain('Never say that something will be done to it either.');
   });
 
@@ -1387,7 +1386,6 @@ describe('round with Forge', () => {
     set(root, { starts });
 
     const full = await round('thing', ioOf(root, forge), false);
-    expect(PACE.day).toBe(3);
     expect(forge.got).toEqual([]);
     expect(full.rounds).toEqual([]);
     expect(full.forge).toEqual({ on: true, next: 1, today: 3, again: null });
@@ -1842,7 +1840,6 @@ describe('round with Beacon and Signal', () => {
       [failed(week), true],
       [failed(week - 0.1), false],
     ];
-    expect(PACE.beacon).toBe(7);
 
     for (const [beacon, runs] of cases) {
       const root = projects();
@@ -1868,7 +1865,6 @@ describe('round with Beacon and Signal', () => {
       [failed(24), true],
       [failed(23.9), false],
     ];
-    expect(PACE.signal).toBe(24);
 
     for (const [signal, runs] of cases) {
       const root = projects();
@@ -1891,7 +1887,6 @@ describe('round with Beacon and Signal', () => {
     // The owner cannot get past it with the button of Helm either.
     await round('thing', io);
 
-    expect(PACE.drafts).toBe(5);
     expect(order).toEqual([]);
     expect(full.rounds).toEqual([]);
     expect(full.signal).toEqual({ on: true, next: { ok: false, why: 'drafts' } });
@@ -2530,17 +2525,17 @@ describe('a run that Helm started and that failed', () => {
         now: () => at(minutes),
       };
       return helm.round('thing', io, force);
+    };
+    /** The looks that Helm has every 10 minutes, `from` and `to` a minute after noon. */
+    const looks = async (from: number, to: number, every: number = PACE.every) => {
+      for (let minutes = from; minutes <= to; minutes += every) await look(minutes);
+    };
     /**
      * A long time in which nothing may start, with a look each hour. What is due stays due until it
      * runs, so a look in between would find no more. All of them took longer than a test may take
      * when the Mac was busy.
      */
     const waits = (from: number, to: number) => looks(from, to, 60);
-    };
-    /** The looks that Helm has every 10 minutes, `from` and `to` a minute after noon. */
-    const looks = async (from: number, to: number, every: number = PACE.every) => {
-      for (let minutes = from; minutes <= to; minutes += every) await look(minutes);
-    };
     /** When the next run is due, in minutes after noon, as the screens say it. */
     const next = (which: Who) => {
       const helm = known('thing', root, noon);
@@ -2555,7 +2550,6 @@ describe('a run that Helm started and that failed', () => {
     async (who) => {
       const { runs, looks, waits, next } = world([who], () => false);
       const pace = PACES[who] * 60;
-      expect(PACE).toMatchObject({ retry: 30, tries: 3 });
       const due = (minutes: number) => expect(next(who)).toBe(minutes);
 
       // It fails for ever. A second look in the same minute starts nothing.

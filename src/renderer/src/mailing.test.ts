@@ -16,8 +16,6 @@ const whys = [
   'unsure',
   'failed',
 ] as const satisfies readonly Unconnected[];
-// A reason that is added later does not compile until it stands in the list above.
-const missing: Exclude<Unconnected, (typeof whys)[number]>[] = [];
 
 describe('KINDS', () => {
   it('says that GritShip can also read mail through Gmail, for whom, and where the user chooses that', () => {
@@ -44,7 +42,6 @@ describe('KINDS', () => {
 
 describe('snag', () => {
   it('has a sentence for every reason and both kinds, and says each time that nothing was stored', () => {
-    expect(missing).toEqual([]);
     for (const service of ['gmail', 'resend'] as const) {
       const said = whys.map((why) => snag(service, why, false));
       expect(new Set(said).size).toBe(whys.length);

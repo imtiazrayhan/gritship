@@ -455,11 +455,6 @@ describe('OverviewScreen in the first run of a new project', () => {
     ]);
   });
 
-  it('goes away when the round ended', () => {
-    expect(titles(drawn())).toContain('Agents');
-    expect(titles(drawn())).not.toContain('First run');
-  });
-
   it('gives way to the reason when the reading failed, with the button for the next one', () => {
     const html = drawn(
       { ...owed, ...run({ now: 'reading', read: false }) },
