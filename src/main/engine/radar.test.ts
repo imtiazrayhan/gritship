@@ -148,6 +148,29 @@ describe('unchanged', () => {
     expect(await same()).toBe(true);
   });
 
+  it('names the commit of the clone as git fetches it, with no stand-in for either', async () => {
+    const { root, folder } = await world();
+    const origin = path.join(root, '..', `${path.basename(root)}-origin`);
+    made.push(origin);
+    const clone = path.join(folder, 'repo');
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', ...args], {
+        cwd,
+        stdio: 'pipe',
+      });
+    fs.renameSync(clone, origin);
+    git(root, 'clone', '--quiet', origin, clone);
+    await radar('thing', {
+      ...{ root, looks: [], models: () => Promise.resolve(['claude-opus-5-6']) },
+      ask: () =>
+        Promise.resolve({ value: { tasks: [], summary: 'Fine.', blocked: '' }, by: 'claude' }),
+    });
+
+    expect(await unchanged('thing', { root, looks: [] })).toBe(true);
+    git(origin, 'commit', '--quiet', '--allow-empty', '-m', 'Go on');
+    expect(await unchanged('thing', { root, looks: [] })).toBe(false);
+  });
+
   it('is false when what GritShip looks up is another list, without a commit', async () => {
     const { same, fails } = await world();
 
