@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { proven } from './agy';
 import { Later } from './ask';
 import {
   agyState,
@@ -10,10 +11,12 @@ import {
   claudeState,
   geminiWeek,
   modelsFor,
+  modelsNow,
   noteWeek,
   testAgy,
   weekSeen,
 } from './connect';
+import { stopScope, withScope } from './exec';
 
 type Run = NonNullable<Parameters<typeof testAgy>[2]>;
 
@@ -69,7 +72,7 @@ const QUOTA = 'Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-27T09:30:41Z
 function agy({ usage = QUOTA, code = 0 } = {}) {
   const tool = program('agy', [
     "  --version) echo '1.6.4' ;;",
-    `  usage) cat "$dir/usage"; exit ${code} ;;`,
+    `  usage) echo asked >> "$dir/asks"; cat "$dir/usage"; exit ${code} ;;`,
   ]);
   fs.writeFileSync(path.join(tool.dir, 'usage'), usage);
   return tool;
@@ -345,6 +348,160 @@ describe('aiState', () => {
     const state = await aiState({ claude: '/no/claude', agy: '/no/agy' }, temp('gritship-state-'));
 
     expect(state.models).toBeNull();
+  });
+});
+
+describe('modelsNow', () => {
+  const OUT = 'You are not signed in. Run agy login.\n';
+  const gemini = modelsFor(false, true);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** An agy whose version has kept to its limits, as the only tool on the Mac. */
+  async function alone(tool = agy()) {
+    const state = temp('gritship-state-');
+    await proven(state, tool.bin, safe());
+    const bins = { claude: '/no/claude', agy: tool.bin };
+    return {
+      bin: tool.bin,
+      models: () => modelsNow(bins, state),
+      page: () => aiState(bins, state),
+      test: () => testAgy(bins, state, safe()),
+      says: (usage: string) => fs.writeFileSync(path.join(tool.dir, 'usage'), usage),
+      /** How often agy was asked for its quota list, which is its answer about the sign-in. */
+      asks: () => {
+        const file = path.join(tool.dir, 'asks');
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
+      },
+    };
+  }
+
+  it('uses a yes of agy again for 5 minutes, counted from the question', async () => {
+    const start = Date.parse('2026-12-26T12:00:00Z');
+    const minute = 60_000;
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    const one = await alone();
+
+    const first = one.models();
+    // The answer takes its time, and the yes is no younger for it.
+    vi.setSystemTime(start + 4 * minute);
+    expect(await first).toEqual(gemini);
+    vi.setSystemTime(start + 5 * minute - 1);
+    expect(await one.models()).toEqual(gemini);
+    expect(one.asks()).toBe(1);
+
+    vi.setSystemTime(start + 5 * minute);
+    expect(await one.models()).toEqual(gemini);
+    expect(one.asks()).toBe(2);
+  });
+
+  it.each([
+    ['a no', { usage: OUT, code: 1 }],
+    ['an error', { usage: 'connection reset\n', code: 1 }],
+    ['an answer that is not clear', { usage: 'No quota data.\n' }],
+  ])('asks again after %s', async (_, answer) => {
+    const one = await alone(agy(answer));
+
+    expect(await one.models()).toBeNull();
+    expect(await one.models()).toBeNull();
+    expect(one.asks()).toBe(2);
+  });
+
+  it('asks again after a question that the Stop button ended', async () => {
+    const one = await alone();
+
+    const stopped = withScope('shop', one.models);
+    expect(stopScope('shop')).toBe(true);
+    expect(await stopped).toBeNull();
+
+    const before = one.asks();
+    expect(await one.models()).toEqual(gemini);
+    expect(one.asks()).toBe(before + 1);
+  });
+
+  it('does not call agy ready for a job that was stopped, also after a yes', async () => {
+    const one = await alone();
+    await one.models();
+
+    const stopped = withScope('shop', one.models);
+    expect(stopScope('shop')).toBe(true);
+
+    expect(await stopped).toBeNull();
+    expect(await one.models()).toEqual(gemini);
+    expect(one.asks()).toBe(1);
+  });
+
+  it('gives agy no job once its program has changed or is gone', async () => {
+    const one = await alone();
+    expect(await one.models()).toEqual(gemini);
+
+    fs.appendFileSync(one.bin, '# a new version\n');
+    expect(await one.models()).toBeNull();
+    fs.rmSync(one.bin);
+    expect(await one.models()).toBeNull();
+    // The yes still counts. It is the version that was looked at again.
+    expect(one.asks()).toBe(1);
+  });
+
+  it('looks at Claude Code each time', async () => {
+    const own = claude();
+    const bins = { claude: own.bin, agy: '/no/agy' };
+    const state = temp('gritship-state-');
+    expect(await modelsNow(bins, state)).toEqual(modelsFor(true, false));
+
+    fs.writeFileSync(path.join(own.dir, 'auth'), JSON.stringify({ loggedIn: false }));
+
+    expect(await modelsNow(bins, state)).toBeNull();
+  });
+
+  it('leaves the page and the limits test with a new question each time', async () => {
+    const one = await alone();
+    await one.models();
+
+    one.says('Gemini Models\tWeekly Limit Remaining\t40%\n');
+    expect((await one.page()).agy.week).toEqual({ used: 60, resets: null });
+    expect(one.asks()).toBe(2);
+    await one.page();
+    expect(one.asks()).toBe(3);
+    await one.test();
+    expect(one.asks()).toBe(4);
+  });
+
+  it('forgets the yes when the page gets another answer', async () => {
+    const one = await alone();
+    await one.models();
+    one.says(OUT);
+    expect(await one.models()).toEqual(gemini);
+
+    expect((await one.page()).agy.signedIn).toBe(false);
+
+    expect(await one.models()).toBeNull();
+    expect(one.asks()).toBe(3);
+  });
+
+  it('does not take a yes from a question that is older than a no', async () => {
+    // The first answer is held back until the test lets it go.
+    const slow = program('agy', [
+      "  --version) echo '1.6.4' ;;",
+      '  usage) said=$(cat "$dir/usage")',
+      '    if mkdir "$dir/held" 2>/dev/null; then',
+      '      while [ ! -f "$dir/go" ]; do sleep 0.02; done',
+      '    fi',
+      '    echo "$said" ;;',
+    ]);
+    fs.writeFileSync(path.join(slow.dir, 'usage'), QUOTA);
+    const one = await alone(slow);
+
+    const older = one.models();
+    await vi.waitFor(() => expect(fs.existsSync(path.join(slow.dir, 'held'))).toBe(true), 5_000);
+    one.says(OUT);
+    expect((await one.page()).agy.signedIn).toBe(false);
+    fs.writeFileSync(path.join(slow.dir, 'go'), '');
+    expect(await older).toEqual(gemini);
+
+    expect(await one.models()).toBeNull();
   });
 });
 
