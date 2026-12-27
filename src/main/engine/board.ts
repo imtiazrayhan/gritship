@@ -651,9 +651,9 @@ function load(folder: string): Saved | null {
   let raw: string;
   try {
     raw = fs.readFileSync(fileOf(folder), 'utf8');
-  } catch {
-    // No run yet.
-    return { tasks: [], last: null };
+  } catch (error) {
+    // Only a file that is not there means that there was no run yet. Any other failure can hide tasks.
+    return isRecord(error) && error['code'] === 'ENOENT' ? { tasks: [], last: null } : null;
   }
   let saved: unknown;
   try {

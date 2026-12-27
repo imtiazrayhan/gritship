@@ -277,6 +277,35 @@ describe('a message of the owner', () => {
     expect(jobs).toEqual([]);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('is not taken while the chats may not be opened', () => {
+    const root = projects();
+    const { io } = world(root);
+    const before = JSON.stringify({
+      next: 2,
+      chats: [
+        {
+          id: 1,
+          who: 'radar',
+          messages: [{ by: 'you', at: '2026-12-26T09:00:00.000Z', text: 'Hello' }],
+        },
+      ],
+    });
+    fs.writeFileSync(file(root), before);
+    // The chats are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root), 0o000);
+
+    expect(send('thing', { who: 'radar' }, 'Hello again', io)).toEqual({
+      ok: false,
+      why: 'unreadable',
+      detail: null,
+    });
+    expect(known('thing', root)).toMatchObject({ chats: [], readable: false });
+
+    fs.chmodSync(file(root), 0o600);
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+  });
+
   it(`is not taken by a chat that has ${MESSAGES} messages`, () => {
     const root = projects();
     const { io } = world(root);

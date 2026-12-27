@@ -427,6 +427,11 @@ interface Saved {
    */
   owed?: true;
   /**
+   * There when the file is in the folder and could not be opened. What it holds is not known then,
+   * so nothing that was made of this record is written: see `save`. It is never in the file.
+   */
+  shut?: true;
+  /**
    * There from the start of a new project until the owner said whether Forge starts the work, and
    * only where the reading suggests Forge. One write takes it away and turns the switch.
    */
@@ -543,19 +548,25 @@ const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? (value as 
 /**
  * The switches of a project folder, its rounds and what Helm gave Forge. The file can be changed
  * by hand, so it is read like the answer of a model. One that cannot be used counts as off, with
- * no round: then Helm does nothing by itself until the owner turns the switch again.
+ * no round: then Helm does nothing by itself until the owner turns the switch again. One that is
+ * there and cannot be opened counts as off too, and stays as it is: its switches and rounds can
+ * be whole.
  */
 function load(folder: string): Saved {
   let saved: unknown;
+  let shut = false;
   try {
     saved = JSON.parse(fs.readFileSync(fileOf(folder), 'utf8'));
-  } catch {
+  } catch (error) {
     saved = null;
+    // No file, or one whose text is no JSON, can be replaced. Any other failure says nothing of the file.
+    shut = !(error instanceof SyntaxError) && !(isRecord(error) && error['code'] === 'ENOENT');
   }
   if (!isRecord(saved)) {
     return {
       ...{ on: false, forge: false, radar: true, beacon: false, signal: false },
       ...{ rounds: [], starts: [], tries: [] },
+      ...(shut ? { shut: true } : {}),
     };
   }
   const contentStarts = listOf(saved['contentStarts'])
@@ -585,6 +596,9 @@ function load(folder: string): Saved {
 }
 
 function save(folder: string, saved: Saved): void {
+  // Made of a file that could not be opened. Written, it would turn the switches of the owner
+  // off and take the rounds away.
+  if (saved.shut) return console.error('helm: The file helm.json cannot be read.');
   // Written whole or not at all: the page may ask for it in the same moment.
   const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {

@@ -497,6 +497,25 @@ describe('known', () => {
     expect(after(add('thing', words({ name: 'New' }), root)).at(-1)?.id).toBe(8);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', () => {
+    const root = projects();
+    put(root, { next: 2, agents: [held(1)] });
+    const before = fs.readFileSync(file(root), 'utf8');
+    // The assignments are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root), 0o000);
+
+    expect(known('thing', root)).toMatchObject({ agents: [], readable: false });
+    expect(add('thing', words({ name: 'New' }), root)).toEqual({
+      ok: false,
+      why: 'unreadable',
+      detail: null,
+    });
+
+    fs.chmodSync(file(root), 0o600);
+    expect(fs.readFileSync(file(root), 'utf8')).toBe(before);
+  });
+
   it('writes over no file that it cannot trust, and none of its agents runs', async () => {
     const root = projects();
     const bad = [

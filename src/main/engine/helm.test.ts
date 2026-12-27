@@ -3000,6 +3000,25 @@ describe('turn', () => {
     );
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', () => {
+    const root = projects();
+    const rounds = [{ at: ago(2), heard: null, radar: ranAt(2) }];
+    const before = JSON.stringify({ on: true, beacon: true, rounds });
+    fs.writeFileSync(file(root, 'helm'), before);
+    // The switches and the rounds are there, and this moment nothing can open the file.
+    fs.chmodSync(file(root, 'helm'), 0o000);
+
+    // What the file says is not known, so Helm counts as off. That is not written down.
+    expect(turn('thing', false, root)).toMatchObject({ on: false, rounds: [] });
+    expect(turnBeacon('thing', false, root)).toMatchObject({ on: false });
+    expect(pauseAll(root)).toBe(0);
+
+    fs.chmodSync(file(root, 'helm'), 0o600);
+    expect(fs.readFileSync(file(root, 'helm'), 'utf8')).toBe(before);
+    expect(known('thing', root)).toMatchObject({ on: true, rounds: [{ at: ago(2) }] });
+  });
+
   it('replaces a file that cannot be used', () => {
     const root = projects();
     fs.writeFileSync(file(root, 'helm'), 'not json');

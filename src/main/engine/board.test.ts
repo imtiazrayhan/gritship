@@ -1271,6 +1271,22 @@ describe('close', () => {
     expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no board that it may not open', () => {
+    const root = projects();
+    const unreadable = { ok: false, why: 'unreadable', detail: null };
+    const file = JSON.stringify({ tasks: [old(1)], last: null });
+    putBoard(root, file);
+    // The tasks are there, and this moment nothing can open the file.
+    fs.chmodSync(boardFile(root), 0o000);
+
+    expect(add('thing', { title: 'A task', todo: '', priority: 'p2' }, root)).toEqual(unreadable);
+    expect(comment('thing', 1, 'Words.', root)).toEqual(unreadable);
+
+    fs.chmodSync(boardFile(root), 0o600);
+    expect(fs.readFileSync(boardFile(root), 'utf8')).toBe(file);
+  });
+
   it('writes over no board that it cannot read', () => {
     const root = projects();
     const unreadable = { ok: false, why: 'unreadable', detail: null };

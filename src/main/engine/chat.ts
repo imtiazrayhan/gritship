@@ -204,9 +204,9 @@ function load(folder: string): Saved | null {
   let raw: string;
   try {
     raw = fs.readFileSync(fileOf(folder), 'utf8');
-  } catch {
-    // No chat yet.
-    return { next: 1, chats: [] };
+  } catch (error) {
+    // Only a file that is not there means that there is no chat yet. Any other failure can hide some.
+    return isRecord(error) && error['code'] === 'ENOENT' ? { next: 1, chats: [] } : null;
   }
   let saved: unknown;
   try {

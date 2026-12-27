@@ -86,6 +86,28 @@ describe('what the owner told an agent', () => {
     expect(fs.readFileSync(file(folder), 'utf8')).toBe(before);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)(
+    'is not written over in a file that may not be opened',
+    () => {
+      const folder = temp('gritship-direct-');
+      expect(keep(folder, 'radar', 'Skip the admin pages.', at(0))).toBeNull();
+      const before = fs.readFileSync(file(folder), 'utf8');
+      // The directions are there, and this moment nothing can open the file.
+      fs.chmodSync(file(folder), 0o000);
+
+      expect(kept(folder)).toBeNull();
+      expect(keep(folder, 'radar', 'Skip it.', at(1))).toEqual({
+        why: 'failed',
+        detail: 'The file directions.json cannot be read.',
+      });
+      expect(remove(folder, 1)).toBe(false);
+
+      fs.chmodSync(file(folder), 0o600);
+      expect(fs.readFileSync(file(folder), 'utf8')).toBe(before);
+    },
+  );
+
   it('names an agent of GritShip by its word, and one of the owner by its number', () => {
     expect(namedOf('beacon')).toBe('beacon');
     expect(namedOf(3)).toBe(3);
