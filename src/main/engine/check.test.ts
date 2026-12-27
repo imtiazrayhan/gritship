@@ -1984,14 +1984,13 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
         server.listen(port, host, () => ready(server));
       });
     const portOf = (server: net.Server) => (server.address() as net.AddressInfo).port;
-    // A port that is free now, below those that macOS hands out, as a repo names one.
-    const named = async (port = 3917): Promise<number> =>
-      listen('127.0.0.1', port).then(
-        (server) => new Promise((done) => server.close(() => done(port))),
-        () => named(port + 1),
-      );
+    // A port below those that macOS hands out, as a repo names one. Another run of the tests can
+    // take it at any moment, so the test and the script each go on to the next until they have one.
+    const named = 20_000 + Math.floor(Math.random() * 20_000);
+    const next = (port: number): Promise<net.Server> =>
+      listen('127.0.0.1', port).catch(() => next(port + 1));
     const taken = [await listen('127.0.0.1'), await listen('::1'), await listen('::')];
-    const low = await listen('127.0.0.1', await named());
+    const low = await next(named);
     const [four, six, all] = taken.map(portOf);
     const lan = Object.values(os.networkInterfaces())
       .flat()
@@ -2008,23 +2007,27 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     ];
     const script = `
       const net = require('net');
-      const [calls, own] = JSON.parse(process.argv[2]);
+      const [calls, first] = JSON.parse(process.argv[2]);
+      let own = first;
       const connect = ([host, port]) => new Promise((done) => {
         const socket = net.connect({ host, port });
         socket.on('connect', () => { socket.destroy(); done('connected'); });
         socket.on('error', (error) => done(error.code));
       });
-      const server = net.createServer((socket) => socket.end()).listen(own, '127.0.0.1', async () => {
+      const server = net.createServer((socket) => socket.end());
+      server.on('error', () => server.listen(++own, '127.0.0.1'));
+      server.on('listening', async () => {
         const went = await Promise.all(calls.map(connect));
         console.log(JSON.stringify([went, await connect(['127.0.0.1', own])]));
         server.close();
       });
+      server.listen(own, '127.0.0.1');
     `;
 
     const did = await shut({
       phase: 'check',
       base: base(script),
-      cmd: [found.node, 'probe.cjs', JSON.stringify([calls, await named(portOf(low) + 1)])],
+      cmd: [found.node, 'probe.cjs', JSON.stringify([calls, portOf(low) + 1])],
       tools: found,
       cache: cache(),
       minutes: 1,
