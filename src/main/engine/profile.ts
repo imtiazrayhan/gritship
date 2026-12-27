@@ -24,7 +24,7 @@ import { modelsNow, noteSpent, noteWeek, spare, spent } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
-import { redact } from './redact';
+import { redact, redacted } from './redact';
 import { skill } from './skill';
 import { recordUsage } from './usage';
 
@@ -148,8 +148,9 @@ export function load(folder: string): Profile | null {
   if (!isRecord(saved)) return null;
   // Taken out first: `words` drops every field that the answer's shape does not have.
   const { read, by, corrected } = saved;
-  // The file can be changed by hand, so it is read like the answer of a model.
-  const said = words(saved);
+  // The file can be changed by hand, so it is read like the answer of a model. Versions up to
+  // 0.2.0 kept a key that the model quoted. What the user wrote stays as it is.
+  const said = words(corrected === true ? saved : redacted(saved));
   if (!said || typeof read !== 'string' || Number.isNaN(Date.parse(read))) return null;
   if (by !== 'agy' && by !== 'claude') return null;
   return { ...said, read, by, corrected: corrected === true };

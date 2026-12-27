@@ -213,6 +213,25 @@ describe('ask', () => {
     expect(seen).toEqual([{ ok: true }]);
   });
 
+  // Each job gets its answer from here, so no job has to think of it.
+  it('masks a secret in an answer before the job gets to see it', async () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const names: Schema = { type: 'array', items: { type: 'string' } };
+    const said: Schema = { type: 'object', properties: { about: { type: 'string' }, names } };
+    const seen: unknown[] = [];
+    const check = (value: unknown) => (seen.push(value), null);
+    const quotes = answers({ about: `It signs in with ${key}.`, names: ['a', key] });
+
+    const { value } = await ask(
+      { ...job, schema: said, check },
+      io({ agy: quotes, claude: quotes }),
+    );
+
+    const masked = { about: 'It signs in with ghp_[secret].', names: ['a', 'ghp_[secret]'] };
+    expect(value).toEqual(masked);
+    expect(seen).toEqual([masked]);
+  });
+
   it('does not ask an engine that cannot do the job', async () => {
     let asked = 0;
     const engines: Io['engines'] = {
