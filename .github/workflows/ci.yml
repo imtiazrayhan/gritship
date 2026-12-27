@@ -38,24 +38,39 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      # Runs the type check, then the production build.
-      - run: npm run build
+      # The build runs the type check first. It writes only to `out`, which lint does not read, so
+      # both can run at once.
+      - name: Lint and build
+        run: |
+          npm run build > "$RUNNER_TEMP/build.log" 2>&1 &
+          failed=0
+          npm run lint || { echo "::error::npm run lint failed"; failed=1; }
+          wait $! || { echo "::error::npm run build failed"; failed=1; }
+          cat "$RUNNER_TEMP/build.log"
+          exit "$failed"
 
   test:
-    name: Test (${{ matrix.shard }} of ${{ strategy.job-total }})
+    name: Test ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       # A test that fails in one part does not hide what the other part finds.
       fail-fast: false
+      # The tests of Forge are one file that takes as long as all the others together. The shards of
+      # Vitest do not look at that. A test file that is new or renamed runs with the others.
       matrix:
-        shard: [1, 2]
+        include:
+          - part: Forge
+            files: src/main/engine/forge.test.ts
+          - part: the rest
+            files: --exclude src/main/engine/forge.test.ts
+            zsh: true
     steps:
       # The tests ask zsh for its PATH, as the app asks the shell of a Mac. It installs while the
       # steps below go on, and "Wait for zsh" ends the job when that failed. The runner comes with
       # a list of packages, so a new one is fetched only when zsh cannot be installed from that.
       - name: Start to install zsh
+        if: matrix.zsh
         run: |
           (
             set +e
@@ -67,6 +82,7 @@ jobs:
       - *node
       - run: npm ci
       - name: Wait for zsh
+        if: matrix.zsh
         timeout-minutes: 3
         run: |
           until [ -s "$RUNNER_TEMP/zsh-status" ]; do sleep 0.2; done
@@ -74,4 +90,4 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/zsh-status")"
       # Vitest leaves one core free by itself. This runner has two, so the test files would run one
       # after the other.
-      - run: npm test -- --maxWorkers=100% --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: npm test -- --maxWorkers=100% ${{ matrix.files }}
