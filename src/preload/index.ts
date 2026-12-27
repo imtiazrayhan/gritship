@@ -5,6 +5,29 @@ import type { Bridge } from '../shared/bridge';
 // The page reaches the system only through what is listed here. Each entry asks the main
 // process one fixed question: the page cannot name a channel, a file or a program.
 const bridge: Bridge = {
+  browserChecks: {
+    known: (name) => ipcRenderer.invoke('browser-checks:known', name),
+    turn: (name, on) => ipcRenderer.invoke('browser-checks:turn', name, on),
+    run: (name) => ipcRenderer.invoke('browser-checks:run', name),
+  },
+  outcomes: {
+    automation: (name, token, scope) =>
+      ipcRenderer.invoke('outcomes:automation', name, token, scope),
+    known: (name) => ipcRenderer.invoke('outcomes:known', name),
+    connect: (name, config, token) => ipcRenderer.invoke('outcomes:connect', name, config, token),
+    refresh: (name, source) => ipcRenderer.invoke('outcomes:refresh', name, source),
+    disconnect: (name, source) => ipcRenderer.invoke('outcomes:disconnect', name, source),
+    goal: (name, goal) => ipcRenderer.invoke('outcomes:goal', name, goal),
+    experiment: (name, plan) => ipcRenderer.invoke('outcomes:experiment', name, plan),
+  },
+  pulse: {
+    known: (name) => ipcRenderer.invoke('pulse:known', name),
+    connect: (name, property) => ipcRenderer.invoke('pulse:connect', name, property),
+    refresh: (name) => ipcRenderer.invoke('pulse:refresh', name),
+    focus: (name, on) => ipcRenderer.invoke('pulse:focus', name, on),
+    goal: (name, clicks) => ipcRenderer.invoke('pulse:goal', name, clicks),
+    disconnect: (name) => ipcRenderer.invoke('pulse:disconnect', name),
+  },
   ai: {
     known: () => ipcRenderer.invoke('ai:known'),
     state: () => ipcRenderer.invoke('ai:state'),
@@ -49,6 +72,7 @@ const bridge: Bridge = {
     turn: (name, on) => ipcRenderer.invoke('helm:turn', name, on),
     forge: (name, on) => ipcRenderer.invoke('helm:forge', name, on),
     radar: (name, on) => ipcRenderer.invoke('helm:radar', name, on),
+    budget: (name, on) => ipcRenderer.invoke('helm:budget', name, on),
     beacon: (name, on) => ipcRenderer.invoke('helm:beacon', name, on),
     content: (name, on) => ipcRenderer.invoke('helm:content', name, on),
     signal: (name, on) => ipcRenderer.invoke('helm:signal', name, on),

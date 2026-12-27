@@ -15,10 +15,22 @@ import type { Added, Project } from './project';
 import type { Release, Turned } from './release';
 import type { Services, Timed } from './services';
 import type { Marked, Sent, Signal } from './signal';
+import type { OutcomeActions } from './outcomes';
+import type { PulseResult } from './pulse';
 import type { UsageSummary } from './usage';
 
 /** Everything that the page can ask the app for. */
 export interface Bridge {
+  browserChecks: import('./journey').BrowserActions;
+  outcomes: OutcomeActions;
+  pulse: {
+    known(name: string): Promise<PulseResult>;
+    connect(name: string, property: string): Promise<PulseResult>;
+    refresh(name: string): Promise<PulseResult>;
+    focus(name: string, on: boolean): Promise<PulseResult>;
+    goal(name: string, clicks: number | null): Promise<PulseResult>;
+    disconnect(name: string): Promise<PulseResult>;
+  };
   ai: {
     /**
      * What the tools said last, while the app runs. No tool is asked. Null before their first
@@ -121,6 +133,7 @@ export interface Bridge {
     content(name: string, on: boolean): Promise<Helm>;
     /** Switches on or off that Helm has Signal run for a project by itself, while Helm is on too. */
     signal(name: string, on: boolean): Promise<Helm>;
+    budget(name: string, on: boolean): Promise<Helm>;
     /**
      * Sets the hours in which Helm starts nothing by itself for a project, or takes them away with
      * null. What goes on already goes on, and what the user starts always runs.

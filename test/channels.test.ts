@@ -127,10 +127,9 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  // The page gives a secret once, to connect. What reads one again is handed to the function that
-  // gives an email to a server and to the ones that read the mail of the owner, and to nothing
-  // else, so no answer to the page can hold one.
-  it('can read a secret of the owner for four uses only: to send a draft, to read the inbox for an agent, to read the Mailbox, and to send an answer from it', () => {
+  // The page supplies mail credentials once. The Google key stays in the main process.
+  // Neither kind of credential belongs in an answer to the page.
+  it('limits keychain access to product outcomes, Pulse and four mail uses: to send a draft, to read the inbox for an agent, to read the Mailbox, and to send an answer from it', () => {
     // The import, and the three calls inside `vault`.
     expect(all(main, /\bsafeStorage\.(\w+)\(/g)).toEqual([
       'isAsyncEncryptionAvailable',
@@ -142,7 +141,7 @@ describe('the channels between the page and the app', () => {
     expect(vault.match(/\bsafeStorage\b/g)).toHaveLength(3);
 
     // `vault` is named where it is written, in these two channels, in the run of an agent of the
-    // owner, and in the doors of the Mailbox, three for each service, and nowhere else.
+    // owner, in the doors of the Mailbox, three for each service, and for Pulse and product outcomes outside mail.
     expect(main).toContain("answer('mail:connect', (form) => connectMail(form, vault));");
     expect(main).toMatch(
       /answer\('signal:send', \(name, id, service\) =>\s+send\(name, id, service, \(\.\.\.email\) => post\(\.\.\.email, vault\)\),?\s+\);/,
@@ -153,7 +152,10 @@ describe('the channels between the page and the app', () => {
     expect(main).toMatch(
       /const doors: Doors = \{\s+gmail: \{\s+list: \(terms\) => conversations\(terms, vault\),\s+read: \(id, terms\) => conversation\(id, terms, vault\),\s+answer: \(id, to, text, terms\) => answerMail\(id, to, text, terms, vault\),\s+\},\s+resend: \{\s+list: \(terms, whole\) => threads\(terms, whole, vault\),\s+read: \(id, terms, whole\) => thread\(id, terms, whole, vault\),\s+answer: \(id, to, text, terms, whole\) => respond\(id, to, text, terms, whole, vault\),\s+\},\s+\};/,
     );
-    expect(main.match(/\bvault\b/g)).toHaveLength(10);
+    expect(main).toContain('const searchPulse = pulse(vault);');
+    expect(main).toContain('const productOutcomes = outcomes(vault);');
+    expect(main).toContain('void productOutcomes.scheduled(name);');
+    expect(main.match(/\bvault\b/g)).toHaveLength(12);
     // The door that sends an answer is used in one channel, with what the page gave and no more.
     expect(main).toMatch(
       /answer\('mailbox:answer', \(name, service, id, to, text\) =>\s+answerTalk\(name, service, id, to, text, doors\),?\s+\);/,
@@ -173,8 +175,8 @@ describe('the channels between the page and the app', () => {
     expect(main).toMatch(
       /answer\('helm:round', \(name\) =>\s+round\(name, \{ agent: startAgent, radar: startRadar, beacon: startBeacon \}\),?\s+\);/,
     );
-    expect(main).toContain(
-      'watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }), strain);',
+    expect(main).toMatch(
+      /watch\(\s*\(\) =>\s*void tick\(\{\s*agent: startAgent,\s*radar: startRadar,\s*beacon: startBeacon,\s*pulse: startPulse,?\s*\}\),\s*strain,?\s*\);/,
     );
     // Without this call Helm hears nothing of the sleep of the Mac, and `strain` nothing of its heat.
     expect(main).toMatch(/follow\(powerMonitor\);\s+watch\(/);
@@ -214,10 +216,14 @@ describe('the channels between the page and the app', () => {
   // The run of Radar in the engine can measure nothing by itself: a window takes Electron. The test
   // above holds that Helm starts Radar with it too, by hand and by its timer.
   it('has Radar run with what measures the live page, whoever starts it: the page, or Helm', () => {
-    expect(main).toMatch(/import \{ measure \} from '\.\/speed';/);
-    expect(main).toContain('const startRadar = (name: unknown) => radar(name, { measure });');
+    expect(main).toMatch(/import \{ browse, measure \} from '\.\/speed';/);
+    expect(main).toContain(
+      'const startRadar = (name: unknown) => radar(name, { measure, journey: checks.scheduled });',
+    );
     expect(main).toContain("answer('board:run', (name) => startRadar(name));");
     // The import and that one use: no other agent is started with it, and the page has no way to it.
+    expect(main).toContain('const checks = browserChecks(browse);');
+    expect(main).toContain('void checks.scheduled(name);');
     expect(main.match(/\bmeasure\b/g)).toHaveLength(2);
     // Helm gets the run under this name too, and its switch for Radar has a channel. Neither is
     // another way to start one.

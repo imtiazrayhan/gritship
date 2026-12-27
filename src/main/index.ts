@@ -71,6 +71,7 @@ import {
   tick,
   turn,
   turnBeacon,
+  turnBudget,
   turnContent,
   turnForge,
   turnRadar,
@@ -105,6 +106,8 @@ import { lend, pairs } from './engine/pictures';
 import { follow, strain } from './engine/power';
 import { correct } from './engine/profile';
 import { list, remove as removeProject } from './engine/project';
+import { outcomes } from './engine/outcomes';
+import { pulse } from './engine/pulse';
 import { radar } from './engine/radar';
 import { choose, known as releaseOf, setUrl, turn as turnRelease } from './engine/release';
 import { site } from './engine/seo';
@@ -145,8 +148,9 @@ import { readPrefs, setNotifications } from './prefs';
 import { endings, kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
-import { measure } from './speed';
 import { camera } from './camera';
+import { browserChecks } from './engine/browserChecks';
+import { browse, measure } from './speed';
 import { takeShell } from './terminal';
 import { summarizeProjects } from './trayState';
 import { isAppPage, opensOutside, shutIn, staysOnPage, windowOptions } from './window';
@@ -399,8 +403,8 @@ async function open(address: string | null): Promise<boolean> {
  * Encrypts a secret of the owner with a key that Electron keeps in the keychain of the Mac, and
  * reads it again. The engine does not know Electron, so it gets these two from here. What reads
  * a secret is handed on for these uses only: to give an email to a server, to read the inbox for
- * an agent of the owner, to read the conversations of a project for its Mailbox, and to send the
- * answer of the owner in one of them.
+ * an agent of the owner, to read the conversations of a project for its Mailbox, to send an answer, and
+ * to read Search Console, PostHog, Stripe and Sentry for a connected project.
  */
 const vault: Vault = {
   seal: async (secret) =>
@@ -408,6 +412,14 @@ const vault: Vault = {
       ? safeStorage.encryptStringAsync(secret)
       : null,
   unseal: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
+};
+const checks = browserChecks(browse);
+const productOutcomes = outcomes(vault);
+const searchPulse = pulse(vault);
+const startPulse = (name: string) => {
+  void searchPulse.refresh(name, undefined, true);
+  void productOutcomes.scheduled(name);
+  void checks.scheduled(name);
 };
 
 /** What reads the mail of the owner for the Mailbox of a project. */
@@ -429,7 +441,7 @@ const startAgent = (name: unknown, id: unknown) =>
   runAgent(name, id, { inbox: (terms) => readMail(terms, vault) });
 
 /** Has Radar run, for the page or for Helm, with what measures the live page for it. */
-const startRadar = (name: unknown) => radar(name, { measure });
+const startRadar = (name: unknown) => radar(name, { measure, journey: checks.scheduled });
 
 /** Looks which DNS records the sender lacks. It is advice, so a look that fails says nothing. */
 const lookAtMail = () => checkedMail().catch(() => []);
@@ -553,6 +565,7 @@ function start(): void {
   });
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:radar', (name, on) => turnRadar(name, on));
+  answer('helm:budget', (name, on) => turnBudget(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:content', (name, on) => turnContent(name, on));
   answer('helm:signal', (name, on) => turnSignal(name, on));
@@ -601,6 +614,34 @@ function start(): void {
   answer('chat:answered', (name, id) => answered(name, id));
   answer('chat:allow', (name, id, at) => allow(name, id, at, alone.helm));
   answer('chat:forget', (name, id) => forget(name, id));
+  answer('browser-checks:known', checks.known);
+  answer('browser-checks:turn', checks.turn);
+  answer('browser-checks:run', checks.run);
+  answer('outcomes:known', productOutcomes.known);
+  answer('outcomes:automation', productOutcomes.automation);
+  answer('outcomes:connect', productOutcomes.connect);
+  answer('outcomes:refresh', productOutcomes.refresh);
+  answer('outcomes:disconnect', productOutcomes.disconnect);
+  answer('outcomes:goal', productOutcomes.goal);
+  answer('outcomes:experiment', productOutcomes.experiment);
+  answer('pulse:known', searchPulse.known);
+  answer('pulse:refresh', (name) => searchPulse.refresh(name));
+  answer('pulse:focus', searchPulse.enable);
+  answer('pulse:goal', (name, clicks) => searchPulse.change(name, 'goal', clicks));
+  answer('pulse:disconnect', (name) => searchPulse.change(name, 'disconnect'));
+  answer('pulse:connect', (name, property) =>
+    searchPulse.refresh(name, {
+      property,
+      pick: async () => {
+        const picked = await dialog.showOpenDialog({
+          title: 'Choose a Google service account key for Search Console',
+          properties: ['openFile'],
+          filters: [{ name: 'Google key', extensions: ['json'] }],
+        });
+        return picked.canceled ? null : (picked.filePaths[0] ?? null);
+      },
+    }),
+  );
   answer('services:known', (name) => servicesOf(name));
   answer('services:github', (name, on) => turnGithub(name, on));
   answer('services:gmail', (name, on) => turnGmail(name, on));
@@ -675,7 +716,11 @@ function start(): void {
   // It has no look while the Mac sleeps, and waits while the Mac is hot, low on battery or out of
   // memory.
   follow(powerMonitor);
-  watch(() => void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon }), strain);
+  watch(
+    () =>
+      void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon, pulse: startPulse }),
+    strain,
+  );
   void lookAtMail();
 
   // A release whose watch an earlier start did not see the end of: the page is watched once
