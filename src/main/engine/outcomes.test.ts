@@ -275,7 +275,7 @@ async function authorized() {
   );
   const at = start.toISOString();
   const pushed = { at, ok: true, base: 'main', commit: 'a'.repeat(40) };
-  const ship = (test = 'held', empty = false) => {
+  const ship = (test = 'held', empty = false, revision: string | null = pushed.commit) => {
     const forged = {
       at,
       ok: true,
@@ -287,7 +287,12 @@ async function authorized() {
       checks: { at, ran: true, steps: [{ name: 'test', ok: true, empty }], left: [] },
       review: { at, read: true, by: 'agy', found: [], then: null, detail: null },
       pushed,
-      released: { ...pushed, test, url: 'https://example.com/' },
+      released: {
+        ...pushed,
+        test,
+        url: 'https://example.com/',
+        ...(revision && { deployment: { at, revision } }),
+      },
     };
     const task = {
       id: 1,
@@ -477,7 +482,12 @@ async function growthTest(trafficFalls = false) {
     checks: { ran: true, at, steps: [{ name: 'test', ok: true }], left: [] },
     review: { read: true, at, by: 'claude', found: [], then: null, detail: null },
     pushed: push,
-    released: { ...push, url: 'https://example.com/', test: 'held' },
+    released: {
+      ...push,
+      url: 'https://example.com/',
+      test: 'held',
+      deployment: { at, revision: push.commit },
+    },
   };
   const task = {
     id: 7,
@@ -573,3 +583,13 @@ it('does not authorize new metrics through a disk edit, launch low-traffic tests
   expect((await refresh()).error).toBeTruthy();
   expect(flag).toHaveBeenCalledTimes(2);
 });
+
+it.each([null, 'b'.repeat(40), 'a'.repeat(10)])(
+  'does not launch on a responsive page with revision %s',
+  async (revision) => {
+    const { ship, refresh, flag } = await authorized();
+    ship('held', false, revision);
+    expect((await refresh()).automation?.phase).toBe('design');
+    expect(flag.mock.calls.map((x) => x[3])).toEqual(['check']);
+  },
+);

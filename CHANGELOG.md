@@ -4,6 +4,14 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Forge distinguishes page availability from a matching deployment using the live page’s `X-GritShip-Commit` header. It can recover confirmation after a delayed deployment or an interrupted watch.
+
+### Fixed
+
+- Automatic PostHog experiments wait for a confirmed deployment. A different reported build no longer runs the live script against the wrong version.
+
 ## 0.7.0 - 2026-12-27
 
 ### Added

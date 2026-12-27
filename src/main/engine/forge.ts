@@ -6,6 +6,7 @@
 // changed, runs the checks of the project on a copy of the change (retrying fixes up to a few
 // times), has a second model review the change, and commits/pushes/opens a pull request (or
 // releases and live-verifies when auto-release is on).
+import { confirmed } from '../../shared/deployment';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ended } from '../../shared/activity';
@@ -702,7 +703,7 @@ export interface Io {
    */
   check: (fill: (to: string) => Promise<void>, asked?: Asked) => Promise<Checks>;
   /** Looks at the live page of the project once. True when it answers. */
-  look: (url: string) => Promise<boolean>;
+  look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
   /** Waits between two looks at the live page. */
   pause: (ms: number) => Promise<void>;
   /** True when this Mac reaches the internet now. */
@@ -1930,9 +1931,10 @@ async function release(
       base: sent.base,
       url,
       test: null,
+      ...(reach && { expectsTrial: true as const }),
     } as const;
     note(out);
-    const up = await holds(url, io.look, io.pause, io.online);
+    const { up, deployment } = await watchDeployment(url, io);
     // The network stayed away. The task says that the watch did not end, as after a quit of the
     // app, and the next start of the app looks at the page once more.
     if (up === null) return out;
@@ -1940,7 +1942,9 @@ async function release(
       const why = 'the live page gave no answer after it';
       return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main, why) };
     }
-    const held = { ...out, test: 'held' } as const;
+    const held = { ...out, test: 'held', deployment } as const;
+    // A slow or failed deployment can leave a healthy previous build in production.
+    if (deployment.revision && deployment.revision !== sent.commit) return held;
     // Read again: the owner can name another script during the watch, or take it away.
     const { script } = stateOf(folder);
     if (!reach || !script) return held;
@@ -1954,6 +1958,94 @@ async function release(
   } catch (error) {
     return not('failed', reason(error));
   }
+}
+
+/** The release that the main branch of a project got last, with its task and its change. */
+function latestRelease(name: string, root: string) {
+  let newest: { task: number; at: string; out: Extract<Released, { ok: true }> } | undefined;
+  for (const task of boardOf(name, root).tasks) {
+    const change = task.forged;
+    const out = change?.ok ? change.released : undefined;
+    if (!change?.ok || !out?.ok) continue;
+    // Both are dates in the form of `toISOString`, which sort as text.
+    if (!newest || out.at > newest.out.at) newest = { task: task.id, at: change.at, out };
+  }
+  return newest;
+}
+
+// Delayed deploys can become visible after the watch. Never replay a push, an
+// owner script or a rollback, or attribute a newer release to an older task.
+export async function confirmLate(
+  name: string,
+  root = projectsRoot,
+  now = new Date(),
+  look: Io['look'] = (url, report) => fine(url, undefined, () => false, report),
+) {
+  const current = () => {
+    const settings = stateOf(path.join(root, name));
+    const item = latestRelease(name, root);
+    const r = item?.out;
+    if (
+      !item ||
+      !r ||
+      !settings.on ||
+      settings.url !== r.url ||
+      !r.url.startsWith('https://') ||
+      !r.deployment ||
+      confirmed(r) ||
+      r.test !== 'held' ||
+      r.trial ||
+      r.expectsTrial ||
+      r.undo ||
+      now.getTime() - Date.parse(r.at) > 86400000 ||
+      Date.parse(r.deployment.at) > now.getTime()
+    )
+      return;
+    return item;
+  };
+  const before = current();
+  if (!before) return false;
+  const { out, at, task } = before;
+  let revision: string | null = null;
+  if (
+    !(await look(out.url, (c) => {
+      revision = c;
+    })) ||
+    revision !== out.commit
+  )
+    return false;
+  const after = current();
+  if (
+    after?.task !== task ||
+    after.at !== at ||
+    after.out.commit !== out.commit ||
+    after.out.url !== out.url ||
+    after.out.at !== out.at
+  )
+    return false;
+  return released(
+    name,
+    task,
+    at,
+    { ...after.out, deployment: { at: now.toISOString(), revision } },
+    root,
+  ).ok;
+}
+
+async function watchDeployment(url: string, io: Io) {
+  let revision: string | null = null;
+  const up = await holds(
+    url,
+    async (address) => {
+      revision = null;
+      return io.look(address, (commit) => {
+        revision = commit;
+      });
+    },
+    io.pause,
+    io.online,
+  );
+  return { up, deployment: { at: new Date().toISOString(), revision: revision as string | null } };
 }
 
 /**
@@ -1978,27 +2070,36 @@ export async function rewatch(
   given: Partial<Io> = {},
 ): Promise<void> {
   const io = ready(given);
-  /** The release that the main branch of a project got last, with its task and its change. */
-  const last = (name: string) => {
-    let newest: { task: number; at: string; out: Extract<Released, { ok: true }> } | undefined;
-    for (const task of boardOf(name, io.root).tasks) {
-      const change = task.forged;
-      const out = change?.ok ? change.released : undefined;
-      if (!change?.ok || !out?.ok) continue;
-      // Both are dates in the form of `toISOString`, which sort as text.
-      if (!newest || out.at > newest.out.at) newest = { task: task.id, at: change.at, out };
-    }
-    return newest;
-  };
   const watches: Promise<void>[] = [];
   for (const { name } of list(io.root)) {
-    const began = last(name);
+    const began = latestRelease(name, io.root);
     if (!began || began.out.test !== null || began.out.seen) continue;
     if (stateOf(path.join(io.root, name)).url !== began.out.url) continue;
     watches.push(
-      holds(began.out.url, io.look, io.pause, io.online).then((up) => {
-        const now = last(name);
+      watchDeployment(began.out.url, io).then(({ up, deployment }) => {
+        const now = latestRelease(name, io.root);
         if (up === null || now?.task !== began.task || now.at !== began.at) return;
+        const settings = stateOf(path.join(io.root, name));
+        if (
+          settings.url !== began.out.url ||
+          now.out.commit !== began.out.commit ||
+          now.out.test !== null ||
+          now.out.seen
+        )
+          return;
+        if (
+          up &&
+          deployment.revision === now.out.commit &&
+          !now.out.expectsTrial &&
+          !settings.script
+        ) {
+          if (
+            released(name, began.task, began.at, { ...now.out, test: 'held', deployment }, io.root)
+              .ok
+          )
+            found(name, began.task, true);
+          return;
+        }
         const seen = { at: new Date().toISOString(), up };
         if (rewatched(name, began.task, began.at, seen, io.root).ok) found(name, began.task, up);
       }),
@@ -2142,7 +2243,7 @@ const ready = (io: Partial<Io>, worker: Worker = 'forge'): Io => ({
   full,
   newest,
   check: (fill, asked) => check(fill, {}, undefined, asked),
-  look: fine,
+  look: (url, revision) => fine(url, undefined, undefined, revision),
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
   online,
   hosts,

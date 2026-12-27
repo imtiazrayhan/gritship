@@ -1,5 +1,6 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
+import { confirmed } from '../../shared/deployment';
 import type { AiState } from '../../shared/ai';
 import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
@@ -635,13 +636,26 @@ export function launched(
   }
   const pushed = `GritShip pushed the change to the main branch ${out.base} on ${when}.`;
   const hand = `To undo the release by hand, revert the commit ${out.commit.slice(0, 10)} on the main branch.`;
-  const held = `${pushed} The live page ${out.url} still answered 10 minutes later.`;
+  const status = !out.deployment
+    ? ''
+    : confirmed(out)
+      ? ' The live page reported commit ' +
+        out.commit.slice(0, 10) +
+        ' on ' +
+        moment(out.deployment.at, zone) +
+        '.'
+      : out.deployment.revision
+        ? ' The live page reported a different commit. Check the deployment before continuing.'
+        : ' Deployment unconfirmed. Set the X-GritShip-Commit response header on the live HTTPS page to the full Git commit ID.';
+  const held = `${pushed} The live page ${out.url} still answered 10 minutes later.${status}`;
   const trial = out.trial;
   const failed = trial?.end?.ran === true && trial.end.steps.some((step) => !step.ok);
+  if (out.test === 'held' && !trial && out.expectsTrial)
+    return { said: held + ' The live script did not run. Review the release.', problem: true };
   if (out.test === 'held' && !trial) {
     return {
       said: `${held} That shows that the page is up. It does not show that the change is right.`,
-      problem: false,
+      problem: !!out.deployment?.revision && !confirmed(out),
     };
   }
   if (trial && !failed) {

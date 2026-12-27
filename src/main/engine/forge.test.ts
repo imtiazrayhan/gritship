@@ -35,6 +35,7 @@ import {
   releaseRefusal,
   revise,
   rewatch,
+  confirmLate,
   SHOWN,
   unsound,
   work as begin,
@@ -4000,6 +4001,43 @@ describe('the push', () => {
         open,
       });
 
+    it('records the last revision served, even if an earlier poll had the expected commit', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const before = tip(at);
+      const page = live(true);
+      const look = page.look;
+      page.look = async (address, report?: (value: string) => void) => {
+        report?.(page.asked.length === LOOKS ? before : tip(at));
+        return look(address);
+      };
+      await releasing(at, page);
+      expect(tip(at)).not.toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { test: 'held', deployment: { revision: before } },
+      });
+    });
+
+    it('confirms the latest delayed build once without another push', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      await releasing(at, live(true));
+      const commit = tip(at);
+      const later = (sha: string, now = new Date()) =>
+        confirmLate('thing', at.root, now, async (_address, report) => {
+          report?.(sha);
+          return true;
+        });
+      expect(await later('c'.repeat(40))).toBe(false);
+      expect(await later(commit, new Date(Date.now() + 86400001))).toBe(false);
+      expect(await later(commit)).toBe(true);
+      expect(await later(commit)).toBe(false);
+      expect(at.task(1)?.forged).toMatchObject({ released: { deployment: { revision: commit } } });
+      expect(tip(at)).toBe(commit);
+    });
+
     it('releases nothing and opens no pull request once the owner stopped the project', async () => {
       const at = projects();
       signed();
@@ -4244,6 +4282,26 @@ describe('the push', () => {
         });
         return found;
       };
+
+      it('finishes a restarted watch only with a matching deployed revision', async () => {
+        const at = projects();
+        signed();
+        on(at);
+        await closed(at);
+        const commit = tip(at);
+        await rewatch(undefined, {
+          root: at.root,
+          look: async (_url, report) => {
+            report?.(commit);
+            return true;
+          },
+          pause: waits().pause,
+        });
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { test: 'held', deployment: { revision: commit } },
+        });
+        expect(tip(at)).toBe(commit);
+      });
 
       it('watches the live page once more when the app starts, and says that it answered', async () => {
         const at = projects();
@@ -4749,6 +4807,23 @@ describe('the push', () => {
         name(at, script);
         return at;
       };
+
+      it('does not run a live script or undo a healthy different build', async () => {
+        const at = set();
+        const before = tip(at);
+        const own = ending(bad);
+        await tried(at, own, {
+          look: async (_url, report) => {
+            report?.(before);
+            return true;
+          },
+        });
+        expect(own.got).toEqual([]);
+        expect(tip(at)).not.toBe(before);
+        expect(at.task(1)?.forged).toMatchObject({
+          released: { expectsTrial: true, deployment: { revision: before } },
+        });
+      });
 
       it('releases nothing when the page does not say which hosts a visitor gets to', async () => {
         const at = set();

@@ -117,6 +117,10 @@ export function Launch({
     >
       <More>
         <p className="about">{mandate(release)}</p>
+        <p className="about">
+          For deployment confirmation, serve the full Git commit ID in the X-GritShip-Commit header
+          on this HTTPS page. Automatic experiments wait for a match.
+        </p>
       </More>
       <form className="words" onSubmit={submit}>
         <label htmlFor="live">The live page of the product</label>

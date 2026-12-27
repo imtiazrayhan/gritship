@@ -60,6 +60,7 @@ import {
   recheck,
   revise,
   rewatch,
+  confirmLate,
   work,
   workContent,
 } from './engine/forge';
@@ -491,6 +492,13 @@ const productOutcomes = outcomes(vault);
 const searchPulse = pulse(vault);
 const startPulse = (name: string) => {
   void jobs.track(searchPulse.refresh(name, undefined, true));
+  void jobs.track(
+    confirmLate(name)
+      .then((changed) => {
+        if (changed) notifyChanged(name);
+      })
+      .catch(() => {}),
+  );
   void jobs.track(productOutcomes.scheduled(name));
   void jobs.track(checks.scheduled(name));
 };

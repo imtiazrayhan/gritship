@@ -741,6 +741,11 @@ function releasedOf(value: unknown): Released | null {
     const test = value['test'] === 'held' || value['test'] === 'broke' ? value['test'] : null;
     // The page is watched a second time only after a watch that did not end.
     const seen = test === null ? seenOf(value['seen']) : null;
+    const proof = value['deployment'];
+    const deployment =
+      isRecord(proof) && isDate(proof.at) && proof.at >= at
+        ? { at: proof.at, revision: commitName(proof.revision) }
+        : undefined;
     // The script of the owner runs only after a page that held.
     const trial = test === 'held' ? trialOf(value['trial']) : null;
     // Only a release after which one of the two tests failed is undone.
@@ -753,6 +758,8 @@ function releasedOf(value: unknown): Released | null {
       url,
       test,
       ...(seen ? { seen } : {}),
+      ...(deployment && { deployment }),
+      ...(value.expectsTrial === true && { expectsTrial: true as const }),
       ...(trial ? { trial } : {}),
       ...(undo ? { undo } : {}),
     };

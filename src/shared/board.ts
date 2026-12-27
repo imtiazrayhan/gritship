@@ -308,6 +308,10 @@ export type Released =
       test: 'held' | 'broke' | null;
       /** Only there after a test that the app did not see the end of, and a later start of the app. */
       seen?: Seen;
+      /** The last HTTPS observation. A null revision means only availability was established. */
+      deployment?: { at: string; revision: string | null };
+      /** A restarted app must never skip or automatically repeat an owner's script. */
+      expectsTrial?: true;
       /** Only there after a page that held, and when the owner named a script. */
       trial?: Trial;
       /** Only there after a page that broke, or a script of the owner that failed. */

@@ -423,6 +423,12 @@ describe('the release', () => {
     });
   });
 
+  it('distinguishes deployment confirmation from availability and a mismatched revision', () => {
+    const status = (revision: string | null) => said(out({ deployment: { at: then, revision } }));
+    expect(status(commit)?.said).toContain('reported commit abcdef0123');
+    expect(status(null)?.said).toContain('Deployment unconfirmed');
+    expect(status('a'.repeat(40))?.problem).toBe(true);
+  });
   it('says that it watches the live page, while it does', () => {
     expect(said(out({ test: null }), true)).toEqual({
       said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. It now looks at https://thing.example/ every 30 seconds, for 10 minutes. When the page stops answering, GritShip undoes the release. Do not quit GritShip until then.',

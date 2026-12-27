@@ -1,3 +1,4 @@
+import { confirmed } from '../../shared/deployment';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,6 +118,7 @@ function collect(old: Event[], tasks: readonly Task[]): Event[] {
       )
         add({ ...base, result: 'failed', at: r.at });
       else if (
+        (!r.deployment || confirmed(r)) &&
         r.test === 'held' &&
         (!r.trial ||
           (r.trial.end?.ran &&

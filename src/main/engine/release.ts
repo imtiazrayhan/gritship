@@ -102,9 +102,10 @@ export async function fine(
   url: string,
   timeout = 15_000,
   known?: Asking['known'],
+  revision?: Asking['revision'],
 ): Promise<boolean> {
   try {
-    const status = await visit(url, { timeout, known: known ?? only(url) });
+    const status = await visit(url, { timeout, known: known ?? only(url), revision });
     return status >= 200 && status < 300;
   } catch {
     return false;

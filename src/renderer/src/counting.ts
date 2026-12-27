@@ -1,5 +1,6 @@
 // What the page counts and picks out of what the app said. Nothing here is a sentence, and nothing
 // asks the app, so all of it can be tested without a window. The days are those of this Mac.
+import { confirmed } from '../../shared/deployment';
 import type { Ended, Entry, Ranged, Searched } from '../../shared/activity';
 import type { Agents } from '../../shared/agents';
 import type { Checks, Forged, Released, Task } from '../../shared/board';
@@ -71,6 +72,14 @@ export function standing(
     return { kind: 'change', text: 'Pull request closed', tone: 'blue' };
   }
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
+  const out = did.released;
+  if (
+    !broke(out) &&
+    ((out.test === 'held' &&
+      ((out.deployment?.revision && !confirmed(out)) || (out.expectsTrial && !out.trial?.end))) ||
+      (out.test === null && out.expectsTrial && out.seen))
+  )
+    return { kind: 'release', text: 'Check deployment', tone: 'amber' };
   return broke(did.released) ? { kind: 'release', text: 'Release failed', tone: 'amber' } : null;
 }
 
@@ -271,6 +280,8 @@ function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
 function shipped(released: Released | undefined, on: boolean): Stands {
   if (!released) return on ? YET : { text: 'Off', state: 'open' };
   if (!released.ok) return { text: 'Not released', state: 'bad' };
+  if (!broke(released) && released.deployment && !confirmed(released))
+    return { text: released.deployment.revision ? 'Different build' : 'Unconfirmed', state: 'bad' };
   if (!broke(released)) return { text: 'Released', state: 'done' };
   return { text: released.undo?.ok ? 'Undone' : 'Failed', state: 'bad' };
 }

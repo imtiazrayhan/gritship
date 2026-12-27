@@ -1,3 +1,4 @@
+import { confirmed } from '../../shared/deployment';
 import type { Task } from '../../shared/board';
 import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
 import { managedKey } from '../../shared/outcomes';
@@ -79,12 +80,13 @@ function eventOf(task: Task) {
   const release = work.released;
   if (release?.ok) {
     if (
+      (release.deployment && !confirmed(release)) ||
       release.test !== 'held' ||
       release.undo ||
       (release.trial && (!release.trial.end?.ran || release.trial.end.steps.some((s) => !s.ok)))
     )
       return;
-    return release.at;
+    return release.deployment?.at ?? release.at;
   }
   if (work.opened?.ok && work.opened.end?.as === 'merged') return work.opened.end.at;
 }
