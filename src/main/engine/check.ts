@@ -4,6 +4,7 @@
 // that belongs to the user, it has no network, and it can start nothing outside. The copy is
 // thrown away afterwards. After a release, one script that the owner named can run in the same
 // way against the live site. It reaches that site and nothing else.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -13,6 +14,7 @@ import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
 import { exec, halted, PLACES, type ExecResult } from './exec';
+import { connect, Inner } from './outer';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
@@ -155,6 +157,8 @@ interface How {
   host?: string;
   /** True for a tool that reads the packages out of its folder of downloads when a script runs. */
   boxed?: boolean;
+  /** True for a version that says nothing to a proxy but the name of the host. */
+  mute?: (major: number | null) => boolean;
 }
 
 /** The name that yarn 1 has for the registry of npm. */
@@ -220,6 +224,8 @@ const HOW: Record<Other, How> = {
     }),
     env: ({ cache }) => ({ YARN_IGNORE_PATH: '1', YARN_GLOBAL_FOLDER: cache }),
     boxed: true,
+    // yarn learned it in one of its last versions before 4.
+    mute: (major) => (major ?? 0) < 4,
   },
   bun: {
     program: 'bun',
@@ -374,13 +380,41 @@ const REGISTRY = 'registry.npmjs.org:443';
 export interface Gate {
   /** The port of this Mac that the gate listens on. */
   port: number;
+  /** The word that a program has to say to the gate. Only the step that the gate is for gets it. */
+  pass: string;
   close: () => void;
   /**
    * What became of the calls for a host that the gate passes on. null: there was none. false:
    * no such host could be reached.
    */
   met: () => boolean | null;
+  /**
+   * Passes on what comes without the word too, for a tool that cannot say it. Another check that
+   * runs at the same time could then reach the registry, but no other host.
+   */
+  free: () => void;
+  /** True when a host was asked for that this Mac finds in its own network, and not on the internet. */
+  inner: () => boolean;
 }
+
+interface Opening {
+  /** Says in words that a host cannot be reached, where the gate would only hang up. */
+  says?: boolean;
+  /** Connects to a host. */
+  dial?: (host: string, port: number) => net.Socket;
+  /** How long a host may take to answer the call, in milliseconds. */
+  wait?: number;
+}
+
+/**
+ * The connections that a gate holds at a time. pnpm 12 opened 103 for 589 packages, more than any
+ * other tool. Code of a repo could open so many that the app itself could open no file any more.
+ */
+export const HELD = 256;
+
+/** True for a tool that cannot say the word of a gate. */
+export const mute = (tool: Pick<Installer, 'name' | 'major'> | undefined): boolean =>
+  !!tool && HOW[tool.name].mute?.(tool.major) === true;
 
 /**
  * Opens a gate to the registry of npm on a port of this Mac. The install is shut in so that it
@@ -388,18 +422,26 @@ export interface Gate {
  * to no other host. So nothing that a repo holds, such as an address in its lockfile, can have
  * the install talk to another computer. Hosts that are given take the place of the registry.
  */
-export const gate = (...hosts: string[]): Promise<Gate> => openGate(hosts, false);
+export const gate = (...hosts: string[]): Promise<Gate> => openGate(hosts);
 
 /**
  * The gate of an audit. Where the gate of an install only hangs up, this one says that it cannot
  * reach a host. Without that word pnpm 11 calls again and again, thousands of times in a second.
  */
-export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, true);
+export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, { says: true });
 
-function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
+export function openGate(
+  hosts: readonly string[],
+  { says = false, dial = connect, wait = 10_000 }: Opening = {},
+): Promise<Gate> {
   const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
   let met: boolean | null = null;
+  let inner = false;
+  // Each program of this Mac can call the port, also a check of another task that runs at the
+  // same time. So the gate passes on only what comes with its word.
+  const pass = crypto.randomBytes(16).toString('hex');
+  let word: string | null = `Basic ${Buffer.from(`x:${pass}`).toString('base64')}`;
   const hold = (socket: net.Socket) => {
     open.add(socket);
     socket.on('error', () => socket.destroy());
@@ -407,18 +449,31 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
   };
   // A request that asks for no tunnel is not passed on.
   const server = http.createServer((_ask, answer) => answer.writeHead(403).end());
+  server.maxConnections = HELD;
   server.on('connect', (ask, near: net.Socket, head: Buffer) => {
     hold(near);
+    if (word !== null && ask.headers['proxy-authorization'] !== word) {
+      near.end(
+        'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="gate"\r\n\r\n',
+      );
+      return;
+    }
     const host = known.find((one) => one === ask.url);
     if (!host) {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
     met ??= false;
-    const [name, port] = host.split(':');
-    const far = net.connect(Number(port), name);
+    const [name = '', port] = host.split(':');
+    const far = dial(name, Number(port));
     hold(far);
+    // macOS itself goes on for more than a minute.
+    const late = setTimeout(() => far.destroy(), wait);
+    far.on('error', (error) => {
+      if (error instanceof Inner) inner = true;
+    });
     far.on('connect', () => {
+      clearTimeout(late);
       met = true;
       through = true;
       near.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -428,6 +483,7 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
     });
     let through = false;
     far.on('close', () => {
+      clearTimeout(late);
       if (says && !through) near.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
       else near.destroy();
     });
@@ -440,7 +496,9 @@ function openGate(hosts: readonly string[], says: boolean): Promise<Gate> {
         server.close();
         for (const socket of open) socket.destroy();
       };
-      resolve({ port: (server.address() as net.AddressInfo).port, close, met: () => met });
+      const { port } = server.address() as net.AddressInfo;
+      const free = () => void (word = null);
+      resolve({ port, pass, close, free, met: () => met, inner: () => inner });
     });
   });
 }
@@ -668,6 +726,8 @@ export interface Shut {
    * live site for its test.
    */
   port?: number;
+  /** The word of that gate. */
+  pass?: string;
   /** The address of the live page, for the test of the live site. */
   url?: string;
   /** Settings of this step alone. They win over what each step gets. */
@@ -689,6 +749,7 @@ export async function shut({
   cache,
   minutes,
   port,
+  pass,
   url,
   env: extra = {},
   last = PRINTED,
@@ -724,6 +785,7 @@ export async function shut({
     // The git of Homebrew ends when it finds its settings for all users and cannot read them.
     GIT_CONFIG_NOSYSTEM: '1',
   };
+  const proxy = `http://${pass ? `x:${pass}@` : ''}127.0.0.1:${String(port)}`;
   // The two steps that ask the registry of npm, and run no code of the repo.
   const asks = phase === 'install' || phase === 'audit';
   if (asks) {
@@ -731,14 +793,13 @@ export async function shut({
     // an .npmrc in the repo.
     env['npm_config_ignore_scripts'] = 'true';
     env['npm_config_git'] = '/usr/bin/false';
-    env['npm_config_proxy'] = env['npm_config_https_proxy'] = `http://127.0.0.1:${String(port)}`;
+    env['npm_config_proxy'] = env['npm_config_https_proxy'] = proxy;
     env['npm_config_noproxy'] = '';
   }
   if (installer) {
     const how = HOW[installer.name];
     Object.assign(env, how.env({ cache }));
     if (asks) {
-      const proxy = `http://127.0.0.1:${String(port)}`;
       Object.assign(
         env,
         { HTTPS_PROXY: proxy },
@@ -747,7 +808,6 @@ export async function shut({
     }
   }
   if (phase === 'live') {
-    const proxy = `http://127.0.0.1:${String(port)}`;
     // Some programs read one name of the proxy, and some the other. node reads neither before the
     // last line tells it to. The gate passes on https alone, so there is no proxy for http: the
     // refusal of the gate would look like an answer of the site.
@@ -821,7 +881,7 @@ async function launchd(args: readonly string[]): Promise<string | null> {
 export interface Io {
   tools: () => Tools | null;
   installer: (name: Other, node: string) => Installer | null;
-  gate: (...hosts: string[]) => Promise<Pick<Gate, 'port' | 'close'>>;
+  gate: (...hosts: string[]) => Promise<Pick<Gate, 'port' | 'close'> & Partial<Gate>>;
   shut: (step: Shut) => Promise<ExecResult>;
   /** Runs launchctl with these arguments and returns what it printed, or null. */
   launchd: (args: readonly string[]) => Promise<string | null>;
@@ -982,7 +1042,7 @@ export async function check(
       phase: Shut['phase'],
       args: string[],
       minutes: number,
-      port?: number,
+      door?: Partial<Pick<Gate, 'port' | 'pass'>>,
     ): Promise<ExecResult> => {
       // The owner stopped the project before this step. A stop ends the program that runs, and
       // it can find the checks where none does. The step ends like one that was stopped.
@@ -995,7 +1055,8 @@ export async function check(
         installer: own,
         cache,
         minutes,
-        port,
+        port: door?.port,
+        pass: door?.pass,
         url: phase === 'live' ? live?.url : undefined,
       });
     };
@@ -1003,7 +1064,8 @@ export async function check(
     const run = async (): Promise<Checks> => {
       // The gate is open for the install and for no check.
       const door = await at.gate(...hosts);
-      const installed = await step('install', install, 10, door.port).finally(door.close);
+      if (mute(own)) door.free?.();
+      const installed = await step('install', install, 10, door).finally(door.close);
       // The owner stopped the step. A step that did not end has neither passed nor failed, so
       // nothing is written down as a failure, and nothing follows from one: nobody is asked to
       // correct the change, and no release is undone.
@@ -1014,11 +1076,19 @@ export async function check(
         // A gate of its own: the script cannot reach the registry, and no install the live site.
         const way = await at.gate(...live.hosts);
         const began = Date.now();
-        const did = await step('live', ['run', live.script], LIVE, way.port).finally(way.close);
+        const did = await step('live', ['run', live.script], LIVE, way).finally(way.close);
         if (did.code === 130) return stopped();
         const why = unstarted(did);
         if (why) return no('failed', short(why));
         const ok = did.code === 0;
+        // In a private network with names of its own the site can have an address of that network.
+        // The gate passes nothing on there, so the script never saw the site.
+        if (!ok && way.inner?.()) {
+          return no(
+            'failed',
+            'the site has an address in the network of this Mac, and the script reaches the internet alone',
+          );
+        }
         const secs = Math.round((Date.now() - began) / 1000);
         const one = { name: live.script, ok, secs, out: ok ? null : said(did, repo, LIVE) };
         return { ran: true, at: now(), steps: [one], left: [] };

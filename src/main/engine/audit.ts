@@ -16,6 +16,7 @@ import {
   installer,
   LOCKFILES,
   managerOf,
+  mute,
   plugged,
   shut,
   tools,
@@ -377,7 +378,7 @@ const LONG = 20_000_000;
 export interface Io {
   tools: () => Tools | null;
   installer: (name: Exclude<Manager, 'npm'>, node: string) => Installer | null;
-  gate: (...hosts: string[]) => Promise<Gate>;
+  gate: (...hosts: string[]) => Promise<Omit<Gate, 'inner'>>;
   shut: (step: Shut) => Promise<ExecResult>;
   /** Where the copy is made. */
   temp: string;
@@ -412,6 +413,7 @@ export async function audit(clone: string, io: Partial<Io> = {}): Promise<Audit>
     const home = path.join(base, 'box', 'home');
     const major = own?.major ?? null;
     const door = await at.gate(...(way.host ? [way.host] : []));
+    if (mute(own)) door.free();
     const did = await at
       .shut({
         phase: 'audit',
@@ -422,6 +424,7 @@ export async function audit(clone: string, io: Partial<Io> = {}): Promise<Audit>
         cache: path.join(home, 'cache'),
         minutes: 1,
         port: door.port,
+        pass: door.pass,
         env: way.env?.(major, home),
         last: LONG,
       })
