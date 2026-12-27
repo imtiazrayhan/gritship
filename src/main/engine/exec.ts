@@ -146,12 +146,18 @@ const SLACK = 2000;
  * script of a repo that does not end by itself runs for good.
  *
  * `dir` holds one folder for each start of the app, named by the number of its process. A start
- * that still runs is left alone, with all it wrote down: an installed app and one that runs from
- * its source code use the same folder. macOS gives a number to another process once the first
- * one ended, so a number alone proves nothing. A start still runs when its process began before
- * its folder was last written. A program is ended only when it leads its own group, as every
- * program does that `exec` starts, and began no later than its file was written. A date that
- * cannot be read ends nothing.
+ * that still runs is left alone, with all it wrote down. Only one GritShip runs for a home
+ * folder, and if a second one ever started, it must not end the work of the first.
+ *
+ * macOS gives a number to another process once the first one ended, so a number alone proves
+ * nothing. A start still runs when its process began before its folder was last written. A
+ * program was started here when it leads its own group, as every program does that `exec`
+ * starts, and began no later than its file was written. The program can be gone while what it
+ * started still runs in its group: npm ends when nobody reads its output, and its test runner
+ * goes on. The number of a group is given to no other process while the group has one. So such a
+ * group is the one that was started here when a process in it began before the folder was last
+ * written, which is when the app still had the group written down. A date that cannot be read
+ * ends nothing.
  */
 export async function reap(dir = ledgerRoot, ps = '/bin/ps'): Promise<number> {
   const starts: { app: number; folder: string; written: number; programs: Map<number, number> }[] =
@@ -189,29 +195,42 @@ export async function reap(dir = ledgerRoot, ps = '/bin/ps'): Promise<number> {
   }
   if (!starts.length) return 0;
 
-  const asked = starts.flatMap(({ app, programs }) => [app, ...programs.keys()]);
-  // In the form of no language of the user, so that the date reads the same on every Mac.
-  const said = await exec(ps, ['-o', 'pid=,pgid=,lstart=', '-p', [...new Set(asked)].join(',')], {
+  // Every process, since what a program started is found by its group. The dates come in the
+  // form of no language and of no place: a local time is said twice in the night in which the
+  // clocks go back.
+  const said = await exec(ps, ['-A', '-o', 'pid=,pgid=,lstart='], {
     soft: true,
-    env: { LC_ALL: 'C' },
+    env: { LC_ALL: 'C', TZ: 'UTC0' },
   });
-  // ps ends with 1 when no process has one of the numbers. Anything else is no answer, and
-  // without one nothing is ended and nothing is forgotten.
-  if (said.code !== 0 && said.code !== 1) return 0;
-  const runs = new Map<number, { group: number; began: number }>();
+  // Without an answer nothing is ended and nothing is forgotten: the next start asks again.
+  if (said.code !== 0) return 0;
+  /** When each process began, and when the first process that is left of each group began. */
+  const began = new Map<number, number>();
+  const leads = new Map<number, number>();
+  const first = new Map<number, number>();
   for (const line of said.out.split('\n')) {
-    const [, pid, group, began] = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line) ?? [];
-    if (pid) runs.set(Number(pid), { group: Number(group), began: Date.parse(began ?? '') });
+    const [, pid, group, date] = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line) ?? [];
+    if (!pid || !group) continue;
+    const at = Date.parse(`${date ?? ''} UTC`);
+    began.set(Number(pid), at);
+    leads.set(Number(pid), Number(group));
+    const known = first.get(Number(group));
+    // A date that cannot be read is before nothing, so it must not take the place of one that can.
+    if (known === undefined || Number.isNaN(known) || at < known) first.set(Number(group), at);
   }
   let ended = 0;
   for (const { app, folder, written, programs } of starts) {
-    const now = runs.get(app);
     // Our own number is of this start, whatever the folder said. Any other process with the
     // number of a start is that start, unless it began after the folder was last written.
-    if (app !== process.pid && now && !(now.began > written + SLACK)) continue;
+    const now = began.get(app);
+    if (app !== process.pid && now !== undefined && !(now > written + SLACK)) continue;
     for (const [pid, noted] of programs) {
-      const one = runs.get(pid);
-      if (!one || one.group !== pid || !(one.began <= noted + SLACK)) continue;
+      const leader = began.get(pid);
+      const ours =
+        leader !== undefined
+          ? leads.get(pid) === pid && leader <= noted + SLACK
+          : (first.get(pid) ?? NaN) <= written + SLACK;
+      if (!ours) continue;
       try {
         process.kill(-pid, 'SIGKILL');
         ended++;
@@ -219,7 +238,11 @@ export async function reap(dir = ledgerRoot, ps = '/bin/ps'): Promise<number> {
         // It ended by itself in the same moment.
       }
     }
-    if (folder !== own) fs.rmSync(folder, { recursive: true, force: true });
+    try {
+      if (folder !== own) fs.rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // It stays, and the next start reads it again: by then its programs are gone.
+    }
   }
   return ended;
 }

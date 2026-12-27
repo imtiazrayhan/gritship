@@ -279,9 +279,11 @@ const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeaco
 function start(): void {
   // Before this start has a program run: an app that crashed, or that was forced to quit, left
   // its programs running, and an AI tool among them works on for an answer that nobody reads.
-  void reap().then((ended) => {
-    if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
-  });
+  void reap()
+    .then((ended) => {
+      if (ended) console.log(`exec: ended ${ended} programs that an earlier start left running`);
+    })
+    .catch((error: unknown) => console.error('exec:', error));
   // From its source code the app has the PATH of the Terminal that started it.
   const path = app.isPackaged ? takePath().catch(() => {}) : null;
 

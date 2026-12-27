@@ -243,6 +243,21 @@ describe('what an earlier start of the app left running', () => {
     left.push(child.pid ?? 0);
     return child.pid ?? 0;
   };
+  /**
+   * A program that started another one in its own group and then ended, as npm can end when the
+   * app that reads its output is gone. Gives the number of the group and of what is left in it.
+   */
+  const orphan = async () => {
+    const leader = spawn('/bin/sh', ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    });
+    let out = '';
+    leader.stdout.on('data', (text: Buffer) => (out += String(text)));
+    await new Promise((done) => leader.on('close', done));
+    left.push(leader.pid ?? 0);
+    return { group: leader.pid ?? 0, member: Number(out) };
+  };
   /** The number of a process that ended: of a start of the app that is gone. */
   const gone = () => spawnSync('/usr/bin/true').pid;
   /** Writes down that a start of the app has a program run, the way `exec` does. */
@@ -284,7 +299,8 @@ describe('what an earlier start of the app left running', () => {
 
   it('is left alone when the start of the app that began it still runs', async () => {
     const dir = temp();
-    // A run from the source code beside the installed app: both write into the same folder.
+    // Only one GritShip runs for a home folder. If a second one ever started, it must leave
+    // the work of the first alone.
     const app = lone();
     const program = lone();
     const file = noted(dir, app, program);
@@ -337,6 +353,35 @@ describe('what an earlier start of the app left running', () => {
     expect(alive(program)).toBe(true);
     // The next start can still end it.
     expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('is ended also when the program that led its group is gone', async () => {
+    const dir = temp();
+    const { group, member } = await orphan();
+    expect(alive(group)).toBe(false);
+    expect(alive(member)).toBe(true);
+    noted(dir, gone(), group);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(1);
+
+    await expect.poll(() => alive(member)).toBe(false);
+  });
+
+  it('is left alone when its group has no leader and began after the app was last heard of', async () => {
+    const dir = temp();
+    const app = gone();
+    const { group, member } = await orphan();
+    noted(dir, app, group);
+    // The app wrote its folder last an hour before this group began: the number of the group
+    // was of another one then, which ended.
+    const before = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(dir, String(app)), before, before);
+    const { reap } = await fresh();
+
+    expect(await reap(dir)).toBe(0);
+
+    expect(alive(member)).toBe(true);
   });
 
   it('is not taken for a process that only got the number of a program that ended', async () => {
