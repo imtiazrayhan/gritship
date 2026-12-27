@@ -593,6 +593,20 @@ describe('run', () => {
     expect(board.last?.ok === true && board.last.summary).toHaveLength(300);
   });
 
+  it('keeps no sign that would hide words of a task from the owner', async () => {
+    const root = projects();
+    // Zero width, a word turned round, and a letter that only a model reads.
+    const why = 'The link\u200b is \u202egnorw\u202c.\u{e0041}';
+    // These two join letters: an emoji, and a word in Persian.
+    const todo =
+      'Say \u{1f469}\u200d\u{1f4bb} or \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.';
+    const ai = tools({ tasks: [{ ...link(), why, todo }], summary: 'One link.' });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]).toMatchObject({ why: 'The link is gnorw.', todo });
+  });
+
   it('names a task after its title when its key holds no letter', async () => {
     const root = projects();
     const ai = tools(found([{ ...link(), key: ' !! ' }]));

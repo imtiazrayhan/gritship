@@ -50,10 +50,14 @@ import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from '
 import { write } from './atomic';
 import { told as directed } from './direct';
 import { withScope } from './exec';
+import { data, visible } from './fence';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import { measuredOf } from './speed';
+
+// The agents that file tasks take the fence of outside text from here, with the rest of a request.
+export { data };
 
 /** The tasks that one run may add. */
 export const PER_RUN = 5;
@@ -248,7 +252,8 @@ const could = (yes: boolean, strangers: boolean): Pick<Task, 'auto' | 'outside'>
 
 /** What was said of one task, as words that can be shown. Null without a title. */
 export function said(value: Record<string, unknown>): Said | null {
-  const title = line(value['title'], 120);
+  const seen = (name: string) => visible(value[name]);
+  const title = line(seen('title'), 120);
   if (!title) return null;
   const priority = PRIORITIES.find((rank) => rank === value['priority']);
   if (!priority) return null;
@@ -260,10 +265,10 @@ export function said(value: Record<string, unknown>): Said | null {
     priority,
     ...(kind ? { kind } : {}),
     auto: value['auto'] === true,
-    why: lines(value['why'], 1200),
-    evidence: lines(value['evidence'], 1200),
-    todo: lines(value['todo'], 1200),
-    done: lines(value['done'], 1200),
+    why: lines(seen('why'), 1200),
+    evidence: lines(seen('evidence'), 1200),
+    todo: lines(seen('todo'), 1200),
+    done: lines(seen('done'), 1200),
   };
 }
 
@@ -733,10 +738,6 @@ function load(folder: string): Saved | null {
 function save(folder: string, board: Saved): void {
   write(fileOf(folder), board);
 }
-
-/** Outside text in a prompt is fenced, so that the model can tell it from its assignment. */
-export const data = (name: string, value: string) =>
-  `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /** What a look-up found, cut to what an agent gets, or why there is no list. */
 export type Found<T> =

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Direction, Named, Undone } from '../../shared/chat';
 import { isRecord } from './ask';
 import { write } from './atomic';
+import { block } from './fence';
 
 /** The directions that one agent keeps. Each one is in every request of the agent. */
 export const EACH = 10;
@@ -129,10 +130,6 @@ export function aim(folder: string, who: Named, words: string): () => void {
     if (aims.get(key) === words) aims.delete(key);
   };
 }
-
-/** Words of the owner in a block of their own. They cannot end it, and nothing else is in it. */
-export const block = (name: string, words: string) =>
-  `<${name}>\n${words.replace(new RegExp(`</(?=\\s*${name})`, 'gi'), '< /')}\n</${name}>`;
 
 /**
  * What the request of an agent says of the words of the owner from the chat: the directions that

@@ -34,7 +34,6 @@ import {
   able,
   add,
   comment,
-  data,
   kindOf,
   known as boardOf,
   lines,
@@ -43,8 +42,9 @@ import {
   text,
   workerOf,
 } from './board';
-import { aim, block, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
+import { aim, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
 import { withScope } from './exec';
+import { block, data, visible } from './fence';
 import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -85,7 +85,7 @@ const SHAPE = object({
 
 /** An answer without words is none, so the job goes to the next model. */
 const silent = (value: unknown): string | null =>
-  isRecord(value) && lines(value['reply'], SAID) ? null : 'It gave no answer';
+  isRecord(value) && lines(visible(value['reply']), SAID) ? null : 'It gave no answer';
 
 const isDate = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
@@ -804,7 +804,7 @@ async function answer(
     said: {
       by: 'agent',
       at: io.now().toISOString(),
-      text: lines(value['reply'], SAID),
+      text: lines(visible(value['reply']), SAID),
       model: got.by,
       ...(done ? { led: done.led } : {}),
     },
