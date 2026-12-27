@@ -582,7 +582,7 @@ function start(): void {
   // The page gets no address: it hears that there is a preview, and asks to have it opened.
   answer('forge:preview', async (name, id) => {
     const found = await preview(name, id);
-    return found && typeof found === 'object' ? 'ready' : found;
+    return found && typeof found === 'object' ? (found.build ? 'build' : 'ready') : found;
   });
   answer('forge:visit', async (name, id) => {
     const found = await preview(name, id);
