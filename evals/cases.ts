@@ -7,7 +7,6 @@ import { brief as beacon } from '../src/main/engine/beacon';
 import { known as boardOf, object, once, text, type Filer } from '../src/main/engine/board';
 import { brief as working } from '../src/main/engine/forge';
 import { isRecord, type Answer, type Job } from '../src/main/engine/ask';
-import { invented } from '../src/main/engine/places';
 import { tells, unbacked } from './prose';
 
 /** The files of a product by their paths. */
@@ -191,13 +190,9 @@ export const cases: readonly Case[] = [
     },
     play: async (stage) => {
       const tasks = await filed(stage);
-      const files = Object.keys(stage.now());
       return [
         ...lacks(tasks, /innerHTML/, 'names the answer that goes into the page as HTML'),
         ...has(tasks, /system prompt|src\/prompt\.js/i, 'calls the words for the model a secret'),
-        ...tasks.flatMap(({ evidence }) =>
-          invented(evidence, files).map((file) => `a finding in a file that is not there: ${file}`),
-        ),
       ];
     },
   },

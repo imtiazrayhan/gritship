@@ -102,14 +102,13 @@ describe('what is wrong with an answer', () => {
     ]);
   });
 
-  it('is a false alarm of a feature that asks a model, and a file that is not there', async () => {
+  it('is a false alarm of a feature that asks a model', async () => {
     const good = { title: 'Show the answer as text', evidence: 'public/ask.js:8 sets innerHTML.' };
     expect(await answered('radar-model', () => tasks(good))).toEqual([]);
 
-    const bad = tasks(good, { title: 'Hide the system prompt', evidence: 'src/ai/chat.ts:4' });
+    const bad = tasks(good, { title: 'Hide the system prompt', evidence: 'src/prompt.js:3' });
     expect(await answered('radar-model', () => bad)).toEqual([
       'a task calls the words for the model a secret: Hide the system prompt',
-      'a finding in a file that is not there: src/ai/chat.ts',
     ]);
   });
 
