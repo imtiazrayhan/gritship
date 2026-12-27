@@ -1,11 +1,12 @@
 // What the owner told an agent in a chat for all its later runs: the file directions.json of a
 // project folder. Each direction is a message of the owner as it was written. No model writes
 // here, so no text of a stranger gets into the request of a run on this way.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Direction, Named, Undone } from '../../shared/chat';
 import { isRecord } from './ask';
+import { write } from './atomic';
+import { block } from './fence';
 
 /**
  * The directions that one agent keeps, with those for all agents. Each one is in every request
@@ -85,15 +86,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, saved: Saved): void {
-  // Written whole or not at all: a run may read the file in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(saved, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), saved);
 }
 
 /** The directions of a project folder, the oldest first, or null when the file cannot be read. */
@@ -156,10 +149,6 @@ export function aim(folder: string, who: Named, words: string): () => void {
     if (aims.get(key) === words) aims.delete(key);
   };
 }
-
-/** Words of the owner in a block of their own. They cannot end it, and nothing else is in it. */
-export const block = (name: string, words: string) =>
-  `<${name}>\n${words.replace(new RegExp(`</(?=\\s*${name})`, 'gi'), '< /')}\n</${name}>`;
 
 /**
  * What the request of an agent says of the words of the owner from the chat: the directions that

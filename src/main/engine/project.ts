@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { exec, stopScope } from './exec';
 
 /**
@@ -291,13 +292,13 @@ async function save(
   project: Pick<Project, 'repo' | 'site'>,
   fill?: Fill,
 ): Promise<Added> {
-  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const draft = fs.mkdtempSync(path.join(root, '.adding-'));
   try {
     const failed = await fill?.(draft);
     if (failed) return failed;
     const saved = { ...project, added: new Date().toISOString() };
-    fs.writeFileSync(path.join(draft, 'project.json'), JSON.stringify(saved, null, 2) + '\n');
+    write(path.join(draft, 'project.json'), saved);
     prepare(draft);
     fs.renameSync(draft, path.join(root, name));
     return { ok: true, project: { name, folder: shown(path.join(root, name)), ...saved } };

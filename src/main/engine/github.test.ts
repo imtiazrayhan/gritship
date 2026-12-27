@@ -421,6 +421,20 @@ describe('the open issues', () => {
     });
   });
 
+  it('are given without a secret that somebody put into one', async () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    rows([issue({ title: `It prints ${key}`, body: `Log in with postgres://app:${key}@db/x` })]);
+
+    const found = await asked(issues(io));
+
+    expect(found?.text).toContain('- Issue 12: It prints ghp_[secret]');
+    expect(found?.text).toContain('postgres://app:[secret]@db/x');
+    expect(found?.text).not.toContain(key);
+    // Nor a part of one, when the cut of the text goes through it.
+    rows([issue({ body: `${'a '.repeat(285)}postgres://app:${key}@db/x` })]);
+    expect((await asked(issues(io)))?.text).not.toContain('a1B2');
+  });
+
   it('are cut to size, without what GitHub hides from a reader', async () => {
     rows([
       issue({

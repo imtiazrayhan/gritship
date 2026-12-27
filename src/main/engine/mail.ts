@@ -42,6 +42,7 @@ import {
   type Unposted,
 } from '../../shared/mail';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { isDate, lines } from './board';
 import { lacking } from './domain';
 import { wordsOf } from './html';
@@ -130,13 +131,37 @@ function nameOf(value: unknown): string | null {
 const fileOf = (root: string) => path.join(root, 'mail.json');
 
 /**
+ * The text of the file, or null when there is none. It throws for a file that somebody else may
+ * have written: one that others may write, and one that a link leads to. A file that others may
+ * only read is shut to them here, since the next save can be months away.
+ */
+function onDisk(root: string): string | null {
+  let file: number;
+  try {
+    file = fs.openSync(fileOf(root), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    // Asked of the open file, so that no other one can take its place in between.
+    const { mode } = fs.fstatSync(file);
+    if (mode & 0o022) throw new Error('Others may write the file mail.json.');
+    if (mode & 0o044) fs.fchmodSync(file, 0o600);
+    return fs.readFileSync(file, 'utf8');
+  } finally {
+    fs.closeSync(file);
+  }
+}
+
+/**
  * The connections on the disk. The file can be changed by hand, so each one is read like text
  * from outside, and one that does not show is no connection: the owner can connect it again.
  */
 function load(root: string): Saved {
   let read: unknown;
   try {
-    read = JSON.parse(fs.readFileSync(fileOf(root), 'utf8'));
+    read = JSON.parse(onDisk(root) ?? 'null');
   } catch {
     return {};
   }
@@ -160,16 +185,10 @@ function save(root: string, saved: Saved): void {
     fs.rmSync(fileOf(root), { force: true });
     return;
   }
-  fs.mkdirSync(root, { recursive: true });
-  // Written whole or not at all, and only the user of this Mac reads it.
-  const whole = `${fileOf(root)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(whole, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(whole, fileOf(root));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(whole, { force: true });
-  }
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  // Throws for a file that was not read. What is saved here knows nothing of what is in it.
+  onDisk(root);
+  write(fileOf(root), saved);
 }
 
 /**

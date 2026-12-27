@@ -3,7 +3,6 @@
 // nothing else. What it answers is outside text: it is checked, cut to size and kept as tasks.
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -49,12 +48,18 @@ import type {
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { engineFor, fits, isRecord, Later, type EngineName, type Schema } from './ask';
+import { write } from './atomic';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
+import { data, visible } from './fence';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
+import { redact, redacted } from './redact';
 import { measuredOf } from './speed';
+
+// The agents that file tasks take the fence of outside text from here, with the rest of a request.
+export { data };
 
 /** The tasks that one run may add. */
 export const PER_RUN = 5;
@@ -196,8 +201,8 @@ export const PRINTED = 6000;
 
 /**
  * What a program printed, as text for the screen. Its spaces and line breaks stay, since they
- * line up what it shows. Colors and control characters go, and of a line that the program wrote
- * over, as a progress bar does, what it said last stays.
+ * line up what it shows. Colors, control characters and secrets go, and of a line that the
+ * program wrote over, as a progress bar does, what it said last stays.
  *
  * Of a longer text than `max` letters the beginning and the end are kept, and a line says that
  * the middle is missing: the first error of a check is at the beginning, and the others often
@@ -213,8 +218,10 @@ export function printed(value: unknown, max: number): string {
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+/, '')
     .trimEnd();
-  const letters = [...clean];
-  if (letters.length <= max) return clean;
+  // Before the cut, which can leave a secret without the start that shows what it is.
+  const whole = redact(clean);
+  const letters = [...whole];
+  if (letters.length <= max) return whole;
   const gap = `\n${LEFT_OUT}\n`;
   const quarter = Math.floor(max / 4);
   // Empty where there is no room for both parts. The end alone is kept then.
@@ -224,8 +231,8 @@ export function printed(value: unknown, max: number): string {
     .trimEnd();
   const end = letters.slice(start ? quarter - max : -max).join('');
   // A cut leaves the rest of a line at the top, which reads as a line of its own.
-  const whole = (end.includes('\n') ? end.replace(/^.*\n/, '') : end).replace(/^\n+/, '');
-  return start ? start + gap + whole : whole;
+  const last = (end.includes('\n') ? end.replace(/^.*\n/, '') : end).replace(/^\n+/, '');
+  return start ? start + gap + last : last;
 }
 
 export type Said = Pick<
@@ -260,7 +267,8 @@ const could = (yes: boolean, strangers: boolean): Pick<Task, 'auto' | 'outside'>
 
 /** What was said of one task, as words that can be shown. Null without a title. */
 export function said(value: Record<string, unknown>): Said | null {
-  const title = line(value['title'], 120);
+  const seen = (name: string) => visible(value[name]);
+  const title = line(seen('title'), 120);
   if (!title) return null;
   const priority = PRIORITIES.find((rank) => rank === value['priority']);
   if (!priority) return null;
@@ -272,10 +280,10 @@ export function said(value: Record<string, unknown>): Said | null {
     priority,
     ...(kind ? { kind } : {}),
     auto: value['auto'] === true,
-    why: lines(value['why'], 1200),
-    evidence: lines(value['evidence'], 1200),
-    todo: lines(value['todo'], 1200),
-    done: lines(value['done'], 1200),
+    why: lines(seen('why'), 1200),
+    evidence: lines(seen('evidence'), 1200),
+    todo: lines(seen('todo'), 1200),
+    done: lines(seen('done'), 1200),
   };
 }
 
@@ -744,20 +752,8 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, board: Saved): void {
-  // Written whole or not at all: the page may ask for the board in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(board, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the board got its name.
-    fs.rmSync(draft, { force: true });
-  }
+  write(fileOf(folder), board);
 }
-
-/** Outside text in a prompt is fenced, so that the model can tell it from its assignment. */
-export const data = (name: string, value: string) =>
-  `<data name="${name}">\n${value.replaceAll('</data', '< /data')}\n</data>`;
 
 /** What a look-up found, cut to what an agent gets, or why there is no list. */
 export type Found<T> =
@@ -1056,7 +1052,8 @@ async function work(
           { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
         : { tools: ['WebFetch'], sites: hosts }),
   });
-  const value = isRecord(answer.value) ? answer.value : {};
+  // The agent can quote a key that it found in the code. The task says where it is all the same.
+  const value = isRecord(answer.value) ? redacted(answer.value) : {};
   const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
@@ -1352,7 +1349,7 @@ export function forged(
   root = projectsRoot,
   by: Worker = did?.worker ?? 'forge',
 ): Changed {
-  const words = lines(wrote, 1200);
+  const words = lines(redact(wrote), 1200);
   return change(name, root, (tasks) =>
     one(tasks, id, (task) => {
       const next = { ...task };
@@ -1472,7 +1469,7 @@ export function reviewed(
   return change(name, root, (tasks) =>
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
-        ? { ...task, forged: { ...task.forged, review } }
+        ? { ...task, forged: { ...task.forged, review: redacted(review) } }
         : not('gone'),
     ),
   );
@@ -1543,11 +1540,17 @@ export function checked(
   );
 }
 
+/**
+ * What the owner and Helm wrote under a task. What Forge or Beacon wrote is no word of the owner,
+ * and no answer of Helm to one.
+ */
+const talkOf = ({ notes = [] }: Task) =>
+  notes.filter((note) => note.by !== 'forge' && note.by !== 'beacon');
+
 /** The tasks that wait for Helm: the owner wrote under them last, or added them and Helm has not looked. */
 export function waiting(tasks: readonly Task[]): Task[] {
   return tasks.filter((task) => {
-    // What Forge or Beacon wrote is no word of the owner, and no answer of Helm to one.
-    const last = task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon');
+    const last = talkOf(task).at(-1);
     if (last) return last.by !== 'helm';
     // Added by the owner and closed again before Helm looked: nothing is asked of Helm.
     return task.by === 'you' && !task.closed;
@@ -1618,7 +1621,7 @@ export function settle(
       const task = next[index];
       const seen = asked.find((one) => one.id === decision.id);
       if (!task || !seen || !decision.reply) continue;
-      if ((task.notes?.length ?? 0) !== (seen.notes?.length ?? 0)) continue;
+      if (talkOf(task).length !== talkOf(seen).length) continue;
       const strangers = task.outside !== undefined;
       const settledTask: Task = {
         ...task,

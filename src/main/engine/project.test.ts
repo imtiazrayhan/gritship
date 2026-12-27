@@ -254,6 +254,7 @@ describe('add', () => {
     expect(
       JSON.parse(fs.readFileSync(path.join(root, 'thing/project.json'), 'utf8')),
     ).toMatchObject({ repo: 'https://github.com/Owner/Thing', site: null });
+    expect(fs.statSync(path.join(root, 'thing/project.json')).mode & 0o777).toBe(0o600);
     expect(list(root)).toEqual([project]);
     expect(drafts(root)).toEqual([]);
   });

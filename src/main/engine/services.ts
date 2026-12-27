@@ -4,11 +4,11 @@
 // in gmail.ts. The third switch asks no service: with it on, GritShip measures the live page
 // itself, in pagespeed.ts. A switch is off until the owner turns it on, and no AI can turn it: its
 // file is outside the folder of every job.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Services, Timed } from '../../shared/services';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import { known as connections } from './mail';
 import { find } from './profile';
 import { projectsRoot } from './project';
@@ -31,17 +31,7 @@ export function stateOf(folder: string): Services {
   return { github: on('github'), gmail: on('gmail'), speed: on('speed') };
 }
 
-function save(folder: string, services: Services): void {
-  // Written whole or not at all: a run may read it in the same moment.
-  const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(draft, JSON.stringify(services, null, 2) + '\n');
-    fs.renameSync(draft, fileOf(folder));
-  } finally {
-    // Gone already when the file got its name.
-    fs.rmSync(draft, { force: true });
-  }
-}
+const save = (folder: string, services: Services): void => write(fileOf(folder), services);
 
 /** The services of a project as they are now. One without a repo has nothing on GitHub. */
 export function known(name: unknown, root = projectsRoot): Services {

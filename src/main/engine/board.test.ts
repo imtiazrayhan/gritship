@@ -594,6 +594,33 @@ describe('run', () => {
     expect(board.last?.ok === true && board.last.summary).toHaveLength(300);
   });
 
+  it('keeps no secret that the agent read in the product', async () => {
+    const root = projects();
+    const key = ['sk', 'live', 'abcdefgh12345678ijklmnop'].join('_');
+    const evidence = `src/pay.ts, line 4, holds the key ${key}.`;
+    const ai = tools({ tasks: [{ ...link(), evidence }], summary: `One key: ${key}` });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]?.evidence).toBe('src/pay.ts, line 4, holds the key sk_live_[secret].');
+    expect(board.last).toMatchObject({ summary: 'One key: sk_live_[secret]' });
+    expect(fs.readFileSync(boardFile(root), 'utf8')).not.toContain(key);
+  });
+
+  it('keeps no sign that would hide words of a task from the owner', async () => {
+    const root = projects();
+    // Zero width, a word turned round, and a letter that only a model reads.
+    const why = 'The link\u200b is \u202egnorw\u202c.\u{e0041}';
+    // These two join letters: an emoji, and a word in Persian.
+    const todo =
+      'Say \u{1f469}\u200d\u{1f4bb} or \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.';
+    const ai = tools({ tasks: [{ ...link(), why, todo }], summary: 'One link.' });
+
+    const board = await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+
+    expect(board.tasks[0]).toMatchObject({ why: 'The link is gnorw.', todo });
+  });
+
   it('names a task after its title when its key holds no letter', async () => {
     const root = projects();
     const ai = tools(found([{ ...link(), key: ' !! ' }]));
@@ -1243,6 +1270,8 @@ describe('close', () => {
     putBoard(root, { tasks: olds(2), last: null });
 
     close('thing', 1, 'done', root);
+    // A file that others could read is closed to them at the next change.
+    expect(fs.statSync(boardFile(root)).mode & 0o777).toBe(0o600);
     expect(after(close('thing', 1, 'unwanted', root)).tasks[0]?.closed?.as).toBe('unwanted');
 
     const open = after(reopen('thing', 1, root));
@@ -2180,6 +2209,16 @@ describe('printed', () => {
     expect(printed(kept, 400)).toBe(kept);
   });
 
+  it('masks a secret, also one that the cut goes through', () => {
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+
+    expect(printed(`Refused: ${key}\nthe end`, 500)).toBe('Refused: ghp_[secret]\nthe end');
+    // Cut first, the rest of the key would have no form that shows what it is.
+    expect(printed(`Refused: ${key}`, 20)).toBe('efused: ghp_[secret]');
+    // A commit is none.
+    expect(printed(`HEAD is ${'0a1b'.repeat(10)}`, 500)).toBe(`HEAD is ${'0a1b'.repeat(10)}`);
+  });
+
   it('keeps the end of a long text, which says how it went', () => {
     // The rest of a line that was cut is left out: it would read as a line of its own.
     expect(printed(`${'x'.repeat(50)}\nline two\nthe end`, 20)).toBe('line two\nthe end');
@@ -2593,6 +2632,28 @@ describe('settle', () => {
       old(2, { by: 'you' }),
       old(3),
     ]);
+  });
+
+  it('settles a task under which Forge or Beacon wrote while Helm worked', () => {
+    const root = projects();
+    const words = [mine('Make this the first thing.')];
+    const asked = [old(1, { notes: words }), old(2, { notes: words })];
+    const wrote = (by: 'forge' | 'beacon') => [...words, { ...mine('I began.'), by }];
+    putBoard(root, {
+      tasks: [old(1, { notes: wrote('forge') }), old(2, { notes: wrote('beacon') })],
+      last: null,
+    });
+
+    const both = [decision(1, { priority: 'p1' }), decision(2, { priority: 'p1' })];
+    const { changed, settled } = settle('thing', both, asked, 'claude', root);
+
+    expect(settled).toBe(2);
+    const helm = { at: date, text: 'Noted.', by: 'helm' as const };
+    expect(after(changed).tasks).toEqual([
+      old(1, { priority: 'p1', notes: [...wrote('forge'), helm] }),
+      old(2, { priority: 'p1', notes: [...wrote('beacon'), helm] }),
+    ]);
+    expect(waiting(after(changed).tasks)).toEqual([]);
   });
 
   it('keeps a closing as it was when Helm names the same one, and changes no word for an empty one', () => {

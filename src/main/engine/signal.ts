@@ -26,6 +26,7 @@ import type {
   Unsought,
 } from '../../shared/signal';
 import { engineFor, fits, isRecord, Later, type Answer, type Job, type Schema } from './ask';
+import { write } from './atomic';
 import { data, isDate, lines, object, text } from './board';
 import { told } from './direct';
 import { withScope } from './exec';
@@ -541,16 +542,7 @@ function load(folder: string): Saved | null {
 }
 
 function save(folder: string, record: Saved): void {
-  // Written whole or not at all: half a record would be one that cannot be read.
-  const whole = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    // The record holds the addresses of other people. Only the user of this Mac reads it.
-    fs.writeFileSync(whole, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(whole, fileOf(folder));
-  } finally {
-    // Gone already when the record got its name.
-    fs.rmSync(whole, { force: true });
-  }
+  write(fileOf(folder), record);
 }
 
 /** The first moment of a day of the calendar, by the clock of this Mac. */

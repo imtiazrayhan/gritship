@@ -7,7 +7,6 @@
 // product lacks. That job sees the web and nothing of the product but what GritShip understood
 // of it. Each part is a run of Radar with another assignment: what it finds lands as tasks on the
 // same board, under the same limits, and each task says that Beacon filed it.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Beacon, TopicLimits } from '../../shared/beacon';
@@ -15,6 +14,7 @@ import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord } from './ask';
+import { write } from './atomic';
 import {
   data,
   known as boardOf,
@@ -127,17 +127,8 @@ function load(folder: string): Saved {
 /** Keeps how one part of a run ended, beside what the file says of the other part. */
 const save =
   (part: keyof Saved) =>
-  (folder: string, ran: Ran): void => {
-    // Written whole or not at all: the page may ask for it in the same moment.
-    const draft = `${fileOf(folder)}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(draft, JSON.stringify({ ...load(folder), [part]: ran }, null, 2) + '\n');
-      fs.renameSync(draft, fileOf(folder));
-    } finally {
-      // Gone already when the file got its name.
-      fs.rmSync(draft, { force: true });
-    }
-  };
+  (folder: string, ran: Ran): void =>
+    write(fileOf(folder), { ...load(folder), [part]: ran });
 
 /** Beacon as the run of Radar needs it: its mark, its assignment, and where its record goes. */
 const BEACON: Filer = { agent: 'growth', skill: 'beacon', brief, keep: save('last') };

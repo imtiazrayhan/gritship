@@ -3054,6 +3054,7 @@ describe('turn', () => {
     fs.writeFileSync(file(root, 'helm'), 'not json');
 
     expect(turn('thing', true, root)).toMatchObject({ on: true, rounds: [] });
+    expect(fs.statSync(file(root, 'helm')).mode & 0o777).toBe(0o600);
     expect(saved(root)).toEqual({
       on: true,
       forge: false,

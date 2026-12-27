@@ -28,6 +28,22 @@ describe('usage', () => {
     expect(usageSummary(root, new Date(2026, 11, 25)).week.runs).toBe(0);
   });
 
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('writes over no file that it may not open', () => {
+    const root = temp();
+    const file = path.join(root, 'usage.json');
+    const now = new Date(2026, 11, 25);
+    const usage = { input: 1, cached: 0, output: 1 };
+    recordUsage({ engine: 'claude', usage }, root, now);
+    recordUsage({ engine: 'claude', usage }, root, now);
+    fs.chmodSync(file, 0o000);
+
+    recordUsage({ engine: 'claude', usage }, root, now);
+
+    fs.chmodSync(file, 0o600);
+    expect(usageSummary(root, now).today.runs).toBe(2);
+  });
+
   it('aggregates daily, 7-day, per-engine, and per-project token counts privately', () => {
     const root = temp();
     const today = new Date(2026, 11, 25, 12, 0);

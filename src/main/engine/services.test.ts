@@ -37,6 +37,7 @@ describe('the switch of GitHub', () => {
       gmail: false,
       speed: false,
     });
+    expect(fs.statSync(fileOf(root)).mode & 0o777).toBe(0o600);
     // No draft of the file is left beside it.
     expect(fs.readdirSync(path.join(root, 'thing')).sort()).toEqual([
       'project.json',
@@ -87,6 +88,23 @@ describe('the switch of GitHub', () => {
     fs.rmSync(fileOf(root));
     fs.mkdirSync(fileOf(root));
     expect(known('thing', root)).toEqual({ github: false, gmail: false, speed: false });
+  });
+});
+
+describe('a file of the switches that may not be opened', () => {
+  // The user who may open every file cannot make one that is shut.
+  it.skipIf(process.getuid?.() === 0)('keeps its switches when the owner turns one', () => {
+    const root = projects();
+    turnGithub('thing', true, root);
+    const before = fs.readFileSync(fileOf(root), 'utf8');
+    // The switches are there, and this moment nothing can open the file.
+    fs.chmodSync(fileOf(root), 0o000);
+
+    expect(known('thing', root).github).toBe(false);
+    expect(() => turnGithub('thing', false, root)).toThrow('services.json cannot be read');
+
+    fs.chmodSync(fileOf(root), 0o600);
+    expect(fs.readFileSync(fileOf(root), 'utf8')).toBe(before);
   });
 });
 
