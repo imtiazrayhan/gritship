@@ -67,7 +67,7 @@ import { told } from './direct';
 import { full } from './disk';
 import { halted, Stopped, stopwatch, withScope, type Stopwatch } from './exec';
 import { git, inClone, withCloneLock, type How } from './git';
-import { pull, type Pull } from './github';
+import { preview as previewOf, pull, type Pull } from './github';
 import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
@@ -2103,6 +2103,24 @@ export function page(name: unknown, id: unknown, root = projectsRoot): string | 
     address = link(keep ? `${letters.slice(0, keep).join('')}…` : '');
   }
   return address;
+}
+
+/**
+ * The preview of the change of a task, as `preview` in github.ts finds it. Null also when the change
+ * is not pushed, and when the main branch has it: then the live page shows it.
+ */
+export async function preview(
+  name: unknown,
+  id: unknown,
+  root = projectsRoot,
+  ask = previewOf,
+): ReturnType<typeof previewOf> {
+  const project = find(name, root);
+  const task = project && boardOf(project.name, root).tasks.find((one) => one.id === id);
+  const change = task?.forged?.ok ? task.forged : undefined;
+  if (!project || !change?.pushed?.ok || change.released?.ok) return null;
+  if (change.opened?.ok && change.opened.end?.as === 'merged') return null;
+  return ask(project.repo, change.pushed.commit);
 }
 
 /** The most pull requests of a project that one look asks GitHub about. */
