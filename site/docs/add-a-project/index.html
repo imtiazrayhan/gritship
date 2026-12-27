@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Add a project</h1>
-      <p class="lede">A project is a product that the agents work on. You add one with a link: to its GitHub repo, or to its website when it has no repo. GritShip then reads the project, and the agents that the reading suggests start by themselves and work every day on your AI plan. Forge does not: GritShip <a href="#ask">asks you once</a> before Forge changes code. After a yes, Forge can open pull requests on your repo, and nothing is merged. <a href="#starts">What starts by itself</a> says how to switch each part off.</p>
+      <p class="lede">A project is a product that the agents work on. You add one with a link: to its GitHub repo, or to its website when it has no repo. GritShip then reads the project, and the agents that the reading suggests start by themselves and work every day on your AI plan. Forge does not: GritShip <a href="#ask">asks you once</a> before Forge changes code. After a yes, Forge can open pull requests on your repo, and nothing is merged. <a href="#starts">What starts by itself</a> says how to switch each part off. After five days in which nobody did anything in the project, <a href="/docs/tasks#idle">the runs wait</a>.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#links">Links that work</a>
@@ -146,6 +146,7 @@
         <li><p>Then GritShip asks you <a href="#ask">whether Forge starts</a>. It asks only for a project with a repo, and only when the reading suggests Forge.</p></li>
       </ol>
       <p>After that the agents go on working by themselves for as long as GritShip runs. This uses your AI plan every day. When a run that Helm started fails, Helm starts it again after 30 minutes. It makes <a href="/docs/tasks#failed">3 tries in all</a>.</p>
+      <p>When nobody did anything in the project for five days, <a href="/docs/tasks#idle">the runs that look for work wait</a>. They go on after anything that you do in the project, or after a commit on GitHub. This holds for every project, and there is no switch for it.</p>
       <p>An agent with the label “Not suggested” does not start. The overview says that it was left out, and “Suggested agents” in “Settings” says why. To have it start all the same, turn its switch on. GritShip sets the switches once: a later reading turns none of them on or off.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What starts by itself, and how to switch it off">
         <table>
