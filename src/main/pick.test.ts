@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { originFromFolder } from './pick';
+
+// `pick.ts` imports `electron`, which throws when Electron's install script did not run.
+vi.mock('electron', () => ({ dialog: { showOpenDialog: vi.fn() } }));
 
 const made: string[] = [];
 const temp = () => {

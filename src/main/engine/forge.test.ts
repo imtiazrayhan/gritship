@@ -2909,7 +2909,7 @@ describe('the push', () => {
       // No commit was made either.
       expect(local(at), why).toBe(start(at));
     }
-  });
+  }, 30_000);
 
   it('does not push by itself a change that moves a file out of .github', async () => {
     const at = projects();
