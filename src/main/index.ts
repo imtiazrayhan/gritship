@@ -211,6 +211,8 @@ function createWindow(hash?: string): BrowserWindow {
   // A page that is loaded again knows nothing of before.
   mainWindow.webContents.on('did-finish-load', full);
 
+  // Only for a page that is gone. One that is slow to answer still holds what the owner typed and
+  // did not send, and to load it again would lose that.
   const next = crashes();
   const reload = () => {
     if (!mainWindow.isDestroyed()) mainWindow.webContents.reload();
