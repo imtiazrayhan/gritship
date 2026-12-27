@@ -33,6 +33,7 @@ import type {
   Unreleased,
   Worker,
 } from '../../shared/board';
+import { managedKey } from '../../shared/outcomes';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
@@ -66,6 +67,8 @@ import {
   workerOf,
 } from './board';
 import { check, type Asked, type Live } from './check';
+import { passing, protectedTests, regressionId, reproduced } from './regression';
+import { assignment } from './strategy';
 import { modelsNow } from './connect';
 import { apart, RAW, testing, touches, weigh, whole, type Touch } from './diffGate';
 import { told } from './direct';
@@ -281,7 +284,13 @@ async function changed(admin: string, work: string): Promise<{ files: Filed[]; m
  * stand in the work folder now. git runs no program for it that the settings of the user name,
  * such as a filter that fetches a large file. With `commit`, the files are those of that commit.
  */
-async function copy(admin: string, work: string, to: string, commit?: string): Promise<void> {
+async function copy(
+  admin: string,
+  work: string,
+  to: string,
+  commit?: string,
+  overlay?: Made['regression'],
+): Promise<void> {
   // What git holds of the folder can change after a commit: the owner can add a file to it by
   // hand. So the files of a commit get a list of their own, and the one of the folder stays.
   const index = path.join(admin, 'gritship-index');
@@ -293,7 +302,12 @@ async function copy(admin: string, work: string, to: string, commit?: string): P
     if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
   };
   try {
-    if (commit) await run(['read-tree', commit]);
+    if (commit) {
+      await run(['read-tree', commit]);
+      // Install a single staged blob into the temporary index. No writes through worktree paths.
+      if (overlay)
+        await run(['update-index', '--add', '--cacheinfo', '100644', overlay.blob, overlay.file]);
+    }
     await run(['checkout-index', '--all', `--prefix=${to}`]);
   } finally {
     if (commit) fs.rmSync(index, { force: true });
@@ -378,6 +392,11 @@ function asked(task: Task, self: string, who: Worker | 'review' = 'forge'): stri
   ];
 }
 
+const managedExperiment = (task: Task) =>
+  !task.agent && !task.outside && task.by !== 'you' && managedKey.test(task.key)
+    ? task.key
+    : undefined;
+
 /**
  * What Forge (code) or Beacon (content) is asked. With `again` it is asked to go on with the change
  * that it made: a check of the project failed on it, the second reader found something in it, or
@@ -402,6 +421,16 @@ export function brief(
       ? `The folder that you work in holds the repository of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`
       : `The folder that you work in holds the code of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`,
     ...asked(task, 'You, after an earlier try', worker),
+    ...(!content && managedExperiment(task)
+      ? [
+          (task.key.startsWith('gritship-signup-')
+            ? 'This is a visitor-to-signup experiment. Preserve all existing authentication and form behavior. '
+            : 'This is an activation experiment. ') +
+            'Implement one reversible presentation change using the existing PostHog SDK and flag ' +
+            task.key +
+            '. Show it only for the exact string "variant". Preserve current behavior for "control", missing flags, disabled flags and all other values. Use the existing consent, exposure and exception instrumentation. Do not create flags or change tracking, assignments, pricing, billing, authentication or stored data. Block the task if these constraints cannot be met. Use a literal flag key and === "variant" in the same file. Test literal "control", "variant" and the unavailable case.',
+        ]
+      : []),
     ...(mends
       ? [
           'GritShip filed this task itself. After each change of yours, it runs the checks of the project: the scripts lint, typecheck, test and build of package.json. It runs them on a copy of the repo that is shut in. The copy reaches no other computer. Its packages are installed as the lockfile names them, and no package ran its install script, so a program that a package downloads or builds at its install is missing. No browser starts. A test can start a server and call it only on a port that the system picks, as port 0 gives one. The block named "check that fails" names a script that fails there on the repo as it is, before any change, and holds what it printed: all of it, or the beginning and the end.',
@@ -450,6 +479,11 @@ export function brief(
       content
         ? '- Read the existing pages, templates, layouts, and source files that hold the facts before you write. Follow the patterns that the site has.'
         : '- Read the code that you change, and the code that uses it, before you change it. Follow the patterns that the code has.',
+      ...(!content && task.defect
+        ? [
+            `- This is a reported defect. First add one standalone test file named gritship-regression-${task.id}.test.ts (or the equivalent .spec or JavaScript extension) in the existing test suite. Use a normal test directory and one deterministic assertion against the existing public behavior. Reproduce the failure on the unchanged code without new helpers, dependencies, test configuration, mocks of the fix or imports of new APIs. Then fix the cause. GritShip runs the test on both versions. Do not print fake test results. If the repository has no suitable test setup, explain the gap.`,
+          ]
+        : []),
       '- Make the smallest change that does the task. Change nothing that the task does not need, and do not tidy up code on the way.',
       '- This job has no limit of steps, of files that you open or of words. Do not stop early, and do not leave a part of the task out, because of a limit that this request does not name.',
       content
@@ -697,8 +731,8 @@ const asking =
  * comes after the rules, which these words cannot change. The message that a run of Beacon was
  * started for is not in it: such a run can go on beside the work on a task.
  */
-const directed = (folder: string, request: string, worker: Worker) =>
-  [request, told(folder, worker, false)].filter(Boolean).join('\n\n');
+const directed = (folder: string, request: string, worker: Worker, task: Task) =>
+  [request, assignment(folder, task), told(folder, worker, false)].filter(Boolean).join('\n\n');
 
 /**
  * The agent that a task is with now. A change stays with the one that made it, also when its task
@@ -729,7 +763,7 @@ async function attempt(
   let mark = await make(clone, work, id, commit);
   const answer = await io.ask(
     {
-      prompt: directed(folder, brief(project, task, undefined, worker), worker),
+      prompt: directed(folder, brief(project, task, undefined, worker), worker, task),
       schema: SHAPE,
       check: unsaid,
       model: models,
@@ -839,7 +873,7 @@ async function correct(
     before = was;
     const answer = await io.ask(
       {
-        prompt: directed(folder, brief(project, task, cause, worker), worker),
+        prompt: directed(folder, brief(project, task, cause, worker), worker, task),
         schema: 'found' in cause ? FOLLOWED : SHAPE,
         check: unsaid,
         model: models,
@@ -1070,7 +1104,9 @@ async function examine(
   try {
     // The pictures of an earlier state of the change go first, so none is taken for one of this.
     await fs.promises.rm(ofTask(folder, id), { recursive: true, force: true });
+    const tasks = boardOf(project.name, io.root).tasks;
     checks = await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to), {
+      report: tasks.some((t) => t.id === id && t.defect) || protectedTests(tasks).length > 0,
       alone: (script) => failsAlone(project, folder, id, script, io),
       ...(io.camera
         ? { built: async (repo) => void (await keepSite(repo, siteOf(folder, id))) }
@@ -1395,8 +1431,15 @@ async function once(
     const task = after.board.tasks.find((one) => one.id === id);
     const change = task?.forged;
     if (!task || !change?.ok || !proved(change)) return after;
-    const { held, secret } = await looks(clone, work, task, change);
-    if (!secret) return told(weighed(project.name, id, change.at, held, io.root));
+    const { held, secret, regression } = await looks(
+      clone,
+      work,
+      task,
+      change,
+      after.board.tasks,
+      io,
+    );
+    if (!secret) return told(weighed(project.name, id, change.at, held, io.root, regression));
     // The owner cannot push this one either, so it is said as what it is, and not as a thing to look at.
     const none = { ok: false, at: new Date().toISOString(), why: 'secret', commit: null } as const;
     return told(pushed(project.name, id, change.at, { ...none, detail: short(secret) }, io.root));
@@ -1525,7 +1568,9 @@ async function looks(
   work: string,
   task: Task,
   change: Made,
-): Promise<{ held: Held[]; secret: string }> {
+  tasks: readonly Task[],
+  io: Io,
+): Promise<{ held: Held[]; secret: string; regression?: Made['regression'] }> {
   const admin = adminOf(clone, task.id);
   // The change is all that the work did since the commit that it began from. HEAD is not that
   // commit once a push committed a part of it: the owner can push with the button, and then
@@ -1557,6 +1602,7 @@ async function looks(
   const owner = (task.notes ?? []).filter((one) => !one.by).map((one) => one.text);
   const found = leaks(touched);
   const held = weigh({
+    experiment: managedExperiment(task),
     touched,
     texts,
     words: [task.title, task.why, task.evidence, task.todo, task.done, ...owner].join('\n'),
@@ -1566,7 +1612,65 @@ async function looks(
     secrets: places(found.filter(({ sure }) => !sure)),
     read: READ,
   });
-  return { held, secret: places(found.filter(({ sure }) => sure)) };
+  const secret = places(found.filter(({ sure }) => sure));
+  if (secret || held.some((h) => h.stops === 'push')) return { held, secret };
+  const hold = (said: string) => held.push({ stops: 'release', said });
+  const passed = new Set(passing(change.checks)?.regressions);
+  const protectedFiles = protectedTests(tasks);
+  const altered = touched.find((t) => t.how !== 'A' && regressionId(t.file));
+  if (altered)
+    hold('An existing regression test changed. Review ' + altered.file + ' before release.');
+  if (protectedFiles.length) {
+    const listed = await inWork(admin, work, [
+      'ls-files',
+      '--stage',
+      '-z',
+      '--',
+      ...protectedFiles.map((t) => t.file),
+    ]);
+    const entries = new Set(listed.out.split('\0'));
+    const missing = protectedFiles.find(
+      ({ file, blob }) =>
+        listed.code !== 0 || !entries.has('100644 ' + blob + ' 0\t' + file) || !passed.has(file),
+    );
+    if (missing)
+      hold(
+        'A previously released test is missing, changed or did not report a pass. Review ' +
+          missing.file +
+          '.',
+      );
+  }
+  if (!task.defect || change.worker === 'beacon') return { held, secret };
+  const added = touched.filter(
+    (t) => t.how === 'A' && t.mode === '100644' && regressionId(t.file) === task.id,
+  );
+  const file = added[0]?.file;
+  if (!file || added.length !== 1 || !passed.has(file)) {
+    hold('The fix needs one new regression test with a passing result from the test reporter.');
+    return { held, secret };
+  }
+  const staged = await inWork(admin, work, ['rev-parse', '--verify', ':' + file]);
+  const blob = staged.code === 0 ? commitName(staged.out.trim()) : null;
+  if (blob && !halted()) {
+    // A green baseline rules out an existing failure. Only the new test is added for the second run.
+    const baseline = (overlay?: Made['regression']) =>
+      io.check((to) => copy(admin, work, to, base, overlay), { only: ['test'] });
+    try {
+      const clean = await baseline();
+      const red = passing(clean) && !halted() ? await baseline({ file, blob }) : null;
+      if (red && reproduced(red, file)) return { held, secret, regression: { file, blob } };
+      if ((clean.marks && clean.marks !== 'unread') || (red?.marks && red.marks !== 'unread')) {
+        held.push({
+          stops: 'push',
+          said: 'A background service changed during the regression check.',
+        });
+      }
+    } catch {
+      // A broken sandbox or an unavailable original tree cannot establish a reproduction.
+    }
+  }
+  hold('The new test did not demonstrate an isolated assertion failure on the original code.');
+  return { held, secret };
 }
 
 /** True when the change stays on this Mac until the owner looked at it. */

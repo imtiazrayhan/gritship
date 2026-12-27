@@ -221,6 +221,13 @@ export function rows(
             { name: step.name, said: 'fails without this change too', state: 'left' as const }
           : { name: step.name, said: `failed after ${took(step.secs)}`, state: 'failed' as const },
     ),
+    ...checks.steps.flatMap((step) =>
+      (step.regressions ?? []).map((file) => ({
+        name: file,
+        said: 'Regression test passed',
+        state: 'passed' as const,
+      })),
+    ),
     ...checks.left.map((name) => ({ name, said: 'not run', state: 'left' as const })),
   ];
 }

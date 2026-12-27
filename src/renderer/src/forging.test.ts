@@ -888,6 +888,17 @@ describe('the checks of the project', () => {
     expect(switched(undefined)).toEqual([]);
   });
 
+  it('lists passing regression files with the checks', () => {
+    const file = 'gritship-regression-1.test.js';
+    expect(
+      rows({
+        ran: true,
+        at: '2026-12-20T08:00:00.000Z',
+        steps: [{ name: 'test', ok: true, secs: 1, out: null, regressions: [file] }],
+        left: [],
+      }),
+    ).toContainEqual({ name: file, said: 'Regression test passed', state: 'passed' });
+  });
   it('lists them one by one: how long each ran, and what did not run', () => {
     expect(rows(all)).toEqual([
       { name: 'lint', said: 'passed in 4 s', state: 'passed' },

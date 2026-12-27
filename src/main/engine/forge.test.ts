@@ -646,6 +646,7 @@ describe('work', () => {
       /<directions>\nOn \d{4}-\d\d-\d\d:\nWrite a test for every change\.\n<\/directions>$/,
     );
     expect(ai.jobs[0]?.prompt).not.toContain('Skip the admin pages.');
+    expect(ai.jobs[0]?.prompt).toContain('Objective: Build');
   });
 
   it('gives the AI file tools in the folder of the task, and nothing else', async () => {
@@ -6437,6 +6438,15 @@ describe('brief', () => {
     site: null,
   };
 
+  it('requires a default control for managed experiments on Radar tasks only', () => {
+    const key = 'gritship-activation-0123456789abcdef';
+    expect(brief(project, old(1, { key }))).toContain('missing flags');
+    expect(brief(project, old(1, { key: key.replace('activation', 'signup') }))).toContain(
+      'visitor-to-signup',
+    );
+    expect(brief(project, old(1, { key, by: 'you' }))).not.toContain('missing flags');
+  });
+
   it('gives the task, what was written under it, and what Forge cannot do', () => {
     const prompt = brief(
       project,
@@ -6874,5 +6884,112 @@ describe('content tasks on Beacon and concurrent execution with Forge', () => {
       { did: 'began', who: 'beacon', task: 2 },
     ]);
     expect(beaconOf('thing', at.root).work).toBeUndefined();
+  });
+});
+
+describe('regression protection', () => {
+  const file = 'gritship-regression-1.test.ts';
+  const green: Checks = {
+    ran: true,
+    at: passed.at,
+    steps: [{ name: 'test', ok: true, out: null, secs: 1, regressions: [file] }],
+    left: [],
+  };
+  it('copies only the staged test over a clean base and retains the proof for later releases', async () => {
+    const at = projects([old(1, { kind: 'code', defect: true }), old(2), old(3), old(4)]);
+    const ai = tools((dir) => {
+      fixLink(dir);
+      fs.writeFileSync(
+        path.join(dir, file),
+        "it('checks the link',()=>expect(link()).toBe('/docs'));\n",
+      );
+    });
+    const seen: string[] = [];
+    const check: Io['check'] = async (fill, asked) => {
+      const to = temp('gritship-overlay-');
+      await fill(to + path.sep);
+      const fixed = fs.readFileSync(path.join(to, 'README.md'), 'utf8').includes('/docs');
+      const test = fs.existsSync(path.join(to, file));
+      seen.push(
+        [fixed ? 'fixed' : 'original', test ? 'test' : 'bare', asked?.only?.join('') ?? 'all'].join(
+          ' ',
+        ),
+      );
+      if (fixed) return green;
+      if (!test) return passed;
+      return {
+        ran: true,
+        at: passed.at,
+        steps: [
+          {
+            name: 'test',
+            ok: false,
+            secs: 1,
+            out: 'FAIL ' + file + ' > checks the link\nAssertionError: expected /docs',
+          },
+        ],
+        left: [],
+      };
+    };
+    await work('thing', 1, { root: at.root, models, ask: ai.ask, check });
+    expect(ai.jobs[0]?.prompt).toContain(file);
+    expect(seen).toEqual(['fixed test all', 'original bare test', 'original test test']);
+    const blob = gitIn(at.folder(1), 'rev-parse', ':' + file);
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, regression: { file, blob } });
+    const board = JSON.parse(at.board());
+    const first = board.tasks[0].forged;
+    const commit = 'a'.repeat(40);
+    first.pushed = { ok: true, at: passed.at, commit, base: 'main' };
+    first.released = {
+      ok: true,
+      at: passed.at,
+      commit,
+      base: 'main',
+      url: 'https://example.com/',
+      test: 'held',
+    };
+    fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
+    await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks(green).check });
+    expect(at.task(2)?.forged).toMatchObject({
+      held: expect.arrayContaining([
+        expect.objectContaining({
+          stops: 'release',
+          said: expect.stringContaining('previously released'),
+        }),
+      ]),
+    });
+    fs.copyFileSync(path.join(at.folder(1), file), path.join(at.from, file));
+    gitIn(at.from, 'add', file);
+    gitIn(
+      at.from,
+      '-c',
+      'user.name=Ada',
+      '-c',
+      'user.email=ada@example.com',
+      'commit',
+      '-m',
+      'test: include regression',
+    );
+    await work('thing', 3, { root: at.root, models, ask: tools().ask, check: checks(green).check });
+    expect(at.task(3)?.forged).toMatchObject({ ok: true });
+    expect(at.task(3)?.forged).not.toHaveProperty('held');
+    await work('thing', 4, { root: at.root, models, ask: tools().ask, check: checks().check });
+    expect(at.task(4)?.forged).toMatchObject({
+      held: expect.arrayContaining([
+        expect.objectContaining({ said: expect.stringContaining('previously released') }),
+      ]),
+    });
+  });
+  it('holds automatic release when a defect has no matching new passing test', async () => {
+    const at = projects([old(1, { kind: 'code', defect: true })]);
+    await work('thing', 1, { root: at.root, models, ask: tools().ask, check: checks().check });
+    expect(at.task(1)?.forged).toMatchObject({
+      held: expect.arrayContaining([
+        expect.objectContaining({
+          stops: 'release',
+          said: expect.stringContaining('regression test'),
+        }),
+      ]),
+    });
   });
 });

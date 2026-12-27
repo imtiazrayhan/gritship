@@ -6,6 +6,7 @@ import type { Checks, Forged, Task } from '../../shared/board';
 import type { Forge, Preview } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { launched, pulled, shipped, watched } from './forging';
+import { to } from './route';
 import { Next, Visit, Work } from './Work';
 
 const at = '2026-12-25T09:45:00.000Z';
@@ -45,6 +46,29 @@ const drawn = (forged: Forged, step: Forge['step'] = null) => {
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)</g)].map(([, on]) => on);
 
 describe('Next and Work', () => {
+  it('links a related defect and distinguishes an unfinished search from a completed one', () => {
+    const checks = {
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    };
+    const prevention = {
+      at,
+      symbol: 'seatCount',
+      cause: 'Zero was treated as missing.',
+      matches: 2,
+    };
+    const filed = drawn(change({ checks, prevention: { ...prevention, state: 'filed', task: 8 } }));
+    expect(filed).toContain(to(project.name, { on: 'task', id: 8 }));
+    expect(filed).toContain('matched 2 source lines');
+    expect(drawn(change({ checks, prevention: { at, state: 'incomplete' } }))).toContain(
+      'could not finish',
+    );
+    expect(drawn(change({ checks, prevention: { ...prevention, state: 'clear' } }))).toContain(
+      'no other confirmed occurrence',
+    );
+  });
   it('never draw the same button twice, and fill only the one of the head', () => {
     const filled = (html: string) =>
       [...html.matchAll(/<button[^>]*class="button primary"[^>]*>([^<]*)</g)].map(([, on]) => on);

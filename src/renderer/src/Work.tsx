@@ -32,6 +32,7 @@ import {
   verdict,
   watched,
 } from './forging';
+import { to } from './route';
 import { Lines, NOTE, quoted } from './Lines';
 import { Bullets, More, Panel } from './Parts';
 import { makerOf } from './planning';
@@ -473,6 +474,34 @@ export function Work({
               <>
                 <div className="body">
                   <p className={amiss(checks) ? 'note problem' : 'note'}>{verdict(checks)}</p>
+                  {did?.ok && did.regression && (
+                    <p className="note">
+                      The original suite passed. Adding {did.regression.file} reproduced the
+                      failure. The test passed with the fix.
+                    </p>
+                  )}
+                  {did?.ok && did.prevention && (
+                    <p className="note">
+                      {did.prevention.state === 'incomplete' ? (
+                        'Radar could not finish checking for the same cause. It can retry on a later scan.'
+                      ) : (
+                        <>
+                          Radar checked for the same cause. {did.prevention.cause} The search for{' '}
+                          <code>{did.prevention.symbol}</code> matched {did.prevention.matches}{' '}
+                          source {did.prevention.matches === 1 ? 'line' : 'lines'}.{' '}
+                          {did.prevention.state === 'filed' ? (
+                            <a href={to(project.name, { on: 'task', id: did.prevention.task })}>
+                              View task #{did.prevention.task}
+                            </a>
+                          ) : did.prevention.state === 'covered' ? (
+                            'A similar task already exists or was declined.'
+                          ) : (
+                            'Radar reported no other confirmed occurrence.'
+                          )}
+                        </>
+                      )}
+                    </p>
+                  )}
                   {switched(checks).map((said) => (
                     <p className="note problem" key={said}>
                       {said}
