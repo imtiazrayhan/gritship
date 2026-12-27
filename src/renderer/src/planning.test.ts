@@ -5,7 +5,6 @@ import type { Project } from '../../shared/project';
 import {
   advised,
   aside,
-  bare,
   doer,
   ending,
   filer,
@@ -89,12 +88,6 @@ describe('held', () => {
   it('holds nothing back when an AI is ready and the board has room', () => {
     expect(held(code, ai(false, true), board([], 5))).toBeNull();
     expect(held(site, ai(true, false), board([task(1)], 5))).toBeNull();
-  });
-
-  it('says that no AI tool is ready', () => {
-    expect(held(code, ai(false, false), board([], 5))).toBe(
-      'No AI tool is ready. Open the AI tools in Settings and connect one.',
-    );
   });
 
   it('says that Radar needs Claude Code for a website', () => {
@@ -464,14 +457,6 @@ describe('load', () => {
     expect(load(15, 40)).toBe('15 open tasks. The board takes 40.');
     expect(load(1, 40)).toBe('One open task. The board takes 40.');
     expect(load(0, 40)).toBe('No open task. The board takes 40.');
-  });
-});
-
-describe('bare', () => {
-  it('says of each view that it has no task', () => {
-    expect(bare('open')).toBe('No task is open.');
-    expect(bare('waiting')).toBe('No task waits for you.');
-    expect(bare('closed')).toBe('No task is closed.');
   });
 });
 

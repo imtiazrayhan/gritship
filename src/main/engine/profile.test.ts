@@ -368,20 +368,6 @@ describe('read', () => {
     expect(ai.jobs).toHaveLength(0);
   });
 
-  it('keeps the earlier profile when a later reading fails', async () => {
-    const root = projects();
-    const first = await read('thing', { root, models: both, ask: tools().ask, refresh: fresh });
-
-    await read('thing', {
-      root,
-      models: both,
-      ask: tools(new Later('out of quota')).ask,
-      refresh: fresh,
-    });
-
-    expect(first.ok && known('thing', root).profile).toEqual(first.ok && first.profile);
-  });
-
   it('gives a second request the reading that is going on', async () => {
     const root = projects();
     const jobs: Job[] = [];

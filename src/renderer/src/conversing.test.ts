@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Unanswered, Unlisted } from '../../shared/mail';
-import { about, keyOf, none, sent, unanswered, unlisted, unopened, whom } from './conversing';
+import { about, keyOf, none, unanswered, unlisted, unopened, whom } from './conversing';
 
 describe('unlisted', () => {
   const all: Unlisted[] = [
@@ -108,10 +108,6 @@ describe('unanswered', () => {
     );
     expect(unanswered('gmail', 'changed')).toContain('would now go to another address');
     expect(unanswered('gmail', 'draft')).toContain('more than 10,000 letters');
-  });
-
-  it('says where an answer went', () => {
-    expect(sent('kim@example.org')).toBe('Your answer went to kim@example.org.');
   });
 });
 

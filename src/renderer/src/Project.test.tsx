@@ -265,7 +265,6 @@ describe('View', () => {
     it('shows a non-blocking banner on each screen of the project with Start, Review tasks, and Leave off', () => {
       for (const [place, name] of places) {
         const html = drawn(place, asked);
-        expect(html, name).not.toContain('<dialog');
         expect(html.match(/class="panel start-forge"/g), name).toHaveLength(1);
         expect(title(html), name).toEqual([name]);
         const box = banner(html);

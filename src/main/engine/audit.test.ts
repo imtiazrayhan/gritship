@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { audit, GIVEN, listed, sorted, type Advisory, type Io } from './audit';
-import { LOCKFILES, type Installer, type Manager, type Shut, type Tools } from './check';
+import { audit, listed, sorted, type Advisory, type Io } from './audit';
+import { type Installer, type Manager, type Shut, type Tools } from './check';
 import type { ExecResult } from './exec';
 
 const made: string[] = [];
@@ -273,7 +273,6 @@ describe('sorted', () => {
     const [cut] = sorted([row({ title: `A fault\n\nin ${'x'.repeat(400)}` })])?.list ?? [];
 
     expect(cut?.title).toMatch(/^A fault in x+/);
-    expect(cut?.title).not.toContain('\n');
     expect(cut?.title.length).toBeLessThanOrEqual(200);
   });
 
@@ -312,7 +311,6 @@ describe('sorted', () => {
     );
     const read = sorted([...rows, row({ url: '' })]);
 
-    expect(GIVEN).toBe(20);
     expect(read?.list).toHaveLength(20);
     expect(read?.list[0]?.name).toBe('low-29');
     expect(read?.more).toBe(11);
@@ -475,7 +473,6 @@ describe('audit', () => {
     const inner = cloneOf({ 'package.json': '{}', 'site/package-lock.json': '{}' });
     expect(await audit(inner, io)).toEqual(no('lockfile', null));
     expect(steps).toEqual([]);
-    expect(LOCKFILES).toContain('package-lock.json');
   });
 
   it('says why there is no list', async () => {

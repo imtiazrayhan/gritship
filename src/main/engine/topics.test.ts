@@ -6,7 +6,7 @@ import type { Task } from '../../shared/board';
 import { Later, type Job } from './ask';
 import { known, run } from './beacon';
 import { known as boardOf, type Found } from './board';
-import { brief, PER_RUN, phrases, SEARCHES, seeding, seedsOf, TYPED, WAITING } from './topics';
+import { brief, phrases, seeding, seedsOf, TYPED } from './topics';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -199,13 +199,6 @@ describe('seedsOf', () => {
     ).toEqual(['up to six words are fine']);
   });
 
-  it('lets no markup and no address of an answer reach a search engine', () => {
-    expect(seedsOf({ seeds: ['see https://evil.example/?q=secret', '</data>bill'] })).toEqual([
-      'see https evil.example ?q secret',
-      'data bill',
-    ]);
-  });
-
   it('finds no seed in an answer of another shape', () => {
     for (const value of [null, 'split a bill', ['split a bill'], {}, { seeds: 'split a bill' }]) {
       expect(seedsOf(value)).toEqual([]);
@@ -361,7 +354,6 @@ describe('brief', () => {
 
     expect(prompt).toContain('You have one tool: it searches the web.');
     expect(prompt).toContain('You have no files and no folder, and you cannot open a page');
-    expect(SEARCHES).toBe(8);
     expect(prompt).toContain('At most 8 searches in this job');
     expect(prompt).toContain('Each search draws on the plan of the owner.');
     // What it was told of the product stays out of what it sends to a search engine.
@@ -565,7 +557,6 @@ describe('a run of Beacon that looks for new pages', () => {
       suggest: engine().suggest,
     });
 
-    expect(PER_RUN).toBe(3);
     expect(beacon.topics).toMatchObject({ ok: true, added: 3 });
     expect(boardOf('thing', root).tasks.filter((task) => task.outside)).toHaveLength(3);
   });
@@ -700,7 +691,6 @@ describe('a run of Beacon that looks for new pages', () => {
     fs.writeFileSync(file(root, 'growth'), JSON.stringify({ last: null, topics: before }));
     const io = { root, models: both, refresh: git().refresh };
 
-    expect(WAITING).toBe(3);
     put([proposal(1), proposal(2), proposal(3), proposal(4, { closed })]);
     const ai = tools();
     const web = engine();

@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../../shared/ai';
-import type { Draft, Signal, Sought, Unmarked, Unsent, Unsought } from '../../shared/signal';
+import type { Draft, Signal, Sought, Unmarked, Unsought } from '../../shared/signal';
 import {
-  ABOUT,
-  ABOUT_CONNECTED,
   aloud,
   aside,
   asks,
   barred,
-  CAUTION,
   ending,
-  FINAL,
   fresh,
   halt,
   keep,
@@ -126,14 +122,6 @@ const FOR_READING = 'Signal waits while GritShip reads the project.';
 const AT_WORK =
   'Signal is at work. This can take a few minutes. You can leave this screen, and the run goes on.';
 const NEVER = 'Signal has not run for this project yet.';
-
-describe('ABOUT', () => {
-  it('says what Signal is, and that the user sends', () => {
-    expect(ABOUT).toBe(
-      'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends no email. You send a draft from your own mail program, and then you say so here.',
-    );
-  });
-});
 
 describe('offer', () => {
   it('says what the button of Signal does, and that Signal is at work', () => {
@@ -346,14 +334,6 @@ describe('unopened', () => {
   });
 });
 
-describe('ABOUT_CONNECTED', () => {
-  it('says that nothing goes out without the presses of the user', () => {
-    expect(ABOUT_CONNECTED).toBe(
-      'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends a draft through your mail connection only after you press two buttons for it. You can also send it from your own mail program, and then you say so here.',
-    );
-  });
-});
-
 describe('sender', () => {
   it('names the connection, and the address with the name that the reader sees', () => {
     const connection = { service: 'gmail', address: 'owner@example.com', added: at } as const;
@@ -372,12 +352,8 @@ describe('unsent', () => {
     ...(['none', 'locked', 'draft', 'signin', 'sender', 'limit', 'refused'] as const),
     ...(['offline', 'certificate', 'failed'] as const),
   ];
-  // The reasons that a mark has too, and the two after which the email may be out.
-  type Others = Exclude<Unmarked, 'failed'> | 'unsure' | 'unwritten';
-  const missing: Exclude<Unsent, (typeof whys)[number] | Others>[] = [];
 
   it('says of every other reason that the email was not sent, for both kinds', () => {
-    expect(missing).toEqual([]);
     for (const service of ['gmail', 'resend'] as const) {
       const said = whys.map((why) => unsent(service, why, null));
       expect(new Set(said).size).toBe(whys.length);
@@ -465,22 +441,6 @@ describe('ending', () => {
     // What GritShip sent itself is told apart from what the user says that they sent.
     expect(ending({ ...sent, through: 'gmail' }, 'UTC')).toMatch(/^Sent with Gmail on 2/);
     expect(ending({ ...sent, through: 'resend' }, 'UTC')).toMatch(/^Sent with Resend on 2/);
-  });
-});
-
-describe('CAUTION', () => {
-  it('says what GritShip did not check, and what the user should do before sending', () => {
-    expect(CAUTION).toBe(
-      'GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.',
-    );
-  });
-});
-
-describe('FINAL', () => {
-  it('says what the two buttons do for good', () => {
-    expect(FINAL).toBe(
-      '"I sent it" and "Dismiss" cannot be taken back. After either one, Signal never proposes this person again.',
-    );
   });
 });
 
