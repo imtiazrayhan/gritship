@@ -2530,10 +2530,16 @@ describe('a run that Helm started and that failed', () => {
         now: () => at(minutes),
       };
       return helm.round('thing', io, force);
+    /**
+     * A long time in which nothing may start, with a look each hour. What is due stays due until it
+     * runs, so a look in between would find no more. All of them took longer than a test may take
+     * when the Mac was busy.
+     */
+    const waits = (from: number, to: number) => looks(from, to, 60);
     };
     /** The looks that Helm has every 10 minutes, `from` and `to` a minute after noon. */
-    const looks = async (from: number, to: number) => {
-      for (let minutes = from; minutes <= to; minutes += PACE.every) await look(minutes);
+    const looks = async (from: number, to: number, every: number = PACE.every) => {
+      for (let minutes = from; minutes <= to; minutes += every) await look(minutes);
     };
     /** When the next run is due, in minutes after noon, as the screens say it. */
     const next = (which: Who) => {
@@ -2541,13 +2547,13 @@ describe('a run that Helm started and that failed', () => {
       const due = which === 'own' ? helm.agents[0]?.next : helm[which].next;
       return due?.ok && due.at ? (Date.parse(due.at) - noon.getTime()) / 60_000 : null;
     };
-    return { root, runs, run, look, looks, next };
+    return { root, runs, run, look, looks, waits, next };
   }
 
   it.each(all)(
     'is tried 3 times for one run that is due, and then waits as usual: %s',
     async (who) => {
-      const { runs, looks, next } = world([who], () => false);
+      const { runs, looks, waits, next } = world([who], () => false);
       const pace = PACES[who] * 60;
       expect(PACE).toMatchObject({ retry: 30, tries: 3 });
       const due = (minutes: number) => expect(next(who)).toBe(minutes);
@@ -2559,12 +2565,14 @@ describe('a run that Helm started and that failed', () => {
       due(30);
       await looks(30, 50);
       due(60);
-      await looks(60, 24 * 60);
+      await looks(60, 120);
+      await waits(180, 24 * 60);
       await looks(pace, pace + 50);
       expect(runs[who]).toEqual([0, 30, 60]);
       due(60 + pace);
       // The next run that is due gets its own three.
-      await looks(60 + pace, 60 + pace + 24 * 60 - 10);
+      await looks(60 + pace, 60 + pace + 120);
+      await waits(60 + pace + 180, 60 + pace + 23 * 60);
       expect(runs[who].slice(3)).toEqual([pace + 60, pace + 90, pace + 120]);
     },
   );
