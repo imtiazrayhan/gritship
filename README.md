@@ -93,6 +93,8 @@ Five ready-made agents come first, for a code project. Helm leads the other four
 | Beacon | Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks |
 | Signal | Finds relevant publishers and partners and writes drafts within a low daily limit. With Pulse, it can suggest a growing page to an editor. You decide what to send. Signal checks the proposed article for backlinks at draft time and on runs 7 and 28 days after sending |
 
+In **Drafts**, choose **Send with Gmail** or **Send with Resend** to review the sender, recipient and subject in a dialog. Only **Send now** sends the email. Press **Do not send** or Escape to return to the draft.
+
 You can also set up your own agents and connect the services they need. You give an agent a name and an assignment, and it adds tasks. Two services work, GitHub and Gmail. Others are not built yet.
 
 You can write to each agent, in a chat at the top of the overview. The agent answers from your code or your site, with tools that only read. A message can also start work: a run of the agent, a new task, a comment under a task, Forge on a code task, Beacon on a content task, or a direction that the agent, or each agent of the project, keeps for all its later work. What GritShip keeps or writes is your message, word for word, and never the words of the AI. [Chat](https://www.gritship.com/docs/chat) in the docs says what each message can lead to.

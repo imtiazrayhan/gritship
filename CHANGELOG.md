@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- Signal drafts now open a visible confirmation dialog when you choose Gmail or Resend. You can scroll to the send buttons even on long drafts.
 - Projects no longer inherit a Resend connection. Choose a saved key and keep or change the sender, or connect a separate account. Existing keys remain available in App Preferences. Select a sender in each project before using Signal or Mailbox with Resend. Replies and inbox reads are limited to that address.
 
 ## 0.6.0 - 2026-12-27
