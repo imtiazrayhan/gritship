@@ -29,7 +29,7 @@ const answered = (name: string, answer: (job: Job) => unknown, bare = false) => 
     model: 'claude-stand-in',
     bare,
     home,
-    engines: { claude: engine, agy: engine },
+    engines: { claude: engine, agy: engine, codex: engine },
   });
 };
 
@@ -179,6 +179,9 @@ describe('the count', () => {
     expect(modelFor(caseOf('radar-model'), models)).toBe('gemini-fast');
     expect(modelFor(caseOf('radar-model'), models, 'claude')).toBe('claude-fast');
     expect(modelFor(caseOf('content-edit'), models, 'claude')).toBeNull();
+    expect(modelFor(caseOf('content-edit'), { ...models, coder: ['codex'] }, 'codex')).toBe(
+      'codex',
+    );
   });
 });
 

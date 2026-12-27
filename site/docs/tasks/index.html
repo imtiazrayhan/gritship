@@ -297,10 +297,10 @@
       <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due, and neither Forge nor Beacon gets a task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. After the third failed job in a row it waits one hour, and after each one from then on two hours. Each project has its own switch. When GritShip begins the work by itself, it works for two projects at a time, with one job for each. Only Forge and Beacon can work in one project at the same time, each on a task.</p>
       <p id="strain">A look waits while the Mac cannot take more work: while macOS says that the Mac is hot, while it is on battery with 20 percent or less, and while its memory is used up. The screen of Helm then says “Later” at “Next look”, and what Helm waits for, such as “Helm waits until the Mac is cooler”. GritShip asks the Mac again every minute. Helm does not look while the Mac sleeps either. A look that came due in that time comes 30 seconds after the Mac woke. Work that goes on already goes on, and what you start yourself never waits.</p>
       <p id="quiet">You can also set quiet hours. The screen of Helm has the switch “Quiet hours” for each project, with the times “From” and “To”. It is off at first, and the times are 22:00 and 07:00 until you change them. Between the two, Helm starts nothing by itself, and what you write under a task waits. Work that goes on already goes to its end, and no other part of the round begins after it. What you start yourself runs, also “Run Helm check-in”. The times are those of the clock of your Mac, and they can go over midnight. GritShip still looks in these hours what became of <a href="#pull">a pull request</a>.</p>
-      <p id="weekly-limit">Helm leaves the last part of your week to you. When 85% or more of the weekly limit of an AI plan is used, Helm starts nothing by itself on that plan until the limit starts again. This holds for every project, and the 85% cannot be changed. What you start yourself runs, also “Run Helm check-in” and a message in a chat. Work that goes on already goes to its end. What waits is no failure, and it does not count for the 3 tasks of a day.</p>
+      <p id="weekly-limit">Helm leaves the last part of your week to you. When a tool reports that 85% or more of its weekly limit is used, Helm starts nothing by itself on that plan until the limit starts again. This holds for every project, and the 85% cannot be changed. What you start yourself runs, also “Run Helm check-in” and a message in a chat. Work that goes on already goes to its end. What waits is no failure, and it does not count for the 3 tasks of a day.</p>
       <ul>
-        <li><strong>With both AI tools, runs go on with the other plan.</strong> The answers of Helm and the runs of Radar, of Beacon and of your own agents use the plan that is still below 85%. Some work can only be done by Claude Code, so it waits for your Claude plan: the runs of Signal, each run for a project that is a website, and each run in a repo with files that <a href="/docs/what-a-job-can-touch#agy">agy would run by itself</a>. A run of Beacon then leaves out <a href="#new-pages">the look for new pages</a>, until its next run.</li>
-        <li><strong>A task needs both plans.</strong> One model writes a change and <a href="#second">another one reads it</a>. So Helm gives Forge and Beacon no task while one of the two plans is at 85% or more, and does not go on with <a href="#cut-off">work that was cut off</a>. With one tool, the plan of that tool decides.</li>
+        <li><strong>Other plans can take over.</strong> Helm, Radar, Beacon and your own agents use the plans that have enough left. Web jobs still wait for Claude Code. Codex gives no weekly percentage, so the 85% pause cannot apply to Codex.</li>
+        <li><strong>Changes need a reviewer.</strong> When several tools are ready, Helm waits until two plans have enough left for one to write a change and <a href="#second">another to read it</a>. With one tool, the plan of that tool decides.</li>
         <li><strong>The screens say what waits, and until when.</strong> When everything waits, the screen of Helm says at “Next look” when it goes on, and how much is used. When only a part waits, it names that part, such as “Claude’s weekly limit is 87% used. Helm gives Forge no task before Monday at 09:00.” The switch of each agent that waits says the same.</li>
         <li><strong>GritShip can know the share too late.</strong> <a href="/docs/connect-an-ai#checks">Claude Code says it only with a job.</a> So after a start of GritShip the share of your Claude plan is not known until the first job of Claude Code, and Helm starts work until then. What you use in Claude Code outside GritShip shows only with the next job, too. Work that begins below 85% can also go past it. While the share of a plan is not known, Helm holds nothing back for it.</li>
         <li><strong>A new project is read all the same,</strong> because you added it. The first runs of its agents wait.</li>
@@ -355,7 +355,7 @@
         </div>
         <div>
           <dt>“Helm answered under 2 tasks, with Claude Code.”</dt>
-          <dd>A round. On the screen of Helm, each round is one short line with its time, and opens to this text when you press it. It names the tool, which is Claude Code or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way, and so does the name of each agent of your own that Helm had run. A round in which something failed has the label “Something failed”.</dd>
+          <dd>A round. On the screen of Helm, each round is one short line with its time, and opens to this text when you press it. It names the tool, which is Claude Code, Codex or Gemini through agy. “It had Radar run” follows when Helm started a run, with the number of tasks that Radar added. “Helm had Beacon run” and “Helm had Signal run” follow in the same way, and so does the name of each agent of your own that Helm had run. A round in which something failed has the label “Something failed”.</dd>
         </div>
         <div>
           <dt>“No AI could do the work of Helm now.”</dt>
@@ -536,7 +536,7 @@
       <h3 id="second">The second reading</h3>
       <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what you and Helm wrote under it, how the checks ended, and the whole change since the work on the task began, as git shows it: the code first, then the tests. It gets only the names of a lockfile, of a file that is there to hold secrets, and of a file that is no text. It also gets lines from other files that use what the change altered. It does not get what the agent that made the change said of it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
       <ul>
-        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Code review”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
+        <li><strong>A model that did not write the change.</strong> GritShip asks another provider to review the change first. For example, Claude Code can review what Codex wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Code review”</a>. With one tool, or when the others cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
         <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
         <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Forge corrects nothing more, also when a check fails then.</li>
         <li><strong>The corrected change is read too.</strong> A second model reads it before GritShip pushes it by itself. When that reading finds something, the change waits for you, and the task lists what it found. GritShip leaves this reading out where it decides nothing, because the change waits for you anyway: a check fails, <a href="#first">something else holds the change back</a>, or Forge left a point of the reader uncorrected. The task then says “Nobody read the corrected change.”</li>
@@ -1039,7 +1039,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“Claude Code did the last run of Beacon, on 25 December 2026 at 10:02, and added 2 tasks.”</dt>
-          <dd>The screen names the tool, which is Claude Code or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing adds no task, and that is a good run too.</dd>
+          <dd>The screen names the tool, which is Claude Code, Codex or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing adds no task, and that is a good run too.</dd>
         </div>
         <div>
           <dt>“The run of Beacon of 25 December 2026 at 10:02 added no task.”</dt>
@@ -1093,7 +1093,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“Claude Code did the last run, on 24 December 2026 at 18:20, and added 3 tasks.”</dt>
-          <dd>The screen names the tool, which is Claude Code or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing new adds no task, and that is a good run too.</dd>
+          <dd>The screen names the tool, which is Claude Code, Codex or Gemini through agy, and the time on your Mac. After that it quotes one sentence in which the AI says what it found. A run that found nothing new adds no task, and that is a good run too.</dd>
         </div>
         <div>
           <dt>“Radar got 3 security advisories about the packages of the lockfile.”</dt>
@@ -1133,7 +1133,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“Only Claude Code can read a website, and Claude Code is not ready.”</dt>
-          <dd>The project is a website, and only agy is connected.</dd>
+          <dd>The project is a website and needs Claude Code.</dd>
         </div>
         <div>
           <dt>“GritShip has not read this project yet.”</dt>

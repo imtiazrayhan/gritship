@@ -16,6 +16,24 @@ afterEach(() => {
 });
 
 describe('usage', () => {
+  it('adds Codex to counts from a previous release and keeps the per-project totals', () => {
+    const root = temp();
+    const now = new Date(2026, 11, 25, 12);
+    fs.writeFileSync(
+      path.join(root, 'usage.json'),
+      JSON.stringify({ days: { '2026-12-25': { runs: 1, byEngine: { claude: 1, agy: 0 } } } }),
+    );
+    recordUsage(
+      { engine: 'codex', project: 'demo', usage: { input: 20, cached: 7, output: 5 } },
+      root,
+      now,
+    );
+    const counts = usageSummary(root, now);
+    expect(counts.today.byEngine).toEqual({ claude: 1, agy: 0, codex: 1 });
+    expect(counts.week.runs).toBe(2);
+    expect(counts.byProject['demo']?.byEngine.codex).toBe(1);
+  });
+
   it('returns zeroed summary when no usage has been recorded or file is corrupt', () => {
     const root = temp();
     const empty = usageSummary(root, new Date(2026, 11, 25));
@@ -77,14 +95,14 @@ describe('usage', () => {
       input: 1500,
       cached: 4500,
       output: 500,
-      byEngine: { claude: 1, agy: 1 },
+      byEngine: { claude: 1, agy: 1, codex: 0 },
     });
     expect(summary.week).toEqual({
       runs: 3,
       input: 3500,
       cached: 5500,
       output: 900,
-      byEngine: { claude: 2, agy: 1 },
+      byEngine: { claude: 2, agy: 1, codex: 0 },
     });
     expect(summary.byProject['alpha']).toMatchObject({ runs: 2, input: 1500 });
     expect(summary.byProject['beta']).toMatchObject({ runs: 1, input: 2000 });

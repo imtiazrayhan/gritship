@@ -53,7 +53,17 @@ import type {
 } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
-import { engineFor, fits, isRecord, Later, not, type EngineName, type Schema } from './ask';
+import {
+  ENGINES,
+  isEngine,
+  engineFor,
+  fits,
+  isRecord,
+  Later,
+  not,
+  type EngineName,
+  type Schema,
+} from './ask';
 import { write } from './atomic';
 import { told as directed } from './direct';
 import { LEFT_OUT, withScope } from './exec';
@@ -171,7 +181,7 @@ const SAVED: Schema = {
     defect: { type: 'boolean' },
     id: { type: 'integer' },
     added: text,
-    by: { type: 'string', enum: ['agy', 'claude', 'you'] },
+    by: { type: 'string', enum: [...ENGINES, 'you'] },
     // Read by `markOf`.
     agent: {},
     // Read by `load`. Whatever it holds, the task counts as one that strangers had a part in.
@@ -445,7 +455,7 @@ export function ranOf(value: unknown): Ran | null {
   const { at, by, added, summary, why, detail } = value;
   if (!isDate(at)) return null;
   if (value['ok'] === true) {
-    if (by !== 'agy' && by !== 'claude') return null;
+    if (!isEngine(by)) return null;
     if (typeof added !== 'number' || !Number.isInteger(added) || added < 0) return null;
     return {
       ok: true,
@@ -600,7 +610,7 @@ function readingOf(value: unknown): Reading | Unread | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
   const { at, by, why } = value;
   if (value['read'] === true) {
-    if (by !== 'agy' && by !== 'claude') return null;
+    if (!isEngine(by)) return null;
     const found = (Array.isArray(value['found']) ? (value['found'] as unknown[]) : [])
       .map((one) => lines(one, 600))
       .filter(Boolean)
@@ -780,7 +790,7 @@ export function forgedOf(value: unknown): Forged | null {
   if (!isDate(at)) return null;
   const worker = value['worker'] === 'beacon' ? ({ worker: 'beacon' } as const) : {};
   if (value['ok'] === true) {
-    if (by !== 'agy' && by !== 'claude') return null;
+    if (!isEngine(by)) return null;
     const files: Filed[] = [];
     for (const one of Array.isArray(value['files']) ? (value['files'] as unknown[]) : []) {
       const name = isRecord(one) ? one['path'] : null;
@@ -896,7 +906,7 @@ function savedOf(raw: string): Saved | null {
       return null;
     }
     if (!isDate(added)) return null;
-    if (by !== 'agy' && by !== 'claude' && by !== 'you') return null;
+    if (!isEngine(by) && by !== 'you') return null;
     const task: Task = { id, ...words, added, by };
     if (one['agent'] !== undefined) {
       const mark = markOf(one['agent']);
@@ -1882,7 +1892,7 @@ export function mending(
   name: unknown,
   script: string,
   out: string | null,
-  by: 'agy' | 'claude',
+  by: EngineName,
   root = projectsRoot,
 ): boolean {
   const project = find(name, root);

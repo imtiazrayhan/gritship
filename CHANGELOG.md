@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Connect OpenAI’s Codex CLI with your ChatGPT sign-in. Choose **Use Codex** in **AI tools** to give it repository work, including chat, changes and review. GritShip counts runs and tokens locally. Web jobs still use Claude Code.
+
 ## 0.5.0 - 2026-12-27
 
 ### Added

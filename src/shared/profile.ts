@@ -1,5 +1,6 @@
 // What the app's main process and its page tell each other about the reading of a project.
 // Types only: the page gets no code from here.
+import type { EngineName } from './ai';
 
 /** The agents that come with the app. */
 export type AgentId = 'board' | 'coder' | 'growth' | 'outreach';
@@ -37,7 +38,7 @@ export interface Profile {
   /** When the project was read, as an ISO date. */
   read: string;
   /** The tool that read it. */
-  by: 'agy' | 'claude';
+  by: EngineName;
   /** True when the user changed the words after the reading. */
   corrected: boolean;
 }

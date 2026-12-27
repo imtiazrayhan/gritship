@@ -1,6 +1,7 @@
 // What the app's main process and its page tell each other about the board of a project: its
 // tasks, the run of Radar that adds them, and what the owner does with them. Types only: the
 // page gets no code from here.
+import type { EngineName } from './ai';
 import type { Unfetched } from './mail';
 import type { Load, Speed } from './speed';
 
@@ -321,7 +322,7 @@ export type Unread = { read: false; at: string; why: 'later' | 'failed'; detail:
 export interface Reading {
   read: true;
   at: string;
-  by: 'agy' | 'claude';
+  by: EngineName;
   /** What it found wrong, the most important first. Empty when it found nothing. */
   found: string[];
   /**
@@ -394,7 +395,7 @@ export type Forged =
   | {
       ok: true;
       at: string;
-      by: 'agy' | 'claude';
+      by: EngineName;
       /** Which agent made this change. Omitted when Forge did. */
       worker?: Worker;
       /** The branch and the folder that hold the change. They are shown, and never used as a path. */
@@ -480,7 +481,7 @@ export interface Task {
   /** When it was added, as an ISO date. The tasks of one run have the same one as that run. */
   added: string;
   /** The tool that wrote it, or `you` for a task that the owner added. */
-  by: 'agy' | 'claude' | 'you';
+  by: EngineName | 'you';
   /**
    * The agent that filed it: `growth` is the id of Beacon, and an agent of the owner's own has a
    * number and a name. Not there on a task of Radar, of Helm or of the owner.
@@ -616,7 +617,7 @@ export type Ran =
   | ({
       ok: true;
       at: string;
-      by: 'agy' | 'claude';
+      by: EngineName;
       added: number;
       summary: string;
     } & Records)

@@ -1953,6 +1953,19 @@ describe('the second reading', () => {
     expect(known('thing', at.root)).toEqual({ task: null, step: null });
   });
 
+  it('keeps a Codex change and asks another provider to read it first', async () => {
+    const at = projects();
+    const ai = acts({ edit: fixLink, by: 'codex' }, { value: fine, by: 'agy' });
+    await work('thing', 1, {
+      root: at.root,
+      models: async () => ({ coder: ['codex'], reviewer: ['codex', 'gemini-4-neon-high'] }),
+      ask: ai.ask,
+      check: inTurn(passed).check,
+    });
+    expect(ai.jobs[1]?.model).toEqual(['gemini-4-neon-high', 'codex']);
+    expect(at.task(1)?.forged).toMatchObject({ by: 'codex', review: read({ by: 'agy' }) });
+  });
+
   it('asks the tool that wrote the change last', async () => {
     const at = projects();
     const ai = acts({ edit: fixLink, by: 'claude' }, { value: fine, by: 'agy' });

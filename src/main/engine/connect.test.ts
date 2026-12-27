@@ -11,6 +11,7 @@ import {
   aiState,
   bySelf,
   claudeState,
+  codexState,
   geminiWeek,
   heldRun,
   heldTask,
@@ -498,6 +499,72 @@ describe('a limit that is used up', () => {
   });
 });
 
+describe('Codex readiness', () => {
+  const flags =
+    '--json --output-schema --sandbox --ephemeral --ignore-user-config --ignore-rules --no-read-memories --no-subagents --web-search --disable';
+  function bins(login = 'Logged in using ChatGPT', help = flags) {
+    const { bin } = program('codex', [
+      '--version) echo codex-cli 0.180.0;;',
+      'exec) test "$2" = "--help" && echo "' + help + '";;',
+      'login) test "$2" = status && echo "' + login + '" >&2;;',
+    ]);
+    return {
+      claude: '/no/claude',
+      agy: '/no/agy',
+      codex: bin,
+      node: process.execPath,
+      enabled: true,
+    };
+  }
+
+  it('requires an explicit choice and rechecks it for a job', async () => {
+    const open = bins();
+    const off = { ...open, enabled: false };
+    const state = temp('gritship-state-');
+    expect((await aiState(off, state)).codex).toMatchObject({
+      enabled: false,
+      ready: false,
+      signedIn: true,
+    });
+    expect(await modelsNow(off, state)).toBeNull();
+    const now = await aiState(open, state);
+    expect(now.codex).toMatchObject({ enabled: true, ready: true, version: '0.180.0' });
+    expect(now.models).toEqual({ board: ['codex'], coder: ['codex'], reviewer: ['codex'] });
+    expect(await modelsNow(open, state)).toEqual(now.models);
+    expect(await modelsNow(off, state)).toBeNull();
+  });
+
+  it('refuses an API login, an unknown answer, old flags and missing programs without showing private output', async () => {
+    const api = await codexState(bins('Logged in using an API key - sensitive'));
+    expect(api).toMatchObject({ signedIn: false, ready: false, said: null });
+    expect(JSON.stringify(api)).not.toContain('sensitive');
+    expect(await codexState(bins('unknown account'))).toMatchObject({
+      signedIn: null,
+      ready: false,
+    });
+    expect(await codexState(bins('Not logged in'))).toMatchObject({
+      signedIn: false,
+      ready: false,
+    });
+    expect(await codexState(bins(undefined, '--json'))).toMatchObject({
+      current: false,
+      ready: false,
+    });
+    expect((await codexState({ ...bins(), node: null })).ready).toBe(false);
+    expect((await codexState({ ...bins(), codex: null })).version).toBeNull();
+  });
+
+  it('uses Codex first and prefers a separate reviewer', () => {
+    expect(modelsFor(true, true, true)).toEqual({
+      board: ['codex', 'gemini-4-neon-medium', 'claude-sonnet-5-6'],
+      coder: ['codex', 'gemini-4-neon-high', 'claude-opus-5-6'],
+      reviewer: ['claude-opus-5-6', 'gemini-4-neon-high', 'codex'],
+    });
+    expect(modelsFor(false, true, true)?.reviewer).toEqual(['gemini-4-neon-high', 'codex']);
+    expect(modelsFor(true, false, true)?.reviewer).toEqual(['claude-opus-5-6', 'codex']);
+  });
+});
+
 describe('modelsFor', () => {
   it('gives no models while no tool is ready', () => {
     expect(modelsFor(false, false)).toBeNull();
@@ -968,6 +1035,19 @@ describe('the part of a weekly limit that is left to the owner', () => {
     noteReady(plans.claude !== undefined, plans.agy !== undefined, now.getTime());
   };
   const both = ['claude', 'agy'] as const;
+
+  it('can spare a third plan when two tools can still write and review', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    say({ claude: 90, agy: 10 });
+    noteReady(true, true, now.getTime(), true);
+    expect(heldTask(now)).toBeNull();
+    expect(bySelf(() => spare(['codex', 'gemini-a', 'claude-b']))).toEqual(['codex', 'gemini-a']);
+    say({ claude: 90, agy: 88 }, { claude: on(30), agy: on(29) });
+    noteReady(true, true, now.getTime(), true);
+    expect(heldTask(now)?.until).toBe(on(29));
+    expect(heldRun(['claude', 'agy', 'codex'], now)).toBeNull();
+  });
 
   afterEach(() => {
     say({});

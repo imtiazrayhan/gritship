@@ -8,6 +8,7 @@ import type { Project } from '../../shared/project';
 import { acts } from './acting';
 import { agy, proven, unfit } from './agy';
 import {
+  isEngine,
   ask,
   engineFor,
   fits,
@@ -20,7 +21,9 @@ import {
   type Schema,
 } from './ask';
 import { write } from './atomic';
+import { readPrefs } from '../prefs';
 import { claude } from './claude';
+import { codex, unfit as noCodex } from './codex';
 import { modelsNow, noteSpent, noteWeek, spare, spent } from './connect';
 import { currentScope, withScope } from './exec';
 import { list, projectsRoot, refresh } from './project';
@@ -210,7 +213,7 @@ export function load(folder: string): Profile | null {
   // 0.2.0 kept a key that the model quoted. What the user wrote stays as it is.
   const said = words(corrected === true ? saved : redacted(saved));
   if (!said || typeof read !== 'string' || Number.isNaN(Date.parse(read))) return null;
-  if (by !== 'agy' && by !== 'claude') return null;
+  if (!isEngine(by)) return null;
   return { ...said, read, by, corrected: corrected === true };
 }
 
@@ -291,9 +294,13 @@ export const live =
     // The work that asks is the work of one project, and the skill of the job says whose it is.
     const project = currentScope();
     return ask(job, {
-      engines: { claude, agy },
-      unfit: async (engine, asked) =>
-        engine === 'agy' ? (unfit(asked) ?? (await proven())) : null,
+      engines: { claude, agy, codex },
+      unfit: async (engine, asked) => {
+        if (engine === 'agy') return unfit(asked) ?? (await proven());
+        // The owner can switch Codex off while a change is waiting for its checks.
+        if (engine === 'codex') return readPrefs().codex ? noCodex(asked) : 'Codex is off';
+        return null;
+      },
       down: {},
       keep: remember,
       log: (message) => console.log(`${who}: ${message}`),
@@ -328,7 +335,7 @@ async function once(project: Project, folder: string, { models, ask, refresh }: 
   try {
     const all = await models();
     if (!all?.length) return no('ai');
-    // agy cannot fetch a page when it runs unattended, so a website is read by Claude Code.
+    // Only Claude Code can restrict a web fetch to the hosts of this project.
     const able = project.repo ? all : all.filter((model) => engineFor(model) === 'claude');
     if (!able.length) return no('web');
 

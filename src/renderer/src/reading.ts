@@ -1,5 +1,5 @@
 // What the screen of one project says. Words only, so they can be tested without a window.
-import type { AiState } from '../../shared/ai';
+import type { AiState, EngineName } from '../../shared/ai';
 import type { Profile, Unread } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { dated, GONE } from './adding';
@@ -11,6 +11,8 @@ const NO_AI = 'No AI tool is ready. Open the AI tools in Settings and connect on
 export function blocked(project: Project, ai: AiState): string | null {
   if (!ai.models) return NO_AI;
   if (!project.repo && !ai.claude.ready) {
+    if (ai.codex?.ready)
+      return 'Only Claude Code can read a website, and Claude Code is not ready.';
     return 'Only Claude Code can read a website, and Claude Code is not ready. agy cannot read the web when it runs by itself.';
   }
   return null;
@@ -59,9 +61,14 @@ export function trouble(why: Unread, detail: string | null): string {
   }
 }
 
+export function toolName(by: EngineName, gemini = 'Gemini, through agy,'): string {
+  if (by === 'agy') return gemini;
+  return by === 'codex' ? 'Codex' : 'Claude Code';
+}
+
 /** Which tool read the project, and when. `zone` is the time zone of the date: the Mac's own without it. */
 export function byline(profile: Profile, zone?: string): string {
-  const tool = profile.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
+  const tool = toolName(profile.by);
   const changed = profile.corrected ? ' You changed the description afterwards.' : '';
   return `${tool} read this project on ${dated(profile.read, zone)}.${changed}`;
 }

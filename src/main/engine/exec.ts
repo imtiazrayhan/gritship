@@ -12,6 +12,24 @@ import { redact } from './redact';
  */
 export const PLACES = ['/opt/homebrew/bin', '/usr/local/bin'];
 
+/** Finds a program: on the PATH of the app first, then in the usual places. */
+export function findProgram(
+  name: string,
+  dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
+): string | null {
+  for (const dir of dirs) {
+    if (!path.isAbsolute(dir)) continue;
+    const file = path.join(dir, name);
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      if (fs.statSync(file).isFile()) return file;
+    } catch {
+      // Not in this folder.
+    }
+  }
+  return null;
+}
+
 export interface ExecOptions {
   /** The folder the program runs in. */
   cwd?: string;

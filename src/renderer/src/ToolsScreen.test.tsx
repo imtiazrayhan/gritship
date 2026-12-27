@@ -45,6 +45,52 @@ const none: AiState = {
   models: null,
 };
 
+describe('Codex setup', () => {
+  const codex = {
+    version: '0.180.0',
+    current: true,
+    node: true,
+    signedIn: true,
+    said: null,
+    ready: false,
+    enabled: false,
+  };
+  it('explains how to connect with ChatGPT and only offers to start when signed in', () => {
+    expect(drawn({ ai: { ...none, codex: { ...codex, version: null } } })).toContain(
+      'npm install -g @openai/codex',
+    );
+    const out = drawn({ ai: { ...none, codex: { ...codex, signedIn: false } } });
+    expect(out).toContain('codex login');
+    expect(out).not.toContain('Use Codex');
+    expect(drawn({ ai: { ...none, codex: { ...codex, current: false } } })).toContain(
+      'codex update',
+    );
+    expect(drawn({ ai: { ...none, codex: { ...codex, node: false } } })).toContain(
+      'Install Node.js',
+    );
+  });
+  it('lets the owner switch Codex on and off and continue with Codex alone', async () => {
+    const ask = vi.fn();
+    const ai = { ...none, codex };
+    const first = page.drawn(<ToolsScreen ai={ai} asking={null} said={null} ask={ask} />);
+    expect(first).toContain('including autopilot');
+    expect(first).not.toContain('Open projects');
+    await page.press('Use Codex');
+    expect(ask).toHaveBeenCalledWith('enableCodex');
+    const ready = {
+      ...ai,
+      codex: { ...codex, enabled: true, ready: true },
+      models: { board: ['codex'], coder: ['codex'], reviewer: ['codex'] },
+    };
+    const html = page.drawn(<ToolsScreen ai={ready} asking={null} said={null} ask={ask} />);
+    expect(html).toContain('Open projects');
+    expect(html).toContain('Codex (default)');
+    expect(html).toContain('Web jobs wait for Claude Code');
+    await page.press('Turn off Codex');
+    expect(ask).toHaveBeenCalledWith('disableCodex');
+  });
+});
+
 describe('Command', () => {
   it('says that it copied only what it copied', async () => {
     const writeText = vi.fn(() => Promise.resolve());
@@ -191,11 +237,19 @@ describe('ToolsScreen', () => {
   });
 
   it('counts tokens in millions from the number that rounds to a full one', () => {
-    const none = { runs: 0, input: 0, cached: 0, output: 0, byEngine: { claude: 0, agy: 0 } };
+    const none = {
+      runs: 0,
+      input: 0,
+      cached: 0,
+      output: 0,
+      byEngine: { claude: 0, agy: 0, codex: 0 },
+    };
     const week = { ...none, runs: 1, input: 999_949, cached: 999_950, output: 1_000_000 };
 
     const html = drawn({ usage: { today: none, week, byProject: {} } });
 
+    const day = { ...week, byEngine: { ...week.byEngine, codex: 1 } };
+    expect(drawn({ usage: { today: day, week: day, byProject: {} } })).toContain('1 Codex');
     expect(html).toContain('999.9k in · 1.0M out');
     expect(html).toContain('1.0M cached');
     expect(html).not.toContain('1000.0k');
@@ -204,13 +258,19 @@ describe('ToolsScreen', () => {
   it('displays local AI plan usage when runs have occurred in the last 7 days', () => {
     const html = drawn({
       usage: {
-        today: { runs: 2, input: 1500, cached: 4500, output: 500, byEngine: { claude: 1, agy: 1 } },
+        today: {
+          runs: 2,
+          input: 1500,
+          cached: 4500,
+          output: 500,
+          byEngine: { claude: 1, agy: 1, codex: 0 },
+        },
         week: {
           runs: 5,
           input: 12500,
           cached: 37500,
           output: 2400,
-          byEngine: { claude: 3, agy: 2 },
+          byEngine: { claude: 3, agy: 2, codex: 0 },
         },
         byProject: {
           thing: {
@@ -218,7 +278,7 @@ describe('ToolsScreen', () => {
             input: 12500,
             cached: 37500,
             output: 2400,
-            byEngine: { claude: 3, agy: 2 },
+            byEngine: { claude: 3, agy: 2, codex: 0 },
           },
         },
       },

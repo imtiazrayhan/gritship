@@ -1,5 +1,5 @@
 import type { Action } from '../../shared/acting';
-import type { Week } from '../../shared/ai';
+import type { EngineName, Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
 import { redacted } from './redact';
 import { guided, lend, type Lent, type Skill } from './skill';
@@ -25,8 +25,10 @@ export class Later extends Error {
   until?: string;
 }
 
-/** The tool that does a job: `agy` is Google's Antigravity tool, `claude` is Claude Code. */
-export type EngineName = 'agy' | 'claude';
+export type { EngineName };
+export const ENGINES = ['agy', 'claude', 'codex'] as const;
+export const isEngine = (value: unknown): value is EngineName =>
+  ENGINES.some((name) => name === value);
 
 /** A JSON Schema, as far as the answers here use one. */
 export interface Schema {
@@ -212,8 +214,9 @@ const DOWN: Record<Out, string> = {
   service: 'its service did not answer earlier in this run',
 };
 
-/** Gemini models run through agy, and all other models through Claude Code. */
+/** Codex chooses its own default model for the signed-in account. */
 export function engineFor(model: string): EngineName {
+  if (model === 'codex') return 'codex';
   return model.startsWith('gemini-') ? 'agy' : 'claude';
 }
 

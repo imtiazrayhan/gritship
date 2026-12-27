@@ -1,6 +1,8 @@
 // What the app's main process and its page tell each other about the AI tools.
 // Types only: the page gets no code from here.
 
+export type EngineName = 'agy' | 'claude' | 'codex';
+
 /** How much of the weekly limit of a plan is used, as the tool of that plan said it. */
 export interface Week {
   /** The share that is used, in percent: a whole number from 0 to 100. */
@@ -33,6 +35,13 @@ export interface ClaudeState extends ToolState {
   plan: string | null;
 }
 
+export interface CodexState extends ToolState {
+  /** True only after the owner chose to give jobs to ChatGPT. */
+  enabled: boolean;
+  current: boolean;
+  node: boolean;
+}
+
 export interface AgyState extends ToolState {
   /** true: this version kept to its limits in the test. false: it broke one. null: not tested. */
   limits: boolean | null;
@@ -48,6 +57,7 @@ export type Models = Record<Role, string[]>;
 export interface AiState {
   claude: ClaudeState;
   agy: AgyState;
+  codex?: CodexState;
   /** Null while no tool is ready. */
   models: Models | null;
 }

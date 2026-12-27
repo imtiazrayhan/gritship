@@ -14,7 +14,7 @@ const src = fileURLToPath(new URL('../src', import.meta.url));
 /** The modules that reach nobody. One that is not here is a way out until somebody judged it. */
 const QUIET = new Set([
   ...['node:async_hooks', 'node:child_process', 'node:crypto', 'node:fs', 'node:os', 'node:path'],
-  ...['node:stream', 'node:events', 'node:url', 'node:util'],
+  ...['node:stream', 'node:events', 'node:url', 'node:util', 'node:readline'],
   ...['react', 'react-dom', 'react-dom/client'],
   // It draws a screen as a text, for the tests alone.
   'react-dom/server',
@@ -59,7 +59,7 @@ function waysOf(file: string): Set<string> {
 
 const files = fs
   .readdirSync(src, { recursive: true, encoding: 'utf8' })
-  .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+  .filter((file) => /\.(?:tsx?|mjs)$/.test(file) && !/\.test\.tsx?$/.test(file))
   .sort();
 
 describe('the ways out of the app to other computers', () => {
@@ -68,6 +68,7 @@ describe('the ways out of the app to other computers', () => {
     for (const file of files) for (const way of waysOf(file)) (found[way] ??= []).push(file);
 
     expect(files.length).toBeGreaterThan(100);
+    expect(files).toContain('main/engine/codexFiles.mjs');
     expect(found).toEqual({
       // Pulse sends a signed assertion to Google OAuth and a read-only query to Google Search Console.
       // Both hosts are fixed and neither request follows redirects. Other uses are Resend, GitHub and autocomplete.

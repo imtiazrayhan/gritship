@@ -3,11 +3,9 @@
 // sign-in. This is all that GritShip has gh write: it merges nothing, closes nothing and writes
 // no comment. What gh reads for the agents is in github.ts. No AI is asked, and no AI can start
 // gh.
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import type { Opened, Unopened } from '../../shared/board';
-import { exec, PLACES, type ExecOptions } from './exec';
+import { exec, findProgram, type ExecOptions } from './exec';
 import { SSH } from './git';
 import { short } from './profile';
 
@@ -36,23 +34,7 @@ export const START: ExecOptions = {
   timeout: 60_000,
 };
 
-/** Finds gh, or another program: on the PATH of the app first, then in the usual places. */
-export function find(
-  dirs: readonly string[] = [...(process.env['PATH'] ?? '').split(':'), ...PLACES],
-  name = GH,
-): string | null {
-  for (const dir of dirs) {
-    if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, name);
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-      if (fs.statSync(file).isFile()) return file;
-    } catch {
-      // Not in this folder.
-    }
-  }
-  return null;
-}
+export const find = (dirs?: readonly string[], name = GH): string | null => findProgram(name, dirs);
 
 /** What a pull request is made from. */
 export interface Form {

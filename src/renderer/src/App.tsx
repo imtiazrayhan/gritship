@@ -12,7 +12,7 @@ import { ProjectsScreen } from './ProjectsScreen';
 import { hashOf, routeOf, screenOf, shown, type Route } from './route';
 import { Shell } from './Shell';
 import { Outside, Side } from './Sidebar';
-import { ToolsScreen } from './ToolsScreen';
+import { ToolsScreen, type ToolRequest } from './ToolsScreen';
 
 const LAST_PROJECT_KEY = 'gritship:last-project';
 
@@ -64,18 +64,21 @@ export function App() {
   const [fresh, setFresh] = useState<AiState | null>(null);
   // What the tools said last only stands in until they have answered this page.
   const ai = fresh ?? last;
-  const [asking, setAsking] = useState<'check' | 'test' | null>('check');
+  const [asking, setAsking] = useState<ToolRequest | null>('check');
   const [fault, setFault] = useState<string | null>(null);
   const [projects, setProjects] = useState<Shared[] | null>(null);
   const [unlisted, setUnlisted] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const ask = useCallback(async (what: 'check' | 'test') => {
+  const ask = useCallback(async (what: ToolRequest) => {
     setAsking(what);
     setFault(null);
     try {
       const tools = window.gritship.ai;
+      if (what === 'enableCodex' || what === 'disableCodex') {
+        await tools.codex(what === 'enableCodex');
+      }
       setFresh(await (what === 'test' ? tools.testAgy() : tools.state()));
     } catch (error) {
       setFault(`The tools could not be checked: ${words(error)}`);

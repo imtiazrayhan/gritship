@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readPrefs, setNotifications } from './prefs';
+import { readPrefs, setCodex, setNotifications } from './prefs';
 
 const made: string[] = [];
 const temp = () => {
@@ -16,6 +16,17 @@ afterEach(() => {
 });
 
 describe('prefs', () => {
+  it('opts into Codex only for a boolean yes and keeps that choice across notification changes', () => {
+    const root = temp();
+    expect(setCodex('true', root).codex).toBeUndefined();
+    setCodex(true, root);
+    expect(readPrefs(root)).toEqual({ notifications: true, codex: true });
+    setNotifications(false, root);
+    expect(readPrefs(root)).toEqual({ notifications: false, codex: true });
+    setCodex(false, root);
+    expect(readPrefs(root)).toEqual({ notifications: false });
+  });
+
   it('defaults notifications to enabled when no file exists or file is invalid', () => {
     const root = temp();
     expect(readPrefs(root)).toEqual({ notifications: true });

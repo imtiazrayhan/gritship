@@ -2,6 +2,7 @@
 // people who are worth one email: its drafts, the run that adds them, and what the owner does
 // with them. A run sends nothing. GritShip sends one draft at a time, when the owner asks for it
 // and has connected Gmail or Resend. Types only: the page gets no code from here.
+import type { EngineName } from './ai';
 import type { Service, Unposted } from './mail';
 
 /**
@@ -82,7 +83,7 @@ export interface Draft {
   /** When Signal proposed it, as an ISO date. The drafts of one run have the same one as that run. */
   added: string;
   /** The tool that found the person and wrote the draft. */
-  by: 'agy' | 'claude';
+  by: EngineName;
   /** Set when the owner sent or dismissed it. Not there while it waits. */
   closed?: Closed;
   /**
@@ -121,7 +122,7 @@ export type Sought =
       ok: true;
       at: string;
       /** The tool that did the job. */
-      by: 'agy' | 'claude';
+      by: EngineName;
       /** The drafts that the run added. */
       added: number;
       /** The people whom the AI named and GritShip did not take: on record already, against a rule, or one too many. */

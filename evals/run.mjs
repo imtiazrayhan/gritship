@@ -5,7 +5,7 @@
 //   node evals/run.mjs                      says what it would start
 //   node evals/run.mjs --start              plays the cases
 //   node evals/run.mjs --start radar-model  plays the cases that you name
-//     --tool claude    has Claude Code do the work, or agy
+//     --tool claude    choose claude, agy or codex
 //     --bare           leaves the guides out, to see what they are worth
 //     --held           plays the cases as well that are kept for the end of a change
 /* global console, process, URL */
@@ -27,8 +27,8 @@ const { values, positionals } = parseArgs({
     tool: { type: 'string' },
   },
 });
-if (values.tool && values.tool !== 'claude' && values.tool !== 'agy') {
-  console.error('--tool is claude or agy.');
+if (values.tool && !['claude', 'agy', 'codex'].includes(values.tool)) {
+  console.error('--tool is claude, agy or codex.');
   process.exit(1);
 }
 

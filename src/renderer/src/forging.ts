@@ -6,7 +6,7 @@ import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
 import { moment } from './planning';
-import { trouble } from './reading';
+import { toolName, trouble } from './reading';
 
 const label = (worker: Worker) => (worker === 'beacon' ? 'Beacon' : 'Forge');
 
@@ -117,7 +117,7 @@ export function outcome(did: Forged, zone?: string): string {
   const who = label(did.worker ?? 'forge');
   if (did.ok) {
     const all = did.files.length + did.more;
-    const tool = did.by === 'agy' ? 'Gemini, through agy' : 'Claude Code';
+    const tool = toolName(did.by, 'Gemini, through agy');
     const made = `${who} changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}.`;
     // The folder went when the task was closed. GitHub holds the branch.
     const where = did.cleared
@@ -360,7 +360,7 @@ export function unrevised(did: Forged | undefined, zone?: string): string | null
 }
 
 /** Which tool did a reading. */
-const toolOf = (by: Reading['by']) => (by === 'agy' ? 'Gemini through agy' : 'Claude Code');
+const toolOf = (by: Reading['by']) => toolName(by, 'Gemini through agy');
 
 /** What came of the reading of a corrected change. */
 function reread(again: Reading | Unread | undefined, zone?: string): string {

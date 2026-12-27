@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect an AI · GritShip docs</title>
-<meta name="description" content="The screen “AI tools” of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
+<meta name="description" content="The screen “AI tools” of GritShip: how it finds Claude Code, Codex CLI and Antigravity on your Mac, what “ready” means, and the limits test of agy.">
 <link rel="canonical" href="https://www.gritship.com/docs/connect-an-ai">
 <meta property="og:url" content="https://www.gritship.com/docs/connect-an-ai">
 <meta property="og:title" content="Connect an AI · GritShip docs">
-<meta property="og:description" content="The screen “AI tools” of GritShip: how it finds Claude Code and Google’s Antigravity tool on your Mac, what “ready” means, and the limits test of agy.">
+<meta property="og:description" content="The screen “AI tools” of GritShip: how it finds Claude Code, Codex CLI and Antigravity on your Mac, what “ready” means, and the limits test of agy.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -78,7 +78,8 @@
       <p class="lede">This is about the screen “AI tools”. GritShip does its work with an AI tool that is installed on your Mac, on your own plan. Nothing else opens until one tool is ready.</p>
 
       <nav class="toc" aria-label="On this page">
-        <a href="#tools">The two tools</a>
+        <a href="#tools">Supported tools</a>
+        <a href="#codex">Connect Codex CLI</a>
         <a href="#checks">What the app checks</a>
         <a href="#setup">Left to set up on this Mac</a>
         <a href="#limits-test">The limits test of agy</a>
@@ -86,20 +87,31 @@
         <a href="#account">What GritShip sees of your account</a>
       </nav>
 
-      <h2 id="tools">The two tools</h2>
-      <p>GritShip works with two AI tools. One is enough for a project with a repo. A project that is a website, and the runs of Signal, need Claude Code. With both, your Claude plan is spared.</p>
-      <div class="scroll" tabindex="0" role="region" aria-label="The two tools">
+      <h2 id="tools">Supported tools</h2>
+      <p>One tool is enough for a project with a repository. Website-only projects, Signal and Beacon’s web searches need Claude Code.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Supported tools">
         <table>
           <thead>
             <tr><th scope="col">Tool</th><th scope="col">Made by</th><th scope="col">Models</th><th scope="col">Reads the web</th></tr>
           </thead>
           <tbody>
             <tr><th scope="row">Claude Code</th><td>Anthropic</td><td>Claude</td><td>Yes</td></tr>
+            <tr><th scope="row">Codex CLI (source builds)</th><td>OpenAI</td><td>Codex default</td><td>No</td></tr>
             <tr><th scope="row">Antigravity (agy)</th><td>Google</td><td>Gemini</td><td>Not when it runs by itself</td></tr>
           </tbody>
         </table>
       </div>
-      <p>GritShip looks for each tool in the place where the tool’s own installer puts it: <code>~/.local/bin/claude</code> and <code>~/.local/bin/agy</code>. A tool that is installed somewhere else shows as not installed.</p>
+      <p>GritShip looks for <code>~/.local/bin/claude</code> and <code>~/.local/bin/agy</code>. It finds <code>codex</code> and <code>node</code> on your Terminal’s PATH or in the usual Homebrew folders.</p>
+
+      <h2 id="codex">Connect Codex CLI</h2>
+      <p>Codex is available when you <a href="https://github.com/imtiazrayhan/gritship">run GritShip from source</a>. The 0.5.0 release does not include it.</p>
+      <ol>
+        <li>Install Node.js. In Terminal, run <code>npm install -g @openai/codex</code>. If you already use Codex CLI, check for updates with <code>codex update</code>.</li>
+        <li>Run <code>codex login</code> and choose “Sign in with ChatGPT”. GritShip checks <code>codex login status</code>. An API-key login cannot be used.</li>
+        <li>Restart GritShip after installing the tools. Open “AI tools”, press “Check again”, then “Use Codex”. This opts in every project on this Mac, including autopilot. “Turn off Codex” stops new Codex jobs and lets running ones finish.</li>
+      </ol>
+      <p>Codex uses the default model for your account. The <a href="/docs/what-a-job-can-touch#codex">file tools for a Codex job</a> let it work with a repository. The request, files it reads and any GitHub or email context you enabled for the agent go to OpenAI.</p>
+      <p>“AI plan usage” counts Codex jobs and tokens. Codex does not report a weekly percentage with a job, so Helm cannot pause this plan at 85%. If Codex reports a usage limit, other ready providers go first for the next 10 minutes.</p>
 
       <h2 id="checks">What the app checks</h2>
       <p>When the app opens, each time you open this screen, and when you press “Check again”, GritShip asks each tool a few questions about itself. Each question gets 20 seconds, and is asked outside any project. The screen then shows each tool with the words “Ready” or “Not ready”.</p>
@@ -150,7 +162,7 @@
 
       <h3>When a tool is not ready</h3>
       <p>Below these rows the screen says what to do next. When that is a command, the screen shows it with a “Copy” button. Run the command in Terminal, then press “Check again”. While no tool is ready, GritShip also asks again by itself when you come back to its window.</p>
-      <p>A tool can also give no clear answer about the sign-in. The row then reads “No clear answer”, and the screen quotes what the tool said. Check again. If the answer stays the same, sign in in Terminal.</p>
+      <p>A tool can also give no clear answer about the sign-in. The row then reads “No clear answer”. For Claude Code and agy the screen also quotes what the tool said. Check again. If the answer stays the same, sign in in Terminal.</p>
       <p>While no tool is ready, the app shows only this screen. Once one is ready, “Projects” in the sidebar leads on. From then on the app starts with the project that was open last, or with “Projects”. “Open the AI tools” in the settings of a project brings you here again.</p>
 
       <h2 id="setup">Left to set up on this Mac</h2>
@@ -189,16 +201,16 @@
           <dd>For example, your Google plan is out of quota. Nothing is put down, and you can run the test again.</dd>
         </div>
       </dl>
-      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The same version, installed again, counts as a new one. Until the test has passed, Claude Code does all the work, on your Claude plan. When Claude Code is not ready, no work runs.</p>
+      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The same version, installed again, counts as a new one. Until the test passes, work goes to the other ready tools. If none is ready, work waits.</p>
       <p>GritShip tells you when an agy that had jobs waits for its test. The menu of its <a href="/docs/download#work">icon in the menu bar</a> then has the line “agy waits for its limits test”. When a job starts and agy is signed in, a notification says it too: once for each version, and once more after you quit GritShip and open it again. The switch “Desktop notifications” turns the notification off, and the line stays. A click on either one opens this screen. GritShip does not start the test for you, because it uses your Google plan.</p>
       <p>In one case the test starts without the button: there is a new version of agy between the moment that GritShip finds it ready and the moment that a job goes to it. A job of GritShip never makes agy update itself, but an agy that you use in Terminal can. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
-      <p>Once a tool is ready, the screen lists which models do which work, in the order that they are tried.</p>
+      <p>The screen lists the models in the order GritShip tries them. With Codex on, it goes first for repository work and last for review. With only Codex, it also reviews changes in a fresh job. The table shows the order with Codex off.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Which models do which work">
         <table>
           <thead>
-            <tr><th scope="col">Work</th><th scope="col">Both tools ready</th><th scope="col">Only Claude Code</th><th scope="col">Only agy</th></tr>
+            <tr><th scope="col">Work</th><th scope="col">Claude Code and agy</th><th scope="col">Only Claude Code</th><th scope="col">Only agy</th></tr>
           </thead>
           <tbody>
             <tr><th scope="row">Finding work</th><td><code>gemini-4-neon-medium</code>, then <code>claude-sonnet-5-6</code></td><td><code>claude-sonnet-5-6</code></td><td><code>gemini-4-neon-medium</code></td></tr>
@@ -208,11 +220,11 @@
         </table>
       </div>
       <ul>
-        <li>With both tools, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. The <a href="/docs/tasks#second">code review</a> goes to Claude Code first.</li>
+        <li>With Codex off and both other tools ready, Gemini goes first, to spare your Claude plan. Claude Code takes over when Gemini cannot do a job, and it does every job that reads the web. The <a href="/docs/tasks#second">code review</a> goes to Claude Code first.</li>
         <li>“Code review” goes the other way round. It is the second reading of a change: the change is read by a model that did not write it. With one tool, that tool reads its own change in a job of its own, and the task says so.</li>
         <li>A job moves to the next model when a model is out of quota, is unavailable, fails, answers in the wrong shape, or gives an answer that the job cannot use.</li>
         <li>When a tool said that the limit of your plan is used up, its models go last until the time at which that limit starts again. So a job does not begin with a tool that can do nothing now. GritShip keeps this in memory only.</li>
-        <li>With agy alone, a job that needs the web waits until Claude Code is connected.</li>
+        <li>Jobs that need the web wait for Claude Code.</li>
       </ul>
       <p>The models for “Finding work” <a href="/docs/read-a-project">read a project</a>, do the runs of <a href="/docs/tasks">Radar</a>, of <a href="/docs/tasks#beacon">Beacon</a> and of <a href="/docs/your-agents">your own agents</a>, do the jobs of <a href="/docs/tasks#helm">Helm</a>, and answer in <a href="/docs/chat">a chat</a>. Of these models, only the one of Claude Code does the runs of <a href="/docs/signal">Signal</a> and <a href="/docs/tasks#new-pages">the look of Beacon for new pages</a>, because both search the web. The models for “Writing changes” do the work of <a href="/docs/tasks#forge">Forge</a>, and of <a href="/docs/tasks#beacon">Beacon</a> on a content task. The models for “Code review” <a href="/docs/tasks#second">read a change of Forge</a> after its checks.</p>
 
@@ -222,8 +234,9 @@
         <li>From Claude Code, GritShip takes a yes or a no, and the name of your plan. It shows them on this screen and writes neither to a file.</li>
         <li>From a job of Claude Code, it also takes what Claude Code says there of the weekly limit of your plan: the share that is used, and when the limit starts again. It shows both on this screen and where Helm waits for the limit, writes neither to a file, and knows them no more after you quit.</li>
         <li>From agy, it takes whether the list of your quota came back, and from that list the weekly limit for the Gemini models. It shows that limit on this screen and where Helm waits for it, and writes it to no file. For its jobs, it uses a “signed in” again for 5 minutes, and writes that to no file either.</li>
-        <li>When a tool gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
-        <li>An API key in your environment is not used. A tool gets <a href="/docs/what-a-job-can-touch#every">a short, fixed list of names</a> out of your environment, and no other. <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> and what would have Claude Code work for another account or another provider are not among them. So the work goes to your plan, and none is billed to a key.</li>
+        <li>For Codex, GritShip keeps only your choice to use it and local usage counts. It never shows the raw login status.</li>
+        <li>When Claude Code or agy gives no clear answer, the screen quotes the last line that the tool said, cut to 200 letters. An email address in that line is replaced by “[email]”.</li>
+        <li>An API key in your environment is not used. A tool gets <a href="/docs/what-a-job-can-touch#every">a short, fixed list of names</a> out of your environment, and no other. <code>OPENAI_API_KEY</code>, <code>CODEX_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> and what would have Claude Code work for another account or another provider are not among them. So the work goes to your plan, and none is billed to a key.</li>
       </ul>
 
       <nav class="pager" aria-label="The page before and the page after">

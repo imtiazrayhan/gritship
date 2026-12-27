@@ -1,6 +1,6 @@
 // What the screen of the AI tools says about each tool. Words only, so they can be tested
 // without a window.
-import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
+import type { AgyState, AiState, ClaudeState, CodexState, Models, Week } from '../../shared/ai';
 import { weekly } from './planning';
 
 export interface Row {
@@ -116,8 +116,49 @@ export function agyCard(state: AgyState, zone?: string): Card {
   return card;
 }
 
-/** What the screen says below the two tools, and whether the user may go on. */
-export function outlook({ claude, agy }: AiState): { canContinue: boolean; note: string } {
+export function codexCard(state: CodexState): Card {
+  const card: Card = {
+    name: 'Codex CLI',
+    about: 'Use your ChatGPT plan for project work. Jobs can send code and task details to OpenAI.',
+    rows: [],
+    ready: state.ready,
+    todo: null,
+    command: null,
+    test: false,
+  };
+  if (state.version === null) {
+    card.rows.push({ label: 'Installed', value: 'No', ok: false });
+    card.todo = 'Install the OpenAI Codex CLI with Node.js and npm, then check again.';
+    card.command = 'npm install -g @openai/codex';
+  } else {
+    card.rows.push({ label: 'Installed', value: 'Version ' + state.version, ok: state.current });
+    card.rows.push({ ...signedInRow(state.signedIn), label: 'ChatGPT sign-in' });
+    if (!state.current) {
+      card.todo = 'Update Codex CLI to run restricted jobs, then check again.';
+      card.command = 'codex update';
+    } else if (!state.node) {
+      card.todo = 'Install Node.js for the file tools, then restart GritShip.';
+    } else if (!state.signedIn) {
+      card.todo =
+        'Run this command in Terminal, choose Sign in with ChatGPT, then check again. GritShip cannot use an API key.';
+      card.command = 'codex login';
+    } else {
+      card.todo = state.enabled
+        ? 'Codex goes first for new repository jobs. Turning it off leaves running jobs alone.'
+        : 'Turn on Codex to use it first for repository jobs across all projects, including autopilot.';
+    }
+  }
+  return card;
+}
+
+/** What the screen says below the tools, and whether the user may go on. */
+export function outlook({ claude, agy, codex }: AiState): { canContinue: boolean; note: string } {
+  if (codex?.ready) {
+    const review = claude.ready
+      ? 'Claude Code goes first for review and handles web jobs.'
+      : (agy.ready ? 'Gemini goes first for review. ' : '') + 'Web jobs wait for Claude Code.';
+    return { canContinue: true, note: 'Codex goes first for repository work. ' + review };
+  }
   if (claude.ready && agy.ready) {
     return {
       canContinue: true,
@@ -145,10 +186,11 @@ export const LEAD =
 
 /** The model that each kind of work goes to first, and the ones that take over when it cannot. */
 export function turns(models: Models): { work: string; first: string; then: string }[] {
+  const label = (model: string) => (model === 'codex' ? 'Codex (default)' : model);
   const line = (work: string, [first = '', ...rest]: string[]) => ({
     work,
-    first,
-    then: rest.join(', then '),
+    first: label(first),
+    then: rest.map(label).join(', then '),
   });
   return [
     line('Finding work', models.board),

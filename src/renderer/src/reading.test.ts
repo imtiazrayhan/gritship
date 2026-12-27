@@ -121,6 +121,9 @@ describe('trouble', () => {
 
 describe('byline', () => {
   it('names the tool that read the project, and the day', () => {
+    expect(byline({ ...profile, by: 'codex' }, 'UTC')).toBe(
+      'Codex read this project on 24 December 2026.',
+    );
     expect(byline(profile, 'UTC')).toBe('Claude Code read this project on 24 December 2026.');
     expect(byline({ ...profile, by: 'agy' }, 'UTC')).toBe(
       'Gemini, through agy, read this project on 24 December 2026.',

@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
-import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
+import type { AgyState, AiState, ClaudeState, CodexState, Models, Week } from '../../shared/ai';
 import type { Saving } from '../../shared/helm';
 import {
   agyBin,
@@ -13,9 +13,11 @@ import {
   tested,
   untried,
 } from './agy';
-import { engineFor, isRecord, type EngineName } from './ask';
+import { readPrefs } from '../prefs';
+import { ENGINES, engineFor, isRecord, type EngineName } from './ask';
 import { claudeBin, surroundings as claudeAround } from './claude';
-import { exec, halted, type ExecResult } from './exec';
+import { surroundings as codexAround } from './codex';
+import { exec, findProgram, halted, type ExecResult } from './exec';
 import { redact } from './redact';
 
 /** A tool that takes longer than this to answer a question about itself gets no answer. */
@@ -75,18 +77,22 @@ export function weekSeen(now = Date.now(), tool: EngineName = 'claude'): Week | 
  */
 const LEFT_FROM = 85;
 
-// Which tools were ready at the last look at both of them, and when that was.
+// Which tools were ready at the last check, and when that was.
 let ready: { tools: readonly EngineName[]; at: number } = { tools: [], at: 0 };
 
 /** Notes which tools are ready. */
-export function noteReady(claude: boolean, agy: boolean, now = Date.now()): void {
+export function noteReady(claude: boolean, agy: boolean, now = Date.now(), codex = false): void {
   ready = {
-    tools: [...(claude ? ['claude' as const] : []), ...(agy ? ['agy' as const] : [])],
+    tools: [
+      ...(claude ? ['claude' as const] : []),
+      ...(agy ? ['agy' as const] : []),
+      ...(codex ? ['codex' as const] : []),
+    ],
     at: now,
   };
 }
 
-/** When both tools were looked at last, in milliseconds. 0 before the first look. */
+/** When the tools were looked at last, in milliseconds. 0 before the first look. */
 export const lookedAt = (): number => ready.at;
 
 /** Whether so much of the week of a plan is used that the rest is for the owner. Unknown is no. */
@@ -127,7 +133,12 @@ export function heldTask(now: Date): Saving | null {
     ready.tools.filter((tool) => scarce(tool, now.getTime())),
     now.getTime(),
   );
-  return plans.length ? { plans: shares(plans), until: plans.at(-1)?.resets ?? null } : null;
+  // With three tools, two can still write and review while the third plan rests.
+  const available = ready.tools.length - plans.length;
+  const missing = Math.min(2, ready.tools.length) - available;
+  if (missing <= 0) return null;
+  const next = plans[missing - 1];
+  return { plans: shares(plans), until: next?.resets ?? null };
 }
 
 const alone = new AsyncLocalStorage<{ held?: readonly EngineName[] }>();
@@ -144,7 +155,7 @@ export function spare(models: readonly string[]): readonly string[] {
   const run = alone.getStore();
   if (!run) return models;
   // Once for a run, at its first job: one that has begun goes to its end.
-  const held = (run.held ??= (['claude', 'agy'] as const).filter((one) => scarce(one, Date.now())));
+  const held = (run.held ??= ENGINES.filter((one) => scarce(one, Date.now())));
   const left = models.filter((model) => !held.includes(engineFor(model)));
   return left.length ? left : models;
 }
@@ -363,42 +374,110 @@ async function agyReady(bin: string, state: string): Promise<boolean | null> {
   return version.code === 0 ? tested(state, bin)?.ok === true : null;
 }
 
-/**
- * Which models do which work, from the tools that are ready. With both, Gemini goes first to
- * spare the Claude plan, except for the second reading: a change is read by a model that did
- * not write it. With one tool, that tool does everything.
- */
-export function modelsFor(claude: boolean, agy: boolean): Models | null {
-  const gemini = { fast: 'gemini-4-neon-medium', strong: 'gemini-4-neon-high' };
-  const own = { fast: 'claude-sonnet-5-6', strong: 'claude-opus-5-6' };
-  if (claude && agy) {
-    return {
-      board: [gemini.fast, own.fast],
-      coder: [gemini.strong, own.strong],
-      reviewer: [own.strong, gemini.strong],
-    };
+interface Bins {
+  claude: string;
+  agy: string;
+  codex?: string | null;
+  node?: string | null;
+  enabled?: boolean;
+}
+
+// A packaged app learns the user's PATH after launch.
+const installed = (): Bins => ({
+  claude: claudeBin,
+  agy: agyBin,
+  codex: findProgram('codex'),
+  node: findProgram('node'),
+  enabled: readPrefs().codex === true,
+});
+
+/** Login status can contain part of an API key. Keep only the answer about ChatGPT. */
+export async function codexState(
+  { codex, node, enabled = false }: Bins = installed(),
+): Promise<CodexState> {
+  const base = {
+    version: null,
+    current: false,
+    signedIn: null,
+    said: null,
+    ready: false,
+    enabled,
+    node: !!node,
+  };
+  if (!codex || !fs.existsSync(codex)) return base;
+  const ask = (...args: string[]) => question(codex, args, codexAround());
+  const [version, help, auth] = await Promise.all([
+    ask('--version'),
+    ask('exec', '--help'),
+    ask('login', 'status'),
+  ]);
+  const current =
+    help.code === 0 &&
+    [
+      '--output-schema',
+      '--json',
+      '--sandbox',
+      '--ephemeral',
+      '--ignore-user-config',
+      '--ignore-rules',
+      '--no-read-memories',
+      '--no-subagents',
+      '--web-search',
+      '--disable',
+    ].every((flag) => help.out.includes(flag));
+  const status = (auth.err.trim() || auth.out.trim()).split('\n').at(-1)?.trim();
+  const signedIn =
+    auth.code === 0 && status === 'Logged in using ChatGPT'
+      ? true
+      : status === 'Not logged in' || status?.startsWith('Logged in using an API key')
+        ? false
+        : null;
+  return {
+    ...base,
+    version: versionIn(version.out),
+    current,
+    signedIn,
+    ready: enabled && !!node && current && signedIn === true,
+  };
+}
+
+/** Enabling Codex puts it first for project work. The reviewer prefers another tool. */
+export function modelsFor(claude: boolean, agy: boolean, codex = false): Models | null {
+  const board: string[] = [];
+  const coder: string[] = [];
+  if (codex) {
+    board.push('codex');
+    coder.push('codex');
   }
-  const only = claude ? own : agy ? gemini : null;
-  return only && { board: [only.fast], coder: [only.strong], reviewer: [only.strong] };
+  if (agy) {
+    board.push('gemini-4-neon-medium');
+    coder.push('gemini-4-neon-high');
+  }
+  if (claude) {
+    board.push('claude-sonnet-5-6');
+    coder.push('claude-opus-5-6');
+  }
+  return board.length ? { board, coder, reviewer: [...coder].reverse() } : null;
 }
 
-/** Both tools, each asked anew. For the page, and after the limits test. */
-export async function aiState(
-  bins = { claude: claudeBin, agy: agyBin },
-  state = agyStateDir,
-): Promise<AiState> {
-  const [claude, agy] = await Promise.all([claudeState(bins.claude), agyState(bins.agy, state)]);
-  noteReady(claude.ready, agy.ready);
-  return { claude, agy, models: modelsFor(claude.ready, agy.ready) };
+/** All tools, each asked anew. For the page, and after the limits test. */
+export async function aiState(bins = installed(), state = agyStateDir): Promise<AiState> {
+  const [claude, agy, codex] = await Promise.all([
+    claudeState(bins.claude),
+    agyState(bins.agy, state),
+    codexState(bins),
+  ]);
+  noteReady(claude.ready, agy.ready, Date.now(), codex.ready);
+  return { claude, agy, codex, models: modelsFor(claude.ready, agy.ready, codex.ready) };
 }
 
-let tell: (claude: boolean) => void = () => {};
+let tell: (claude: boolean, codex: boolean) => void = () => {};
 // The last version of agy that `tell` was called for.
 let told: string | null = null;
 
 /**
  * Has the app hear once of each version of agy that gets no jobs until it is tested, though one
- * before it had them. It also hears whether Claude Code is ready, and so does the work instead.
+ * before it had them. It also hears which other tools can take over.
  */
 export function onUntried(listener: typeof tell): void {
   tell = listener;
@@ -408,11 +487,13 @@ export function onUntried(listener: typeof tell): void {
  * The models for a job, from the tools that are ready now. It gives the models alone and no
  * state of the tools: without a question to agy there is no weekly limit to show.
  */
-export async function modelsNow(
-  bins = { claude: claudeBin, agy: agyBin },
-  state = agyStateDir,
-): Promise<Models | null> {
-  const [claude, agy] = await Promise.all([claudeState(bins.claude), agyReady(bins.agy, state)]);
+export async function modelsNow(bins = installed(), state = agyStateDir): Promise<Models | null> {
+  const [claude, agy, codex] = await Promise.all([
+    claudeState(bins.claude),
+    agyReady(bins.agy, state),
+    bins.enabled ? codexState(bins) : null,
+  ]);
+  const open = codex?.ready === true;
   // Without a clear answer of Claude Code, nobody can say who does the work. The next job looks
   // again.
   const clear = claude.version === null || claude.signedIn !== null;
@@ -420,11 +501,11 @@ export async function modelsNow(
   if (version && version !== told) {
     // Noted before anything else happens: two jobs can start at the same moment.
     told = version;
-    tell(claude.ready);
+    tell(claude.ready, open);
   }
   // Questions that the Stop button ended say nothing about the tools.
-  if (!halted()) noteReady(claude.ready, agy === true);
-  return modelsFor(claude.ready, agy === true);
+  if (!halted()) noteReady(claude.ready, agy === true, Date.now(), open);
+  return modelsFor(claude.ready, agy === true, open);
 }
 
 let testing: Promise<AiState> | null = null;
@@ -434,7 +515,7 @@ let testing: Promise<AiState> | null = null;
  * user's plan, so a second request while one runs gets the same run.
  */
 export function testAgy(
-  bins = { claude: claudeBin, agy: agyBin },
+  bins = installed(),
   state = agyStateDir,
   run?: Parameters<typeof proven>[2],
 ): Promise<AiState> {

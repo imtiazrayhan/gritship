@@ -18,7 +18,8 @@ import { Stopped, stopScope, withScope } from './exec';
 import type { Skill } from './skill';
 
 describe('engineFor', () => {
-  it('sends Gemini models to agy and every other model to Claude Code', () => {
+  it('routes Codex and Gemini explicitly and defaults to Claude Code', () => {
+    expect(engineFor('codex')).toBe('codex');
     expect(engineFor('gemini-4-neon-high')).toBe('agy');
     expect(engineFor('claude-opus-5-6')).toBe('claude');
     expect(engineFor('some-other-model')).toBe('claude');
@@ -122,8 +123,21 @@ describe('ask', () => {
     return keep;
   }
 
-  function io(engines: Io['engines'], extra: Partial<Io> = {}): Io {
-    return { engines, unfit: async () => null, down: {}, keep: folder(), log: () => {}, ...extra };
+  type TestEngines = Omit<Io['engines'], 'codex'>;
+  function io(engines: TestEngines, extra: Partial<Io> = {}): Io {
+    return {
+      engines: {
+        codex: async () => {
+          throw new Error('Unexpected Codex job');
+        },
+        ...engines,
+      },
+      unfit: async () => null,
+      down: {},
+      keep: folder(),
+      log: () => {},
+      ...extra,
+    };
   }
 
   const fails = (message: string) => async () => {
@@ -136,7 +150,7 @@ describe('ask', () => {
 
   it('passes on what the tool of a job does while it works, with the name of the tool', async () => {
     const heard: unknown[] = [];
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: async (j) => {
         j.acts?.({ does: 'reads', on: 'src/a.ts' });
         j.acts?.({ does: 'edits', on: 'src/a.ts' });
@@ -155,7 +169,7 @@ describe('ask', () => {
 
   it('gives the job to the first model, and says who answered', async () => {
     const calls: string[][] = [];
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: async (j) => (calls.push(['agy', j.model]), yes),
       claude: async (j) => (calls.push(['claude', j.model]), { value: { ok: false }, usage: null }),
     };
@@ -234,7 +248,7 @@ describe('ask', () => {
 
   it('does not ask an engine that cannot do the job', async () => {
     let asked = 0;
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: async () => (asked++, yes),
       claude: answers({ ok: true }),
     };
@@ -299,7 +313,7 @@ describe('ask', () => {
   it('asks a tool last whose limit is known to be used up', async () => {
     const asked: string[] = [];
     const note =
-      (does: () => Promise<Reply>): Io['engines']['agy'] =>
+      (does: () => Promise<Reply>): TestEngines['agy'] =>
       (j) => (asked.push(j.model), does());
     const spent = (engine: string) => engine === 'agy';
     const good = io({ agy: note(answers({ ok: true })), claude: note(answers({ ok: true })) });
@@ -344,7 +358,7 @@ describe('ask', () => {
 
   it('holds a limit without a time for used up for ten minutes, and keeps a time that it knows', async () => {
     const heard: [string, string | null][] = [];
-    const agy: Io['engines']['agy'] = async () => {
+    const agy: TestEngines['agy'] = async () => {
       throw Object.assign(new Later('agy failed: quota'), { out: 'limit' });
     };
     const run = io(
@@ -453,7 +467,7 @@ describe('ask', () => {
 
   it('puts the folder back before the next model starts', async () => {
     const events: string[] = [];
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: async () => {
         events.push('agy');
         throw new Later('agy gave no answer (exit 124)');
@@ -476,7 +490,7 @@ describe('ask', () => {
 
   it('asks only the first model when the folder cannot be remembered', async () => {
     let claudeAsked = 0;
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: fails('a'),
       claude: async () => (claudeAsked++, yes),
     };
@@ -493,7 +507,7 @@ describe('ask', () => {
   it('stops when the folder cannot be put back', async () => {
     let claudeAsked = 0;
     let freed = 0;
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: fails('a'),
       claude: async () => (claudeAsked++, yes),
     };
@@ -528,7 +542,7 @@ describe('ask', () => {
     const got: unknown[] = [];
     const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
     const usage = { input: 900, cached: 100, output: 40 };
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       // It failed after work that the plan of the owner paid for.
       agy: async () => {
         throw Object.assign(new Later('agy failed: no'), { usage });
@@ -548,7 +562,7 @@ describe('ask', () => {
   it('counts a run that failed without a word on what it took, and none for a tool that was not started', async () => {
     const got: unknown[] = [];
     const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: fails('agy gave no answer (exit 124): '),
       claude: answers({ ok: true }),
     };
@@ -569,7 +583,7 @@ describe('ask', () => {
     const got: unknown[] = [];
     const onUsage: Io['onUsage'] = (engine, usage) => void got.push([engine, usage]);
     const usage = { input: 900, cached: 100, output: 40 };
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       agy: async () => {
         stopScope('thing');
         throw Object.assign(new Later('agy gave no answer (exit 130): Stopped by user.'), {
@@ -590,7 +604,7 @@ describe('ask', () => {
     const got: unknown[] = [];
     const onWeek: Io['onWeek'] = (engine, week) => void got.push([engine, week]);
     const week = { used: 55, resets: '2026-12-27T02:00:00.000Z' };
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       // Not in the shape that was asked for. It took as much of the plan.
       claude: async () => ({ value: { ok: 'no' }, usage: null, week }),
       agy: async () => ({ value: { ok: true }, usage: null }),
@@ -608,7 +622,7 @@ describe('ask', () => {
     const got: unknown[] = [];
     const onWeek: Io['onWeek'] = (engine, week) => void got.push([engine, week]);
     const week = { used: 100, resets: '2026-12-27T02:00:00.000Z' };
-    const engines: Io['engines'] = {
+    const engines: TestEngines = {
       claude: async () => {
         throw Object.assign(new Later('Claude failed: Usage limit reached'), { week });
       },
@@ -670,7 +684,7 @@ describe('ask', () => {
     /** Engines that write down the job that each one got, and answer. */
     function seen() {
       const jobs: (Job & { model: string })[] = [];
-      const engines: Io['engines'] = {
+      const engines: TestEngines = {
         agy: async (j) => (jobs.push(j), yes),
         claude: async (j) => (jobs.push(j), yes),
       };
@@ -702,7 +716,7 @@ describe('ask', () => {
     it('writes the other files of the skill into a folder that the job may read, and removes it', async () => {
       const root = room();
       const held: string[] = [];
-      const engines: Io['engines'] = {
+      const engines: TestEngines = {
         agy: async ({ prompt, dirs = [] }) => {
           const folder = dirs[0] ?? '';
           held.push(
@@ -760,7 +774,7 @@ describe('ask', () => {
 
     it('gives the next model the files as they were, after a model that may change files failed', async () => {
       const read: string[] = [];
-      const engines: Io['engines'] = {
+      const engines: TestEngines = {
         agy: async ({ dirs = [] }) => {
           fs.writeFileSync(path.join(dirs[0] ?? '', 'references/pages.md'), 'Do something else.');
           fs.writeFileSync(path.join(dirs[0] ?? '', 'planted.md'), 'A new guide.');

@@ -41,6 +41,8 @@ export interface Bridge {
     state(): Promise<AiState>;
     /** Runs agy's limits test: six small jobs on the user's Google plan. */
     testAgy(): Promise<AiState>;
+    /** Choose whether repository jobs may use the ChatGPT plan on this Mac. */
+    codex(on: boolean): Promise<void>;
     /** What else is not in place on this Mac, such as a sign-in of gh. Nothing is changed. */
     missing(): Promise<Finding[]>;
   };

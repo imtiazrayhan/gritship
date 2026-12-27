@@ -7,6 +7,7 @@ import type { Project } from '../src/shared/project';
 import { agy, unfit } from '../src/main/engine/agy';
 import { ask, engineFor, type EngineName, type Io, type Usage } from '../src/main/engine/ask';
 import { claude } from '../src/main/engine/claude';
+import { codex } from '../src/main/engine/codex';
 import { modelsNow } from '../src/main/engine/connect';
 import { skill } from '../src/main/engine/skill';
 import { cases, type Case, type Files, type Stage } from './cases';
@@ -72,7 +73,7 @@ export interface How {
 
 /** Plays a case once in a folder of its own, and says what is wrong with what came of it. */
 export async function play(one: Case, how: How): Promise<string[]> {
-  const { model, bare = false, engines = { claude, agy }, home = HOME, onUsage } = how;
+  const { model, bare = false, engines = { claude, agy, codex }, home = HOME, onUsage } = how;
   fs.mkdirSync(home, { recursive: true });
   const root = fs.mkdtempSync(path.join(home, `${one.name}-`));
   try {
