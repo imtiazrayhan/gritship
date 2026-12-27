@@ -742,9 +742,10 @@ export interface Shut {
   /** Settings of this step alone. They win over what each step gets. */
   env?: Record<string, string>;
   /**
-   * How many of the newest letters of what it prints are kept, beside those of the beginning.
-   * Without it, more of both than the screen shows.
+   * How many letters of what it prints are kept: of the beginning, and the newest ones. Without
+   * both, more of each than the screen shows.
    */
+  first?: number;
   last?: number;
 }
 
@@ -761,7 +762,9 @@ export async function shut({
   pass,
   url,
   env: extra = {},
-  last = PRINTED,
+  last,
+  // Alone, `last` is all that a step gets: an audit reads what it kept as data.
+  first = last === undefined ? PRINTED / 2 : 0,
 }: Shut): Promise<ExecResult> {
   const box = path.join(base, 'box');
   const home = path.join(box, 'home');
@@ -836,8 +839,8 @@ export async function shut({
     timeout: minutes * 60_000,
     soft: true,
     // More of both parts than the screen shows: `printed` takes out what is no text, and cuts then.
-    first: PRINTED / 2,
-    last,
+    first,
+    last: last ?? PRINTED,
     sweep: true,
   });
 }
@@ -1088,7 +1091,7 @@ export async function check(
         port: door?.port,
         pass: door?.pass,
         url: phase === 'live' ? live?.url : undefined,
-        last: phase === 'install' ? undefined : READ,
+        ...(phase === 'install' ? {} : { first: PRINTED / 2, last: READ }),
       });
     };
 

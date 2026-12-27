@@ -2394,7 +2394,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(await read({ phase: 'check' })).toEqual([]);
   }, 60_000);
 
-  it('keeps the first error too where a step says how much of the end it needs', async () => {
+  it('keeps the first error too where a step says how much of both it needs', async () => {
     const dir = base(
       `process.stdout.write('the first error\\n' + 'x'.repeat(20000) + '\\nthe end');`,
     );
@@ -2406,6 +2406,7 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
       tools: found,
       cache: cache(),
       minutes: 1,
+      first: 300,
       last: 9000,
     });
 
@@ -2692,8 +2693,9 @@ describe.skipIf(!online || !boxable || !real)('shut, with the sandbox of this Ma
     expect(bun.runRows).toEqual([]);
 
     for (const { install, run, dir } of [pnpm, one, four, two, bun]) {
-      // Only the install knows the way to the gate, and it can start no second program.
-      expect(install.env['HTTPS_PROXY']).toMatch(/^http:\/\/x:[\da-f]{32}@127\.0\.0\.1:\d+$/);
+      // Only the install knows the way to the gate, and it can start no second program. What a step
+      // printed is kept without the word of the gate, as without any other password.
+      expect(install.env['HTTPS_PROXY']).toMatch(/^http:\/\/x:\[secret\]@127\.0\.0\.1:\d+$/);
       expect(run.env['HTTPS_PROXY']).toBeUndefined();
       expect([install.start, run.start]).toEqual(['EPERM', 'ok']);
       // A script of the repo finds the tool by its name.
