@@ -98,7 +98,7 @@
         <li><p>GritShip fetches the newest state of the repo from GitHub, whatever branch is the main one there, and sets the clone to that state.</p></li>
         <li><p>GritShip asks the package registry which packages of the lockfile have a known security fault. The AI gets <a href="#advisories">that list</a>. Where you switched <a href="/docs/services">GitHub</a> on, it also gets the failed runs of GitHub Actions on the main branch and the open Dependabot alerts. Where you switched <a href="/docs/services#speed">page speed</a> on, GritShip loads the live page once and measures it, and the AI gets the numbers.</p></li>
         <li><p>An AI reads the clone with three tools: one opens a file, one lists files by name, and one searches in files. It has no other tool. Where the AI is agy, it has the first of the three, and GritShip gives it <a href="/docs/what-a-job-can-touch#files">the names of the files</a> with its request. So a run changes no file and runs no command of the repo.</p></li>
-        <li><p>GritShip checks the answer of the AI and adds its tasks to the list.</p></li>
+        <li><p>GritShip checks the answer of the AI and adds its tasks to the list. It leaves a task out when “What was seen” names a line of a file that the repo does not have: nobody can have seen that.</p></li>
       </ol>
       <p>The AI is told to read what it needs to judge the product: the README and the docs, the pages or routes, the code that does the main work, and its tests.</p>
 
@@ -117,7 +117,7 @@
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already. It is not told the title of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
         <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
-        <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run.</li>
+        <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run. A <a href="/docs/files-on-your-mac#secrets">secret</a> that the AI copied out of the code is masked.</li>
       </ul>
       <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
@@ -164,7 +164,8 @@
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
       <h2 id="task">What a task holds</h2>
-      <p>The screen “Tasks” has three views: “Open”, “Waiting for you” and “Closed”. Among the open tasks, the ones that wait for you come first, then the one that Forge works on, and then the others. Each of these groups shows the most important tasks first, and the newest first among equals. A long list shows its first 8 rows, and a button below them shows the rest.</p>
+      <p>The screen “Tasks” has three views: “Open”, “Waiting for you” and “Closed”. Among the open tasks, the ones that wait for you come first, then the one that Forge works on, and then the others. Each of these groups shows the most important tasks first, and the newest first among equals. A long list shows its first 8 rows, and a button below them shows the rest. While you point at the rows they stay in place, also when an agent adds a task meanwhile.</p>
+      <p>To find a task by its words or its number, press <code>⌘K</code> and type them, such as <code>#12</code>. That finds closed tasks too.</p>
       <p>Each row says who the task is from: Radar, <a href="#beacon">Beacon</a>, <a href="/docs/your-agents">an agent of your own</a> by its name, Helm for a part of a task that Helm split, Forge for a task about <a href="#alone">a check that fails without any change</a>, or you. A task that the last run of its agent added has the word “New”. A task that waits for you has a label that says why, such as “Question for you”, “Change to review” or “Check failed”. The priority of a task is one of these three:</p>
       <dl class="says">
         <div>
@@ -203,7 +204,7 @@
       <dl class="says">
         <div>
           <dt>“Forge could do this alone.”</dt>
-          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Have Forge do this”</a>. Nothing happens to the task until you press it, or until Helm gives it to Forge: Helm does that while the switch <a href="#give">“Take tasks from Helm”</a> is on. In a new project, that switch is off until <a href="/docs/add-a-project#ask">you say that Forge starts</a>.</dd>
+          <dd>The AI judged that the task can be finished by reading and editing files of the repo, and that automated checks could prove it. Forge is the agent that changes code. An open task with this line has the button <a href="#forge">“Run Forge on this”</a>. Nothing happens to the task until you press it, or until Helm gives it to Forge: Helm does that while the switch <a href="#give">“Take tasks from Helm”</a> is on. In a new project, that switch is off until <a href="/docs/add-a-project#ask">you say that Forge starts</a>.</dd>
         </div>
         <div>
           <dt>“This one needs you.”</dt>
@@ -211,7 +212,7 @@
         </div>
         <div>
           <dt>“Forge could do this alone, but it waits for you.”</dt>
-          <dd>The agent that filed the task had read texts that anybody can write, such as issues on GitHub or mails. Helm never gives <a href="/docs/services#waits">such a task</a> to Forge. Read it first. When you want it, press “Have Forge do this”. When Forge could not do it alone, the line is “This one needs you.”, with the same reason.</dd>
+          <dd>The agent that filed the task had read texts that anybody can write, such as issues on GitHub or mails. Helm never gives <a href="/docs/services#waits">such a task</a> to Forge. Read it first. When you want it, press “Run Forge on this”. When Forge could not do it alone, the line is “This one needs you.”, with the same reason.</dd>
         </div>
         <div>
           <dt>“You added this task.”</dt>
@@ -235,6 +236,10 @@
           <dd>Closed tasks are in the view “Closed” of the screen “Tasks”. Open one, and its screen says how and when it was closed. This button at the top puts it back on the list of open tasks.</dd>
         </div>
         <div>
+          <dt>“Edit”</dt>
+          <dd>You change the title and the parts of an open task yourself. “Save changes” writes only the parts that you changed, so what Helm changed meanwhile in another part stays. The priority has a list of its own beside the task. For a project with a repo, so has the type, which is code for Forge or content for <a href="#beacon">Beacon</a>, and a tick says whether that agent can do the task alone. A task that <a href="/docs/services#waits">waits for you</a> because of words from outside has no such tick.</dd>
+        </div>
+        <div>
           <dt>“Add the comment”</dt>
           <dd>Your words are kept under the task with their date. A comment has 1,200 letters at most, and a task takes 50 comments of yours. <a href="#helm">Helm</a> reads a comment in its next round, and answers under the task.</dd>
         </div>
@@ -243,9 +248,10 @@
           <dd>This button is at the top of the overview and of the screen “Tasks”. It opens a form that takes what is to be done, more about it if you like, and a priority. “Add the task” puts the task on the list, as one from you, and opens it. It can be added to a full list too.</dd>
         </div>
       </dl>
+      <p>What you typed stays while you look at another screen. It goes when you send it, when you press “Cancel”, and when you close the window.</p>
 
       <h2 id="helm">Helm</h2>
-      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Have Helm look now”, the switch “Work by itself”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
+      <p>Helm is the agent that leads the others. In its first version it deals with what you wrote on the board. While their switches are on, it also has Radar, Beacon and Signal run, and gives Forge tasks. Its screen has the button “Run Helm check-in”, the switch “Run on autopilot”, and what Helm did lately. The switch for <a href="#give">the tasks of Forge</a> is on the screen of Forge, and the ones for <a href="#runs">the runs of Radar, of Beacon and of Signal</a> are on the screens of those three.</p>
       <h3>What a round does</h3>
       <ol class="steps">
         <li><p>Helm takes the tasks that wait for it: a task under which you wrote last, and a task that you added and that Helm has not looked at. Such a task has the words “Waits for Helm”. A round takes 5 tasks, and the others wait for the next round. A task from <a href="/docs/services#waits">a run that got issues or mails</a> gets a round to itself.</p></li>
@@ -263,9 +269,10 @@
       <p>For a new project, GritShip switches Helm on by itself when <a href="/docs/read-a-project">the first reading</a> has ended well. It also turns on “Run every day” for Radar, “Run every week” for Beacon and “Run every day” for Signal, each only when the reading suggests that agent. Helm does its first round at once. So these agents work on your AI plan every day without a press of yours.</p>
       <p>The switch “Take tasks from Helm” of Forge stays off. GritShip <a href="/docs/add-a-project#ask">asks you once</a> whether Forge starts. After a yes, Forge can open a pull request without another press.</p>
       <p>A project that you added with an older GritShip keeps its switches as you left them. The switch of Radar is on there, because Helm always had Radar run in such a project.</p>
-      <p>To stop all of this, turn “Work by itself” off on the screen of Helm. No agent then starts by itself any more: not Radar, Beacon, Signal or Forge, and none of your own. The job that is at work goes on to its end, and the work of Forge can still end with a pull request. The switches of the others stay as they are, and they count again when you switch Helm on. While Helm is off, it looks only when you press “Have Helm look now”. In such a look it answers you, and it has Radar run when the switch of Radar is on and a run is due.</p>
+      <p>To stop all of this, turn “Run on autopilot” off on the screen of Helm. No agent then starts by itself any more: not Radar, Beacon, Signal or Forge, and none of your own. The job that is at work goes on to its end, and the work of Forge can still end with a pull request. The switches of the others stay as they are, and they count again when you switch Helm on. While Helm is off, it looks only when you press “Run Helm check-in”. In such a look it answers you, and it has Radar run when the switch of Radar is on and a run is due.</p>
       <p>To stop one agent, turn off the switch on its own screen.</p>
-      <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. Each project has its own switch. GritShip does one job at a time of those that it begins by itself, for all your projects together.</p>
+      <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. After the third failed job in a row it waits one hour, and after each one from then on two hours. Each project has its own switch. When GritShip begins the work by itself, it works for two projects at a time, with one job for each.</p>
+      <p id="strain">A look waits while the Mac cannot take more work: while macOS says that the Mac is hot, while it is on battery with 20 percent or less, and while its memory is used up. The screen of Helm then says “Later” at “Next look”, and what Helm waits for, such as “Helm waits until the Mac is cooler”. GritShip asks the Mac again every minute. Helm does not look while the Mac sleeps either. A look that came due in that time comes 30 seconds after the Mac woke. Work that goes on already goes on, and what you start yourself never waits.</p>
       <p>The jobs of Helm run on your AI plan, with the models that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Finding work”</a>. The switches and the last 20 rounds are kept in <code>helm.json</code> in <a href="/docs/files-on-your-mac#helm">the folder of the project</a>.</p>
 
       <h3 id="give">Helm gives Forge tasks</h3>
@@ -275,17 +282,18 @@
         <li><strong>Never a task from a run that got issues or mails.</strong> Strangers can write both. So <a href="/docs/services#waits">such a task waits for you</a>, whatever the AI said of it. The button on it works.</li>
         <li><strong>The same work as after a press on the button.</strong> Forge does all that <a href="#forge">its own part of this page</a> says. So GritShip commits a change that passed everything and <a href="#push">pushes its branch to GitHub</a>, with <a href="#pull">a pull request</a>, before a person read the change. Any other change waits for you on its task.</li>
         <li><strong>With the release on, a change goes live by itself.</strong> When you also switched <a href="#release">the release</a> on, a change that passed everything goes to the main branch with no step of yours. The screen warns you of that beside the switch.</li>
-        <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app.</li>
+        <li><strong>At most 3 times a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A try counts once Forge began to work on the task, whatever came of it. The count stays when you close the app. The content tasks that Helm gives <a href="#beacon">Beacon</a> have a count of their own, which is 3 a day too.</li>
         <li><strong>Each task once.</strong> Helm does not give a task again when Forge left no change, or after you discarded the change. Only you can have Forge work on it again, with the button.</li>
         <li><strong>When no AI could do the work, the task is given again.</strong> That is so when your plan is out of quota, for example. Forge then did no work on the task, whether you or Helm had it try. Helm gives such a task again after the tasks that were not tried yet, so that one task that no AI can do does not hold up the others. Such a try of Helm counts for the day, and Helm waits 30 minutes before it gives Forge a task again by itself.</li>
         <li><strong>One thing at a time.</strong> Helm gives no task while Forge works for the project already, or while the project is read. The round goes on until Forge is done, and Helm answers what you write meanwhile in a later round.</li>
         <li><strong>A try that did not begin does not count.</strong> When the repo cannot be fetched, for example, the round says so. Helm waits 30 minutes before it tries again by itself.</li>
-        <li><strong>You can end a wait.</strong> Press “Have Helm look now”, and Helm tries again at once. That does not change the limit of the day.</li>
+        <li><strong>You can end a wait.</strong> Press “Run Helm check-in”, and Helm tries again at once. That does not change the limit of the day.</li>
       </ul>
-      <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. When you quit GritShip while Forge works, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again.</p>
+      <p>To keep a task from Forge, write that under the task. Helm reads your words before it gives Forge that task. Or take away the tick “Forge can do this alone” on the screen of the task.</p>
+      <p id="cut-off">When you quit GritShip while Forge works, or it crashes, the work is cut off. It counts for the day. When no change was on the task yet, Helm can give that task again. When a change was there and was not pushed, Helm has Forge go on from it after the next start, before it gives a new task: the checks, the second reading and the push follow. That counts for the day too, and it needs the switches of Helm and of Forge. Helm does it once for a change. When that work is cut off as well, the change waits for you. The same holds for Beacon and a content task.</p>
 
       <h3 id="runs">Helm starts Radar, Beacon and Signal</h3>
-      <p>The screens of Radar and of Signal have the switch “Run every day”, and the screen of Beacon has the switch “Run every week”. For a new project, GritShip turns on the ones of the agents that the reading suggests, <a href="#switch">together with Helm</a>. While Helm and one of these switches are on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. With the switch of an agent off, Helm starts no run of it, also when you press “Have Helm look now”. The buttons of the agents still work.</p>
+      <p>The screens of Radar and of Signal have the switch “Run every day”, and the screen of Beacon has the switch “Run every week”. For a new project, GritShip turns on the ones of the agents that the reading suggests, <a href="#switch">together with Helm</a>. While Helm and one of these switches are on, Helm starts the runs of that agent, and you press no button. Such a run is the same as one that you start yourself. With the switch of an agent off, Helm starts no run of it, also when you press “Run Helm check-in”. The buttons of the agents still work.</p>
       <ul>
         <li><strong>Radar about once a day, or more often.</strong> Helm has Radar run when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open, or when it never ran. It does not start Radar for a full list.</li>
         <li><strong>Beacon about once a week.</strong> Helm has <a href="#beacon">Beacon</a> run when its last run is 7 days old, or when it never ran. It does not start Beacon for a full list.</li>
@@ -324,7 +332,11 @@
         </div>
         <div>
           <dt>“Helm looked. No task waits for it, and it started no run of Radar.”</dt>
-          <dd>You pressed “Have Helm look now”, and there was nothing to do. No AI was asked. The screen names each agent that Helm has run for this project: Radar, Beacon, Signal and your own. With the switch for Forge on, it also says that Helm gave Forge no task.</dd>
+          <dd>You pressed “Run Helm check-in”, and there was nothing to do. No AI was asked. The screen names each agent that Helm has run for this project: Radar, Beacon, Signal and your own. With the switch for Forge on, it also says that Helm gave Forge no task.</dd>
+        </div>
+        <div>
+          <dt>“Helm waits until the Mac is cooler”</dt>
+          <dd>The Mac is hot, and Helm begins nothing by itself until that is over. The line can also say “until the Mac is plugged in” or “until the Mac has free memory”. See <a href="#strain">when a look waits</a>. The overview says it too.</dd>
         </div>
         <div>
           <dt>“The next run of Beacon is due on 1 January 2027 at 10:02.”</dt>
@@ -366,7 +378,7 @@
 
       <h2 id="forge">Forge</h2>
       <p>Forge is the agent that changes code. It works on one task when you ask it to, or when <a href="#give">Helm gives it the task</a>: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>. GritShip then <a href="#pull">makes the pull request</a>. Nothing reaches the main branch of your repo: you merge on GitHub, and you decide what happens to the change. That changes only when you switch <a href="#release">the release</a> on for the project.</p>
-      <p>An open task that Forge could do alone has the button “Have Forge do this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
+      <p>An open task that Forge could do alone has the button “Run Forge on this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
       <ol class="steps">
@@ -388,12 +400,12 @@
 
       <h3>What you see</h3>
       <p>The screen of the task shows how far the change got, in five steps: the change, the checks, the second reading, the pull request and the release. The filled button at its top is for what comes next, such as “Commit and push the branch” or “Open pull request 12”.</p>
-      <p>Under “Change”, the task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
+      <p>Under “Change”, the task lists each changed file, with the lines that were added and taken out. A row opens and shows the change to that file as git prints it. “Revise with Forge” opens a note in which you say what the agent should change. Press the number of a line, and the note opens with the file and that line in it. On a change of Beacon the button says “Revise with Beacon”. A change of more than 60,000 letters is shown from its start. The list names 60 files at most, and counts the rest.</p>
       <p>A letter that cannot be seen is shown as its number, such as <code>\u{202e}</code>, in the name of a file and in the lines of a change. Such a letter can make one name read as another.</p>
-      <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and the end of what a failed check printed. A check that is set aside reads “fails without this change too”, and what it printed is on <a href="#alone">the task about that check</a>. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
+      <p>Below the files, the task says how <a href="#checks">the checks of the project</a> ended: each check with the time that it took, and what a failed check printed. When that is more than 6,000 letters, you see the beginning and the end, and a line says that the middle is left out. A <a href="/docs/files-on-your-mac#secrets">secret</a> in it is masked. A check that is set aside reads “fails without this change too”, and what it printed is on <a href="#alone">the task about that check</a>. Checks catch only what they test, so a change whose checks pass can still be wrong. Read the change before you use it.</p>
       <p>Below the checks, the task says what <a href="#second">the second reading</a> found, one thing each. A reading that finds nothing proves nothing either: the reader is an AI too.</p>
       <p>Below that, under “GitHub”, the task says where the change is: on your Mac only, or <a href="#push">on GitHub</a> too. “Commit and push the branch” sends a change that GritShip did not push by itself. When GritShip made <a href="#pull">the pull request</a>, the task names its number, and “Open pull request 12” opens it in your browser. Otherwise “Open the pull request page” opens the page of GitHub where you make it. With <a href="#release">the release</a> on, the task also says there whether the main branch got the change, how the look at the live page ended, how your script ended when you named one, and whether the release was undone.</p>
-      <p>“Have Forge start again” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Have Forge correct it” is there while a check fails because of the change: <a href="#again">Forge goes on with the change that is there</a>. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
+      <p>“Re-run Forge” makes the folder new and puts a new change in the place of the old one. “Run the checks again” runs the checks once more on the change that is there. “Have Forge correct it” is there while a check fails because of the change: <a href="#again">Forge goes on with the change that is there</a>. “Discard the change” removes the folder and the branch on your Mac, after it asked once more. A branch that was pushed stays on GitHub, and so does its pull request. What Forge wrote under the task stays.</p>
 
       <h3 id="checks">The checks of the project</h3>
       <p>The checks are the project's own: the scripts <code>lint</code>, <code>typecheck</code>, <code>test</code> and <code>build</code> in its <code>package.json</code>. GritShip runs the ones that are there, in that order, and stops at the first one that fails because of the change. <a href="#alone">A check that fails without the change too</a> does not stop them. No AI is asked, so the checks spend nothing of your AI plan.</p>
@@ -436,7 +448,7 @@
       <p>One thing a check can do outside its box: it can ask launchd, the part of macOS that starts background services, to mark a service of yours as switched off or as switched on. So GritShip reads these marks before the checks and after them. When a mark is another one afterwards, the task names the service and gives the command that switches it back. GritShip changes no mark itself. It cannot tell who changed one: a check, you, or another program that ran meanwhile.</p>
 
       <h3 id="fix">When a check fails</h3>
-      <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and the end of what it printed. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>
+      <p>A check that fails goes back to the AI. The AI gets the task again, what was written under it, the name of the script that failed and what it printed, or the beginning and the end of that when it is long. It works in the same folder, on the change that it made, with file tools only. Then the checks run again on the corrected change.</p>
       <ul>
         <li><strong>While it gets further, five times at most.</strong> Each correction is a job on your AI plan and a run of the checks. A correction got further when the check that failed passes afterwards, or fails with other words. A large change often needs that: when <code>lint</code> passes, <code>typecheck</code> shows what is wrong next. Digits do not count as other words, because a time or a number of tests differs from run to run. After two corrections that did not get further, or after five in all, Forge does not try again by itself.</li>
         <li><strong>Once more for a check that fails now and then.</strong> When the AI says that it cannot correct the change, for example because its change does not touch what failed, GritShip runs the checks once more on the same change, with no AI. When the check passes then, the work goes on, and the task names the check that failed once. When it fails again, the task waits for you with the reason of the AI under it. This happens once in the work on a task, and not on <a href="#alone">the task that repairs that check</a>.</li>
@@ -445,7 +457,7 @@
         <li><strong>The change as it was checked.</strong> When the AI says that it cannot correct the change, or no AI can do the job, the folder is put back as it was checked. Half a correction does not stay.</li>
         <li><strong>Not after a warning.</strong> When a background service was switched off or on while the checks ran, Forge corrects nothing. You look first.</li>
         <li><strong>Only when Forge works.</strong> “Run the checks again” asks no AI, whatever the checks say.</li>
-        <li id="again"><strong>“Have Forge correct it”.</strong> The button is on a change that a check fails because of, on a task that Forge could do alone. Forge goes on with the change that is there. GritShip runs the checks again first. While one fails because of the change, the AI corrects the change in its folder, under the limits above, with five corrections more at most. Then follows what follows any change: the second reading, the push and the pull request. To tell Forge something for it, write it under the task before you press the button: your comments are its instructions. “Have Forge start again” is the other way: it throws the change away and has it made anew. On a change that Beacon made for a content task, the button says “Have Beacon correct it”, and Beacon goes on with it.</li>
+        <li id="again"><strong>“Have Forge correct it”.</strong> The button is on a change that a check fails because of, on a task that Forge could do alone. Forge goes on with the change that is there. GritShip runs the checks again first. While one fails because of the change, the AI corrects the change in its folder, under the limits above, with five corrections more at most. Then follows what follows any change: the second reading, the push and the pull request. To tell Forge something for it, write it under the task before you press the button: your comments are its instructions. “Re-run Forge” is the other way: it throws the change away and has it made anew. On a change that Beacon made for a content task, the button says “Have Beacon correct it”, and Beacon goes on with it.</li>
         <li><strong>The folder is Forge's meanwhile.</strong> Do not write in the folder of the task while Forge works on it. A correction takes in what stands there, and a correction that fails removes it.</li>
       </ul>
 
@@ -454,17 +466,17 @@
       <ul>
         <li><strong>It is set aside.</strong> A check that fails there too says nothing about the change. The task lists it as “fails without this change too”. The checks after it run, and no AI is asked to correct anything for it.</li>
         <li><strong>The change goes on.</strong> A second model reads it. GritShip pushes its branch and makes the pull request, as for a change whose checks all passed. The pull request names the check that says nothing about the change. GritShip does not <a href="#release">release</a> such a change by itself.</li>
-        <li><strong>One task to repair the check.</strong> GritShip adds a task to the board: “Repair the check "test", which fails without any change”. It has priority 1, it is from Forge, and it holds the end of what the check printed. Forge could do it alone, so Helm gives it to Forge like any other task. On that task the check counts in full. Forge is told what a check here cannot do. It repairs what is wrong in the repo, or it changes nothing and writes under the task what the check needs.</li>
+        <li><strong>One task to repair the check.</strong> GritShip adds a task to the board: “Repair the check "test", which fails without any change”. It has priority 1, it is from Forge, and it holds what the check printed. Forge could do it alone, so Helm gives it to Forge like any other task. On that task the check counts in full. Forge is told what a check here cannot do. It repairs what is wrong in the repo, or it changes nothing and writes under the task what the check needs.</li>
         <li><strong>One task for each check.</strong> While such a task is open, GritShip adds no second one. After you closed it as not wanted, GritShip adds none again, and the check stays set aside as long as it fails.</li>
-        <li><strong>Once for a commit.</strong> GritShip remembers how the check ended on that commit until you quit the app. A later task that begins from the same commit does not wait for the same run again.</li>
+        <li><strong>Once for a commit.</strong> GritShip remembers for an hour how the check ended on that commit. A later task that begins from the same commit in that time does not wait for the same run again. After that GritShip runs it anew, since a check can fail once for a reason that passes.</li>
         <li><strong>What it costs.</strong> Such a change is judged by fewer checks: a fault that only this check finds is not found. A test that fails only now and then can fail on the repo by chance, and is set aside in the same way then. Read the change.</li>
         <li><strong>For an older change too.</strong> A change that Forge made before GritShip did this has no note of the commit that it began from. Until a push is tried for such a change, its branch still stands at that commit, and GritShip takes it from there. “Run the checks again” is enough for that. After a push GritShip cannot tell, and each failed check counts against the change until Forge starts again on its task.</li>
       </ul>
 
       <h3 id="second">The second reading</h3>
-      <p>A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what was written under it, how the checks ended, and the change as git shows it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
+      <p>The screen of a task calls this step “Code review”. A change that no check failed on is read by a second AI model before you read it. The reader gets the task, what was written under it, how the checks ended, and the change as git shows it. It works in the folder of the task with tools that only read: it opens, lists and searches files. It writes nothing and runs nothing.</p>
       <ul>
-        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Second reading”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
+        <li><strong>A model that did not write the change.</strong> With both AI tools ready, Claude reads what Gemini wrote, and Gemini reads what Claude wrote. The models are the ones that the screen “AI tools” lists for <a href="/docs/connect-an-ai#models">“Code review”</a>. With one tool, or when the other one cannot do the job, the tool that wrote the change reads it again in a job of its own. The task then says that no second model read it.</li>
         <li><strong>What it looks for.</strong> A change that does not do what the task asks, that breaks something, that has an error in its logic, that weakens a test or a check, that adds a dependency or a secret, or that changes files that the task does not need. It is told to leave out matters of taste, and to list at most five things.</li>
         <li><strong>What it finds goes back once.</strong> The AI that wrote the change gets the list, marked as the opinion of another model that can be wrong. It corrects what the reader is right about, in the same folder and under the same limits as <a href="#fix">after a failed check</a>. Then the checks run again. Nobody reads the corrected change, and Forge corrects nothing more, also when a check fails then.</li>
         <li><strong>Not while a check fails.</strong> A change that a check still fails because of is not read.</li>
@@ -482,7 +494,7 @@
         <li><strong>The commit is yours.</strong> git makes it with the name and the email that it has for you on this Mac, and with the title of the task as its message. No line in it names an AI. Your own git settings count: a commit hook that you set for all your repos runs and can refuse the commit, and the commit is signed when you set that. When git has no name or no email for you, GritShip commits nothing, because git would make them up from the name of your Mac.</li>
         <li><strong>Only what Forge left.</strong> What you changed in the folder by hand after Forge is not in the commit. It stays in the folder.</li>
         <li><strong>With the sign-in of git.</strong> GritShip has no sign-in to GitHub and asks for none. git pushes with the sign-in that it has on this Mac, the one that also fetched the repo. When that sign-in may not write to the repo, the task says so.</li>
-        <li><strong>It writes over its own branch only.</strong> GritShip remembers the commit that it pushed for a task. “Have Forge start again” puts the new change in the place of the pushed one. A branch named <code>gritship/task-4</code> that GritShip did not push, or that someone moved since, is left as it is, and the task says so.</li>
+        <li><strong>It writes over its own branch only.</strong> GritShip remembers the commit that it pushed for a task. “Re-run Forge” puts the new change in the place of the pushed one. A branch named <code>gritship/task-4</code> that GritShip did not push, or that someone moved since, is left as it is, and the task says so.</li>
         <li><strong>Discard does not reach GitHub.</strong> “Discard the change” removes the folder and the branch on your Mac. A pushed branch stays on GitHub until you delete it there, and its pull request stays open until you close it there.</li>
       </ul>
 
@@ -494,23 +506,23 @@
         <li><strong>With the words of the task.</strong> The title is the title of the task. The text says why the task matters, what was to do and when it is done. Very long words are cut. Nobody reads the text before the pull request is made, and an AI wrote it. So GritShip puts each @, each # and the start of each web address in the text into a code mark of its own. GitHub then tells no person, ties the pull request to no issue, closes none, and makes no link out of an address. You can still read every word.</li>
         <li><strong>Not after a release.</strong> When <a href="#release">the release</a> put the change on the main branch, there is nothing left to pull, and GritShip makes no pull request. A change that was not released gets one.</li>
         <li><strong>Not after your own push.</strong> When you push with “Commit and push the branch”, you make the pull request. “Open the pull request page” opens the page of GitHub that compares the branch with the main branch, with the title and the words of the task filled in. You can change them there.</li>
-        <li><strong>Once for a branch.</strong> When a pull request is open for the branch already, GritShip names that one. “Have Forge start again” puts the new change into it.</li>
+        <li><strong>Once for a branch.</strong> When a pull request is open for the branch already, GritShip names that one. “Re-run Forge” puts the new change into it.</li>
         <li><strong>No second try by itself.</strong> When <code>gh</code> cannot make the pull request, the task says why, and “Open the pull request page” stays. The branch is on GitHub in each case.</li>
         <li><strong>Said once.</strong> GritShip does not look at the pull request again. The task goes on naming it after you merged or closed it.</li>
       </ul>
 
       <h3 id="release">The release</h3>
-      <p>For a project with a repo, the screen of Forge has the switch “Release changes by itself”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
       <ul>
         <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count. To name another page, switch the release off first. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
         <li><strong>Only what GritShip pushed by itself, and only after every check passed.</strong> A second model read the change and left nothing open, and the change touches nothing in <code>.github</code>, no script that a <code>package.json</code> had, and no settings file of npm, pnpm, yarn or bun. A change with a check that <a href="#alone">fails without the change too</a> gets a pull request and no release. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
         <li><strong>A look before.</strong> GritShip asks for the live page before the release. When the page gives no answer then, nothing is released: a look afterwards would prove nothing.</li>
         <li><strong>A plain push, never a forced one.</strong> git pushes the commit of the change to the main branch, with the sign-in that it has on this Mac. That works only while the main branch stands where it stood when Forge began. When other commits arrived meanwhile, or a rule of the repo protects the branch, nothing is released, and the change gets <a href="#pull">a pull request</a> in place of a release.</li>
         <li><strong>A look for 10 minutes.</strong> After the push, GritShip asks for the live page every 30 seconds, for 10 minutes. It notes only whether the page answers, and keeps nothing of the page. No AI is asked.</li>
-        <li><strong>The undo.</strong> When the page gives no answer 4 times in a row, GritShip undoes the release: the main branch gets one more commit, which puts the files back as they were. A look without an answer counts only when GitHub answers in that moment. So a Mac that has no network, for example just after its sleep, undoes nothing: the look waits until the network is back. git makes that commit with your name, and its message says which commit it reverts. Nothing is forced. When the main branch got other commits since, GritShip leaves it as it is, and the task says how to undo the release by hand.</li>
-        <li><strong>The change stays.</strong> After an undo the change is still in its folder and on its branch. The main branch holds both commits then, so GitHub has no pull request to offer for that branch. “Have Forge start again” makes a new change.</li>
+        <li><strong>The undo.</strong> When the page gives no answer 4 times in a row, GritShip undoes the release: the main branch gets one more commit, which puts the files back as they were. A look without an answer counts only when GitHub answers in that moment. So a Mac that has no network, for example just after its sleep, undoes nothing: the look waits until the network is back, for an hour at most, or until shortly after you press “Stop”. After that the task says that the look did not end. git makes that commit with your name, and its message says which commit it reverts. Nothing is forced. When the main branch got other commits since, GritShip leaves it as it is, and the task says how to undo the release by hand.</li>
+        <li><strong>The change stays.</strong> After an undo the change is still in its folder and on its branch. The main branch holds both commits then, so GitHub has no pull request to offer for that branch. “Re-run Forge” makes a new change.</li>
         <li><strong>What the look does not show.</strong> A page that answers is up. That does not show that the change is right, or that the other pages work. It does not show that your host has deployed the release either: a deploy that takes longer than 10 minutes is not seen, and a build that fails at your host leaves the old page up. <a href="#live-test">A script of your own</a> can test more. Read what was released.</li>
-        <li><strong>Do not quit GritShip.</strong> The look ends when you quit it. You can close the window. The task then says that the look did not end, and names the commit to revert by hand. When you start GritShip again, it looks at the page for 10 more minutes, in the same way, and the task then says whether the page still answered. It does that only for the release that the main branch got last, and only when the page is still the live page of the project. GritShip undoes nothing after that second look: it does not know what happened to the page while it did not run. When the page stopped answering and notifications are on, you get one.</li>
+        <li><strong>Do not quit GritShip.</strong> The look ends when you quit it. So “Quit GritShip” and <code>⌘Q</code> <a href="/docs/download#work">ask you first</a>, and “Quit” in the Dock does not. You can close the window. After a quit, the task says that the look did not end, and names the commit to revert by hand. When you start GritShip again, it looks at the page for 10 more minutes, in the same way, and the task then says whether the page still answered. It does that only for the release that the main branch got last, and only when the page is still the live page of the project. GritShip undoes nothing after that second look: it does not know what happened to the page while it did not run. When the page stopped answering and notifications are on, you get one.</li>
         <li><strong>One task at a time.</strong> During the 10 minutes Forge starts no other task of the project.</li>
       </ul>
 
@@ -536,12 +548,12 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>Which tests do not work.</strong> A test that starts a browser: the sandbox stopped each browser that was tried with Playwright. The <code>fetch</code> of an older Node.js, such as 20, because it does not use the gate. Every other program that does not use the gate, such as the <code>request</code> of Playwright. Such a script fails each time, and a script that fails undoes the release.</li>
         <li><strong>A time limit.</strong> The script may take 5 minutes. Then it is stopped, and counts as failed.</li>
         <li><strong>When it passes.</strong> The release stays, and the task says that your script passed. That shows only what the script tests.</li>
-        <li><strong>When it fails.</strong> GritShip undoes the release in the same way as after a page that stopped answering. The task shows the end of what your script printed.</li>
+        <li><strong>When it fails.</strong> GritShip undoes the release in the same way as after a page that stopped answering. The task shows what your script printed, or the beginning and the end of it.</li>
         <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
-        <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts.</li>
+        <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts. After an hour without a network, or when you press “Stop” meanwhile, the script counts as one that did not run, and the release stays.</li>
         <li><strong>A slow deploy.</strong> When your host needs more than 10 minutes, the script meets the old version of the site. A script that looks for something new then fails, and the release is undone.</li>
         <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge can also change what the script tests, or take the script away.</li>
-        <li><strong>Do not quit GritShip.</strong> When you quit it while the script runs, the script is stopped and nothing is undone. The task then says that the run did not end. Forge starts no other task of the project while the script runs.</li>
+        <li><strong>Do not quit GritShip.</strong> When you quit it while the script runs, the script is stopped and nothing is undone. “Quit GritShip” and <code>⌘Q</code> ask you first here too. The task then says that the run did not end. Forge starts no other task of the project while the script runs.</li>
       </ul>
 
       <h3>What Forge can say</h3>
@@ -600,7 +612,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“GritShip pushed the change to the main branch main on 25 December 2026 at 10:10. It now looks at https://www.example.com/ every 30 seconds, for 10 minutes.”</dt>
-          <dd><a href="#release">The release</a> is made, and the look at your live page goes on. Do not quit GritShip until it ends. Forge starts no other task of the project meanwhile.</dd>
+          <dd><a href="#release">The release</a> is made, and the look at your live page goes on. Do not quit GritShip until it ends: it asks you when you try to, except from the Dock. Forge starts no other task of the project meanwhile.</dd>
         </div>
         <div>
           <dt>“The live page https://www.example.com/ still answered 10 minutes later.”</dt>
@@ -608,7 +620,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“GritShip now runs your script test:live against the live site.”</dt>
-          <dd>The page held, and <a href="#live-test">your own test</a> goes on. Do not quit GritShip until it ends.</dd>
+          <dd>The page held, and <a href="#live-test">your own test</a> goes on. Do not quit GritShip until it ends: it asks you when you try to, except from the Dock.</dd>
         </div>
         <div>
           <dt>“Your script test:live passed against the live site on 25 December 2026 at 10:20.”</dt>
@@ -616,7 +628,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“Then your script test:live failed against the live site. GritShip undid the release on 25 December 2026 at 10:21.”</dt>
-          <dd>The main branch got one more commit, which puts the files back as they were. The end of what your script printed is below. The change is still in its folder and on its branch.</dd>
+          <dd>The main branch got one more commit, which puts the files back as they were. What your script printed is below. The change is still in its folder and on its branch.</dd>
         </div>
         <div>
           <dt>“Your script test:live did not run.”</dt>
@@ -635,7 +647,7 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>The line says why: the main branch got other commits since, GitHub did not take the commit, or GitHub could not be reached. It names the commit of the release. To undo it by hand, run <code>git revert</code> with that commit in your own copy of the repo, and push.</dd>
         </div>
         <div>
-          <dt>“The look at the live page did not end: the app was closed before.”</dt>
+          <dt>“The look at the live page did not end: the app was closed, or this Mac had no network for an hour.”</dt>
           <dd>The main branch has the change, and nobody watched the page to the end. Look at the page yourself. GritShip looks at it again for 10 minutes after its next start.</dd>
         </div>
         <div>
@@ -652,7 +664,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“GritShip did not release the change on 25 December 2026 at 10:10: the main branch on GitHub got other commits after Forge began, and GritShip forces nothing.”</dt>
-          <dd>Merge <a href="#pull">the pull request</a> of the change, or press “Have Forge start again”: Forge then begins at the newest commit.</dd>
+          <dd>Merge <a href="#pull">the pull request</a> of the change, or press “Re-run Forge”: Forge then begins at the newest commit.</dd>
         </div>
         <div>
           <dt>“GitHub did not take the change on the main branch on 25 December 2026 at 10:10. A rule of the repo protects that branch.”</dt>
@@ -692,7 +704,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“The check "test" of the project failed on 25 December 2026 at 10:05. What comes after it was not run.”</dt>
-          <dd>The box below shows the end of what the check printed, 6,000 letters at most. It can be the change that is wrong, or <a href="#checks">a check that cannot pass shut in</a>: the text says which.</dd>
+          <dd>The box below shows what the check printed, 6,000 letters at most: all of it, or the beginning and the end. It can be the change that is wrong, or <a href="#checks">a check that cannot pass shut in</a>: the text says which.</dd>
         </div>
         <div>
           <dt>“GritShip runs the checks of the project on a copy of this change now, shut in.”</dt>
@@ -700,7 +712,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“The checks of the project were not run on this change.”</dt>
-          <dd>You quit GritShip while they ran, or the change is older than the checks in GritShip. Press “Run the checks”.</dd>
+          <dd>You quit GritShip while they ran, or the change is older than the checks in GritShip. Press “Run the checks”. After a quit, Helm can also have the agent <a href="#cut-off">go on from the change</a> by itself.</dd>
         </div>
         <div>
           <dt>“GritShip found no check to run. It runs the scripts lint, typecheck, test and build of a package.json, and this repo has none of them.”</dt>
@@ -724,7 +736,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“GritShip did not run the checks on 25 December 2026 at 10:05. The packages of the project could not be installed.”</dt>
-          <dd>The box below shows the end of what the tool printed that installs the packages. No check ran.</dd>
+          <dd>The box below shows what the tool printed that installs the packages, or the beginning and the end of it. No check ran.</dd>
         </div>
         <div>
           <dt>“GritShip could not run the checks on 25 December 2026 at 10:05.”</dt>
@@ -736,7 +748,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“A check still fails, and Forge does not try again by itself.”</dt>
-          <dd>Forge corrected the change two times without getting the checks further, or five times in all. Write under the task what you want, and press <a href="#again">“Have Forge correct it”</a>: Forge goes on with this change. “Have Forge start again” has the change made anew. You can also correct the change by hand.</dd>
+          <dd>Forge corrected the change two times without getting the checks further, or five times in all. Write under the task what you want, and press <a href="#again">“Have Forge correct it”</a>: Forge goes on with this change. “Re-run Forge” has the change made anew. You can also correct the change by hand.</dd>
         </div>
         <div>
           <dt>“The check "test" failed once and passed when it ran again on the same change. What Forge said of it is under this task.”</dt>
@@ -776,7 +788,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         </div>
         <div>
           <dt>“No second model could read the change …. Nobody has read it yet.”</dt>
-          <dd>Each model was out of quota, was unavailable or failed, and the screen quotes what the tools said. “The second reading of the change failed” stands for anything else. “Have Forge start again” does the whole work again, the reading too.</dd>
+          <dd>Each model was out of quota, was unavailable or failed, and the screen quotes what the tools said. “The second reading of the change failed” stands for anything else. “Re-run Forge” does the whole work again, the reading too.</dd>
         </div>
         <div>
           <dt>“While the checks ran, macOS was told to switch a background service of this Mac off or on. A check can do that. So can you, or another program. GritShip changed nothing.”</dt>
@@ -815,19 +827,29 @@ if (!page.ok || !text.includes('Add to cart')) {
       <h3>What a run of Beacon does</h3>
       <p>The first part of a run is the check of the pages. It is <a href="#run">a run of Radar</a> with another assignment. The steps, the tools and the limits are the same, but for one thing: Beacon gets neither <a href="#advisories">the known security faults</a> in the packages, nor anything from <a href="/docs/services">GitHub</a>, nor the speed of the live page.</p>
       <ul>
-        <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it.</li>
+        <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it. So GritShip <a href="#live-site">looks at the live site</a> before, where you named one.</li>
         <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
         <li><strong>For both.</strong> A run works on your AI plan, with the models for “Finding work”. Each model gets twelve minutes at most. You can leave the screen, and the run goes on. The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already, with the same exception.</li>
       </ul>
+
+      <h3 id="live-site">The look at the live site</h3>
+      <p>Some faults show only on the site itself: the repo is right, and the server makes something else of it. So before the check of the pages, GritShip asks the live site for its robots file, the live page, the sitemap and up to four of the pages that the sitemap names. No AI does that, and it costs nothing of your plan. Beacon gets the faults that GritShip found, 12 at most, and judges them with the rest.</p>
+      <ul>
+        <li><strong>Where the address comes from.</strong> For a project with a website it is the page that you gave. For a project with a repo it is what stands in Settings under “Live website URL”. Without it, there is no look.</li>
+        <li><strong>What GritShip finds.</strong> A robots file that keeps the live page from the search of Google, Bing, ChatGPT, Claude or Perplexity. A page that tells search engines not to list it. A canonical address on another host, on a machine of a developer, or on the first page where another page is meant. A picture for shared links without a whole address. Structured data that is no valid JSON. A page that the server sends without its text. A sitemap that is not where the robots file says, or that names a page that is gone or has moved. The site under two names, with <code>www</code> and without, where nothing says which one counts.</li>
+        <li><strong>What Beacon makes of it.</strong> A site can do each of these things on purpose. Beacon is told to file nothing about what is meant so. For a project with a repo, it files a task only when it finds the place in the repo that causes the fault.</li>
+        <li><strong>What the screen says.</strong> “GritShip found 2 faults on the live site before that, and gave them to Beacon.” Or it found none, or it could not look, and Beacon worked without that. The page gave no answer then, it wants a sign-in, or it is no page that GritShip can read.</li>
+      </ul>
+      <p>The limits of this look are on the page <a href="/docs/what-a-job-can-touch#live-site">What a job can touch</a>.</p>
 
       <h3>What Beacon looks for</h3>
       <ul>
         <li>A page without a title or a description of its own, or with one that another page has too, or with one that does not say what the page is about.</li>
         <li>A page without one main heading, or with headings that do not say what stands under them.</li>
         <li>A page that no other page of the product links to. A link from one page of the product to another that leads nowhere, or whose words do not say where it leads.</li>
-        <li>Structured data that a page of its kind should have and lacks, or that says something else than the page does.</li>
+        <li>Structured data that says something else than the page does, or that the site has on its pages of one kind and that one of them lacks. It is told to ask for no FAQPage, no HowTo and no search box, because Google shows nothing for them any more.</li>
         <li>A sitemap that is missing, that leaves out a page that exists, or that names a page that does not exist.</li>
-        <li>A robots file that keeps search engines from a page that is meant to be found, or that does not name the sitemap that the product has. A page that is meant to be found and tells search engines to stay away.</li>
+        <li>A robots file that keeps search engines from a page that is meant to be found, or that does not name the sitemap that the product has. A page that is meant to be found and tells search engines to stay away. A robots file that shuts out a robot which finds pages for the answers of ChatGPT, Claude or Perplexity. You can mean that, so such a task says “This one needs you.” To shut out a robot that reads for training is your choice, and no fault.</li>
         <li>A page that says too little for a search engine to tell what it is about.</li>
       </ul>
 
@@ -850,7 +872,7 @@ if (!page.ok || !text.includes('Add to cart')) {
 
       <h3 id="beacon-limits">What Beacon does not do</h3>
       <ul>
-        <li><strong>The check looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. Only <a href="#new-pages">the look for new pages</a> searches, and that job reads nothing of the repo. Neither knows how many people search for a phrase, or where your product stands in a search engine. Both are told never to name a number of searches or a rank, and the check is told never to name a competitor.</li>
+        <li><strong>The check looks nothing up outside the product.</strong> It does no search on the web and reads no page of another site. Only <a href="#new-pages">the look for new pages</a> searches, and that job reads nothing of the repo. What <a href="#live-site">GritShip saw on the live site</a> is about your own site alone. Neither knows how many people search for a phrase, or where your product stands in a search engine. Both are told never to name a number of searches or a rank, and the check is told never to name a competitor.</li>
         <li><strong>The check proposes no new page.</strong> It proposes no new post and no new section either. Every task of the check is a change to a page that exists now, to the sitemap or to the robots file. A new page comes from the look, and it never proposes a change to a page that exists.</li>
         <li><strong>Scans change nothing; content tasks run in their own branch.</strong> A scan run of Beacon only adds tasks. When you run Beacon on a content task (or Helm assigns an eligible content task while Beacon’s switch is on), Beacon edits files in its own task worktree and runs the same project checks, review, and pull-request flow as <a href="#forge">Forge</a>, without blocking Forge’s code tasks. Code tasks remain with Forge.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
@@ -995,7 +1017,7 @@ if (!page.ok || !text.includes('Add to cart')) {
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and it tests a release with a look at one page, and with <a href="#live-test">a script of yours</a> when you named one. That script cannot start a browser. Beacon has its first version: it finds search improvements for pages that exist, and <a href="#beacon-limits">it does no more than that</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip runs: after you quit it, and while the Mac sleeps, nothing happens. You cannot change the words of a task yourself in the app: ask Helm for it in a comment.</p>
+        <p>Forge has most of its work: it changes code, the checks of the project run on the change, it corrects a change whose check fails, a second model reads the change, and the branch of the task goes to GitHub with a pull request. With pnpm, yarn and bun, the checks were tried on small projects only. Forge merges no pull request, and it does not read what people write on one. It releases by itself only where you switched that on, and it tests a release with a look at one page, and with <a href="#live-test">a script of yours</a> when you named one. That script cannot start a browser. Beacon has its first version: it finds search improvements for pages that exist, proposes new pages, and does content tasks. It has <a href="#beacon-limits">limits</a>. Signal has its first version too, and <a href="/docs/signal">a page of its own</a>. Helm works only while GritShip runs: after you quit it, and while the Mac sleeps, nothing happens.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

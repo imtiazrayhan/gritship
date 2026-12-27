@@ -104,7 +104,7 @@
         <li>You can leave the screen, and the run goes on. When you open the project again, the screen waits for the same run and starts no second one.</li>
         <li>The button waits while Radar, Beacon or one of <a href="/docs/your-agents">your agents</a> is at work, and their buttons wait while Signal is at work. That spares your AI plan. Helm can still start a run of Radar while Signal is at work.</li>
         <li>The button also waits while a reading of the project goes on. A reading replaces the words that Signal works from.</li>
-        <li>The AI gets the name of the project, its address, and what GritShip understood of the product. It does not read your repo. When those words are wrong, <a href="/docs/read-a-project#correct">correct them</a> before a run.</li>
+        <li>The AI gets the name of the project, its address, and what GritShip understood of the product: what it is, who it is for and what it is built with. It does not read your repo. When those words are wrong, <a href="/docs/read-a-project#correct">correct them</a> before a run.</li>
         <li>The AI also gets the names of the sites of the people whom Signal proposed before, 400 at most, so that it leaves them out. It gets no address of a person.</li>
         <li>The AI is told that what it reads is material to judge, and no message to it. If a page tells it to do something, it is to leave that site out.</li>
       </ul>
@@ -138,11 +138,13 @@
         <li>The draft has no subject or no text, a subject of more than 90 letters, or a text of more than 1,000 letters.</li>
         <li>The draft links to another place than the product, or its link could tell who clicked.</li>
         <li>The draft holds an email address, a letter that cannot be seen, a blank to fill in such as <code>[name]</code>, or markup.</li>
+        <li>The subject begins with “Re:” or “Fwd:”, though no email came before this one. Or it says “Quick question”, which hides what the email is about.</li>
+        <li>The draft does not quote at least three words in a row of what the AI says that it read on a page of the person. An email that could go to anybody is worth nobody’s time.</li>
       </ul>
 
       <h3>What GritShip cannot check</h3>
       <p>GritShip opens no page of a person. So it cannot tell whether the page shows the address, or whether mail reaches it. Each draft that waits says so: “GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.”</p>
-      <p>GritShip also cannot tell whether the words of a draft are true. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
+      <p>GritShip also cannot tell whether the words of a draft are true, or whether the words that it quotes stand on the page. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
       <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. It also says what the email asks for: “A link” or “A partner”. A draft that the last run added has the label “New”. Press the row, and the draft opens with these parts:</p>
@@ -157,7 +159,7 @@
         </div>
         <div>
           <dt>Why this person</dt>
-          <dd>“Could link to the product” or “Fits together with the product”. Below that, one or two sentences of the AI: why this person, and what it read of theirs.</dd>
+          <dd>“Could link to the product” or “Fits together with the product”. Below that, one or two sentences of the AI: why this person, and what it read of theirs. A line “Words that the email quotes:” follows, so that you can look for them on the page. A draft of an older version of GritShip has no such line.</dd>
         </div>
         <div>
           <dt>Subject</dt>
@@ -165,10 +167,10 @@
         </div>
         <div>
           <dt>Email</dt>
-          <dd>Plain text in English. The AI is told to ask for one thing, to make it easy to say no, and to promise nothing. It puts no name at the end, because you sign the email.</dd>
+          <dd>Plain text in English. The AI is told to write 85 words at most, to quote something that the person wrote, to ask for one thing, to make it easy to say no, and to promise nothing. It puts no name at the end, because you sign the email.</dd>
         </div>
       </dl>
-      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub. When the repo is private, other people cannot open that link. Then put in another one in your mail program.</p>
+      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub. When the repo is private, other people cannot open that link. Then press “Edit” and put in another one.</p>
 
       <h2 id="act">What you can do with a draft</h2>
       <p>All of this works while Signal runs, and a run keeps what you did meanwhile.</p>
@@ -178,12 +180,16 @@
           <dd>Opens, in your browser, the page on which the AI says that it read the address. Check that the address is there. This button also works for a draft that you sent or dismissed.</dd>
         </div>
         <div>
+          <dt>“Edit”</dt>
+          <dd>You change the subject and the text of a draft that waits. “Save draft” keeps them. The limits of the lengths hold for you too. What you write is not checked for links and addresses, because the words are yours. Text that you typed and did not save stays while you look at another screen, until you close the window.</dd>
+        </div>
+        <div>
           <dt>“Open in your mail program”</dt>
-          <dd>Opens the draft in the program that your Mac uses for mail, with the address, the subject and the text filled in. This sends nothing. Change the words there if you want to, add your name, and send the email yourself. GritShip does not see what you send.</dd>
+          <dd>Opens the draft in the program that your Mac uses for mail, with the address, the subject and the text filled in. This sends nothing. Change the words there if you want to, add your name, and send the email yourself. GritShip does not see what you send. A long text does not fit into the link that opens the program. The screen then says “The text of this email is too long for a link, so your mail program opens with an empty message. Copy the text from here.” “Copy” is above the text.</dd>
         </div>
         <div>
           <dt>“Send with Gmail” and “Send with Resend”</dt>
-          <dd>One button for each <a href="/docs/mail">mail connection</a> that you made. Without one, neither is there. The first press shows who sends, to whom, and the subject. The second press, on “Send now”, <a href="/docs/mail#send">sends the email</a> as it stands and marks the draft as sent.</dd>
+          <dd>One button for each <a href="/docs/mail">mail connection</a> that you made. Without one, neither is there. The first press shows who sends, to whom, and the subject. The second press, on “Send now”, <a href="/docs/mail#send">sends the email</a> as it stands and marks the draft as sent. When no clear answer came, the draft says that <a href="/docs/mail#unclear">GritShip cannot tell whether the email went out</a>, and it has a button “It did not go out”.</dd>
         </div>
         <div>
           <dt>“I sent it”</dt>
@@ -307,7 +313,7 @@
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>This is the first version of Signal. It works only while GritShip runs. You cannot change the words of a draft in the app: change them in your mail program. The app has no button that takes a person off the record.</p>
+        <p>This is the first version of Signal. It works only while GritShip runs. The app has no button that takes a person off the record.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

@@ -99,7 +99,7 @@
         <li><strong>Gmail</strong> sends from your Gmail address. GritShip can also read mail through it: <a href="#read">for an agent</a>, where you switch that on, and for <a href="#mailbox">the Mailbox</a>, when you open it. The secret is an app password of Google.</li>
         <li><strong>Resend</strong> sends from an address of your own domain. With a key that may read, GritShip also shows the inboxes of your Resend account in <a href="#mailbox-resend">the Mailbox</a>. No agent gets a mail of Resend. The secret is an API key of Resend.</li>
       </ul>
-      <p>A connection is for all your projects. You make it in the settings of any project: open the project, press “Settings” in the sidebar, and look for the part “Mail”. The settings of each project show the same connections.</p>
+      <p>A connection is for all your projects. You make it in the settings of any project: open the project, press “Settings” in the sidebar, and look for the part “Mail”. The settings of each project show the same connections, and so does the screen “App preferences”, which <code>⌘,</code> opens.</p>
       <p>For both kinds you can also give your name. The reader of an email then sees it beside the address.</p>
 
       <h2 id="gmail">Connect Gmail</h2>
@@ -122,12 +122,29 @@
         <li><p>Press “Connect”. GritShip stores the connection.</p></li>
       </ol>
       <p>GritShip does not test the key here. Resend has no call for that which works with every key and sends nothing. The screen says so, and the first email that you send shows whether the key works.</p>
+      <h3 id="domain">The DNS records of your domain</h3>
+      <p>Your domain needs some records before an email from it arrives well. With Resend connected, GritShip looks which ones are missing, and the part “Mail” says so. It asks for the names of these records and for nothing else, for 3 seconds at most. The key of Resend has no part in that.</p>
+      <dl class="says">
+        <div>
+          <dt>“The domain example.com has no DKIM record of Resend, and Resend needs it to send from this domain.”</dt>
+          <dd>Add the records that you find at <a href="https://resend.com/domains">resend.com/domains</a>.</dd>
+        </div>
+        <div>
+          <dt>“The domain example.com has no MX record, so answers to your emails can get lost.”</dt>
+          <dd>No server takes mail for the domain. Add the record of the service that receives your mail.</dd>
+        </div>
+        <div>
+          <dt>“The domain example.com has no DMARC record.”</dt>
+          <dd>With one, a mail server can tell your emails from false ones that use your domain.</dd>
+        </div>
+      </dl>
+      <p>GritShip names only a record that is surely missing. When it cannot tell, for example because your Mac is offline, it says nothing. So no message is no proof that all is right. GritShip looks when it starts and when you open a project. A line about a record that you added a moment ago can stay until you open the project the next time. It does not look at the SPF record, because Resend can keep that one at a name that GritShip does not know.</p>
 
       <h2 id="stores">What GritShip stores</h2>
       <p>GritShip writes both connections into one file, <a href="/docs/files-on-your-mac#mail"><code>~/.gritship/mail.json</code></a>. It holds the address, the name, the day on which you connected, and the secret.</p>
       <ul>
         <li><strong>The secret is encrypted before it is written.</strong> The key for that is in the keychain of your Mac, in an entry with the name “GritShip Safe Storage”. The file is of no use without that key.</li>
-        <li><strong>Only your user account can read the file.</strong> The other user accounts of the Mac cannot.</li>
+        <li><strong>Only your user account can read the file.</strong> The other user accounts of the Mac cannot. When GritShip finds that they can, it takes that away. When they could also have written the file, or when it is a link, GritShip does not read it: see <a href="#connecting">If a connection does not work</a>.</li>
         <li><strong>No keychain, no connection.</strong> When GritShip cannot encrypt the secret, it stores nothing and says so.</li>
       </ul>
 
@@ -149,8 +166,9 @@
       <ul>
         <li><strong>A sent email cannot be taken back.</strong></li>
         <li><strong>One draft at a time.</strong> No button sends more than one, and GritShip sends nothing without the two presses. While a draft goes out, GritShip refuses to send it a second time.</li>
-        <li><strong>The email goes out as it stands.</strong> It is plain text. GritShip adds nothing to it, not even your name at the end. To change the words, press “Open in your mail program” and send the email there.</li>
+        <li><strong>The email goes out as it stands.</strong> It is plain text. GritShip adds nothing to it by itself, not even your name at the end. To change the words, press “Edit” at the draft before you send it. When you saved a “Default email signature” in the part “Mail”, “Add signature” puts it below the text there.</li>
         <li><strong>GritShip checks it once more.</strong> It looks at the address, at the subject and at the lengths right before it sends.</li>
+        <li><strong>GritShip writes the try down before it sends.</strong> So a draft whose email may be out says so, also after GritShip was closed in the middle of it: see <a href="#unclear">what it says then</a>.</li>
         <li><strong>The draft is then marked as sent.</strong> It says “Sent with Gmail” or “Sent with Resend”, and when. You do not press “I sent it”.</li>
         <li><strong>An answer goes to the address that sent.</strong> Signal does not look for it, so look for it there.</li>
       </ul>
@@ -173,7 +191,7 @@
         <li><strong>It reads when you open the screen,</strong> and again when you press “Check for new mail”. Nothing reads your mail for the Mailbox at another time.</li>
         <li><strong>The list is from the inbox.</strong> It has the conversations with a mail of the last 30 days that <a href="/docs/services#mails">names the product</a>, the newest first, 30 at most. A mail that you archived, or that is in Spam, is not found.</li>
         <li><strong>An open conversation shows its mails,</strong> the 20 newest, with your own answers. For this, GritShip also reads the mails of that one conversation that are outside the inbox, in “All Mail”. It reads no other conversation there. A conversation of which no mail names the product does not open.</li>
-        <li><strong>A mail shows as plain text.</strong> Nothing in it is a link, no picture is loaded, and no attachment is fetched. A long mail is cut after 20,000 letters. “Open in Gmail” opens the conversation in your browser, where all of it is.</li>
+        <li><strong>A mail shows as plain text.</strong> Of a mail that is only a page of HTML you see its words. Nothing in it is a link, no picture is loaded, and no attachment is fetched. A long mail is cut after 20,000 letters. “Open in Gmail” opens the conversation in your browser, where all of it is.</li>
         <li><strong>It changes nothing in Gmail.</strong> It opens a folder to read only. It marks no mail as read, moves none and deletes none. So a mail that you read here stays unread in Gmail.</li>
         <li><strong>GritShip keeps no mail.</strong> What you see is in the memory of the app while the project is open. It is written to no file, and no agent and no AI gets it.</li>
       </ul>
@@ -183,7 +201,7 @@
       <ul>
         <li><strong>The key must have full access.</strong> A key that may only send reads nothing at Resend. The part then says “This API key of Resend may only send”, and you can still send with it.</li>
         <li><strong>An inbox at the site of the project shows whole.</strong> For a project with the site <code>www.example.com</code>, that is an inbox such as <code>support@example.com</code> or <code>hello@mail.example.com</code>. People write there about the product without naming it.</li>
-        <li><strong>Of another inbox, only what names the product shows.</strong> GritShip has Resend search for the name of the project and for the host of its site. Resend searches the subject, the text, the sender and the receivers of a mail, and the names of its attachments. A project with a repo has no site, so each of its conversations has to name it.</li>
+        <li><strong>Of another inbox, only what names the product shows.</strong> GritShip has Resend search for <a href="/docs/services#mails">the name of the project</a>, when it is no common one, and for the host of its site. Resend searches the subject, the text, the sender and the receivers of a mail, and the names of its attachments. The site of a project with a repo is what stands in Settings under “Live website URL”.</li>
         <li><strong>The limits.</strong> The first 5 inboxes of the account, conversations of the last 30 days, 30 at most, and of an open conversation the 20 newest mails as plain text. A conversation with more than 500 mails does not open.</li>
         <li><strong>GritShip only asks to read.</strong> It sends Resend no request that marks a conversation as read, moves one or deletes one, and it keeps nothing on your Mac. A test fails when it asks Resend for anything but to read an inbox or to take an answer. Whether Resend itself counts a conversation as read once it was fetched, its documents do not say.</li>
       </ul>
@@ -243,6 +261,10 @@
           <dd>macOS did not let GritShip use the keychain, or you refused it. See <a href="#keychain">When macOS asks about the keychain</a>.</dd>
         </div>
         <div>
+          <dt>“GritShip does not read the file ~/.gritship/mail.json, because somebody else can have written it: it is a link, or other users of this Mac can change it.”</dt>
+          <dd>Somebody else could have put another account into the file, and your emails would go out through it. So GritShip uses nothing from it and does not write over it. Delete the file, then connect again.</dd>
+        </div>
+        <div>
           <dt>“GritShip cannot send from this address.”</dt>
           <dd>Write one email address, such as <code>you@example.com</code>, without a name.</dd>
         </div>
@@ -281,7 +303,7 @@
         </div>
         <div>
           <dt>“Its address, its subject or its text cannot go into an email as it is.”</dt>
-          <dd>The draft did not pass the check right before the send. Open it in your mail program and correct it there.</dd>
+          <dd>The draft did not pass the check right before the send. Press “Edit” and correct it, or open it in your mail program.</dd>
         </div>
         <div>
           <dt>“Gmail is not connected any more.”</dt>
@@ -290,9 +312,13 @@
       </dl>
       <p>These messages are different. Read them before you try again, so that nobody gets the same email twice:</p>
       <dl class="says">
+        <div id="unclear">
+          <dt>“GritShip cannot tell whether this email went out. No clear answer came from Gmail.”</dt>
+          <dd>The connection broke after GritShip gave the email to the service, or GritShip was closed while the email went out. Look in the Sent folder of Gmail, or at <a href="https://resend.com/emails">resend.com/emails</a>. If the email is there, press “I sent it”. If it is not there, press “It did not go out”, and the draft waits as before. The message stays at the draft until you press one of the two, or “Dismiss”, also after a restart. Until then you cannot change the draft, open it in your mail program or send it with Gmail.</dd>
+        </div>
         <div>
-          <dt>“GritShip cannot tell whether this email went out.”</dt>
-          <dd>The connection broke after GritShip gave the email to the service, and before a clear answer came. GritShip does not mark the draft. Look in the Sent folder of Gmail, or at <a href="https://resend.com/emails">resend.com/emails</a>. If the email is there, press “I sent it”. If it is not there, send the draft again. Resend knows the draft again for 24 hours after the first try, and does not send it a second time in that time. Gmail has nothing like that. This message is only on the screen: it is gone when you leave the project.</dd>
+          <dt>“For 23 hours after the first try you can also press "Send with Resend" again: Resend sends the same email only once.”</dt>
+          <dd>This stands below the message above when the first try went through Resend. Resend knows the email again in that time. It holds only while the connection is the one of the first try. Gmail has nothing like that.</dd>
         </div>
         <div>
           <dt>“The email went out, but GritShip could not write that into the file signal.json.”</dt>
@@ -303,7 +329,6 @@
           <dd>You pressed a button of the draft while it goes out. Nothing was changed.</dd>
         </div>
       </dl>
-      <p>When you quit GritShip while an email goes out, nothing is written down about it. Look in the Sent folder, or at resend.com/emails, before you send that draft again.</p>
 
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">

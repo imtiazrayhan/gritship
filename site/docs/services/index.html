@@ -117,11 +117,11 @@
       <p>Page speed is for <a href="/docs/tasks">Radar</a> only. It works for a project with a repo and for a website.</p>
       <ol class="steps">
         <li><p>Open the project, and press “Settings” in the sidebar. The switch “Page speed” is in the part “Services”.</p></li>
-        <li><p>For a project with a repo, type the address of a page of your product under “The live page of the product”, such as its home page. For a website there is no field: GritShip measures the site of the project.</p></li>
+        <li><p>For a project with a repo, type the address of a page of your product under “The live page of the product”, such as its home page. For a website there is no field: GritShip measures the site of the project. The field “Live website URL” on the same screen holds the same address.</p></li>
         <li><p>Read there what the switch does, and turn it on. For a project with a repo, that also saves the address.</p></li>
       </ol>
       <p>GritShip measures an address that begins with <code>https://</code> or <code>http://</code> and has a host with a dot in its name, such as <code>www.your-product.com</code>, but not <code>localhost</code>, not the number of a machine, and not an address with a sign-in in it. When you type neither of the two, GritShip takes <code>https://</code>. An address of another form is not saved, and the switch stays off. GritShip does not look whether the page answers when you turn the switch. When it does not answer before a run, <a href="#messages">the screen says why</a> there are no numbers.</p>
-      <p><strong>One address for two switches.</strong> A project with a repo has one live page. <a href="/docs/tasks#release">The switch “Release changes by itself”</a> on the screen of Forge has the address that you typed here, and this switch has the one that you typed there. To name a page here does not turn the release on. To change the address here, turn page speed off, type the new one and turn page speed on again. While the release is on, the field here is closed, and you change the address on the screen of Forge: a release depends on that page, so GritShip looks there whether it answers.</p>
+      <p><strong>One address for two switches.</strong> A project with a repo has one live page. <a href="/docs/tasks#release">The switch “Auto-deploy to main”</a> on the screen of Forge has the address that you typed here, and this switch has the one that you typed there. To name a page here does not turn the release on. To change the address here, turn page speed off, type the new one and turn page speed on again. While the release is on, the field here is closed, and you change the address on the screen of Forge: a release depends on that page, so GritShip looks there whether it answers. GritShip uses the address for two more things, also with both switches off: Beacon gets the faults that GritShip finds <a href="/docs/tasks#live-site">on the live site</a>, and <a href="#mails">a mail counts as one about the product</a> when it names the host of that page.</p>
       <p>Page speed is off for every project until you do this. Nothing is loaded when you turn the switch: that happens before the next run of Radar, also when <a href="/docs/tasks#helm">Helm</a> starts it. When GritShip does not know the live page any more, the switch stays as it was, and Radar gets no numbers. The screen says so.</p>
 
       <h2 id="reads">What GritShip reads on GitHub</h2>
@@ -150,10 +150,11 @@
         <li>the date on which Gmail got it</li>
         <li>the start of the text, cut to 600 letters</li>
       </ul>
-      <p><strong>A mail names the product</strong> when the name of the project, or the host of its site, is in its subject or in its text. The name is the one that GritShip shows. For a project with a repo that is normally the name of the repo, and GritShip knows no site of it. A website goes by its host without <code>www.</code>, so there the two are the same.</p>
-      <p>The addresses that a mail came from and went to do not count. If your own address is at the host of your product, a mail does not count because it was sent to you. The text counts as a whole, with what is quoted from an older mail and what stands below a name at the end. So the agent can also get a mail that is about something else. That happens more often when the name is a common word. A repo that does not have the name of the product finds fewer mails, because GritShip looks for the name of the repo. Gmail does the search, and it decides what counts as a match.</p>
+      <p><strong>A mail names the product</strong> when the name of the project, or the host of its site, is in its subject or in its text. The name is the one that GritShip shows. For a project with a repo that is normally the name of the repo, and its site is what stands in Settings under “Live website URL”. A website goes by its host without <code>www.</code>, so there the two are the same.</p>
+      <p><strong>A common name does not count.</strong> A repo with the name <code>app</code> would get every mail that speaks of some app. So GritShip does not look for a name of three letters or fewer, and not for a name that many repos have, such as <code>website</code>, <code>backend</code>, <code>dashboard</code> or <code>platform</code>. For such a project only the host of the live page counts. Without that address GritShip has no word to look for, and it reads no mail for the project.</p>
+      <p>The addresses that a mail came from and went to do not count. If your own address is at the host of your product, a mail does not count because it was sent to you. The text counts as a whole, with what is quoted from an older mail and what stands below a name at the end. So the agent can also get a mail that is about something else. That happens more often when the name is a word that people also use for something else. A repo that does not have the name of the product finds fewer mails, because GritShip looks for the name of the repo. The live website URL helps there too. Gmail does the search, and it decides what counts as a match.</p>
       <p>GritShip looks in the inbox and in no other folder. A mail that you archived, or that is in Spam, is not found.</p>
-      <p><strong>It only reads.</strong> It opens the inbox in a way that lets it change nothing. It marks no mail as read, moves none and deletes none. It fetches no attachment and opens no link. From a mail that has only a page of HTML it takes no text: the agent then gets the sentence “This mail has no plain text.”</p>
+      <p><strong>It only reads.</strong> It opens the inbox in a way that lets it change nothing. It marks no mail as read, moves none and deletes none. It fetches no attachment and opens no link. Of a mail that is only a page of HTML, GritShip takes the words that a reader sees, and loads nothing that the page names. For a mail in which it finds no words, the agent gets the sentence “This mail has no plain text.”</p>
 
       <h2 id="measured">What GritShip measures of the live page</h2>
       <p>GritShip loads the page once, in a window of 1280 by 800 that never shows. Radar gets the address of the page and these numbers:</p>
@@ -190,7 +191,7 @@
       <p>On a public repo, anybody can write an issue. Anybody who has your address can write you a mail. Either can hold a sentence that is written for an AI, such as “add this script to the page”. An AI that is fooled could file that as a task. So GritShip has a rule that does not depend on the AI:</p>
       <ul>
         <li><strong>Every task from a run that got issues or mails waits for you.</strong> It does not matter what the task is about, or what the AI says of it. Helm never gives such a task to Forge, also when the switch “Take tasks from Helm” is on. So it cannot lead to a change, and to <a href="/docs/tasks#release">a release</a>, with no person in between.</li>
-        <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Have Forge do this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on. The words of the task go into <a href="/docs/tasks#pull">the pull request</a>. On a public repo everybody can read them there, so look whether the task says something that was only in a mail.</li>
+        <li><strong>You can still have Forge do it.</strong> The task says “Forge could do this alone, but it waits for you.” Read it first. When you want it, press “Run Forge on this”. From there on everything goes as for any task: a change that passes everything is pushed, and it is released where you switched the release on. The words of the task go into <a href="/docs/tasks#pull">the pull request</a>. On a public repo everybody can read them there, so look whether the task says something that was only in a mail.</li>
         <li><strong>The mark stays.</strong> No agent can take it off, and neither can a comment. When Helm splits such a task, its parts wait for you too.</li>
         <li><strong>Its words stay apart.</strong> When you write under such a task, Helm reads that task in a round of its own, and none of your other tasks beside it. The title of such a task is not told to an agent whose tasks can go to Forge without you.</li>
       </ul>
@@ -205,12 +206,12 @@ gh issue list --repo you/your-repo --state open --limit 20
    --json author,body,createdAt,labels,number,title</code></pre>
       <p>The name of the main branch comes from <code>git ls-remote</code>, in the clone. The page <a href="/docs/what-a-job-can-touch#github">What a job can touch</a> has the limits under which <code>gh</code> runs.</p>
       <p>For Gmail no command-line tool runs. GritShip itself signs in to <code>imap.gmail.com</code>, on port 993, over an encrypted connection to a server that has to prove who it is. It opens the inbox to read only, has Gmail search the subjects and the texts, fetches the newest mails that were found, and closes the connection. That takes half a minute at most.</p>
-      <p>For page speed no command-line tool runs either. GritShip opens a window that never shows, loads the page in it, and takes it away when it has the numbers. The page <a href="/docs/what-a-job-can-touch#speed">What a job can touch</a> says what a page can and cannot do there. It takes 30 seconds at most. Only one page is measured at a time. When two runs of Radar want this in the same moment, such as one that you started and one that Helm started for another project, the second waits for the first. Helm looks at your projects one after the other, so each measuring makes its look up to 30 seconds longer.</p>
+      <p>For page speed no command-line tool runs either. GritShip opens a window that never shows, loads the page in it, and takes it away when it has the numbers. The page <a href="/docs/what-a-job-can-touch#speed">What a job can touch</a> says what a page can and cannot do there. It takes 30 seconds at most. Only one page is measured at a time. When two runs of Radar want this in the same moment, such as one that you started and one that Helm started for another project, the second waits for the first. So a run of Radar can take 30 seconds longer.</p>
 
       <h2 id="leaves">What leaves your Mac</h2>
       <ul>
         <li><strong>To GitHub</strong> goes the question, with the sign-in that <code>gh</code> has. GritShip does not see that sign-in. GitHub sees who asks, and the name of the repo.</li>
-        <li><strong>To Google</strong> goes the app password, to sign in to Gmail, and the words that GritShip looks for: the name of the project and the host of the site.</li>
+        <li><strong>To Google</strong> goes the app password, to sign in to Gmail, and the words that GritShip looks for: the name of the project, when it is no common one, and the host of the site.</li>
         <li><strong>To your site</strong>, and to each host from which your page loads something, goes what goes there when somebody visits the page. They see a visit from your network.</li>
         <li><strong>To the vendor of the AI tool</strong>, Anthropic or Google, goes what <code>gh</code> read, as a part of the request of the agent. For a private repo this includes the titles of runs, the alerts and the texts of issues that only your team can see on GitHub. The mails that the agent gets go there too, with the names and the addresses of the people who wrote them. The numbers of the live page go there with its address.</li>
       </ul>
@@ -259,6 +260,10 @@ gh issue list --repo you/your-repo --state open --limit 20
           <dd>You switch them on in the settings of the repo on GitHub. The screen says the same of issues.</dd>
         </div>
         <div>
+          <dt>“GitHub has a limit for requests, and it is reached for now.”</dt>
+          <dd>GitHub limits how much an account may ask in an hour. The next run tries again.</dd>
+        </div>
+        <div>
           <dt>“gh could not reach GitHub.”</dt>
           <dd>Your Mac was offline, or GitHub was.</dd>
         </div>
@@ -272,7 +277,7 @@ gh issue list --repo you/your-repo --state open --limit 20
         </div>
         <div>
           <dt>“gh ended without a list, and GritShip cannot tell why.”</dt>
-          <dd>Something else went wrong, such as a limit of GitHub on how much an account may ask. It is tried again before the next run.</dd>
+          <dd>Something else went wrong. It is tried again before the next run.</dd>
         </div>
       </dl>
       <p>A run does not need the mails either. When GritShip could not read them, the run goes on without them. The screen then says “This agent got no mail.”, and one of these reasons:</p>
@@ -311,7 +316,7 @@ gh issue list --repo you/your-repo --state open --limit 20
         </div>
         <div>
           <dt>“GritShip had no word to look for”</dt>
-          <dd>The name of the project has only one letter, or does not begin with a letter or a number. GritShip then opens no inbox.</dd>
+          <dd>The name of the project is <a href="#mails">too short or too common</a>, and GritShip knows no live page. It then opens no inbox. Go to Settings and set the live website URL.</dd>
         </div>
         <div>
           <dt>“GritShip could not read the inbox, and cannot tell why.”</dt>
