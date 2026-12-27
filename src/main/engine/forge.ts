@@ -1493,9 +1493,12 @@ async function send(folder: string, task: Task): Promise<Pushed> {
     commit = sha;
     // A push takes all the commits along that GitHub does not have. One of an earlier push that
     // did not work can hold what the last one took away, and a commit hook of the owner can
-    // have put something in.
+    // have put something in. The clone stands at a commit of GitHub, and FETCH_HEAD names the one
+    // that came last. A work folder that an earlier version of GritShip made has no name for the
+    // commit that it began from, and without these two each commit of the team since the project
+    // was added would count as one of the change.
     const known = ['--remotes=origin'];
-    for (const ref of [baseOf(task.id), sentOf(task.id)]) {
+    for (const ref of [baseOf(task.id), sentOf(task.id), 'HEAD', 'FETCH_HEAD']) {
       const seen = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
       if (seen.code === 0) known.push(seen.out.trim());
     }

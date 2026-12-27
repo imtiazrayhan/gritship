@@ -157,10 +157,22 @@ describe('the tasks', () => {
     expect(filterTasks(open, tasks, facts, '', 'from:Beacon').map((t) => t.id)).toEqual([4]);
   });
 
-  it('keeps the order that the rows had, and puts a new one last', () => {
+  it('keeps the place of each row, also of one that left the list, and puts a new one last', () => {
     const now = [9, 8, 4, 2, 1].map((id) => task(id));
-    expect(steady(now, [1, 2, 3, 4]).map((t) => t.id)).toEqual([1, 2, 4, 9, 8]);
-    expect(steady(now, []).map((t) => t.id)).toEqual([9, 8, 4, 2, 1]);
+    const gone = task(3, { closed: { at, as: 'done' } });
+    const rows = steady(
+      now,
+      [1, 2, 3, 4, 5].map((id) => task(id)),
+      [gone, ...now],
+    );
+
+    // Without the third row the fourth would come under the pointer that has just closed the third.
+    expect(rows.map((t) => t.id)).toEqual([1, 2, 3, 4, 5, 9, 8]);
+    // Each is as the board has it now. One that is not on the board any more is as it was.
+    expect(rows[2]).toBe(gone);
+    expect(rows[1]).toBe(now[3]);
+    expect(rows[4]).toEqual(task(5));
+    expect(steady(now, [], now)).toEqual(now);
   });
 
   it('says in one line that a view is empty, and not before the board is there', () => {

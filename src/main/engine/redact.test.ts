@@ -128,6 +128,14 @@ describe('redact', () => {
     expect(redact(lock) === lock).toBe(true);
   });
 
+  it('finds a secret behind the start of a signed token that is none', () => {
+    const token = `eyJ${random(20)}.eyJ${random(40)}.${random(43)}`;
+
+    expect(redact(`id-${token}`)).toBe('id-eyJ[secret]');
+    expect(redact(`eyJ-${random(9)} ${token}`)).toMatch(/^eyJ-\w{9} eyJ\[secret\]$/);
+    expect(redact(`eyJ-${random(9)}-ghp_${random(36)}`)).toMatch(/-ghp_\[secret\]$/);
+  });
+
   it('takes no longer for a text that is made of the start of secrets', () => {
     const began = performance.now();
     for (const one of [
@@ -136,6 +144,9 @@ describe('redact', () => {
       `-----END PRIVATE KEY-----\n${random(64)}\n`,
       'http://a:',
       'eyJaaaaaaaaaa.',
+      'eyJ-',
+      'eyJaaaaaaaa.eyJ-',
+      're_',
       'bearer ',
       'a.',
     ]) {

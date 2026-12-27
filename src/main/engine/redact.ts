@@ -17,7 +17,8 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['[sr]k_(?:live|test)_', '[A-Za-z\\d]{16,}'],
   ['whsec_', '[A-Za-z\\d+/=]{24,}'],
   // Resend, SendGrid, Slack and Discord.
-  ['re_', '(?=\\w*\\d)[A-Za-z\\d]{6,12}_[A-Za-z\\d]{20,}'],
+  // The look for a digit has an end: a text of such beginnings would be read to its end from each.
+  ['re_', '(?=\\w{0,60}\\d)[A-Za-z\\d]{6,12}_[A-Za-z\\d]{20,}'],
   ['SG\\.', '[\\w-]{16,}\\.[\\w-]{16,}'],
   ['xox[abeoprs]-|xapp-', '[A-Za-z\\d-]{20,}'],
   ['https://hooks\\.slack\\.com/services/', '[\\w/]{20,}'],
@@ -30,9 +31,14 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['sb_secret_|sbp_', '[\\w-]{20,}'],
   ['do[opr]_v1_', '[a-f\\d]{64}'],
   ['shp(?:at|ca|pa|ss)_', '[A-Fa-f\\d]{32}'],
-  // A token that is signed: its first two parts are JSON.
-  ['eyJ', '[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{16,}'],
 ];
+
+/**
+ * A token that is signed: its first two parts are JSON. Without the other parts it is none, and it
+ * is found all the same: the look then goes on behind it, and does not read the rest of the same
+ * word once more from each `eyJ` in it.
+ */
+const SIGNED = /(?<![A-Za-z\d])eyJ[\w-]{8,}(\.eyJ[\w-]{8,}\.[\w-]{16,})?/g;
 
 const LEADS = new RegExp(`^(?:${KEYS.map(([start]) => start).join('|')})`);
 const KEY = new RegExp(
@@ -74,10 +80,10 @@ function mask(text: string): string {
   const open = text.includes('PRIVATE KEY')
     ? text.replace(PEM, (_all, begins?: string) => `${begins ?? ''}${MASK}`)
     : text;
-  return NAMED.reduce(
-    (left, form) => left.replace(form, `$1${MASK}`),
-    open.replace(KEY, (key) => `${LEADS.exec(key)?.[0] ?? ''}${MASK}`),
-  );
+  const plain = open
+    .replace(SIGNED, (all, rest?: string) => (rest ? `eyJ${MASK}` : all))
+    .replace(KEY, (key) => `${LEADS.exec(key)?.[0] ?? ''}${MASK}`);
+  return NAMED.reduce((left, form) => left.replace(form, `$1${MASK}`), plain);
 }
 
 /** A text without its secrets. */
