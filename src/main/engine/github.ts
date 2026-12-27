@@ -57,6 +57,10 @@ const ASKS = {
     ...['api', '--method', 'GET'],
     `repos/${repo}/deployments/${id}/statuses?per_page=30`,
   ],
+  notes: (repo: string, commit: string) => [
+    ...['api', '--method', 'GET'],
+    `repos/${repo}/commits/${commit}/statuses?per_page=30`,
+  ],
 };
 
 /** The letters that are kept of an answer. 100 alerts with all that GitHub says of them have about a million. */
@@ -304,6 +308,39 @@ function webPage(value: unknown): string | null {
   }
 }
 
+/** Where a preview is. With `build` it is the page of the host for that build, not the website. */
+type Place = { url: string; build?: true } | 'building' | null;
+
+/**
+ * The build that Vercel names on a commit. A project at Vercel can have its deployments kept from
+ * GitHub, and then this note is all that GitHub has. It holds no address of the website.
+ */
+async function built(name: string, sha: string, bin: string | null): Promise<Place> {
+  const rows = await read(ASKS.notes(name, sha), bin);
+  if (!Array.isArray(rows)) return null;
+  const notes = rows
+    .filter(isRecord)
+    .flatMap((row) => {
+      const at = dateOf(row['created_at']);
+      // The notes of several websites of a repo can have one name, and each build has its address.
+      const build = row['target_url'];
+      return at && /^Vercel( – .+)?$/.test(String(row['context'])) ? [{ at, build, row }] : [];
+    })
+    .sort(newest);
+  const last = notes.filter(
+    (one, at) => notes.findIndex(({ build }) => build === one.build) === at,
+  );
+  for (const { row, build } of last) {
+    const url = webPage(build);
+    // Vercel calls it a success, too, when it left the build out.
+    const left = /cancel|skip|ignored/i.test(String(row['description']));
+    if (row['state'] === 'success' && !left && url && new URL(url).host === 'vercel.com') {
+      return { url, build: true };
+    }
+  }
+  return last.some(({ row }) => row['state'] === 'pending') ? 'building' : null;
+}
+
 /**
  * The preview of a commit that GritShip pushed. A host such as Vercel builds the website from each
  * branch, and tells GitHub where it stands. Only an app or a person that may write to the repo can
@@ -314,7 +351,7 @@ export async function preview(
   repo: string | null,
   commit: string,
   bin: string | null = find(),
-): Promise<{ url: string } | 'building' | null> {
+): Promise<Place> {
   const to = target(repo);
   const sha = commitName(commit);
   if (to.kind !== 'repo' || !sha) return null;
@@ -345,7 +382,10 @@ export async function preview(
     if (url) return { url };
   }
   const goesOn: readonly unknown[] = ['pending', 'queued', 'in_progress'];
-  return states.some((one) => one && goesOn.includes(one.state)) ? 'building' : null;
+  if (states.some((one) => one && goesOn.includes(one.state))) return 'building';
+  // The build that Vercel names is then the one of the live site.
+  const live = rows.some((row) => isRecord(row) && /production/i.test(String(row['environment'])));
+  return live ? null : built(name, sha, bin);
 }
 
 /** The failed runs of GitHub Actions on the main branch. */

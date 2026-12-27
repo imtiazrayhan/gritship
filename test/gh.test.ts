@@ -65,7 +65,8 @@ describe('gh', () => {
 
   it('reads five things, by a list of fixed words', () => {
     // The whole list. The names in it are the only words that do not stand here. The preview of a
-    // change takes two questions: which deployments a commit has, and how one of them stands.
+    // change takes two questions: which deployments a commit has, and how one of them stands. With
+    // no deployment there is one other: what the tools noted on the commit.
     const list = /const ASKS = \{([^]*?)\n\};/.exec(github)?.[1]?.replace(/\s+/g, ' ').trim();
     expect(list).toBe(
       [
@@ -81,19 +82,22 @@ describe('gh', () => {
         '`repos/${repo}/deployments?sha=${commit}&per_page=10`, ],',
         "states: (repo: string, id: number) => [ ...['api', '--method', 'GET'],",
         '`repos/${repo}/deployments/${id}/statuses?per_page=30`, ],',
+        "notes: (repo: string, commit: string) => [ ...['api', '--method', 'GET'],",
+        '`repos/${repo}/commits/${commit}/statuses?per_page=30`, ],',
       ].join(' '),
     );
     // gh gets words of that list and no others, and it is started as it is for a pull request.
     expect(github).toMatch(/await exec\(bin, args, \{ \.\.\.START, last: LONG \}\)/);
     expect(github.match(/(?<!function )\bread\([^,]*/g)).toEqual([
       'read(ASKS.pull(`${to.owner}/${to.repo}`',
+      'read(ASKS.notes(name',
       'read(ASKS.deployments(name',
       'read(ASKS.states(name',
       'read(ASKS.runs(repo',
       'read(ASKS.alerts(repo)',
       'read(ASKS.issues(repo)',
     ]);
-    expect(github.match(/\bASKS\b/g)).toHaveLength(7);
+    expect(github.match(/\bASKS\b/g)).toHaveLength(8);
   });
 
   it('is asked by the screen of the AI tools only whether it has a sign-in', () => {
