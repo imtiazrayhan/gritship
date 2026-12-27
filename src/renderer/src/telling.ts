@@ -176,7 +176,7 @@ export function line(
       case 'gave': {
         const to = entry.to === 'beacon' ? 'Beacon' : 'Forge';
         if (!helm) return `Gave ${to} a task.`;
-        return `Gave ${to} a task, ${entry.nth} of ${helm.pace.day} ${ago(entry.at, now) ? 'that day' : 'today'}.`;
+        return `Gave ${to} a task (${entry.nth} ${ago(entry.at, now) ? 'that day' : 'today'}).`;
       }
     }
   })();

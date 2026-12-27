@@ -105,8 +105,6 @@ export interface Pace {
   tries: number;
   /** The tasks that Helm deals with in one round. The others wait for the next. */
   once: number;
-  /** How many times Helm may give Forge a task of one project on one day of the calendar. */
-  day: number;
 }
 
 /** Whether Helm gives Forge tasks for one project by itself, and what comes next. */
@@ -115,7 +113,7 @@ export interface Giving {
   on: boolean;
   /** The number of the task that Helm would give Forge now, or null when none fits. */
   next: number | null;
-  /** How many times Helm gave Forge a task today. */
+  /** How many times Helm gave this agent a task today. */
   today: number;
   /**
    * Until when Helm gives Forge no task by itself, as an ISO date: at the last try Forge did not

@@ -84,7 +84,6 @@ const helm = (agents: Helm['agents'] = [], on = true): Helm => ({
     retry: 30,
     tries: 3,
     once: 5,
-    day: 3,
   },
 });
 const rest = {

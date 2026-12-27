@@ -63,7 +63,6 @@ export function HelmScreen({ desk, state, ai }: Screen) {
                     {
                       name: 'Tasks for Forge today',
                       value: told.helm.forge.today,
-                      of: told.helm.pace.day,
                       words: spare(told.helm, told.helm.forge.on),
                     },
                   ]

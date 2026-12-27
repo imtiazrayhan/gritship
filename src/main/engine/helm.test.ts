@@ -1542,7 +1542,7 @@ describe('round with Forge', () => {
     expect(ai.jobs[0]?.prompt).toContain('GritShip gives Forge open tasks by itself');
   });
 
-  it('gives Forge at most 3 tasks on one day, whatever became of the rounds', async () => {
+  it('keeps counting starts across rounds without limiting Forge to three a day', async () => {
     const root = projects();
     putBoard(root, [ready(1), ready(2)]);
     const forge = smith(root);
@@ -1551,26 +1551,28 @@ describe('round with Forge', () => {
     const starts = [
       { task: 91, at: at(0), ended: true },
       { task: 92, at: at(1000), ended: true },
-      // A clock that was set back gives no second helping. The app was closed during this one.
+      // The app was closed during this one and the clock was set back.
       { task: 93, at: at(40 * 3_600_000) },
     ];
     // No round is left that tells of them.
     set(root, { starts });
 
-    const full = await round('thing', ioOf(root, forge), false);
-    expect(forge.got).toEqual([]);
-    expect(full.rounds).toEqual([]);
-    expect(full.forge).toEqual({ on: true, next: 1, today: 3, again: null });
+    expect(known('thing', root, noon).forge.today).toBe(3);
+    const fourth = await round('thing', ioOf(root, forge), false);
+    expect(forge.got).toEqual([1]);
+    expect(fourth.rounds).toHaveLength(1);
+    expect(fourth.forge).toEqual({ on: true, next: 2, today: 4, again: null });
 
-    // The owner cannot get past it with the button either.
-    await round('thing', ioOf(root, forge));
-    expect(forge.got).toEqual([]);
+    const fifth = await round('thing', ioOf(root, forge));
+    expect(forge.got).toEqual([1, 2]);
+    expect(fifth.forge).toMatchObject({ next: null, today: 5 });
 
     // One of them was given a moment before midnight.
+    putBoard(root, [ready(3)]);
     set(root, { starts: [{ ...starts[0], at: at(-1) }, ...starts.slice(1)] });
     expect(known('thing', root, noon).forge.today).toBe(2);
     await round('thing', ioOf(root, forge), false);
-    expect(forge.got).toEqual([1]);
+    expect(forge.got).toEqual([1, 2, 3]);
     expect(known('thing', root, noon).forge.today).toBe(3);
   });
 
@@ -1614,6 +1616,22 @@ describe('round with Forge', () => {
     const helm = await round('thing', ioOf(root, forge, { now: later(24 * 60) }), false);
     expect(forge.got).toEqual([1]);
     expect(helm.forge.next).toBeNull();
+  });
+
+  it('keeps the daily and weekly counts when starts outnumber the activity log', async () => {
+    const root = projects();
+    putBoard(root, [ready(1)]);
+    const starts = Array.from({ length: EACH }, (_, n) => ({
+      ...start(1, 100 + n),
+      area: 'Build',
+    }));
+    set(root, { starts: [{ ...start(48, 99), area: 'Build' }, ...starts] });
+
+    const helm = await round('thing', ioOf(root, smith(root)), false);
+
+    expect(helm.forge.today).toBe(EACH + 1);
+    expect(helm.strategy?.budget?.tasks.reduce((sum, row) => sum + row.used, 0)).toBe(EACH + 2);
+    expect(activityOf('thing', root).filter(({ did }) => did === 'gave')).toHaveLength(EACH);
   });
 
   it('counts a start from the moment when the work begins, for the case that the app is closed', async () => {
@@ -1679,7 +1697,7 @@ describe('round with Forge', () => {
     expect(after.forge).toMatchObject({ today: 1, again: null });
   });
 
-  it('gives a task again for which no AI could do the work, after a wait and within the limit of the day', async () => {
+  it('retries a task that no AI could do after a wait, even after three starts', async () => {
     const root = projects();
     putBoard(root, [ready(1, { priority: 'p1' }), ready(2)]);
     set(root);
@@ -1695,7 +1713,7 @@ describe('round with Forge', () => {
       today: 1,
       again: later(PACE.retry)().toISOString(),
     });
-    // It is on the list for the limit of the day, and nothing there says that the task is used up.
+    // The start stays in the history without using up the task.
     expect(saved(root)).toMatchObject({ starts: [{ task: 1, at: noon.toISOString() }] });
     expect(JSON.stringify(saved(root))).not.toContain('ended');
 
@@ -1705,13 +1723,15 @@ describe('round with Forge', () => {
     await round('thing', at(PACE.retry), false);
     expect(out.got).toEqual([1, 2]);
 
-    // The owner has it look: that skips the wait, and not the limit of the day. Both tasks were
-    // tried now, so the first one is given again.
+    // A manual check-in skips the wait. Both tasks were tried, so the first one is given again.
     const third = await round('thing', at(PACE.retry + 1));
     expect(out.got).toEqual([1, 2, 1]);
-    expect(third.forge.today).toBe(PACE.day);
-    await round('thing', at(PACE.retry + 2));
+    expect(third.forge.today).toBe(3);
+    await round('thing', at(PACE.retry + 2), false);
     expect(out.got).toEqual([1, 2, 1]);
+    const fourth = await round('thing', at(PACE.retry + 2));
+    expect(out.got).toEqual([1, 2, 1, 1]);
+    expect(fourth.forge.today).toBe(4);
 
     // On the next day an AI does the work, and the task is used up.
     const good = smith(root);
@@ -1913,7 +1933,7 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
 
     expect([on.got, forge.got]).toEqual([[1], []]);
     expect(helm.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'waits' });
-    // It works on the plan of the owner, so it counts for the day like any task.
+    // A resumed change appears in today's count too.
     expect(helm.forge).toMatchObject({ next: 2, today: 1 });
     await round('thing', io(root, on, forge), false);
     expect([on.got, forge.got]).toEqual([[1], [2]]);
@@ -1953,19 +1973,17 @@ describe('round after the app was closed while Forge or Beacon worked', () => {
     }
   });
 
-  it('waits for the switch of Forge and for the limit of a day', async () => {
-    const shut = cut();
-    turnForge('thing', false, shut.root);
-    const full = cut();
+  it('resumes after three starts only while the Forge switch is on', async () => {
     const starts = [5, 6, 7].map((task) => ({ task, at: ago(1), ended: true }));
-    fs.writeFileSync(file(full.root, 'helm'), JSON.stringify({ on: true, forge: true, starts }));
-    for (const { root } of [shut, full]) {
+    for (const enabled of [false, true]) {
+      const { root } = cut();
+      put(root, 'helm', { on: true, forge: enabled, starts });
       const on = goesOn(root);
       const forge = smith(root);
 
       await round('thing', io(root, on, forge), false);
 
-      expect([on.got, forge.got]).toEqual([[], []]);
+      expect([on.got, forge.got]).toEqual([enabled ? [1] : [], []]);
     }
   });
 
@@ -4121,6 +4139,22 @@ describe('the part of a weekly limit that is left to the owner', () => {
       expect(at()).toMatchObject({ saves, rounds: [], forge: { today: 0, again: null, saves } });
       expect(at().radar.next).toEqual({ ok: true, at: null, saves });
     }
+  });
+
+  it('holds the fourth code and content tasks at 85 percent and gives both below it', async () => {
+    const { root, io, did, at } = world();
+    const starts = [11, 12, 13].map((task) => ({ task, at: ago(1), ended: true }));
+    const contentStarts = starts.map((start) => ({ ...start, task: start.task + 10 }));
+    put(root, 'helm', { ...saved(root), starts, contentStarts });
+    say({ claude: 85 });
+    await tick(io);
+    expect(did).toEqual(['pulls']);
+    expect(at()).toMatchObject({ forge: { today: 3, next: 2 }, content: { today: 3, next: 3 } });
+
+    say({ claude: 84 });
+    await tick(io);
+    expect(did).toEqual(['pulls', ...ALL]);
+    expect(at()).toMatchObject({ forge: { today: 4 }, content: { today: 4 } });
   });
 
   it('lets the owner start everything all the same', async () => {

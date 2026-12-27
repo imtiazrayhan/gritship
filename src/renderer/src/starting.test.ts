@@ -223,7 +223,7 @@ describe('the question whether Forge starts the work', () => {
       title: 'Start the work?',
       lines: [
         {
-          text: 'Your agents found 2 tasks. Forge takes the most important task that it can do alone now, and then up to 3 a day. This is on your AI plan.',
+          text: 'Your agents found 2 tasks. Forge takes the most important task it can do alone now, then up to one per round. This uses your AI plan. There is no daily task limit.',
           problem: false,
         },
         {
@@ -242,7 +242,7 @@ describe('the question whether Forge starts the work', () => {
       title: 'Start the work?',
       lines: [
         {
-          text: 'Your agents found 2 tasks. Forge takes the most important task that it can do alone now, and then up to 3 a day. Beacon does the same with the content tasks, such as a page or a title, with up to 3 a day of its own. This is on your AI plan.',
+          text: 'Your agents found 2 tasks. Forge takes the most important task it can do alone now, then up to one per round. Beacon can also take one content task per round, such as writing a page or editing a title. This uses your AI plan. There is no daily task limit.',
           problem: false,
         },
         {
@@ -259,7 +259,7 @@ describe('the question whether Forge starts the work', () => {
   it('says nothing untrue when Forge can do none of the tasks, or the user added the only one', () => {
     const none = { ...lone, forge: { ...helm.forge, next: null } };
     expect(asked(undefined, { helm: none })?.lines[0]?.text).toBe(
-      'Your agents found 2 tasks. There is no task that Forge can do alone now. It takes the next one that it can, up to 3 a day. This is on your AI plan.',
+      'Your agents found 2 tasks. Forge has no task it can do alone yet. It can take one per round as work becomes available. This uses your AI plan. There is no daily task limit.',
     );
     expect(asked([mine])?.lines[0]?.text).toContain('The list has one open task. Forge takes');
     expect(asked([task(2)])?.lines[0]?.text).toContain('Your agents found one task.');

@@ -101,7 +101,7 @@ describe('the screen of Forge', () => {
   it('has the four numbers of Forge', () => {
     expect(numbers(drawn(known))).toEqual([
       ['Working on', 'Nothing', 'Forge is at rest'],
-      ['Tasks from Helm today', '2 of 3', 'Helm gives one more'],
+      ['Tasks from Helm today', '2', 'Task 3 is next'],
       // Task 9 today and task 3 on Tuesday. The one of last week does not count.
       ['Pushed this week', '2', 'Since Monday'],
       ['Stopped', '2', 'Tasks 7 and 8, one without a change'],
@@ -159,7 +159,7 @@ describe('the screen of Forge', () => {
       ['Forge and Beacon release by themselves for this project', false],
     ]);
     expect(seen(html)).toContain(
-      'The most important task that Forge can do alone, 3 a day at most.',
+      'Each round, Helm picks the most important task Forge can do alone.',
     );
     expect(seen(html)).toContain('A change that passed every check also goes to the main branch.');
     expect(html).toContain('id="live"');

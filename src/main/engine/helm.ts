@@ -80,10 +80,8 @@ import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
 export const AT_ONCE = 5;
 /**
- * The numbers that Helm works by. The tasks for Forge in a day are few on purpose: each one is
- * several jobs on the plan of the owner, and a change that the owner is to look at. Beacon runs
- * once a week, because the pages of a product change slowly. Signal waits while as many drafts
- * wait as it may add in a day: nobody reads them then, and more of them would only go stale.
+ * Beacon scans weekly because product pages change slowly. Signal pauses when a day's
+ * worth of drafts is waiting so that new drafts do not go stale.
  */
 export const PACE: Pace = {
   every: 10,
@@ -96,7 +94,6 @@ export const PACE: Pace = {
   retry: 30,
   tries: 3,
   once: AT_ONCE,
-  day: 3,
 };
 /** The rounds that are kept. */
 const KEPT = 20;
@@ -564,10 +561,7 @@ const nextFor = (
 ): Task | null =>
   cutOff(folder, tasks, starts, kind) ?? selected(folder, tasks, starts, kind, now, ranked);
 
-/**
- * How many times Helm gave Forge a task today. One that is dated later than today counts as
- * well: a clock that was set back must not give a second helping.
- */
+/** Include starts dated later than today if the clock was set back. */
 const todayOf = (starts: readonly Start[], now: Date) =>
   starts.filter((one) => Date.parse(one.at) >= dayOf(now)).length;
 
@@ -598,9 +592,8 @@ interface Saved {
   signal: boolean;
   rounds: Round[];
   /**
-   * Every code task that Helm gave Forge, the oldest first. The list is not cut as the rounds are:
-   * the limit of a day rests on it, and so does the rule that no task is given twice after
-   * Forge worked on it.
+   * Code tasks given to Forge, oldest first. A start can still count toward the weekly plan
+   * or keep a task from being given twice after its round is gone.
    */
   starts: Start[];
   /** Every content task that Helm gave Beacon, the oldest first. Omitted on disk when empty. */
@@ -1187,7 +1180,6 @@ async function giveTask(
     if (readingOf(project.name, io.root).reading) return null;
     if (!force && pause(saved.rounds, io.now(), roundField)) return null;
     const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
-    if (todayOf(starts, io.now()) >= PACE.day) return null;
     const { tasks } = boardOf(project.name, io.root);
     if (stopOf(roundField, saved.tries, madeSince(tasks, roundField))) return null;
     const cut = cutOff(folder, tasks, starts, kind);
@@ -1204,7 +1196,10 @@ async function giveTask(
 
   // Written down before the work begins, and taken back when it did not begin. The app can be
   // closed while the agent works. What was spent on the plan of the owner must count then too.
-  const start: Start = { area: objective(task), task: task.id, at: io.now().toISOString() };
+  const now = io.now();
+  const start: Start = { area: objective(task), task: task.id, at: now.toISOString() };
+  // The weekly plan starts on Monday UTC, which can fall partway through a local day.
+  const countFrom = Math.min(dayOf(now), Date.parse(monday(now)));
   const note = (to: Start | null, reserve = false) => {
     const latest = load(folder);
     if (
@@ -1219,11 +1214,12 @@ async function giveTask(
     const list = kind === 'content' ? (latest.contentStarts ?? []) : latest.starts;
     const others = list.filter((one) => one.task !== start.task || one.at !== start.at);
     const all = to ? [...others, to] : others;
-    // The newest ones are for the limit of a day and for the log. An older one is needed only while
-    // it keeps its task from being given a second time.
+    // A busy project can outgrow the activity log before the week ends.
     const updated = all.filter(
       (one, at) =>
-        at >= all.length - EACH || (one.ended && tasks.some(({ id }) => id === one.task)),
+        at >= all.length - EACH ||
+        Date.parse(one.at) >= countFrom ||
+        (one.ended && tasks.some(({ id }) => id === one.task)),
     );
     if (kind === 'content') {
       const next = { ...latest };
@@ -1260,8 +1256,7 @@ async function giveTask(
       end === 'failed' && left?.ok === false ? left.detail : null,
       !/^(failed|later)$/.test(end),
     );
-    // Without an AI nobody worked on the task, so it can be given again. The try still counts
-    // for the day: a model may have worked and given an answer that could not be used.
+    // Keep the attempt in the activity count even when no AI could finish the job.
     note(end === 'later' ? start : { ...start, ended: true });
     return { ok: true, task: task.id, end };
   }

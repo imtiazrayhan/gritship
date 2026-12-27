@@ -240,7 +240,6 @@ export function OverviewScreen({
                       {
                         name: 'Tasks for Forge today',
                         value: helm.forge.today,
-                        of: helm.pace.day,
                         words: gives(helm),
                       },
                     ]

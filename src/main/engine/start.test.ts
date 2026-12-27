@@ -16,7 +16,6 @@ import { noteReady, noteWeek } from './connect';
 import {
   agree,
   known as helmOf,
-  PACE,
   tick,
   turn,
   turnBeacon,
@@ -997,7 +996,7 @@ describe('what the start does not touch', () => {
     ]);
   });
 
-  it('gives Forge no task in the first round, and after a yes never more than the 3 of a day', async () => {
+  it('waits for a yes, then gives Forge one task per round while work is available', async () => {
     const { root, io, order, over, put } = world();
     await add(REPO, io);
     await over('thing');
@@ -1015,7 +1014,8 @@ describe('what the start does not touch', () => {
     put('thing', 'board.json', { tasks: more, last: boardOf('thing', root).last });
     for (let looks = 0; looks < 6; looks++) await tick({ ...io.helm, root });
 
-    expect(order.filter((what) => what === 'forge thing')).toHaveLength(PACE.day);
+    expect(order.filter((what) => what === 'forge thing')).toHaveLength(7);
+    expect(boardOf('thing', root).tasks.filter((task) => task.forged)).toHaveLength(6);
     // Nothing else ran again: each agent has its own pace.
     expect(order.filter((what) => !what.startsWith('forge'))).toHaveLength(4);
   });

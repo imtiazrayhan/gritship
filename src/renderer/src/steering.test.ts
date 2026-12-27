@@ -45,7 +45,6 @@ const pace: Pace = {
   retry: 30,
   tries: 3,
   once: 5,
-  day: 3,
 };
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -410,7 +409,7 @@ describe('a weekly limit that Helm leaves to the user', () => {
     );
     expect(gets(held, calm)).toBe(false);
     expect(spare(held, true)).toBe('Helm waits for the weekly limit');
-    // There is none tomorrow either.
+    // The weekly pause still applies after several starts.
     const last = helm({ forge: giving({ saves: claude, today: 3 }) });
     expect([ahead(last, calm, [], 'UTC'), spare(last, true)]).toEqual([
       ahead(held, calm, [], 'UTC'),
@@ -466,9 +465,9 @@ describe('a weekly limit that Helm leaves to the user', () => {
   it('says of the content tasks of Beacon that they are pushed and get a pull request', () => {
     const words = errand(false, pace, 'beacon').join(' ');
     expect(words).toContain(
-      'Helm gives Beacon one task in each round: the most important open content task',
+      'Helm gives Beacon one task per round. It picks the most important open content task',
     );
-    expect(words).toContain('at most 3 times a day');
+    expect(words).toContain('85% or more of its weekly limit');
     expect(words).toContain('pushes its branch to GitHub. No person reads it before that.');
     expect(words).toContain('GritShip also makes the pull request');
     expect(words).not.toContain('Forge');
@@ -519,12 +518,12 @@ describe('busy', () => {
 describe('errand', () => {
   it('says all that follows from the switch, before the user turns it on', () => {
     expect(errand(false, pace)).toEqual([
-      'With this switch on, and while Helm is on, Helm gives Forge one task in each round: the most important open task that Forge could do alone and has not worked on yet. It does so at most 3 times a day, and gives each task once. After that, only you can have Forge work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits 30 minutes. It gives Forge that task again after the tasks that were not tried yet.',
+      'With this switch on, and while Helm is on, Helm gives Forge one task per round. It picks the most important open task Forge can do alone. Once Forge works on a task, only you can ask it to work on it again. If no AI can do the work, Helm waits 30 minutes before trying again. Tasks it has yet to try come first. When a tool reports that 85% or more of its weekly limit is used, Helm pauses new automatic work on that plan.',
       'Forge then works as it does after a press on its button. It fetches the newest state of the repo and has an AI change the code, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, with gh, the command-line tool of GitHub, and with the sign-in that gh has on this Mac. Any other change waits for you on its task.',
       'All of this is on your AI plan. A round goes on until Forge is done, and what you write meanwhile waits for the next round.',
     ]);
-    const other = errand(false, { ...pace, day: 5, retry: 45 })[0];
-    expect(other).toContain('at most 5 times a day');
+    const other = errand(false, { ...pace, retry: 45 })[0];
+    expect(other).toContain('85% or more of its weekly limit');
     expect(other).toContain('waits 45 minutes');
   });
 
@@ -580,10 +579,10 @@ describe('ahead', () => {
 
   it('names the task that is next, and how often one was given today', () => {
     expect(ahead(helm(), rest, tasks)).toBe(
-      'Next, Helm gives Forge the task "Fix the login". It gave Forge no task so far today, and it does so 3 times a day at most.',
+      'Next, Helm gives Forge the task "Fix the login". It gave Forge no task so far today.',
     );
     expect(ahead(helm({ next: 7, today: 1 }), rest, tasks)).toBe(
-      'Next, Helm gives Forge the task "Add a title". It gave Forge a task once so far today, and it does so 3 times a day at most.',
+      'Next, Helm gives Forge the task "Add a title". It gave Forge a task once so far today.',
     );
     // It can be the same task both times, so the screen does not speak of two tasks.
     expect(ahead(helm({ today: 2 }), rest, tasks)).toContain('gave Forge a task 2 times so far');
@@ -601,13 +600,11 @@ describe('ahead', () => {
     const waits = helm({ today: 1, again: '2026-12-25T12:30:00.000Z' });
 
     expect(ahead(waits, rest, tasks, 'UTC')).toBe(
-      'At the last try, Forge did no work, so Helm waits. It gives Forge the task "Fix the login" by itself after 12:30, and at once when you have it look now. It gave Forge a task once so far today, and it does so 3 times a day at most.',
+      'At the last try, Forge did no work, so Helm waits. It gives Forge the task "Fix the login" by itself after 12:30, and at once when you have it look now. It gave Forge a task once so far today.',
     );
     // What keeps Helm from a task after the wait too is said first.
     const later = { again: '2026-12-25T12:30:00.000Z' };
-    expect(ahead(helm({ ...later, today: 3 }), rest, tasks)).toBe(
-      ahead(helm({ today: 3 }), rest, tasks),
-    );
+    expect(ahead(helm({ ...later, today: 3 }), rest, tasks, 'UTC')).toContain('after 12:30');
     expect(ahead(helm({ ...later, next: null }), rest, tasks)).toBe(
       ahead(helm({ next: null }), rest, tasks),
     );
@@ -619,9 +616,9 @@ describe('ahead', () => {
       'No open task fits now. Helm gives Forge only a task that Forge could do alone and has not worked on yet, and that waits neither for Helm nor for you.',
     );
     expect(ahead(helm({ today: 3 }), rest, tasks)).toBe(
-      'Helm gave Forge a task 3 times today, and that is the most for one day. It can give the next one tomorrow.',
+      'Next, Helm gives Forge the task "Fix the login". It gave Forge a task 3 times so far today.',
     );
-    expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('a task 4 times today');
+    expect(ahead(helm({ today: 4, next: null }), rest, tasks)).toContain('No open task fits now');
     expect(ahead(helm({}, false), rest, tasks)).toBe('Helm is off, so it gives Forge no task now.');
   });
 
@@ -647,7 +644,7 @@ describe('ahead', () => {
     expect(at('trial')).toContain('your script tests the live site after the release.');
     expect(at('open')).toContain('GritShip makes the pull request on GitHub.');
     expect(new Set(steps.map(at)).size).toBe(steps.length);
-    // Also at the last task of the day, and after the user switched Helm off meanwhile.
+    // A task already in progress continues after the user switches Helm off.
     expect(ahead(helm({ today: 3 }, false), { task: 7, step: 'read' }, tasks)).toContain(
       'Forge works on the task "Add a title" now: a second AI model reads the change.',
     );
@@ -917,7 +914,7 @@ describe('wait', () => {
 describe('the short line under a switch', () => {
   it('says what the switch does, with the numbers that Helm works by', () => {
     expect(habit(pace)).toBe('Helm looks at the project every 10 minutes while GritShip runs.');
-    expect(share(pace)).toBe('The most important task that Forge can do alone, 3 a day at most.');
+    expect(share()).toBe('Each round, Helm picks the most important task Forge can do alone.');
     expect(cadence('beacon', pace)).toEqual({
       title: 'Run every week',
       words: 'Helm starts Beacon when its last run is 7 days old.',
@@ -963,15 +960,15 @@ describe('what stands in the open beside a switch that is on', () => {
       return [gets(lead, { task: null, step: null }), spare(lead, more.on ?? true)];
     };
 
-    expect(given()).toEqual([true, 'Helm gives one more']);
-    expect(given({ today: 0 })).toEqual([true, 'Helm gives 3 more at most']);
-    // That is how a good day ends, and no fault.
-    expect(given({ today: 3, next: null })).toEqual([true, 'Helm gives the next one tomorrow']);
+    expect(given()).toEqual([true, 'Task 1 is next']);
+    expect(given({ today: 0 })).toEqual([true, 'Task 1 is next']);
+    expect(given({ today: 3, next: null })).toEqual([false, 'No open task fits now']);
+    expect(given({ today: 4, next: 7 })).toEqual([true, 'Task 7 is next']);
     expect(given({ next: null })).toEqual([false, 'No open task fits now']);
     expect(given({ again: at })).toEqual([false, 'Helm waits after a try that failed']);
     expect(given({}, false)).toEqual([false, 'Helm is off']);
     expect(given({ on: false })[1]).toBe('Helm gives Forge no task');
-    expect(gets({ on: false, pace, forge: giving }, { task: 4, step: 'code' })).toBe(true);
+    expect(gets({ on: false, forge: giving }, { task: 4, step: 'code' })).toBe(true);
   });
 });
 
