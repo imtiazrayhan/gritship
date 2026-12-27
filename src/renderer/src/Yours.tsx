@@ -147,6 +147,7 @@ function nextOf({ agent, now, atWork }: Told, helm: Helm | null): string | null 
 export function Own({
   helm,
   gives,
+  writes,
   limits,
   services,
   locked,
@@ -160,6 +161,8 @@ export function Own({
   helm: Helm | null;
   /** True when Helm gives Forge tasks. */
   gives: boolean;
+  /** True when Helm gives Beacon content tasks. */
+  writes: boolean;
   limits: Limits;
   /** The services of the project. Null until the app said how they stand. */
   services: Services | null;
@@ -260,7 +263,7 @@ export function Own({
         {/* This changes when Helm has the agent run, also when nobody touches the screen. */}
         <div aria-live="polite">{next && <p className="hint">{next}</p>}</div>
         <More title="What this choice does">
-          <p className="hint">{rule(gives)}</p>
+          <p className="hint">{rule(gives, writes)}</p>
         </More>
       </div>
       {there(services).map((what) => (
@@ -287,14 +290,16 @@ export function Rules({
   known,
   project,
   gives,
+  writes,
 }: {
   /** What is known of these agents. Null until the app said it. */
   known: Agents | null;
   project: Project;
   gives: boolean;
+  writes: boolean;
 }) {
   if (!known) return null;
-  const words = known.agents.length ? [ABOUT, rule(gives)] : intro(project);
+  const words = known.agents.length ? [ABOUT, rule(gives, writes)] : intro(project);
 
   return (
     <Panel label="Your agents">

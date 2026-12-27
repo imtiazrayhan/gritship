@@ -24,13 +24,14 @@ const known = (agents: number, readable = true) => ({
   limits,
 });
 
-const drawn = (agents: object | null, more: object = {}, on = false) =>
+const drawn = (agents: object | null, more: object = {}, on = false, writes = false) =>
   renderToStaticMarkup(
     <NewAgentScreen
       desk={{ project, acts: {} } as unknown as Desk}
       state={
         {
-          ...{ facts: { agents, helm: { forge: { on } } }, doing: {}, said: {}, posted: {} },
+          facts: { agents, helm: { forge: { on }, content: { on: writes } } },
+          ...{ doing: {}, said: {}, posted: {} },
           ...more,
         } as unknown as State
       }
@@ -58,9 +59,10 @@ describe('the screen that adds an agent', () => {
   it('says it in short when the project has one, and by which rule Helm starts them', () => {
     const html = drawn(known(1));
     expect(html).toContain(ABOUT);
-    expect(html).toContain(rule(false));
+    expect(html).toContain(rule(false, false));
     expect(html).toContain('<form');
-    expect(drawn(known(1), {}, true)).toContain(rule(true));
+    expect(drawn(known(1), {}, true)).toContain(rule(true, false));
+    expect(drawn(known(1), {}, false, true)).toContain(rule(false, true));
   });
 
   it('has no form when the project has as many agents as it may have, and says so', () => {

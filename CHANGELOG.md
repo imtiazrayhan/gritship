@@ -45,6 +45,11 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- The app says when it pushes a change by itself: when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. It promised that every check passed, and a check that fails without the change too does not stop a push.
+- The switch of the release names Beacon too. It said that Forge releases by itself, and it always released the changes of Beacon as well.
+- The switch for the runs of Beacon says that such a run searches the web for new pages. It said that Beacon looks nothing up outside the product.
+- The screen of an agent of your own, and its page in the docs, say that Beacon too can begin on a content task of that agent before you read it. They named only Forge.
+- The docs say that Beacon changes files of the repo when it works on a content task. Three pages said that only Forge does.
 - The clock beside a running job counts from when the job began. It counted from when you opened the screen, so a job that hung looked as if it had just begun.
 - The button "Stop" says what it does: "Stop all running jobs". It always ended the work of all agents in the project, also when it stood beside the clock of one task.
 - A task that needs your approval stays under "Waiting for you", and in the number in the menu bar, after a try for which no AI was there. It dropped out, although Helm never takes such a task.

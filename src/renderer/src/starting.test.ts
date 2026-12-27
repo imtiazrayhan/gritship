@@ -212,7 +212,7 @@ describe('the question whether Forge starts the work', () => {
           problem: false,
         },
         {
-          text: 'When a change passes every check, Forge pushes a branch to GitHub and opens a pull request. Nothing is merged.',
+          text: 'When no check fails because of a change, Forge pushes a branch to GitHub and opens a pull request. Nothing is merged.',
           problem: false,
         },
       ],
@@ -231,7 +231,7 @@ describe('the question whether Forge starts the work', () => {
           problem: false,
         },
         {
-          text: 'When a change passes every check, Forge or Beacon pushes a branch to GitHub and opens a pull request. Nothing is merged.',
+          text: 'When no check fails because of a change, Forge or Beacon pushes a branch to GitHub and opens a pull request. Nothing is merged.',
           problem: false,
         },
       ],

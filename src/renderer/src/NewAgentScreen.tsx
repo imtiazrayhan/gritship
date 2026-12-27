@@ -29,6 +29,7 @@ export function NewAgentScreen({ desk, state }: Screen) {
       known={agents}
       project={project}
       gives={project.repo !== null && helm?.forge.on === true}
+      writes={project.repo !== null && helm?.content?.on === true}
     />
   );
 

@@ -75,7 +75,7 @@ function Proof({
 }
 
 /**
- * The release switch of a project: whether Forge releases by itself, the live page that a
+ * The release switch of a project: whether Forge and Beacon release by themselves, the live page that a
  * release is tested on, and the script of the owner that tests the live site after it.
  */
 export function Launch({
@@ -116,7 +116,7 @@ export function Launch({
     <Switch
       title="Auto-deploy to main"
       words={further(release)}
-      label="Forge releases by itself for this project"
+      label="Forge and Beacon release by themselves for this project"
       on={release.on}
       locked={!able}
       turn={(on) => turn(on, url)}

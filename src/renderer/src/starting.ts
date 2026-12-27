@@ -157,7 +157,7 @@ export function question({
   const writes = both
     ? ` Beacon does the same with the content tasks, such as a page or a title, with up to ${pace.day} a day of its own.`
     : '';
-  const pushes = `When a change passes every check, ${both ? 'Forge or Beacon' : 'Forge'} pushes a branch to GitHub`;
+  const pushes = `When no check fails because of a change, ${both ? 'Forge or Beacon' : 'Forge'} pushes a branch to GitHub`;
   return {
     title: 'Start the work?',
     lines: [

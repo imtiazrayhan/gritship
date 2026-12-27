@@ -569,7 +569,7 @@
       </ul>
 
       <h3 id="release">The release</h3>
-      <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge releases by itself: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too. No person reads such a change before your host deploys it.</p>
+      <p>For a project with a repo, the screen of Forge has the switch “Auto-deploy to main”. It is off at first. While it is off, the branch of a task is all that Forge pushes. Switched on, Forge and Beacon release by themselves: a change that GritShip <a href="#push">pushes by itself</a> goes to the main branch of the repo too, one of Beacon like one of Forge. No person reads such a change before your host deploys it.</p>
       <ul>
         <li><strong>You name the live page.</strong> To switch the release on, type the address of a page of your product, such as its home page. GritShip asks for that page once, and the switch goes on only when the page answers. A page that answers with an error, or that asks for a sign-in, does not count, and neither does a machine in your own network. To name another page, switch the release off first. The switch “Page speed” in Settings uses the same address, to <a href="/docs/services#speed">measure the page for Radar</a>. When you typed it there first, it already stands here, and the switch of the release is still off.</li>
         <li><strong>Only what GritShip pushed by itself, and only after every check passed.</strong> A second model read the change and left nothing open, and there is <a href="#first">nothing in it for you to look at first</a>. A change that brings in a new package or changes the database, for example, gets a pull request and no release. A change that you push with “Commit and push the branch” stays on its branch, also while the switch is on.</li>
@@ -609,7 +609,7 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>When it could not run.</strong> The released commit has no script of that name, a tool is missing, a program that the script names is missing or cannot be started, the packages could not be installed, the site has an address in your own network, less than 2 GB was free on your Mac, or the sandbox did not take the step. The release stays, and the task says why. That says nothing about the live site.</li>
         <li><strong>Without a network.</strong> When the script failed and GitHub gives no answer in that moment, GritShip waits until the Mac has a network again. Then it runs the script once more, and that result counts. After an hour without a network, or when you press “Stop all running jobs” meanwhile, the script counts as one that did not run, and the release stays.</li>
         <li><strong>A slow deploy.</strong> When your host needs more than 10 minutes, the script meets the old version of the site. A script that looks for something new then fails, and the release is undone.</li>
-        <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge can also change what the script tests, or take the script away.</li>
+        <li><strong>The script can change too.</strong> GritShip runs the script as it stands in the released commit, and an AI made that commit. So a change of Forge or Beacon can also change what the script tests, or take the script away.</li>
         <li><strong>Do not quit GritShip.</strong> When you quit it while the script runs, the script is stopped and nothing is undone. “Quit GritShip” and <code>⌘Q</code> ask you first here too. The task then says that the run did not end. Forge starts no other task of the project while the script runs.</li>
       </ul>
 
@@ -652,7 +652,7 @@ if (!page.ok || !text.includes('Add to cart')) {
           <dd>Something else went wrong, and the screen quotes what <code>gh</code> said. “Open the pull request page” shows whether there is one.</dd>
         </div>
         <div>
-          <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed and the second reading left nothing to correct. Look at this change first.”</dt>
+          <dt>“GritShip pushed nothing. It commits a change and pushes its branch by itself only when no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back. Look at this change first.”</dt>
           <dd>The change waits for you. Read it, and press “Commit and push the branch” when you want it on GitHub.</dd>
         </div>
         <div>

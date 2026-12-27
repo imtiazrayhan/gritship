@@ -7,7 +7,7 @@ import type { Due, End, Giving, Helm, Pace, Round, Saving, Strain, Undue } from 
 import type { Release } from '../../shared/release';
 import { reason as beacons, type Line } from './beaconing';
 import { probed, refusal, WITH_GH } from './forging';
-import { called, reason as owns } from './owning';
+import { called, either, given, reason as owns } from './owning';
 import { clock, count, hour, moment, reason, weekly } from './planning';
 import { count as drafts, reason as signals } from './signaling';
 
@@ -31,13 +31,6 @@ export const timed = (helm: Pick<Helm, (typeof TIMERS)[number] | 'agents'>): str
   ...TIMERS.filter((one) => helm[one].on).map((one) => NAMES[one]),
   ...(helm.agents.length ? ['one of your agents'] : []),
 ];
-
-/** Names in a row: "Radar, Beacon or Signal". */
-const either = (names: readonly string[]) => names.join(', ').replace(/, (?=[^,]*$)/, ' or ');
-
-/** The agents that Helm gives tasks: Forge, and Beacon for content. Empty when it gives none. */
-const given = (gives: boolean, writes: boolean) =>
-  either([...(gives ? ['Forge'] : []), ...(writes ? ['Beacon'] : [])]);
 
 /** The agents that Helm has run. Empty when every switch is off. */
 const runners = (others: readonly string[], radar: boolean) =>
@@ -133,7 +126,7 @@ export function routine(
   if (which === 'beacon') {
     return [
       rule('Beacon', `${pace.beacon} days`),
-      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
+      'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. After that it looks for pages that the product lacks: GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type, and Claude Code searches the web, on your Claude plan. Each page that it proposes waits for you. A run changes nothing of the product.',
       ...(writes === undefined
         ? []
         : [
@@ -252,7 +245,7 @@ export function errand(on: boolean, pace: Pace, worker: Worker = 'forge'): strin
       : ['task', 'change the code'];
   return [
     `${who} one task in each round: the most important open ${kind} that ${name} could do alone and has not worked on yet. It does so at most ${pace.day} times a day, and gives each task once. After that, only you can have ${name} work on it again. When no AI could do the work, for example because your plan is out of quota, the try counts for that day too. Helm then waits ${pace.retry} minutes. It gives ${name} that task again after the tasks that were not tried yet.`,
-    `${name} then works as it does after a press on its button. It fetches the newest state of the repo and has an AI ${does}, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When every check passed, the second reading left nothing to correct and there is nothing in the change for you to look at first, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, ${WITH_GH}. Any other change waits for you on its task.`,
+    `${name} then works as it does after a press on its button. It fetches the newest state of the repo and has an AI ${does}, in a folder and on a branch of its own. GritShip runs the checks of the project on a copy of the change. When a check fails, the AI corrects its change, and stops after two corrections in a row that bring the checks no further, or after five in all. A second AI model then reads the change, and what it finds goes back to the first one once. The second one then reads the corrected change. When no check failed because of the change, the second reading left nothing to correct and nothing in the change holds it back, such as a changed script of package.json, GritShip commits the change with the name that git has for you and pushes its branch to GitHub. No person reads it before that. When such a change is not released, GritShip also makes the pull request, ${WITH_GH}. Any other change waits for you on its task.`,
     `All of this is on your AI plan. A round goes on until ${name} is done, and what you write meanwhile waits for the next round.`,
   ];
 }
@@ -264,7 +257,7 @@ export function errand(on: boolean, pace: Pace, worker: Worker = 'forge'): strin
 export function caution(live: string | null, script?: string): Line {
   return live
     ? {
-        text: `Caution: the release is switched on for this project. A change that passes all of this goes to the main branch too, and so it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
+        text: `Caution: the release is switched on for this project. A change that is pushed like this goes to the main branch too, when every check passed and there is nothing in it for you to look at first, such as a new package. So it goes live with no step of yours. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)}`,
         problem: true,
       }
     : {

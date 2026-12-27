@@ -114,7 +114,7 @@ const drawn = (
 ) =>
   renderToStaticMarkup(
     <>
-      <Rules known={agents} project={project} gives={false} />
+      <Rules known={agents} project={project} gives={false} writes={false} />
       {agents ? (
         agents.agents.map((one) => {
           const atWork = works === one.id;
@@ -135,6 +135,7 @@ const drawn = (
                 atWork={atWork}
                 helm={lead}
                 gives={false}
+                writes={false}
                 services={services}
                 locked={locked}
                 refused={refused}
@@ -176,7 +177,7 @@ describe('Yours', () => {
     // Nothing is written yet, so nothing can be added.
     expect(buttons(html)).toEqual(['(off) Add the agent']);
     expect(html).not.toContain(ABOUT);
-    expect(html).not.toContain(rule(false));
+    expect(html).not.toContain(rule(false, false));
   });
 
   it('shows of each agent its name, its assignment, its last run, the choice for Helm and the buttons', () => {
@@ -187,7 +188,7 @@ describe('Yours', () => {
 
     for (const text of [
       ABOUT,
-      rule(false),
+      rule(false, false),
       'Price watch',
       // With the line breaks of the user, as text.
       'Compare the prices.\n\n- the docs\n- the code',

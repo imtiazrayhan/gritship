@@ -203,7 +203,7 @@ export interface Bridge {
     speed(name: string, on: boolean, url: string): Promise<Timed>;
   };
   release: {
-    /** Whether Forge releases by itself for a project, and the live page that it tests then. */
+    /** Whether Forge and Beacon release by themselves for a project, and the live page that it tests then. */
     known(name: string): Promise<Release>;
     /**
      * Switches the release on or off for a project. To switch it on, GritShip looks at the

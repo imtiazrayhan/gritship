@@ -105,7 +105,7 @@
       <ul>
         <li><strong>No shell.</strong> A job cannot run a command.</li>
         <li><strong>One folder.</strong> The file tools of a job work inside its folder and nowhere else. A job without a folder gets an empty one. One more folder can come to it: a copy of <a href="#guide">the files of its guide</a>.</li>
-        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. agy has the first of the three and no more, so a job there that reads a whole repo gets <a href="#files">the names of the files</a> with its request. The job of Forge gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
+        <li><strong>A complete list of tools.</strong> GritShip names every tool that a job gets. A job that reads a repo gets three: open a file, list files, search in files. agy has the first of the three and no more, so a job there that reads a whole repo gets <a href="#files">the names of the files</a> with its request. The work of Forge or Beacon on a task gets two more: edit a file, and write a file. A run of Signal gets two, and none of these: search the web, and fetch a page.</li>
         <li><strong>Nobody to ask.</strong> No person watches a job. Whatever would need a yes is refused.</li>
         <li><strong>A time limit.</strong> When it passes, the tool is stopped, and everything that the tool started with it. The sleep of the Mac does not count for the limit. A job that still runs when you quit GritShip is stopped in the same way, and nothing is written down about it.</li>
         <li><strong>Little of your environment.</strong> A job gets a short, fixed list of the names in your environment, and no other: who you are on this Mac, where programs are, the temporary folder, the language, the proxy, the certificates, and where Claude Code or agy keeps its own settings and sign-in. An API key and the token of another service are not among them. Neither is <code>SSH_AUTH_SOCK</code>, the way to your SSH keys.</li>
@@ -171,7 +171,7 @@
       <p>A job of agy that reaches outside these limits is stopped. Its answer is thrown away, also when an answer came, and the job moves to the next model.</p>
 
       <h3 id="files">The names of the files</h3>
-      <p>agy gives a job a tool that opens a file, and for the work of Forge the tools that edit and write one. It gives no tool that lists a folder, and none that searches in files. So GritShip puts the names of the files into the request of a job that has to find its own way through a repo: a run of an agent of the board, and <a href="/docs/read-a-project">the first reading of a project</a>. The request holds the path of each file, and nothing of what is in a file.</p>
+      <p>agy gives a job a tool that opens a file, and for the work of Forge or Beacon on a task the tools that edit and write one. It gives no tool that lists a folder, and none that searches in files. So GritShip puts the names of the files into the request of a job that has to find its own way through a repo: a run of an agent of the board, and <a href="/docs/read-a-project">the first reading of a project</a>. The request holds the path of each file, and nothing of what is in a file.</p>
       <p>The work of Forge and the second reading get no such list. They start from a task or from a change, which names its files. A job of Claude Code gets none either, because it has both tools.</p>
       <ul>
         <li><strong>What is in it.</strong> Every file of the clone, by its path. The <code>.git</code> folder is left out. A link is neither followed nor named, because it can lead out of the folder.</li>
@@ -191,7 +191,7 @@
       <p>In each case the job goes to Claude Code, when Claude Code is ready.</p>
 
       <h2 id="edits">A job that changes files</h2>
-      <p>One job changes files: the work of <a href="/docs/tasks#forge">Forge</a> on a task. It runs under every limit above, and under these.</p>
+      <p>One kind of job changes files: the work on a task, of <a href="/docs/tasks#forge">Forge</a> for the code and of <a href="/docs/tasks#beacon">Beacon</a> for the content. It runs under every limit above, and under these. A run of Beacon that looks for things to do changes no file.</p>
       <ul>
         <li><strong>A folder of its own.</strong> The job works in <a href="/docs/files-on-your-mac#work">the work folder of the task</a>, on a branch of its own. The clone that the other agents read is not its folder, and your own copy of the repo is nowhere near it.</li>
         <li><strong>File tools only.</strong> The AI can open, list, search, edit and write files in that folder. With agy it can open, edit and write: agy has no tool that lists or searches. It has no shell and no web. So it runs no test, no build and no script of the repo, it installs nothing, and it cannot use git.</li>

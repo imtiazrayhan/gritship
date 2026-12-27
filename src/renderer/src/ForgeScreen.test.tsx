@@ -144,7 +144,7 @@ describe('the screen of Forge', () => {
 
     expect(switches(html)).toEqual([
       ['Helm gives Forge tasks of this project by itself', true],
-      ['Forge releases by itself for this project', false],
+      ['Forge and Beacon release by themselves for this project', false],
     ]);
     expect(seen(html)).toContain(
       'The most important task that Forge can do alone, 3 a day at most.',
