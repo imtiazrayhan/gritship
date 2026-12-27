@@ -1257,7 +1257,7 @@ describe('a change whose check failed', () => {
     expect(stopped).toBe(1);
 
     const more = acts(takes(1, 'd.txt'));
-    await goOn('thing', 1, { ...io, ask: more.ask, check: inTurn(same[0], passed).check });
+    await goOn('thing', 1, { ...io, ask: more.ask, check: inTurn(same[0]!, passed).check });
     expect(more.jobs).toHaveLength(1);
     expect(at.task(1)?.forged).toMatchObject({ checks: passed, fixes: { made: 3, stop: null } });
     expect(stopped).toBe(2);

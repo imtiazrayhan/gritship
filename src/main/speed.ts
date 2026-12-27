@@ -13,12 +13,14 @@
 import {
   app,
   BaseWindow,
+  net,
   session,
   WebContentsView,
   type Session,
   type WebContents,
 } from 'electron';
 import type { Speed } from '../shared/speed';
+import { openGate, type Gate } from './engine/check';
 import {
   AFTER,
   faultsOf,
@@ -88,6 +90,35 @@ function shutIn({ hosts }: Page): Session {
     answer({ responseHeaders: headers });
   });
   return own;
+}
+
+/**
+ * Has the window connect through a gate that looks at each address when it is called. `inward` sees
+ * requests alone, and a page can also connect with WebTransport or with a call over TCP. The site
+ * itself needs no gate, and its times stay those of a visitor. Null on a Mac that has a proxy: the
+ * window has to go through that one.
+ */
+async function guard(own: Session, { url, hosts }: Page): Promise<Gate | null> {
+  await own.setProxy({ mode: 'system' });
+  if ((await own.resolveProxy(url)) !== 'DIRECT') return null;
+  const gate = await openGate([], { any: true, says: true });
+  await own.setProxy({
+    // Plain http is a request always. The gate passes on https alone.
+    proxyRules: `https=127.0.0.1:${gate.port}`,
+    // Without the first word Chromium calls this Mac past each proxy.
+    proxyBypassRules: ['<-loopback>', ...hosts].join(';'),
+  });
+  // The gate asks for its word, so that no other program of this Mac gets through it. Chromium
+  // keeps the word once it was said. A page would lose what it asks for before that: for some
+  // files, such as its manifest, Chromium asks nobody for a word. No computer has this name.
+  await new Promise<void>((resolve) => {
+    const first = net.request({ url: 'https://gate.invalid/', session: own });
+    first.on('login', (_asker, answer) => answer('x', gate.pass));
+    first.on('response', () => resolve());
+    first.on('error', () => resolve());
+    first.end();
+  });
+  return gate;
 }
 
 /** Forgets all that a page left, so that the next load finds nothing and is as slow as a first. */
@@ -214,6 +245,7 @@ async function once(url: string): Promise<Speed> {
   const page = pageOf(url);
   if (!page) return FAILED;
   const own = shutIn(page);
+  const gate = await guard(own, page);
   // Not a BrowserWindow: src/main/index.ts takes each of those for the window of the app. It would
   // show this one, and would keep the icon in the Dock for it.
   const window = new BaseWindow({ ...SIZE, show: false, frame: false });
@@ -267,6 +299,7 @@ async function once(url: string): Promise<Speed> {
     own.webRequest.onSendHeaders(null);
     own.webRequest.onCompleted(null);
     await empty(own);
+    gate?.close();
   }
 }
 
