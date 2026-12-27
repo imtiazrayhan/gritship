@@ -193,6 +193,7 @@
 
 /* A long change scrolls in its own box, so it does not make the page long or wide. */
 .work pre {
+  position: relative;
   max-height: 320px;
   margin: 0;
   overflow: auto;
@@ -215,6 +216,25 @@
 .files code > span {
   display: block;
   padding: 2px 12px;
+}
+
+/* The number of a line. It is not a part of the text that a user copies. */
+.files .at {
+  display: inline-block;
+  min-width: 4ch;
+  margin-right: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: right;
+  user-select: none;
+}
+
+.files button.at:hover {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .files .head {
