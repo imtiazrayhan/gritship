@@ -256,6 +256,7 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   release: 'GritShip releases the change and looks at the live page',
   trial: 'your script tests the live site after the release',
   open: 'GritShip makes the pull request on GitHub',
+  pictures: 'GritShip takes the pictures of the website before and after the change',
 };
 
 /** How often Helm gave Forge a task. It can be the same task more than once, so no tasks are counted. */

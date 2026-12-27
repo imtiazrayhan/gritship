@@ -10,7 +10,7 @@ import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Chats, Named } from '../../shared/chat';
-import type { Forge, Patch, Preview } from '../../shared/forge';
+import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
@@ -220,6 +220,8 @@ export interface Acts {
   patch(id: number, file: string): Promise<Patch>;
   /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
   pull(id: number): void;
+  /** The pictures of a change. It never fails: none says nothing. */
+  pictures(id: number): Promise<Pair[]>;
   /** What GitHub knows of the preview of a pushed change. It never fails: null says nothing. */
   preview(id: number): Promise<Preview>;
   /** Opens the preview of a pushed change in the browser of the user. */
@@ -791,6 +793,7 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
           ),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
+    pictures: (id) => app.forge.pictures(name, id).catch(() => []),
     preview: (id) => app.forge.preview(name, id).catch(() => null),
     visit: (id) =>
       void app.forge.visit(name, id).then(

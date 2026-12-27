@@ -36,7 +36,10 @@ import type {
   TaskKind,
   Trial,
   Unchanged,
+  Pictured,
+  Pictures,
   Unfixed,
+  Unpictured,
   Unchecked,
   Undone,
   Unforged,
@@ -502,6 +505,34 @@ const heldOf = (value: unknown): Held[] =>
     })
     .slice(0, 30);
 
+const UNPICTURED: readonly Unpictured[] = ['same', 'before', 'pages', 'failed'];
+/** The side of a picture, in points. More than this is no picture of GritShip. */
+const SIDE = 10_000;
+
+/** The pictures of a change, as they were saved. Null when that does not show. */
+function picturesOf(value: unknown): Pictures | null {
+  if (!isRecord(value) || !isDate(value['at'])) return null;
+  const { at } = value;
+  if (value['ok'] === true && Array.isArray(value['pages'])) {
+    const pages: Pictured[] = [];
+    for (const one of value['pages'] as unknown[]) {
+      const page = isRecord(one) ? line(one['page'], 200) : '';
+      const [width, height] = isRecord(one) ? [count(one['width']), count(one['height'])] : [];
+      // The files are named by the place in this list, so none can be left out of it.
+      if (!isRecord(one) || !page || !width || !height || Math.max(width, height) > SIDE) {
+        return null;
+      }
+      pages.push({ page, before: one['before'] === true, width, height });
+    }
+    if (!pages.length || pages.length > 10) return null;
+    const away = value['away'] === true ? { away: true } : {};
+    return { ok: true, at, pages, more: count(value['more']) ?? 0, ...away };
+  }
+  const why = UNPICTURED.find((one) => one === value['why']);
+  if (value['ok'] !== false || !why) return null;
+  return { ok: false, at, why, detail: line(value['detail'], 300) || null };
+}
+
 /** What Forge did for a task, as it was saved. Null when it does not show. */
 const UNFIXED: readonly Unfixed[] = ['blocked', 'same', 'later', 'failed', 'marks', 'time'];
 
@@ -713,6 +744,7 @@ export function forgedOf(value: unknown): Forged | null {
     const fixes = fixesOf(value['fixes']);
     const review = reviewOf(value['review']);
     const held = heldOf(value['held']);
+    const pictures = picturesOf(value['pictures']);
     const pushed = pushedOf(value['pushed']);
     // Only a change that is on GitHub can be released.
     const released = pushed?.ok ? releasedOf(value['released']) : null;
@@ -733,6 +765,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(fixes ? { fixes } : {}),
       ...(review ? { review } : {}),
       ...(held.length ? { held } : {}),
+      ...(pictures ? { pictures } : {}),
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
       ...(opened ? { opened } : {}),
@@ -1662,6 +1695,23 @@ export function weighed(
     one(tasks, id, (task) =>
       task.forged?.ok && task.forged.at === at
         ? { ...task, forged: { ...task.forged, held } }
+        : not('gone'),
+    ),
+  );
+}
+
+/** Writes on a task how the pictures came about of the change that was made at `at`. */
+export function pictured(
+  name: unknown,
+  id: unknown,
+  at: string,
+  pictures: Pictures,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.forged?.ok && task.forged.at === at
+        ? { ...task, forged: { ...task.forged, pictures } }
         : not('gone'),
     ),
   );

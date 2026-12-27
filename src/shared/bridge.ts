@@ -6,7 +6,7 @@ import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Named, Taken } from './chat';
 import type { Finding } from './doctor';
-import type { Forge, Forging, Patch, Preview } from './forge';
+import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
 import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
 import type { Prefs } from './prefs';
@@ -151,6 +151,8 @@ export interface Bridge {
     discard(name: string, id: number): Promise<Changed>;
     /** What Forge changed in one file of a task, as text. */
     patch(name: string, id: number, file: string): Promise<Patch>;
+    /** The pictures of the change of a task, in the order in which the task names their pages. */
+    pictures(name: string, id: number): Promise<Pair[]>;
     /** Commits the change of a task and pushes its branch to GitHub. No AI is asked. */
     push(name: string, id: number): Promise<Forging>;
     /**
