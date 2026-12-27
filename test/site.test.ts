@@ -245,4 +245,14 @@ describe('the docs', () => {
       expect(one(html, /<a class="next" href="([^"]*)"/), page).toBe(order[at + 1] ?? null);
     }
   });
+
+  it('style completed items in .built lists in docs/docs.css', () => {
+    const lists = docs.flatMap((page) => all(read(page), /<ul class="built">([\s\S]*?)<\/ul>/g));
+    const hasDone = lists.some((list) => /<li\b[^>]*\bclass="[^"]*\bdone\b[^"]*"/.test(list));
+    expect(hasDone).toBe(true);
+    const css = styles.get('docs/docs.css') ?? '';
+    const rule = one(css, /\.built\s+li\.done::before\s*\{([^}]*)\}/);
+    expect(rule).toMatch(/background:\s*var\(--ok\)/);
+    expect(rule).toMatch(/box-shadow:\s*none/);
+  });
 });

@@ -205,6 +205,7 @@ pre .say { color: var(--muted); }
 .built li { display: grid; grid-template-columns: 22px 1fr; padding: 14px 0; }
 .built li + li { border-top: 1px solid var(--line); }
 .built li::before { content: ""; width: 8px; height: 8px; margin-top: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--no); }
+.built li.done::before { background: var(--ok); box-shadow: none; }
 
 /* A table may be wider than a phone, so its cell scrolls sideways. */
 .scroll { overflow-x: auto; padding: 4px 20px; }
