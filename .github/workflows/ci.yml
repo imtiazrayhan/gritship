@@ -45,13 +45,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
       - name: Wait for zsh
         timeout-minutes: 3
         run: |
           until [ -s "$RUNNER_TEMP/zsh-status" ]; do sleep 0.2; done
           cat "$RUNNER_TEMP/zsh.log"
           exit "$(cat "$RUNNER_TEMP/zsh-status")"
+      - run: npm run lint
       - run: npm test
       # Runs the type check, then the production build.
       - run: npm run build
