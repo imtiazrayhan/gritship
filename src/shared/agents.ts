@@ -42,6 +42,8 @@ export interface Agent extends Words {
   last: Ran | null;
   /** True while it runs. */
   running: boolean;
+  /** When the run began that goes on, as an ISO date. Not there while none does. */
+  since?: string;
 }
 
 /** The fewest and the most letters of a text. */

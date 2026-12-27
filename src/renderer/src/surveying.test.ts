@@ -7,6 +7,7 @@ import type { Project } from '../../shared/project';
 import type { Standing } from './counting';
 import type { State } from './desk';
 import { trouble } from './reading';
+import type { Who } from './route';
 import {
   about,
   adds,
@@ -20,6 +21,7 @@ import {
   narrowed,
   numbered,
   rests,
+  since,
   span,
   summed,
   today,
@@ -288,6 +290,39 @@ describe('what an agent did last', () => {
     expect(of('forge', { log })).toBe('Worked on task 9 at 12:00');
     expect(of('forge', { log: [] })).toBe('Did no work yet');
     expect(of('forge', { log: [] }, {}, { ...project, repo: null })).toBe('No repo to work on');
+  });
+});
+
+describe('since when an agent works', () => {
+  const start = '2026-12-25T13:20:00.000Z';
+  const began14 = { did: 'began', who: 'forge', at: start, task: 14 };
+  const ended14 = { did: 'ended', who: 'forge', at: start, task: 14, end: 'waits' };
+  const of = (who: Who, facts: object) => since(who, state(facts));
+
+  it('is what the app says of a run', () => {
+    expect(of('radar', { board: { running: true, since: start } })).toBe(start);
+    expect(of('beacon', { beacon: { running: true, since: start } })).toBe(start);
+    expect(of('signal', { signal: { running: true, since: start } })).toBe(start);
+    const agents = [{ id: 3, running: true, since: start }, { id: 4 }];
+    expect(of(3, { agents: { agents } })).toBe(start);
+    expect(of(4, { agents: { agents } })).toBeUndefined();
+    expect(of('radar', { board: { running: false } })).toBeUndefined();
+  });
+
+  it('is what the log says of the work on a task', () => {
+    const forge = { task: 14, step: 'code' };
+    const other = { did: 'began', who: 'beacon', at: '2026-12-25T13:30:00.000Z', task: 9 };
+    expect(of('forge', { forge, log: [other, began14] })).toBe(start);
+    const work = { task: 9, step: 'code' };
+    expect(of('beacon', { beacon: { work }, log: [other, began14] })).toBe(other.at);
+  });
+
+  // Checks that run again and a push are no work of an agent, and the log has no beginning of them.
+  it('is nothing when the log has no beginning of what goes on', () => {
+    const forge = { task: 14, step: 'checks' };
+    expect(of('forge', { forge, log: [ended14, began14] })).toBeUndefined();
+    expect(of('forge', { forge: { task: 9, step: 'code' }, log: [began14] })).toBeUndefined();
+    expect(of('forge', { forge, log: null })).toBeUndefined();
   });
 });
 

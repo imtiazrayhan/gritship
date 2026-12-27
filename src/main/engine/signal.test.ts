@@ -1031,12 +1031,14 @@ describe('run', () => {
     // The models are asked for first, so the job is given a moment later.
     await expect.poll(() => jobs.length).toBe(1);
     expect(known('thing', root, noon).running).toBe(true);
+    expect(known('thing', root, noon).since).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(known('example.com', root, noon).running).toBe(false);
     answer({ value: found(), by: 'claude' });
 
     expect(await one).toEqual(await two);
     expect(jobs).toHaveLength(1);
     expect(known('thing', root, noon).running).toBe(false);
+    expect(known('thing', root, noon)).not.toHaveProperty('since');
     expect(known('thing', root, noon).drafts).toHaveLength(2);
   });
 

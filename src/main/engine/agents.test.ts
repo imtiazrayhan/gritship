@@ -669,6 +669,7 @@ describe('run', () => {
     const two = run('thing', 1, io);
     await expect.poll(() => ai.jobs.length).toBe(1);
     expect(known('thing', root).agents[0]?.running).toBe(true);
+    expect(known('thing', root).agents[0]?.since).toMatch(/^\d{4}-\d\d-\d\dT/);
     const busy = { ok: false, why: 'busy', detail: null };
     expect(change('thing', 1, words({ name: 'Price reader' }), root)).toEqual(busy);
     expect(remove('thing', 1, root)).toEqual(busy);

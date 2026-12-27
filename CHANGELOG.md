@@ -45,6 +45,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- The clock beside a running job counts from when the job began. It counted from when you opened the screen, so a job that hung looked as if it had just begun.
+- The button "Stop" says what it does: "Stop all running jobs". It always ended the work of all agents in the project, also when it stood beside the clock of one task.
 - A task that needs your approval stays under "Waiting for you", and in the number in the menu bar, after a try for which no AI was there. It dropped out, although Helm never takes such a task.
 - "Changes" says of the checks what the screens of Forge and Beacon say. It showed "Test failed" for a check that fails on the repo without the change too, also for a change that was fine.
 - "Revise with Forge" and "Revise with Beacon" go on with the change that is there. They deleted the finished change, with what you had corrected in it by hand, and had the AI do the task again from the newest commit. When that failed, nothing of the change was left on the Mac. Now the agent works in the folder of the change, gets your note, and leaves the rest as it is. When it cannot do what you ask, the change stays as it was, and the task says why. "Have Forge correct it" keeps your corrections by hand in the same way.

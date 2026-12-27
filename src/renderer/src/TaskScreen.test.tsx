@@ -417,8 +417,8 @@ describe('one task', () => {
         id={9}
       />,
     );
-    expect(html).toContain('>Stop</button>');
-    press('Stop');
+    expect(html).toContain('>Stop all running jobs</button>');
+    press('Stop all running jobs');
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
@@ -478,7 +478,7 @@ describe('one task', () => {
 
     expect(html).toContain('Beacon is at work on this task.');
     expect(html).toContain('Beacon is at work…');
-    expect(html).toContain('>Stop</button>');
+    expect(html).toContain('>Stop all running jobs</button>');
     expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
   });
 });

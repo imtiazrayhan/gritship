@@ -1317,14 +1317,18 @@ export async function once(
 }
 
 /** The runs that are going on, by project folder. */
-const running = new Map<string, Promise<Ran>>();
+const running = new Map<string, { since: string; done: Promise<Ran> }>();
+
+/** What the page gets of a run: whether one goes on, and since when. */
+export const going = (run: { since: string } | undefined): { running: boolean; since?: string } =>
+  run ? { running: true, since: run.since } : { running: false };
 
 const boardOf = (folder: string, last?: Ran): Board => {
   const saved = load(folder) ?? { tasks: [], last: null };
   return {
     tasks: saved.tasks,
     last: last ?? saved.last,
-    running: running.has(folder),
+    ...going(running.get(folder)),
     room: roomOf(saved.tasks),
     limits: LIMITS,
   };
@@ -1354,14 +1358,15 @@ export async function run(name: unknown, io: Partial<Io> & Extra = {}): Promise<
   const project = find(name, at.root);
   if (!project) return nothing(no('unknown'));
   const folder = path.join(at.root, project.name);
-  let going = running.get(folder);
-  if (!going) {
-    going = withScope(project.name, () => once(project, folder, at)).finally(() =>
+  let now = running.get(folder);
+  if (!now) {
+    const done = withScope(project.name, () => once(project, folder, at)).finally(() =>
       running.delete(folder),
     );
-    running.set(folder, going);
+    now = { since: new Date().toISOString(), done };
+    running.set(folder, now);
   }
-  return boardOf(folder, await going);
+  return boardOf(folder, await now.done);
 }
 
 /** The board of a project as it is now. It asks no AI. */

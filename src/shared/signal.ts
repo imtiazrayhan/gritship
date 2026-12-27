@@ -132,6 +132,8 @@ export interface Signal {
   last: Sought | null;
   /** True while Signal runs. */
   running: boolean;
+  /** When the run began that goes on, as an ISO date. Not there while none does. */
+  since?: string;
   /** How many drafts a run may add now. 0 when a limit is reached, or the record cannot be read. */
   room: number;
   /** False when signal.json is there and cannot be read. The list is empty then, and Signal adds nothing. */

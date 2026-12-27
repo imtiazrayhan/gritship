@@ -4,7 +4,7 @@ import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { plain, stopped } from './forging';
 import { Icon } from './Icon';
-import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Two } from './Parts';
+import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Stop, Two } from './Parts';
 import {
   clock,
   doer,
@@ -21,6 +21,7 @@ import {
 import { to } from './route';
 import { Standing } from './Standing';
 import { hint, wait } from './steering';
+import { began } from './surveying';
 import { day } from './telling';
 import { spot, useTyped, without } from './typed';
 import { Next, Work } from './Work';
@@ -227,10 +228,8 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
         )}
         {active.task === id && typeof acts?.stop === 'function' && (
           <>
-            <Elapsed />
-            <button type="button" className="button" onClick={acts.stop}>
-              Stop
-            </button>
+            <Elapsed since={began(worker, id, facts.log)} />
+            <Stop stop={acts.stop} />
           </>
         )}
         <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />

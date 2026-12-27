@@ -596,6 +596,8 @@ export interface Board {
   last: Ran | null;
   /** True while Radar runs. */
   running: boolean;
+  /** When the run began that goes on, as an ISO date. Not there while none does. */
+  since?: string;
   /** How many tasks the next run may add. 0 when the board holds as many open tasks as it takes. */
   room: number;
   limits: Limits;

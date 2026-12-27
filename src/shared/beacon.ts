@@ -22,6 +22,8 @@ export interface Beacon {
   topics: Ran | null;
   /** True while Beacon runs its SEO scan or look for new pages. */
   running: boolean;
+  /** When that began, as an ISO date. Not there while neither goes on. */
+  since?: string;
   /** The content task that Beacon works on now, if any, and what goes on for it. Not there when at rest. */
   work?: Forge;
   limits: TopicLimits;
