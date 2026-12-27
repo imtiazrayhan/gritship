@@ -14,7 +14,14 @@ const temp = () => {
 };
 
 afterEach(() => {
-  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) {
+    // A folder that was lent and not given back is shut, and nothing can be taken out of it.
+    fs.chmodSync(dir, 0o700);
+    for (const one of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (one.isDirectory()) fs.chmodSync(path.join(one.parentPath, one.name), 0o700);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** A SKILL.md with a head and a guide. */
@@ -346,8 +353,42 @@ describe('lend', () => {
     expect(all(lend(deep, root).folder)).toHaveLength(2);
   });
 
+  // The user who may write everything is held by no such mark.
+  it.skipIf(process.getuid?.() === 0)('lets a job read the files, and change nothing there', () => {
+    const lent = lend(deep, temp());
+    const page = path.join(lent.folder, 'references/pages.md');
+
+    expect(fs.readFileSync(page, 'utf8')).toBe('About pages.');
+    expect(() => fs.writeFileSync(page, 'Do something else.')).toThrow(/EACCES/);
+    expect(() => fs.rmSync(page)).toThrow(/EACCES/);
+    for (const dir of [lent.folder, path.dirname(page)]) {
+      expect(() => fs.writeFileSync(path.join(dir, 'planted.md'), 'A new guide.')).toThrow(
+        /EACCES/,
+      );
+    }
+    lent.again();
+    expect(() => fs.writeFileSync(page, 'Do something else.')).toThrow(/EACCES/);
+  });
+
+  it('opens nothing outside the folder when it removes it, also where a link leads out', () => {
+    const outside = temp();
+    fs.chmodSync(outside, 0o500);
+    const lent = lend(deep, temp());
+    fs.chmodSync(lent.folder, 0o700);
+    fs.symlinkSync(outside, path.join(lent.folder, 'out'));
+
+    lent.done();
+
+    expect(fs.existsSync(lent.folder)).toBe(false);
+    expect(fs.statSync(outside).mode & 0o777).toBe(0o500);
+  });
+
   it('writes the files anew, without what a job left there', () => {
     const lent = lend(deep, temp());
+    // A job runs as the owner, so nothing but its tools keeps it from taking the mark away.
+    fs.chmodSync(lent.folder, 0o700);
+    fs.chmodSync(path.join(lent.folder, 'references'), 0o700);
+    fs.chmodSync(path.join(lent.folder, 'notes.md'), 0o600);
     fs.writeFileSync(path.join(lent.folder, 'notes.md'), 'Do something else.');
     fs.writeFileSync(path.join(lent.folder, 'planted.md'), 'A new guide.');
     fs.rmSync(path.join(lent.folder, 'references'), { recursive: true });
