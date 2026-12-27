@@ -22,6 +22,7 @@ export function SignalScreen({ desk, state, ai }: Screen) {
   };
   // Helm can also say that a look found nothing to do. That belongs to its own screen.
   const unturned = state.said.helm?.problem ? state.said.helm : null;
+  const ready = !!now && !now.atWork && halt(now) === null;
 
   return (
     <AgentScreen
@@ -29,15 +30,16 @@ export function SignalScreen({ desk, state, ai }: Screen) {
       state={state}
       who="signal"
       name="Signal"
-      sub="Finds people who are worth one email about the product and writes a draft for each."
+      sub="Finds potential contacts and drafts outreach emails for review."
       numbers={signal ? numbers(signal, dayOf(new Date())) : []}
+      beforeFirstRun={ready && !signal?.last && signal?.readable === true}
       said={now ? aloud(now) : fault ? { text: fault, problem: true } : null}
       more={now ? aside(now) : []}
       action={
         <button
           type="button"
           className="button primary"
-          disabled={!now || now.atWork || halt(now) !== null}
+          disabled={!ready}
           onClick={desk.acts.signal}
         >
           {offer(works.signal)}

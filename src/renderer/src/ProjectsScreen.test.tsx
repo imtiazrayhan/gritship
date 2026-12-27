@@ -61,6 +61,10 @@ describe('ProjectsScreen', () => {
     expect(html).toMatch(/<input[^>]*id="link"[^>]*placeholder="github.com\/you\/your-repo"/);
     expect(html).toContain('>Pick folder…</button>');
     expect(html).toContain('id="add-live-url"');
+    expect(html).toMatch(/id="add-live-url"[^>]*aria-describedby="deploy-hint"/);
+    expect(html).toContain(
+      'For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.',
+    );
     expect(html).toMatch(
       /<button type="submit" class="button primary" aria-describedby="project-starts" disabled="">Add project<\/button>/,
     );
@@ -101,6 +105,30 @@ describe('ProjectsScreen', () => {
     expect(html).toContain('aria-label="Jump to the Add project form">Add project</button>');
     expect(html).toContain('github.com/o/thing');
     expect(html).toContain('A website without a repo');
+  });
+
+  it('opens the form immediately for a first project and on request for later projects', async () => {
+    expect(drawn({ projects: [] })).not.toContain('id="add-project" hidden=""');
+    const screen = <ProjectsScreen ai={ai} projects={[code]} said={null} load={async () => {}} />;
+    expect(page.drawn(screen)).toContain('id="add-project" hidden=""');
+    await page.does(
+      page.part('button', (p) => p['aria-controls'] === 'add-project'),
+      'onClick',
+    );
+    const open = page.drawn(screen);
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).not.toContain('id="add-project" hidden=""');
+    expect(open).toMatch(/id="project-starts".*auto-deploy to the main branch.*type="submit"/);
+    await page.does(
+      page.part('input', (p) => p['id'] === 'link'),
+      'onChange',
+      'github.com/o/second',
+    );
+    expect(page.drawn(screen)).toContain('value="github.com/o/second"');
+    await page.press('Cancel');
+    const closed = page.drawn(screen);
+    expect(closed).toContain('id="add-project" hidden=""');
+    expect(closed).not.toContain('value="github.com/o/second"');
   });
 
   it('shows all the projects before the form even with more than eight', () => {
@@ -306,6 +334,11 @@ describe('the live website URL of a new project', () => {
     expect(down).toContain('Auto-deploy is off');
     expect(down).toContain('saved');
     expect(down).not.toContain('was not saved');
+    const reloaded = page.drawn(
+      <ProjectsScreen ai={ai} projects={[code]} said={null} load={async () => {}} />,
+    );
+    expect(reloaded).toContain('aria-controls="add-project" aria-expanded="true"');
+    expect(reloaded).not.toContain('id="add-project" hidden=""');
     page.reset();
     expect(await add(() => Promise.reject(new Error('No answer.')))).toContain(
       'That did not work: "No answer.". Try again.',

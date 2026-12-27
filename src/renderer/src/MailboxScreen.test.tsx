@@ -140,7 +140,7 @@ describe('the list of the Mailbox', () => {
   it('leads a user without a mail connection to Settings, and shows no list', () => {
     const html = drawn({});
     expect(html).toContain(UNCONNECTED);
-    expect(html).toContain('<a href="#/p/thing/settings">Open Settings</a>');
+    expect(html).toContain('<a href="#/p/thing/settings?tab=connections">Open Settings</a>');
     expect(html).not.toContain('class="panel"');
     // There is nothing to check then.
     expect(buttons(html)).toEqual([]);

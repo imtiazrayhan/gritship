@@ -20,6 +20,8 @@ const TALK = /^[\w.:-]{1,120}$/;
 
 const MEASUREMENTS = ['posthog', 'stripe', 'sentry', 'search'] as const;
 export type Measurement = (typeof MEASUREMENTS)[number];
+const SETTINGS = ['agents', 'metrics', 'connections'] as const;
+export type SettingsTab = (typeof SETTINGS)[number];
 /** A screen of one project. */
 export type Place =
   /**
@@ -41,7 +43,7 @@ export type Place =
   | { on: 'new-agent' }
   | { on: 'chats' }
   | { on: 'chat'; id: number }
-  | { on: 'settings'; connect?: Measurement };
+  | { on: 'settings'; tab?: SettingsTab; connect?: Measurement };
 
 export type Route =
   | { at: 'projects' }
@@ -75,7 +77,9 @@ function placeOf([first, second, third]: readonly string[], asked: URLSearchPara
       return { on: first };
     case 'settings': {
       const connect = oneOf(MEASUREMENTS, asked.get('connect'));
-      return connect ? { on: first, connect } : { on: first };
+      if (connect) return { on: first, connect };
+      const tab = oneOf(SETTINGS, asked.get('tab'));
+      return tab ? { on: first, tab } : { on: first };
     }
     case 'drafts': {
       const tab = oneOf(DRAFTS, asked.get('tab')) ?? 'waiting';
@@ -157,7 +161,8 @@ function pathOf(place: Place): string {
     case 'changes':
       return '/changes';
     case 'settings':
-      return place.connect ? '/settings?connect=' + place.connect : '/settings';
+      if (place.connect) return '/settings?connect=' + place.connect;
+      return place.tab ? '/settings?tab=' + place.tab : '/settings';
   }
 }
 
@@ -190,6 +195,7 @@ export function screenOf(route: Route): string {
   if (route.at !== 'project') return hashOf(route);
   const { name, place } = route;
   if (place.on === 'overview') return to(name, { on: 'overview' });
+  if (place.on === 'settings') return to(name, { on: 'settings' });
   if (place.on === 'tasks') return to(name, { on: 'tasks', tab: 'open' });
   if (place.on === 'drafts') return to(name, { on: 'drafts', tab: 'waiting', id: null });
   if (place.on === 'mailbox') return to(name, { on: 'mailbox', talk: null });

@@ -104,8 +104,9 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       state={state}
       who="beacon"
       name="Beacon"
-      sub="Finds search improvements, proposes missing pages, and writes or edits content for content tasks."
+      sub="Checks search visibility, suggests new pages and edits content."
       numbers={numbers}
+      beforeFirstRun={!!now && !last && !now.atWork && !stop}
       said={[...open, ...faults]}
       more={more}
       below={

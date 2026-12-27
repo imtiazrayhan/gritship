@@ -47,15 +47,11 @@ export function held(project: Project, ai: AiState, board: Board): string | null
  */
 export function pledge(project: Project, room: number, github = false, speed = false): string {
   const most = `at most ${count(room)}`;
-  const more = github
-    ? ' gh reads the failed runs and the open Dependabot alerts of the repo on GitHub for it too.'
-    : '';
-  const page = speed
-    ? ' GritShip also loads the live page once, measures it, and Radar gets the numbers.'
-    : '';
+  const more = github ? ' On GitHub, gh reads the failed runs and open Dependabot alerts.' : '';
+  const page = speed ? ' GritShip also loads the live page once to measure speed.' : '';
   return project.repo
-    ? `Radar fetches the newest state of the repo, has an AI read it, and adds ${most} to the list. It changes no file and runs no command of the repo. Before the AI starts, GritShip asks the package registry which packages of the lockfile have a known security fault, and Radar gets the list.${more}${page} A run works on your AI plan and can take a few minutes.`
-    : `Radar has Claude Code read pages of this website, and of no other site, and adds ${most} to the list.${page} A run works on your Claude plan and can take a few minutes.`;
+    ? `Radar fetches the latest code for AI review and adds ${most}. It edits no files and runs no repo commands. GritShip checks lockfile packages with the registry for known vulnerabilities.${more}${page} This can take a few minutes on your AI plan.`
+    : `Claude Code reads only this website. Radar adds ${most}.${page} This can take a few minutes on your Claude plan.`;
 }
 
 /** Why a run added nothing. */

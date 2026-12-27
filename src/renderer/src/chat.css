@@ -29,7 +29,9 @@ main .bar textarea {
 }
 
 main .write textarea {
-  height: 84px;
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 158px;
   padding: 2px 4px;
   font-size: 15px;
   line-height: 22px;

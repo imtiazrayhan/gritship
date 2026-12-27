@@ -64,7 +64,9 @@ describe('the screen of Radar', () => {
 
     expect(seen(html)).toMatch(/10:05\s+2 tasks\s+A link leads nowhere\./);
     expect(seen(html)).toMatch(/Yesterday\s+1 task\s+No title\./);
-    expect(seen(drawn())).toContain('The log has no run of Radar yet.');
+    expect(seen(drawn({ ...known, log: [] }))).toContain('The log has no run of Radar yet.');
+    expect(seen(drawn())).toContain('Before the first run');
+    expect(seen(drawn())).not.toContain('Latest runs');
   });
 
   it('has the switch with which Helm starts it, with one short line under it', () => {
@@ -100,7 +102,7 @@ describe('the screen of Radar', () => {
     for (const text of [
       'Claude Code did the last run, on 25 December 2026 at 10:05, and added 2 tasks.',
       'Radar got one security advisory',
-      'Radar fetches the newest state of the repo',
+      'Radar fetches the latest code for AI review',
     ]) {
       expect(whole(html)).toContain(text);
       expect(seen(html)).not.toContain(text);

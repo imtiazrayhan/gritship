@@ -270,6 +270,22 @@ describe('OverviewScreen', () => {
     ]);
   });
 
+  it('keeps the daily recap with activity, after the decisions and agent controls', () => {
+    const html = drawn();
+    const activity = part(html, 'Latest activity');
+    expect(activity).toContain('Last 24 hours: 1 pull request opened.');
+    expect(html.indexOf(activity)).toBeGreaterThan(html.indexOf(part(html, 'Waiting for you')));
+    expect(html.indexOf(activity)).toBeGreaterThan(html.indexOf(part(html, 'Agents')));
+    expect(drawn({ log: [] })).not.toContain('Last 24 hours');
+  });
+
+  it('names a single draft recipient just once in the review queue', () => {
+    const html = drawn({ signal: { drafts: [{ id: 1, name: 'Maya', site: 'maya.example' }] } });
+    const waiting = part(html, 'Waiting for you');
+    expect(waiting).toContain('href="#/p/thing/drafts"');
+    expect(waiting.match(/Maya/g)).toHaveLength(1);
+  });
+
   it('includes waiting Signal drafts, proposals, and the 24-hour digest on Overview', () => {
     const html = drawn({
       board: {

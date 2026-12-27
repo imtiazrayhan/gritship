@@ -245,7 +245,8 @@ export function MailboxScreen({
       />
       {box && connected.length === 0 && (
         <p className="note">
-          {UNCONNECTED} <a href={to(project.name, { on: 'settings' })}>Open Settings</a>
+          {UNCONNECTED}{' '}
+          <a href={to(project.name, { on: 'settings', tab: 'connections' })}>Open Settings</a>
         </p>
       )}
       {connected.length > 0 && (

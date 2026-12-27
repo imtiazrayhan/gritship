@@ -52,11 +52,17 @@ export function problem(why: Refusal, detail: string | null): Problem {
 
 /** Said before the user gives a link: what GritShip does with it, and what it leaves alone. */
 export const LEAD =
-  "Give GritShip the GitHub repo of your product, or its website when it has no repo. A repo is cloned into a folder of GritShip's own, with the git sign-in that your Mac already has. Your own working folder is not touched.";
+  "A repo is cloned into a folder of GritShip's own using your Mac’s Git sign-in. Your own working folder is not touched.";
 
 /** Explain the default permissions before the user adds a project. */
-export const STARTS =
-  'Autopilot starts after the first scan and uses your AI plan. Radar measures page speed when a live URL is available. For repositories, Radar reads GitHub alerts and failed runs. Forge and Beacon can push changes and open pull requests. A verified live URL enables auto-deploy to the main branch after checks and AI review. Signal drafts emails for you to send.';
+export const STARTS = {
+  plan: 'Autopilot starts after the first scan and uses your AI plan.',
+  checks:
+    'Radar measures page speed with a live URL. For repositories, Radar reads GitHub alerts and failed runs.',
+  changes: 'Forge and Beacon can push changes and open pull requests.',
+  deploy: 'A verified live URL enables auto-deploy to the main branch after checks and AI review.',
+  mail: 'Signal drafts emails for you to send.',
+};
 
 /** A day with its year. `zone` is the time zone of the date: the Mac's own without it. */
 export const dated = (at: string, zone?: string): string =>

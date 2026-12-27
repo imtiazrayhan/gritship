@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
+import { Icon } from './Icon';
 import { By, focusRow, Head, nameOf, Panel, Said, Tabs, Two } from './Parts';
 import { bare, filer, kindOf, load, paragraphs, rank, refused, split, tally } from './planning';
 import { TASKS, to } from './route';
@@ -76,6 +77,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const { open, closed } = split(tasks);
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<QuickFilter>('all');
+  const [filtering, setFiltering] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
   // The view in which the user asked for all rows.
   const [whole, setWhole] = useState<typeof tab | false>(false);
   const showAll = whole === tab;
@@ -130,7 +133,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
       : []),
   ];
   // Another view can lack the button of the filter that was chosen.
-  const filter = chips.some(({ key }) => key === chosen) ? chosen : 'all';
+  const selected = chips.find(({ key }) => key === chosen);
+  const filter = selected?.key ?? 'all';
   const of = JSON.stringify([name, tab, filter, query, showAll]);
   const found = filterTasks(sorted, tasks, facts, query, filter);
   const shown = kept?.of === of ? steady(found, kept.rows, tasks) : found;
@@ -161,46 +165,70 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
         </a>
       </Head>
       <Said line={why.flatMap((text) => (text ? [{ text, problem: true }] : []))} />
-      <Tabs
-        items={TASKS.map((one) => ({
-          text: TABS[one],
-          href: to(name, { on: 'tasks', tab: one }),
-          on: one === tab,
-        }))}
-      />
-      {board && base.length > 0 && (
-        <div className="filters">
-          <input
-            type="search"
-            aria-label="Filter tasks"
-            placeholder="Search tasks by title, #, or agent…"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setWhole(false);
-            }}
-          />
-          <div className="filter-chips" role="group" aria-label="Quick filters">
-            {chips.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                className={filter === key ? 'chip active' : 'chip'}
-                aria-pressed={filter === key}
-                onClick={() => {
-                  setChosen(key);
-                  setWhole(false);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <div className="task-toolbar">
+        <Tabs
+          items={TASKS.map((one) => ({
+            text: TABS[one],
+            href: to(name, { on: 'tasks', tab: one }),
+            on: one === tab,
+          }))}
+        />
+        {board && base.length > 0 && (
+          <>
+            <input
+              ref={search}
+              type="search"
+              aria-label="Filter tasks"
+              placeholder="Search tasks…"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setWhole(false);
+              }}
+            />
+            <button
+              type="button"
+              className="button task-filter"
+              aria-expanded={filtering}
+              aria-controls="task-filters"
+              onClick={() => setFiltering(!filtering)}
+            >
+              <Icon name="settings" />
+              {filter === 'all'
+                ? 'Filter'
+                : filter.startsWith('from:')
+                  ? `From ${selected?.label}`
+                  : selected?.label}
+            </button>
+            <div
+              id="task-filters"
+              className="filter-chips"
+              role="group"
+              aria-label="Quick filters"
+              hidden={!filtering}
+            >
+              {chips.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={filter === key ? 'chip active' : 'chip'}
+                  aria-pressed={filter === key}
+                  onClick={() => {
+                    setChosen(key);
+                    setWhole(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
       {tab === 'closed' && closed.length > 0 && <p className="note">{tally(closed.length)}</p>}
       {board && (
         <div
+          className="task-table"
           ref={rows}
           onPointerEnter={hold}
           onPointerMove={hold}
@@ -214,8 +242,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                 className={canQuickClose ? 'list acted' : 'list'}
                 style={
                   {
-                    '--cols': '28px minmax(0, 1fr) 140px 110px 150px',
-                    '--narrow': '28px minmax(0, 1fr) 150px',
+                    '--cols': '24px minmax(0, 1fr) 112px 88px 140px',
+                    '--narrow': '24px minmax(0, 1fr) 140px',
                     '--acts': '116px',
                   } as React.CSSProperties
                 }
@@ -278,10 +306,26 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   </button>
                 )}
               </div>
+            ) : base.length > 0 ? (
+              <div className="body">
+                <p className="note">No tasks match this filter.</p>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      setQuery('');
+                      setChosen('all');
+                      setWhole(false);
+                      search.current?.focus();
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              </div>
             ) : (
-              <p className="body note">
-                {base.length > 0 ? 'No tasks match this filter.' : bare(tab)}
-              </p>
+              <p className="body note">{bare(tab)}</p>
             )}
           </Panel>
         </div>

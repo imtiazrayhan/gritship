@@ -1,7 +1,7 @@
 import type { Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Strategy } from '../../shared/strategy';
-import { Panel, Switch } from './Parts';
+import { More, Panel, Switch } from './Parts';
 import { to } from './route';
 import './strategy.css';
 
@@ -58,10 +58,6 @@ export function StrategyPanel({
           </p>
         )}
         {strategy.warning && <p className="note problem">{strategy.warning}</p>}
-        <p className="hint">
-          Helm plans locally without integrations. Timing and task counts are estimates. Your
-          existing limits, quiet hours and approval settings still apply.
-        </p>
         {budget && (
           <>
             {toggleBudget && (
@@ -75,7 +71,7 @@ export function StrategyPanel({
               />
             )}
             {budget.on && (
-              <details>
+              <details className="shut">
                 <summary>Allocation since {budget.start} · UTC</summary>
                 <p className="hint">
                   Each task start counts once. Urgent fixes take precedence. Every tenth start
@@ -140,7 +136,7 @@ export function StrategyPanel({
           </>
         )}
         {fields.length > 0 && (
-          <details>
+          <details className="shut">
             <summary>Project profile</summary>
             <dl className="pairs">
               {fields.map(([label, value]) => (
@@ -152,46 +148,52 @@ export function StrategyPanel({
             </dl>
           </details>
         )}
-        <ol className="strategy-priorities" aria-label="Objectives in priority order">
-          {strategy.objectives.map(({ objective, count, action, measure }) => (
-            <li key={objective}>
-              <strong>{objective}</strong> · {count} {count === 1 ? 'task' : 'tasks'}
-              <p>{action}</p>
-              <p className="hint">Measure · {measure}</p>
-            </li>
-          ))}
-        </ol>
-        {strategy.weeks.map((week, index) => {
-          const scheduled = week.tasks.flatMap(({ id, objective, why }) => {
-            const task = board.get(id);
-            return task
-              ? [
-                  <li key={id}>
-                    <a href={to(name, { on: 'task', id })}>
-                      #{id} {task.title}
-                    </a>
-                    <p className="hint">
-                      {objective} · {why}
-                    </p>
-                  </li>,
-                ]
-              : [];
-          });
-          return (
-            <details key={week.start}>
-              <summary>
-                Week {index + 1} · {day(week.start)} – {day(week.end)} · {week.aim}
-              </summary>
-              {scheduled.length ? (
-                <ul>{scheduled}</ul>
-              ) : (
-                <p className="hint">No current board tasks for this week.</p>
-              )}
-            </details>
-          );
-        })}
+        <More title="Objectives and weekly plan">
+          <p className="hint">
+            Helm plans locally without integrations. Timing and task counts are estimates. Your
+            existing limits, quiet hours and approval settings still apply.
+          </p>
+          <ol className="strategy-priorities" aria-label="Objectives in priority order">
+            {strategy.objectives.map(({ objective, count, action, measure }) => (
+              <li key={objective}>
+                <strong>{objective}</strong> · {count} {count === 1 ? 'task' : 'tasks'}
+                <p>{action}</p>
+                <p className="hint">Measure · {measure}</p>
+              </li>
+            ))}
+          </ol>
+          {strategy.weeks.map((week, index) => {
+            const scheduled = week.tasks.flatMap(({ id, objective, why }) => {
+              const task = board.get(id);
+              return task
+                ? [
+                    <li key={id}>
+                      <a href={to(name, { on: 'task', id })}>
+                        #{id} {task.title}
+                      </a>
+                      <p className="hint">
+                        {objective} · {why}
+                      </p>
+                    </li>,
+                  ]
+                : [];
+            });
+            return (
+              <details className="shut" key={week.start}>
+                <summary>
+                  Week {index + 1} · {day(week.start)} – {day(week.end)} · {week.aim}
+                </summary>
+                {scheduled.length ? (
+                  <ul>{scheduled}</ul>
+                ) : (
+                  <p className="hint">No current board tasks for this week.</p>
+                )}
+              </details>
+            );
+          })}
+        </More>
         {strategy.lessons.length > 0 && (
-          <details>
+          <details className="shut">
             <summary>Lessons from past work · {strategy.lessons.length}</summary>
             <ul>
               {strategy.lessons.map(({ at, task, objective, result, detail }, index) => (

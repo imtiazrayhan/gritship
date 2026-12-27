@@ -8,9 +8,9 @@ import { Facts } from './Facts';
 import { OutcomesPanel } from './OutcomesPanel';
 import { PulsePanel } from './PulsePanel';
 import { Mail } from './Mail';
-import { Badge, Columns, Head, More, Panel, PLAIN, Said } from './Parts';
+import { Badge, Head, More, Panel, PLAIN, Said, Tabs } from './Parts';
 import { AGAIN, blocked, BUILT, byline, follows, promise, READING } from './reading';
-import { hashOf, type Measurement } from './route';
+import { hashOf, to, type Measurement, type SettingsTab } from './route';
 import { Services } from './Services';
 import { ToolList } from './ToolsScreen';
 import './settings.css';
@@ -51,7 +51,7 @@ function Understood({
 
   return (
     <form className="words" onSubmit={submit}>
-      <p className="hint">{byline(found)} Correct the words that are wrong.</p>
+      <p className="hint">{byline(found)} Edit the description and audience below.</p>
       <label htmlFor="about">What the product is</label>
       <textarea
         id="about"
@@ -77,7 +77,7 @@ function Understood({
           className="button primary"
           disabled={!changed || !about.trim() || busy !== undefined}
         >
-          {busy === 'save' ? 'Saving…' : 'Save my words'}
+          {busy === 'save' ? 'Saving…' : 'Save changes'}
         </button>
         <button
           type="button"
@@ -198,7 +198,7 @@ function LiveUrl({
   return (
     <form className="body words" onSubmit={(e) => void submit(e)}>
       <label htmlFor="project-live-url">Live website URL</label>
-      <p className="hint">Used by both Page speed checks and Auto-deploy verification.</p>
+      <p className="hint">Used for page speed checks and auto-deploy verification.</p>
       <div className="beside">
         <input
           id="project-live-url"
@@ -278,8 +278,9 @@ export function SettingsScreen({
   desk,
   state,
   ai,
+  tab,
   connect,
-}: Screen & { connect?: Measurement | undefined }) {
+}: Screen & { tab?: SettingsTab; connect?: Measurement }) {
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!connect) return;
@@ -297,133 +298,165 @@ export function SettingsScreen({
   const found = profile?.found;
   const busy = doing.read;
   const stop = blocked(project, ai);
+  const hasAgents = !!found?.agents.length;
+  const current = connect ? 'metrics' : tab === 'agents' && !hasAgents ? undefined : tab;
 
   return (
     <>
-      <Head title="Settings" sub={`The project ${project.name}.`} />
-      <Columns
-        wide={
-          <>
-            <Panel title="What GritShip understood">
-              <div className="body">
-                {found && (
-                  <Understood
-                    project={project}
-                    found={found}
-                    busy={busy}
-                    stop={stop}
-                    save={acts.correct}
-                    read={acts.read}
-                  />
-                )}
-                {profile && !found && (
-                  <>
-                    <p className="about">{promise(project, false)}</p>
-                    {profile.starts && <p className="about">{follows(project)}</p>}
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="button primary"
-                        disabled={busy !== undefined || stop !== null}
-                        onClick={acts.read}
-                      >
-                        {busy ? 'Reading…' : 'Read the project'}
-                      </button>
-                    </div>
-                  </>
-                )}
-                <Said
-                  line={[
-                    ...(busy === 'read' ? [{ text: READING, problem: false }] : []),
-                    ...(said.read ? [{ text: said.read, problem: true }] : []),
-                    ...(profile && stop ? [{ text: stop, problem: false }] : []),
-                  ]}
+      <Head title="Settings" sub={project.name} />
+      <Tabs
+        items={[
+          { text: 'Project', href: to(project.name, { on: 'settings' }), on: !current },
+          ...(hasAgents
+            ? [
+                {
+                  text: 'Agents',
+                  href: to(project.name, { on: 'settings', tab: 'agents' }),
+                  on: current === 'agents',
+                },
+              ]
+            : []),
+          {
+            text: 'Metrics',
+            href: to(project.name, { on: 'settings', tab: 'metrics' }),
+            on: current === 'metrics',
+          },
+          {
+            text: 'Mail & services',
+            href: to(project.name, { on: 'settings', tab: 'connections' }),
+            on: current === 'connections',
+          },
+        ]}
+      />
+      {/* Switching tabs must leave unsaved edits in their fields. */}
+      <div className="settings-layout">
+        <div className="settings-project" hidden={!!current}>
+          <Panel title="What GritShip understood">
+            <div className="body">
+              {found && (
+                <Understood
+                  project={project}
+                  found={found}
+                  busy={busy}
+                  stop={stop}
+                  save={acts.correct}
+                  read={acts.read}
                 />
-              </div>
-            </Panel>
-            {found && found.agents.length > 0 && (
-              <Suggested
-                agents={found.agents}
-                helm={helm}
-                repo={project.repo !== null}
-                locked={doing.helm !== undefined}
-                turn={acts.turn}
-              />
-            )}
-            {/* A turn of a switch says nothing when it worked. */}
-            <Said line={said.helm?.problem ? said.helm : null} />
-            <div ref={connect && connect !== 'search' ? target : undefined}>
-              <OutcomesPanel
-                key={project.name}
-                name={project.name}
-                settings
-                preferred={connect === 'search' ? undefined : connect}
-              />
-            </div>
-            <div ref={connect === 'search' ? target : undefined}>
-              <PulsePanel
-                key={project.name}
-                name={project.name}
-                settings
-                expand={connect === 'search'}
+              )}
+              {profile && !found && (
+                <>
+                  <p className="about">{promise(project, false)}</p>
+                  {profile.starts && <p className="about">{follows(project)}</p>}
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={busy !== undefined || stop !== null}
+                      onClick={acts.read}
+                    >
+                      {busy ? 'Reading…' : 'Read the project'}
+                    </button>
+                  </div>
+                </>
+              )}
+              <Said
+                line={[
+                  ...(busy === 'read' ? [{ text: READING, problem: false }] : []),
+                  ...(said.read ? [{ text: said.read, problem: true }] : []),
+                  ...(profile && stop ? [{ text: stop, problem: false }] : []),
+                ]}
               />
             </div>
+          </Panel>
+        </div>
+        <div className="settings-agents" hidden={current !== 'agents'}>
+          {found && hasAgents && (
+            <Suggested
+              agents={found.agents}
+              helm={helm}
+              repo={project.repo !== null}
+              locked={doing.helm !== undefined}
+              turn={acts.turn}
+            />
+          )}
+          {/* A turn of a switch says nothing when it worked. */}
+          <Said line={said.helm?.problem ? said.helm : null} />
+        </div>
+        <div className="settings-metrics" hidden={current !== 'metrics'}>
+          <div ref={connect && connect !== 'search' ? target : undefined}>
+            <OutcomesPanel
+              key={project.name}
+              name={project.name}
+              settings
+              preferred={connect === 'search' ? undefined : connect}
+            />
+          </div>
+          <div ref={connect === 'search' ? target : undefined}>
+            <PulsePanel
+              key={project.name}
+              name={project.name}
+              settings
+              expand={connect === 'search'}
+            />
+          </div>
+        </div>
+        <div className="settings-connections" hidden={current !== 'connections'}>
+          <Mail
+            project={project.name}
+            connections={mail}
+            busy={doing.mail ?? null}
+            said={said.mail ?? null}
+            connect={acts.connect}
+            remove={acts.disconnect}
+            signature={acts.signature}
+          />
+          {/* Without the connections the switch of Gmail would say that there is none. */}
+          {services && mail && (
             <details
               className="shut optional-services"
-              open={!!mail?.length || !!services?.github || !!services?.gmail || !!services?.speed}
+              open={!!mail.length || services.github || services.gmail || services.speed}
             >
-              <summary>Mail and other services · Optional</summary>
-              <Mail
-                project={project.name}
-                connections={mail}
-                busy={doing.mail ?? null}
-                said={said.mail ?? null}
-                connect={acts.connect}
-                remove={acts.disconnect}
-                signature={acts.signature}
+              <summary>
+                <h2>Services</h2>
+                <span className="hint">
+                  {project.repo ? 'GitHub, Gmail and page speed' : 'Gmail and page speed'}
+                </span>
+              </summary>
+              <Services
+                services={services}
+                repo={project.repo !== null}
+                page={project.repo ? (release?.url ?? null) : project.site}
+                released={project.repo !== null && release?.on === true}
+                connected={mail.some(({ service }) => service === 'gmail')}
+                doing={doing.services === true}
+                said={said.services ?? null}
+                turn={acts.serve}
+                time={acts.speed}
               />
-              {/* Without the connections the switch of Gmail would say that there is none. */}
-              {services && mail && (
-                <Panel title="Services">
-                  <Services
-                    services={services}
-                    repo={project.repo !== null}
-                    page={project.repo ? (release?.url ?? null) : project.site}
-                    released={project.repo !== null && release?.on === true}
-                    connected={mail.some(({ service }) => service === 'gmail')}
-                    doing={doing.services === true}
-                    said={said.services ?? null}
-                    turn={acts.serve}
-                    time={acts.speed}
-                  />
-                </Panel>
-              )}
             </details>
-          </>
-        }
-        side={
-          <>
-            <Panel title="Project">
-              <Facts project={project} />
-              {project.repo && release && typeof acts?.setLiveUrl === 'function' && (
-                <LiveUrl key={release.url ?? ''} release={release} save={acts.setLiveUrl} />
-              )}
-              {typeof acts?.removeProject === 'function' && (
-                <RemoveProject name={project.name} remove={acts.removeProject} />
-              )}
-            </Panel>
-            <Panel title="AI tools">
-              <ToolList ai={ai} />
-              <a className="foot" href={hashOf({ at: 'tools' })}>
-                Open the AI tools
-              </a>
-              <a className="foot" href={hashOf({ at: 'preferences' })}>
-                App preferences &amp; notifications
-              </a>
-            </Panel>
-          </>
-        }
-      />
+          )}
+        </div>
+        <div className="settings-project" hidden={!!current}>
+          <Panel title="Project">
+            <Facts project={project} />
+            {project.repo && release && typeof acts?.setLiveUrl === 'function' && (
+              <LiveUrl key={release.url ?? ''} release={release} save={acts.setLiveUrl} />
+            )}
+            {typeof acts?.removeProject === 'function' && (
+              <RemoveProject name={project.name} remove={acts.removeProject} />
+            )}
+          </Panel>
+          <Panel title="AI tools">
+            <ToolList ai={ai} />
+            <a className="foot" href={hashOf({ at: 'tools' })}>
+              Open the AI tools
+            </a>
+            <a className="foot" href={hashOf({ at: 'preferences' })}>
+              App preferences &amp; notifications
+            </a>
+          </Panel>
+        </div>
+      </div>
     </>
   );
 }

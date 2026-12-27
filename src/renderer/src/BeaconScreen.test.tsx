@@ -76,12 +76,14 @@ describe('the screen of Beacon', () => {
   });
 
   it('says what the look for new pages does, and shows in the open that a look failed', () => {
+    expect(seen(drawn())).toMatch(/Last run.*Before the first run.*For new pages/s);
+    expect(seen(drawn(known))).not.toContain('Before the first run');
     expect(seen(drawn())).toContain(
-      'After that check Beacon looks for pages that the product lacks.',
+      'For new pages, GritShip sends product keywords to Google or DuckDuckGo for suggestions.',
     );
-    expect(seen(drawn())).toContain('adds at most 3 pages to the list');
-    expect(seen(drawn(known))).not.toContain('After that check Beacon looks for pages');
-    expect(whole(drawn(known))).toContain('After that check Beacon looks for pages');
+    expect(seen(drawn())).toContain('proposes up to 3 pages.');
+    expect(seen(drawn(known))).not.toContain('For new pages, GritShip sends product keywords');
+    expect(whole(drawn(known))).toContain('For new pages, GritShip sends product keywords');
 
     const failed: Ran = { ok: false, at: at('11:07', 23), why: 'later', detail: null };
     const html = drawn({ ...known, beacon: { ...known.beacon, topics: failed } });
@@ -122,12 +124,15 @@ describe('the screen of Beacon', () => {
     const html = drawn(known);
 
     expect(seen(html)).toMatch(/Wednesday\s+2 tasks\s+The sitemap leaves out a page\./);
-    for (const text of ['Claude Code did the last run of Beacon', 'Beacon fetches the newest']) {
+    for (const text of [
+      'Claude Code did the last run of Beacon',
+      'Beacon reviews the latest code',
+    ]) {
       expect(whole(html)).toContain(text);
       expect(seen(html)).not.toContain(text);
     }
     expect(seen(drawn())).toContain('Beacon has not run for this project yet.');
-    expect(seen(drawn())).toContain('Beacon fetches the newest state of the repo');
+    expect(seen(drawn())).toContain('Beacon reviews the latest code');
   });
 
   it('has a filled button that is off while a run cannot begin, and says why', () => {
@@ -136,6 +141,7 @@ describe('the screen of Beacon', () => {
     const waits = drawn(known, { doing: { radar: true } });
     expect(filled(waits)).toEqual([['Run Beacon now', false]]);
     expect(seen(waits)).toContain('Beacon waits while Radar is at work');
+    expect(seen(waits)).not.toContain('Before the first run');
 
     const works = drawn({ ...known, beacon: { ...checked, last, running: true } });
     expect(filled(works)).toEqual([['Beacon is at work…', false]]);
@@ -143,7 +149,7 @@ describe('the screen of Beacon', () => {
   });
 
   it('works for a website, which only Claude Code can read', () => {
-    expect(seen(drawn({}, { project: website }))).toContain('Beacon has Claude Code read pages');
+    expect(seen(drawn({}, { project: website }))).toContain('Claude Code reads only this website.');
     const claude = { ...screen().ai.claude, ready: false };
     const html = drawn({}, { project: website, ai: { claude } });
     expect(filled(html)).toEqual([['Run Beacon now', false]]);

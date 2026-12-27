@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Doer } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import type { Bridge } from '../../shared/bridge';
@@ -205,11 +206,24 @@ export function Listed({
 }
 
 /** The form for a new project. */
-function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
+function Add({
+  first,
+  load,
+  cancel,
+}: {
+  first: boolean;
+  load: () => Promise<void>;
+  cancel?: () => void;
+}) {
   const [link, setLink] = useState('');
   const [liveUrl, setLiveUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<Problem | null>(null);
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The updated project list can push a warning below the window.
+    if (trouble) fields.current?.scrollIntoView({ block: 'nearest' });
+  }, [trouble]);
   // To clone a repo can take minutes, and the user can be on another screen by then.
   const here = useRef(false);
   useEffect(() => {
@@ -265,77 +279,106 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
 
   return (
     <Panel title="Add a project">
-      <div className="body">
-        {first && <p className="about">{LEAD}</p>}
-        <p className="about" id="project-starts">
-          {STARTS}
-        </p>
-        <form className="add-project" onSubmit={(event) => void submit(event)}>
-          <div className="words">
-            <label htmlFor="link">Link to the repo or the website</label>
-            <div className="beside">
+      <div className="body project-setup">
+        <div id="project-starts">
+          {first && <p className="about">{LEAD}</p>}
+          <p>
+            <strong>{STARTS.plan}</strong>
+          </p>
+          <ul className="bullets">
+            <li>{STARTS.checks}</li>
+            <li>{STARTS.changes}</li>
+            <li>{STARTS.deploy}</li>
+            <li>{STARTS.mail}</li>
+          </ul>
+        </div>
+        <div className="project-fields" ref={fields}>
+          <form className="add-project" onSubmit={(event) => void submit(event)}>
+            <div className="words">
+              <label htmlFor="link">Link to the repo or the website</label>
+              <div className="beside">
+                <input
+                  id="link"
+                  type="text"
+                  value={link}
+                  onChange={(event) => setLink(event.target.value)}
+                  placeholder="github.com/you/your-repo"
+                  {...PLAIN}
+                  autoFocus={first}
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void pickFolder()}
+                >
+                  Pick folder…
+                </button>
+              </div>
+            </div>
+            <div className="words">
+              <label htmlFor="add-live-url">Live website URL (optional)</label>
               <input
-                id="link"
+                id="add-live-url"
+                aria-describedby="deploy-hint"
                 type="text"
-                value={link}
-                onChange={(event) => setLink(event.target.value)}
-                placeholder="github.com/you/your-repo"
+                value={liveUrl}
+                onChange={(event) => setLiveUrl(event.target.value)}
+                placeholder="https://your-product.com"
                 {...PLAIN}
-                autoFocus={first}
                 disabled={busy}
               />
-              <button
-                type="button"
-                className="button"
-                disabled={busy}
-                onClick={() => void pickFolder()}
-              >
-                Pick folder…
-              </button>
+              <p id="deploy-hint" className="hint">
+                For repos, a verified URL enables auto-deploy. Leave blank to stop at pull requests.
+              </p>
             </div>
-          </div>
-          <div className="words">
-            <label htmlFor="add-live-url">
-              Live website URL (optional, enables auto-deploy for repos)
-            </label>
-            <input
-              id="add-live-url"
-              type="text"
-              value={liveUrl}
-              onChange={(event) => setLiveUrl(event.target.value)}
-              placeholder="https://your-product.com"
-              {...PLAIN}
-              disabled={busy}
-            />
-          </div>
-          <button
-            type="submit"
-            className="button primary"
-            aria-describedby="project-starts"
-            disabled={busy || !link.trim()}
-          >
-            {busy ? 'Adding…' : 'Add project'}
-          </button>
-        </form>
-        <Said
-          line={[
-            ...(busy
-              ? [
-                  {
-                    text: 'Checking the link. To clone a repo can take a few minutes.',
-                    problem: false,
-                  },
-                ]
-              : []),
-            ...(trouble ? [{ text: trouble.text, problem: true }] : []),
-          ]}
-        />
-        {trouble?.command && <Command text={trouble.command} />}
-        {!first && (
-          <More title="What GritShip does with the link">
-            <p className="about">{LEAD}</p>
-          </More>
-        )}
+            <div className="row">
+              <button
+                type="submit"
+                className="button primary"
+                aria-describedby="project-starts"
+                disabled={busy || !link.trim()}
+              >
+                {busy ? 'Adding…' : 'Add project'}
+              </button>
+              {cancel && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setLink('');
+                    setLiveUrl('');
+                    setTrouble(null);
+                    cancel();
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+          <Said
+            line={[
+              ...(busy
+                ? [
+                    {
+                      text: 'Checking the link. To clone a repo can take a few minutes.',
+                      problem: false,
+                    },
+                  ]
+                : []),
+              ...(trouble ? [{ text: trouble.text, problem: true }] : []),
+            ]}
+          />
+          {trouble?.command && <Command text={trouble.command} />}
+          {!first && (
+            <More title="What GritShip does with the link">
+              <p className="about">{LEAD}</p>
+            </More>
+          )}
+        </div>
       </div>
     </Panel>
   );
@@ -344,6 +387,14 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
 /** The projects on this Mac, and the form for a new one. */
 export function ProjectsScreen({ ai, projects, said, load }: Projects) {
   const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(new Map());
+  const [adding, setAdding] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLDivElement>(null);
+  const listed = !!projects?.length;
+  const cancel = () => {
+    setAdding(false);
+    button.current?.focus();
+  };
   useEffect(
     () =>
       watch(window.gritship, projects?.map(({ name }) => name) ?? [], (name, now) =>
@@ -357,16 +408,19 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
   return (
     <>
       <Head title="All projects">
-        {projects && projects.length > 0 && (
+        {listed && (
           <button
+            ref={button}
             type="button"
-            className="button"
-            aria-label="Jump to the Add project form"
+            className={adding ? 'button' : 'button primary'}
+            aria-controls="add-project"
+            aria-expanded={adding}
             onClick={() => {
-              const input = document.getElementById('link');
-              input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              input?.focus({ preventScroll: true });
+              flushSync(() => setAdding(true));
+              form.current?.scrollIntoView({ block: 'center' });
+              form.current?.querySelector('input')?.focus({ preventScroll: true });
             }}
+            aria-label="Jump to the Add project form"
           >
             Add project
           </button>
@@ -379,7 +433,17 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
           Loading projects…
         </p>
       ) : (
-        <Add first={projects?.length === 0} load={load} />
+        <div ref={form} id="add-project" hidden={listed && !adding}>
+          <Add
+            first={projects?.length === 0}
+            cancel={listed ? cancel : undefined}
+            load={async () => {
+              // A first project can be added with a URL warning. Keep it visible after the list loads.
+              setAdding(true);
+              await load();
+            }}
+          />
+        </div>
       )}
     </>
   );

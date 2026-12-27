@@ -142,10 +142,7 @@ export function OverviewScreen({
                     ? `Outreach draft for ${whom(openDrafts[0]!)}`
                     : `${openDrafts.length} outreach drafts ready to review`
                 }
-                sub={openDrafts
-                  .slice(0, 3)
-                  .map((draft) => whom(draft))
-                  .join(', ')}
+                sub={openDrafts.length > 1 && openDrafts.slice(0, 3).map(whom).join(', ')}
               />,
               <Badge tone="blue">
                 {openDrafts.length === 1 ? 'Draft to review' : `${openDrafts.length} drafts`}
@@ -216,14 +213,6 @@ export function OverviewScreen({
       ) : (
         <>
           <Said line={faults(state, ['radar', 'log'])} />
-          <OutcomesPanel key={project.name} name={project.name} />
-          <PulsePanel key={project.name} name={project.name} />
-          <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
-          {recentDigest && (
-            <Panel label="Recent progress">
-              <p className="body note">{recentDigest}</p>
-            </Panel>
-          )}
           {board && helm && (
             <Stats
               items={[
@@ -264,7 +253,9 @@ export function OverviewScreen({
               <>
                 <Panel title="Waiting for you">
                   {waitingRows.length > 0 ? (
-                    <Rows cols="minmax(0, 1fr) 150px 84px" first={6} items={waitingRows} />
+                    <div className="waiting-list">
+                      <Rows cols="minmax(0, 1fr) fit-content(40%)" first={6} items={waitingRows} />
+                    </div>
                   ) : (
                     board && <p className="body note">Nothing waits for you.</p>
                   )}
@@ -317,14 +308,14 @@ export function OverviewScreen({
                         return (
                           <li key={who}>
                             <a className="team-link" href={to(project.name, { on: 'agent', who })}>
-                              <span className="who">
-                                <Dot who={who} />
+                              <Dot who={who} />
+                              <span className="team-info">
                                 <span className="team-name">
                                   <span>{name}</span>
                                   {role && <span className="role">{role}</span>}
                                 </span>
+                                <span className="hint">{lately(who, state, project)}</span>
                               </span>
-                              <span className="about">{lately(who, state, project)}</span>
                               {busy && <Badge tone="violet">Working</Badge>}
                               <span className="go" aria-hidden="true">
                                 ›
@@ -348,6 +339,7 @@ export function OverviewScreen({
                   </Panel>
                 )}
                 <Panel title="Latest activity">
+                  {recentDigest && <p className="body hint">{recentDigest}</p>}
                   {lines.length > 0 ? (
                     <>
                       <Rows
@@ -376,6 +368,9 @@ export function OverviewScreen({
               </>
             }
           />
+          <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
+          <OutcomesPanel key={'outcomes-' + project.name} name={project.name} />
+          <PulsePanel key={'pulse-' + project.name} name={project.name} />
         </>
       )}
     </>

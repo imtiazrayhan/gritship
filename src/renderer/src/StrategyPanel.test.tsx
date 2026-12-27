@@ -44,6 +44,15 @@ const strategy: Strategy = {
 const planned = { ...helm, strategy };
 const { board, profile } = screen().state.facts;
 
+it('keeps the focus and warning visible before the expandable objectives and schedule', () => {
+  const html = renderToStaticMarkup(<HelmScreen {...screen({ helm: planned })} />);
+  const [summary, plan] = html.split('<summary>Objectives and weekly plan</summary>');
+  expect(summary).toContain('Repeat visits fell.');
+  expect(summary).toContain('Limited history.');
+  expect(plan).toMatch(/Save progress.*Week 1.*Week 4/);
+  expect(html).toContain('<details class="shut"><summary>Objectives and weekly plan</summary>');
+});
+
 it('shows the local plan in priority order with the supplied UTC weeks and limits', () => {
   const html = renderToStaticMarkup(<HelmScreen {...screen({ helm: planned })} />);
   expect(html).toContain('Repeat visits fell.');

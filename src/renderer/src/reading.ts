@@ -31,7 +31,7 @@ export const follows = ({ repo }: Project): string =>
   `Helm starts the agents automatically on your AI plan.${repo ? ' Forge and Beacon can push changes and open pull requests. With auto-deploy on, changes that pass all release checks can reach the main branch.' : ''}`;
 
 /** Said beside "Read again" in the open: what a new reading takes away. */
-export const AGAIN = '"Read again" replaces these words, also the ones that you wrote.';
+export const AGAIN = '“Read again” replaces the description and audience, including your edits.';
 
 /** Said while an AI reads the project. */
 export const READING =

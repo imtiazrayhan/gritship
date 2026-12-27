@@ -1,5 +1,35 @@
 /* The screens of the settings, the projects and the AI tools. What every screen shares is in app.css. */
 
+.settings-layout {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.settings-layout > :not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  max-width: 800px;
+}
+
+.settings-layout .settings-project {
+  flex: 2 1 300px;
+  min-width: 0;
+}
+
+.settings-layout .settings-project:first-child {
+  flex: 3 1 480px;
+}
+
+.settings-project .remove > button {
+  justify-self: start;
+  color: var(--muted);
+  background: none;
+}
+
 /* ---- Names and what stands for them */
 
 .pairs .bad {
@@ -107,12 +137,18 @@
   color: var(--ok);
 }
 
-.ready-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+.tool-status {
+  max-width: 84ch;
+}
+
+.tools .pairs > div {
+  grid-template-columns: minmax(88px, 1fr) minmax(0, 1.5fr);
   gap: 12px;
+  padding-block: 10px;
+}
+
+.tools .pairs dt {
+  font-size: 13px;
 }
 
 /* ---- The projects */
@@ -127,23 +163,40 @@
   min-width: 0;
 }
 
+.project-setup {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr);
+  align-items: start;
+  gap: 12px 32px;
+}
+
+.project-fields {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+#project-starts > * + * {
+  margin-top: 12px;
+}
+
+#project-starts .about {
+  font-size: 13px;
+}
+
 .add-project {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  display: grid;
   gap: 16px;
 }
 
-.add-project > .words {
-  flex: 1 1 360px;
-}
+@media (max-width: 1040px) {
+  .project-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-.add-project .beside {
-  gap: 16px;
-}
-
-.add-project .button {
-  min-width: 108px;
+  .project-fields {
+    grid-area: auto;
+  }
 }
 
 .works {
@@ -233,7 +286,17 @@
   border-top: 1px solid var(--rule);
 }
 
+.optional-services {
+  background: var(--card);
+  border-radius: 10px;
+}
+
 .optional-services > summary {
-  padding: 10px 0;
+  width: 100%;
   color: var(--ink);
+  padding: 16px 20px;
+}
+
+.optional-services > section {
+  margin-top: 0;
 }

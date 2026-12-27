@@ -69,7 +69,7 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'new-agent':
       return <NewAgentScreen {...screen} />;
     case 'settings':
-      return <SettingsScreen key={place.connect} {...screen} connect={place.connect} />;
+      return <SettingsScreen {...screen} tab={place.tab} connect={place.connect} />;
   }
 }
 

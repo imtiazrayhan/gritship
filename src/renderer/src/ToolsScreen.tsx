@@ -170,7 +170,7 @@ function Tool({
 }
 
 /** Which model does which work. With one tool there is none that could take over. */
-function Work({ models, open }: { models: NonNullable<AiState['models']>; open: boolean }) {
+function Work({ models }: { models: NonNullable<AiState['models']> }) {
   const all = turns(models);
   const two = all.some(({ then }) => then);
   const name = (model: string) => <span className="mono">{model}</span>;
@@ -203,15 +203,9 @@ function Work({ models, open }: { models: NonNullable<AiState['models']>; open: 
     </>
   );
   return (
-    <Panel title="Which tool does which work">
-      {open ? (
-        rows
-      ) : (
-        <div className="body">
-          <More title="Show model routing">{rows}</More>
-        </div>
-      )}
-    </Panel>
+    <More title="Show model routing">
+      <Panel title="Which tool does which work">{rows}</Panel>
+    </More>
   );
 }
 
@@ -296,16 +290,10 @@ export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage =
       <Said line={said ? { text: said, problem: true } : null} />
       {ai && (
         <>
-          {ready && (
-            <Panel label="Ready to continue">
-              <div className="body ready-bar">
-                <p className="note">{next.note}</p>
-                <a className="button primary" href={hashOf({ at: 'projects' })}>
-                  {go}
-                </a>
-              </div>
-            </Panel>
-          )}
+          <p className="tool-status" role="status">
+            {next?.note}
+            {!ready && ' GritShip checks again automatically when you switch back to this window.'}
+          </p>
           {/* What a check or the test found is read out: it can come minutes after the press. */}
           <div className="tools" aria-live="polite">
             <Tool card={claudeCard(ai.claude)} asking={asking} ask={ask} />
@@ -314,20 +302,9 @@ export function ToolsScreen({ ai, asking, said, ask, hasProjects = true, usage =
               <Tool card={codexCard(ai.codex)} asking={asking} ask={ask} codex={ai.codex} />
             )}
           </div>
-          {ai.models && <Work models={ai.models} open={hasProjects} />}
-          {usage && usage.week.runs > 0 && <PlanUsage usage={usage} />}
           <Setup asking={asking} />
-          {!ready && (
-            <Said
-              line={[
-                { text: next?.note ?? '', problem: false },
-                {
-                  text: 'GritShip checks again automatically when you switch back to this window after signing in.',
-                  problem: false,
-                },
-              ]}
-            />
-          )}
+          {usage && usage.week.runs > 0 && <PlanUsage usage={usage} />}
+          {ai.models && <Work models={ai.models} />}
         </>
       )}
     </>

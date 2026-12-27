@@ -7,6 +7,7 @@ import type { Project } from '../../shared/project';
 import type { Desk, State } from './desk';
 import { ABOUT, KEEPING } from './mailing';
 import { AGAIN, blocked, BUILT, follows, promise, READING } from './reading';
+import type { Measurement, SettingsTab } from './route';
 import { SettingsScreen } from './SettingsScreen';
 
 const project: Project = {
@@ -47,12 +48,24 @@ const drawn = ({
   said = {},
   ai = ready,
   of = project,
-}: { known?: object; doing?: object; said?: object; ai?: AiState; of?: Project } = {}) =>
+  tab,
+  connect,
+}: {
+  known?: object;
+  doing?: object;
+  said?: object;
+  ai?: AiState;
+  of?: Project;
+  tab?: SettingsTab;
+  connect?: Measurement;
+} = {}) =>
   renderToStaticMarkup(
     <SettingsScreen
       desk={{ project: of, acts: {} } as unknown as Desk}
       state={{ facts: { ...facts, ...known }, doing, said, posted: {} } as unknown as State}
       ai={ai}
+      tab={tab}
+      connect={connect}
     />,
   ).replaceAll('&quot;', '"');
 /** The titles of the parts, in the order of the page. */
@@ -69,6 +82,54 @@ const button = (html: string, text: string) =>
   new RegExp(`<button([^>]*)>${text}</button>`).exec(html)?.[1] ?? null;
 
 describe('SettingsScreen', () => {
+  it('shows one group at a time without unmounting unfinished forms', () => {
+    const general = drawn();
+    expect(general).toContain('href="#/p/thing/settings" aria-current="page">Project</a>');
+    expect(general).toContain('class="settings-agents" hidden=""');
+    expect(general).toContain('class="settings-metrics" hidden=""');
+    expect(general).toContain('class="settings-connections" hidden=""');
+    const agents = drawn({ tab: 'agents' });
+    expect(agents).toContain('href="#/p/thing/settings?tab=agents" aria-current="page">Agents</a>');
+    expect(agents).toContain('class="settings-project" hidden=""');
+    expect(agents).toContain('class="settings-agents"><section');
+    expect(agents).toContain('id="about"');
+    const unread = drawn({ tab: 'agents', known: { profile: { found: null } } });
+    expect(unread).not.toContain('tab=agents');
+    expect(unread).toContain('aria-current="page">Project</a>');
+  });
+
+  it('opens Metrics for measurement links and expands the requested setup', () => {
+    for (const html of [
+      drawn({ tab: 'metrics' }),
+      drawn({ connect: 'search' }),
+      drawn({ connect: 'stripe' }),
+    ]) {
+      expect(html).toContain(
+        'href="#/p/thing/settings?tab=metrics" aria-current="page">Metrics</a>',
+      );
+      expect(html).toContain('class="settings-metrics">');
+      expect(html).toContain('class="settings-connections" hidden=""');
+      expect(html).toContain('class="settings-project" hidden=""');
+    }
+    expect(drawn({ connect: 'search' })).toContain('open=""><summary>Optional · Measure traffic');
+    expect(drawn({ connect: 'stripe' })).toContain(
+      'open=""><summary>Optional · Measure activation',
+    );
+  });
+
+  it('takes the mailbox link straight to mail with both credential forms folded', () => {
+    const html = drawn({ tab: 'connections' });
+    expect(html).toContain(
+      'href="#/p/thing/settings?tab=connections" aria-current="page">Mail &amp; services</a>',
+    );
+    expect(html).toContain('class="settings-metrics" hidden=""');
+    expect(html).toContain('class="settings-connections"><section');
+    expect(html).toContain('<summary><h2>Services</h2>');
+    expect(html).toContain('GitHub, Gmail and page speed');
+    expect(part(html, 'Mail')).toContain('<details class="shut"><summary>Connect Gmail</summary>');
+    expect(part(html, 'Mail')).toContain('<details class="shut"><summary>Connect Resend</summary>');
+  });
+
   it('has each part once, and the ones of the reading first', () => {
     expect(titles(drawn())).toEqual([
       'What GritShip understood',
@@ -90,11 +151,11 @@ describe('SettingsScreen', () => {
     expect(html).toMatch(/<label for="audience">Who it is for<\/label><textarea id="audience"/);
     expect(html).toMatch(/<textarea[^>]*maxLength="300"[^>]*>Owners of salons.<\/textarea>/i);
     expect(html).toContain('Claude Code read this project on 18 December 2026.');
-    expect(html).toContain('Correct the words that are wrong.');
+    expect(html).toContain('Edit the description and audience below.');
     expect(html).toContain('Built with: TypeScript, Astro.');
     // Nothing was changed yet, so there is nothing to save.
-    expect(button(html, 'Save my words')).toContain('disabled');
-    expect(button(html, 'Save my words')).toContain('type="submit" class="button primary"');
+    expect(button(html, 'Save changes')).toContain('disabled');
+    expect(button(html, 'Save changes')).toContain('type="submit" class="button primary"');
   });
 
   it('has a project read again, and says in the open what that replaces', () => {
