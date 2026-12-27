@@ -30,7 +30,7 @@ import {
   verdict,
   watched,
 } from './forging';
-import { Lines, quoted } from './Lines';
+import { Lines, NOTE, quoted } from './Lines';
 import { Bullets, More, Panel } from './Parts';
 import { spot, useTyped, without } from './typed';
 
@@ -325,7 +325,7 @@ export function Work({
               <textarea
                 id={`revise-${task.id}`}
                 rows={2}
-                maxLength={1200}
+                maxLength={NOTE}
                 value={note}
                 placeholder="e.g. Keep the existing padding and add a test for empty input."
                 onChange={(event) => setNote(event.target.value)}

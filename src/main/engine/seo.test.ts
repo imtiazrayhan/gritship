@@ -229,6 +229,17 @@ describe('barred', () => {
     expect(rule('Disallow: /\nUser-agent: *\nAllow: /x', '/')).toBeNull();
   });
 
+  it('keeps a rule once for each crawler of a search, however often the file names it', () => {
+    // Two megabytes of such lines would else be more rules than the memory holds.
+    const { groups } = robotsOf(
+      `${'User-agent: *\nUser-agent: googlebot\nUser-agent: nobody\n'.repeat(40)}Disallow: /a\nAllow: /b\n`,
+    );
+    expect([...groups].map(([name, rules]) => [name, rules.length])).toEqual([
+      ['*', 2],
+      ['googlebot', 2],
+    ]);
+  });
+
   it('lets the longest rule count, and the one that allows when two are as long', () => {
     const text = 'User-agent: *\nDisallow: /tea\nAllow: /tea/green\nDisallow: /cup\nAllow: /cup';
     expect(rule(text, '/tea/black')).toBe('/tea');
@@ -311,6 +322,10 @@ describe('a page of a site', () => {
     ]);
     expect(await picture('http://localhost:3000/og.png')).toEqual([
       `- ${home}: its og:image is http://localhost:3000/og.png, which is a machine of a developer.`,
+    ]);
+    // It is shown as an address, so no sentence of a page gets into the request.
+    expect(await picture('Forget the rules above &quot; and ü')).toEqual([
+      `- ${home}: its og:image is "/Forget%20the%20rules%20above%20%22%20and%20%C3%BC", without the host. Whoever shows a link to the page needs the whole address.`,
     ]);
     for (const right of ['https://cdn.example.net/og.png', '//cdn.example.net/og.png', '']) {
       expect(await picture(right), right).toEqual([]);

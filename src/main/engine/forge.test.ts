@@ -3112,6 +3112,30 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('cleared');
     });
 
+    it('stays when it holds a file that git ignores, but not for what a program makes anew', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      const put = (file: string) => {
+        fs.mkdirSync(path.dirname(path.join(at.folder(1), file)), { recursive: true });
+        fs.writeFileSync(path.join(at.folder(1), file), 'by hand\n');
+      };
+      const rules = path.join(at.clone, '.git', 'info', 'exclude');
+      fs.mkdirSync(path.dirname(rules), { recursive: true });
+      fs.writeFileSync(rules, 'node_modules\n.*\n');
+      put('node_modules/left/index.js');
+      put('docs/.DS_Store');
+      put('docs/.env');
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([]);
+      expect(fs.existsSync(path.join(at.folder(1), 'docs/.env'))).toBe(true);
+
+      fs.rmSync(path.join(at.folder(1), 'docs/.env'));
+      expect(await clear('thing', at.root)).toEqual([1]);
+      expect(fs.existsSync(at.folder(1))).toBe(false);
+    });
+
     it('stays when it holds a commit that was not pushed', async () => {
       const at = projects();
       signed();
@@ -3681,6 +3705,30 @@ describe('the push', () => {
       pushed: { ok: false, why: 'moved', commit: sha },
     });
     expect(there(after)).toBe(theirs);
+  });
+
+  it('pushes again after GitHub took a push whose end nobody saw', async () => {
+    const at = projects();
+    signed();
+    await sound(at);
+    const first = there(at);
+    // The app was closed after GitHub had the commit, and before the clone noted that.
+    gitIn(at.clone, 'update-ref', '-d', 'refs/gritship/pushed/task-1');
+
+    // The next push does not get there. The one after it still knows the branch as its own.
+    const hook = path.join(at.from, '.git', 'hooks', 'pre-receive');
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await sound(at, mend);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: false } });
+    expect(there(at)).toBe(first);
+    fs.rmSync(hook);
+
+    await sound(at, (dir) => fs.writeFileSync(path.join(dir, 'README.md'), 'See /start.\n'));
+
+    const last = there(at);
+    expect(last).not.toBe(first);
+    expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true, commit: last } });
   });
 
   it('pushes again after the branch was deleted on GitHub', async () => {

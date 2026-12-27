@@ -58,12 +58,14 @@ export function step(url: string, hosts: readonly string[]): 'stay' | 'leave' | 
 /**
  * True for a request of the page that would go to this Mac or into its network. The page is the
  * code of strangers, and the browser would call a router or a program of this Mac for it. The site
- * that the owner named is called wherever it is. `find` looks up the addresses of a name.
+ * that the owner named is called wherever it is. `find` looks up the addresses of a name, and
+ * `proxied` says whether an address is asked for through a proxy.
  */
 export async function inward(
   url: string,
   hosts: readonly string[],
   find: (host: string) => Promise<readonly string[]>,
+  proxied: (url: string) => Promise<boolean>,
 ): Promise<boolean> {
   let to: URL;
   try {
@@ -77,8 +79,10 @@ export async function inward(
   if (hosts.includes(host)) return false;
   if (net.isIP(host)) return !outer(host);
   if (innerName(host)) return true;
-  // The browser finds no address either then, or it asks a proxy that knows the name.
-  const found = await find(host).catch(() => []);
+  const found = await find(host).catch(() => null);
+  // A proxy can know a name that this Mac finds no address for. Without one the browser would ask
+  // for the name once more, and a server of names can answer that with an address of this Mac.
+  if (!found) return !(await proxied(url).catch(() => false));
   return found.some((address) => !outer(address));
 }
 

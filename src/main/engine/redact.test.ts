@@ -39,6 +39,9 @@ describe('redact', () => {
       ['sb_secret_', random(31)],
       ['dop_v1_', hex(64)],
       ['shpat_', hex(32)],
+      ['gsk_', random(52)],
+      ['lin_api_', random(40)],
+      ['pypi-AgE', `IcHlwaS5vcmc${random(120)}`],
       ['eyJ', `${random(20)}.eyJ${random(60)}.${random(43)}`],
     ] as const) {
       const masked = `${start}[secret]`;

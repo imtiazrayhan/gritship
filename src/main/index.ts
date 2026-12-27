@@ -137,7 +137,7 @@ import {
 import { pickGitFolder } from './pick';
 import { loadPlace, placeOn, savePlace } from './place';
 import { readPrefs, setNotifications } from './prefs';
-import { kept, question, risks } from './quit';
+import { endings, kept, question, risks } from './quit';
 import { remember } from './remember';
 import { launchWorktree, revealWorktree } from './reveal';
 import { measure } from './speed';
@@ -168,9 +168,8 @@ process.on('unhandledRejection', (reason) => {
   crashed('promise', told(reason));
 });
 
-// macOS lets no app quit while a question of the app stands on one of its windows. So when the user
-// logs out or shuts the Mac down, each question ends, as if it was answered with its last button.
-const ending = new AbortController();
+// For the questions of the app when the user logs out or shuts the Mac down.
+const ending = endings();
 
 function createWindow(hash?: string): BrowserWindow {
   const main = screen.getPrimaryDisplay();
@@ -229,7 +228,7 @@ function createWindow(hash?: string): BrowserWindow {
     // Not in the event itself: Electron still takes the old page down then.
     if (next() === 'load') return void setImmediate(reload);
     void dialog
-      .showMessageBox(mainWindow, { ...STUCK, signal: ending.signal })
+      .showMessageBox(mainWindow, { ...STUCK, signal: ending.signal() })
       .then(({ response }) => {
         if (response === STUCK.defaultId) reload();
         else if (!mainWindow.isDestroyed()) mainWindow.destroy();
@@ -286,7 +285,7 @@ async function leave(): Promise<void> {
   asking = true;
   try {
     // Without an answer GritShip stays open.
-    const signal = AbortSignal.any([ending.signal, AbortSignal.timeout(60_000)]);
+    const signal = AbortSignal.any([ending.signal(), AbortSignal.timeout(60_000)]);
     const { response } = await dialog.showMessageBox(window, { ...asked, signal });
     if (response !== asked.cancelId) app.quit();
   } finally {
@@ -439,7 +438,7 @@ const tidyWork = (name: unknown) =>
 
 function start(): void {
   shutIn(session.defaultSession);
-  powerMonitor.on('shutdown', () => ending.abort());
+  powerMonitor.on('shutdown', () => ending.now());
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(devServerUrl !== undefined, { quit })));
 
   // Before this start has a program run: an app that crashed, or that was forced to quit, left

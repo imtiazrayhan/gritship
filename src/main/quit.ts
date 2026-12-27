@@ -22,6 +22,24 @@ export function riskOf(project: string, who: Risk['who'], work: Forge): Risk | n
   return { project, who, task: work.task, what: release ? 'release' : 'push' };
 }
 
+/**
+ * Ends the questions that stand open. macOS lets no app quit while one of its questions does, so
+ * at a logout each ends, as if it was answered with its last button. Another app can call the
+ * logout off, and GritShip goes on: so what is asked after it gets a signal of its own. With the
+ * one that ended, a question would be answered before anybody sees it.
+ */
+export function endings() {
+  let ending = new AbortController();
+  return {
+    /** What a question that is asked now ends with. */
+    signal: () => ending.signal,
+    now() {
+      ending.abort();
+      ending = new AbortController();
+    },
+  };
+}
+
 /** All that is lost when GritShip quits now, or when one project is removed: the releases first. */
 export function risks(only?: string): Risk[] {
   return list()

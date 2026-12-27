@@ -947,11 +947,20 @@ const ableIn = (project: Project, folder: string): readonly EngineName[] =>
 type Limit = (now: Date) => Saving | null;
 
 /**
+ * True for a time that was less than `minutes` ago. One that is still to come is none: the clock
+ * was set back since then, and the wait would last until it is there again.
+ */
+function within(at: number, now: Date, minutes: number): boolean {
+  const past = now.getTime() - at;
+  return past >= 0 && past < minutes * 60_000;
+}
+
+/**
  * True while such work waits without a new question to the tools. Now and then they are asked all the
  * same: the owner can have signed in to another tool or account.
  */
 const resting = ({ now }: Io, limit: Limit): boolean =>
-  limit(now()) !== null && now().getTime() - lookedAt() < PACE.retry * 60_000;
+  limit(now()) !== null && within(lookedAt(), now(), PACE.retry);
 
 /**
  * True when work that is due and that nobody asked for has to wait. The question for the models
@@ -965,7 +974,7 @@ async function saves(io: Io, limit: Limit): Promise<boolean> {
 
 /** True while Helm waits after a round in which something failed. */
 const recent = (last: Round, now: Date, minutes = PACE.retry) =>
-  now.getTime() - Date.parse(last.at) < minutes * 60_000;
+  within(Date.parse(last.at), now, minutes);
 
 /**
  * How many minutes Helm waits before it asks an AI again, after so many jobs of its own that

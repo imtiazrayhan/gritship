@@ -29,6 +29,7 @@ import { trouble } from './reading';
 import type { Place } from './route';
 import { refusal as unmarked, unopened, unsent } from './signaling';
 import { idle, timed, type Timer } from './steering';
+import { forget } from './typed';
 
 /** The time between two looks at what changes by itself: the board, and what the agents do. */
 export const LOOK = 10_000;
@@ -658,7 +659,9 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     },
     removeProject: async () => {
       try {
-        return await app.projects.remove(name);
+        const gone = await app.projects.remove(name);
+        if (gone.ok) forget(name);
+        return gone;
       } catch (error) {
         return { ok: false, why: words(error) };
       }

@@ -1427,6 +1427,11 @@ const headOf = (id: number) => `refs/heads/${branchOf(id)}`;
  * the pushed one.
  */
 const sentOf = (id: number) => `refs/gritship/pushed/task-${id}`;
+/**
+ * Where the clone remembers the commit that GritShip was about to push for a task. GitHub can have
+ * it although nothing says so: the app was closed, or the push ran out of time, after it got there.
+ */
+const triedOf = (id: number) => `refs/gritship/pushing/task-${id}`;
 /** Where the clone remembers the commit that the work folder of a task began from. */
 const baseOf = (id: number) => `refs/gritship/base/task-${id}`;
 
@@ -1528,15 +1533,21 @@ async function send(folder: string, task: Task): Promise<Pushed> {
           .find((row) => row[1] === 'HEAD' && row[0]?.startsWith('ref: refs/heads/'))?.[0]
           ?.slice(16),
       );
-      const kept = await inClone(clone, [
-        'rev-parse',
-        '--verify',
-        '--quiet',
-        `${sentOf(task.id)}^{commit}`,
-      ]);
-      const sent = kept.code === 0 ? kept.out.trim() : null;
-      if (remote && remote !== sent && remote !== sha) return fail('moved');
+      const kept = async (ref: string) => {
+        const named = await inClone(clone, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+        return named.code === 0 ? named.out.trim() : null;
+      };
+      const note = async (ref: string, commit: string) => {
+        const noted = await inClone(clone, ['update-ref', ref, commit]);
+        if (noted.code !== 0) throw new Error(fault(noted.err) ?? 'git could not note the push.');
+      };
+      if (remote && remote !== sha && remote !== (await kept(sentOf(task.id)))) {
+        if (remote !== (await kept(triedOf(task.id)))) return fail('moved');
+        // The last push got there after all. The next note takes the place of the one of it.
+        await note(sentOf(task.id), remote);
+      }
       if (remote !== sha) {
+        await note(triedOf(task.id), sha);
         const did = await inClone(
           clone,
           // The lease holds between the look above and the push: git writes the branch only
@@ -1552,8 +1563,7 @@ async function send(folder: string, task: Task): Promise<Pushed> {
         );
         if (did.code !== 0) return fail(pushRefusal(did.err, did.code === 124), fault(did.err));
       }
-      const noted = await inClone(clone, ['update-ref', sentOf(task.id), sha]);
-      if (noted.code !== 0) throw new Error(fault(noted.err) ?? 'git could not note the push.');
+      await note(sentOf(task.id), sha);
       return { ok: true as const, at: new Date().toISOString(), commit: sha, base };
     });
     return pushed;
@@ -2184,14 +2194,18 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   return forged(project.name, task.id, null, '', root);
 }
 
+/** What git ignores and a program makes anew, so that nobody misses it. */
+const ANEW = /^!! (?:.*\/)?(?:node_modules\/?|\.DS_Store)$/;
+
 /**
  * Removes the work folders of the closed tasks of a project, with their branches in the clone,
  * and returns the numbers of those tasks.
  *
  * A work folder is a copy of the whole repo, and each task that Forge worked on keeps one. A
  * closed task needs none. Only a folder that holds the commit that was pushed, and nothing
- * else, is removed: all that was in it is on GitHub then. A change that was not pushed stays
- * until the owner discards it.
+ * else, is removed: all that was in it is on GitHub then. A file that git ignores is not there, and
+ * can be one that the owner put in, such as an `.env`. A change that was not pushed stays until the
+ * owner discards it.
  */
 export async function clear(name: unknown, root = projectsRoot): Promise<number[]> {
   const project = find(name, root);
@@ -2208,10 +2222,17 @@ export async function clear(name: unknown, root = projectsRoot): Promise<number[
     if (ours(admin, work)) {
       const [head, differs] = await Promise.all([
         inWork(admin, work, ['rev-parse', '--verify', 'HEAD']),
-        inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']),
+        inWork(admin, work, [
+          'status',
+          '--porcelain',
+          '-z',
+          '--untracked-files=all',
+          '--ignored=matching',
+        ]),
       ]);
       const same = head.code === 0 && head.out.trim() === change.pushed.commit;
-      if (!same || differs.code !== 0 || differs.out.trim()) continue;
+      const more = differs.out.split('\0').filter((one) => one && !ANEW.test(one));
+      if (!same || differs.code !== 0 || more.length) continue;
     } else if (fs.existsSync(work)) {
       // A folder that git does not know as the one of this task: nobody can say what it holds.
       continue;

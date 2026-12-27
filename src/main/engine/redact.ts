@@ -5,24 +5,27 @@
 
 /** The start of a key as its maker writes it, and what follows. No other word has this form. */
 const KEYS: readonly (readonly [string, string])[] = [
-  // GitHub, GitLab and npm.
+  // GitHub, GitLab, npm and PyPI.
   ['gh[pousr]_|github_pat_', '\\w{30,}'],
   ['glpat-', '[\\w-]{20,}'],
   ['npm_', '[A-Za-z\\d]{36}'],
+  ['pypi-AgE', '[\\w-]{50,}'],
   // Anthropic, OpenAI and others. Without a digit it is the class of a style sheet, as in sk-circle.
   ['sk-(?:ant|proj|svcacct|admin|or-v1)-', '[\\w-]{20,}'],
   ['sk-', '(?=[A-Za-z]*\\d)[A-Za-z\\d]{32,}'],
   ['hf_', '[A-Za-z\\d]{30,}'],
+  ['gsk_', '[A-Za-z\\d]{40,}'],
   // Stripe. A key that begins with pk_ is public.
   ['[sr]k_(?:live|test)_', '[A-Za-z\\d]{16,}'],
   ['whsec_', '[A-Za-z\\d+/=]{24,}'],
-  // Resend, SendGrid, Slack and Discord.
+  // Resend, SendGrid, Slack, Discord and Linear.
   // The look for a digit has an end: a text of such beginnings would be read to its end from each.
   ['re_', '(?=\\w{0,60}\\d)[A-Za-z\\d]{6,12}_[A-Za-z\\d]{20,}'],
   ['SG\\.', '[\\w-]{16,}\\.[\\w-]{16,}'],
   ['xox[abeoprs]-|xapp-', '[A-Za-z\\d-]{20,}'],
   ['https://hooks\\.slack\\.com/services/', '[\\w/]{20,}'],
   ['https://(?:\\w+\\.)?discord(?:app)?\\.com/api/webhooks/\\d+/', '[\\w-]{20,}'],
+  ['lin_api_', '[A-Za-z\\d]{40}'],
   // Google, AWS, Vercel, Supabase, DigitalOcean and Shopify.
   ['AIza', '[\\w-]{35}'],
   ['GOCSPX-|ya29\\.', '[\\w-]{20,}'],

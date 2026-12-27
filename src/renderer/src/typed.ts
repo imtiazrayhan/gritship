@@ -34,6 +34,12 @@ export function useTyped<T>(
   return [now, put];
 }
 
+/** Forgets what was typed in a project that is gone. A new one can get the same name. */
+export function forget(project: string): void {
+  for (const at of kept.keys()) if (JSON.parse(at)[0] === project) kept.delete(at);
+  for (const heard of listeners) heard();
+}
+
 /** Takes what was sent out of its form. What was typed since then stays: it was not sent. */
 export const without =
   <T>(sent: T, empty: T) =>

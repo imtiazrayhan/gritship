@@ -13,8 +13,9 @@ const FRONT = String.raw`^(?:\[[^\]]*\]|(?:\S+ )?\S+:)?\s*`;
 
 /** The lines that say how many tests passed. Without a number in the brackets it was none. */
 const COUNTS = [
-  // Vitest, and Jest with a colon.
-  String.raw`Tests:?\s+(?:no tests|(?:.*?(\d+) passed)?.*(?:\(\d+\)|\d+ total))`,
+  // Vitest, and Jest with a colon. The spaces and each number are read from their beginning alone.
+  // Else a line of nothing but these is read again from each place in them.
+  String.raw`Tests:?\s+(?=\S)(?:no tests|(?:.*?\b(\d+) passed)?.*(?:\(\d+\)|\d total))`,
   // Mocha.
   String.raw`(\d+) passing(?: \(.*\))?`,
   // The test runner of Node.js in both of its forms, and tape.

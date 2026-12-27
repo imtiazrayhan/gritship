@@ -12,6 +12,7 @@ import { LOOK, openDesk, working, type Desk, type Said } from './desk';
 import { BROKEN } from './mailing';
 import { View } from './Project';
 import type { Place, Who } from './route';
+import { spot, useTyped } from './typed';
 
 const project: Project = {
   name: 'thing',
@@ -170,6 +171,33 @@ describe('openDesk', () => {
     expect(desk.now().said.mail).toEqual({ at: 'gmail', text: BROKEN });
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.join()).not.toContain('s3cret-word');
+  });
+
+  it('forgets what was typed in a project once it is removed', async () => {
+    const remove = vi.fn();
+    remove.mockResolvedValueOnce({ ok: false, why: 'busy' }).mockResolvedValueOnce({ ok: true });
+    const desk = openDesk(project, app({ projects: { remove } }));
+    const at = spot(project.name, 'new-task');
+    const typed = () => {
+      let now = '';
+      const Form = () => {
+        const [words, put] = useTyped(at, '');
+        now = words;
+        fill = put;
+        return null;
+      };
+      renderToStaticMarkup(createElement(Form));
+      return now;
+    };
+    let fill: (words: string) => void = () => {};
+    typed();
+    fill('Fix the login');
+
+    await desk.acts.removeProject();
+    expect(typed()).toBe('Fix the login');
+    // A new project can get the same name.
+    await desk.acts.removeProject();
+    expect(typed()).toBe('');
   });
 
   it('is at no sign-in while a mail connection is removed', async () => {
