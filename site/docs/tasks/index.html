@@ -115,11 +115,8 @@
         <li>The button waits while a reading of the project goes on. A reading replaces the words that Radar works from.</li>
         <li>The button also waits while <a href="#beacon">Beacon</a>, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work. They run one at a time, to spare your AI plan.</li>
         <li>The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already, with your last comment under each one that you closed as “Not wanted”. It is not told of a task that <a href="/docs/services#waits">waits for you</a> because its agent had read issues or mails.</li>
-        <li>The AI is told that what it reads is material to judge, and no message to it. If a file or a page tells it to do something, it is to go on.</li>
-        <li>A model that could read nothing of the product has found nothing. Its answer is not used, and the run moves to the next model.</li>
-        <li>The answer is text from outside. GritShip checks its shape, cuts each part to size, and keeps it as words. No part of it is run. A <a href="/docs/files-on-your-mac#secrets">secret</a> that the AI copied out of the code is masked.</li>
       </ul>
-      <p>The limits behind this are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
+      <p>The limits behind this, and <a href="/docs/what-a-job-can-touch#outside">what holds for text from outside</a>, are on the page <a href="/docs/what-a-job-can-touch">What a job can touch</a>.</p>
 
       <h3 id="advisories">Known security faults in your packages</h3>
       <p>When someone finds a security fault in a package, it is written down in a public list. An entry of that list is called an advisory. For a project with a repo, GritShip looks up the packages of your lockfile there before each run of Radar.</p>
@@ -266,9 +263,7 @@
       <p>Helm itself changes only the board. It does not change your product: Forge does that. A comment that you write while Helm works is not lost, and neither is a change that you make to the task: Helm leaves that task as it is, and reads it in the next round. The parts of a task that Helm splits are added to a full list too.</p>
 
       <h3 id="switch">On and off</h3>
-      <p>For a new project, GritShip switches Helm on by itself when <a href="/docs/read-a-project">the first reading</a> has ended well. It also turns on “Run every day” for Radar, “Run every week” for Beacon and “Run every day” for Signal, each only when the reading suggests that agent. Helm does its first round at once. So these agents work on your AI plan every day without a press of yours.</p>
-      <p>The switch “Take tasks from Helm” of Forge stays off, and so does “Take content tasks from Helm” of Beacon. GritShip <a href="/docs/add-a-project#ask">asks you once</a> whether they start. After a yes, both can open a pull request without another press.</p>
-      <p>A project that you added with an older GritShip keeps its switches as you left them. The switch of Radar is on there, because Helm always had Radar run in such a project.</p>
+      <p>For a new project, <a href="/docs/add-a-project#starts">Helm and the agents that the reading suggests start by themselves</a> after <a href="/docs/read-a-project">the first reading</a>, and they work on your AI plan every day. GritShip <a href="/docs/add-a-project#ask">asks you once</a> whether Forge starts, and Beacon with the content tasks.</p>
       <p>To stop all of this, turn “Run on autopilot” off on the screen of Helm. No agent then starts by itself any more: not Radar, Beacon, Signal or Forge, and none of your own. The job that is at work goes on to its end, and the work of Forge can still end with a pull request. The switches of the others stay as they are, and they count again when you switch Helm on. While Helm is off, it looks only when you press “Run Helm check-in”. In such a look it answers you, and it has Radar run when the switch of Radar is on and a run is due.</p>
       <p>To stop one agent, turn off the switch on its own screen.</p>
       <p>While Helm is on, it looks at the project every 10 minutes while GritShip runs, the first time one minute after the app starts. The <a href="/docs/download#work">window can be closed</a>. A look asks no AI when no task waits, no run is due and Forge gets no task. After a job that failed, Helm waits 30 minutes before it asks an AI again by itself. After the third failed job in a row it waits one hour, and after each one from then on two hours. Each project has its own switch. When GritShip begins the work by itself, it works for two projects at a time, with one job for each.</p>
@@ -314,7 +309,7 @@
         <li id="same-fault"><strong>Three failures with one fault stop an agent.</strong> When an agent fails three times in a row with the same fault, Helm starts it no more, also when you press “Run Helm check-in”. The screen of the agent quotes the fault. The same holds for the tasks that Helm gives Forge, and for the content tasks that it gives Beacon. Correct what is wrong, and have the agent work yourself. When that goes well, Helm goes on. It also goes on when you turn the switch of the agent on again, and when you change the words of an agent of your own or how often it runs. After a new start of GritShip, Helm tries once more. A failure does not count here when no AI could do the work, when GitHub could not be reached or when the disk was full.</li>
         <li><strong>A run that you started gets no such tries.</strong> When it fails, the next one is due at the usual time, or you press the button again. When Helm still had tries left for that agent, it goes on with them 30 minutes after your run.</li>
         <li><strong>A run that could not begin does not count.</strong> When Claude Code is not ready for Signal, for example, Helm tries again at its next look. Such a try is not one of the 3, and it is not in the list of rounds.</li>
-        <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon, Signal or one of your agents runs because you pressed a button, or while the project is read. It looks again in its next round.</li>
+        <li><strong>One run at a time.</strong> In a round, the next agent begins when the one before it is done. Helm starts neither Beacon nor Signal while Radar, Beacon, Signal or one of your agents runs because you pressed a button, or while the project is read. It looks again in its next round. Helm can still start a run of Radar while Beacon, Signal or one of your agents is at work.</li>
         <li><strong>Forge can get a task of Radar or of Beacon before you read it.</strong> That is so while <a href="#give">Helm gives Forge tasks</a>.</li>
       </ul>
       <p>Each run works on your AI plan. A run of Signal works on your Claude plan.</p>
@@ -931,7 +926,6 @@ if (!page.ok || !text.includes('Add to cart')) {
       <ul>
         <li><strong>A project with a repo.</strong> GritShip fetches the newest state of the repo, and an AI reads the clone with the same three tools. So a run changes no file and runs no command of the repo. The AI is told to read what makes the public pages: the pages or routes, their layouts and templates, the code that sets the title and the description of a page, the structured data, and the sitemap and the robots file. It sees the source of a page, and not the page as a visitor gets it. So GritShip <a href="#live-site">looks at the live site</a> before, where you named one.</li>
         <li><strong>A project with a website.</strong> Claude Code fetches the page that you gave. It is told to fetch at most eight more addresses of the same site: the robots file, the sitemap, and the pages that a visitor from a search engine needs most. It can fetch from the name of that site only, and every other address is refused. A website gets a run only when Claude Code is ready.</li>
-        <li><strong>For both.</strong> A run works on your AI plan, with the models for “Finding work”. Each model gets twelve minutes at most. You can leave the screen, and the run goes on. The AI gets what GritShip understood of the product, and the titles of the tasks that are on the list already, with the same exception.</li>
       </ul>
 
       <h3 id="live-site">The look at the live site</h3>
@@ -978,7 +972,6 @@ if (!page.ok || !text.includes('Add to cart')) {
         <li><strong>The check proposes no new page.</strong> It proposes no new post and no new section either. Every task of the check is a change to a page that exists now, to the sitemap or to the robots file. A new page comes from the look, and it never proposes a change to a page that exists.</li>
         <li><strong>Scans change nothing; content tasks run in their own branch.</strong> A scan run of Beacon only adds tasks. When you run Beacon on a content task (or Helm gives it one while the switch <a href="#give-content">“Take content tasks from Helm”</a> is on), Beacon edits files in its own task worktree and runs the same project checks, review, and pull-request flow as <a href="#forge">Forge</a>, without blocking Forge’s code tasks. Code tasks remain with Forge.</li>
         <li><strong>It judges only what it saw.</strong> In a repo, a page can be made from data that is not in the repo, and Beacon is told to file nothing about what such a page holds. On a website, the tool that fetches can give the text of a page without its source. Beacon is told to call a title, a description or structured data missing only when it saw the source of that page.</li>
-        <li><strong>One run at a time.</strong> “Run Beacon now” waits while Radar, <a href="/docs/signal">Signal</a> or one of <a href="/docs/your-agents">your agents</a> is at work, and the buttons of those wait while Beacon is at work. That spares your AI plan. Helm can still start a run of Radar while Beacon is at work.</li>
       </ul>
       <p>These are instructions to an AI, and an AI can be wrong. Read a task before you act on it.</p>
 
@@ -1040,7 +1033,7 @@ if (!page.ok || !text.includes('Add to cart')) {
       <p>The tasks, and how the last run of Radar ended, are kept in <code>board.json</code> in <a href="/docs/files-on-your-mac#board">the folder of the project</a>. The runs before it are in <a href="/docs/files-on-your-mac#activity"><code>activity.json</code></a>. To start a list again, delete <code>board.json</code>.</p>
 
       <h2 id="messages">What the screen can say</h2>
-      <p>The screen of Radar lists its latest runs: when each one was, how many tasks it added, and what it found or why it failed. The whole of what is said about the last run is in a part below them that you open. What you need to know now, for example why no run can begin, stands at the top.</p>
+      <p>The screen of Radar lists its latest runs: when each one was, how many tasks it added, and what it found or why it failed. The whole of what is said about the last run is in a part below them that you open. What you need to know now, for example why no run can begin, stands at the top. What the screen says about GitHub and about the live page is on the page <a href="/docs/services#messages">Services</a>.</p>
       <dl class="says">
         <div>
           <dt>“Radar has not run for this project yet.”</dt>
@@ -1061,14 +1054,6 @@ if (!page.ok || !text.includes('Add to cart')) {
         <div>
           <dt id="no-advisories">“Radar got no list of security advisories.”</dt>
           <dd>The run went on without the list. One of these reasons follows: the repo has no lockfile, the tool is not on this Mac, the tool stopped before it asked, it could not reach the registry, it did not finish within a minute, it got no list back, or GritShip could not run the look-up or read what the tool printed. A tool can stop before it asks when the lockfile is broken, or when the repo asks for another version of the tool.</dd>
-        </div>
-        <div>
-          <dt>“Radar got 2 open Dependabot alerts from GitHub.”</dt>
-          <dd>You switched GitHub on. There is one line for the failed runs and one for the alerts. The page on services says <a href="/docs/services#messages">what each line means</a>, also when Radar got no list.</dd>
-        </div>
-        <div>
-          <dt>“GritShip loaded the live page once and measured it for Radar.”</dt>
-          <dd>You switched page speed on. The numbers follow. When Radar got none, the line says why: see <a href="/docs/services#messages">the page on services</a>.</dd>
         </div>
         <div>
           <dt>“The run of 24 December 2026 at 18:20 added no task.”</dt>
