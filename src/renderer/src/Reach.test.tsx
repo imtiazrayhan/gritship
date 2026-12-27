@@ -241,6 +241,8 @@ describe('Reach', () => {
     // The newest stands first, so the words follow the card of the older draft.
     expect(html.indexOf('It may be out.')).toBeGreaterThan(html.indexOf('Person 1'));
     expect(html.indexOf('Person 1')).toBeGreaterThan(html.indexOf('Person 2'));
+    // The service button can be the last thing in view when the user sends.
+    expect(html.indexOf('It may be out.')).toBeLessThan(html.lastIndexOf('Send with Gmail'));
   });
   it('says that a mail program opens without the text of a draft that is too long for a link', () => {
     const words = 'your mail program opens with an empty message';
@@ -310,15 +312,56 @@ describe('Reach', () => {
 
 describe('the form of a draft', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const letter = (connections: Connection[], one = draft(1), project = 'thing') => (
+  const letter = (connections: Connection[], one = draft(1), send = vi.fn()) => (
     <Letter
-      {...{ project, draft: one, connections, last: null, locked: false, posted: undefined }}
+      project="thing"
+      {...{ draft: one, connections, last: null, locked: false, posted: undefined }}
       mail={() => {}}
       page={() => {}}
       mark={() => {}}
       edit={async () => true}
-      send={() => {}}
+      send={send}
     />
+  );
+
+  it.each([
+    ['Gmail', gmail],
+    ['Resend', resend],
+  ] as const)(
+    'opens the %s confirmation above the draft and sends only on Send now',
+    async (name, connection) => {
+      const send = vi.fn();
+      const both = letter([gmail, resend], draft(3), send);
+      const ask = async () => {
+        await page.press(`Send with ${name}`);
+        expect(page.drawn(both)).toContain(connection.address);
+        return page.part('dialog');
+      };
+
+      page.drawn(both);
+      const dialog = await ask();
+      // An ordinary box inside the draft can be clipped by its panel, even after scrolling.
+      const mount = dialog['ref'] as (node: Partial<HTMLDialogElement>) => () => void;
+      const node = { showModal: vi.fn(), close: vi.fn() };
+      const unmount = mount(node);
+      expect(node.showModal).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      await page.press('Do not send');
+      unmount();
+      expect(node.close).toHaveBeenCalledOnce();
+      expect(page.drawn(both)).not.toContain('Send now');
+
+      await page.does(await ask(), 'onCancel');
+      expect(page.drawn(both)).not.toContain('Send now');
+      await ask();
+      // If the dialog opens under the pointer, the same double click must not send.
+      const confirm = page.part('button', ({ children }) => children === 'Send now');
+      (confirm['onClick'] as (event: { detail: number }) => void)({ detail: 2 });
+      expect(send).not.toHaveBeenCalled();
+      await page.press('Send now');
+      expect(send.mock.calls).toEqual([[3, connection.service]]);
+      expect(page.drawn(both)).not.toContain('Send now');
+    },
   );
 
   it('offers the signature of each connection by its name, and none after one is there', async () => {

@@ -23,6 +23,11 @@
   border-radius: 10px;
 }
 
+/* A panel hides overflow. Keep its full height so the column can scroll to the last button. */
+.drafts > .columns > div:last-child > .panel {
+  flex-shrink: 0;
+}
+
 /* Keep a readable list width side-by-side on desktop; stack cleanly on narrow windows (900-1040px)
    so neither the list nor the email body gets crushed into an unreadable strip. */
 .drafts > .columns > div:first-child,
@@ -103,13 +108,9 @@
   white-space: pre-line;
 }
 
-/* What the user reads before the press that sends. It is set apart from the draft above it. */
-.letter .confirm {
+.letter .confirm[open] {
   display: grid;
   gap: 12px;
-  padding: 14px 16px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 @media (max-width: 1100px) {

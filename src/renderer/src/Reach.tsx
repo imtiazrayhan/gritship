@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import type { Connection, Service } from '../../shared/mail';
 import type { Closed, Draft, Sought, Words } from '../../shared/signal';
 import type { Line } from './beaconing';
@@ -36,6 +36,13 @@ interface Acts {
   send: (id: number, service: Service) => void;
 }
 
+// The draft scrolls in its own panel. Open above it and return focus before the dialog leaves.
+function showConfirmation(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  dialog.showModal();
+  return () => dialog.close();
+}
+
 /**
  * What stands between the two presses that send a draft: who sends, to whom, the subject, and
  * that it is for good. The button in it is the only one that sends.
@@ -43,7 +50,7 @@ interface Acts {
 export function Confirm({
   draft,
   connection,
-  send,
+  send: sendNow,
   cancel,
 }: {
   draft: Draft;
@@ -51,12 +58,12 @@ export function Confirm({
   send: () => void;
   cancel: () => void;
 }) {
+  const title = useId();
   return (
-    <div
-      className="confirm"
-      role="group"
-      aria-label={`Send with ${KINDS[connection.service].name}`}
-    >
+    <dialog className="confirm" ref={showConfirmation} aria-labelledby={title} onCancel={cancel}>
+      <h2 id={title} tabIndex={-1}>
+        Send with {KINDS[connection.service].name}?
+      </h2>
       <dl>
         <div>
           <dt>From</dt>
@@ -73,14 +80,22 @@ export function Confirm({
       </dl>
       <p className="note">{LAST}</p>
       <div className="row">
-        <button type="button" className="button primary" onClick={send}>
+        <button
+          type="button"
+          className="button primary"
+          onClick={(event) => {
+            // The second click of a double click on the connection must not send.
+            if (event.detail > 1) return;
+            sendNow();
+          }}
+        >
           Send now
         </button>
         <button type="button" className="button" onClick={cancel}>
           Do not send
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -311,13 +326,13 @@ export function Letter({
             <p>{draft.body}</p>
           </div>
         )}
+        <Said line={standing(draft, posted)} />
         {!draft.closed && !words && (
           <div className="row">
             {!draft.tried && (
               <button
                 type="button"
-                // "Send now" is the filled one while it is there.
-                className={asking ? 'button' : 'button primary'}
+                className="button primary"
                 disabled={locked}
                 onClick={() => mail(draft.id)}
               >
@@ -331,10 +346,11 @@ export function Letter({
                   key={service}
                   type="button"
                   className="button"
+                  aria-haspopup="dialog"
                   disabled={locked}
                   onClick={() => setAsked(service)}
                 >
-                  Send with {KINDS[service].name}
+                  {`Send with ${KINDS[service].name}`}
                 </button>
               ))}
             <button
@@ -371,8 +387,6 @@ export function Letter({
         {draft.long && !draft.closed && !draft.tried && !words && (
           <p className="note">{TOO_LONG}</p>
         )}
-        {/* Below the first button, and not in its place: the second click of a double click must
-            not land on the button that sends. */}
         {asking && (
           <Confirm
             draft={draft}
@@ -384,7 +398,6 @@ export function Letter({
             cancel={() => setAsked(null)}
           />
         )}
-        <Said line={standing(draft, posted)} />
         <p className="hint">{draft.closed ? ending(draft.closed) : FINAL}</p>
       </div>
     </Panel>

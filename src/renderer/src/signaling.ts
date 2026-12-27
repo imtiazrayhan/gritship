@@ -58,7 +58,7 @@ export const FINAL =
 
 /** Said between the two presses that send a draft. */
 export const LAST =
-  'The email goes out as it stands above. Edit the draft or add your sign-off first if needed. A sent email cannot be taken back.';
+  'GritShip sends the draft as saved. Edit the draft or add your sign-off first if needed. A sent email cannot be taken back.';
 
 const NO_WEB =
   'Only Claude Code can search the web, and Claude Code is not ready. Open the AI tools in Settings and connect it.';
