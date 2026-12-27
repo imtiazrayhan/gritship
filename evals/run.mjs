@@ -1,0 +1,80 @@
+// Plays the cases of this folder with an AI tool of this Mac, to see whether a change to a guide or to
+// a request makes the work of an agent better. It takes of your own plan, so it starts nothing
+// before you say so:
+//
+//   node evals/run.mjs                      says what it would start
+//   node evals/run.mjs --start              plays the cases
+//   node evals/run.mjs --start radar-model  plays the cases that you name
+//     --tool claude    has Claude Code do the work, or agy
+//     --bare           leaves the guides out, to see what they are worth
+//     --held           plays the cases as well that are kept for the end of a change
+/* global console, process, URL */
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { runnerImport } from 'vite';
+
+if (process.env.CI) {
+  console.error('The evals start AI tools on the plan of a person. They never run in CI.');
+  process.exit(1);
+}
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    start: { type: 'boolean' },
+    bare: { type: 'boolean' },
+    held: { type: 'boolean' },
+    tool: { type: 'string' },
+  },
+});
+if (values.tool && values.tool !== 'claude' && values.tool !== 'agy') {
+  console.error('--tool is claude or agy.');
+  process.exit(1);
+}
+
+// Vite, and not Node alone: the build of the app puts the guides in, and this does it the same way.
+const { module } = await runnerImport(fileURLToPath(new URL('evals.ts', import.meta.url)), {
+  configFile: false,
+  logLevel: 'error',
+});
+const cases = module.chosen(positionals, values.held);
+console.log(module.plan(cases));
+if (!values.start) {
+  console.log('Nothing was started. Add --start to play them.');
+  process.exit(0);
+}
+
+const models = await module.modelsNow();
+if (!models) {
+  console.error('No AI tool is ready on this Mac.');
+  process.exit(1);
+}
+let wrong = 0;
+const took = { input: 0, cached: 0, output: 0 };
+for (const one of cases) {
+  const model = module.modelFor(one, models, values.tool);
+  if (!model) {
+    console.error(`${values.tool} is not ready on this Mac.`);
+    process.exit(1);
+  }
+  const how = {
+    model,
+    bare: values.bare,
+    onUsage: (usage) => {
+      for (const kind of Object.keys(took)) took[kind] += usage?.[kind] ?? 0;
+    },
+  };
+  try {
+    const { right, runs } = await module.judge(() => module.play(one, how));
+    if (!right) wrong++;
+    const good = runs.filter((run) => !run.length).length;
+    console.log(`${one.name}, ${model}: ${right ? 'right' : 'wrong'}, ${good} of ${runs.length}`);
+    for (const said of new Set(runs.flat())) console.log(`  ${said}`);
+  } catch (error) {
+    // A tool that did not answer says nothing about the guide.
+    wrong++;
+    console.log(`${one.name}, ${model}: not judged. ${error.message}`);
+  }
+}
+console.log(`${took.input} tokens in, ${took.cached} cached, ${took.output} out.`);
+process.exit(wrong ? 1 : 0);
