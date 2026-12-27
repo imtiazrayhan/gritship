@@ -5,6 +5,7 @@ import type { Bridge } from '../shared/bridge';
 // process one fixed question: the page cannot name a channel, a file or a program.
 const bridge: Bridge = {
   ai: {
+    known: () => ipcRenderer.invoke('ai:known'),
     state: () => ipcRenderer.invoke('ai:state'),
     testAgy: () => ipcRenderer.invoke('ai:test-agy'),
   },
