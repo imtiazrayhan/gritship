@@ -89,6 +89,10 @@ describe('the ways out of the app to other computers', () => {
       // The page of the app itself, and the live page that is measured.
       loadURL: ['main/index.ts', 'main/speed.ts'],
       resolveHost: ['main/speed.ts'],
+      // This one shuts a way out: the window has to connect through a gate.
+      setProxy: ['main/speed.ts'],
+      // Says the word of that gate to it, and asks no computer. A test below holds that.
+      'net of electron': ['main/speed.ts'],
       // A link that the user pressed, in their own browser.
       openExternal: ['main/index.ts'],
     });
@@ -99,6 +103,30 @@ describe('the ways out of the app to other computers', () => {
       const code = fs.readFileSync(path.join(src, file), 'utf8');
       expect([...new Set(code.match(/\bnet\.\w+/g))], file).toEqual(['net.isIP']);
     }
+  });
+
+  // A page that tried got out to this Mac in two ways past the filter of requests: with
+  // WebTransport, and with a call over TCP.
+  it('lead through a gate for the window that measures the live page', () => {
+    const code = fs
+      .readFileSync(path.join(src, 'main/speed.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/ .*$/gm, '');
+
+    expect(code).toContain('const gate = await openGate([], { any: true, says: true });');
+    expect(code).toContain('proxyRules: `https=127.0.0.1:${gate.port}`,');
+    expect(code).toContain("proxyBypassRules: ['<-loopback>', ...hosts].join(';'),");
+    expect(code).toContain('const gate = await guard(own, page);');
+    // Its word is said once, before the page is there, for a name that no computer has. The page
+    // comes after it, and nothing answers a site that asks for a password.
+    expect(code).toMatch(
+      /net\.request\(\{ url: 'https:\/\/gate\.invalid\/', session: own \}\);\s*first\.on\('login', \(_asker, answer\) => answer\('x', gate\.pass\)\);/,
+    );
+    expect(code.match(/'login'/g)).toHaveLength(1);
+    expect(code.match(/\bnet\./g)).toHaveLength(1);
+    // Without the word each program of this Mac could use the gate while a page is measured.
+    expect(code).not.toContain('.free(');
+    expect(code).toContain('gate?.close();');
+    expect(code).toContain("setWebRTCIPHandlingPolicy('disable_non_proxied_udp')");
   });
 
   it('go through the look at the address when the web names the page', () => {

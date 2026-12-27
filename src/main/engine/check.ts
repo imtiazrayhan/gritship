@@ -408,6 +408,8 @@ export interface Gate {
 }
 
 interface Opening {
+  /** Passes on to each host of the internet. `dial` refuses this Mac and its network. */
+  any?: boolean;
   /** Says in words that a host cannot be reached, where the gate would only hang up. */
   says?: boolean;
   /** Connects to a host. */
@@ -442,7 +444,7 @@ export const auditGate = (...hosts: string[]): Promise<Gate> => openGate(hosts, 
 
 export function openGate(
   hosts: readonly string[],
-  { says = false, dial = connect, wait = 10_000 }: Opening = {},
+  { any = false, says = false, dial = connect, wait = 10_000 }: Opening = {},
 ): Promise<Gate> {
   const known = hosts.length ? hosts : [REGISTRY];
   const open = new Set<net.Socket>();
@@ -468,13 +470,14 @@ export function openGate(
       );
       return;
     }
-    const host = known.find((one) => one === ask.url);
-    if (!host) {
+    const host = any ? ask.url : known.find((one) => one === ask.url);
+    // An address of IPv6 stands in brackets.
+    const [, name, port] = /^\[?([^[\]]+)\]?:(\d{1,5})$/.exec(host ?? '') ?? [];
+    if (!name || Number(port) > 65535) {
       near.end('HTTP/1.1 403 Forbidden\r\n\r\n');
       return;
     }
     met ??= false;
-    const [name = '', port] = host.split(':');
     const far = dial(name, Number(port));
     hold(far);
     // macOS itself goes on for more than a minute.
