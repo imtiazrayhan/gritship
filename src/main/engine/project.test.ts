@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { only } from './outer';
 import {
   add,
   answers,
@@ -158,6 +159,11 @@ describe('target', () => {
       'http://127.0.0.1/',
       'http://0x7f.1/',
       'http://[::1]/',
+      // Names that no computer of the internet has.
+      'http://app.localhost:3000/',
+      'https://nas.local/',
+      'https://metadata.google.internal/',
+      'https://router.home.arpa/',
       'ftp://example.com',
       'file:///etc/passwd',
       'javascript:alert(1)',
@@ -743,8 +749,8 @@ describe.skipIf(!online)('answers', () => {
     const fine = await serve(200);
     const refuses = await serve(403);
 
-    expect(await answers(fine.url)).toBe(true);
-    expect(await answers(refuses.url)).toBe(true);
+    expect(await answers(fine.url, 2000, only(fine.url))).toBe(true);
+    expect(await answers(refuses.url, 2000, only(refuses.url))).toBe(true);
 
     fine.close();
     refuses.close();
@@ -754,8 +760,24 @@ describe.skipIf(!online)('answers', () => {
     const gone = await serve(200);
     gone.close();
 
-    expect(await answers(gone.url, 2000)).toBe(false);
+    expect(await answers(gone.url, 2000, only(gone.url))).toBe(false);
     expect(await answers('https://no-such-host.invalid/', 2000)).toBe(false);
+  });
+
+  it('asks no program of this Mac, also when a name leads there', async () => {
+    const asked: string[] = [];
+    const server = http.createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.end('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+
+    expect(await answers(`http://127.0.0.1:${port}/`, 2000)).toBe(false);
+    expect(await answers(`http://localhost:${port}/`, 2000)).toBe(false);
+    expect(asked).toEqual([]);
+
+    server.close();
   });
 });
 

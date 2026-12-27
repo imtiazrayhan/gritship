@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Added, Project, Refusal } from '../../shared/project';
 import { isRecord } from './ask';
 import { exec, stopScope } from './exec';
+import { innerName, visit, type Asking } from './outer';
 
 /**
  * Not ~/GritShip: a Mac does not tell capital letters apart, so that is ~/gritship, where the
@@ -66,10 +67,11 @@ export function target(link: unknown): Target {
   }
   if (OTHER_HOSTS.includes(host)) return none('host');
   // A website on the internet has a name with a dot in it. A number or a bare word is a
-  // machine on the user's own network.
+  // machine on the user's own network, and so is a name that ends as no name of the internet does.
   if (net.isIP(host) || host.startsWith('[') || !/^[a-z\d-]+(\.[a-z\d-]+)+$/.test(host)) {
     return none('link');
   }
+  if (innerName(host)) return none('link');
   return {
     kind: 'site',
     url: `${url.protocol}//${url.host}${url.pathname}`,
@@ -150,11 +152,17 @@ export function githubRemotes(owner: string, repo: string, ssh: boolean): string
   return ssh ? [overSsh, https] : [https, overSsh];
 }
 
-/** True when a website answers. A refusal is an answer too: it shows that the site is there. */
-export async function answers(url: string, timeout = 15_000): Promise<boolean> {
+/**
+ * True when a website answers. A refusal is an answer too: it shows that the site is there. A
+ * machine in the network of this Mac is no website, whatever its name is.
+ */
+export async function answers(
+  url: string,
+  timeout = 15_000,
+  known?: Asking['known'],
+): Promise<boolean> {
   try {
-    const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeout) });
-    await response.body?.cancel();
+    await visit(url, { timeout, known });
     return true;
   } catch {
     return false;
