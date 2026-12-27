@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgyState, AiState, ClaudeState, Models, Week } from '../../shared/ai';
-import { agyBin, agyState as agyStateDir, proven, tested } from './agy';
+import { agyBin, agyState as agyStateDir, proven, tested, untried } from './agy';
 import { isRecord } from './ask';
 import { claudeBin } from './claude';
 import { exec, type ExecResult } from './exec';
@@ -174,6 +174,37 @@ export async function aiState(
 ): Promise<AiState> {
   const [claude, agy] = await Promise.all([claudeState(bins.claude), agyState(bins.agy, state)]);
   return { claude, agy, models: modelsFor(claude.ready, agy.ready) };
+}
+
+let tell: (claude: boolean) => void = () => {};
+// The last version of agy that `tell` was called for.
+let told: string | null = null;
+
+/**
+ * Has the app hear once of each version of agy that gets no jobs until it is tested, though one
+ * before it had them. It also hears whether Claude Code is ready, and so does the work instead.
+ */
+export function onUntried(listener: typeof tell): void {
+  tell = listener;
+}
+
+/**
+ * The models for a job that starts now. The page asks `aiState`, for it shows by itself that agy
+ * waits for its test.
+ */
+export async function modelsNow(
+  bins = { claude: claudeBin, agy: agyBin },
+  state = agyStateDir,
+): Promise<Models | null> {
+  const { claude, agy, models } = await aiState(bins, state);
+  // Without a clear yes about the sign-in, the test is not what agy waits for.
+  const version = agy.signedIn && agy.limits === null ? untried(state, bins.agy) : null;
+  if (version && version !== told) {
+    // Noted before anything else happens: two jobs can start at the same moment.
+    told = version;
+    tell(claude.ready);
+  }
+  return models;
 }
 
 let testing: Promise<AiState> | null = null;

@@ -19,7 +19,7 @@ import {
   type Schema,
 } from './ask';
 import { claude } from './claude';
-import { aiState, noteWeek } from './connect';
+import { modelsNow, noteWeek } from './connect';
 import { currentScope, withScope } from './exec';
 import { keep } from './keep';
 import { list, projectsRoot, refresh } from './project';
@@ -217,7 +217,7 @@ export interface Io {
 }
 
 /** The models that find work also do the first reading: it asks for judgement, not for code. */
-export const readers = async () => (await aiState()).models?.board ?? null;
+export const readers = async () => (await modelsNow())?.board ?? null;
 
 /**
  * A job goes to the real tools here. agy gets one only when its version has kept to its limits.

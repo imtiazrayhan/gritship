@@ -175,7 +175,9 @@
           <dd>For example, your Google plan is out of quota. Nothing is put down, and you can run the test again.</dd>
         </div>
       </dl>
-      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
+      <p>agy updates itself. A new version counts as not tested, and gets no job until it has passed. The same version, installed again, counts as a new one. Until the test has passed, Claude Code does all the work, on your Claude plan. When Claude Code is not ready, no work runs.</p>
+      <p>GritShip tells you when an agy that had jobs waits for its test. The menu of its <a href="/docs/download#work">icon in the menu bar</a> then has the line “agy waits for its limits test”. When a job starts and agy is signed in, a notification says it too: once for each version, and once more after you quit GritShip and open it again. The switch “Desktop notifications” turns the notification off, and the line stays. A click on either one opens this screen. GritShip does not start the test for you, because it uses your Google plan.</p>
+      <p>In one case the test starts without the button: agy updates itself between the moment that GritShip finds it ready and the moment that a job goes to it. GritShip then runs the test first, and the job waits for the result. The result of the test is kept in <code>~/.cache/gritship/agy-limits.json</code>. See <a href="/docs/files-on-your-mac#cache">Files on your Mac</a>.</p>
 
       <h2 id="models">Who does what</h2>
       <p>Once a tool is ready, the screen lists which models do which work, in the order that they are tried.</p>

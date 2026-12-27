@@ -10,6 +10,7 @@ import {
   remove as removeAgent,
   run as runAgent,
 } from './engine/agents';
+import { untried } from './engine/agy';
 import { known as beaconOf, run as runBeacon, work as workBeacon } from './engine/beacon';
 import {
   add as addTask,
@@ -27,7 +28,7 @@ import {
   send as sendChat,
 } from './engine/chat';
 import { tidy } from './engine/check';
-import { aiState, testAgy } from './engine/connect';
+import { aiState, onUntried, testAgy } from './engine/connect';
 import { stopAll, stopScope } from './engine/exec';
 import {
   discard,
@@ -101,7 +102,7 @@ import {
   turn as turnLogin,
 } from './login';
 import { menuItems } from './menu';
-import { deliverNotice, summarizeNote } from './notify';
+import { deliverNotice, summarizeNote, untriedNotice } from './notify';
 import { pickGitFolder } from './pick';
 import { readPrefs, setNotifications } from './prefs';
 import { launchWorktree, revealWorktree } from './reveal';
@@ -177,6 +178,7 @@ function freshMenu(): void {
       working: summary.working,
       projects: summary.projects,
       notifications: prefs.notifications,
+      untried: untried() !== null,
       login: canLogin() ? startsAtLogin() : null,
     },
     {
@@ -190,6 +192,7 @@ function freshMenu(): void {
         setNotifications(on);
         freshMenu();
       },
+      tools: () => showWindow('#/tools'),
       login: (on) => {
         try {
           turnLogin(on);
@@ -430,6 +433,9 @@ function start(): void {
       }
     }
     freshMenu();
+  });
+  onUntried((claude) => {
+    if (readPrefs().notifications) deliverNotice(untriedNotice(claude), showWindow);
   });
 
   // Helm works by itself for the projects where it is switched on, for as long as the app runs,

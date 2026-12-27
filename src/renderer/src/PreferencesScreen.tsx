@@ -105,7 +105,7 @@ export function PreferencesScreen({
                 {prefs && (
                   <Switch
                     title="Desktop notifications"
-                    words="Notify when Forge opens a PR, a live release fails, Helm asks a question, or Signal writes drafts."
+                    words="Notify when Forge opens a PR, a live release fails, Helm asks a question, Signal writes drafts, or agy waits for its limits test."
                     label="Enable macOS desktop notifications"
                     on={prefs.notifications}
                     locked={savingPrefs}

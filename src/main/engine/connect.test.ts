@@ -10,7 +10,9 @@ import {
   claudeState,
   geminiWeek,
   modelsFor,
+  modelsNow,
   noteWeek,
+  onUntried,
   testAgy,
   weekSeen,
 } from './connect';
@@ -405,5 +407,108 @@ describe('testAgy', () => {
     expect(count.runs).toBe(6);
     expect(second).toBe(first);
     expect(first.agy.ready).toBe(true);
+  });
+});
+
+describe('what the app hears when a job starts and agy waits for its test', () => {
+  const OUT = { usage: 'You are not signed in. Run agy login.\n', code: 1 };
+
+  afterEach(() => onUntried(() => {}));
+
+  /** A Mac on which agy had jobs until now. `heard` is what the app was told. */
+  async function mac({ claude: own = claude().bin, agy: tool = agy(), passed = true } = {}) {
+    const bins = { claude: own, agy: tool.bin };
+    const state = temp('gritship-state-');
+    if (passed) await testAgy(bins, state, safe());
+    const heard: boolean[] = [];
+    onUntried((ready) => heard.push(ready));
+    return {
+      bins,
+      state,
+      heard,
+      job: () => modelsNow(bins, state),
+      page: () => aiState(bins, state),
+      update: () => fs.appendFileSync(tool.bin, '# another version\n'),
+      record: path.join(state, 'agy-limits.json'),
+    };
+  }
+
+  it('is one word for each version, also when two jobs start at once', async () => {
+    const { job, page, update, heard } = await mac();
+    expect(await job()).toEqual(modelsFor(true, true));
+    expect(heard).toEqual([]);
+
+    update();
+    // The page shows it by itself.
+    await page();
+    expect(heard).toEqual([]);
+    expect(await Promise.all([job(), job()])).toEqual(Array(2).fill(modelsFor(true, false)));
+    expect(heard).toEqual([true]);
+    await job();
+    expect(heard).toEqual([true]);
+
+    update();
+    await Promise.all([job(), job()]);
+    expect(heard).toEqual([true, true]);
+  });
+
+  it('is nothing for an agy that had no jobs before', async () => {
+    const never = await mac({ passed: false });
+    await never.job();
+    expect(never.heard).toEqual([]);
+
+    const failed = await mac();
+    fs.writeFileSync(failed.record, JSON.stringify({ version: '1-1', ok: false, why: 'it broke' }));
+    await failed.job();
+    expect(failed.heard).toEqual([]);
+  });
+
+  it.each([
+    ['is signed out', OUT],
+    ['gives no clear answer', { usage: 'connection reset\n', code: 1 }],
+  ])('is nothing while agy %s', async (_, answer) => {
+    const { job, update, heard } = await mac({ agy: agy(answer) });
+    update();
+
+    await job();
+
+    expect(heard).toEqual([]);
+  });
+
+  it('says that Claude Code does not do the work when it is not ready', async () => {
+    const { job, update, heard } = await mac({ claude: '/no/claude' });
+    update();
+
+    expect(await job()).toBeNull();
+
+    expect(heard).toEqual([false]);
+  });
+
+  it('is nothing while the limits test runs, and after it passed', async () => {
+    const { bins, state, job, update, heard } = await mac();
+    update();
+    const good = safe();
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+
+    const test = testAgy(bins, state, async (one) => {
+      await held;
+      return good(one);
+    });
+    expect(await job()).toEqual(modelsFor(true, false));
+    go();
+    await test;
+    expect(await job()).toEqual(modelsFor(true, true));
+
+    expect(heard).toEqual([]);
+  });
+
+  it('is nothing once agy was removed, though its record is still there', async () => {
+    const { bins, job, heard } = await mac();
+    fs.rmSync(bins.agy);
+
+    expect(await job()).toEqual(modelsFor(true, false));
+
+    expect(heard).toEqual([]);
   });
 });
