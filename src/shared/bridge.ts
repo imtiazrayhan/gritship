@@ -8,7 +8,16 @@ import type { Chats, Named, Taken } from './chat';
 import type { Finding } from './doctor';
 import type { Forge, Forging, Pair, Patch, Preview } from './forge';
 import type { Helm, Quiet } from './helm';
-import type { Answered, Connected, Connection, Form, Mailbox, Opened, Service } from './mail';
+import type {
+  Answered,
+  Connected,
+  Connection,
+  Form,
+  Mailbox,
+  Opened,
+  Sender,
+  Service,
+} from './mail';
 import type { Prefs } from './prefs';
 import type { Known, Read } from './profile';
 import type { Added, Project } from './project';
@@ -281,17 +290,18 @@ export interface Bridge {
     forget(name: string, direction: number): Promise<Chats>;
   };
   mail: {
-    /** The mail connections of the owner. They belong to no project. No answer holds a secret. */
-    known(): Promise<Connection[]>;
+    /** Omit the project for App Preferences. No answer holds a secret. */
+    known(project?: string): Promise<Connection[]>;
+    senders(project: string): Promise<Sender[]>;
     /**
      * Connects Gmail or Resend, in place of an older connection of the same kind. For Gmail this
      * signs in once and sends nothing. The key of Resend is not tried.
      */
-    connect(form: Form): Promise<Connected>;
-    /** Deletes a connection and its secret from this Mac, and returns the ones that are left. */
-    remove(service: Service): Promise<Connection[]>;
+    connect(form: Form, project?: string): Promise<Connected>;
+    /** Removes this copy and returns the remaining connections in this scope. */
+    remove(service: Service, project?: string): Promise<Connection[]>;
     /** Saves or clears the optional default signature of a connected mail account. */
-    signature(service: Service, text: string): Promise<Connection[]>;
+    signature(service: Service, text: string, project?: string): Promise<Connection[]>;
   };
   prefs: {
     /** App-wide preferences (such as desktop notifications). */

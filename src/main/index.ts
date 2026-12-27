@@ -90,6 +90,7 @@ import {
   read as readMail,
   remove as removeMail,
   respond,
+  senders,
   setSignature,
   thread,
   threads,
@@ -423,18 +424,19 @@ const startPulse = (name: string) => {
 };
 
 /** What reads the mail of the owner for the Mailbox of a project. */
-const doors: Doors = {
+const doors = (project: unknown): Doors => ({
   gmail: {
     list: (terms) => conversations(terms, vault),
     read: (id, terms) => conversation(id, terms, vault),
     answer: (id, to, text, terms) => answerMail(id, to, text, terms, vault),
   },
   resend: {
-    list: (terms, whole) => threads(terms, whole, vault),
-    read: (id, terms, whole) => thread(id, terms, whole, vault),
-    answer: (id, to, text, terms, whole) => respond(id, to, text, terms, whole, vault),
+    list: (terms, whole) => threads(terms, whole, { ...vault, project }),
+    read: (id, terms, whole) => thread(id, terms, whole, { ...vault, project }),
+    answer: (id, to, text, terms, whole) =>
+      respond(id, to, text, terms, whole, { ...vault, project }),
   },
-};
+});
 
 /** Has an agent of the owner run, for the page or for Helm, with what reads the inbox for it. */
 const startAgent = (name: unknown, id: unknown) =>
@@ -444,7 +446,7 @@ const startAgent = (name: unknown, id: unknown) =>
 const startRadar = (name: unknown) => radar(name, { measure, journey: checks.scheduled });
 
 /** Looks which DNS records the sender lacks. It is advice, so a look that fails says nothing. */
-const lookAtMail = () => checkedMail().catch(() => []);
+const lookAtMail = (project?: unknown) => checkedMail({ project }).catch(() => []);
 
 /** Has Beacon run, for the page or for Helm, with what asks a search engine what people type, and with what looks at the live site. */
 const startBeacon = (name: unknown) => runBeacon(name, { suggest, site: site() });
@@ -668,18 +670,19 @@ function start(): void {
   answer('signal:page', (name, id) => open(source(name, id)));
   // The page names a draft and a connection. The email is the draft as it is on the disk.
   answer('signal:send', (name, id, service) =>
-    send(name, id, service, (...email) => post(...email, vault)),
+    send(name, id, service, (...email) => post(...email, { ...vault, project: name })),
   );
   // At once, for the buttons that send wait for it. A new look at the DNS records of the sender is
   // for the next answer: it can take three seconds.
-  answer('mail:known', () => {
-    void lookAtMail();
-    return mailOf();
+  answer('mail:senders', (name) => senders(name));
+  answer('mail:known', (name) => {
+    void lookAtMail(name);
+    return mailOf(undefined, name);
   });
   // What the owner typed is checked where it is read. It holds a secret, and no answer does.
-  answer('mail:connect', (form) => connectMail(form, vault));
-  answer('mail:remove', (service) => removeMail(service));
-  answer('mail:signature', (service, text) => setSignature(service, text));
+  answer('mail:connect', (form, project) => connectMail(form, { ...vault, project }));
+  answer('mail:remove', (service, name) => removeMail(service, undefined, name));
+  answer('mail:signature', (service, text, name) => setSignature(service, text, undefined, name));
   answer('prefs:known', () => readPrefs());
   answer('prefs:notifications', (on) => {
     const next = setNotifications(on);
@@ -690,11 +693,11 @@ function start(): void {
   answer('acting:known', (name) => acting(name));
   // The name of a project is only compared with the names on the disk. What names a conversation
   // is checked where it is read, and a conversation that does not name the project is not opened.
-  answer('mailbox:known', (name) => mailboxOf(name, doors));
-  answer('mailbox:read', (name, service, id) => talk(name, service, id, doors));
+  answer('mailbox:known', (name) => mailboxOf(name, doors(name)));
+  answer('mailbox:read', (name, service, id) => talk(name, service, id, doors(name)));
   // The page gives the words of the owner. To whom they go is read from the conversation.
   answer('mailbox:answer', (name, service, id, to, text) =>
-    answerTalk(name, service, id, to, text, doors),
+    answerTalk(name, service, id, to, text, doors(name)),
   );
   // The engine makes the address, from the number of the conversation.
   answer('mailbox:page', (service, id) => open(talkAt(service, id, mailOf())));

@@ -28,6 +28,9 @@ export interface Connection {
   lacks?: Lack[];
 }
 
+/** A source for an explicit copy of a Resend key. Null names App Preferences. */
+export type Sender = Pick<Connection, 'address' | 'name' | 'added'> & { project: string | null };
+
 /** What the owner types to connect. Only this holds a secret, and it goes one way: to the app. */
 export interface Form {
   service: Service;
@@ -35,6 +38,8 @@ export interface Form {
   name: string;
   /** Gmail: an app password. Resend: an API key. */
   secret: string;
+  /** Reuse a saved key instead of entering a secret. */
+  reuse?: Sender;
 }
 
 /** Why a server did not do what it was asked. */
@@ -58,6 +63,7 @@ export type Refusal =
 
 /** Why nothing was connected. Nothing was stored then, and an older connection stays. */
 export type Unconnected =
+  | 'changed'
   /** The address does not have the form of one. */
   | 'address'
   /** The name holds a sign that has a meaning in the line of the sender. */

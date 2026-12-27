@@ -107,7 +107,7 @@ export function PreferencesScreen({
     <>
       <Head
         title="App preferences"
-        sub="Shared across all projects on this Mac: notifications, mail accounts, and AI tools."
+        sub="Shared across all projects on this Mac: notifications, Gmail and AI tools. Choose Resend separately in each project."
       />
       <Columns
         wide={

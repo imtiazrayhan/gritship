@@ -38,6 +38,7 @@ import {
   type Received,
   type Refusal,
   type Service,
+  type Sender,
   type Unanswered,
   type Unfetched,
   type Unopened,
@@ -49,7 +50,7 @@ import { isDate, lines } from './board';
 import { lacking } from './domain';
 import { wordsOf } from './html';
 import { line } from './profile';
-import { projectsRoot } from './project';
+import { list, projectsRoot } from './project';
 import { addressOf, BODY, SUBJECT } from './signal';
 
 /**
@@ -84,6 +85,8 @@ export interface Vault {
 }
 
 export interface Io extends Vault {
+  /** Only Preferences uses the unscoped Resend entry. */
+  project?: unknown;
   /** The folder of GritShip. */
   root: string;
   /** The mail server of Gmail. `ca` is a certificate to trust, which only a test has. */
@@ -235,19 +238,60 @@ const shown = (saved: Saved): Connection[] =>
     ];
   });
 
-/** The connections of the owner, without their secrets. */
-export const known = (root = home): Connection[] => shown(load(root));
+// Only use directory names returned by the project registry, never an IPC path.
+function folderOf(root: string, project: unknown): string | null {
+  if (project === undefined) return root;
+  const projects = path.join(root, 'projects');
+  const found = list(projects).find((p) => p.name === project);
+  if (!found) return null;
+  const folder = path.join(projects, found.name);
+  return fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() ? folder : null;
+}
+
+function active(root: string, project: unknown): Saved {
+  const global = load(root);
+  if (project === undefined) return global;
+  const folder = folderOf(root, project);
+  if (!folder) return {};
+  const { resend } = load(folder);
+  return { ...(global.gmail && { gmail: global.gmail }), ...(resend && { resend }) };
+}
+
+/** The key stays in the main process. Copies survive a different project's removal. */
+export function senders(project: unknown, root = home): Sender[] {
+  if (typeof project !== 'string' || !folderOf(root, project)) return [];
+  const projects = path.join(root, 'projects');
+  const sources = [null, ...list(projects).map((p) => p.name)];
+  return sources.flatMap((source) => {
+    const folder = source === null ? root : path.join(projects, source);
+    if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return [];
+    const kept = load(folder).resend;
+    if (!kept) return [];
+    const { address, name, added } = kept;
+    return [{ project: source, address, name, added }];
+  });
+}
+
+export const known = (root = home, project?: unknown): Connection[] => shown(active(root, project));
 
 /** The same, after a new look at the DNS records of the sender. That can take three seconds. */
-export async function checked(io: Partial<Pick<Io, 'root' | 'lacking'>> = {}) {
+export async function checked(io: Partial<Pick<Io, 'root' | 'lacking' | 'project'>> = {}) {
   const at = { root: home, lacking, ...io };
-  await inspect(load(at.root), at.lacking);
-  return known(at.root);
+  await inspect(active(at.root, at.project), at.lacking);
+  return known(at.root, at.project);
 }
 
 /** Saves or clears the optional default signature of an existing mail connection. */
-export function setSignature(service: unknown, signature: unknown, root = home): Connection[] {
-  const saved = load(root);
+export function setSignature(
+  service: unknown,
+  signature: unknown,
+  root = home,
+  project?: unknown,
+): Connection[] {
+  const folder = folderOf(root, project);
+  if (!folder) return [];
+  const target = service === 'resend' ? folder : root;
+  const saved = load(target);
   const one = serviceOf(service);
   if (one && saved[one]) {
     const clean = signatureOf(signature);
@@ -257,20 +301,23 @@ export function setSignature(service: unknown, signature: unknown, root = home):
       delete rest.signature;
       saved[one] = rest;
     }
-    save(root, saved);
+    save(target, saved);
   }
-  return shown(saved);
+  return known(root, project);
 }
 
 /** Deletes a connection and its secret from the disk. Returns the connections that are left. */
-export function remove(service: unknown, root = home): Connection[] {
-  const saved = load(root);
+export function remove(service: unknown, root = home, project?: unknown): Connection[] {
+  const folder = folderOf(root, project);
+  if (!folder) return [];
+  const target = service === 'resend' ? folder : root;
+  const saved = load(target);
   const one = serviceOf(service);
   if (one && saved[one]) {
     delete saved[one];
-    save(root, saved);
+    save(target, saved);
   }
-  return shown(saved);
+  return known(root, project);
 }
 
 /**
@@ -497,16 +544,40 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
   // Google shows an app password in four groups, and the spaces are no part of it.
   const typed = typeof form['secret'] === 'string' ? form['secret'].trim() : '';
   const secret = service === 'gmail' ? typed.replace(/\s/g, '') : typed;
-  if (!SECRET[service].test(secret)) return no('form');
-  // Before the sign-in: a secret that cannot be stored need not be tried.
-  const sealed = await at.seal(secret).catch(() => null);
-  if (!sealed) return no('keychain');
+  const folder = folderOf(at.root, at.project);
+  if (!folder) return no('failed');
+  const target = service === 'resend' ? folder : at.root;
+  let encrypted: string;
+  const reuse = form['reuse'];
+  if (reuse !== undefined) {
+    if (service !== 'resend' || typeof at.project !== 'string' || secret || !isRecord(reuse))
+      return no('form');
+    const source = reuse['project'];
+    if (source !== null && typeof source !== 'string') return no('form');
+    const origin = folderOf(at.root, source === null ? undefined : source);
+    const previous = origin && load(origin).resend;
+    if (
+      !previous ||
+      previous.added !== reuse['added'] ||
+      previous.address !== reuse['address'] ||
+      previous.name !== reuse['name']
+    )
+      return no('changed');
+    encrypted = previous.secret;
+  } else {
+    if (!SECRET[service].test(secret)) return no('form');
+    // Before the sign-in: a secret that cannot be stored need not be tried.
+    const sealed = await at.seal(secret).catch(() => null);
+    if (!sealed) return no('keychain');
+    encrypted = sealed.toString('base64');
+  }
   try {
     const refused = service === 'gmail' ? await throughGmail(at.smtp, address, secret) : null;
     if (refused) return no(refused);
     const added = at.now().toISOString();
     // Read again now: the other connection may have changed during the sign-in.
-    const existing = load(at.root);
+    if (folderOf(at.root, at.project) !== folder) return no('failed');
+    const existing = load(target);
     const signature = existing[service]?.signature;
     const saved = {
       ...existing,
@@ -514,13 +585,13 @@ export async function connect(form: unknown, io: Vault & Partial<Io>): Promise<C
         address,
         name,
         added,
-        secret: sealed.toString('base64'),
+        secret: encrypted,
         ...(signature ? { signature } : {}),
       },
     };
-    save(at.root, saved);
+    save(target, saved);
     if (service === 'resend') await inspect(saved, at.lacking);
-    return { ok: true, connections: shown(saved) };
+    return { ok: true, connections: known(at.root, at.project) };
   } catch (error) {
     // The error of a library can hold what it was given, so it is told to nobody.
     return no(error instanceof Foreign ? 'file' : 'failed');
@@ -595,7 +666,7 @@ export async function post(
   io: Vault & Partial<Io>,
 ): Promise<Unposted | null> {
   const at = real(io);
-  const kept = load(at.root)[service];
+  const kept = active(at.root, at.project)[service];
   if (!kept) return 'none';
   if (!sendable(mail)) return 'draft';
   if (mail.tried !== undefined) {
@@ -1253,11 +1324,11 @@ type Peeked<T> =
 async function peek<T>(
   terms: readonly string[],
   io: Vault & Partial<Io>,
-  work: (ask: Ask, sought: readonly string[], now: Date) => Promise<T>,
+  work: (ask: Ask, inboxes: Box[], sought: readonly string[], now: Date) => Promise<T>,
 ): Promise<Peeked<T>> {
   const at = real(io);
   const no = (why: Unopened): Peeked<T> => ({ ok: false, why });
-  const kept = load(at.root).resend;
+  const kept = active(at.root, at.project).resend;
   if (!kept) return no('none');
   const sought = terms.filter((term) => TERM.test(term));
   if (!sought.length) return no('terms');
@@ -1281,7 +1352,11 @@ async function peek<T>(
     }
   };
   try {
-    return { ok: true, got: await work(ask, sought, at.now()), send };
+    // Restrict the inboxes before listing, opening or replying, even for an explicit thread ID.
+    const all = await boxes(ask);
+    const inboxes =
+      at.project === undefined ? all : all.filter((box) => box.address === kept.address);
+    return { ok: true, got: await work(ask, inboxes, sought, at.now()), send };
   } catch (error) {
     if (error instanceof Stopped) return no(error.why);
     if (error instanceof Error && error.name === 'TimeoutError') return no('late');
@@ -1330,12 +1405,13 @@ const search = (box: Box, term: string, most: number) =>
  */
 async function threadsOf(
   ask: Ask,
+  inboxes: Box[],
   terms: readonly string[],
   whole: (address: string) => boolean,
   now: Date,
 ): Promise<Conversation[]> {
   const found = new Map<string, Conversation>();
-  for (const box of (await boxes(ask)).slice(0, INBOXES)) {
+  for (const box of inboxes.slice(0, INBOXES)) {
     const paths = whole(box.address)
       ? [`/inboxes/${box.id}/threads?limit=${TALKS}`]
       : terms.map((term) => search(box, term, TALKS));
@@ -1372,11 +1448,12 @@ interface Thread extends Whole {
  */
 async function threadOf(
   ask: Ask,
+  inboxes: Box[],
   [, inbox = '', id = '']: RegExpMatchArray,
   terms: readonly string[],
   whole: (address: string) => boolean,
 ): Promise<Thread | null> {
-  const box = (await boxes(ask)).find((one) => one.id === inbox);
+  const box = inboxes.find((one) => one.id === inbox);
   if (!box) return null;
   if (!whole(box.address)) {
     let named = false;
@@ -1437,7 +1514,9 @@ export async function threads(
   whole: (address: string) => boolean,
   io: Vault & Partial<Io>,
 ): Promise<Listed> {
-  const peeked = await peek(terms, io, (ask, sought, now) => threadsOf(ask, sought, whole, now));
+  const peeked = await peek(terms, io, (ask, inboxes, sought, now) =>
+    threadsOf(ask, inboxes, sought, whole, now),
+  );
   if (peeked.ok) return { ok: true, conversations: peeked.got };
   // An inbox that is gone is no conversation that is gone: nothing was listed.
   return { ok: false, why: peeked.why === 'gone' ? 'failed' : peeked.why };
@@ -1456,7 +1535,9 @@ export async function thread(
 ): Promise<Opened> {
   const pair = typeof id === 'string' ? id.match(PAIR) : null;
   if (!pair) return { ok: false, why: 'gone' };
-  const peeked = await peek(terms, io, (ask, sought) => threadOf(ask, pair, sought, whole));
+  const peeked = await peek(terms, io, (ask, inboxes, sought) =>
+    threadOf(ask, inboxes, pair, sought, whole),
+  );
   if (!peeked.ok) return peeked;
   if (!peeked.got) return { ok: false, why: 'gone' };
   const { subject, messages, from, to } = peeked.got;
@@ -1481,7 +1562,9 @@ export async function respond(
   const pair = typeof id === 'string' ? id.match(PAIR) : null;
   if (!pair) return no('gone');
   if (typeof words !== 'string' || !writable(words)) return no('draft');
-  const peeked = await peek(terms, io, (ask, sought) => threadOf(ask, pair, sought, whole));
+  const peeked = await peek(terms, io, (ask, inboxes, sought) =>
+    threadOf(ask, inboxes, pair, sought, whole),
+  );
   if (!peeked.ok) return peeked;
   const asked = peeked.got;
   if (!asked) return no('gone');

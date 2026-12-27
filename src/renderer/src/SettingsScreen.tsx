@@ -374,6 +374,7 @@ export function SettingsScreen({
             >
               <summary>Mail and other services · Optional</summary>
               <Mail
+                project={project.name}
                 connections={mail}
                 busy={doing.mail ?? null}
                 said={said.mail ?? null}

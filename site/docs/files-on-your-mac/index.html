@@ -516,7 +516,7 @@
       <p>A folder in <code>work</code> is yours to open and to try. The screen keeps showing what Forge left there, not what you changed since, and the checks run on what Forge left. “Have Forge correct it” and “Revise with Forge” go on in the folder and keep your changes. “Re-run Forge” makes the folder new, so your changes in it are lost then. For a change of Beacon the buttons name Beacon. If you delete such a folder by hand, the task still names the files. A file that you open then says that the change is gone, and “Discard the change” clears the task.</p>
 
       <h2 id="mail">Your mail connections</h2>
-      <p>When you <a href="/docs/mail">connect Gmail or Resend</a>, GritShip writes one more file. It stands beside the folder <code>projects</code>, because a connection is for all your projects.</p>
+      <p>GritShip keeps shared Gmail credentials and a Resend key saved in App Preferences in <code>~/.gritship/mail.json</code>. When you <a href="/docs/mail">connect Resend in a project</a>, GritShip stores the sender and an encrypted copy of the key in <code>~/.gritship/projects/your-repo/mail.json</code>. Removing the project removes that copy.</p>
 <pre tabindex="0"><code>~/.gritship/
   mail.json         <span class="say">your mail connections, with each secret encrypted</span>
   projects/</code></pre>

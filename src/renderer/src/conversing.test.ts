@@ -4,7 +4,7 @@ import { ABOUT, about, keyOf, none, unanswered, unlisted, unopened, whom } from 
 
 describe('ABOUT', () => {
   it('names the most conversations and inboxes that the Mailbox shows', () => {
-    expect(ABOUT[0]).toContain('the first 5 inboxes of your Resend account');
+    expect(ABOUT[0]).toContain('only the inbox matching this project’s Resend sender');
     expect(ABOUT[0]).toContain(
       'The Mailbox shows the 30 newest conversations of each service at most.',
     );
@@ -45,7 +45,7 @@ describe('unlisted', () => {
     );
     expect(unlisted('gmail', 'signin')).toContain('go to Settings, and connect Gmail again');
     expect(unlisted('resend', 'restricted')).toBe(
-      'This API key of Resend may only send, so GritShip can read no mail with it. To see your inboxes of Resend here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.',
+      'This API key of Resend may only send, so GritShip can read no mail with it. To see your selected Resend inbox here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.',
     );
   });
 

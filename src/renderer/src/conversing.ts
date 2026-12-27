@@ -17,8 +17,8 @@ export const keyOf = (service: Service, id: string): string => `${service}/${id}
 
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
 export const ABOUT: readonly string[] = [
-  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in the first 5 inboxes of your Resend account. In an inbox whose address is at the site of this project, a conversation does not have to name the product. In another inbox, it has to. The API key of Resend needs full access for this. The Mailbox shows the 30 newest conversations of each service at most.',
-  'GritShip reads when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. Resend it asks only to read your inboxes and to take your answer. It shows a mail as plain text, without its attachments.',
+  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in only the inbox matching this project’s Resend sender. In an inbox whose address is at the site of this project, a conversation does not have to name the product. Otherwise the conversation must name the product. The API key of Resend needs full access for this. The Mailbox shows the 30 newest conversations of each service at most.',
+  'GritShip reads when you open this screen. It keeps no mail on this Mac and gives none to an agent. It changes nothing in Gmail, so a mail that you read here stays unread there. GritShip asks Resend to read the selected inbox and deliver your replies. It shows a mail as plain text, without its attachments.',
   'Your answer goes out as plain text when you press “Send answer”: from your Gmail address, or from the address of the inbox of Resend. No AI writes it. Gmail or Resend keeps it with your sent mail.',
 ];
 
@@ -33,7 +33,7 @@ export const UNCONNECTED =
 export const none = (service: Service): string =>
   service === 'gmail'
     ? 'No mail of the last 30 days in your inbox names this product.'
-    : 'No conversation of the last 30 days in your inboxes of Resend belongs to this product.';
+    : 'No conversation of the last 30 days in your selected Resend inbox belongs to this product.';
 
 /** Said when a conversation could not be opened in the browser. */
 export const UNSHOWN = 'GritShip could not open this conversation in your browser.';
@@ -49,7 +49,7 @@ const RESEND: Partial<Record<Unlisted, string>> = {
   late: 'Resend did not finish within a minute.',
   certificate:
     'The connection did not prove that it leads to Resend, so GritShip did not use it. Something in your network can stand in between.',
-  failed: 'GritShip could not read the inboxes of Resend, and cannot tell why.',
+  failed: 'GritShip could not read the selected Resend inbox, and cannot tell why.',
 };
 
 /** Why the Mailbox shows no conversation of a service. */
@@ -59,7 +59,7 @@ export function unlisted(service: Service, why: Unlisted): string {
     case 'limit':
       return `${name} gives no mail to GritShip now. Your account may have reached a limit. Try again later.`;
     case 'restricted':
-      return 'This API key of Resend may only send, so GritShip can read no mail with it. To see your inboxes of Resend here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.';
+      return 'This API key of Resend may only send, so GritShip can read no mail with it. To see your selected Resend inbox here, make a key with full access at resend.com/api-keys, and connect Resend again in Settings. You can still send with this key.';
     default:
       return (service === 'resend' && RESEND[why]) || UNREAD[why];
   }

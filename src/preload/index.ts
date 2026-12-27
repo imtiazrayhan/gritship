@@ -130,10 +130,12 @@ const bridge: Bridge = {
     forget: (name, direction) => ipcRenderer.invoke('chat:forget', name, direction),
   },
   mail: {
-    known: () => ipcRenderer.invoke('mail:known'),
-    connect: (form) => ipcRenderer.invoke('mail:connect', form),
-    remove: (service) => ipcRenderer.invoke('mail:remove', service),
-    signature: (service, text) => ipcRenderer.invoke('mail:signature', service, text),
+    known: (project) => ipcRenderer.invoke('mail:known', project),
+    senders: (project) => ipcRenderer.invoke('mail:senders', project),
+    connect: (form, project) => ipcRenderer.invoke('mail:connect', form, project),
+    remove: (service, project) => ipcRenderer.invoke('mail:remove', service, project),
+    signature: (service, text, project) =>
+      ipcRenderer.invoke('mail:signature', service, text, project),
   },
   prefs: {
     known: () => ipcRenderer.invoke('prefs:known'),
