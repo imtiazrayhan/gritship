@@ -643,6 +643,14 @@ function markOf(value: unknown): NonNullable<Task['agent']> | null {
 }
 
 /**
+ * The board of each folder as it was last read, with the text that it was read from. The page
+ * asks for the board every ten seconds, and each look reads it six times. Most of the time of
+ * a read goes into the check of each task, not into the file. The same text gives the same
+ * board, so only a text that changed is checked again.
+ */
+const kept = new Map<string, { raw: string; saved: Saved | null }>();
+
+/**
  * The saved board of a project folder: an empty one when Radar never ran, and null
  * when the file is there and cannot be trusted. Nothing may write over such a file: it can
  * hold tasks that a slip of the hand made unreadable.
@@ -653,8 +661,20 @@ function load(folder: string): Saved | null {
     raw = fs.readFileSync(fileOf(folder), 'utf8');
   } catch {
     // No run yet.
+    kept.delete(folder);
     return { tasks: [], last: null };
   }
+  let had = kept.get(folder);
+  if (had?.raw !== raw) {
+    had = { raw, saved: savedOf(raw) };
+    kept.set(folder, had);
+  }
+  // A copy, so that what one caller does to its board never reaches the next one.
+  return structuredClone(had.saved);
+}
+
+/** The board that the text of a file holds. Null when the text cannot be trusted. */
+function savedOf(raw: string): Saved | null {
   let saved: unknown;
   try {
     saved = JSON.parse(raw);
