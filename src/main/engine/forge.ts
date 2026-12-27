@@ -64,7 +64,7 @@ import { note } from './log';
 import { find, line, live, short } from './profile';
 import { fault, gitRefusal, list, newest, projectsRoot, shown, type Newest } from './project';
 import { open, type Form } from './pull';
-import { fine, holds, hosts, online, PACE, stateOf } from './release';
+import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
 
 /** The letters of the changes to one file that the screen gets. */
 export const SHOWN = 60_000;
@@ -1435,7 +1435,11 @@ async function release(
       test: null,
     } as const;
     note(out);
-    if (!(await holds(url, io.look, io.pause, io.online))) {
+    const up = await holds(url, io.look, io.pause, io.online);
+    // The network stayed away. The task says that the watch did not end, as after a quit of the
+    // app, and the next start of the app looks at the page once more.
+    if (up === null) return out;
+    if (!up) {
       const why = 'the live page gave no answer after it';
       return { ...out, test: 'broke', undo: await undo(clone, task, sent.commit, main, why) };
     }
@@ -1497,7 +1501,7 @@ export async function rewatch(
     watches.push(
       holds(began.out.url, io.look, io.pause, io.online).then((up) => {
         const now = last(name);
-        if (now?.task !== began.task || now.at !== began.at) return;
+        if (up === null || now?.task !== began.task || now.at !== began.at) return;
         const seen = { at: new Date().toISOString(), up };
         if (rewatched(name, began.task, began.at, seen, io.root).ok) found(name, began.task, up);
       }),
@@ -1509,7 +1513,8 @@ export async function rewatch(
 /**
  * Runs the script of the owner against the live site, on a copy of the released commit. A script
  * that failed while this Mac had no network says nothing of the site: it runs once more when the
- * network is back, and that result counts.
+ * network is back, and that result counts. When the network stays away for an hour, or the owner
+ * stops the project meanwhile, the script counts as one that did not run.
  */
 async function probe(
   folder: string,
@@ -1530,9 +1535,16 @@ async function probe(
       }));
   const end = await run();
   if (!failing(end) || (await io.online())) return end;
-  do await io.pause(PACE);
-  while (!(await io.online()));
-  return run();
+  for (let away = 0; !halted() && away < AWAY; away++) {
+    await io.pause(PACE);
+    if (await io.online()) return run();
+  }
+  return {
+    ran: false,
+    at: new Date().toISOString(),
+    why: 'failed',
+    detail: 'This Mac had no network',
+  };
 }
 
 /**

@@ -42,7 +42,7 @@ import {
 import { ENDS } from './helm';
 import { refresh } from './project';
 import type { Form } from './pull';
-import { LOOKS, PACE, STRIKES } from './release';
+import { AWAY, LOOKS, PACE, STRIKES } from './release';
 
 const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
 
@@ -3691,6 +3691,35 @@ describe('the push', () => {
       expect(asked).toBe(5);
     });
 
+    it('ends the work when the network stays away, and leaves the watch to the next start', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      const page = live(true, true, false);
+
+      const did = await releasing(at, page, waits(), fixLink, gh().open, () =>
+        Promise.resolve(false),
+      );
+
+      expect(did.ok).toBe(true);
+      expect(known('thing', at.root)).toEqual({ task: null, step: null });
+      const commit = there(at);
+      // Nobody knows how the page is. So nothing is undone, and nothing says that it held.
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true, commit, test: null } });
+      expect(at.task(1)?.forged).not.toHaveProperty('released.undo');
+      expect(tip(at)).toBe(commit);
+
+      const io = { root: at.root, pause: waits().pause };
+      const found: unknown[] = [];
+      const tell = (...what: unknown[]) => void found.push(what);
+      // Still no network at the next start: that says nothing either, and the start after it looks.
+      await rewatch(tell, { ...io, look: live(false).look, online: () => Promise.resolve(false) });
+      expect(found).toEqual([]);
+      expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
+      await rewatch(tell, { ...io, look: live(true).look, online: () => Promise.resolve(true) });
+      expect(found).toEqual([['thing', 1, true]]);
+    });
+
     it('undoes a release when the live page stops answering', async () => {
       const at = projects();
       signed();
@@ -3978,6 +4007,43 @@ describe('the push', () => {
           expect(Object.hasOwn((forged as { released: object }).released, 'undo')).toBe(undone);
           expect(tip(at) === there(at)).toBe(!undone);
         }
+      });
+
+      it('does not wait for more than an hour for the network, and undoes nothing without it', async () => {
+        const at = set();
+        const time = waits();
+        const own = ending(bad);
+
+        await tried(at, own, { pause: time.pause, online: () => Promise.resolve(false) });
+
+        expect(own.got).toHaveLength(1);
+        expect(time.waited).toHaveLength(LOOKS + AWAY);
+        const forged = at.task(1)?.forged;
+        // What the script said without a network is no word on the site.
+        const end = { ran: false, at: date, why: 'failed', detail: 'This Mac had no network' };
+        expect(forged).toMatchObject({ released: { test: 'held', trial: { script, end } } });
+        expect(forged).not.toHaveProperty('released.undo');
+        expect(tip(at)).toBe(there(at));
+      });
+
+      it('does not wait for the network once the owner stopped the project', async () => {
+        const at = set();
+        const own = ending(bad);
+        const time = waits();
+
+        await tried(at, own, {
+          pause: time.pause,
+          online: () => {
+            stopScope('thing');
+            return Promise.resolve(false);
+          },
+        });
+
+        expect(own.got).toHaveLength(1);
+        expect(time.waited).toHaveLength(LOOKS);
+        const end = { ran: false, detail: 'This Mac had no network' };
+        expect(at.task(1)?.forged).toMatchObject({ released: { test: 'held', trial: { end } } });
+        expect(tip(at)).toBe(there(at));
       });
 
       it('does not run it when the page broke, and undoes the release as before', async () => {

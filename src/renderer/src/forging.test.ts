@@ -376,14 +376,14 @@ describe('the release', () => {
 
   it('says when the app was closed before the look at the live page ended', () => {
     expect(said(out({ test: null }))).toEqual({
-      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before. Look at https://thing.example/ yourself. To undo the release by hand, revert the commit abcdef0123 on the main branch.',
+      said: 'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed, or this Mac had no network for an hour. Look at https://thing.example/ yourself. To undo the release by hand, revert the commit abcdef0123 on the main branch.',
       problem: true,
     });
   });
 
   it('says what the page did when GritShip watched it once more after it was started again', () => {
     const start =
-      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed before.';
+      'GritShip pushed the change to the main branch main on 25 December 2026 at 09:46. The look at the live page did not end: the app was closed, or this Mac had no network for an hour.';
     const seen = (up: boolean) => out({ test: null, seen: { at: '2026-12-26T08:10:00.000Z', up } });
 
     expect(said(seen(true))).toEqual({
