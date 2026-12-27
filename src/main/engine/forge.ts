@@ -2194,14 +2194,18 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   return forged(project.name, task.id, null, '', root);
 }
 
+/** What git ignores and a program makes anew, so that nobody misses it. */
+const ANEW = /^!! (?:.*\/)?(?:node_modules\/?|\.DS_Store)$/;
+
 /**
  * Removes the work folders of the closed tasks of a project, with their branches in the clone,
  * and returns the numbers of those tasks.
  *
  * A work folder is a copy of the whole repo, and each task that Forge worked on keeps one. A
  * closed task needs none. Only a folder that holds the commit that was pushed, and nothing
- * else, is removed: all that was in it is on GitHub then. A change that was not pushed stays
- * until the owner discards it.
+ * else, is removed: all that was in it is on GitHub then. A file that git ignores is not there, and
+ * can be one that the owner put in, such as an `.env`. A change that was not pushed stays until the
+ * owner discards it.
  */
 export async function clear(name: unknown, root = projectsRoot): Promise<number[]> {
   const project = find(name, root);
@@ -2218,10 +2222,17 @@ export async function clear(name: unknown, root = projectsRoot): Promise<number[
     if (ours(admin, work)) {
       const [head, differs] = await Promise.all([
         inWork(admin, work, ['rev-parse', '--verify', 'HEAD']),
-        inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']),
+        inWork(admin, work, [
+          'status',
+          '--porcelain',
+          '-z',
+          '--untracked-files=all',
+          '--ignored=matching',
+        ]),
       ]);
       const same = head.code === 0 && head.out.trim() === change.pushed.commit;
-      if (!same || differs.code !== 0 || differs.out.trim()) continue;
+      const more = differs.out.split('\0').filter((one) => one && !ANEW.test(one));
+      if (!same || differs.code !== 0 || more.length) continue;
     } else if (fs.existsSync(work)) {
       // A folder that git does not know as the one of this task: nobody can say what it holds.
       continue;
