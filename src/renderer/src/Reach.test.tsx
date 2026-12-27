@@ -249,6 +249,47 @@ describe('Reach', () => {
     expect(html.indexOf('It may be out.')).toBeGreaterThan(html.indexOf('Person 1'));
     expect(html.indexOf('Person 1')).toBeGreaterThan(html.indexOf('Person 2'));
   });
+  it('says that a mail program opens without the text of a draft that is too long for a link', () => {
+    const words = 'your mail program opens with an empty message';
+
+    expect(drawn(signal([draft(1, { long: true })]))).toContain(words);
+    expect(drawn(signal([draft(1)]))).not.toContain(words);
+    // No mail program opens for these.
+    expect(drawn(signal([draft(1, { long: true, closed })]))).not.toContain(words);
+  });
+
+  it('offers no way to send a draft that can be out already, but for one that sends nothing twice', () => {
+    const tried = (through: 'gmail' | 'resend') => {
+      const html = renderToStaticMarkup(
+        <Letter
+          draft={draft(1, { tried: { at, through } })}
+          last={null}
+          locked={false}
+          connections={[gmail, resend]}
+          posted={undefined}
+          mail={() => {}}
+          page={() => {}}
+          mark={() => {}}
+          edit={() => Promise.resolve(true)}
+          send={() => {}}
+        />,
+      );
+      expect(html).toContain('GritShip cannot tell whether this email went out.');
+      return [...html.matchAll(/<button[^>]*>([^<]*(?:<!-- -->[^<]*)?)</g)].map(([, text = '']) =>
+        text.replace('<!-- -->', ''),
+      );
+    };
+    expect(tried('gmail')).toEqual([
+      'Open the page',
+      'Copy',
+      'I sent it',
+      'It did not go out',
+      'Dismiss',
+    ]);
+    expect(tried('resend')).toContain('Send with Resend');
+    expect(tried('resend')).not.toContain('Send with Gmail');
+  });
+
   it('offers Edit on waiting drafts when editable and Next draft link when provided', () => {
     const html = renderToStaticMarkup(
       <Letter

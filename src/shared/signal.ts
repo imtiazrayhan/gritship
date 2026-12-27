@@ -23,6 +23,21 @@ export interface Closed {
   through?: Service;
 }
 
+/** A try to send a draft of which nobody can tell whether the email went out. */
+export interface Tried {
+  /** When the first such try began, as an ISO date. */
+  at: string;
+  through: Service;
+}
+
+/** What the owner saves of a draft that waits. */
+export interface Words {
+  subject: string;
+  body: string;
+  /** The owner looked, and the email of the try that nobody can tell of did not go out. */
+  unsent?: true;
+}
+
 /**
  * One person whom Signal proposed, with the email that an AI wrote for them. A draft is never
  * removed: the list is also the record of everyone who was proposed, and nobody on it is
@@ -55,6 +70,13 @@ export interface Draft {
   by: 'agy' | 'claude';
   /** Set when the owner sent or dismissed it. Not there while it waits. */
   closed?: Closed;
+  /**
+   * Set while nobody can tell whether the email went out. It waits then, and goes to no server and
+   * to no mail program before the owner has looked. Not there on a draft that is closed.
+   */
+  tried?: Tried;
+  /** True for a draft whose text does not fit into the link that opens a mail program. */
+  long?: true;
 }
 
 /** Why Signal added nothing. */

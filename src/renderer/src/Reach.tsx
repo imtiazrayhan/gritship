@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Connection, Service } from '../../shared/mail';
-import type { Closed, Draft, Sought } from '../../shared/signal';
+import type { Closed, Draft, Sought, Words } from '../../shared/signal';
 import type { Line } from './beaconing';
 import { KINDS } from './mailing';
 import { Badge, More, Panel, Said } from './Parts';
@@ -15,7 +15,10 @@ import {
   label,
   LAST,
   sender,
+  sends,
+  standing,
   titled,
+  TOO_LONG,
 } from './signaling';
 import { spot, useTyped, without } from './typed';
 
@@ -27,8 +30,8 @@ interface Acts {
   page: (id: number) => void;
   /** Writes down that the user sent a draft, or dismissed it. */
   mark: (id: number, as: Closed['as']) => void;
-  /** Saves edits to a waiting draft's subject and body. */
-  edit?: (id: number, words: { subject: string; body: string }) => Promise<boolean>;
+  /** Saves edits to a waiting draft's subject and body, or that its email did not go out. */
+  edit?: (id: number, words: Words) => Promise<boolean>;
   /** Sends a draft through a connection of the user. */
   send: (id: number, service: Service) => void;
 }
@@ -119,7 +122,8 @@ export function Letter({
   const { subject, body } = words ?? draft;
   const [copied, setCopied] = useState(false);
   const connection = connections.find(({ service }) => service === asked);
-  const asking = !draft.closed && connection && !locked;
+  // The first press can be older than what the app found out since.
+  const asking = !draft.closed && connection && !locked && sends(draft, connection.service);
   const savedSignature = connections.find(({ signature }) => signature)?.signature ?? null;
   const hasSignature = savedSignature !== null && body.trimEnd().endsWith(savedSignature.trim());
 
@@ -232,7 +236,7 @@ export function Letter({
             <div className="mail-head">
               <h3>{draft.subject}</h3>
               <div className="row">
-                {!draft.closed && edit && (
+                {!draft.closed && !draft.tried && edit && (
                   <button
                     type="button"
                     className="button"
@@ -255,26 +259,30 @@ export function Letter({
         )}
         {!draft.closed && !words && (
           <div className="row">
-            <button
-              type="button"
-              // "Send now" is the filled one while it is there.
-              className={asking ? 'button' : 'button primary'}
-              disabled={locked}
-              onClick={() => mail(draft.id)}
-            >
-              Open in your mail program
-            </button>
-            {connections.map(({ service }) => (
+            {!draft.tried && (
               <button
-                key={service}
                 type="button"
-                className="button"
+                // "Send now" is the filled one while it is there.
+                className={asking ? 'button' : 'button primary'}
                 disabled={locked}
-                onClick={() => setAsked(service)}
+                onClick={() => mail(draft.id)}
               >
-                Send with {KINDS[service].name}
+                Open in your mail program
               </button>
-            ))}
+            )}
+            {connections
+              .filter(({ service }) => sends(draft, service))
+              .map(({ service }) => (
+                <button
+                  key={service}
+                  type="button"
+                  className="button"
+                  disabled={locked}
+                  onClick={() => setAsked(service)}
+                >
+                  Send with {KINDS[service].name}
+                </button>
+              ))}
             <button
               type="button"
               className="button"
@@ -283,6 +291,19 @@ export function Letter({
             >
               I sent it
             </button>
+            {draft.tried && edit && (
+              <button
+                type="button"
+                className="button"
+                disabled={locked}
+                // Its words stay. What is saved is that no email went out with them.
+                onClick={() =>
+                  void edit(draft.id, { subject: draft.subject, body: draft.body, unsent: true })
+                }
+              >
+                It did not go out
+              </button>
+            )}
             <button
               type="button"
               className="button"
@@ -292,6 +313,9 @@ export function Letter({
               Dismiss
             </button>
           </div>
+        )}
+        {draft.long && !draft.closed && !draft.tried && !editing && (
+          <p className="note">{TOO_LONG}</p>
         )}
         {/* Below the first button, and not in its place: the second click of a double click must
             not land on the button that sends. */}
@@ -306,7 +330,7 @@ export function Letter({
             cancel={() => setAsked(null)}
           />
         )}
-        <Said line={draft.closed ? null : posted} />
+        <Said line={standing(draft, posted)} />
         <p className="hint">{draft.closed ? ending(draft.closed) : FINAL}</p>
       </div>
     </Panel>

@@ -8,6 +8,7 @@ import type { Project } from '../../shared/project';
 import { look, type Found, type Kind, type Look } from './board';
 import { DAYS, MAILS } from './mail';
 import { hostsOf } from './profile';
+import { livePage } from './release';
 import { stateOf } from './services';
 
 /** Reads the mails that name one of the terms: `read` of mail.ts, with what opens the app password. */
@@ -34,10 +35,33 @@ const NEWEST: Kind<Received> = {
     ].join('\n'),
 };
 
-/** What a mail has to name to count as one about the product. The Mailbox goes by the same. */
-export const termsOf = ({ name, site }: Project) => [
-  ...new Set([name, ...(site ? hostsOf(site).slice(0, 1) : [])]),
-];
+/**
+ * Names that a repo often has and that say nothing of the product. Gmail and Resend look for a
+ * word, so a project named `app` would get every mail of the owner that speaks of some app.
+ */
+const COMMON = new Set(
+  'admin apps backend blog client code core dashboard demo desktop docs frontend home landing main mobile monorepo platform portal product project server service shop site store test tool tools webapp website'.split(
+    ' ',
+  ),
+);
+
+/** True when a mail that has this name in it is most likely about the product. */
+const telling = (name: string) => name.length > 3 && !COMMON.has(name.toLowerCase());
+
+/**
+ * What a mail has to name to count as one about the product: the name of the project, where that
+ * is no common word, and the host of its live page. The Mailbox goes by the same. It is empty for
+ * a project with a common name whose owner named no live page: no mail is read for it then.
+ */
+export function termsOf(project: Project, folder: string): string[] {
+  const live = livePage(project, folder);
+  return [
+    ...new Set([
+      ...(telling(project.name) ? [project.name] : []),
+      ...(live ? hostsOf(live).slice(0, 1) : []),
+    ]),
+  ];
+}
 
 /**
  * The newest mails that name the product. It opens no inbox for a project whose owner did not
@@ -46,7 +70,7 @@ export const termsOf = ({ name, site }: Project) => [
 export const mails = (inbox: Inbox): Look =>
   look(NEWEST, (project, folder) => {
     if (!stateOf(folder).gmail) return null;
-    return inbox(termsOf(project)).then((got): Found<Received> =>
+    return inbox(termsOf(project, folder)).then((got): Found<Received> =>
       // No tool is named: GritShip reads the inbox itself.
       got.ok ? { ok: true, list: got.mails, more: 0 } : { ...got, tool: null },
     );

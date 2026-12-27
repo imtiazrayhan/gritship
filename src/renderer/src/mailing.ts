@@ -1,7 +1,8 @@
 // What the screens say about the mail connections of the user: Gmail and Resend. Words only, so
 // they can be tested without a window. What is said of a draft that goes out through one is in
 // signaling.ts.
-import type { Connection, Service, Unconnected } from '../../shared/mail';
+import type { Connection, Lack, Service, Unconnected } from '../../shared/mail';
+import type { Line } from './beaconing';
 import { moment } from './planning';
 
 // Where a secret comes from. The page opens no address, so the user copies it into a browser.
@@ -108,6 +109,26 @@ function reason(service: Service, why: Unconnected): string {
     case 'failed':
       return BROKEN;
   }
+}
+
+/** What each record that the domain of a sender lacks means for the emails of the user. */
+export function gaps({ address, lacks = [] }: Connection): Line[] {
+  const domain = `The domain ${address.slice(address.lastIndexOf('@') + 1)}`;
+  const lines: Record<Lack, Line> = {
+    dkim: {
+      text: `${domain} has no DKIM record of Resend, and Resend needs it to send from this domain. Add the records that you find at resend.com/domains.`,
+      problem: true,
+    },
+    mx: {
+      text: `${domain} has no MX record, so answers to your emails can get lost. Add the one of the service that receives your mail.`,
+      problem: false,
+    },
+    dmarc: {
+      text: `${domain} has no DMARC record. With one, a mail server can tell your emails from false ones that use your domain. Resend says how to add it at resend.com/docs/dashboard/domains/dmarc.`,
+      problem: false,
+    },
+  };
+  return lacks.map((lack) => lines[lack]);
 }
 
 /** What the screen shows about a connection. The app does not tell the page more than this. */

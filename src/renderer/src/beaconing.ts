@@ -94,8 +94,8 @@ export function pledge(project: Project, room: number): string {
       ? 'a search improvement to a page that exists'
       : 'search improvements to pages that exist';
   return project.repo
-    ? `Beacon fetches the newest state of the repo, has an AI read its pages, and adds ${most} to the list: ${kind}. This check changes no file and runs no command of the repo, and it looks nothing up on the web. A run works on your AI plan and can take a few minutes.`
-    : `Beacon has Claude Code read pages of this website, and of no other site, and adds ${most} to the list: ${kind}. A run works on your Claude plan and can take a few minutes.`;
+    ? `Beacon fetches the newest state of the repo, has an AI read its pages, and adds ${most} to the list: ${kind}. This check changes no file and runs no command of the repo, and it searches nothing on the web. If you set a live website URL, GritShip first looks for faults in its robots file, its sitemap and a few of its pages, without an AI. A run works on your AI plan and can take a few minutes.`
+    : `Beacon has Claude Code read pages of this website, and of no other site, and adds ${most} to the list: ${kind}. GritShip first looks for faults in the robots file, the sitemap and a few of the pages, without an AI. A run works on your Claude plan and can take a few minutes.`;
 }
 
 const pages = (count: number) => (count === 1 ? 'one page' : `${count} pages`);
@@ -169,6 +169,18 @@ export function sought(topics: Ran, zone?: string): string {
   return `Claude Code last looked for new pages on ${when}, and proposed ${added}.${words}${typed(topics.phrases)}`;
 }
 
+/** What GritShip found on the live site before a run. Empty when it did not look. */
+function seen(site: Listed | undefined): string {
+  if (!site) return '';
+  if (!site.ok) return ' GritShip could not look at the live site, so Beacon worked without that.';
+  const count = site.got + site.more;
+  if (!count) return ' GritShip found no fault on the live site before that.';
+  if (site.more) {
+    return ` GritShip found ${count} faults on the live site before that, and gave ${site.got} of them to Beacon.`;
+  }
+  return ` GritShip found ${count === 1 ? 'one fault' : `${count} faults`} on the live site before that, and gave ${count === 1 ? 'it' : 'them'} to Beacon.`;
+}
+
 /** How the last run of Beacon ended. */
 export function outcome(last: Ran, zone?: string): string {
   const when = moment(last.at, zone);
@@ -178,7 +190,7 @@ export function outcome(last: Ran, zone?: string): string {
   const tool = last.by === 'agy' ? 'Gemini, through agy,' : 'Claude Code';
   // The summary is the AI's own sentence, so it is shown as a quote.
   const words = last.summary ? ` It said: "${last.summary}"` : '';
-  return `${tool} did the last run of Beacon, on ${when}, and added ${count(last.added)}.${words}`;
+  return `${tool} did the last run of Beacon, on ${when}, and added ${count(last.added)}.${words}${seen(last.site)}`;
 }
 
 /**

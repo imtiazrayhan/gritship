@@ -5,6 +5,7 @@
 // The owner opens the Mailbox, and GritShip reads then and at no other time. It sends what the
 // owner wrote, at a press. No agent gets anything from here, none writes an answer, and nothing
 // of a mail is kept.
+import path from 'node:path';
 import type { Project } from '../../shared/project';
 import type { Answered, Connection, Listed, Mailbox, Opened } from '../../shared/mail';
 import { termsOf } from './gmail';
@@ -70,7 +71,7 @@ const failed = { ok: false, why: 'failed' } as const;
 export async function known(name: unknown, doors: Doors, root = projectsRoot): Promise<Mailbox> {
   const project = find(name, root);
   if (!project) return {};
-  const terms = termsOf(project);
+  const terms = termsOf(project, path.join(root, project.name));
   const [gmail, resend] = await Promise.all([
     doors.gmail.list(terms).catch(() => failed),
     doors.resend.list(terms, atSite(project)).catch(() => failed),
@@ -92,7 +93,7 @@ export async function talk(
 ): Promise<Opened> {
   const project = find(name, root);
   if (!project) return { ok: false, why: 'gone' };
-  const terms = termsOf(project);
+  const terms = termsOf(project, path.join(root, project.name));
   if (service === 'gmail') return doors.gmail.read(id, terms).catch(() => failed);
   if (service === 'resend')
     return doors.resend.read(id, terms, atSite(project)).catch(() => failed);
@@ -126,7 +127,7 @@ export async function reply(
   const key = `${service}/${id}`;
   if (outgoing.has(key)) return { ok: false, why: 'busy' };
   outgoing.add(key);
-  const terms = termsOf(project);
+  const terms = termsOf(project, path.join(root, project.name));
   const sent =
     service === 'gmail'
       ? doors.gmail.answer(id, to, text, terms)
