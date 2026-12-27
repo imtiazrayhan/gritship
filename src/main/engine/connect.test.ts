@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stand } from '../../../test/stand';
 import { proven } from './agy';
 import { Later } from './ask';
 import {
@@ -36,13 +37,7 @@ afterEach(() => {
 function program(name: string, cases: string[]) {
   const dir = temp('gritship-tool-');
   const bin = path.join(dir, name);
-  fs.writeFileSync(
-    bin,
-    ['#!/bin/sh', `dir='${dir}'`, 'case "$1" in', ...cases, 'esac', ''].join('\n'),
-    {
-      mode: 0o755,
-    },
-  );
+  stand(bin, [`dir='${dir}'`, 'case "$1" in', ...cases, 'esac', ''].join('\n'));
   return { bin, seen: (file: string) => fs.readFileSync(path.join(dir, file), 'utf8').trim(), dir };
 }
 
@@ -666,10 +661,11 @@ describe('what the app hears when a job starts and agy waits for its test', () =
   ] as const)('is nothing when Stop ended the question "%s %s"', async (tool, question) => {
     const { bins, job, update, heard } = await mac();
     update();
-    const whole = fs.readFileSync(bins[tool], 'utf8');
+    const script = `${bins[tool]}.sh`;
+    const whole = fs.readFileSync(script, 'utf8');
     const held = path.join(path.dirname(bins[tool]), 'held');
     fs.writeFileSync(
-      bins[tool],
+      script,
       whole.replace('case', `[ "$1" = ${question} ] && { : > "$dir/held"; sleep 30; }\ncase`),
     );
 
@@ -682,7 +678,7 @@ describe('what the app hears when a job starts and agy waits for its test', () =
     expect(heard).toEqual([]);
 
     // The next job says it.
-    fs.writeFileSync(bins[tool], whole);
+    fs.writeFileSync(script, whole);
     await job();
     expect(heard).toEqual([true]);
   });
