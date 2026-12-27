@@ -403,7 +403,7 @@ export function shipped(
   const push = did.pushed;
   if (!push) {
     return {
-      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
+      said: 'GritShip pushed nothing. It commits a change and pushes its branch by itself only when every check passed, the second reading left nothing to correct, and the change touches nothing in the folder .github and no script that package.json had. Look at this change first. The button at the top commits it and pushes its branch to GitHub.',
       problem: false,
       sent: false,
     };
@@ -608,7 +608,7 @@ export function launched(
 /** What the release switch of a project does, said next to it. */
 export function mandate(release: Release): string {
   const what =
-    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github.';
+    'a change that it pushes by itself goes to the main branch of the repo too, and no person reads it first. That is a change on which every check passed, in which a second AI model found nothing to correct, and which touches nothing in the folder .github and no script that package.json had.';
   const test = (page: string) =>
     `GritShip looks at ${page} before the release and for 10 minutes after it, and undoes a release after which the page stops answering. That the page answers does not show that a change is right.`;
   return release.on && release.url

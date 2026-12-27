@@ -2481,6 +2481,82 @@ describe('the push', () => {
     expect(there(at)).toBeNull();
   });
 
+  describe('a change to the scripts of package.json', () => {
+    /** Gives the repo on GitHub a package.json with two checks. */
+    const scripted = (at: At) => {
+      const scripts = { lint: 'eslint .', test: 'vitest run' };
+      fs.writeFileSync(path.join(at.from, 'package.json'), JSON.stringify({ scripts }));
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'checks');
+      return scripts;
+    };
+    const write = (dir: string, all: unknown) =>
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        typeof all === 'string' ? all : JSON.stringify(all),
+      );
+
+    // The checks are those scripts, read from the change itself. A change that rewrites one
+    // decides what "every check passed" proves.
+    it('is not pushed by itself when it rewrites a script or takes one away', async () => {
+      for (const [why, edit] of [
+        [
+          'it rewrites a check',
+          (dir: string) => write(dir, { scripts: { lint: 'eslint .', test: 'true' } }),
+        ],
+        ['it takes a check away', (dir: string) => write(dir, { scripts: { lint: 'eslint .' } })],
+        ['it takes every script away', (dir: string) => write(dir, {})],
+        ['it leaves a file that cannot be read', (dir: string) => write(dir, '{ scripts')],
+        ['it removes the file', (dir: string) => fs.rmSync(path.join(dir, 'package.json'))],
+      ] as const) {
+        const at = projects();
+        signed();
+        scripted(at);
+
+        await sound(at, edit);
+
+        expect(at.task(1)?.forged, why).toMatchObject({ ok: true, review: { read: true } });
+        expect(at.task(1)?.forged, why).not.toHaveProperty('pushed');
+        expect(there(at), why).toBeNull();
+      }
+    });
+
+    it('is pushed by itself when each script that was there stays as it was', async () => {
+      for (const [why, edit] of [
+        [
+          'it adds a script and a package',
+          (dir: string, scripts: object) =>
+            write(dir, {
+              scripts: { ...scripts, format: 'prettier --write .' },
+              dependencies: { left: '1.0.0' },
+            }),
+        ],
+        [
+          'it writes the same scripts in another order',
+          (dir: string) => write(dir, { scripts: { test: 'vitest run', lint: 'eslint .' } }),
+        ],
+      ] as const) {
+        const at = projects();
+        signed();
+        const scripts = scripted(at);
+
+        await sound(at, (dir) => edit(dir, scripts));
+
+        expect(at.task(1)?.forged, why).toMatchObject({ pushed: { ok: true } });
+        expect(there(at), why).toBe(local(at));
+      }
+    });
+
+    it('is pushed by itself when the repo had no package.json before', async () => {
+      const at = projects();
+      signed();
+
+      await sound(at, (dir) => write(dir, { scripts: { test: 'vitest run' } }));
+
+      expect(at.task(1)?.forged).toMatchObject({ pushed: { ok: true } });
+    });
+  });
+
   it('pushes a change when the owner asks for it', async () => {
     const at = projects();
     signed();

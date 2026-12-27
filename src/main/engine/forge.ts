@@ -1098,7 +1098,12 @@ async function once(
       '-z',
       'HEAD',
     ]);
-    if (paths.code !== 0 || paths.out.split('\0').some((one) => /^\.github\//i.test(one))) {
+    const touched = paths.out.split('\0');
+    if (paths.code !== 0 || touched.some((one) => /^\.github\//i.test(one))) return after;
+    // The checks of a project are scripts of its package.json, and they are read from the change
+    // itself. A change that rewrites one, or takes one away, decides what "every check passed"
+    // proves. So it is looked at first.
+    if (touched.includes('package.json') && (await rescripted(adminOf(clone, id), work))) {
       return after;
     }
     now.step = 'push';
@@ -1179,6 +1184,32 @@ async function once(
     now.step = 'checks';
     return examine(project, folder, id, next.at, io);
   }
+}
+
+/** The scripts that the text of a package.json names. Null when the text cannot be read as one. */
+function scriptsOf(text: string): Record<string, unknown> | null {
+  try {
+    const all: unknown = JSON.parse(text);
+    if (!isRecord(all)) return null;
+    return isRecord(all['scripts']) ? all['scripts'] : {};
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when the change in a work folder leaves a script of package.json other than it was at the
+ * commit that the work began from, or takes one away. A script that the change adds is none of
+ * those. Only the file at the top counts: the checks are its scripts.
+ */
+async function rescripted(admin: string, work: string): Promise<boolean> {
+  const before = await inWork(admin, work, ['show', 'HEAD:package.json']);
+  // No such file before, or one that named no script: the change had nothing to rewrite.
+  const was = before.code === 0 ? scriptsOf(before.out) : null;
+  if (!was || !Object.keys(was).length) return false;
+  const after = await inWork(admin, work, ['show', ':package.json']);
+  const is = after.code === 0 ? scriptsOf(after.out) : null;
+  return !is || Object.entries(was).some(([name, script]) => is[name] !== script);
 }
 
 /**
