@@ -20,7 +20,10 @@ export interface ExecOptions {
   unset?: readonly string[];
   /** Written to the program's standard input. */
   input?: string;
-  /** Milliseconds before the program, and everything that it started, is stopped. */
+  /**
+   * Milliseconds before the program, and everything that it started, is stopped. The time that
+   * the Mac sleeps does not count.
+   */
   timeout?: number;
   /**
    * Milliseconds that a program which is stopped gets to end by itself, before it is ended by
@@ -190,6 +193,14 @@ function keeper(first: number, last: number | undefined) {
     },
   };
 }
+
+/**
+ * The time of a program is counted in parts of this length, in milliseconds. The clock of the
+ * timers goes on while the Mac sleeps, so one timer for the whole time would come due during the
+ * sleep, and end a healthy program at the moment the Mac wakes. This way a sleep, however long,
+ * takes one part at most.
+ */
+const PART = 10_000;
 
 /** How long a program that is stopped has to end by itself, in milliseconds. */
 const GRACE = 3000;
@@ -382,6 +393,7 @@ export function exec(
         return false;
       }
     };
+    let timer: NodeJS.Timeout | undefined;
     let forced: NodeJS.Timeout | undefined;
     const kill = () => {
       clearTimeout(forced);
@@ -420,10 +432,17 @@ export function exec(
       }
       clearTimeout(timer);
     };
-    const timer = setTimeout(() => {
-      late = true;
-      stop();
-    }, timeout);
+    const count = (left: number) => {
+      timer = setTimeout(
+        () => {
+          if (left > PART) return count(left - PART);
+          late = true;
+          stop();
+        },
+        Math.min(left, PART),
+      );
+    };
+    count(timeout);
     // By force: the program has ended by itself, and what it left behind was not asked to stay.
     if (sweep) child.on('exit', kill);
 

@@ -145,6 +145,37 @@ describe('exec', () => {
     await expect(sh('sleep 30', { timeout: 300 })).rejects.toThrow(/timed out/);
   });
 
+  it('does not count the sleep of the Mac against the time of a program', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-exec-'));
+    const go = path.join(dir, 'go');
+    // The clock of the timers goes on while the Mac sleeps. When it wakes, a timer that came due
+    // in the meantime runs at once, however long the sleep was.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sleep = () => vi.advanceTimersToNextTimer();
+    try {
+      const script = `while [ ! -f "${go}" ]; do /bin/sleep 0.05; done; echo done`;
+      const run = sh(script, { timeout: 20 * 60_000, soft: true });
+      for (let nights = 0; nights < 5; nights++) sleep();
+      fs.writeFileSync(go, '');
+
+      expect(await run).toEqual({ code: 0, out: 'done\n', err: '' });
+
+      // Awake, the time ends as before.
+      const long = sh('exec /bin/sleep 30', { timeout: 20 * 60_000, soft: true });
+      let ended = false;
+      void long.then(() => (ended = true));
+      sleep();
+      vi.advanceTimersByTime(19 * 60_000);
+      await new Promise((wait) => setImmediate(wait));
+      expect(ended).toBe(false);
+      vi.advanceTimersByTime(60_000);
+      expect((await long).code).toBe(124);
+    } finally {
+      vi.useRealTimers();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('hands on each whole line of the output as it comes', async () => {
     const lines: string[] = [];
     const run = sh('echo one; sleep 1; echo two; printf three', {
