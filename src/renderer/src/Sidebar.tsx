@@ -181,7 +181,13 @@ export function Inside({
             on={at === who}
             mark={<Dot who={who} />}
             sub={roleOf(who)}
-            end={(who === 'forge' ? works.forge !== null : works[who]) && 'Working'}
+            end={
+              (who === 'forge'
+                ? works.forge !== null
+                : who === 'beacon'
+                  ? works.beacon || works.beaconWork !== null
+                  : works[who]) && 'Working'
+            }
             locked={unread}
           >
             {nameOf(who)}

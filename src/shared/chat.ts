@@ -1,7 +1,7 @@
 // What the app's main process and its page tell each other about the chats of the owner with the
 // agents of a project, and about what the owner told an agent there for all its later runs.
 // Types only: the page gets no code from here.
-import type { Author } from './board';
+import type { Author, Worker } from './board';
 import type { Unstarted } from './forge';
 
 /** The agent of a chat: one of GritShip's five, or one of the owner's own with the name that it had then. */
@@ -45,13 +45,13 @@ export type Led =
   | { did: 'noted'; task: number }
   /** The message is a new task of the owner. */
   | { did: 'added'; task: number }
-  /** Forge began on this task. */
-  | { did: 'began'; task: number }
+  /** Forge or Beacon began on this task. `worker` is omitted when Forge did. */
+  | { did: 'began'; task: number; worker?: Worker }
   /**
    * GritShip waits for the owner, who has it done with one button. The agent named the task, and
    * the owner did not: so nothing is done to it on the word of the agent alone.
    */
-  | { did: 'asks'; what: 'begin' | 'note'; task: number }
+  | { did: 'asks'; what: 'begin' | 'note'; task: number; worker?: Worker }
   /** It was not done. */
   | {
       did: 'not';
@@ -59,6 +59,7 @@ export type Led =
       task: number | null;
       why: Undone;
       detail: string | null;
+      worker?: Worker;
     };
 
 /** Why an agent did not answer. */

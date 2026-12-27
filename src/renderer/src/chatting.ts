@@ -81,6 +81,7 @@ const FORGE: readonly Unstarted[] = [
   'repo',
   'closed',
   'owner',
+  'kind',
   'busy',
   'ai',
   'fetch',
@@ -92,8 +93,10 @@ function undone(led: Extract<Led, { did: 'not' }>, name: string): string {
   const { what, task, why, detail } = led;
   const said = detail ? `: "${detail}"` : '';
   if (what === 'begin') {
+    const worker = led.worker ?? 'forge';
+    const who = worker === 'beacon' ? 'Beacon' : 'Forge';
     const reason = FORGE.find((one) => one === why) ?? 'failed';
-    return `Forge did not begin${task ? ` on task ${task}` : ''}. ${unstarted(reason, detail)}`;
+    return `${who} did not begin${task ? ` on task ${task}` : ''}. ${unstarted(reason, detail, worker)}`;
   }
   if (why === 'gone') {
     return what === 'run'
@@ -125,8 +128,10 @@ function undone(led: Extract<Led, { did: 'not' }>, name: string): string {
 }
 
 /** What a button does that GritShip waits for. */
-export const asked = ({ what, task }: Extract<Led, { did: 'asks' }>): string =>
-  what === 'begin' ? `Have Forge begin on task ${task}` : `Write it under task ${task}`;
+export const asked = ({ what, task, worker }: Extract<Led, { did: 'asks' }>): string =>
+  what === 'begin'
+    ? `Have ${worker === 'beacon' ? 'Beacon' : 'Forge'} begin on task ${task}`
+    : `Write it under task ${task}`;
 
 /** One line under an answer: what it says, and whether it says that something went wrong. */
 export interface Came {
@@ -154,7 +159,11 @@ export function came(led: Led, name: string): Came | null {
     case 'added':
       return { text: `Added as task ${led.task}`, problem: false, task: led.task };
     case 'began':
-      return { text: `Forge began on task ${led.task}`, problem: false, task: led.task };
+      return {
+        text: `${led.worker === 'beacon' ? 'Beacon' : 'Forge'} began on task ${led.task}`,
+        problem: false,
+        task: led.task,
+      };
     case 'not':
       return { text: undone(led, name), problem: true, task: led.task };
     case 'ran':

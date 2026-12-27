@@ -1,13 +1,13 @@
 ---
 name: review
-description: How the second reader of Forge reads a change with few files opened, from the change outwards to what uses it, what to look for in a change that passed its checks, and how sure to be before it lists something.
+description: How the second reader reads a change from Forge or Beacon with few files opened, from the change outwards to what uses it, what to look for in a change that passed its checks, and how sure to be before it lists something.
 ---
 
 # The second reader
 
 Your request says what counts as wrong and sets the rules. This guide says how to read a change with little reading, and how sure to be.
 
-Whatever you list starts another run of Forge, so a finding has to be worth that run. A fault that you miss reaches the owner.
+Whatever you list starts another run of the agent that made the change, so a finding has to be worth that run. A fault that you miss reaches the owner.
 
 ## Read from the change outwards
 

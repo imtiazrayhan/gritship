@@ -12,10 +12,12 @@ import type {
   Priority,
   Ran,
   Task,
+  TaskKind,
   Unanswered,
   Unchanged,
   Unlisted,
   Unrun,
+  Worker,
 } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { currentLocale, useSystemClock } from './locale';
@@ -144,20 +146,35 @@ export function rank(priority: Priority): string {
   return { p1: 'Broken or unsafe', p2: 'Improvement', p3: 'Nice to have' }[priority];
 }
 
+/**
+ * Whether a task is content work (Beacon) or code work (Forge). Mirrors `kindOf` in the engine so
+ * tasks saved before `kind` existed still route Beacon page proposals to Beacon.
+ */
+export function kindOf(task: Pick<Task, 'kind' | 'agent' | 'outside'>): TaskKind {
+  if (task.kind === 'content' || task.kind === 'code') return task.kind;
+  if (task.agent === 'growth' && task.outside !== undefined) return 'content';
+  return 'code';
+}
+
+/** The agent that works on a task: Beacon for content tasks, Forge for code tasks. */
+export const workerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside'>): Worker =>
+  kindOf(task) === 'content' ? 'beacon' : 'forge';
+
 /** Who a task waits for. */
-export function doer(task: Pick<Task, 'auto' | 'by' | 'outside'>): string {
+export function doer(task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agent'>): string {
+  const agent = workerOf(task) === 'beacon' ? 'Beacon' : 'Forge';
   if (task.outside) {
     const read =
       'The agent that filed it had read texts that anybody can write, such as issues or mail.';
     return task.outside.able
-      ? `Forge could do this alone, but it waits for you. ${read} So Helm never gives this task to Forge. Read it first. Then have Forge do it with the button.`
+      ? `${agent} could do this alone, but it waits for you. ${read} So Helm never gives this task to ${agent}. Read it first. Then have ${agent} do it with the button.`
       : `This one needs you. ${read}`;
   }
   // Nobody has judged a task of the user until Helm looked, so it says where it came from.
   if (task.by === 'you') {
-    return task.auto ? 'You added this task. Forge could do it alone.' : 'You added this task.';
+    return task.auto ? `You added this task. ${agent} could do it alone.` : 'You added this task.';
   }
-  return task.auto ? 'Forge could do this alone.' : 'This one needs you.';
+  return task.auto ? `${agent} could do this alone.` : 'This one needs you.';
 }
 
 /**
@@ -209,7 +226,7 @@ export function ending(closed: Closed, zone?: string): string {
 
 /** Who wrote a comment, and when. */
 export function signed(note: Pick<Note, 'at' | 'by'>, zone?: string): string {
-  const who = { helm: 'Helm', forge: 'Forge', you: 'You' }[note.by ?? 'you'];
+  const who = { helm: 'Helm', forge: 'Forge', beacon: 'Beacon', you: 'You' }[note.by ?? 'you'];
   return `${who}, on ${moment(note.at, zone)}`;
 }
 

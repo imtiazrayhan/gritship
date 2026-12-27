@@ -108,7 +108,13 @@ export function watch(
 function atWork(facts: Facts): Doer[] {
   const works = working({ facts, doing: {}, said: {}, posted: {} });
   return [
-    ...FIVE.filter((who) => (who === 'forge' ? works.forge !== null : works[who])),
+    ...FIVE.filter((who) =>
+      who === 'forge'
+        ? works.forge !== null
+        : who === 'beacon'
+          ? works.beacon || works.beaconWork !== null
+          : works[who],
+    ),
     ...(works.own ? [works.own] : []),
   ];
 }

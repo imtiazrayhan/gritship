@@ -7,6 +7,7 @@ import { refusal } from './forging';
 import { Launch } from './Launch';
 import { Give } from './Lead';
 import { Badge, Columns, Head, Panel, Rows, Said, Stats, Two, type Stat } from './Parts';
+import { workerOf } from './planning';
 import { to } from './route';
 import { passed, stopped } from './running';
 import { goes, spare } from './steering';
@@ -24,7 +25,7 @@ export function ForgeScreen({ desk, state }: Screen) {
     <Head
       title="Forge"
       dot="forge"
-      sub="Changes the code for one task on a branch of its own. GritShip then runs the checks."
+      sub="Changes the code for one code task on a branch of its own. GritShip then runs the checks."
     />
   );
   if (!project.repo) {
@@ -46,7 +47,7 @@ export function ForgeScreen({ desk, state }: Screen) {
   ].flatMap((text): Line[] => (text ? [{ text, problem: true }] : []));
 
   const at = tasks.find(({ id }) => id === forge.task);
-  const made = changes(tasks).filter((one) => one !== at);
+  const made = changes(tasks).filter((one) => one !== at && one.forged.worker !== 'beacon');
   const list: Task[] = [...(at ? [at] : []), ...made].slice(0, FIRST);
   const checks = (task: Task): ReactNode => {
     if (task === at) return <Badge tone="violet">Running</Badge>;
@@ -56,9 +57,11 @@ export function ForgeScreen({ desk, state }: Screen) {
   const pull = ({ forged }: Task) =>
     forged?.ok && forged.opened?.ok ? forged.opened.number : null;
 
-  // The screen of the changes counts the same, but for the tasks without a change.
-  const halted = tasks.filter((task) =>
-    ['check', 'release', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
+  // The screen of the changes counts the same for code tasks, plus code tasks that stopped without a change.
+  const halted = tasks.filter(
+    (task) =>
+      workerOf(task) === 'forge' &&
+      ['check', 'release', 'stopped'].includes(standing(task, facts)?.kind ?? ''),
   );
   const numbers: Stat[] =
     board && helm

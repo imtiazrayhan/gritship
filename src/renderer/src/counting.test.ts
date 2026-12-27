@@ -383,4 +383,35 @@ describe('steps', () => {
   it('says that there is no change when Forge left none', () => {
     expect(of(stopped('blocked')).slice(0, 2)).toEqual(['Stopped: bad', 'Not yet: open']);
   });
+
+  it('tracks Beacon working state and Beacon stopped badges alongside Forge', () => {
+    const content = task(2, { kind: 'content' });
+    expect(
+      standing(content, {
+        helm: null,
+        forge: { task: 1, step: 'code' },
+        beacon: {
+          last: null,
+          topics: null,
+          running: false,
+          limits: { run: 3, waiting: 3 },
+          work: { task: 2, step: 'code' },
+        },
+      }),
+    ).toEqual({ kind: 'works', text: 'Beacon is working', tone: 'violet' });
+
+    expect(
+      standing(
+        task(2, {
+          kind: 'content',
+          forged: { ok: false, worker: 'beacon', at: at(20), why: 'blocked', detail: null },
+        }),
+        { helm: null, forge: { task: null, step: null } },
+      ),
+    ).toEqual({ kind: 'stopped', text: 'Beacon stopped', tone: 'amber' });
+
+    expect(steps(content, { task: 1, step: 'code' }, null, { task: 2, step: 'checks' })[1]).toEqual(
+      { name: 'Checks', text: 'Running', state: 'now' },
+    );
+  });
 });

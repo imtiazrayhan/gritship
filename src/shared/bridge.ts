@@ -64,10 +64,12 @@ export interface Bridge {
     edit(name: string, id: number, patch: TaskEdit): Promise<Changed>;
   };
   beacon: {
-    /** How the last run of Beacon ended for a project, and whether one goes on. No AI is asked. */
+    /** How the last run of Beacon ended for a project, whether a scan goes on, and any active content task. No AI is asked. */
     known(name: string): Promise<Beacon>;
     /** Has Beacon run once, on the user's plan, and returns how the run ended. Its tasks are on the board. This can take minutes. */
     run(name: string): Promise<Beacon>;
+    /** Has Beacon write or edit content for one content task, on the user's plan. This can take minutes. */
+    work(name: string, id: number): Promise<Forging>;
   };
   agents: {
     /** The agents of the user's own for a project, how the last run of each ended, and which run now. No AI is asked. */

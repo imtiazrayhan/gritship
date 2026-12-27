@@ -49,6 +49,8 @@ describe('the form for a new task', () => {
         } as unknown as Screen)}
       />,
     );
+    expect(html).toContain('Code (Forge)');
+    expect(html).toContain('Content (Beacon)');
     expect(html).toContain('Forge can do this alone');
     expect(html).toContain('Start Forge immediately after adding');
   });
@@ -61,8 +63,12 @@ describe('add', () => {
     forge = vi.fn(),
     editTask = vi.fn(async () => true),
     repo: string | null = null,
+    beaconWork = vi.fn(),
   ) =>
-    ({ project: { name: 'my shop', repo }, acts: { addTask, forge, editTask } }) as unknown as Desk;
+    ({
+      project: { name: 'my shop', repo },
+      acts: { addTask, forge, beaconWork, editTask },
+    }) as unknown as Desk;
 
   beforeEach(() => vi.stubGlobal('location', { hash: '#/p/my%20shop/tasks/new' }));
   afterEach(() => vi.unstubAllGlobals());
@@ -85,6 +91,21 @@ describe('add', () => {
     expect(editTask).toHaveBeenCalledWith(22, { auto: true });
     expect(forge).toHaveBeenCalledWith(22, 'code');
     expect(location.hash).toBe('#/p/my%20shop/tasks/22');
+  });
+
+  it('starts Beacon immediately when adding a content task on a repo project', async () => {
+    const asked = vi.fn(async () => 23);
+    const forge = vi.fn();
+    const beaconWork = vi.fn();
+    const editTask = vi.fn(async () => true);
+    await add(
+      desk(asked, forge, editTask, 'https://github.com/o/shop', beaconWork),
+      { ...own, kind: 'content' },
+      { auto: true, startForge: true },
+    );
+    expect(editTask).toHaveBeenCalledWith(23, { auto: true });
+    expect(beaconWork).toHaveBeenCalledWith(23);
+    expect(forge).not.toHaveBeenCalled();
   });
 
   it('stays on the form when the task was not added', async () => {

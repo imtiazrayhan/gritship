@@ -183,8 +183,25 @@ describe('the skills of the app', () => {
   // A job that names a skill that is not there runs without one and says nothing. So a folder
   // with a name that no job uses would be a guide that no agent ever gets.
   it('each have the name of a job that asks for one', () => {
-    const jobs = ['radar', 'beacon', 'topics', 'agents', 'forge', 'review', 'signal', 'helm'];
+    const jobs = [
+      'radar',
+      'beacon',
+      'topics',
+      'content',
+      'agents',
+      'forge',
+      'review',
+      'signal',
+      'helm',
+    ];
     expect(names().filter((name) => !jobs.includes(name))).toEqual([]);
+  });
+
+  it('integrates the content creation guide with Beacon content skill and keeps Forge code-only', () => {
+    expect(skill('content')?.files).toHaveProperty('references/content.md');
+    expect(skill('content')?.guide).toContain('references/content.md');
+    expect(skill('forge')?.files).toEqual({});
+    expect(skill('forge')?.guide).not.toContain('references/content.md');
   });
 });
 

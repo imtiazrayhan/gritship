@@ -10,6 +10,7 @@ import type { Checks, Forged, Opened, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
 import { known as activityOf } from './activity';
 import { Later, type Answer, type Job } from './ask';
+import { known as beaconOf, work as workBeacon } from './beacon';
 import { comment, FILES, FOUND, known as boardOf } from './board';
 import { check as shipped, tools as nodeTools } from './check';
 import { keep as tell } from './direct';
@@ -30,6 +31,7 @@ import {
   SHOWN,
   unsound,
   work as begin,
+  workContent as beginContent,
   type Io,
 } from './forge';
 import { ENDS } from './helm';
@@ -3868,5 +3870,161 @@ describe('brief', () => {
     expect(prompt).not.toContain('Comment 9.');
     expect(prompt).toContain('The owner: Comment 10.');
     expect(prompt).toContain('The owner: Comment 29.');
+  });
+});
+
+describe('content tasks on Beacon and concurrent execution with Forge', () => {
+  const contentTask = (id: number, more: Partial<Task> = {}): Task =>
+    old(id, {
+      title: `Write docs guide ${id}`,
+      key: `docs-guide-${id}`,
+      kind: 'content',
+      why: 'Visitors ask how this feature works.',
+      evidence: 'No docs page exists.',
+      todo: 'Write docs/guide.md explaining the feature.',
+      done: 'docs/guide.md exists.',
+      ...more,
+    });
+
+  const writeGuide = (dir: string) => {
+    fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'docs', 'guide.md'), '# Guide\n\nHow it works.\n');
+  };
+
+  it('refuses content tasks in Forge and refuses code tasks in Beacon with kind', async () => {
+    const at = projects([
+      old(1, { kind: 'code' }),
+      contentTask(2),
+      // Legacy Beacon page proposal (no explicit kind field) also routes to Beacon.
+      old(3, { agent: 'growth', auto: false, outside: { able: true } }),
+    ]);
+    const ai = tools();
+    const io = { root: at.root, models, ask: ai.ask, check: checks().check, open: gh().open };
+
+    expect(await work('thing', 2, io)).toEqual({ ok: false, why: 'kind', detail: null });
+    expect(await work('thing', 3, io)).toEqual({ ok: false, why: 'kind', detail: null });
+    expect(await beginContent('thing', 1, io)).toEqual({ ok: false, why: 'kind', detail: null });
+    expect(await workBeacon('thing', 1, io)).toEqual({ ok: false, why: 'kind', detail: null });
+    expect(ai.jobs).toHaveLength(0);
+    expect(fs.existsSync(at.folder(1))).toBe(false);
+    expect(fs.existsSync(at.folder(2))).toBe(false);
+  });
+
+  it('runs Beacon content tasks with the content skill, Beacon directions, and Beacon attribution', async () => {
+    const at = projects([contentTask(2)]);
+    tell(path.join(at.root, 'thing'), 'beacon', 'Keep documentation examples concise.');
+    const ai = tools(writeGuide, {
+      summary: 'Added docs/guide.md.',
+      verify: 'Read docs/guide.md.',
+      blocked: '',
+    });
+
+    const did = await workBeacon('thing', 2, {
+      root: at.root,
+      models,
+      ask: ai.ask,
+      check: checks().check,
+      open: gh().open,
+    });
+
+    expect(did.ok).toBe(true);
+    expect(ai.jobs[0]?.skill).toBe('content');
+    expect(ai.jobs[0]?.prompt).toContain('You are Beacon, an agent of GritShip');
+    expect(ai.jobs[0]?.prompt).toContain('Keep documentation examples concise.');
+
+    const saved = at.task(2);
+    expect(saved?.forged).toMatchObject({
+      ok: true,
+      worker: 'beacon',
+      branch: branchOf(2),
+      files: [{ path: 'docs/guide.md', added: 3, removed: 0 }],
+    });
+    expect(saved?.notes?.at(-1)).toMatchObject({
+      by: 'beacon',
+      text: expect.stringContaining('Added docs/guide.md.'),
+    });
+    expect(activityOf('thing', at.root)).toMatchObject([
+      { did: 'ended', who: 'beacon', task: 2 },
+      { did: 'began', who: 'beacon', task: 2 },
+    ]);
+  });
+
+  it('runs a Beacon content task to completion while Forge is actively working on a code task', async () => {
+    const at = projects([old(1, { kind: 'code' }), contentTask(2)]);
+    let releaseForge!: () => void;
+    const forgeGate = new Promise<void>((resolve) => {
+      releaseForge = resolve;
+    });
+    let forgeEntered!: () => void;
+    const forgeStarted = new Promise<void>((resolve) => {
+      forgeEntered = resolve;
+    });
+
+    const forgeAi = tools(async (dir) => {
+      forgeEntered();
+      await forgeGate;
+      fixLink(dir);
+    });
+    const beaconAi = tools(writeGuide, {
+      summary: 'Created docs/guide.md.',
+      verify: 'Open docs/guide.md.',
+      blocked: '',
+    });
+
+    const forgePromise = work('thing', 1, {
+      root: at.root,
+      models,
+      ask: forgeAi.ask,
+      check: checks().check,
+    });
+
+    await forgeStarted;
+    // Forge is actively running task 1; Beacon is at rest and must not wait for Forge.
+    expect(known('thing', at.root)).toEqual({ task: 1, step: 'code' });
+    expect(beaconOf('thing', at.root).work).toBeUndefined();
+
+    const beaconDone = await workBeacon('thing', 2, {
+      root: at.root,
+      models,
+      ask: beaconAi.ask,
+      check: checks().check,
+      open: gh().open,
+    });
+
+    // Beacon finished task 2 completely while Forge is STILL working on task 1!
+    expect(beaconDone.ok).toBe(true);
+    expect(known('thing', at.root)).toEqual({ task: 1, step: 'code' });
+    expect(beaconOf('thing', at.root).work).toBeUndefined();
+    expect(at.task(2)?.forged).toMatchObject({
+      ok: true,
+      worker: 'beacon',
+      files: [{ path: 'docs/guide.md' }],
+    });
+
+    // Recheck and discard on task 2 also run in Beacon's slot without blocking on Forge.
+    const rechecked = await recheck('thing', 2, { root: at.root, check: checks().check });
+    expect(rechecked.ok).toBe(true);
+
+    // Now let Forge finish task 1.
+    releaseForge();
+    const forgeDone = await forgePromise;
+    expect(forgeDone.ok).toBe(true);
+    expect(known('thing', at.root)).toEqual({ task: null, step: null });
+    expect(at.task(1)?.forged).toMatchObject({ ok: true, files: [{ path: 'README.md' }] });
+    expect(at.task(1)?.forged?.worker).toBeUndefined();
+    expect(at.task(2)?.forged).toMatchObject({ ok: true, worker: 'beacon' });
+
+    // Both Forge and Beacon logged their own began/ended entries.
+    const log = activityOf('thing', at.root);
+    expect(log.some((one) => one.did === 'ended' && one.who === 'forge' && one.task === 1)).toBe(
+      true,
+    );
+    expect(log.some((one) => one.did === 'ended' && one.who === 'beacon' && one.task === 2)).toBe(
+      true,
+    );
+
+    // Discard works on Beacon content task cleanly too.
+    expect(await discard('thing', 2, at.root)).toMatchObject({ ok: true });
+    expect(at.task(2)?.forged).toBeUndefined();
   });
 });

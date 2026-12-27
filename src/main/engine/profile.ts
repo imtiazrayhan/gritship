@@ -49,13 +49,13 @@ export const AGENTS: readonly Agent[] = [
   {
     id: 'coder',
     name: 'Forge',
-    does: 'Takes a task, changes the code in the repo, runs the checks of the project, and releases the change.',
+    does: 'Takes a code task, changes the code in the repo, runs the checks of the project, and releases the change.',
     when: 'It fits when the repository holds the code of the product. Name the checks that you saw, such as tests, a linter or a build, or say that you saw none.',
   },
   {
     id: 'growth',
     name: 'Beacon',
-    does: 'Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.',
+    does: 'Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks.',
     when: 'It fits when the product has public pages that people could find through a search engine.',
   },
   {

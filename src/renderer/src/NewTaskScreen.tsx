@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { Own, Priority } from '../../shared/board';
+import type { Own, Priority, TaskKind } from '../../shared/board';
 import type { Desk, Screen } from './desk';
 import { Head, Panel, Said } from './Parts';
 import { rank, refused } from './planning';
@@ -7,8 +7,12 @@ import { to } from './route';
 import './tasks.css';
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
+const KINDS: readonly { value: TaskKind; label: string }[] = [
+  { value: 'code', label: 'Code (Forge)' },
+  { value: 'content', label: 'Content (Beacon)' },
+];
 
-/** Adds a task of the user, optionally marks it Forge-ready and starts Forge, and opens it. */
+/** Adds a task of the user, optionally marks it ready and starts Forge (code) or Beacon (content), and opens it. */
 export async function add(
   { project, acts }: Desk,
   own: Own,
@@ -20,7 +24,10 @@ export async function add(
   if (project.repo && (options.auto || options.startForge)) {
     await acts.editTask(id, { auto: true });
   }
-  if (options.startForge && project.repo) acts.forge(id, 'code');
+  if (options.startForge && project.repo) {
+    if (own.kind === 'content') acts.beaconWork(id);
+    else acts.forge(id, 'code');
+  }
   // The user can be on another screen by now, and stays there.
   if (location.hash === here) location.hash = to(project.name, { on: 'task', id });
 }
@@ -30,18 +37,18 @@ export function NewTaskScreen({ desk, state }: Screen) {
   const [title, setTitle] = useState('');
   const [todo, setTodo] = useState('');
   const [priority, setPriority] = useState<Priority>('p2');
+  const [kind, setKind] = useState<TaskKind>('code');
   const [auto, setAuto] = useState(false);
   const [startNow, setStartNow] = useState(false);
   const why = state.said.task;
   const hasRepo = Boolean(desk.project.repo);
+  const worker = kind === 'content' ? 'Beacon' : 'Forge';
 
   const send = (event: FormEvent) => {
     event.preventDefault();
-    void add(
-      desk,
-      { title, todo, priority },
-      { auto: hasRepo && auto, startForge: hasRepo && startNow },
-    );
+    const own: Own =
+      hasRepo && kind === 'content' ? { title, todo, priority, kind } : { title, todo, priority };
+    void add(desk, own, { auto: hasRepo && auto, startForge: hasRepo && startNow });
   };
 
   return (
@@ -83,30 +90,46 @@ export function NewTaskScreen({ desk, state }: Screen) {
             ))}
           </select>
           {hasRepo && (
-            <div className="task-options">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={auto || startNow}
-                  onChange={(event) => {
-                    setAuto(event.target.checked);
-                    if (!event.target.checked) setStartNow(false);
-                  }}
-                />
-                <span>Forge can do this alone</span>
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={startNow}
-                  onChange={(event) => {
-                    setStartNow(event.target.checked);
-                    if (event.target.checked) setAuto(true);
-                  }}
-                />
-                <span>Start Forge immediately after adding</span>
-              </label>
-            </div>
+            <>
+              <label htmlFor="own-kind">Type</label>
+              <select
+                id="own-kind"
+                value={kind}
+                onChange={(event) =>
+                  setKind(KINDS.find((one) => one.value === event.target.value)?.value ?? 'code')
+                }
+              >
+                {KINDS.map((one) => (
+                  <option key={one.value} value={one.value}>
+                    {one.label}
+                  </option>
+                ))}
+              </select>
+              <div className="task-options">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={auto || startNow}
+                    onChange={(event) => {
+                      setAuto(event.target.checked);
+                      if (!event.target.checked) setStartNow(false);
+                    }}
+                  />
+                  <span>{`${worker} can do this alone`}</span>
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={startNow}
+                    onChange={(event) => {
+                      setStartNow(event.target.checked);
+                      if (event.target.checked) setAuto(true);
+                    }}
+                  />
+                  <span>{`Start ${worker} immediately after adding`}</span>
+                </label>
+              </div>
+            </>
           )}
           <div className="row">
             <button
@@ -114,7 +137,7 @@ export function NewTaskScreen({ desk, state }: Screen) {
               className="button primary"
               disabled={state.doing.task !== undefined || !title.trim()}
             >
-              {hasRepo && startNow ? 'Add & start Forge' : 'Add the task'}
+              {hasRepo && startNow ? `Add & start ${worker}` : 'Add the task'}
             </button>
           </div>
         </form>

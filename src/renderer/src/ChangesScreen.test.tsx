@@ -138,8 +138,8 @@ describe('ChangesScreen', () => {
   });
 
   it('says that there is no change, and not before the board is there', () => {
-    expect(drawn({ board: { tasks: [] } })).toContain('Forge made no change yet.');
-    expect(drawn({ board: null })).not.toContain('Forge made no change yet.');
+    expect(drawn({ board: { tasks: [] } })).toContain('No change has been made yet.');
+    expect(drawn({ board: null })).not.toContain('No change has been made yet.');
     expect(drawn({ board: null })).toContain('Changes</h1>');
     expect(drawn({ board: null }, { said: { radar: 'It broke.' } })).toContain(
       '<p class="note problem">It broke.</p>',

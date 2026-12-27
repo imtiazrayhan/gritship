@@ -3233,3 +3233,124 @@ describe('pauseAll', () => {
     expect(pauseAll(root)).toBe(0);
   });
 });
+
+describe('content task routing and concurrent dispatch in Helm', () => {
+  const codeTask = (id: number, more: Partial<Task> = {}) =>
+    old(id, { auto: true, kind: 'code', ...more });
+  const contentTask = (id: number, more: Partial<Task> = {}) =>
+    old(id, { auto: true, kind: 'content', ...more });
+
+  it('picks only code tasks for Forge and only content tasks for Beacon', () => {
+    const tasks = [
+      contentTask(1, { priority: 'p1' }),
+      codeTask(2, { priority: 'p2' }),
+      old(3, { agent: 'growth', auto: true, priority: 'p1', outside: { able: true } }),
+    ];
+    expect(pick(tasks, [], 'code')?.id).toBe(2);
+    expect(pick(tasks)?.id).toBe(2);
+    expect(pick(tasks, [], 'content')?.id).toBe(1);
+    expect(pick([codeTask(2)], [], 'content')).toBeNull();
+    expect(pick([contentTask(1)], [], 'code')).toBeNull();
+  });
+
+  it('assigns auto content tasks to Beacon when Beacon autopilot is on, and not when off', async () => {
+    const root = projects();
+    putBoard(root, [contentTask(1)]);
+    turn('thing', true, root);
+    turnForge('thing', true, root);
+
+    const forgeMock = smith(root);
+    const beaconMock = smith(root, change({ worker: 'beacon' }));
+    const scanDone = {
+      last: ranAt(1),
+      topics: null,
+      running: false,
+      limits: PAGES,
+    };
+    const io = {
+      root,
+      models: both,
+      ask: tools({ tasks: [] }).ask,
+      radar: radar(root).start,
+      beacon: () => Promise.resolve(scanDone),
+      forge: forgeMock.start,
+      beaconWork: beaconMock.start,
+      now,
+    };
+
+    // With Beacon autopilot off, Helm does not assign content tasks to Beacon (or Forge).
+    await round('thing', io);
+    expect(forgeMock.got).toEqual([]);
+    expect(beaconMock.got).toEqual([]);
+
+    // Keep Beacon's SEO scan fresh so this round tests content assignment directly.
+    fs.writeFileSync(
+      path.join(root, 'thing', 'growth.json'),
+      JSON.stringify({ last: ranAt(1), topics: null }),
+    );
+    turnBeacon('thing', true, root);
+
+    const after = await round('thing', io);
+    expect(forgeMock.got).toEqual([]);
+    expect(beaconMock.got).toEqual([1]);
+    expect(after.rounds[0]?.content).toEqual({ ok: true, task: 1, end: 'waits' });
+    expect(after.rounds[0]?.forge).toBeNull();
+    expect(after.content).toMatchObject({ on: true, today: 1, next: null });
+  });
+
+  it('dispatches Forge code work and Beacon content work concurrently, even if Forge is busy', async () => {
+    const root = projects();
+    putBoard(root, [codeTask(1), contentTask(2)]);
+    fs.writeFileSync(
+      path.join(root, 'thing', 'growth.json'),
+      JSON.stringify({ last: ranAt(1), topics: null }),
+    );
+    turn('thing', true, root);
+    turnForge('thing', true, root);
+    turnBeacon('thing', true, root);
+
+    const forgeGate = held<Forging>();
+    let beaconRanWhileForgePending = false;
+    let forgeResolved = false;
+
+    const after = await round('thing', {
+      root,
+      models: both,
+      ask: tools({ tasks: [] }).ask,
+      radar: radar(root).start,
+      forge: () => forgeGate.promise,
+      beaconWork: (name, id) => {
+        beaconRanWhileForgePending = !forgeResolved;
+        const noted = forged(name, id, change({ worker: 'beacon' }), '', root, 'beacon');
+        if (!noted.ok) throw new Error('Could not write board.');
+        // Release Forge after Beacon has already started and finished!
+        forgeResolved = true;
+        const forgeNoted = forged(name, 1, change(), '', root, 'forge');
+        if (!forgeNoted.ok) throw new Error('Could not write board.');
+        forgeGate.end({ ok: true, board: forgeNoted.board });
+        return Promise.resolve({ ok: true, board: noted.board });
+      },
+      now,
+    });
+
+    expect(beaconRanWhileForgePending).toBe(true);
+    expect(after.rounds[0]?.forge).toEqual({ ok: true, task: 1, end: 'waits' });
+    expect(after.rounds[0]?.content).toEqual({ ok: true, task: 2, end: 'waits' });
+
+    // Even if Forge refuses as busy on another code task, Beacon still picks up the next content task.
+    putBoard(root, [codeTask(3), contentTask(4)]);
+    const beaconOnly = smith(root, change({ worker: 'beacon' }));
+    const second = await round('thing', {
+      root,
+      models: both,
+      ask: tools({ tasks: [] }).ask,
+      radar: radar(root).start,
+      forge: () => Promise.resolve(off('busy', '1')),
+      beaconWork: beaconOnly.start,
+      now,
+    });
+    expect(second.rounds[0]?.forge).toBeNull();
+    expect(second.rounds[0]?.content).toEqual({ ok: true, task: 4, end: 'waits' });
+    expect(beaconOnly.got).toEqual([4]);
+  });
+});

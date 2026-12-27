@@ -267,7 +267,7 @@ describe('OverviewScreen', () => {
       ['#/p/thing/agents/helm', 'Helm', 'Team lead', 'Looks again in 6 minutes'],
       ['#/p/thing/agents/radar', 'Radar', 'QA &amp; security', 'Failed yesterday'],
       ['#/p/thing/agents/forge', 'Forge', 'Code &amp; PRs', 'Task 14', 'Working'],
-      ['#/p/thing/agents/beacon', 'Beacon', 'SEO &amp; pages', 'Did not run yet'],
+      ['#/p/thing/agents/beacon', 'Beacon', 'SEO &amp; content', 'Did not run yet'],
       ['#/p/thing/agents/signal', 'Signal', 'Outreach', 'Did not run yet'],
       ['#/p/thing/agents/2', 'Issue &lt;reader&gt;', 'Did not run yet'],
     ]);
@@ -316,7 +316,7 @@ describe('OverviewScreen', () => {
   });
 
   it('draws the pushes of the last 14 days', () => {
-    const html = part(drawn(), 'Changes pushed by Forge');
+    const html = part(drawn(), 'Changes pushed');
     expect(html).toContain('12 to 25 December');
     expect(html).toContain(
       '3 changes pushed from 12 to 25 December: 1 on 16 December, 1 on 23 December, 1 on 25 December',
@@ -326,9 +326,7 @@ describe('OverviewScreen', () => {
   it('says in one line of each list that it is empty', () => {
     const html = drawn({ board: { tasks: [], limits: { open: 40, run: 5 } }, log: [] });
     expect(part(html, 'Waiting for you')).toContain('Nothing waits for you.');
-    expect(part(html, 'Changes pushed by Forge')).toContain(
-      'Forge pushed no change in the last 14 days.',
-    );
+    expect(part(html, 'Changes pushed')).toContain('No change was pushed in the last 14 days.');
     expect(part(html, 'Latest activity')).toContain('The agents did nothing in this project yet.');
     expect(html).not.toContain('Show all activity');
   });
@@ -337,7 +335,7 @@ describe('OverviewScreen', () => {
     const html = drawn({}, {}, { ...repo, repo: null, site: 'https://thing.example/' });
     expect(html).not.toContain('Changes this week');
     expect(html).not.toContain('Tasks for Forge today');
-    expect(html).not.toContain('Changes pushed by Forge');
+    expect(html).not.toContain('Changes pushed');
     expect(html).toContain('No repo to work on');
   });
 
@@ -401,7 +399,7 @@ describe('OverviewScreen in the first run of a new project', () => {
     expect(titles(html)).toEqual([
       'First run',
       'Waiting for you',
-      'Changes pushed by Forge',
+      'Changes pushed',
       'Latest activity',
     ]);
     expect(rows(part(html, 'First run')).map(([, ...cells]) => cells)).toEqual([

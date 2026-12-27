@@ -141,4 +141,30 @@ describe('the screen of Beacon', () => {
     }
     expect(drawn(known, { said: { beacon: 'It broke.' } }).split('It broke.')).toHaveLength(2);
   });
+
+  it('shows active content work and latest Beacon content changes on the Beacon screen', () => {
+    const contentTask = task(20, {
+      kind: 'content',
+      title: 'Write onboarding guide',
+      forged: {
+        ok: true,
+        worker: 'beacon',
+        at: at('12:00'),
+        by: 'claude',
+        branch: 'gritship/task-20',
+        folder: '~/work/task-20',
+        files: [{ path: 'docs/onboarding.md', added: 20, removed: 0 }],
+        more: 0,
+      },
+    });
+    const html = drawn({
+      ...known,
+      board: { ...board, tasks: [...board.tasks, contentTask] },
+      beacon: { ...known.beacon, work: { task: 20, step: 'code' } },
+    });
+
+    expect(numbers(html)[0]).toEqual(['Working on', 'Task 20', 'An AI writes the content']);
+    expect(html).toContain('Latest content changes');
+    expect(html).toContain('Write onboarding guide');
+  });
 });

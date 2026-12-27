@@ -1,19 +1,11 @@
 ---
 name: forge
-description: How Forge does a task with little reading. For code, how to find what a change touches, change all of it at once, and pass checks that it cannot run. For the words that visitors of a product read, the file references/content.md.
+description: How Forge does a code task with little reading: how to find what a change touches, change all of it at once, and pass checks that it cannot run.
 ---
 
 # Forge
 
-First say what kind of task you have. It decides whether you read one more file.
-
-**A writing task.** Its main work is words that visitors of the product read: a new page, a blog post, a docs page, new text for a page, or the title and the description of a page. Read `references/content.md` before you write a word, and work by it. It says how to write a page that a reader can act on, that a search engine can place, and that an AI answer can quote without getting it wrong. It also says when to stop.
-
-**A code task.** Everything else: a bug, a feature, a test, a setting, a link that leads nowhere, a tag that is missing. Do not read that file: it would cost the owner usage and help with nothing. Work by the rest of this guide.
-
-A task that has both, such as a feature with its docs page: read the file when you come to the words.
-
-When you are asked to correct a change that you made, read the file only if the words are what you have to correct.
+You handle code tasks: bugs, features, tests, settings, broken links, missing tags, sitemap or robots code, and structured data markup.
 
 ## Find what the task touches, and read only that
 

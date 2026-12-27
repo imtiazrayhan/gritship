@@ -113,7 +113,7 @@ export function OverviewScreen({
           ? ('helm' as const)
           : stands.kind === 'approval' || stands.kind === 'owner'
             ? filer(task, tasks)
-            : ('forge' as const);
+            : (task.forged?.worker ?? ('forge' as const));
       return {
         key: `task-${task.id}`,
         href: to(project.name, { on: 'task', id: task.id }),
@@ -169,6 +169,7 @@ export function OverviewScreen({
     works.helm ||
     works.radar ||
     works.beacon ||
+    works.beaconWork !== null ||
     works.signal ||
     works.own !== null ||
     state.facts.forge.task !== null;
@@ -248,16 +249,14 @@ export function OverviewScreen({
                 </Panel>
                 {project.repo && (
                   <Panel
-                    title="Changes pushed by Forge"
+                    title="Changes pushed"
                     right={span(days[0]?.day ?? 0, days.at(-1)?.day ?? 0)}
                   >
                     {days.some(({ count }) => count) ? (
                       <Chart days={days} />
                     ) : (
                       board &&
-                      log && (
-                        <p className="body note">Forge pushed no change in the last 14 days.</p>
-                      )
+                      log && <p className="body note">No change was pushed in the last 14 days.</p>
                     )}
                   </Panel>
                 )}

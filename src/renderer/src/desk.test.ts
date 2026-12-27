@@ -65,7 +65,7 @@ function app(more: Record<string, Record<string, unknown>> = {}) {
     },
     helm: { known: of(helm), round: of(helm) },
     forge: { known: of({ task: null, step: null }) },
-    beacon: { known: of(beacon), run: of(beacon) },
+    beacon: { known: of(beacon), run: of(beacon), work: of({ ok: true, board: board(['One']) }) },
     signal: { known: of(null) },
     agents: { known: of(null) },
     activity: { known: of([]) },
@@ -1070,5 +1070,30 @@ describe('openDesk', () => {
 
     stop();
     expect(unsub).toHaveBeenCalledOnce();
+  });
+
+  it('runs Beacon content work independently of Forge without touching facts.forge', async () => {
+    const work = vi.fn(() => Promise.resolve({ ok: true, board: board(['One', 'Two']) }));
+    const forgeKnown = vi.fn(() => Promise.resolve({ task: 1, step: 'code' as const }));
+    const desk = openDesk(project, app({ forge: { known: forgeKnown }, beacon: { work } }));
+    desk.listen(() => {});
+    await settle();
+
+    expect(desk.now().facts.forge).toEqual({ task: 1, step: 'code' });
+    desk.acts.beaconWork(2);
+    // Optimistically marks Beacon working on task 2 while Forge remains on task 1.
+    expect(desk.now().facts.beacon?.work).toEqual({ task: 2, step: 'code' });
+    expect(desk.now().facts.forge).toEqual({ task: 1, step: 'code' });
+    await settle();
+    expect(work).toHaveBeenCalledWith('thing', 2);
+
+    // Refusals use Beacon wording.
+    work.mockResolvedValueOnce({ ok: false, why: 'kind', detail: null } as never);
+    desk.acts.beaconWork(1);
+    await settle();
+    expect(desk.now().said.task).toEqual({
+      at: 1,
+      text: 'This is a code task. Forge handles code tasks, not Beacon.',
+    });
   });
 });

@@ -193,4 +193,32 @@ describe('what a run added', () => {
     ] as Draft[];
     expect(drafted(drafts, at(25)).map(({ id }) => id)).toEqual([1]);
   });
+
+  it('names Beacon for Beacon content starts, approvals, and kind refusals', () => {
+    expect(came({ did: 'began', task: 4, worker: 'beacon' }, 'Beacon')).toEqual({
+      text: 'Beacon began on task 4',
+      problem: false,
+      task: 4,
+    });
+    expect(asked({ did: 'asks', what: 'begin', task: 4, worker: 'beacon' })).toBe(
+      'Have Beacon begin on task 4',
+    );
+    expect(
+      came(
+        {
+          did: 'not',
+          what: 'begin',
+          task: 4,
+          worker: 'forge',
+          why: 'kind',
+          detail: null,
+        },
+        'Forge',
+      ),
+    ).toEqual({
+      text: 'Forge did not begin on task 4. This is a content task. Beacon handles content tasks, not Forge.',
+      problem: true,
+      task: 4,
+    });
+  });
 });

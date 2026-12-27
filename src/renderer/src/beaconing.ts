@@ -117,7 +117,7 @@ export function seeks({ ai, board, limits }: Pick<Now, 'ai' | 'board' | 'limits'
   if (open >= limits.waiting) {
     return `${then}, but not now. ${pages(open)} that it proposed ${open === 1 ? 'is' : 'are'} open on the list. It looks again when fewer than ${limits.waiting} are open.`;
   }
-  return `${then}. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most ${pages(limits.run)} to the list. Each one is a task that waits for you: Forge writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.`;
+  return `${then}. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most ${pages(limits.run)} to the list. Each one is a task that waits for you: Beacon writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.`;
 }
 
 /** Why a run of Beacon added nothing. */

@@ -69,8 +69,10 @@ export interface Round {
   signal: Sought | null;
   /** The runs of the agents of the owner that Helm started, one after the other. Empty when it started none. */
   agents: Started[];
-  /** The task that Helm gave Forge. Null when it gave none. */
+  /** The code task that Helm gave Forge. Null when it gave none. */
   forge: Given | null;
+  /** The content task that Helm gave Beacon. Omitted when it gave none. */
+  content?: Given | null;
 }
 
 /** The numbers that Helm works by, so that the screen can say them. */
@@ -197,6 +199,11 @@ export interface Helm {
    */
   agents: { id: number; next: Due }[];
   forge: Giving;
+  /**
+   * Whether Helm gives Beacon content tasks for this project by itself, and what comes next.
+   * Controlled by Beacon's autopilot switch. Present when relevant on repo projects.
+   */
+  content?: Giving;
   pace: Pace;
   /** There only while the first run of a new project goes on, waits for its turn, or is asked about. */
   first?: First;

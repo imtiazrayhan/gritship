@@ -1,12 +1,19 @@
+import type { ReactNode } from 'react';
+import type { Task } from '../../shared/board';
 import { AgentScreen } from './AgentScreen';
 import { halt, offer, told, type Line, type Now } from './beaconing';
+import { changes } from './counting';
 import { working, type Screen } from './desk';
 import { Every } from './Lead';
-import type { Stat } from './Parts';
+import { Badge, Panel, Rows, Two, type Stat } from './Parts';
 import { blocked } from './reading';
-import { listed, nextOf, parted } from './running';
+import { to } from './route';
+import { listed, nextOf, parted, passed } from './running';
+import { goes } from './steering';
 import { when } from './telling';
 import './agents.css';
+
+const FIRST = 5;
 
 /** The agent that finds search improvements and proposes new pages: its runs, its switch, and the button that has it run. */
 export function BeaconScreen({ desk, state, ai }: Screen) {
@@ -43,9 +50,33 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
   const topics = beacon?.topics;
   // A look for new pages belongs to the last run when it came after the check of that run.
   const pages = last?.ok && topics?.ok && topics.at >= last.at ? topics.added : 0;
-  const theirs = (board?.tasks ?? []).filter(({ agent, closed }) => agent === 'growth' && !closed);
+  const tasks = board?.tasks ?? [];
+  const theirs = tasks.filter(({ agent, closed }) => agent === 'growth' && !closed);
+  const work = beacon?.work ?? null;
+  const workingTask = work?.task != null ? tasks.find(({ id }) => id === work.task) : undefined;
+  const made = changes(tasks).filter(
+    (one) => one !== workingTask && one.forged.worker === 'beacon',
+  );
+  const contentList: Task[] = [...(workingTask ? [workingTask] : []), ...made].slice(0, FIRST);
+  const checks = (task: Task): ReactNode => {
+    if (task === workingTask) return <Badge tone="violet">Running</Badge>;
+    const [text, wrong] = passed(task.forged?.ok ? task.forged.checks : undefined);
+    return wrong ? <Badge tone="amber">{text}</Badge> : text;
+  };
+  const pull = ({ forged }: Task) =>
+    forged?.ok && forged.opened?.ok ? forged.opened.number : null;
+
   const numbers: Stat[] = now
     ? [
+        ...(work?.task != null
+          ? [
+              {
+                name: 'Working on',
+                value: `Task ${work.task}`,
+                words: goes(work.step, 'beacon'),
+              },
+            ]
+          : []),
         {
           name: 'Last run',
           value: last ? when(last.at) : 'Never',
@@ -70,10 +101,32 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       state={state}
       who="beacon"
       name="Beacon"
-      sub="Finds search improvements for pages that already exist, proposes pages that the product lacks, and adds both as tasks."
+      sub="Finds search improvements, proposes missing pages, and writes or edits content for content tasks."
       numbers={numbers}
       said={[...open, ...faults]}
       more={more}
+      below={
+        contentList.length > 0 && (
+          <Panel title="Latest content changes">
+            <Rows
+              head={['Change', 'Checks', 'Pull request']}
+              cols="minmax(0, 1fr) 144px 88px"
+              items={contentList.map((task) => ({
+                key: task.id,
+                href: to(project.name, { on: 'task', id: task.id }),
+                cells: [
+                  <Two key="change" title={task.title} sub={`Task ${task.id}`} />,
+                  checks(task),
+                  pull(task),
+                ],
+              }))}
+            />
+            <a className="foot" href={to(project.name, { on: 'changes' })}>
+              Show all changes
+            </a>
+          </Panel>
+        )
+      }
       action={
         <button
           type="button"

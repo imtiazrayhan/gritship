@@ -3,7 +3,7 @@
 // Then the app asks the autocomplete of a search engine what people type after those words, in
 // suggest.ts. Then an AI that can search the web, and can do nothing else, chooses among the
 // phrases, looks at what a search engine shows for them, and proposes pages. Each proposal is a
-// task on the board that waits for the owner, and Forge writes the page from it.
+// content task on the board that waits for the owner, and Beacon writes the page from it.
 //
 // Nothing here gives a number: no free source says how many people search for a phrase. So the
 // agent is told that it does not know that, and what it can know instead.
@@ -161,8 +161,9 @@ export function brief(
       '- Skip every page that the board names, also in other words: one that is open, one that is done, and one that the owner does not want.',
       `- At most ${room === 1 ? 'one task' : `${room} tasks`}, the most promising first.`,
       '- p2 is a page for a phrase where the search showed no page that answers the searcher well. Every other page is p3. None is p1: a page that is missing is not broken.',
+      '- kind is always "content": Beacon writes the page from this task.',
       code
-        ? '- auto is true when a writer could write the page from the repository of the product alone. It is false when the page needs something that only the owner has: a decision, a result, a number, a picture or a story.'
+        ? '- auto is true when Beacon could write the page from the repository of the product alone. It is false when the page needs something that only the owner has: a decision, a result, a number, a picture or a story.'
         : '- There is no repository here that a writer could change, so auto is false for every task.',
       ...rulesFor(given),
       noPackage(given),
@@ -170,7 +171,7 @@ export function brief(
     ].join('\n'),
     [
       'Your answer has three parts.',
-      '- tasks: for each task its title (the page to write, in at most 100 letters), key (a short name for the need that the page answers, which stays the same, in lower-case words with hyphens), priority, auto, why (who searches for this, what they want, and why this product can answer them), evidence (the phrases as people type them, and what a search showed for them), todo (for the writer: the kind of page, the question that its opening answers, what else such a searcher wants to know, as questions, the other phrases for the same need, and what of the product the page shows) and done (how to tell from the files of the product that the page is there and does its job).',
+      '- tasks: for each task its title (the page to write, in at most 100 letters), key (a short name for the need that the page answers, which stays the same, in lower-case words with hyphens), priority, kind ("content"), auto, why (who searches for this, what they want, and why this product can answer them), evidence (the phrases as people type them, and what a search showed for them), todo (for the writer: the kind of page, the question that its opening answers, what else such a searcher wants to know, as questions, the other phrases for the same need, and what of the product the page shows) and done (how to tell from the files of the product that the page is there and does its job).',
       '- summary: one plain sentence of at most 200 letters on what you found.',
       '- blocked: empty when you could search. When the search tool gave you nothing at all, one sentence that says what stopped you.',
     ].join('\n'),

@@ -127,6 +127,10 @@ function world(root: string, value: unknown = says('It counts each visit once.')
       started.push(['forge', name, id]);
       return forging ?? Promise.resolve({ ok: true, board: boardOf(name, root) });
     },
+    beaconWork: (name, id) => {
+      started.push(['beaconWork', name, id]);
+      return forging ?? Promise.resolve({ ok: true, board: boardOf(name, root) });
+    },
     now: () => new Date(Date.parse('2026-12-26T10:00:00.000Z') + 1000 * tick++),
   };
   return {
@@ -688,6 +692,8 @@ describe('what an agent is asked in a chat', () => {
     const site = { ...project, name: 'example.com', repo: null, site: 'https://www.example.com' };
 
     expect(open('radar', project)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
+    expect(open('beacon', project)).toEqual(['answer', 'keep', 'run', 'note', 'task', 'begin']);
+    expect(open('beacon', site)).toEqual(['answer', 'keep', 'run', 'note', 'task']);
     expect(open('forge', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
     expect(open('helm', project)).toEqual(['answer', 'keep', 'note', 'task', 'begin']);
     expect(open('helm', site)).toEqual(['answer', 'keep', 'note', 'task']);
@@ -748,5 +754,56 @@ describe('what an agent is asked in a chat', () => {
     expect(names('Begin on task 120.', 12)).toBe(false);
     expect(names('Raise the limit to 12.', 12)).toBe(false);
     expect(names('Close tasks 12 and 13', 13)).toBe(false);
+  });
+
+  it('routes content tasks to Beacon and code tasks to Forge from Beacon, Helm, and Forge chats', async () => {
+    const root = projects();
+    fs.writeFileSync(
+      path.join(root, 'thing', 'board.json'),
+      JSON.stringify({
+        tasks: [old(1, { kind: 'code' }), old(2, { kind: 'content' })],
+        last: null,
+      }),
+    );
+
+    // Beacon chat starts content task 2 via beaconWork.
+    const beaconRun = world(root, says('Starting Beacon on task 2.', 'begin', 2));
+    const afterBeacon = await said(root, { who: 'beacon' }, 'Write task 2 now.', beaconRun.io);
+    expect(beaconRun.started).toEqual([['beaconWork', 'thing', 2]]);
+    expect(last(afterBeacon, 1)).toMatchObject({
+      led: { did: 'began', task: 2, worker: 'beacon' },
+    });
+
+    // Helm chat routes content task 2 to beaconWork and code task 1 to forge.
+    const helmContent = world(root, says('Starting Beacon on task 2.', 'begin', 2));
+    const afterHelmContent = await said(
+      root,
+      { who: 'helm' },
+      'Have Beacon do task 2.',
+      helmContent.io,
+    );
+    expect(helmContent.started).toEqual([['beaconWork', 'thing', 2]]);
+    expect(last(afterHelmContent, 2)).toMatchObject({
+      led: { did: 'began', task: 2, worker: 'beacon' },
+    });
+
+    const helmCode = world(root, says('Starting Forge on task 1.', 'begin', 1));
+    const afterHelmCode = await said(root, { who: 'helm' }, 'Have Forge do task 1.', helmCode.io);
+    expect(helmCode.started).toEqual([['forge', 'thing', 1]]);
+    expect(last(afterHelmCode, 3)).toMatchObject({ led: { did: 'began', task: 1 } });
+
+    // Forge chat refuses content task 2 when forge returns kind.
+    const forgeRefuse = world(root, says('Starting on task 2.', 'begin', 2));
+    forgeRefuse.forge(Promise.resolve({ ok: false, why: 'kind', detail: null }));
+    const afterForge = await said(root, { who: 'forge' }, 'Do task 2.', forgeRefuse.io);
+    expect(last(afterForge, 4)).toMatchObject({
+      led: {
+        did: 'not',
+        what: 'begin',
+        task: 2,
+        why: 'kind',
+        detail: null,
+      },
+    });
   });
 });

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Agents } from '../../shared/agents';
 import type { Beacon } from '../../shared/beacon';
-import type { Board, Ran, Task } from '../../shared/board';
+import type { Board, Ran, Task, Worker } from '../../shared/board';
 import type {
   Chat,
   Chats,
@@ -30,9 +30,21 @@ import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { engineFor, isRecord, Later, type Answer, type Job } from './ask';
 import { known as beaconOf, run as runBeacon } from './beacon';
-import { able, add, comment, data, known as boardOf, lines, NAMED, object, text } from './board';
+import {
+  able,
+  add,
+  comment,
+  data,
+  kindOf,
+  known as boardOf,
+  lines,
+  NAMED,
+  object,
+  text,
+  workerOf,
+} from './board';
 import { aim, block, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
-import { endOf, known as forgeOf, work } from './forge';
+import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot, refresh } from './project';
 import { radar } from './radar';
@@ -97,11 +109,12 @@ const UNDONE: readonly Undone[] = [
   'long',
   'full',
   'failed',
-  // The reasons of Forge, which the others do not name.
+  // The reasons of Forge and Beacon work, which the others do not name.
   'unknown',
   'repo',
   'closed',
   'owner',
+  'kind',
   'ai',
   'fetch',
 ];
@@ -112,14 +125,20 @@ const WHATS = ['keep', 'run', 'note', 'add', 'begin'] as const;
 function ledOf(value: unknown): Led | null {
   if (!isRecord(value)) return null;
   const { did, task } = value;
+  const worker = value['worker'] === 'beacon' ? ({ worker: 'beacon' } as const) : {};
   if (did === 'kept') return { did };
   if (did === 'ran') return isDate(value['ended']) ? { did, ended: value['ended'] } : { did };
-  if (did === 'noted' || did === 'added' || did === 'began') {
+  if (did === 'noted' || did === 'added') {
     return count(task) ? { did, task } : null;
+  }
+  if (did === 'began') {
+    return count(task) ? { did, task, ...worker } : null;
   }
   if (did === 'asks') {
     const what = value['what'];
-    return count(task) && (what === 'begin' || what === 'note') ? { did, what, task } : null;
+    return count(task) && (what === 'begin' || what === 'note')
+      ? { did, what, task, ...(what === 'begin' ? worker : {}) }
+      : null;
   }
   if (did === 'not') {
     const what = WHATS.find((one) => one === value['what']);
@@ -131,6 +150,7 @@ function ledOf(value: unknown): Led | null {
       task: count(task) ? task : null,
       why,
       detail: short(String(value['detail'] ?? '')),
+      ...(what === 'begin' ? worker : {}),
     };
   }
   return null;
@@ -254,21 +274,23 @@ const AGENT = 'an agent of GritShip, a Mac app that gives a product a team of AI
 const ROLES: Record<Ours, string> = {
   helm: `You are Helm, ${AGENT}. You lead the other agents, and you keep the board of tasks in order for the owner of the product.`,
   radar: `You are Radar, ${AGENT}. In a run you look at the product as it is now, decide what is worth doing next, and write each thing down as a task.`,
-  forge: `You are Forge, ${AGENT}. When you are given a task, you change the code in the repo, run the checks of the project, and hand the change to the owner.`,
-  beacon: `You are Beacon, ${AGENT}. In a run you look at the pages that the product has, find what keeps a search engine from finding them or from understanding them, and write each thing down as a task.`,
+  forge: `You are Forge, ${AGENT}. When you are given a code task, you change the code in the repo, run the checks of the project, and hand the change to the owner.`,
+  beacon: `You are Beacon, ${AGENT}. In a run you look at the pages that the product has, find what keeps a search engine from finding them or from understanding them, propose missing pages, and write each thing down as a task. When you are given a content task, you write or edit the content in the repo, run the checks of the project, and hand the change to the owner.`,
   signal: `You are Signal, ${AGENT}. In a run you find people whose site could link to the product, or whose own product fits together with it, and draft one email for each. The owner sends it.`,
 };
 
 /**
  * What a message can lead to in a chat with this agent. Forge has no run of its own: it works on
- * a task. Helm has none either: it does its rounds by the clock, and by its own button. Only
- * Forge, and Helm who leads it, have Forge begin, and only where there is code.
+ * a code task. Helm has none either: it does its rounds by the clock, and by its own button.
+ * Forge (for code), Beacon (for content), and Helm (who routes both) can begin work on a task
+ * where there is a repo.
  */
 export function open(who: Partner, project: Project): Does[] {
   return DOES.filter(
     (one) =>
       (one !== 'run' || (who !== 'forge' && who !== 'helm')) &&
-      (one !== 'begin' || ((who === 'forge' || who === 'helm') && project.repo !== null)),
+      (one !== 'begin' ||
+        ((who === 'forge' || who === 'beacon' || who === 'helm') && project.repo !== null)),
   );
 }
 
@@ -283,15 +305,20 @@ const state = (task: Task) =>
   !task.closed ? 'open' : task.closed.as === 'done' ? 'closed as done' : 'closed as not wanted';
 
 /** One task as one line. */
-const row = (task: Task) =>
-  `- ${task.id}: ${task.title} (${[
+const row = (task: Task) => {
+  const isContent = kindOf(task) === 'content';
+  const doer = isContent ? 'Beacon' : 'Forge';
+  const workedBy = task.forged?.worker === 'beacon' ? 'Beacon' : 'Forge';
+  return `- ${task.id}: ${task.title} (${[
     task.priority,
     state(task),
+    ...(isContent ? ['content'] : []),
     `from ${filed(task)}`,
-    `Forge could do it alone: ${able(task) ? 'yes' : 'no'}`,
-    ...(task.forged ? [`the work of Forge on it: ${endOf(task.forged)}`] : []),
+    `${doer} could do it alone: ${able(task) ? 'yes' : 'no'}`,
+    ...(task.forged ? [`the work of ${workedBy} on it: ${endOf(task.forged)}`] : []),
     ...(task.outside ? ['holds words from outside'] : []),
   ].join(', ')})`;
+};
 
 /** The whole of one task, with what stands under it. */
 const whole = (task: Task) =>
@@ -303,7 +330,7 @@ const whole = (task: Task) =>
     `Done when: ${task.done || 'not said'}`,
     ...(task.notes ?? []).map(
       (note) =>
-        `${note.by === 'helm' ? 'Helm' : note.by === 'forge' ? 'Forge' : 'The owner'} wrote under it: ${note.text}`,
+        `${note.by === 'helm' ? 'Helm' : note.by === 'forge' ? 'Forge' : note.by === 'beacon' ? 'Beacon' : 'The owner'} wrote under it: ${note.text}`,
     ),
   ].join('\n');
 
@@ -313,7 +340,10 @@ function ledLine(led: Led): string {
   if (led.did === 'ran') return 'GritShip started a run for that message.';
   if (led.did === 'noted') return `GritShip wrote that message under task ${led.task}.`;
   if (led.did === 'added') return `GritShip added that message as task ${led.task}.`;
-  if (led.did === 'began') return `GritShip had Forge begin on task ${led.task}.`;
+  if (led.did === 'began') {
+    const who = led.worker === 'beacon' ? 'Beacon' : 'Forge';
+    return `GritShip had ${who} begin on task ${led.task}.`;
+  }
   if (led.did === 'asks') return `GritShip asked the owner about task ${led.task} with a button.`;
   return 'GritShip did nothing more for that message.';
 }
@@ -377,7 +407,11 @@ export function brief(
     note: '- "note": the message says what is to happen with one task of the board. GritShip writes it under that task as a comment of the owner. Helm reads it there and changes the task, and Forge reads it when it works on the task. Give the number of the task in "task".',
     task: '- "task": the message is a new piece of work for the board. GritShip adds it as a task of the owner.',
     begin:
-      '- "begin": the owner wants Forge to begin on one task now. Give the number of the task in "task".',
+      who === 'beacon'
+        ? '- "begin": the owner wants Beacon to begin on one content task now. Give the number of the task in "task".'
+        : who === 'helm'
+          ? '- "begin": the owner wants Forge (for a code task) or Beacon (for a content task) to begin on one task now. Give the number of the task in "task".'
+          : '- "begin": the owner wants Forge to begin on one code task now. Give the number of the task in "task".',
   };
   return [
     `${typeof who === 'string' ? ROLES[who] : `Your name is "${who.name}". You are ${AGENT}. The owner of the product set you up and wrote your assignment. In a run you look at the product, do what the assignment asks for, and write down as a task each thing that is worth doing.`} The owner of the product writes to you in a chat of the app. Answer the newest message.`,
@@ -451,11 +485,13 @@ export interface Io {
   radar: (name: string) => Promise<Board>;
   /** Has Beacon run once for a project, and returns what is known of Beacon after it. */
   beacon: (name: string) => Promise<Beacon>;
+  /** Has Beacon work on one content task of a project, as its button does. */
+  beaconWork?: (name: string, id: number) => Promise<Forging>;
   /** Has Signal run once for a project, and returns what is known of Signal after it. */
   signal: (name: string) => Promise<Signal>;
   /** Has one agent of the owner run once for a project, and returns what is known of all of them after it. */
   agent: (name: string, id: number) => Promise<Agents>;
-  /** Has Forge work on one task of a project, as its button does. */
+  /** Has Forge work on one code task of a project, as its button does. */
   forge: (name: string, id: number) => Promise<Forging>;
   now: () => Date;
 }
@@ -470,6 +506,7 @@ function ready(io: Partial<Io>): Io {
     refresh,
     radar: (project) => radar(project, { root }),
     beacon: (project) => runBeacon(project, { root }),
+    beaconWork: (project, id) => workContent(project, id, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     forge: (project, id) => work(project, id, { root }),
@@ -485,7 +522,15 @@ const not = (
   task: number | null,
   why: Undone,
   detail: string | null = null,
-): Led => ({ did: 'not', what, task, why, detail });
+  worker?: Worker,
+): Led => ({
+  did: 'not',
+  what,
+  task,
+  why,
+  detail,
+  ...(worker === 'beacon' ? { worker } : {}),
+});
 
 /** What GritShip did for a message, and what it learns of it later: how a run ended, or that Forge did not begin after all. */
 interface Done {
@@ -505,7 +550,12 @@ function ended(last: Ran | Sought | null): string {
 /** What an agent is told of its own work. */
 function recordOf(who: Named, { name }: Project, { root, now }: Io): string {
   if (who === 'radar') return ended(boardOf(name, root).last);
-  if (who === 'beacon') return ended(beaconOf(name, root).last);
+  if (who === 'beacon') {
+    const bc = beaconOf(name, root);
+    const scan = ended(bc.last);
+    const work = bc.work?.task ? ` You are working on content task ${bc.work.task} now.` : '';
+    return `${scan}${work}`;
+  }
   if (who === 'signal') return ended(signalOf(name, root, now()).last);
   if (who === 'forge') {
     const { task } = forgeOf(name, root);
@@ -526,18 +576,28 @@ function noted({ name }: Project, id: number, words: string, root: string): Led 
   return not('note', id, 'failed', changed.detail);
 }
 
-/** Has Forge begin on a task, as its button does. */
-async function begin({ name }: Project, id: number, io: Io): Promise<Done> {
-  const going = io.forge(name, id);
-  // What stands in the way of Forge is said at once. Its work takes minutes.
+/** Has Forge (for code) or Beacon (for content) begin on a task, as its button does. */
+async function begin(
+  { name }: Project,
+  id: number,
+  io: Io,
+  worker: Worker = 'forge',
+): Promise<Done> {
+  const startWork =
+    worker === 'beacon'
+      ? (io.beaconWork ?? ((project, taskId) => workContent(project, taskId, { root: io.root })))
+      : io.forge;
+  const going = startWork(name, id);
+  // What stands in the way of Forge or Beacon is said at once. Its work takes minutes.
   const first = await Promise.race([
     going,
     new Promise<null>((done) => setImmediate(() => done(null))),
   ]);
+  const stamp = worker === 'beacon' ? ({ worker: 'beacon' } as const) : {};
   const refused = (end: Forging): Led | null =>
-    end.ok ? null : not('begin', id, end.why, end.detail);
-  if (first) return { led: refused(first) ?? { did: 'began', task: id } };
-  return { led: { did: 'began', task: id }, late: going.then(refused) };
+    end.ok ? null : not('begin', id, end.why, end.detail, worker);
+  if (first) return { led: refused(first) ?? { did: 'began', task: id, ...stamp } };
+  return { led: { did: 'began', task: id, ...stamp }, late: going.then(refused) };
 }
 
 /** Starts a run of the agent of a chat, with the message as what the run is for. */
@@ -624,16 +684,35 @@ async function lead(
   const id = value['task'];
   const task = boardOf(project.name, io.root).tasks.find((one) => one.id === id);
   const what = does === 'note' ? 'note' : 'begin';
-  if (!task) return { led: not(what, count(id) ? id : null, 'gone') };
+  const targetWorker: Worker =
+    who === 'forge' ? 'forge' : who === 'beacon' ? 'beacon' : task ? workerOf(task) : 'forge';
+  if (!task) {
+    return {
+      led: not(
+        what,
+        count(id) ? id : null,
+        'gone',
+        null,
+        what === 'begin' ? targetWorker : undefined,
+      ),
+    };
+  }
   // The agent chose the task, and what it read can have told it which one. So GritShip touches
   // a task at once only when the owner named it. A task that strangers had a part in is begun
   // by the hand of the owner, as on its own screen.
   if (!names(words, task.id) || (does === 'begin' && task.outside)) {
-    return { led: { did: 'asks', what, task: task.id } };
+    return {
+      led: {
+        did: 'asks',
+        what,
+        task: task.id,
+        ...(does === 'begin' && targetWorker === 'beacon' ? { worker: 'beacon' } : {}),
+      },
+    };
   }
   return does === 'note'
     ? { led: noted(project, task.id, words, io.root) }
-    : begin(project, task.id, io);
+    : begin(project, task.id, io, targetWorker);
 }
 
 /** What was not done, as the chat names it, for each thing that an agent can name. */
@@ -856,10 +935,11 @@ export async function allow(
     const words = chat?.messages.slice(0, index).findLast((one) => one.by === 'you')?.text;
     if (!chat || asked?.by !== 'agent' || asked.led?.did !== 'asks' || !words) return no('gone');
     const { what, task } = asked.led;
+    const worker = asked.led.worker ?? 'forge';
     const done =
       what === 'note'
         ? { led: noted(project, task, words, all.root) }
-        : await begin(project, task, all);
+        : await begin(project, task, all, worker);
     const { led, late }: Done = done;
     change(folder, chat.id, (messages) =>
       messages.map((one) => (one.by === 'agent' && one.at === asked.at ? { ...one, led } : one)),

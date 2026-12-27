@@ -30,6 +30,7 @@ const bridge: Bridge = {
   beacon: {
     known: (name) => ipcRenderer.invoke('beacon:known', name),
     run: (name) => ipcRenderer.invoke('beacon:run', name),
+    work: (name, id) => ipcRenderer.invoke('beacon:work', name, id),
   },
   agents: {
     known: (name) => ipcRenderer.invoke('agents:known', name),

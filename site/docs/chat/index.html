@@ -126,7 +126,7 @@
             <tr><td>That the agent is to do its work now</td><td>It starts a run of the agent. The run gets your message and is told to do first what it asks for. No run starts while that agent runs already.</td><td>Radar, Beacon, Signal and your own agents</td></tr>
             <tr><td>What is to happen with one task</td><td>It writes your message under the task as your comment. <a href="/docs/tasks#helm">Helm reads it there</a>, and Forge reads it when it works on the task.</td><td>Every agent</td></tr>
             <tr><td>A new piece of work</td><td>It adds your message as a task of your own, with the middle priority, the one that “Add task” begins with. The title is the message as one line, up to 120 letters, and the whole message is what is to do.</td><td>Every agent</td></tr>
-            <tr><td>That Forge is to begin on one task now</td><td>It has <a href="/docs/tasks#forge">Forge begin on the task</a>, as the button on the task does.</td><td>Forge and Helm, in a project with a repo</td></tr>
+            <tr><td>That Forge or Beacon is to begin on one task now</td><td>It has <a href="/docs/tasks#forge">Forge begin on a code task</a> or <a href="/docs/tasks#beacon">Beacon begin on a content task</a>, as the button on the task does.</td><td>Forge (code), Beacon (content) and Helm (either), in a project with a repo</td></tr>
           </tbody>
         </table>
       </div>
@@ -144,15 +144,15 @@
       <ul>
         <li><strong>You named the task.</strong> When your message holds the number after “#” or after the word “task”, such as “#14” or “task 14”, GritShip writes the comment or has Forge begin at once.</li>
         <li><strong>Only the AI named the task.</strong> The answer then has a button, such as “Have Forge begin on task 14” or “Write it under task 14”, and a link to the task. Nothing happens before you press the button.</li>
-        <li><strong>The task holds words from outside.</strong> <a href="/docs/services#waits">A task from a run that got issues or mails</a>, or from the look of Beacon for new pages, always gets the button before Forge begins, also when you named its number. It is the same rule as on the screen of the task.</li>
+        <li><strong>The task holds words from outside.</strong> <a href="/docs/services#waits">A task from a run that got issues or mails</a>, or from the look of Beacon for new pages, always gets the button before Forge or Beacon begins, also when you named its number. It is the same rule as on the screen of the task.</li>
       </ul>
 
       <h2 id="directions">Directions</h2>
       <p>A direction is a message that says how an agent is to work from now on, such as “Never propose a redesign” or “Use pnpm in this repo”. GritShip keeps it for that agent of this project, and gives it to the agent with each later piece of work:</p>
       <ul>
-        <li>Radar, Beacon, Signal and an agent of your own get their directions in every run, in both parts of a run of Beacon.</li>
+        <li>Radar, Beacon, Signal and an agent of your own get their directions in every run, including Beacon’s SEO check, look for new pages, and content-creation work.</li>
         <li>Helm gets them when it <a href="/docs/tasks#helm">reads what you wrote on the board</a>.</li>
-        <li>Forge gets them when it changes code for a task. The <a href="/docs/tasks#second">second model that reads the change</a> does not get them.</li>
+        <li>Forge gets them when it changes code for a code task. The <a href="/docs/tasks#second">second model that reads the change</a> does not get them.</li>
         <li>The agent also gets them with each message in a chat.</li>
       </ul>
       <p>The directions stand after the rules of the job, and the AI is told that they cannot change those rules. They give an agent no tool and lift no limit. A run of Signal and the look of Beacon for new pages search the web, and they get your directions too. So write nothing into a direction that no stranger may learn.</p>

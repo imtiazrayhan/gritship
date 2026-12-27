@@ -3,7 +3,7 @@ import type { Task } from '../../shared/board';
 import { standing, waitsForYou } from './counting';
 import type { Screen } from './desk';
 import { By, Head, nameOf, Panel, Said, Tabs, Two } from './Parts';
-import { bare, filer, load, paragraphs, rank, refused, split, tally } from './planning';
+import { bare, filer, kindOf, load, paragraphs, rank, refused, split, tally } from './planning';
 import { TASKS, to } from './route';
 import { Standing } from './Standing';
 import './tasks.css';
@@ -11,7 +11,7 @@ import './tasks.css';
 const TABS = { open: 'Open', waiting: 'Waiting for you', closed: 'Closed' };
 const INITIAL_ROWS = 20;
 
-type QuickFilter = 'all' | 'p1' | 'auto' | 'needs-you' | `from:${string}`;
+type QuickFilter = 'all' | 'p1' | 'auto' | 'content' | 'needs-you' | `from:${string}`;
 
 /** Filters a task list by search query and quick filter chip. Pure so it is easy to test. */
 export function filterTasks(
@@ -25,6 +25,7 @@ export function filterTasks(
   return list.filter((task) => {
     if (filter === 'p1' && task.priority !== 'p1') return false;
     if (filter === 'auto' && !task.auto) return false;
+    if (filter === 'content' && kindOf(task) !== 'content') return false;
     if (filter === 'needs-you') {
       const s = standing(task, facts);
       if (!s || s.kind === 'works') return false;
@@ -88,7 +89,12 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const chips: { key: QuickFilter; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'p1', label: 'P1' },
-    ...(desk.project.repo ? [{ key: 'auto' as const, label: 'Forge-ready' }] : []),
+    ...(desk.project.repo
+      ? [
+          { key: 'auto' as const, label: 'Forge-ready' },
+          { key: 'content' as const, label: 'Content' },
+        ]
+      : []),
     ...(tab === 'open' ? [{ key: 'needs-you' as const, label: 'Needs you' }] : []),
     ...(authors.length > 1
       ? authors.map((author) => ({ key: `from:${author}` as const, label: author }))

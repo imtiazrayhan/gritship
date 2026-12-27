@@ -129,11 +129,13 @@ describe('the channels between the page and the app', () => {
     );
   });
 
-  it('lets the page ask what is known of Beacon, and have it run', () => {
+  it('lets the page ask what is known of Beacon, have it run, and have it work on a content task', () => {
     expect(asked).toContain('beacon:known');
     expect(asked).toContain('beacon:run');
+    expect(asked).toContain('beacon:work');
     expect(answered).toContain('beacon:known');
     expect(answered).toContain('beacon:run');
+    expect(answered).toContain('beacon:work');
   });
 
   it('lets the page add an agent of the owner, change it, remove it, have it run, and choose when Helm does and what it reads', () => {

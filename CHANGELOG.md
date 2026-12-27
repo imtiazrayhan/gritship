@@ -4,6 +4,14 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- Moved all content creation from Forge to Beacon so content tasks run independently without waiting while Forge works on code. Tasks are now classified as `code` (handled by Forge) or `content` (handled by Beacon), with legacy Beacon page proposals automatically treated as `content`.
+- Integrated the content-creation writing guide into Beacon's new `content` skill (`src/main/engine/skills/content/SKILL.md` and `references/content.md`) and scoped Forge's skill and worker strictly to code tasks.
+- Added independent worker slots and clone-level git locking so Forge and Beacon can work on separate task worktrees in the same repository concurrently (including rechecks, pushes, and discards).
+- Updated Helm to auto-assign eligible `auto: true` content tasks to Beacon whenever Beacon's existing autopilot switch is on, dispatching Forge code work and Beacon content work concurrently in the same round.
+- Updated chat routing, IPC (`beacon:work`), activity logs, notifications, tray status, and renderer screens (Task, New Task, Tasks filters, Beacon, Forge, Changes, Overview, Sidebar) to reflect Beacon handling content tasks and Forge handling code tasks.
+
 ## 0.2.0 - 2026-12-26
 
 ### Added

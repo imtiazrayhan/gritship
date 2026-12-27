@@ -965,4 +965,20 @@ describe('the runs', () => {
       expect(fs.existsSync(path.join(folder, 'activity.json'))).toBe(false);
     });
   });
+
+  it('keeps Beacon content work entries and synthesizes Helm assignments to Beacon', () => {
+    const { root, put } = projects();
+    put('board', { tasks: [task(2)], last: null });
+    put('helm', { on: true, contentStarts: [{ task: 2, at: at(3) }] });
+    const lines = [
+      { did: 'began', who: 'beacon', at: at(1), task: 2 },
+      { did: 'ended', who: 'beacon', at: at(2), task: 2, end: 'pushed', failed: null, pull: 9 },
+    ];
+    put('activity', { entries: lines });
+
+    expect(known('thing', root)).toEqual([
+      { did: 'gave', who: 'helm', to: 'beacon', at: at(3), task: 2, nth: 1 },
+      ...lines.reverse(),
+    ]);
+  });
 });

@@ -21,7 +21,7 @@ export const ROLES: Record<'helm' | 'radar' | 'forge' | 'beacon' | 'signal', str
   helm: 'Team lead',
   radar: 'QA & security',
   forge: 'Code & PRs',
-  beacon: 'SEO & pages',
+  beacon: 'SEO & content',
   signal: 'Outreach',
 };
 

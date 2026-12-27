@@ -197,4 +197,23 @@ describe('the screen of Forge', () => {
     expect(seen(html)).toContain('No board.');
     expect(seen(html)).toContain('No log.');
   });
+
+  it('excludes Beacon content changes from Forge latest changes and stopped counts', () => {
+    const beaconContent = task(20, {
+      kind: 'content',
+      forged: change('12:15', { worker: 'beacon' }),
+    });
+    const beaconStopped = task(21, {
+      kind: 'content',
+      forged: { ok: false, worker: 'beacon', at: at('11:30'), why: 'blocked', detail: null },
+    });
+    const html = drawn({
+      ...known,
+      board: { ...board, tasks: [...tasks, beaconContent, beaconStopped] },
+    });
+
+    expect(html).not.toContain('Task 20');
+    expect(html).not.toContain('Task 21');
+    expect(numbers(html)[3]).toEqual(['Stopped', '2', 'Tasks 7 and 8, one without a change']);
+  });
 });

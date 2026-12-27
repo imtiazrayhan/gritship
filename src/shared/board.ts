@@ -7,6 +7,12 @@ import type { Load, Speed } from './speed';
 /** p1: broken or unsafe now. p2: a clear improvement. p3: nice to have. */
 export type Priority = 'p1' | 'p2' | 'p3';
 
+/** What kind of work a task asks for: code (handled by Forge) or content (handled by Beacon). */
+export type TaskKind = 'code' | 'content';
+
+/** An agent that edits repository files for a task: Forge for code, Beacon for content. */
+export type Worker = 'forge' | 'beacon';
+
 /** How the owner closed a task. */
 export interface Closed {
   /** When, as an ISO date. */
@@ -15,13 +21,13 @@ export interface Closed {
   as: 'done' | 'unwanted';
 }
 
-/** What was written under a task: by the owner, by Helm in answer, or by Forge about its work. */
+/** What was written under a task: by the owner, by Helm in answer, or by Forge or Beacon about its work. */
 export interface Note {
   /** When, as an ISO date. */
   at: string;
   text: string;
   /** The agent that wrote it. Not there when the owner did. */
-  by?: 'helm' | 'forge';
+  by?: 'helm' | 'forge' | 'beacon';
   /** True when Helm asks the owner something here. The task then waits for the answer. */
   asks?: true;
 }
@@ -263,12 +269,14 @@ export type Review =
       detail: string | null;
     };
 
-/** What Forge last did for a task. `at` is when, as an ISO date. */
+/** What Forge or Beacon last did for a task. `at` is when, as an ISO date. */
 export type Forged =
   | {
       ok: true;
       at: string;
       by: 'agy' | 'claude';
+      /** Which agent made this change. Omitted when Forge did. */
+      worker?: Worker;
       /** The branch and the folder that hold the change. They are shown, and never used as a path. */
       branch: string;
       folder: string;
@@ -278,7 +286,7 @@ export type Forged =
       more: number;
       /** How the checks of the project ended on this change. Not there before they ran. */
       checks?: Checks;
-      /** Not there when no check failed, and when Forge was not asked to work since. */
+      /** Not there when no check failed, and when the agent was not asked to work since. */
       fixes?: Fixes;
       /** Not there while a check fails on the change, and when no second model is there. */
       review?: Review;
@@ -292,7 +300,7 @@ export type Forged =
        */
       opened?: Opened;
     }
-  | { ok: false; at: string; why: Unforged; detail: string | null };
+  | { ok: false; at: string; worker?: Worker; why: Unforged; detail: string | null };
 
 /** An agent of the owner's own, as it stands on a task that it filed. */
 export interface Author {
@@ -311,10 +319,15 @@ export interface Task {
   title: string;
   priority: Priority;
   /**
-   * True when Forge, the agent that changes code, could finish it alone in the repo. Helm may
-   * then give it to Forge. False: it is a note for the owner. Always false beside `outside`.
+   * True when Forge (for code) or Beacon (for content) could finish it alone in the repo. Helm
+   * may then assign it automatically. False: it is a note for the owner. Always false beside `outside`.
    */
   auto: boolean;
+  /**
+   * Whether this task is code work (Forge) or content creation (Beacon). Optional for legacy
+   * tasks saved before `kind` existed.
+   */
+  kind?: TaskKind;
   /** Why it matters. */
   why: string;
   /** What the agent saw, and where. */
@@ -352,6 +365,8 @@ export interface Own {
   /** What to do. It can be empty. */
   todo: string;
   priority: Priority;
+  /** Whether this is a code task (Forge) or a content task (Beacon). Defaults to code. */
+  kind?: TaskKind;
 }
 
 /** Direct edits an owner can make to any task on the board. */
@@ -362,6 +377,7 @@ export interface TaskEdit {
   todo?: string;
   done?: string;
   auto?: boolean;
+  kind?: TaskKind;
 }
 
 /** Why Radar added nothing. */

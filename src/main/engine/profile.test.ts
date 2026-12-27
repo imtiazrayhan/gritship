@@ -80,7 +80,7 @@ describe('AGENTS', () => {
     const beacon = AGENTS.find(({ id }) => id === 'growth');
 
     expect(beacon?.does).toBe(
-      'Finds search improvements for pages that already exist. It also looks up what people search for, and proposes pages that the product lacks.',
+      'Finds search improvements for pages that already exist, proposes pages that the product lacks, and writes or edits content for content tasks.',
     );
     expect(beacon?.when).toBe(
       'It fits when the product has public pages that people could find through a search engine.',

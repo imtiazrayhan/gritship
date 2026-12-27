@@ -1155,7 +1155,9 @@ describe('brief', () => {
     expect(prompt).toContain("a clone of the product's repository");
     expect(prompt).toContain('You cannot run anything');
     expect(prompt).toContain('- In the evidence, name the file and the line.');
-    expect(prompt).toContain('auto is true only when a coder could finish the task alone');
+    expect(prompt).toContain(
+      'auto is true only when Beacon (for content) or Forge (for code) could finish the task alone',
+    );
     expect(prompt).not.toMatch(/fetch/i);
   });
 

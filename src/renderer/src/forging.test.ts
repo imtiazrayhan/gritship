@@ -1100,7 +1100,24 @@ describe('stopped', () => {
     const ai = (models: object | null) => ({ models }) as AiState;
     expect(stopped(ai({}), false)).toBeNull();
     expect(stopped(ai({}), true)).toBe('Forge waits while GritShip reads the project.');
+    expect(stopped(ai({}), true, 'beacon')).toBe('Beacon waits while GritShip reads the project.');
     expect(stopped(ai(null), true)).toContain('AI');
     expect(stopped(ai(null), true)).not.toContain('Forge waits');
+  });
+});
+
+describe('Beacon content wording', () => {
+  it('names Beacon for offers, kind refusals, and Beacon outcomes', () => {
+    expect(offer({ id: 2 }, null, 'beacon')).toBe('Run Beacon on this');
+    expect(offer({ id: 2 }, 2, 'beacon')).toBe('Beacon is at work…');
+    expect(refusal('kind', null, 'forge')).toBe(
+      'This is a content task. Beacon handles content tasks, not Forge.',
+    );
+    expect(refusal('kind', null, 'beacon')).toBe(
+      'This is a code task. Forge handles code tasks, not Beacon.',
+    );
+    expect(
+      outcome({ ok: false, worker: 'beacon', at, why: 'blocked', detail: null }, 'UTC'),
+    ).toContain('Beacon left the files as they are');
   });
 });

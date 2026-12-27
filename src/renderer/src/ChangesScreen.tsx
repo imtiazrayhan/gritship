@@ -28,8 +28,13 @@ function At({ stage, text = stage.text }: { stage: Stage; text?: string }) {
 }
 
 /** The files, the checks, the second reading, and the pull request or the release of a change. */
-function way(task: ChangedTask, forge: Forge, release: Release | null): ReactNode[] {
-  const [change, checked, read, pulled, shipped] = steps(task, forge, release) as [
+function way(
+  task: ChangedTask,
+  forge: Forge,
+  release: Release | null,
+  beaconWork?: Forge | null,
+): ReactNode[] {
+  const [change, checked, read, pulled, shipped] = steps(task, forge, release, beaconWork) as [
     Stage,
     Stage,
     Stage,
@@ -66,12 +71,16 @@ function way(task: ChangedTask, forge: Forge, release: Release | null): ReactNod
   ];
 }
 
-/** The changes that Forge made, and how far each one got. */
+/** The changes that Forge and Beacon made, and how far each one got. */
 export function ChangesScreen({ desk, state }: Screen) {
   const { project } = desk;
-  const { board, forge, log, release } = state.facts;
+  const { board, forge, beacon, log, release } = state.facts;
   const tasks = board?.tasks ?? [];
   const all = changes(tasks);
+  const runningIds = [
+    ...(forge.task !== null ? [forge.task] : []),
+    ...(beacon?.work?.task != null && beacon.work.task !== forge.task ? [beacon.work.task] : []),
+  ];
   const rest = (...kinds: Standing['kind'][]) =>
     all.flatMap((task) => {
       const stands = standing(task, state.facts);
@@ -83,15 +92,18 @@ export function ChangesScreen({ desk, state }: Screen) {
 
   return (
     <>
-      <Head title="Changes" sub="What Forge changed, and how far each change got." />
+      <Head title="Changes" sub="What Forge and Beacon changed, and how far each change got." />
       <Said line={faults(state, ['radar', 'log'])} />
       {board && project.repo && (
         <Stats
           items={[
             {
               name: 'Running',
-              value: forge.task === null ? 0 : 1,
-              words: forge.task === null ? 'Nothing now' : `Task ${forge.task}`,
+              value: runningIds.length,
+              words:
+                runningIds.length === 0
+                  ? 'Nothing now'
+                  : runningIds.map((id) => `Task ${id}`).join(', '),
             },
             { name: 'Waiting for you', value: waits.length, words: rests(waits) },
             { name: 'Stopped', value: stopped.length, words: rests(stopped) },
@@ -127,7 +139,7 @@ export function ChangesScreen({ desk, state }: Screen) {
                 <ul>
                   {all.map((task) => {
                     const pr = task.forged.opened?.ok ? task.forged.opened.number : null;
-                    const [files, checks, read, prCell] = way(task, forge, release);
+                    const [files, checks, read, prCell] = way(task, forge, release, beacon?.work);
                     return (
                       <li key={task.id} className="change-row-wrap">
                         <a className="line" href={to(project.name, { on: 'task', id: task.id })}>
@@ -167,7 +179,7 @@ export function ChangesScreen({ desk, state }: Screen) {
                   href: to(project.name, { on: 'task', id: task.id }),
                   cells: [
                     <Two key="task" title={task.title} sub={`Task ${task.id}`} />,
-                    ...way(task, forge, release),
+                    ...way(task, forge, release, beacon?.work),
                     <span key="when" className="about">
                       {when(task.forged.at)}
                     </span>,
@@ -177,7 +189,7 @@ export function ChangesScreen({ desk, state }: Screen) {
             )
           ) : (
             <p className="body note">
-              {project.repo ? 'Forge made no change yet.' : refusal('repo', null)}
+              {project.repo ? 'No change has been made yet.' : refusal('repo', null)}
             </p>
           )}
         </Panel>

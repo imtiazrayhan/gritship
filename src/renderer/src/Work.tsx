@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { Filed, Task } from '../../shared/board';
+import type { Filed, Task, Worker } from '../../shared/board';
 import type { Forge, Patch } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import {
@@ -25,7 +25,7 @@ import {
   shown,
   switched,
   tally,
-  UNMADE,
+  unmade,
   verdict,
 } from './forging';
 import { Bullets, More, Panel } from './Parts';
@@ -40,12 +40,14 @@ function File({
   file,
   ask,
   alone,
+  worker = 'forge',
 }: {
   file: Filed;
   /** Gives the changes to a file, or why there are none to show. It never fails. */
   ask: (path: string) => Promise<Patch>;
   /** True for the only file of a change. Its row is open from the start. */
   alone: boolean;
+  worker?: Worker;
 }) {
   const [patch, setPatch] = useState<Patch | 'asked' | null>(null);
 
@@ -53,7 +55,7 @@ function File({
     setPatch('asked');
     setPatch(await ask(file.path));
   };
-  const said = patch && patch !== 'asked' ? shown(patch) : null;
+  const said = patch && patch !== 'asked' ? shown(patch, worker) : null;
 
   return (
     <li>
@@ -90,9 +92,11 @@ function File({
 interface Smith {
   task: Task;
   project: Project;
-  /** The number of the task that Forge works on now, or null. */
+  /** Which agent handles this task: Forge for code, Beacon for content. Defaults to Forge. */
+  worker?: Worker;
+  /** The number of the task that agent works on now, or null. */
   at: number | null;
-  /** Why Forge cannot begin now, or null when it can. */
+  /** Why that agent cannot begin now, or null when it can. */
   stop: string | null;
   /** True while a change of the user is on its way. */
   locked: boolean;
@@ -103,6 +107,7 @@ interface Smith {
 export function Next({
   task,
   project,
+  worker = 'forge',
   at,
   stop,
   locked,
@@ -115,7 +120,7 @@ export function Next({
   /** Opens the pull request on GitHub, or the page there on which it is made. */
   page: () => void;
 }) {
-  const what = next(task, project, at);
+  const what = next(task, project, at, worker);
   if (!what) return null;
   const busy = locked || at !== null;
   const { off, does } = {
@@ -140,6 +145,7 @@ export function Next({
 export function Work({
   task,
   project,
+  worker = 'forge',
   at,
   step,
   stop,
@@ -154,7 +160,7 @@ export function Work({
   openFolder,
   revise,
 }: Smith & {
-  /** What goes on for that task: an AI changes the code, the checks run, and so on. */
+  /** What goes on for that task: an AI changes the code or content, the checks run, and so on. */
   step: Forge['step'];
   /** The live page of the project when the release is switched on for it, or null. */
   live: string | null;
@@ -168,7 +174,7 @@ export function Work({
   reveal?: () => void;
   /** Opens the worktree folder on this Mac. */
   openFolder?: () => void;
-  /** Adds a revision note and restarts Forge with that note. */
+  /** Adds a revision note and restarts the task's agent with that note. */
   revise?: (note: string) => Promise<boolean>;
 }) {
   // A change is gone for good with its folder, so the button asks once more.
@@ -176,6 +182,7 @@ export function Work({
   const [copiedBranch, setCopiedBranch] = useState(false);
   const [revising, setRevising] = useState(false);
   const [note, setNote] = useState('');
+  const who = worker === 'beacon' ? 'Beacon' : 'Forge';
   const did = task.forged;
   const can = able(task, project);
   const here = at === task.id;
@@ -202,7 +209,7 @@ export function Work({
   const printed = printout(checks);
   const proved = printout(trial?.end);
   const busy = locked || at !== null;
-  const again = can && !here && next(task, project, at)?.act !== 'code';
+  const again = can && !here && next(task, project, at, worker)?.act !== 'code';
 
   const buttons = sure ? (
     <>
@@ -230,7 +237,7 @@ export function Work({
       )}
       {again && (
         <button type="button" className="button" disabled={busy || stop !== null} onClick={start}>
-          {offer(task, at)}
+          {offer(task, at, worker)}
         </button>
       )}
     </>
@@ -243,20 +250,18 @@ export function Work({
           <div className="words" aria-live="polite">
             {here && !seen && (
               <p className="note">
-                Forge is at work on this task. This can take a few minutes. You can leave this
-                screen, and the work goes on.
+                {`${who} is at work on this task. This can take a few minutes. You can leave this screen, and the work goes on.`}
               </p>
             )}
             {fixing && (
               <p className="note">
-                Forge corrects its change now. This can take a few minutes. You can leave this
-                screen, and the work goes on.
+                {`${who} corrects its change now. This can take a few minutes. You can leave this screen, and the work goes on.`}
               </p>
             )}
             {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
-            {!did && !here && <p className="note">{UNMADE}</p>}
+            {!did && !here && <p className="note">{unmade(worker)}</p>}
             {can && !here && stop && <p className="note">{stop}</p>}
-            {at !== null && !here && <p className="note">{refusal('busy', String(at))}</p>}
+            {at !== null && !here && <p className="note">{refusal('busy', String(at), worker)}</p>}
           </div>
           {change && !here && (reveal || openFolder || revise) && (
             <div className="row work-tools">
@@ -289,7 +294,7 @@ export function Work({
                   disabled={busy}
                   onClick={() => setRevising(true)}
                 >
-                  Revise with Forge
+                  {`Revise with ${who}`}
                 </button>
               )}
             </div>
@@ -308,7 +313,7 @@ export function Work({
                 });
               }}
             >
-              <label htmlFor={`revise-${task.id}`}>What should Forge change?</label>
+              <label htmlFor={`revise-${task.id}`}>{`What should ${who} change?`}</label>
               <textarea
                 id={`revise-${task.id}`}
                 rows={2}
@@ -320,7 +325,7 @@ export function Work({
               />
               <div className="row">
                 <button type="submit" className="button primary" disabled={busy || !note.trim()}>
-                  Send note &amp; re-run Forge
+                  {`Send note & re-run ${who}`}
                 </button>
                 <button
                   type="button"
@@ -344,14 +349,15 @@ export function Work({
                   file={file}
                   ask={patch}
                   alone={change.files.length === 1}
+                  worker={worker}
                 />
               ))}
             </ul>
           )}
           {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
           {can && !here && !stop && (
-            <More title="What Forge does">
-              <Bullets text={pledge(did?.ok === true, live, script)} />
+            <More title={`What ${who} does`}>
+              <Bullets text={pledge(did?.ok === true, live, script, worker)} />
             </More>
           )}
         </div>
@@ -403,8 +409,7 @@ export function Work({
                   {fixed && <p className="note">{fixed}</p>}
                   <More title="What the checks run on">
                     <p className="about">
-                      The checks run on a copy of what Forge left. What you changed in the folder by
-                      hand since is not in the copy.
+                      {`The checks run on a copy of what ${who} left. What you changed in the folder by hand since is not in the copy.`}
                     </p>
                   </More>
                 </div>

@@ -34,8 +34,8 @@ export function summarizeProjects(): {
     projectWaiting += s.drafts.filter((d) => !d.closed).length;
     for (const task of b.tasks) {
       if (task.closed) continue;
-      if (f.task === task.id) continue;
-      const lastNote = task.notes?.findLast((n) => n.by !== 'forge');
+      if (f.task === task.id || bc.work?.task === task.id) continue;
+      const lastNote = task.notes?.findLast((n) => n.by !== 'forge' && n.by !== 'beacon');
       const hasQuestion = lastNote?.by === 'helm' && lastNote.asks === true;
       const hasChange =
         task.forged !== undefined && (task.forged.ok || task.forged.why !== 'later');
@@ -47,6 +47,7 @@ export function summarizeProjects(): {
 
     let activeLabel: string | null = null;
     if (f.task !== null) activeLabel = `Forge on ${project.name}`;
+    else if (bc.work?.task != null) activeLabel = `Beacon on ${project.name}`;
     else if (h.busy) activeLabel = `Helm on ${project.name}`;
     else if (b.running) activeLabel = `Radar on ${project.name}`;
     else if (bc.running) activeLabel = `Beacon on ${project.name}`;

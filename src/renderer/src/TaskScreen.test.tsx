@@ -63,6 +63,7 @@ const names = [
   'editTask',
   'look',
   'forge',
+  'beaconWork',
   'discard',
   'pull',
 ] as const;
@@ -323,5 +324,65 @@ describe('one task', () => {
     expect(html).toContain('>Stop</button>');
     press('Stop');
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes content tasks to Beacon and keeps Beacon enabled even while Forge is busy on a code task', () => {
+    const html = drawn(
+      { kind: 'content', title: 'Write pricing FAQ' },
+      { forge: { task: 7, step: 'code' } },
+    );
+
+    expect(html).toContain('Beacon could do this alone.');
+    expect(html).toContain('Beacon can do this alone');
+    expect(html).toContain('aria-label="Task type"');
+    expect(html).toContain('<option value="content" selected="">Content (Beacon)</option>');
+    expect(html).not.toContain('Forge works on task 7');
+    press('Run Beacon on this');
+    expect(acts.beaconWork).toHaveBeenCalledWith(9);
+    expect(acts.forge).not.toHaveBeenCalled();
+  });
+
+  it('shows Beacon working state and Stop button while Beacon works on a content task', () => {
+    const stop = vi.fn();
+    pressed.length = 0;
+    const html = renderToStaticMarkup(
+      <TaskScreen
+        {...({
+          desk: {
+            project: { name: 'thing', repo: 'https://github.com/o/thing', site: null },
+            acts: { ...acts, stop },
+          },
+          state: {
+            facts: {
+              board: {
+                tasks: [{ ...task, kind: 'content' }],
+                last: null,
+                limits: { open: 40, run: 5 },
+              },
+              helm: { on: true, waits: [] },
+              forge: { task: null, step: null },
+              beacon: {
+                last: null,
+                topics: null,
+                running: false,
+                limits: { run: 3, waiting: 3 },
+                work: { task: 9, step: 'code' },
+              },
+              agents: null,
+              release: null,
+            },
+            doing: {},
+            said: {},
+          },
+          ai: { models: {} },
+        } as unknown as Screen)}
+        id={9}
+      />,
+    );
+
+    expect(html).toContain('Beacon is at work on this task.');
+    expect(html).toContain('Beacon is at work…');
+    expect(html).toContain('>Stop</button>');
+    expect(html).toMatch(/<li class="now">.*?Change.*?Running/);
   });
 });

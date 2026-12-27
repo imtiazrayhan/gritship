@@ -869,7 +869,9 @@ describe('brief', () => {
   it('sends the agent of a code project to the clone, and that of a website to its own pages', () => {
     const clone = brief(words(), code, profile(), [], 5);
     expect(clone).toContain("a clone of the product's repository");
-    expect(clone).toContain('auto is true only when a coder could finish the task alone');
+    expect(clone).toContain(
+      'auto is true only when Forge (for code) or Beacon (for content) could finish the task alone',
+    );
     expect(clone).not.toMatch(/fetch/i);
 
     const pages = brief(words(), site, profile(), [], 5, hosts);

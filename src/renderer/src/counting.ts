@@ -32,9 +32,12 @@ const broke = (out: Extract<Released, { ok: true }>): boolean =>
 /** The badge of a task, or null when nothing is out of the usual with it. */
 export function standing(
   task: Task,
-  { helm, forge }: Pick<Facts, 'helm' | 'forge'>,
+  { helm, forge, beacon }: Pick<Facts, 'helm' | 'forge'> & Partial<Pick<Facts, 'beacon'>>,
 ): Standing | null {
   if (task.closed) return null;
+  if (beacon?.work?.task === task.id) {
+    return { kind: 'works', text: 'Beacon is working', tone: 'violet' };
+  }
   if (forge.task === task.id) return { kind: 'works', text: 'Forge is working', tone: 'violet' };
   if (wait(task, helm?.waits ?? []) === 'you') {
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
@@ -43,7 +46,7 @@ export function standing(
   if (!did) {
     // Proposals (such as Beacon pages or tasks from GitHub issues / Gmail) wait for the user's click.
     if (task.outside?.able) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
-    // High-priority findings that Forge cannot fix alone also need the user's attention.
+    // High-priority findings that Forge or Beacon cannot fix alone also need the user's attention.
     if (task.priority === 'p1' && task.auto === false && task.by !== 'you') {
       return { kind: 'owner', text: 'Needs you', tone: 'blue' };
     }
@@ -51,7 +54,13 @@ export function standing(
   }
   if (!did.ok) {
     // Helm gives a task again for which no AI was there. So it does not wait for the user.
-    return did.why === 'later' ? null : { kind: 'stopped', text: 'Forge stopped', tone: 'amber' };
+    return did.why === 'later'
+      ? null
+      : {
+          kind: 'stopped',
+          text: did.worker === 'beacon' ? 'Beacon stopped' : 'Forge stopped',
+          tone: 'amber',
+        };
   }
   if (failing(did.checks)) return { kind: 'check', text: 'Check failed', tone: 'amber' };
   if (!did.released?.ok) return { kind: 'change', text: 'Change to review', tone: 'blue' };
@@ -59,7 +68,9 @@ export function standing(
 }
 
 /** The open tasks that wait for the user, the most important first. */
-export function waitsForYou(facts: Pick<Facts, 'board' | 'helm' | 'forge'>): Task[] {
+export function waitsForYou(
+  facts: Pick<Facts, 'board' | 'helm' | 'forge'> & Partial<Pick<Facts, 'beacon'>>,
+): Task[] {
   return ordered(
     (facts.board?.tasks ?? []).filter((task) => {
       const stands = standing(task, facts);
@@ -74,7 +85,9 @@ export function waitingDrafts(facts: Pick<Facts, 'signal'>): Draft[] {
 }
 
 /** Every open item across a project that waits for a decision from the user. */
-export function totalWaiting(facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'>): number {
+export function totalWaiting(
+  facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'> & Partial<Pick<Facts, 'beacon'>>,
+): number {
   return (
     waitsForYou(facts).length + waitingDrafts(facts).length + (facts.helm?.asks === true ? 1 : 0)
   );
@@ -242,8 +255,14 @@ function shipped(released: Released | undefined, on: boolean): Stands {
 }
 
 /** The five steps of the way of a change, and how far it got. */
-export function steps(task: Task, forge: Forge, release: Release | null): Stage[] {
-  const step = forge.task === task.id ? forge.step : null;
+export function steps(
+  task: Task,
+  forge: Forge,
+  release: Release | null,
+  beaconWork?: Forge | null,
+): Stage[] {
+  const step =
+    forge.task === task.id ? forge.step : beaconWork?.task === task.id ? beaconWork.step : null;
   // New work begins from the newest state of the repo, so the change that is there counts no more.
   const last = step === 'code' ? undefined : task.forged;
   const did = last?.ok ? last : null;

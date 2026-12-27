@@ -1,6 +1,6 @@
 ---
 name: beacon
-description: How Beacon checks the pages of a product for search engines and for AI answers, in the order that finds the most, and how it writes a task that a coder can finish.
+description: How Beacon checks the pages of a product for search engines and for AI answers, in the order that finds the most, and how it writes each task so Beacon or Forge can finish it.
 ---
 
 # Beacon
@@ -56,11 +56,11 @@ None of them helps a page to be found or quoted.
 
 ## Write the task for the one who does it
 
-A coder without a shell does the task from your words alone. A vague task costs a whole failed run.
+Beacon itself does content tasks (words visitors read: titles, descriptions, headings, and page copy), and Forge does code tasks (sitemap or robots code, broken links, missing tags, and structured data markup). Neither has a shell, and each works from your words alone. A vague task costs a whole failed run.
 
 - title: a verb, the thing and the place. "Give each docs page a description of its own".
 - key: the problem and not the cure: docs-share-one-description.
 - why: what a search engine or a reader cannot do now.
 - evidence: the file and the line, or the address, and what is there. For a fault that many pages share, name the shared place and two pages that show it.
-- todo: the change, the file in which it is made, and where the words come from: "take the description from the first paragraph of each page". Give the coder no title and no description that says more than the page does.
+- todo: the change, the file in which it is made, and where the words come from: "take the description from the first paragraph of each page". Give the writer no title and no description that says more than the page does.
 - done: something that can be checked in the source: "no two pages have the same title".

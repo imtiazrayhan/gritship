@@ -5,7 +5,7 @@
 // The records say less than the log. Only what they are sure of is told from them.
 import path from 'node:path';
 import type { Ended, Entry, Finder, Gave } from '../../shared/activity';
-import type { Author, Forged, Ran, Task } from '../../shared/board';
+import type { Author, Forged, Ran, Task, Worker } from '../../shared/board';
 import type { Sought } from '../../shared/signal';
 import { known as agentsOf } from './agents';
 import { isRecord } from './ask';
@@ -34,6 +34,9 @@ const finderOf = (value: unknown): Finder | null =>
 const ranBy = (who: Finder, ran: Ran): Entry => ({ did: 'ran', who, at: ran.at, ran });
 const soughtBy = (ran: Sought): Entry => ({ did: 'sought', who: 'signal', at: ran.at, ran });
 
+const workerOf = (value: unknown): Worker | null =>
+  value === 'forge' || value === 'beacon' ? value : null;
+
 /** One line of the file, or null. The file can be changed by hand, so it is read like the answer of a model. */
 function entryOf(value: unknown): Entry | null {
   if (!isRecord(value) || !isDate(value['at'])) return null;
@@ -48,13 +51,17 @@ function entryOf(value: unknown): Entry | null {
     return who === 'signal' && ran ? soughtBy(ran) : null;
   }
   if (!isId(task)) return null;
-  if (did === 'began') return who === 'forge' ? { did, who, at, task } : null;
+  if (did === 'began') {
+    const worker = workerOf(who);
+    return worker ? { did, who: worker, at, task } : null;
+  }
   if (did === 'ended') {
+    const worker = workerOf(who);
     const end = ENDS.find((one) => one === value['end']);
-    if (who !== 'forge' || !end) return null;
+    if (!worker || !end) return null;
     const { pull } = value;
     const failed = line(value['failed'], 80) || null;
-    return { did, who, at, task, end, failed, pull: isId(pull) ? pull : null };
+    return { did, who: worker, at, task, end, failed, pull: isId(pull) ? pull : null };
   }
   if (did === 'answered') {
     const { asks, changed } = value;
@@ -64,14 +71,14 @@ function entryOf(value: unknown): Entry | null {
   return null;
 }
 
-/** What Helm gave Forge. helm.json holds every one of them, because the limit of a day rests on that. */
-function gave(starts: ReturnType<typeof pastOf>['starts']): Gave[] {
+/** What Helm gave Forge or Beacon. helm.json holds every one of them, because the limit of a day rests on that. */
+function gave(starts: ReturnType<typeof pastOf>['starts'], to?: Worker): Gave[] {
   const count = new Map<number, number>();
   return starts.map(({ task, at }) => {
     const day = dayOf(new Date(at));
     const nth = (count.get(day) ?? 0) + 1;
     count.set(day, nth);
-    return { did: 'gave', who: 'helm', at, task, nth };
+    return { did: 'gave', who: 'helm', ...(to === 'beacon' ? { to } : {}), at, task, nth };
   });
 }
 
@@ -114,7 +121,13 @@ function told(tasks: readonly Task[], log: readonly Entry[]): Entry[] {
 
 /** What makes two lines the same: who did it, what, when, and for which task. */
 const keyOf = (entry: Entry) =>
-  [doerOf(entry.who), entry.did, entry.at, 'task' in entry ? entry.task : ''].join('|');
+  [
+    doerOf(entry.who),
+    entry.did,
+    entry.did === 'gave' ? (entry.to ?? 'forge') : '',
+    entry.at,
+    'task' in entry ? entry.task : '',
+  ].join('|');
 
 /** What the agents did in a project, the newest first. It asks no AI and writes nothing. */
 export function known(name: unknown, root = projectsRoot): Entry[] {
@@ -125,7 +138,7 @@ export function known(name: unknown, root = projectsRoot): Entry[] {
     .map(entryOf)
     .filter((entry) => entry !== null);
   const board = boardOf(project.name, root);
-  const { rounds, starts } = pastOf(folder);
+  const { rounds, starts, contentStarts } = pastOf(folder);
 
   const runs = (who: Finder, ...all: (Ran | null)[]) =>
     all.filter((ran) => ran !== null).map((ran) => ranBy(who, ran));
@@ -144,6 +157,7 @@ export function known(name: unknown, root = projectsRoot): Entry[] {
     ),
     ...told(board.tasks, log),
     ...gave(starts),
+    ...gave(contentStarts, 'beacon'),
   ];
   // The numbers begin anew when the owner deletes board.json. What is older than the task that has
   // the number now was done for another task.

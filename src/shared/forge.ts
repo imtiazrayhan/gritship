@@ -13,9 +13,11 @@ export type Unstarted =
   | 'repo'
   /** The task is closed. */
   | 'closed'
-  /** The task is not marked as one that Forge could do alone. */
+  /** The task is not marked as one that the agent could do alone. */
   | 'owner'
-  /** Forge works on another task of this project. `detail` is the number of that task. */
+  /** The task is not the right kind for this agent (content task on Forge, or code task on Beacon). */
+  | 'kind'
+  /** The agent works on another task of this project. `detail` is the number of that task. */
   | 'busy'
   /** No AI tool is ready. */
   | 'ai'

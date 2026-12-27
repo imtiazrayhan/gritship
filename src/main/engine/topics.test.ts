@@ -434,7 +434,7 @@ describe('brief', () => {
 
   it('says for whom a page can be one that a writer does alone', () => {
     expect(brief(code, profile(), [], 3)).toContain(
-      'auto is true when a writer could write the page from the repository of the product alone.',
+      'auto is true when Beacon could write the page from the repository of the product alone.',
     );
     expect(brief(site, profile(), [], 3)).toContain(
       'There is no repository here that a writer could change, so auto is false for every task.',
@@ -539,10 +539,11 @@ describe('a run of Beacon that looks for new pages', () => {
       by: 'agy',
       agent: 'growth',
     });
-    // The look read the web. Forge begins on a page only when the owner pressed its button.
+    // The look read the web. Beacon begins on a page only when the owner pressed its button.
     expect(second).toEqual({
       id: 2,
       ...page(1),
+      kind: 'content',
       auto: false,
       outside: { able: true },
       added: beacon.topics?.at,

@@ -166,6 +166,7 @@ describe('routine', () => {
     expect(routine('beacon', false, pace)).toEqual([
       'With this switch on, and while Helm is on, Helm has Beacon run when its last run is 7 days old, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
       'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
+      'While this switch is on and Helm is on, Helm also gives Beacon open content tasks that Beacon can do alone, without waiting for Forge.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
     expect(routine('beacon', false, { ...pace, beacon: 14 })[0]).toContain('is 14 days old');
@@ -188,8 +189,8 @@ describe('routine', () => {
   it('says that Forge can get a task of Beacon that nobody read, where Helm gives Forge tasks', () => {
     const words = routine('beacon', true, pace, true);
 
-    expect(words).toHaveLength(4);
-    expect(words[2]).toBe(
+    expect(words).toHaveLength(5);
+    expect(words[3]).toBe(
       'Helm gives Forge tasks too, so Forge can begin on a task of Beacon before you read it.',
     );
     // Signal files no task.

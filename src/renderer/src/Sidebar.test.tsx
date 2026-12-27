@@ -56,7 +56,7 @@ describe('Inside', () => {
       'Team lead',
       'QA &amp; security',
       'Code &amp; PRs',
-      'SEO &amp; pages',
+      'SEO &amp; content',
       'Outreach',
     ]) {
       expect(html).toContain(`<span class="role">${role}</span>`);

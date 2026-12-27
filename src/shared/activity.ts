@@ -1,6 +1,6 @@
 // What the app's main process and its page tell each other about what the agents did in a project.
 // Types only: the page gets no code from here.
-import type { Author, Ran } from './board';
+import type { Author, Ran, Worker } from './board';
 import type { End } from './helm';
 import type { Sought } from './signal';
 
@@ -32,22 +32,22 @@ export interface Searched {
   ran: Sought;
 }
 
-/** Forge began to change the code for a task. Without an `Ended` after it, the app was closed meanwhile. */
+/** Forge or Beacon began to change files for a task. Without an `Ended` after it, the app was closed meanwhile. */
 export interface Began {
   did: 'began';
-  who: 'forge';
+  who: Worker;
   at: string;
   task: number;
 }
 
 /**
- * How the work of Forge on a task ended. The task holds the whole of it, but only of the newest
- * work: the next one replaces it there, and the owner can discard it. So what one line needs is
- * kept here as it was then.
+ * How the work of Forge or Beacon on a task ended. The task holds the whole of it, but only of the
+ * newest work: the next one replaces it there, and the owner can discard it. So what one line needs
+ * is kept here as it was then.
  */
 export interface Ended {
   did: 'ended';
-  who: 'forge';
+  who: Worker;
   at: string;
   task: number;
   end: End;
@@ -69,10 +69,12 @@ export interface Answered {
   changed: boolean | null;
 }
 
-/** Helm gave Forge a task by itself. */
+/** Helm gave Forge a code task or Beacon a content task by itself. */
 export interface Gave {
   did: 'gave';
   who: 'helm';
+  /** Which agent received the task. Omitted when Forge did. */
+  to?: Worker;
   at: string;
   task: number;
   /** Which one of its day this was, counted from 1. */

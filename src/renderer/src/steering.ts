@@ -1,7 +1,7 @@
 // What the screen of one project says about Helm, the agent that leads the others. Words only,
 // so they can be tested without a window.
 import type { Answered, Entry } from '../../shared/activity';
-import type { Task } from '../../shared/board';
+import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Due, End, Helm, Pace, Round, Undue } from '../../shared/helm';
 import type { Release } from '../../shared/release';
@@ -110,6 +110,7 @@ export function routine(which: Timer, on: boolean, pace: Pace, gives = false): s
     return [
       rule('Beacon', `${pace.beacon} days`),
       'Beacon then works as it does after a press on its button. An AI looks at the pages that the product has now, and Beacon adds search improvements to the list of tasks. It changes nothing of the product, and it looks nothing up outside it.',
+      'While this switch is on and Helm is on, Helm also gives Beacon open content tasks that Beacon can do alone, without waiting for Forge.',
       ...files('Beacon'),
     ];
   }
@@ -273,9 +274,28 @@ const ENDS: Record<End, string> = {
   failed: 'Forge could not finish its work. The task says why.',
 };
 
+/** How the work of Beacon on a content task ended that Helm started. */
+const BEACON_ENDS: Record<End, string> = {
+  waits: 'Beacon changed the content. The change is not on GitHub, and waits for you on the task.',
+  pushed:
+    'Beacon changed the content, and the branch of the change is on GitHub. The task says whether it has a pull request.',
+  unreleased:
+    'Beacon changed the content, and the branch of the change is on GitHub. It was not released. The task says why, and whether it has a pull request.',
+  released: 'Beacon changed the content, and the change was released to the main branch.',
+  broke:
+    'Beacon changed the content, and the change was released. Then the live page stopped answering. The task says what followed.',
+  failing:
+    'Beacon changed the content, and the change was released. Then your script failed against the live site. The task says what followed.',
+  blocked: 'Beacon left the files as they are. Its reason is on the task.',
+  empty: 'Beacon changed no file of the repo.',
+  unsafe: 'GritShip removed the change, because it was not safe. The task says why.',
+  later: 'No AI could do the work then, and the task says why. Helm gives Beacon this task again.',
+  failed: 'Beacon could not finish its work. The task says why.',
+};
+
 /** What Helm did in one round. `tasks` are the ones on the board, which it is told of by number. */
 export function told(
-  { heard, radar, beacon, signal, agents, forge }: Round,
+  { heard, radar, beacon, signal, agents, forge, content }: Round,
   tasks: readonly Titled[] = [],
 ): string {
   const said: string[] = [];
@@ -329,15 +349,26 @@ export function told(
         : `Helm wanted to give Forge ${task}, and Forge did not begin. ${refusal(forge.why, forge.detail)}`,
     );
   }
+  if (content) {
+    const task = named(content.task, tasks);
+    said.push(
+      content.ok
+        ? `Helm gave Beacon ${task}. ${BEACON_ENDS[content.end]}`
+        : `Helm wanted to give Beacon ${task}, and Beacon did not begin. ${refusal(content.why, content.detail, 'beacon')}`,
+    );
+  }
   return said.join(' ');
 }
 
 /** True for a round in which something failed or left nothing. */
-export function wrong({ heard, radar, beacon, signal, agents, forge }: Round): boolean {
+export function wrong({ heard, radar, beacon, signal, agents, forge, content }: Round): boolean {
   const runs = [heard, radar, beacon, signal, ...agents.map((one) => one.ran)];
   if (runs.some((one) => one?.ok === false)) return true;
-  if (!forge) return false;
-  return !forge.ok || !['waits', 'pushed', 'released'].includes(forge.end);
+  if (forge && (!forge.ok || !['waits', 'pushed', 'released'].includes(forge.end))) return true;
+  if (content && (!content.ok || !['waits', 'pushed', 'released'].includes(content.end))) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -363,11 +394,11 @@ export function idle(
 }
 
 /** Said where a comment is written: who reads it, and when. */
-export function hint(on: boolean): string {
+export function hint(on: boolean, worker: Worker = 'forge'): string {
   const reads = on
     ? 'Helm reads your comment in its next round, does on the board what it asks for, and answers here.'
     : 'Helm is off for this project. It reads your comment when you switch it on or have it look.';
-  return `${reads} Forge reads it when it works on the task.`;
+  return `${reads} ${worker === 'beacon' ? 'Beacon' : 'Forge'} reads it when it works on the task.`;
 }
 
 /**
@@ -380,7 +411,9 @@ export function wait(
 ): 'helm' | 'you' | null {
   if (waits.includes(task.id)) return 'helm';
   // Only words of Helm have the mark: the app drops it from any other when it reads the board.
-  return task.notes?.findLast((note) => note.by !== 'forge')?.asks ? 'you' : null;
+  return task.notes?.findLast((note) => note.by !== 'forge' && note.by !== 'beacon')?.asks
+    ? 'you'
+    : null;
 }
 
 // ---- The short words of the screens: under a switch, beside a number and in a row.
@@ -467,9 +500,15 @@ export function asked(waits: readonly number[], pace: Pace): string {
   return `On tasks ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }
 
-/** What goes on for the task that Forge works on. */
-export function goes(step: Forge['step']): string {
-  const text = step ? STEPS[step] : 'Forge is at rest';
+/** What goes on for the task that Forge or Beacon works on. */
+export function goes(step: Forge['step'], worker: Worker = 'forge'): string {
+  const who = worker === 'beacon' ? 'Beacon' : 'Forge';
+  const text =
+    step === 'code' && worker === 'beacon'
+      ? 'an AI writes the content'
+      : step
+        ? STEPS[step]
+        : `${who} is at rest`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -488,9 +527,13 @@ export function answers({ at, heard }: Round, log: readonly Entry[] | null): Ans
   return all.length === settled ? all : null;
 }
 
-/** The tasks of a round that a row of it can open: the ones answered under, and the one that Forge got. */
+/** The tasks of a round that a row of it can open: the ones answered under, and the ones given to Forge or Beacon. */
 export function touched(round: Round, log: readonly Entry[] | null): number[] {
   const under = (answers(round, log) ?? []).map(({ task }) => task);
-  const ids = [...under, ...(round.forge ? [round.forge.task] : [])];
+  const ids = [
+    ...under,
+    ...(round.forge ? [round.forge.task] : []),
+    ...(round.content ? [round.content.task] : []),
+  ];
   return [...new Set(ids)].sort((a, b) => a - b);
 }

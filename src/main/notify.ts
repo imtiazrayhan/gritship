@@ -16,6 +16,7 @@ const projectHash = (name: string, tail = '') => `#/p/${encodeURIComponent(name)
  */
 export function summarizeNote(projectName: string, entry: Logged): Notice | null {
   if (entry.did === 'ended') {
+    const actor = entry.who === 'beacon' ? 'Beacon' : 'Forge';
     if (entry.end === 'broke' || entry.end === 'failing') {
       return {
         title: `${projectName}: Release check failed`,
@@ -26,14 +27,14 @@ export function summarizeNote(projectName: string, entry: Logged): Notice | null
     if (entry.pull !== null) {
       return {
         title: `${projectName}: PR #${entry.pull} ready to review`,
-        body: `Forge opened pull request #${entry.pull} for task ${entry.task}.`,
+        body: `${actor} opened pull request #${entry.pull} for task ${entry.task}.`,
         hash: projectHash(projectName, `/tasks/${entry.task}`),
       };
     }
     if (entry.end === 'released') {
       return {
         title: `${projectName}: Change released`,
-        body: `Forge shipped task ${entry.task} and the live check passed.`,
+        body: `${actor} shipped task ${entry.task} and the live check passed.`,
         hash: projectHash(projectName, `/tasks/${entry.task}`),
       };
     }

@@ -23,7 +23,7 @@ import { untaken } from './chatting';
 import { refusal as unstarted, unturned } from './forging';
 import { BROKEN, KINDS, snag } from './mailing';
 import { refusal as unkept } from './owning';
-import { refusal } from './planning';
+import { refusal, workerOf } from './planning';
 import { trouble } from './reading';
 import type { Place } from './route';
 import { refusal as unmarked, unopened, unsent } from './signaling';
@@ -176,6 +176,8 @@ export interface Acts {
   editTask(id: number, patch: TaskEdit): Promise<boolean>;
   /** Has Forge change the code for a task, or only run the checks again, or only push the change. */
   forge(id: number, step: 'code' | 'checks' | 'push'): void;
+  /** Has Beacon write or edit content for a content task. */
+  beaconWork(id: number): void;
   discard(id: number): void;
   /** What git shows of the change to one file of a task, or why it shows none. It never fails. */
   patch(id: number, file: string): Promise<Patch>;
@@ -647,23 +649,74 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
         .patch(name, id, file)
         .catch((error: unknown) => ({ ok: false, why: 'failed', detail: words(error) })),
     forge: (id, step) => {
+      const task = state.facts.board?.tasks.find((one) => one.id === id);
+      const isBeacon = step !== 'code' && task !== undefined && workerOf(task) === 'beacon';
       const ask = { code: app.forge.work, checks: app.forge.check, push: app.forge.push }[step];
       // Shown at once. What the page asked before this moment is older than that.
-      take({ forge: { task: id, step } });
+      if (isBeacon) {
+        const current = state.facts.beacon;
+        if (current) take({ beacon: { ...current, work: { task: id, step } } });
+      } else {
+        take({ forge: { task: id, step } });
+      }
       say('task', null);
       void ask(name, id)
         .then(
           (did) => {
             if (did.ok) take({ board: did.board });
-            else say('task', { at: id, text: unstarted(did.why, did.detail) });
+            else
+              say('task', {
+                at: id,
+                text: unstarted(did.why, did.detail, isBeacon ? 'beacon' : 'forge'),
+              });
           },
           (error: unknown) => say('task', { at: id, text: failed(error) }),
         )
-        // Forge can be at work on another task: then that was why it did not begin on this one.
-        .then(() => app.forge.known(name))
+        // The worker can be at work on another task: then that was why it did not begin on this one.
+        .then(() =>
+          isBeacon
+            ? app.beacon.known(name).then(
+                (beacon) => take({ beacon }),
+                () => {
+                  const current = state.facts.beacon;
+                  if (current) {
+                    const next = { ...current };
+                    delete next.work;
+                    take({ beacon: next });
+                  }
+                },
+              )
+            : app.forge.known(name).then(
+                (forge) => take({ forge }),
+                () => take({ forge: { task: null, step: null } }),
+              ),
+        )
+        .then(glance);
+    },
+    beaconWork: (id) => {
+      const current = state.facts.beacon;
+      if (current) take({ beacon: { ...current, work: { task: id, step: 'code' } } });
+      say('task', null);
+      void app.beacon
+        .work(name, id)
         .then(
-          (forge) => take({ forge }),
-          () => take({ forge: { task: null, step: null } }),
+          (did) => {
+            if (did.ok) take({ board: did.board });
+            else say('task', { at: id, text: unstarted(did.why, did.detail, 'beacon') });
+          },
+          (error: unknown) => say('task', { at: id, text: failed(error) }),
+        )
+        .then(() => app.beacon.known(name))
+        .then(
+          (beacon) => take({ beacon }),
+          () => {
+            const nowBeacon = state.facts.beacon;
+            if (nowBeacon) {
+              const next = { ...nowBeacon };
+              delete next.work;
+              take({ beacon: next });
+            }
+          },
         )
         .then(glance);
     },
@@ -923,6 +976,8 @@ export interface Works {
   helm: boolean;
   radar: boolean;
   beacon: boolean;
+  /** The content task that Beacon works on, or null. */
+  beaconWork: number | null;
   signal: boolean;
   /** The task that Forge works on, or null. */
   forge: number | null;
@@ -941,6 +996,7 @@ export function working({ facts, doing }: State): Works {
     helm: facts.helm?.busy === true || doing.helm === 'look',
     radar: facts.board?.running === true || doing.radar === true,
     beacon: facts.beacon?.running === true || doing.beacon === true,
+    beaconWork: facts.beacon?.work?.task ?? null,
     signal: facts.signal?.running === true || doing.signal === true,
     forge: facts.forge.task,
     own: facts.agents?.agents.find((one) => one.running || one.id === doing.agent) ?? null,

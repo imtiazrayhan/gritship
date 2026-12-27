@@ -24,6 +24,7 @@ export function AgentScreen({
   none,
   action,
   switches,
+  below,
 }: Pick<Screen, 'desk' | 'state'> & {
   who: Who;
   name: string;
@@ -41,6 +42,8 @@ export function AgentScreen({
   action?: ReactNode;
   /** What the agent does by itself: each one a `Switch`, or a part that draws one. */
   switches?: ReactNode;
+  /** Optional extra panel rendered beneath the runs list (for example, Beacon's content changes). */
+  below?: ReactNode;
 }) {
   const { log, agents } = state.facts;
   const unread = state.said.log;
@@ -74,6 +77,7 @@ export function AgentScreen({
         )}
       </Panel>
       <Folded lines={more} />
+      {below}
     </>
   );
 

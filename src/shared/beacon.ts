@@ -1,8 +1,11 @@
 // What the app's main process and its page tell each other about Beacon, the agent that helps
-// the product to be found through search engines. A run of Beacon has two parts: it checks the
-// pages that the product has, and then it looks for pages that the product lacks. The tasks that
-// it files are on the board, in src/shared/board.ts. Types only: the page gets no code from here.
+// the product to be found through search engines and creates content for it. A scan run of Beacon
+// has two parts: it checks the pages that the product has, and then it looks for pages that the
+// product lacks. Beacon also writes and edits content for content tasks on its own, without
+// waiting on Forge. The tasks that it files and works on are on the board, in src/shared/board.ts.
+// Types only: the page gets no code from here.
 import type { Ran } from './board';
+import type { Forge } from './forge';
 
 /** What is known of Beacon for one project. */
 export interface Beacon {
@@ -17,8 +20,10 @@ export interface Beacon {
    * autocomplete of a search engine gave for it.
    */
   topics: Ran | null;
-  /** True while Beacon runs. */
+  /** True while Beacon runs its SEO scan or look for new pages. */
   running: boolean;
+  /** The content task that Beacon works on now, if any, and what goes on for it. Not there when at rest. */
+  work?: Forge;
   limits: TopicLimits;
 }
 

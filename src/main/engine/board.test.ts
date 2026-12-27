@@ -26,6 +26,7 @@ import {
   FILES,
   forged,
   keyOf,
+  kindOf,
   known,
   look,
   looked,
@@ -43,6 +44,7 @@ import {
   settle,
   similar,
   waiting,
+  workerOf,
   type Decision,
   type Look,
 } from './board';
@@ -2960,7 +2962,9 @@ describe('brief', () => {
     const prompt = brief(code, profile(), [], 5);
 
     expect(prompt).toContain("a clone of the product's repository");
-    expect(prompt).toContain('auto is true only when a coder could finish the task alone');
+    expect(prompt).toContain(
+      'auto is true only when Forge (for code) or Beacon (for content) could finish the task alone',
+    );
     expect(prompt).not.toContain('Fetch');
   });
 
@@ -3116,5 +3120,57 @@ describe('edit', () => {
       why: 'gone',
       detail: null,
     });
+  });
+
+  it('classifies content vs code tasks and persists kind on add, edit, and Beacon notes', () => {
+    const root = projects();
+    expect(kindOf(old(1))).toBe('code');
+    expect(workerOf(old(1))).toBe('forge');
+    expect(kindOf(old(1, { kind: 'content' }))).toBe('content');
+    expect(workerOf(old(1, { kind: 'content' }))).toBe('beacon');
+    // Legacy Beacon topic proposals saved before `kind` existed route to Beacon.
+    expect(kindOf(old(1, { agent: 'growth', outside: { able: true } }))).toBe('content');
+    expect(workerOf(old(1, { agent: 'growth', outside: { able: true } }))).toBe('beacon');
+    // Technical SEO tasks from Beacon without `kind` or `outside` stay code tasks for Forge.
+    expect(kindOf(old(1, { agent: 'growth' }))).toBe('code');
+
+    const added = after(
+      add(
+        'thing',
+        { title: 'Write pricing FAQ', todo: 'Draft FAQ page', priority: 'p2', kind: 'content' },
+        root,
+      ),
+    );
+    expect(added.tasks[0]?.kind).toBe('content');
+    expect(after(edit('thing', 1, { kind: 'code' }, root)).tasks[0]?.kind).toBe('code');
+    expect(after(edit('thing', 1, { kind: 'content' }, root)).tasks[0]?.kind).toBe('content');
+
+    const done: Forged = {
+      ok: true,
+      worker: 'beacon',
+      at: '2026-12-25T10:00:00.000Z',
+      by: 'claude',
+      branch: 'gritship/task-1',
+      folder: '~/work/task-1',
+      files: [{ path: 'docs/faq.md', added: 10, removed: 0 }],
+      more: 0,
+    };
+    const noted = after(forged('thing', 1, done, 'Drafted the FAQ page.', root, 'beacon'));
+    expect(noted.tasks[0]?.forged).toEqual(done);
+    expect(noted.tasks[0]?.notes?.at(-1)).toMatchObject({
+      by: 'beacon',
+      text: 'Drafted the FAQ page.',
+    });
+    // Notes written by Beacon do not trigger Helm as owner comments.
+    const answered = {
+      ...noted.tasks[0]!,
+      by: 'claude' as const,
+      notes: [
+        { at: '2026-12-25T09:00:00.000Z', text: 'Go ahead.' },
+        { at: '2026-12-25T09:05:00.000Z', text: 'Ready.', by: 'helm' as const },
+        { at: '2026-12-25T10:00:00.000Z', text: 'Drafted the FAQ page.', by: 'beacon' as const },
+      ],
+    };
+    expect(waiting([answered])).toEqual([]);
   });
 });

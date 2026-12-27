@@ -221,12 +221,22 @@ export function lately(
     if (!repo) return 'No repo to work on';
     if (forge.task !== null) return `Task ${forge.task}`;
     if (!log) return '';
-    const last = log.find((one) => one.did === 'ended');
+    const last = log.find((one) => one.did === 'ended' && one.who === 'forge');
     return last?.did === 'ended'
       ? `Worked on task ${last.task} ${moment(last.at, now)}`
       : 'Did no work yet';
   }
+  if (who === 'beacon' && facts.beacon?.work?.task != null) {
+    return `Task ${facts.beacon.work.task}`;
+  }
   if (!log) return '';
+  if (who === 'beacon') {
+    const [run] = runsOf(log, who, agents);
+    const ended = log.find((one) => one.did === 'ended' && one.who === 'beacon');
+    if (ended?.did === 'ended' && (!run || ended.at > run.at)) {
+      return `Worked on task ${ended.task} ${moment(ended.at, now)}`;
+    }
+  }
   const [run] = runsOf(log, who, agents);
   if (!run) return 'Did not run yet';
   const did = !run.ran.ok
@@ -241,7 +251,9 @@ export function lately(
 export function atWork(who: Who, state: State): boolean {
   const works = working(state);
   if (typeof who === 'number') return works.own?.id === who;
-  return who === 'forge' ? works.forge !== null : works[who];
+  if (who === 'forge') return works.forge !== null;
+  if (who === 'beacon') return works.beacon || works.beaconWork !== null;
+  return works[who];
 }
 
 /** How the work of Forge on a task ended, in a few words. */
@@ -274,7 +286,7 @@ export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
     case 'began':
       return `Started task ${entry.task}.`;
     case 'gave':
-      return `Gave Forge task ${entry.task}.`;
+      return `Gave ${entry.to === 'beacon' ? 'Beacon' : 'Forge'} task ${entry.task}.`;
     case 'answered':
       return entry.asks
         ? `Asked you about task ${entry.task}.`
@@ -282,6 +294,10 @@ export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
     case 'ended':
       if (entry.end === 'waits' && entry.failed) return `Stopped on task ${entry.task}.`;
       if (entry.end === 'pushed' && entry.pull) return `Opened pull request ${entry.pull}.`;
+      if (entry.who === 'beacon') {
+        if (entry.end === 'waits') return `Changed the content for task ${entry.task}.`;
+        if (entry.end === 'blocked') return `Left the files as they are for task ${entry.task}.`;
+      }
       return ENDS[entry.end](`task ${entry.task}`);
   }
 }

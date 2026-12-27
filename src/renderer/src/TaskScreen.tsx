@@ -1,11 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import type { Priority } from '../../shared/board';
+import type { Priority, TaskKind } from '../../shared/board';
 import { steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { stopped } from './forging';
 import { Icon } from './Icon';
 import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Two } from './Parts';
-import { clock, doer, ending, filer, headed, paragraphs, rank, refused, verdict } from './planning';
+import {
+  clock,
+  doer,
+  ending,
+  filer,
+  headed,
+  kindOf,
+  paragraphs,
+  rank,
+  refused,
+  verdict,
+  workerOf,
+} from './planning';
 import { to } from './route';
 import { Standing } from './Standing';
 import { hint } from './steering';
@@ -14,6 +26,10 @@ import { Next, Work } from './Work';
 import './tasks.css';
 
 const PRIORITIES: readonly Priority[] = ['p1', 'p2', 'p3'];
+const KINDS: readonly { value: TaskKind; label: string }[] = [
+  { value: 'code', label: 'Code (Forge)' },
+  { value: 'content', label: 'Content (Beacon)' },
+];
 
 /** The parts of a task, in the order shown. */
 const PARTS = [
@@ -109,7 +125,7 @@ function Say({
 export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   const { project, acts } = desk;
   const { facts, doing, said } = state;
-  const { board, forge, helm, release } = facts;
+  const { board, forge, beacon, helm, release } = facts;
   const task = board?.tasks.find((one) => one.id === id);
   const back = { href: to(project.name, { on: 'tasks', tab: 'open' }), text: 'Tasks' };
   const [editing, setEditing] = useState(false);
@@ -132,16 +148,22 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   }
 
   const from = filer(task, board?.tasks ?? []);
+  const kind = kindOf(task);
+  const worker = workerOf(task);
+  const who = worker === 'beacon' ? 'Beacon' : 'Forge';
+  // Beacon content work and Forge code work run in independent slots so neither blocks the other.
+  const active = worker === 'beacon' ? (beacon?.work ?? { task: null, step: null }) : forge;
   // A change of the user is quick, and one goes on at a time.
   const locked = doing.task !== undefined;
   const busy = working(state);
   const smith = {
     task,
     project,
-    at: forge.task,
-    stop: stopped(ai, busy.reading),
+    worker,
+    at: active.task,
+    stop: stopped(ai, busy.reading, worker),
     locked,
-    start: () => acts.forge(id, 'code'),
+    start: () => (worker === 'beacon' ? acts.beaconWork(id) : acts.forge(id, 'code')),
   };
 
   // Offer quick jump to the next task waiting on the user.
@@ -195,7 +217,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             ))}
           </div>
         )}
-        {forge.task === id && typeof acts?.stop === 'function' && (
+        {active.task === id && typeof acts?.stop === 'function' && (
           <>
             <Elapsed />
             <button type="button" className="button" onClick={acts.stop}>
@@ -206,7 +228,9 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
         <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />
       </Head>
       <Said line={said.task ? { text: refused(said.task, id), problem: true } : null} />
-      {(task.forged?.ok || forge.task === id) && <Strip stages={steps(task, forge, release)} />}
+      {(task.forged?.ok || active.task === id) && (
+        <Strip stages={steps(task, forge, release, beacon?.work)} />
+      )}
       <Columns
         wide={
           <>
@@ -299,6 +323,26 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                           ))}
                         </select>
                       </label>
+                      {project.repo && (
+                        <label className="inline-field">
+                          <span>Type</span>
+                          <select
+                            aria-label="Task type"
+                            value={kind}
+                            disabled={locked}
+                            onChange={(event) => {
+                              const next = KINDS.find((k) => k.value === event.target.value)?.value;
+                              if (next) void acts.editTask(id, { kind: next });
+                            }}
+                          >
+                            {KINDS.map((one) => (
+                              <option key={one.value} value={one.value}>
+                                {one.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       {project.repo && !task.outside && (
                         <label className="check">
                           <input
@@ -309,7 +353,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                               void acts.editTask(id, { auto: event.target.checked })
                             }
                           />
-                          <span>Forge can do this alone</span>
+                          <span>{`${who} can do this alone`}</span>
                         </label>
                       )}
                     </div>
@@ -333,7 +377,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             </Panel>
             <Work
               {...smith}
-              step={forge.step}
+              step={active.step}
               live={release?.on ? release.url : null}
               script={release?.script}
               check={() => acts.forge(id, 'checks')}
@@ -347,7 +391,10 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                 typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
                   ? async (note) => {
                       const ok = await acts.comment(id, note);
-                      if (ok) acts.forge(id, 'code');
+                      if (ok) {
+                        if (worker === 'beacon') acts.beaconWork(id);
+                        else acts.forge(id, 'code');
+                      }
                       return ok;
                     }
                   : undefined
@@ -372,7 +419,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             )}
             <Say
               id={id}
-              heard={hint(helm?.on === true)}
+              heard={hint(helm?.on === true, worker)}
               locked={locked}
               canLook={canLook}
               comment={acts.comment}

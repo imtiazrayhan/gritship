@@ -1,14 +1,16 @@
 // What the screen of one project says about Forge, the agent that changes code. Words only, so
 // they can be tested without a window.
 import type { AiState } from '../../shared/ai';
-import type { Checks, Filed, Forged, Task } from '../../shared/board';
+import type { Checks, Filed, Forged, Task, Worker } from '../../shared/board';
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
 import { moment } from './planning';
 import { trouble } from './reading';
 
-/** True for a task that Forge can be asked to do. */
+const label = (worker: Worker) => (worker === 'beacon' ? 'Beacon' : 'Forge');
+
+/** True for a task that Forge or Beacon can be asked to do. */
 export function able(
   task: Pick<Task, 'auto' | 'closed' | 'outside'>,
   project: Pick<Project, 'repo'>,
@@ -16,10 +18,15 @@ export function able(
   return (task.outside?.able ?? task.auto) && !task.closed && project.repo !== null;
 }
 
-/** What the button of Forge says. `at` is the number of the task that Forge works on, or null. */
-export function offer(task: Pick<Task, 'id' | 'forged'>, at: number | null): string {
-  if (at === task.id) return 'Forge is at work…';
-  return task.forged?.ok ? 'Re-run Forge' : 'Run Forge on this';
+/** What the button of Forge or Beacon says. `at` is the number of the task that agent works on, or null. */
+export function offer(
+  task: Pick<Task, 'id' | 'forged'>,
+  at: number | null,
+  worker: Worker = 'forge',
+): string {
+  const who = label(worker);
+  if (at === task.id) return `${who} is at work…`;
+  return task.forged?.ok ? `Re-run ${who}` : `Run ${who} on this`;
 }
 
 /** What GritShip makes a pull request with. */
@@ -37,16 +44,26 @@ export const probed = (script: string | undefined): string =>
  * `live` is the live page of the project when the release is switched on for it, and `script` the
  * script that tests the live site then.
  */
-export function pledge(again: boolean, live: string | null = null, script?: string): string {
+export function pledge(
+  again: boolean,
+  live: string | null = null,
+  script?: string,
+  worker: Worker = 'forge',
+): string {
   const main = live
     ? `The release is switched on for this project, so a change that GritShip pushes by itself goes to the main branch too, and no person reads it first. GritShip then looks at ${live} for 10 minutes, and undoes the release when the page stops answering.${probed(script)} When it does not release such a change, it makes a pull request for it, ${WITH_GH}.`
     : `For a branch that it pushed by itself, GritShip also makes the pull request, ${WITH_GH}. Nothing reaches the main branch: for that you merge the pull request on GitHub.`;
-  const what = `Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own. The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
+  const opening =
+    worker === 'beacon'
+      ? 'Beacon fetches the newest state of the repo and has an AI write or edit the content for this task, in a folder and on a branch of its own.'
+      : 'Forge fetches the newest state of the repo and has an AI change the code for this task, in a folder and on a branch of its own.';
+  const what = `${opening} The AI reads the task and what is written under it, and runs no command. GritShip then runs the checks of the project on a copy of the change: it downloads the packages that the lockfile names, and runs the scripts lint, typecheck, test and build of package.json, shut in so that they read no file of yours and reach no other computer. When a check fails, the AI gets what the check printed and corrects its change, two times at most. A second AI model then reads the change, and what it finds goes back to the first one once. When every check passed and the second reading left nothing to correct, GritShip commits the change with the name that git has for you and pushes the branch of the task to GitHub. Any other change it commits and pushes only when you press the button for it. ${main} The work is on your AI plan and can take a few minutes.`;
   return again ? `${what} The change that is there now is replaced.` : what;
 }
 
-/** Why Forge did not begin. */
-export function refusal(why: Unstarted, detail: string | null): string {
+/** Why Forge or Beacon did not begin. */
+export function refusal(why: Unstarted, detail: string | null, worker: Worker = 'forge'): string {
+  const who = label(worker);
   switch (why) {
     case 'unknown':
     case 'ai':
@@ -57,35 +74,50 @@ export function refusal(why: Unstarted, detail: string | null): string {
     case 'gone':
       return 'This task is not on the board any more.';
     case 'repo':
-      return 'This project has no repo, so there is no code that Forge could change.';
+      return worker === 'beacon'
+        ? 'This project has no repo, so there are no files that Beacon could edit.'
+        : 'This project has no repo, so there is no code that Forge could change.';
     case 'closed':
-      return 'This task is closed. Open it again, and Forge can work on it.';
+      return `This task is closed. Open it again, and ${who} can work on it.`;
     case 'owner':
-      return 'This task is not marked as one that Forge could do alone.';
+      return `This task is not marked as one that ${who} could do alone.`;
+    case 'kind':
+      return worker === 'beacon'
+        ? 'This is a code task. Forge handles code tasks, not Beacon.'
+        : 'This is a content task. Beacon handles content tasks, not Forge.';
     case 'busy':
-      return `Forge works on ${detail ? `task ${detail}` : 'another task'} of this project now. It does one task at a time.`;
+      return `${who} works on ${detail ? `task ${detail}` : 'another task'} of this project now. It does one task at a time.`;
   }
 }
 
-/** Why Forge cannot begin now, or null when it can. `reading` is true while GritShip reads the project. */
-export function stopped(ai: Pick<AiState, 'models'>, reading: boolean): string | null {
+/** Why Forge or Beacon cannot begin now, or null when it can. `reading` is true while GritShip reads the project. */
+export function stopped(
+  ai: Pick<AiState, 'models'>,
+  reading: boolean,
+  worker: Worker = 'forge',
+): string | null {
   if (!ai.models) return trouble('ai', null);
-  // A reading replaces what the agents work from, so Forge waits for it like Radar.
-  return reading ? 'Forge waits while GritShip reads the project.' : null;
+  // A reading replaces what the agents work from, so Forge and Beacon wait for it like Radar.
+  return reading ? `${label(worker)} waits while GritShip reads the project.` : null;
 }
 
 /** What is said in place of a change while there is none. */
 export const UNMADE = 'This task has no change of Forge.';
 
+/** What is said in place of a change while there is none, named after the task's agent. */
+export const unmade = (worker: Worker = 'forge'): string =>
+  worker === 'beacon' ? 'This task has no change of Beacon.' : UNMADE;
+
 const quoted = (detail: string | null) => (detail ? `: "${detail}"` : '');
 
-/** How the work of Forge on a task ended. `zone` is the time zone of the date: the Mac's own without it. */
+/** How the work of Forge or Beacon on a task ended. `zone` is the time zone of the date: the Mac's own without it. */
 export function outcome(did: Forged, zone?: string): string {
   const when = moment(did.at, zone);
+  const who = label(did.worker ?? 'forge');
   if (did.ok) {
     const all = did.files.length + did.more;
     const tool = did.by === 'agy' ? 'Gemini, through agy' : 'Claude Code';
-    const where = `Forge changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}. The change is on the branch ${did.branch}, in the folder ${did.folder}.`;
+    const where = `${who} changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}. The change is on the branch ${did.branch}, in the folder ${did.folder}.`;
     // What follows a push that worked is said with the push.
     if (did.pushed?.ok) return where;
     return did.pushed?.commit
@@ -94,15 +126,17 @@ export function outcome(did: Forged, zone?: string): string {
   }
   switch (did.why) {
     case 'blocked':
-      return `Forge left the code as it is, on ${when}. Its reason is under this task.`;
+      return did.worker === 'beacon'
+        ? `Beacon left the files as they are, on ${when}. Its reason is under this task.`
+        : `Forge left the code as it is, on ${when}. Its reason is under this task.`;
     case 'empty':
-      return `Forge worked on this task on ${when}, and no file of the repo was changed.`;
+      return `${who} worked on this task on ${when}, and no file of the repo was changed.`;
     case 'unsafe':
-      return `Forge worked on this task on ${when}. Its AI left "${did.detail ?? '.git'}" in the folder, which can make git run a program. GritShip removed the change.`;
+      return `${who} worked on this task on ${when}. Its AI left "${did.detail ?? '.git'}" in the folder, which can make git run a program. GritShip removed the change.`;
     case 'later':
-      return `No AI could do the work of Forge on ${when}${quoted(did.detail)}. Try again later.`;
+      return `No AI could do the work of ${who} on ${when}${quoted(did.detail)}. Try again later.`;
     case 'failed':
-      return `Forge could not finish its work on ${when}${quoted(did.detail)}. Try again.`;
+      return `${who} could not finish its work on ${when}${quoted(did.detail)}. Try again.`;
   }
 }
 
@@ -219,39 +253,40 @@ export function switched(checks: Checks | null | undefined, script?: string): st
  */
 export function mended(did: Forged | undefined): string | null {
   if (!did?.ok || !did.fixes) return null;
+  const who = label(did.worker ?? 'forge');
   const { made, stop, detail } = did.fixes;
   const again = made ? ' again' : '';
-  // Why Forge stopped is news only while a check fails: the checks can pass when they run again.
+  // Why Forge or Beacon stopped is news only while a check fails: the checks can pass when they run again.
   const open = did.checks?.ran === true && did.checks.steps.some((step) => !step.ok);
   const said: string[] = [];
   if (made) {
     said.push(
-      `Forge corrected its change ${made === 1 ? 'once' : `${made} times`} after a check failed.`,
+      `${who} corrected its change ${made === 1 ? 'once' : `${made} times`} after a check failed.`,
     );
   }
   switch (open ? stop : undefined) {
     case undefined:
       break;
     case null:
-      said.push('A check still fails, and Forge does not try again by itself.');
+      said.push(`A check still fails, and ${who} does not try again by itself.`);
       break;
     case 'blocked':
       said.push(
-        `Forge was asked to correct the change${again}, and did not. Its reason is under this task.`,
+        `${who} was asked to correct the change${again}, and did not. Its reason is under this task.`,
       );
       break;
     case 'same':
-      said.push(`Forge was asked to correct the change${again}, and changed no file.`);
+      said.push(`${who} was asked to correct the change${again}, and changed no file.`);
       break;
     case 'later':
       said.push(`No AI could correct the change${again}${quoted(detail)}. Try again later.`);
       break;
     case 'failed':
-      said.push(`Forge could not correct the change${again}${quoted(detail)}.`);
+      said.push(`${who} could not correct the change${again}${quoted(detail)}.`);
       break;
     case 'marks':
       said.push(
-        `Forge did not try to correct the change${again}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+        `${who} did not try to correct the change${again}, because a background service was switched off or on while the checks ran. Look at the change first.`,
       );
       break;
   }
@@ -269,6 +304,7 @@ export function second(
 ): { said: string; found: string[]; open: boolean } | null {
   const review = did?.ok ? did.review : undefined;
   if (!did?.ok || !review) return null;
+  const agent = label(did.worker ?? 'forge');
   const when = moment(review.at, zone);
   if (!review.read) {
     return {
@@ -299,23 +335,25 @@ export function second(
     case null:
       break;
     case 'fixed':
-      said.push('Forge corrected its change after that. Nobody read the corrected change.');
+      said.push(`${agent} corrected its change after that. Nobody read the corrected change.`);
       break;
     case 'blocked':
-      said.push(`Forge was asked to correct ${them}, and did not. Its reason is under this task.`);
+      said.push(
+        `${agent} was asked to correct ${them}, and did not. Its reason is under this task.`,
+      );
       break;
     case 'same':
-      said.push(`Forge was asked to correct ${them}, and changed no file.`);
+      said.push(`${agent} was asked to correct ${them}, and changed no file.`);
       break;
     case 'later':
       said.push(`No AI could correct ${them}${quoted(detail)}. Try again later.`);
       break;
     case 'failed':
-      said.push(`Forge could not correct ${them}${quoted(detail)}.`);
+      said.push(`${agent} could not correct ${them}${quoted(detail)}.`);
       break;
     case 'marks':
       said.push(
-        `Forge did not try to correct ${them}, because a background service was switched off or on while the checks ran. Look at the change first.`,
+        `${agent} did not try to correct ${them}, because a background service was switched off or on while the checks ran. Look at the change first.`,
       );
       break;
   }
@@ -444,7 +482,7 @@ export function launched(
         case 'down':
           return `GritShip did not release the change on ${when}: the live page ${out.url} gave no answer before the release, so a look at it afterwards would prove nothing.`;
         case 'moved':
-          return `GritShip did not release the change on ${when}: the main branch on GitHub got other commits after Forge began, and GritShip forces nothing.`;
+          return `GritShip did not release the change on ${when}: the main branch on GitHub got other commits after ${label(did.worker ?? 'forge')} began, and GritShip forces nothing.`;
         case 'guarded':
           return `GitHub did not take the change on the main branch on ${when}${quoted(out.detail)}. A rule of the repo protects that branch.`;
         case 'access':
@@ -592,12 +630,13 @@ export function next(
   task: Pick<Task, 'id' | 'auto' | 'closed' | 'outside' | 'forged'>,
   project: Pick<Project, 'repo'>,
   at: number | null,
+  worker: Worker = 'forge',
 ): Next | null {
-  if (at === task.id) return { act: 'wait', text: offer(task, at) };
+  if (at === task.id) return { act: 'wait', text: offer(task, at, worker) };
   if (shipped(task.forged)?.sent) return { act: 'pull', text: way(task.forged) };
   const push = ship(task.forged);
   if (push) return { act: 'push', text: push };
-  return able(task, project) ? { act: 'code', text: offer(task, at) } : null;
+  return able(task, project) ? { act: 'code', text: offer(task, at, worker) } : null;
 }
 
 /** What the button of the checks says. */
@@ -656,10 +695,10 @@ export function marked(text: string): Marked[] {
 }
 
 /** What is said under the changes to a file, or null when they are shown whole. */
-export function shown(patch: Patch): string | null {
+export function shown(patch: Patch, worker: Worker = 'forge'): string | null {
   if (!patch.ok) {
     return patch.why === 'gone'
-      ? 'This change is not in its folder any more. Discard it, or have Forge start again.'
+      ? `This change is not in its folder any more. Discard it, or have ${label(worker)} start again.`
       : `git could not show this change${quoted(patch.detail)}.`;
   }
   if (patch.cut) return 'This is the start of the change. The file in the folder holds all of it.';

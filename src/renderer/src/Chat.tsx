@@ -22,7 +22,7 @@ function Came({
   beside,
 }: Open & { chat: Chat; led: Led; at: string; beside: boolean }) {
   const { project, acts } = desk;
-  const { board, signal, forge } = state.facts;
+  const { board, signal, forge, beacon } = state.facts;
   const name = nameOf(chat.who);
   const task = (id: number, words: string) => (
     <a href={to(project.name, { on: 'task', id })}>{`${words} task ${id}`}</a>
@@ -74,7 +74,9 @@ function Came({
   }
   const line = came(led, name);
   if (!line) return null;
-  const works = led.did === 'began' && forge.task === led.task;
+  const works =
+    led.did === 'began' &&
+    (led.worker === 'beacon' ? beacon?.work?.task === led.task : forge.task === led.task);
   return (
     <div className={line.problem ? 'came problem' : 'came'}>
       {works ? (

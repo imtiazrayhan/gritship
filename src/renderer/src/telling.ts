@@ -76,6 +76,12 @@ const STEPS: Record<NonNullable<Forge['step']>, string> = {
   open: 'The pull request is being made.',
 };
 
+/** What goes on while Beacon works on a content task. */
+const BEACON_STEPS: Record<NonNullable<Forge['step']>, string> = {
+  ...STEPS,
+  code: 'An AI is writing the content.',
+};
+
 /** How the work of Forge ended, where the end alone says it. */
 const ENDS: Record<Exclude<End, 'waits' | 'pushed' | 'unreleased'>, string> = {
   released: 'Released the change.',
@@ -94,7 +100,14 @@ const ENDS: Record<Exclude<End, 'waits' | 'pushed' | 'unreleased'>, string> = {
  */
 export function line(
   entry: Entry,
-  { board, helm, forge, signal, log }: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal' | 'log'>,
+  {
+    board,
+    helm,
+    forge,
+    beacon,
+    signal,
+    log,
+  }: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal' | 'log'> & Partial<Pick<Facts, 'beacon'>>,
   now = new Date(),
 ): { text: string; place: Place | null } {
   if (entry.did === 'ran' || entry.did === 'sought') {
@@ -122,18 +135,25 @@ export function line(
   const text = (() => {
     switch (entry.did) {
       case 'began': {
-        const newest = log?.find((one) => one.did === 'began');
-        const goes = forge.task === entry.task && newest?.at === entry.at && forge.step;
-        return goes ? `Started the work. ${STEPS[goes]}` : 'Started the work.';
+        const newest = log?.find((one) => one.did === 'began' && one.who === entry.who);
+        const active = entry.who === 'beacon' ? beacon?.work : forge;
+        const goes = active?.task === entry.task && newest?.at === entry.at && active.step;
+        const steps = entry.who === 'beacon' ? BEACON_STEPS : STEPS;
+        return goes ? `Started the work. ${steps[goes]}` : 'Started the work.';
       }
       case 'ended': {
         const { end, failed, pull } = entry;
         if (end === 'waits') {
           return failed
             ? `Stopped after the check "${failed}" failed.`
-            : 'Changed the code. It waits for you.';
+            : entry.who === 'beacon'
+              ? 'Changed the content. It waits for you.'
+              : 'Changed the code. It waits for you.';
         }
-        if (end !== 'pushed' && end !== 'unreleased') return ENDS[end];
+        if (end !== 'pushed' && end !== 'unreleased') {
+          if (end === 'blocked' && entry.who === 'beacon') return 'Left the files as they are.';
+          return ENDS[end];
+        }
         const pushed = pull
           ? `Pushed the branch and opened pull request ${pull}.`
           : 'Pushed the branch.';
@@ -142,9 +162,11 @@ export function line(
       case 'answered':
         if (entry.asks) return 'Asked you a question.';
         return entry.changed ? 'Answered you and changed the task.' : 'Answered you.';
-      case 'gave':
-        if (!helm) return 'Gave Forge a task.';
-        return `Gave Forge a task, ${entry.nth} of ${helm.pace.day} ${ago(entry.at, now) ? 'that day' : 'today'}.`;
+      case 'gave': {
+        const to = entry.to === 'beacon' ? 'Beacon' : 'Forge';
+        if (!helm) return `Gave ${to} a task.`;
+        return `Gave ${to} a task, ${entry.nth} of ${helm.pace.day} ${ago(entry.at, now) ? 'that day' : 'today'}.`;
+      }
     }
   })();
   return { text, place: { on: 'task', id: entry.task } };
@@ -164,7 +186,7 @@ export function numbered(ids: readonly number[], most = Infinity): string {
 
 /** What Helm did in one round, in a line. `told` in steering.ts says it in full. */
 export function gist(round: Round, log: readonly Entry[] | null): string {
-  const { heard, radar, beacon, signal, agents, forge } = round;
+  const { heard, radar, beacon, signal, agents, forge, content } = round;
   const said: string[] = [];
   if (heard?.ok) {
     const under = answers(round, log);
@@ -192,6 +214,13 @@ export function gist(round: Round, log: readonly Entry[] | null): string {
   if (forge) {
     said.push(
       forge.ok ? `Gave Forge task ${forge.task}.` : `Forge did not begin on task ${forge.task}.`,
+    );
+  }
+  if (content) {
+    said.push(
+      content.ok
+        ? `Gave Beacon task ${content.task}.`
+        : `Beacon did not begin on task ${content.task}.`,
     );
   }
   return said.join(' ');

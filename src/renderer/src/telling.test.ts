@@ -267,5 +267,63 @@ describe('a round of Helm', () => {
     expect(gist(round({ heard: { ok: false, why: 'later', detail: null } }), [])).toBe(
       'Could not deal with what you wrote.',
     );
+    expect(
+      gist(
+        round({
+          forge: { ok: true, task: 1, end: 'pushed' },
+          content: { ok: true, task: 2, end: 'waits' },
+        }),
+        [],
+      ),
+    ).toBe('Gave Forge task 1. Gave Beacon task 2.');
+  });
+
+  it('formats Beacon content work entries and Helm Beacon assignments in activity lines', () => {
+    const facts = {
+      board: null,
+      helm: { pace: { day: 3 } } as never,
+      forge: { task: null, step: null },
+      beacon: {
+        last: null,
+        topics: null,
+        running: false,
+        limits: { run: 3, waiting: 3 },
+        work: { task: 2, step: 'code' as const },
+      },
+      signal: null,
+      log: [{ did: 'began' as const, who: 'beacon' as const, at: at(25, '13:30'), task: 2 }],
+    };
+    expect(line(facts.log[0]!, facts, new Date(at(25, '13:40')))).toEqual({
+      text: 'Started the work. An AI is writing the content.',
+      place: { on: 'task', id: 2 },
+    });
+    expect(
+      line(
+        { did: 'gave', who: 'helm', to: 'beacon', at: at(25, '13:30'), task: 2, nth: 1 },
+        facts,
+        new Date(at(25, '13:40')),
+      ),
+    ).toEqual({
+      text: 'Gave Beacon a task, 1 of 3 today.',
+      place: { on: 'task', id: 2 },
+    });
+    expect(
+      line(
+        {
+          did: 'ended',
+          who: 'beacon',
+          at: at(25, '13:35'),
+          task: 2,
+          end: 'waits',
+          failed: null,
+          pull: null,
+        },
+        facts,
+        new Date(at(25, '13:40')),
+      ),
+    ).toEqual({
+      text: 'Changed the content. It waits for you.',
+      place: { on: 'task', id: 2 },
+    });
   });
 });

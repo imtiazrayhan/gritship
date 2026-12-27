@@ -109,7 +109,7 @@ const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares
 const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';
 /** What the second part of a run does, where nothing is in its way. */
 const SEEKS =
-  'After that check Beacon looks for pages that the product lacks. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most 3 pages to the list. Each one is a task that waits for you: Forge writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.';
+  'After that check Beacon looks for pages that the product lacks. GritShip asks the autocomplete of Google, or of DuckDuckGo, what people type after a few words about the product. Then Claude Code searches the web, on your Claude plan, and adds at most 3 pages to the list. Each one is a task that waits for you: Beacon writes a page only when you press its button. That job sees the web and what GritShip understood of the product, and no file of it. Nothing here says how many people search for a phrase, so no task names such a number.';
 /** A page that Beacon proposed: its task waits for the user. */
 const proposal = (id: number, more: Partial<Task> = {}) =>
   task(id, { agent: 'growth', outside: { able: true }, ...more });
