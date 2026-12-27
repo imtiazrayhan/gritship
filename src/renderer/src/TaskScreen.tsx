@@ -411,6 +411,8 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               openFolder={
                 typeof acts?.openFolder === 'function' ? () => acts.openFolder(id) : undefined
               }
+              preview={acts.preview}
+              visit={acts.visit}
               revise={
                 typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
                   ? async (note) => {

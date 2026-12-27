@@ -569,8 +569,8 @@ describe('run', () => {
       await run(name, 1, { root, models: both, ask: ai.ask, refresh });
       await beacon(name, { root, models: both, ask: of.ask, refresh });
 
-      const { prompt, skill, ...job } = ai.jobs[0] ?? {};
-      const { prompt: other, skill: its, ...beacons } = of.jobs[0] ?? {};
+      const { prompt, skill, ...job } = ai.jobs[0]!;
+      const { prompt: other, skill: its, ...beacons } = of.jobs[0]!;
       expect(prompt).toContain(eager);
       expect(other).not.toContain(eager);
       // The same tools, folder, sites, models, minutes, answer and check, and no right to edit.

@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Filed, Task, Worker } from '../../shared/board';
-import type { Forge, Patch } from '../../shared/forge';
+import type { Forge, Patch, Preview } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import {
   able,
@@ -33,12 +33,46 @@ import {
 } from './forging';
 import { Lines, NOTE, quoted } from './Lines';
 import { Bullets, More, Panel } from './Parts';
+import { watchPreview } from './previewing';
 import { spot, useTyped, without } from './typed';
 
 /** Shows the end of what a check printed first: the end says how it went. */
 const toEnd = (box: HTMLPreElement | null) => {
   if (box) box.scrollTop = box.scrollHeight;
 };
+
+/** The button of a preview. There is none for a website whose host makes no previews. */
+export function Visit({ preview, visit }: { preview: Preview; visit: () => void }) {
+  if (!preview) return null;
+  return (
+    <button
+      type="button"
+      className="button"
+      title="Your website with this change, as its host built it from the branch"
+      disabled={preview === 'building'}
+      onClick={visit}
+    >
+      {preview === 'building' ? 'The preview is being built' : 'Open the preview'}
+    </button>
+  );
+}
+
+/** Asks for the preview of the change that was pushed at `pushed`, and draws its button. */
+function Previewed({
+  id,
+  pushed,
+  ask,
+  visit,
+}: {
+  id: number;
+  pushed: string;
+  ask: (id: number) => Promise<Preview>;
+  visit: (id: number) => void;
+}) {
+  const [preview, setPreview] = useState<Preview>(null);
+  useEffect(() => watchPreview(() => ask(id), pushed, setPreview), [ask, id, pushed]);
+  return <Visit preview={preview} visit={() => visit(id)} />;
+}
 
 /** One changed file. Its changes are asked for when the row is opened, and not before. */
 function File({
@@ -158,6 +192,8 @@ export function Work({
   patch,
   reveal,
   openFolder,
+  preview,
+  visit,
   revise,
 }: Smith & {
   /** What goes on for that task: an AI changes the code or content, the checks run, and so on. */
@@ -176,6 +212,10 @@ export function Work({
   reveal?: () => void;
   /** Opens the worktree folder on this Mac. */
   openFolder?: () => void;
+  /** Asks GitHub for the preview of a pushed change. */
+  preview?: (id: number) => Promise<Preview>;
+  /** Opens that preview in the browser of the user. */
+  visit?: (id: number) => void;
   /** Writes the note under the task, and has the agent revise its change as the note asks. */
   revise?: (note: string) => Promise<boolean>;
 }) {
@@ -281,6 +321,15 @@ export function Work({
           </div>
           {change && !here && (reveal || openFolder || revise) && (
             <div className="row work-tools">
+              {preview && visit && change.pushed?.ok && !change.released?.ok && (
+                <Previewed
+                  key={change.pushed.commit}
+                  id={task.id}
+                  pushed={change.pushed.at}
+                  ask={preview}
+                  visit={visit}
+                />
+              )}
               <button
                 type="button"
                 className="button"

@@ -53,6 +53,7 @@ import {
   mend,
   page,
   patch,
+  preview,
   publish,
   recheck,
   revise,
@@ -382,9 +383,10 @@ function answer<T>(channel: string, reply: (...asked: unknown[]) => T | Promise<
 
 /**
  * Opens an address in the program of the user that it is for: the browser, or the mail program.
- * False when there is none to open. Nothing else here opens an address, and the engine makes
+ * False when there is none to open. Nothing else here opens an address, and the engine gives
  * each one that this gets: the page of the app gives no part of it. Some come out of a file that
- * can be changed by hand, or from an AI, so the kind of address is looked at once more here.
+ * can be changed by hand, from an AI, or from GitHub, so the kind of address is looked at once
+ * more here.
  */
 async function open(address: string | null): Promise<boolean> {
   if (!address || !opensOutside(address)) return false;
@@ -575,6 +577,15 @@ function start(): void {
   answer('forge:push', (name, id) => publish(name, id));
   // The engine makes the address, from the repo of the project and the words of the task.
   answer('forge:page', (name, id) => open(page(name, id)));
+  // The page gets no address: it hears that there is a preview, and asks to have it opened.
+  answer('forge:preview', async (name, id) => {
+    const found = await preview(name, id);
+    return found && typeof found === 'object' ? 'ready' : found;
+  });
+  answer('forge:visit', async (name, id) => {
+    const found = await preview(name, id);
+    return open(found && typeof found === 'object' ? found.url : null);
+  });
   answer('forge:reveal', (name, id) => revealWorktree(name, id));
   answer('forge:folder', (name, id) => launchWorktree(name, id));
   answer('activity:known', (name) => activityOf(name));

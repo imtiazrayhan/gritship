@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Later, type Job } from './ask';
-import { AGENTS, brief, correct, known, read } from './profile';
+import { AGENTS, brief, correct, known, load, read } from './profile';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -367,6 +367,22 @@ describe('read', () => {
 
     expect(result).toMatchObject({ ok: false, why: 'failed' });
     expect(JSON.stringify(result)).not.toContain('a1B2');
+  });
+
+  // Every request to an agent names the product in the words of this file.
+  it('gives out no secret that an earlier version kept in a profile', async () => {
+    const root = projects();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    await read('thing', { root, models: both, ask: tools(good()).ask, refresh: fresh });
+    const file = path.join(root, 'thing', 'profile.json');
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as object;
+    fs.writeFileSync(file, JSON.stringify({ ...kept, about: `It signs in with ${key}.` }));
+
+    expect(load(path.join(root, 'thing'))?.about).toBe('It signs in with ghp_[secret].');
+
+    // What the user wrote stays as it is.
+    fs.writeFileSync(file, JSON.stringify({ ...kept, about: `Key: ${key}.`, corrected: true }));
+    expect(load(path.join(root, 'thing'))?.about).toBe(`Key: ${key}.`);
   });
 
   it('keeps the profile for the eyes of the user alone', async () => {

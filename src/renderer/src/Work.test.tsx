@@ -3,10 +3,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Checks, Forged, Task } from '../../shared/board';
-import type { Forge } from '../../shared/forge';
+import type { Forge, Preview } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import { launched, pulled, shipped, watched } from './forging';
-import { Next, Work } from './Work';
+import { Next, Visit, Work } from './Work';
 
 const at = '2026-12-25T09:45:00.000Z';
 const project = { name: 'thing', repo: 'https://github.com/owner/thing' } as Project;
@@ -65,6 +65,19 @@ describe('Next and Work', () => {
     // Without a change there is one thing to do, and it is in the head.
     const none = drawn({ ok: false, at, why: 'empty', detail: null });
     expect(buttons(none)).toEqual(['Run Forge on this']);
+  });
+});
+
+describe('Visit', () => {
+  const button = (preview: Preview) =>
+    renderToStaticMarkup(<Visit preview={preview} visit={() => {}} />);
+
+  it('opens a preview that is there, waits for one that is being built, and is not there without', () => {
+    expect(buttons(button('ready'))).toEqual(['Open the preview']);
+    expect(button('ready')).not.toContain('disabled');
+    expect(buttons(button('building'))).toEqual(['The preview is being built']);
+    expect(button('building')).toContain('disabled');
+    expect(button(null)).toBe('');
   });
 });
 

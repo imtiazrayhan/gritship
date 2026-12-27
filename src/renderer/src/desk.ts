@@ -10,7 +10,7 @@ import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
 import type { Chats, Named } from '../../shared/chat';
-import type { Forge, Patch } from '../../shared/forge';
+import type { Forge, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
 import type { Profile, Read } from '../../shared/profile';
@@ -220,6 +220,10 @@ export interface Acts {
   patch(id: number, file: string): Promise<Patch>;
   /** Opens the pull request of a task on GitHub, or the page there on which it is made. */
   pull(id: number): void;
+  /** What GitHub knows of the preview of a pushed change. It never fails: null says nothing. */
+  preview(id: number): Promise<Preview>;
+  /** Opens the preview of a pushed change in the browser of the user. */
+  visit(id: number): void;
   /** Reveals the Forge worktree folder of a task in Finder. */
   reveal(id: number): void;
   /** Opens the Forge worktree folder of a task on this Mac. */
@@ -791,6 +795,16 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
             opened
               ? null
               : { at: id, text: 'This task has no pushed change to make a pull request for.' },
+          ),
+        (error: unknown) => say('task', { at: id, text: failed(error) }),
+      ),
+    preview: (id) => app.forge.preview(name, id).catch(() => null),
+    visit: (id) =>
+      void app.forge.visit(name, id).then(
+        (opened) =>
+          say(
+            'task',
+            opened ? null : { at: id, text: 'GitHub has no preview of this change now.' },
           ),
         (error: unknown) => say('task', { at: id, text: failed(error) }),
       ),
