@@ -44,6 +44,7 @@ import {
   workerOf,
 } from './board';
 import { aim, block, EACH, keep, kept, LETTERS, remove as unkeep } from './direct';
+import { withScope } from './exec';
 import { endOf, known as forgeOf, work, workContent } from './forge';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { projectsRoot, refresh } from './project';
@@ -895,7 +896,11 @@ export function send(name: unknown, to: unknown, wrote: unknown, io: Partial<Io>
     const key = keyOf(folder, asked.id);
     answering.set(
       key,
-      turn(project, folder, asked, at).finally(() => answering.delete(key)),
+      // Work of the project, like every run of an agent: the Stop button of the project ends
+      // it, the project is not removed under it, and what it takes counts for the project.
+      withScope(project.name, () => turn(project, folder, asked, at)).finally(() =>
+        answering.delete(key),
+      ),
     );
     return { ok: true, chat: asked.id, chats: chatsOf(folder) };
   } catch (error) {

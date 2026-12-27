@@ -21,6 +21,7 @@ import {
   type Io,
 } from './chat';
 import { EACH, LETTERS, told } from './direct';
+import { currentScope, halted, Stopped, stopScope } from './exec';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -336,6 +337,30 @@ describe('a message of the owner', () => {
       failed: { why: 'unread', detail: null },
     });
     expect(jobs).toEqual([]);
+  });
+
+  it('is answered as work of its project, which the Stop button of the project ends', async () => {
+    const root = projects();
+    const seen: unknown[] = [];
+    const { io } = world(root);
+    const stopped: Io = {
+      ...io,
+      ask: () => {
+        // A job that runs for a project is stopped with it, and its usage counts for it.
+        seen.push(currentScope());
+        stopScope('thing');
+        seen.push(halted());
+        // As the real tools end a job that was stopped.
+        return Promise.reject(new Stopped());
+      },
+    };
+
+    expect(last(await said(root, { who: 'radar' }, 'Hello', stopped))).toMatchObject({
+      by: 'agent',
+      text: '',
+      failed: { why: 'failed', detail: 'It was stopped.' },
+    });
+    expect(seen).toEqual(['thing', true]);
   });
 
   it('is answered also when git cannot fetch the newest state of the repo', async () => {
