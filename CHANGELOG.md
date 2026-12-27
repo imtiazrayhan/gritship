@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- Choose a project from the top of the sidebar to open its Overview directly. **All projects** shows totals and a row for each project, with the form for a new project below the list.
+
 ### Fixed
 
 - Signal drafts now open a visible confirmation dialog when you choose Gmail or Resend. You can scroll to the send buttons even on long drafts.

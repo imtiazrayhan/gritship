@@ -118,7 +118,11 @@ function Instead({
 }
 
 /** A project as it is now, at one place. */
-export function View({ place, ...screen }: Screen & { place: Place }) {
+export function View({
+  place,
+  projects,
+  ...screen
+}: Screen & { place: Place; projects: readonly Shared[] }) {
   const { project } = screen.desk;
   const { facts } = screen.state;
   const ids = (all: readonly { id: number }[] | undefined) => all?.map(({ id }) => id) ?? null;
@@ -138,7 +142,9 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
     facts.profile?.found === null && place.on !== 'overview' && place.on !== 'settings';
 
   return (
-    <Shell side={<Inside project={project} place={place} state={screen.state} />}>
+    <Shell
+      side={<Inside project={project} projects={projects} place={place} state={screen.state} />}
+    >
       <StartForge desk={screen.desk} state={screen.state} />
       {unread ? (
         <Instead
@@ -185,7 +191,17 @@ export function View({ place, ...screen }: Screen & { place: Place }) {
 }
 
 /** A project that is open. App.tsx gives each project its own, with the name as the `key`. */
-export function Project({ project, ai, place }: { project: Shared; ai: AiState; place: Place }) {
+export function Project({
+  project,
+  projects,
+  ai,
+  place,
+}: {
+  project: Shared;
+  projects: readonly Shared[];
+  ai: AiState;
+  place: Place;
+}) {
   const [desk] = useState(() => openDesk(project, window.gritship));
   const state = useSyncExternalStore(desk.listen, desk.now);
   const screen = screenOf({ at: 'project', name: project.name, place });
@@ -194,5 +210,5 @@ export function Project({ project, ai, place }: { project: Shared; ai: AiState; 
   const card = place.on === 'overview' ? (place.chat ?? null) : null;
   useEffect(() => () => desk.leave(place), [desk, screen, card]);
 
-  return <View desk={desk} state={state} ai={ai} place={place} />;
+  return <View desk={desk} state={state} ai={ai} place={place} projects={projects} />;
 }

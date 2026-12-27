@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Project } from '../../shared/project';
 import { working, type State } from './desk';
 import { Icon } from './Icon';
-import { Dot, nameOf, roleOf } from './Parts';
+import { Dot, nameOf, Picker, roleOf } from './Parts';
 import { FIVE, hashOf, to, type Place } from './route';
 
 /** One row: what it opens, optional plain-English subtitle, and at its end a number or state. */
@@ -88,7 +88,7 @@ export function Outside({
             on={at === 'projects'}
             mark={<Icon name="projects" />}
           >
-            Projects
+            All projects
           </Row>
         )}
         <Row href={hashOf({ at: 'tools' })} on={at === 'tools'} mark={<Icon name="tools" />}>
@@ -128,10 +128,12 @@ const SCREENS = [
 /** Beside the screens of one project. */
 export function Inside({
   project,
+  projects,
   place,
   state,
 }: {
   project: Project;
+  projects: readonly Project[];
   place: Place;
   state: State;
 }) {
@@ -149,14 +151,37 @@ export function Inside({
 
   return (
     <Side>
-      <a
-        className="switcher"
-        href={hashOf({ at: 'projects' })}
-        aria-label={`Project: ${project.name}. Change project`}
-      >
-        <span className="name">{project.name}</span>
-        <span aria-hidden="true">▾</span>
-      </a>
+      <Picker
+        label="Switch project"
+        chosen={project.name}
+        items={[
+          ...projects.map(({ name }) => {
+            const on = name === project.name;
+            return {
+              key: name,
+              text: (
+                <>
+                  {name}
+                  {on && <Icon name="check" />}
+                </>
+              ),
+              href: to(name, on ? place : { on: 'overview' }),
+              on,
+            };
+          }),
+          {
+            key: '#/projects',
+            text: (
+              <>
+                <Icon name="projects" />
+                All projects
+              </>
+            ),
+            href: hashOf({ at: 'projects' }),
+            on: false,
+          },
+        ]}
+      />
       <div>
         {/* A website without a repo has no code that Forge could change. */}
         {SCREENS.filter(({ name }) => name !== 'Changes' || project.repo).map((screen) => (

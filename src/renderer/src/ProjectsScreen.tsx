@@ -8,7 +8,7 @@ import { Command } from './Command';
 import { totalWaiting } from './counting';
 import { looking, words, working, type Facts } from './desk';
 import { unturned } from './forging';
-import { Badge, By, Head, More, Panel, PLAIN, Rows, Said, Two } from './Parts';
+import { Badge, By, Head, More, Panel, PLAIN, Rows, Said, Stats, Two } from './Parts';
 import { FIVE, to } from './route';
 import './settings.css';
 
@@ -129,43 +129,76 @@ export function Listed({
   ai: AiState;
   seen: ReadonlyMap<string, Seen>;
 }) {
-  const unknown = projects.flatMap(({ name }) => {
+  const totals = { waiting: 0, open: 0, working: 0 };
+  const unknown: string[] = [];
+  let complete = true;
+  const items = projects.map((project) => {
+    const { name } = project;
     const { facts, fault } = seen.get(name) ?? { facts: null, fault: null };
-    return !facts && fault ? [{ text: unseen(name, fault), problem: true }] : [];
-  });
-  const row = (project: Project) => {
-    const facts = seen.get(project.name)?.facts;
-    const waiting = facts ? totalWaiting(facts) : 0;
+    const link = { key: name, href: to(name, { on: 'overview' }) };
+    const title = <Two title={name} sub={where(project)} />;
+    if (!facts?.board) {
+      complete = false;
+      if (fault) unknown.push(unseen(name, fault));
+      return {
+        ...link,
+        cells: [
+          title,
+          null,
+          null,
+          <span className="hint">{fault ? 'Unavailable' : 'Loading…'}</span>,
+        ],
+      };
+    }
+    const waiting = totalWaiting(facts);
+    const open = facts.board.tasks.filter(({ closed }) => !closed).length;
+    const agents = atWork(facts);
+    totals.waiting += waiting;
+    totals.open += open;
+    totals.working += agents.length;
     return {
-      key: project.name,
-      href: to(project.name, { on: 'overview' }),
+      ...link,
       cells: [
-        <Two title={project.name} sub={where(project)} />,
-        waiting > 0 && <Badge tone="blue">{waiting}</Badge>,
-        facts?.board?.tasks.filter(({ closed }) => !closed).length,
-        facts &&
-          atWork(facts).map((who) => (
-            <span className="works" key={typeof who === 'object' ? who.id : who}>
-              <By who={who} />
-              <span> is working</span>
-            </span>
-          )),
+        title,
+        waiting > 0 ? <Badge tone="blue">{waiting}</Badge> : 0,
+        open,
+        agents.length ? (
+          <span className="works">
+            {agents.map((who) => (
+              <By key={typeof who === 'object' ? who.id : who} who={who} />
+            ))}
+          </span>
+        ) : (
+          <span className="hint">Idle</span>
+        ),
       ],
     };
-  };
+  });
 
   return (
     <>
-      <Panel title="Your projects">
+      <Stats
+        items={[
+          { name: 'Projects', value: projects.length },
+          { name: 'Waiting for you', value: complete ? totals.waiting : '—' },
+          { name: 'Open tasks', value: complete ? totals.open : '—' },
+          { name: 'Agents working', value: complete ? totals.working : '—' },
+        ]}
+      />
+      <Panel label="Your projects">
         <Rows
           cols="minmax(0, 1fr) 140px 110px 160px"
-          narrow={{ cols: 'minmax(0, 1fr) 100px 80px 140px', hide: [] }}
-          head={['Project', 'Waiting for you', 'Open tasks', 'Agents']}
-          items={projects.map(row)}
+          narrow={{ cols: 'minmax(0, 1fr) 108px 80px 140px', hide: [] }}
+          head={['Project', 'Waiting for you', 'Open tasks', 'Agents working']}
+          items={items}
+          first={items.length}
         />
       </Panel>
       <Said
-        line={[...unknown, ...next([...projects], ai).map((text) => ({ text, problem: false }))]}
+        line={[
+          ...unknown.map((text) => ({ text, problem: true })),
+          ...next([...projects], ai).map((text) => ({ text, problem: false })),
+        ]}
       />
     </>
   );
@@ -237,43 +270,47 @@ function Add({ first, load }: { first: boolean; load: () => Promise<void> }) {
     <Panel title="Add a project">
       <div className="body">
         {first && <p className="about">{LEAD}</p>}
-        <form className="words" onSubmit={(event) => void submit(event)}>
-          <label htmlFor="link">Link to the repo or the website</label>
-          <div className="beside">
+        <form className="add-project" onSubmit={(event) => void submit(event)}>
+          <div className="words">
+            <label htmlFor="link">Link to the repo or the website</label>
+            <div className="beside">
+              <input
+                id="link"
+                type="text"
+                value={link}
+                onChange={(event) => setLink(event.target.value)}
+                placeholder="github.com/you/your-repo"
+                {...PLAIN}
+                autoFocus={first}
+                disabled={busy}
+              />
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={() => void pickFolder()}
+              >
+                Pick folder…
+              </button>
+            </div>
+          </div>
+          <div className="words">
+            <label htmlFor="add-live-url">
+              Live website URL (optional, for Page speed &amp; checks)
+            </label>
             <input
-              id="link"
+              id="add-live-url"
               type="text"
-              value={link}
-              onChange={(event) => setLink(event.target.value)}
-              placeholder="github.com/you/your-repo"
+              value={liveUrl}
+              onChange={(event) => setLiveUrl(event.target.value)}
+              placeholder="https://your-product.com"
               {...PLAIN}
-              autoFocus
               disabled={busy}
             />
-            <button
-              type="button"
-              className="button"
-              disabled={busy}
-              onClick={() => void pickFolder()}
-            >
-              Pick folder…
-            </button>
-            <button type="submit" className="button primary" disabled={busy || !link.trim()}>
-              {busy ? 'Adding…' : 'Add'}
-            </button>
           </div>
-          <label htmlFor="add-live-url">
-            Live website URL (optional, for Page speed &amp; checks)
-          </label>
-          <input
-            id="add-live-url"
-            type="text"
-            value={liveUrl}
-            onChange={(event) => setLiveUrl(event.target.value)}
-            placeholder="https://your-product.com"
-            {...PLAIN}
-            disabled={busy}
-          />
+          <button type="submit" className="button primary" disabled={busy || !link.trim()}>
+            {busy ? 'Adding…' : 'Add project'}
+          </button>
         </form>
         <p className="about">{STARTS}</p>
         <Said
@@ -315,15 +352,16 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
 
   return (
     <>
-      <Head title="Projects" sub="Each project is a folder on this Mac.">
+      <Head title="All projects">
         {projects && projects.length > 0 && (
           <button
             type="button"
-            className="button primary"
+            className="button"
+            aria-label="Jump to the Add project form"
             onClick={() => {
               const input = document.getElementById('link');
               input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              input?.focus();
+              input?.focus({ preventScroll: true });
             }}
           >
             Add project
@@ -332,7 +370,13 @@ export function ProjectsScreen({ ai, projects, said, load }: Projects) {
       </Head>
       <Said line={said ? { text: said, problem: true } : null} />
       {projects && projects.length > 0 && <Listed projects={projects} ai={ai} seen={seen} />}
-      <Add first={projects?.length === 0} load={load} />
+      {projects === null && !said ? (
+        <p className="note" role="status">
+          Loading projects…
+        </p>
+      ) : (
+        <Add first={projects?.length === 0} load={load} />
+      )}
     </>
   );
 }

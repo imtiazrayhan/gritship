@@ -68,7 +68,15 @@ function app(more: Record<string, Record<string, unknown>> = {}) {
 const settle = () => vi.advanceTimersByTimeAsync(0);
 /** What the user sees at a place. */
 const page = (desk: Desk, place: Place) =>
-  renderToStaticMarkup(createElement(View, { desk, state: desk.now(), ai: screen().ai, place }));
+  renderToStaticMarkup(
+    createElement(View, {
+      desk,
+      state: desk.now(),
+      ai: screen().ai,
+      place,
+      projects: [desk.project],
+    }),
+  );
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());

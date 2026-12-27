@@ -20,8 +20,8 @@ const state = (facts: object = {}, doing: object = {}) =>
     said: {},
     posted: {},
   }) as unknown as State;
-const drawn = (known = state(), place: Place = { on: 'overview' }, of = project) =>
-  renderToStaticMarkup(<Inside project={of} place={place} state={known} />);
+const drawn = (known = state(), place: Place = { on: 'overview' }, of = project, projects = [of]) =>
+  renderToStaticMarkup(<Inside project={of} projects={projects} place={place} state={known} />);
 /** Each row that opens a screen of the project: its words, what stands at its end, and its address. */
 const rows = (html: string) =>
   [
@@ -63,10 +63,36 @@ describe('Inside', () => {
     }
   });
 
-  it('leads to the other projects, and names this one', () => {
-    expect(drawn()).toMatch(
-      /<a class="switcher" href="#\/projects" aria-label="Project: thing\. Change project">/,
+  it('names the open project and lets you switch directly from a task, even during a scan', () => {
+    const other = { ...project, name: 'Notes & tips' };
+    const site = { ...project, name: 'example.com', repo: null, site: 'https://example.com/' };
+    const html = drawn(state({ profile: { found: null } }), { on: 'task', id: 7 }, project, [
+      other,
+      project,
+      site,
+    ]);
+    const picker = /<details class="pick">.*?<\/details>/.exec(html)?.[0] ?? '';
+    expect(picker).toMatch(
+      /<summary[^>]*aria-label="Switch project: thing"[^>]*>.*thing.*<\/summary>/,
     );
+    const links = [...picker.matchAll(/<a href="([^"]+)"([^>]*)>(.*?)<\/a>/g)];
+    expect(
+      links.map(([, href, attrs, label]) => [
+        href,
+        label?.replace(/<[^>]*>/g, ''),
+        attrs?.includes('aria-current="true"'),
+      ]),
+    ).toEqual([
+      ['#/p/Notes%20%26%20tips', 'Notes &amp; tips', false],
+      ['#/p/thing/tasks/7', 'thing', true],
+      ['#/p/example.com', 'example.com', false],
+      ['#/projects', 'All projects', false],
+    ]);
+    expect(picker).not.toContain('aria-disabled');
+  });
+
+  it('keeps a way to the add form with just one project', () => {
+    expect(drawn()).toMatch(/<details class="pick">.*href="#\/projects">.*All projects<\/a>/);
   });
 
   it('has no row for changes in a project without a repo, which has no code', () => {
@@ -176,7 +202,7 @@ describe('Outside', () => {
     const html = renderToStaticMarkup(<Outside at="tools" />);
 
     expect(rows(html)).toEqual([
-      ['Projects', '', '#/projects'],
+      ['All projects', '', '#/projects'],
       ['AI tools', '', '#/tools'],
     ]);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);

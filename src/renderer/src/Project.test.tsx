@@ -114,7 +114,15 @@ const drawn = (
 ) => {
   const state: State = { facts: { ...facts, ...known } as Facts, doing, said, posted: {} };
   const desk = { project: of, acts: {} } as unknown as Desk;
-  return renderToStaticMarkup(<View desk={desk} state={state} ai={ai} place={place} />);
+  return renderToStaticMarkup(
+    <View
+      desk={desk}
+      state={state}
+      ai={ai}
+      place={place}
+      projects={[of, { ...of, name: 'other' }]}
+    />,
+  );
 };
 /** The title of a screen, without the dot of an agent. */
 const title = (html: string) =>
@@ -143,6 +151,12 @@ const places: [Place, string][] = [
 ];
 
 describe('View', () => {
+  it('offers the other project in the sidebar on every project screen', () => {
+    for (const [place] of places) {
+      expect(drawn(place), place.on).toMatch(/<nav class="side".*href="#\/p\/other">other<\/a>/);
+    }
+  });
+
   it('has one title for each place, also before the app said anything', () => {
     const unknown = Object.fromEntries(Object.keys(facts).map((part) => [part, null]));
     for (const [place, name] of places) {
