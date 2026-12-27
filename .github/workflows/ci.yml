@@ -24,8 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # The tests ask zsh for its PATH, as the app asks the shell of a Mac.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends zsh
+      # The tests ask zsh for its PATH, as the app asks the shell of a Mac. Its files are put in place
+      # without an install: that takes three times as long, for a system that goes away after the
+      # job. The runner comes with a list of packages. A new one is fetched only when that is too old.
+      - name: Put zsh in place
+        working-directory: ${{ runner.temp }}
+        run: |
+          apt-get download zsh zsh-common ||
+            { sudo apt-get update && apt-get download zsh zsh-common; }
+          for package in zsh*.deb; do sudo dpkg-deb --extract "$package" /; done
+          /bin/zsh --version
       # Actions are pinned to a commit, so a moved tag cannot change what runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
