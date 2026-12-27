@@ -8,6 +8,7 @@
   "include": [
     "api/**/*",
     "electron.vite.config.ts",
+    "evals/**/*",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
