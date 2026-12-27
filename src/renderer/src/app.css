@@ -1098,6 +1098,25 @@ main ::placeholder {
   color: var(--muted);
 }
 
+/* The search field above a list, with what else narrows the list. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.filters input[type='search'] {
+  flex: 1 1 220px;
+  max-width: 340px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
 main input:focus-visible,
 main textarea:focus-visible,
 main select:focus-visible {

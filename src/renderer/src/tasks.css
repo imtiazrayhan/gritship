@@ -340,25 +340,7 @@
   margin: 0;
 }
 
-/* ---- Task search, filter chips & inline quick actions */
-
-.task-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.task-filters input[type='search'] {
-  flex: 1 1 220px;
-  max-width: 340px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-}
+/* ---- Filter chips & inline quick actions */
 
 .filter-chips {
   display: flex;

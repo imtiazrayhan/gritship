@@ -117,7 +117,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
         }))}
       />
       {board && base.length > 0 && (
-        <div className="task-filters">
+        <div className="filters">
           <input
             type="search"
             aria-label="Filter tasks"
