@@ -1127,7 +1127,8 @@ describe('brief', () => {
         'a title or a description of its own',
         'one main heading',
         'no other page of the product links to',
-        'Structured data',
+        // Never one that no page of the site has: a run would ask for each kind that there is.
+        'Structured data that says something else than the page does, or that the site has on its pages of one kind and that one of them lacks',
         'A sitemap that is missing',
         'A robots file that keeps search engines from a page that is meant to be found',
         'says too little',

@@ -205,6 +205,36 @@ describe('the skills of the app', () => {
   });
 });
 
+// Facts of the world that a guide states. Each one was read on the page of the one who decides
+// it, on 2026-12-26. The model learned some of them as they were before.
+describe('what the guide of Beacon says of search engines', () => {
+  const guide = skill('beacon')?.guide ?? '';
+  const kinds = skill('beacon')?.files['references/structured-data.md'] ?? '';
+
+  // Google took the look of these away: https://developers.google.com/search/updates
+  it('asks for no structured data that Google shows nothing for any more', () => {
+    const table = kinds.split('\n').filter((line) => line.startsWith('|'));
+
+    expect(table.length).toBeGreaterThan(5);
+    for (const kind of ['FAQPage', 'HowTo', 'SearchAction']) {
+      expect(table.join('\n')).not.toContain(kind);
+      expect(kinds.slice(kinds.indexOf('## What is not worth a task'))).toContain(kind);
+    }
+    // A run on a website cannot read the other file.
+    expect(guide).toMatch(/never ask for FAQPage, HowTo or a search box/);
+  });
+
+  // A robots file names both kinds, and only one of them keeps a site out of an answer.
+  it('tells the robots that find pages for an answer from those that read for training', () => {
+    expect(guide).toMatch(
+      /shuts out OAI-SearchBot, Claude-SearchBot, Claude-User or PerplexityBot\. They fetch/,
+    );
+    expect(guide).toMatch(
+      /GPTBot, ClaudeBot, Google-Extended and `__usage_ai-training` are about training: .*no finding/,
+    );
+  });
+});
+
 describe('guided', () => {
   const plain: Skill = { name: 'radar', guide: 'Read the README first.', files: {} };
   const deep: Skill = { ...plain, files: { 'references/pages.md': 'About pages.' } };

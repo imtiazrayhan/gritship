@@ -27,16 +27,15 @@ Use this to judge a block that is there, and to see when one page of a marked-up
 | The home page of a product or a company | Organization, WebSite | The name, the address, the logo that the page shows. |
 | A page that presents an app | SoftwareApplication | The name, what kind of app it is, where it runs, and the price that the page states. |
 | A page that sells a thing | Product with an offer | The name, the price and its currency, as the page states them. |
-| A post or an article | Article or BlogPosting | The headline, the true dates, the author that the page names. |
+| A post or an article | Article or BlogPosting | The headline, the true dates, and each author that the page names: the name alone, without a job title, and the address of the page about them when the site has one. |
 | A page below others | BreadcrumbList | The path as the page shows it and as its address has it. |
-| A page whose body is questions with answers | FAQPage | Each question and answer, as visible text. |
-| A page whose body is steps | HowTo | Each step, as visible text. |
 
 A rating or a count of reviews belongs in a block only when the page shows real reviews. Never ask for one otherwise.
 
 ## What is not worth a task
 
-- A kind that the site does not use, asked for in the hope of a special look in a search result. Which looks a search engine shows changes, and you cannot see it from here.
+- FAQPage, HowTo, or a search box in the WebSite block (SearchAction). Google shows nothing for them any more: for steps since September 2023, for the search box since November 2024, for questions and answers since May 2026. Do not ask to add one, and do not ask to take one out: Google says that markup without a use does no harm. One that says something else than the page is a fault like any other.
+- A kind that the site does not use, asked for in the hope of a special look in a search result or of a place in an AI answer. Which looks a search engine shows changes, and you cannot see it from here. Google says that its AI answers need no structured data.
 - A property that the kind allows and does not need.
 - The same fact in a second form, such as microdata beside JSON-LD.
 
