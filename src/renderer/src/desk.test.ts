@@ -1080,6 +1080,41 @@ describe('openDesk', () => {
     expect(await desk.acts.addTask(own)).toBeNull();
   });
 
+  it('shows what the agents do now: what the app says at first, and each change that it sends', async () => {
+    const callbacks: ((project: string, acting: object) => void)[] = [];
+    const unsub = vi.fn();
+    const reads = { forge: { does: 'reads', on: 'src/a.ts' } };
+    const bridge = {
+      ...app({ acting: { known: vi.fn(() => Promise.resolve(reads)) } }),
+      events: {
+        onChanged: () => () => {},
+        onActing: (cb: (project: string, acting: object) => void) => {
+          callbacks.push(cb);
+          return unsub;
+        },
+      },
+    };
+    const desk = openDesk(project, bridge);
+    const stop = desk.listen(() => {});
+    await settle();
+    // A job that ran already when the page was opened.
+    expect(desk.now().acting).toEqual(reads);
+
+    // What an agent of another project does is not shown here.
+    for (const cb of callbacks) cb('other-project', { radar: { does: 'searches', on: null } });
+    expect(desk.now().acting).toEqual(reads);
+
+    const edits = { forge: { does: 'edits', on: 'src/a.ts' } };
+    for (const cb of callbacks) cb('thing', edits);
+    expect(desk.now().acting).toEqual(edits);
+    // The job has ended.
+    for (const cb of callbacks) cb('thing', {});
+    expect(desk.now().acting).toEqual({});
+
+    stop();
+    expect(unsub).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes immediately when the main process pushes a change event for this project', async () => {
     const callbacks: ((project: string | null) => void)[] = [];
     const unsub = vi.fn();

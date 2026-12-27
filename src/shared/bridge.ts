@@ -1,3 +1,4 @@
+import type { Acting } from './acting';
 import type { Entry } from './activity';
 import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
@@ -262,6 +263,12 @@ export interface Bridge {
   /** Optional main-to-renderer push notifications for instant UI updates. */
   events?: {
     onChanged(listener: (project: string | null) => void): () => void;
+    /** Hears what the agents of a project do, each time one does something else than before. */
+    onActing?(listener: (project: string, acting: Acting) => void): () => void;
+  };
+  acting?: {
+    /** What the agents of a project do at this moment, as their AI tools say it. */
+    known(name: string): Promise<Acting>;
   };
   mailbox: {
     /**

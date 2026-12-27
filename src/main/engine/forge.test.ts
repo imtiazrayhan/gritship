@@ -18,6 +18,7 @@ import { Stopped, stopScope } from './exec';
 import {
   branchOf,
   brief,
+  clear,
   discard,
   ended,
   mend as resume,
@@ -2515,6 +2516,102 @@ describe('the push', () => {
 
     expect(at.task(1)?.forged).toMatchObject({ ok: true, pushed: { ok: true } });
     expect(fs.existsSync(path.join(record, 'locked'))).toBe(false);
+  });
+
+  // A work folder is a copy of the whole repo. A closed task needs none, when GitHub holds all
+  // that is in it.
+  describe('the work folder of a closed task', () => {
+    const onGitHub = (at: At) => gitIn(at.from, 'branch', '--format=%(refname:short)');
+
+    it('is removed with its branch when GitHub holds the change', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([1]);
+
+      expect(fs.existsSync(at.folder(1))).toBe(false);
+      expect(at.branches()).not.toContain('gritship/task-1');
+      expect(at.task(1)?.forged).toMatchObject({ ok: true, pushed: { ok: true }, cleared: date });
+      // The branch on GitHub is not the one of this Mac, and stays.
+      expect(onGitHub(at)).toContain('gritship/task-1');
+      // Not a second time.
+      expect(await clear('thing', at.root)).toEqual([]);
+    });
+
+    it('stays while the task is open', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+
+      expect(await clear('thing', at.root)).toEqual([]);
+
+      expect(fs.existsSync(at.folder(1))).toBe(true);
+      expect(at.task(1)?.forged).not.toHaveProperty('cleared');
+    });
+
+    it('stays when the change was not pushed', async () => {
+      const at = projects();
+      await unread(at);
+      close('thing', 1, 'unwanted', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([]);
+
+      expect(fs.existsSync(at.folder(1))).toBe(true);
+      expect(at.branches()).toContain('gritship/task-1');
+    });
+
+    it('stays when a file in it differs from what was pushed', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      fs.writeFileSync(path.join(at.folder(1), 'notes.txt'), 'written by hand after the push\n');
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([]);
+
+      expect(fs.readFileSync(path.join(at.folder(1), 'notes.txt'), 'utf8')).toMatch(/by hand/);
+      expect(at.task(1)?.forged).not.toHaveProperty('cleared');
+    });
+
+    it('stays when it holds a commit that was not pushed', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      gitIn(at.folder(1), 'commit', '--quiet', '--allow-empty', '-m', 'more, by hand');
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([]);
+
+      expect(fs.existsSync(at.folder(1))).toBe(true);
+    });
+
+    it('counts as removed when the folder is gone already, and its branch goes', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      fs.rmSync(at.folder(1), { recursive: true });
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([1]);
+
+      expect(at.branches()).not.toContain('gritship/task-1');
+      expect(at.task(1)?.forged).toMatchObject({ cleared: date });
+    });
+
+    it('leaves the folder of another task alone', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks().check });
+      close('thing', 1, 'done', at.root);
+
+      expect(await clear('thing', at.root)).toEqual([1]);
+
+      expect(fs.existsSync(at.folder(2))).toBe(true);
+      expect(at.branches()).toContain('gritship/task-2');
+    });
   });
 
   describe('a change that decides how the checks run', () => {

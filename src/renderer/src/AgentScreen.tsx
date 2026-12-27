@@ -3,6 +3,7 @@ import type { Line } from './beaconing';
 import { runsOf } from './counting';
 import type { Screen } from './desk';
 import { Folded } from './Folded';
+import { Now } from './Now';
 import { Columns, Elapsed, Head, Panel, Rows, Said, Stats, type Stat } from './Parts';
 import { to, type Who } from './route';
 import { atWork } from './surveying';
@@ -97,6 +98,10 @@ export function AgentScreen({
         )}
         {action}
       </Head>
+      {/* Of an agent of the owner, the tool says only that one of them works: which one, the page knows. */}
+      {(typeof who !== 'number' || running) && (
+        <Now state={state} only={typeof who === 'number' ? 'own' : who} />
+      )}
       <Said line={[said ?? [], unread ? { text: unread, problem: true } : []].flat()} />
       {numbers.length > 0 && <Stats items={numbers} />}
       {switches ? (

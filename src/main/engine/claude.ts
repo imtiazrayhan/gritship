@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Week } from '../../shared/ai';
-import { isRecord, Later, usageOf, type Job, type Reply, type Usage } from './ask';
+import type { Action } from '../../shared/acting';
+import { heardBy, hostOf, inside } from './acting';
+import { isRecord, Later, usageOf, type Handed, type Reply, type Usage } from './ask';
 import { exec } from './exec';
 
 /** Where Claude Code's own installer puts the program. */
@@ -117,7 +119,44 @@ function turnsOf(printed: Record<string, unknown>[]): Usage | null {
  * file tools only inside the job's folder and the folders that the job names beside it.
  * `tools` is the complete list that the model gets.
  */
-export async function claude(job: Job & { model: string }, bin = claudeBin): Promise<Reply> {
+/**
+ * What a line of Claude Code says that the tool does now, or null: Claude Code prints a line
+ * for each tool that the model starts. `cwd` is the folder of the job. Of a search only that it
+ * is one is kept, and of a page only its host: what is looked for can be anything.
+ */
+export function acted(line: string, cwd: string): Action | null {
+  // Most lines are no tool, and some are long.
+  if (!line.includes('"tool_use"')) return null;
+  const said = record(line);
+  const message = said?.['type'] === 'assistant' ? said['message'] : null;
+  const content: unknown = isRecord(message) ? message['content'] : null;
+  const use = Array.isArray(content)
+    ? content.findLast((part) => isRecord(part) && part['type'] === 'tool_use')
+    : null;
+  if (!isRecord(use) || !isRecord(use['input'])) return null;
+  const file = inside(cwd, use['input']['file_path']);
+  switch (use['name']) {
+    case 'Read':
+      return file ? { does: 'reads', on: file } : null;
+    case 'Edit':
+      return file ? { does: 'edits', on: file } : null;
+    case 'Write':
+      return file ? { does: 'writes', on: file } : null;
+    case 'Glob':
+    case 'Grep':
+      return { does: 'searches', on: null };
+    case 'WebSearch':
+      return { does: 'asks', on: null };
+    case 'WebFetch': {
+      const host = hostOf(use['input']['url']);
+      return host ? { does: 'opens', on: host } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+export async function claude(job: Handed, bin = claudeBin): Promise<Reply> {
   const { prompt, schema, model, tools = [], sites, minutes = 15, edit = false, dirs = [] } = job;
   for (const dir of dirs) {
     // A folder becomes a word of the command, and one that begins with a dash would be an option.
@@ -160,6 +199,7 @@ export async function claude(job: Job & { model: string }, bin = claudeBin): Pro
       timeout: minutes * 60_000,
       soft: true,
       unset: elsewhere(),
+      ...(job.acts ? { heard: heardBy(job.acts, dir, acted) } : {}),
     });
 
     const printed = result.out

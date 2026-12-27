@@ -6,6 +6,7 @@ import type { Screen } from './desk';
 import { refusal } from './forging';
 import { Launch } from './Launch';
 import { Give } from './Lead';
+import { Now } from './Now';
 import { Badge, Columns, Head, Panel, Rows, Said, Stats, Two, type Stat } from './Parts';
 import { workerOf } from './planning';
 import { to } from './route';
@@ -121,6 +122,7 @@ export function ForgeScreen({ desk, state }: Screen) {
   return (
     <>
       {head}
+      <Now state={state} only="forge" />
       <Said line={faults} />
       {numbers.length > 0 && <Stats items={numbers} />}
       <Columns

@@ -50,6 +50,53 @@ describe('the screen of an agent', () => {
     expect(html).toContain('<div class="does"><button type="button">Run it</button></div>');
   });
 
+  it('says what the tool of this agent does now, and nothing of another agent', () => {
+    const acting = {
+      beacon: { does: 'writes', on: 'blog/post.md' },
+      radar: { does: 'reads', on: 'README.md' },
+      own: { does: 'reads', on: 'pricing.md' },
+    };
+    const html = renderToStaticMarkup(
+      <AgentScreen
+        desk={{ project: { name: 'thing' } } as Desk}
+        state={{ facts: { board, log }, said: {}, doing: {}, acting } as unknown as State}
+        who="beacon"
+        name="Beacon"
+        numbers={[]}
+      />,
+    );
+
+    expect(html).toContain('Beacon writes <code>blog/post.md</code>.');
+    expect(html).not.toContain('README.md');
+    expect(html).not.toContain('pricing.md');
+  });
+
+  it('says on the screen of an agent of the owner what its tool does only while that agent runs', () => {
+    const acting = { own: { does: 'reads', on: 'pricing.md' } };
+    const agents = { agents: [{ id: 3, name: 'Pricing watch', running: true }] };
+    const own = (who: number) =>
+      renderToStaticMarkup(
+        <AgentScreen
+          desk={{ project: { name: 'thing' }, acts: { stop: () => {} } } as unknown as Desk}
+          state={
+            {
+              facts: { board, log, agents, forge: { task: null } },
+              said: {},
+              doing: {},
+              acting,
+            } as unknown as State
+          }
+          who={who}
+          name="An agent"
+          numbers={[]}
+        />,
+      );
+
+    expect(own(3)).toContain('Pricing watch reads <code>pricing.md</code>.');
+    // Another agent of the owner: the one that runs is not this one.
+    expect(own(4)).not.toContain('pricing.md');
+  });
+
   it('lists the runs of this agent alone, and opens what a run added', () => {
     expect(rows(drawn())).toEqual([
       {

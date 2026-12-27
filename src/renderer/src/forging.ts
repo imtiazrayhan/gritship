@@ -117,7 +117,11 @@ export function outcome(did: Forged, zone?: string): string {
   if (did.ok) {
     const all = did.files.length + did.more;
     const tool = did.by === 'agy' ? 'Gemini, through agy' : 'Claude Code';
-    const where = `${who} changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}. The change is on the branch ${did.branch}, in the folder ${did.folder}.`;
+    const made = `${who} changed ${all === 1 ? 'one file' : `${all} files`} on ${when}, with ${tool}.`;
+    // The folder went when the task was closed. GitHub holds the branch.
+    const where = did.cleared
+      ? `${made} The change is on the branch ${did.branch} on GitHub. Its folder on this Mac was removed when the task was closed.`
+      : `${made} The change is on the branch ${did.branch}, in the folder ${did.folder}.`;
     // What follows a push that worked is said with the push.
     if (did.pushed?.ok) return where;
     return did.pushed?.commit

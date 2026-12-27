@@ -36,6 +36,7 @@ import {
   able,
   branchName,
   checked,
+  cleared,
   commitName,
   data,
   failing,
@@ -1929,6 +1930,54 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
     return not('failed', short(reason(error)));
   }
   return forged(project.name, task.id, null, '', root);
+}
+
+/**
+ * Removes the work folders of the closed tasks of a project, with their branches in the clone,
+ * and returns the numbers of those tasks.
+ *
+ * A work folder is a copy of the whole repo, and each task that Forge worked on keeps one. A
+ * closed task needs none. Only a folder that holds the commit that was pushed, and nothing
+ * else, is removed: all that was in it is on GitHub then. A change that was not pushed stays
+ * until the owner discards it.
+ */
+export async function clear(name: unknown, root = projectsRoot): Promise<number[]> {
+  const project = find(name, root);
+  if (!project) return [];
+  const folder = path.join(root, project.name);
+  const clone = cloneOf(folder);
+  const gone: number[] = [];
+  for (const task of boardOf(project.name, root).tasks) {
+    const change = task.forged;
+    if (!task.closed || !change?.ok || !change.pushed?.ok || change.cleared) continue;
+    const atWork = (['forge', 'beacon'] as const).some(
+      (worker) => going.get(slotOf(folder, worker))?.id === task.id,
+    );
+    if (atWork) continue;
+    const work = workOf(folder, task.id);
+    const admin = adminOf(clone, task.id);
+    if (ours(admin, work)) {
+      const [head, differs] = await Promise.all([
+        inWork(admin, work, ['rev-parse', '--verify', 'HEAD']),
+        inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']),
+      ]);
+      const same = head.code === 0 && head.out.trim() === change.pushed.commit;
+      if (!same || differs.code !== 0 || differs.out.trim()) continue;
+    } else if (fs.existsSync(work)) {
+      // A folder that git does not know as the one of this task: nobody can say what it holds.
+      continue;
+    }
+    try {
+      await drop(clone, work, task.id);
+    } catch {
+      // It is tried again at the next look.
+      continue;
+    }
+    if (cleared(project.name, task.id, change.at, new Date().toISOString(), root).ok) {
+      gone.push(task.id);
+    }
+  }
+  return gone;
 }
 
 /** What Forge changed in one file of a task, as git shows it. */

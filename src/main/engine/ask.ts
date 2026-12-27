@@ -1,3 +1,4 @@
+import type { Action } from '../../shared/acting';
 import type { Week } from '../../shared/ai';
 import { halted, Stopped } from './exec';
 import { guided, lend, type Lent, type Skill } from './skill';
@@ -99,9 +100,15 @@ export interface Restore {
   done(): void;
 }
 
+/**
+ * A job as a tool gets it: with the one model that does it. `acts` hears, while the tool works,
+ * what it does now.
+ */
+export type Handed = Job & { model: string; acts?: (action: Action) => void };
+
 /** What `ask` gets from outside, so that a test can stand in for the real tools. */
 export interface Io {
-  engines: Record<EngineName, (job: Job & { model: string }) => Promise<Reply>>;
+  engines: Record<EngineName, (job: Handed) => Promise<Reply>>;
   /** Why a job cannot go to an engine now, or null. */
   unfit(engine: EngineName, job: Job): Promise<string | null>;
   /** Why an engine is not asked again. One object lives for one run, so the next run asks again. */
@@ -114,6 +121,8 @@ export interface Io {
    * was stopped: it took of the plan too. Null when the tool did not say what the job took.
    */
   onUsage?: (engine: EngineName, usage: Usage | null) => void;
+  /** Optional hook called each time a tool says, while it works on a job, what it does now. */
+  onAction?: (engine: EngineName, action: Action) => void;
   /** Optional hook called when a tool said with a job how much of the weekly limit is used. */
   onWeek?: (engine: EngineName, week: Week) => void;
   /** The skill of GritShip that has this name, or null. Without this, no job gets a skill. */
@@ -278,7 +287,12 @@ export async function ask(job: Job, io: Io): Promise<Answer> {
         }
         const start = Date.now();
         began = true;
-        const { value, usage, week } = await io.engines[engine]({ ...given, model });
+        const acts = io.onAction && ((action: Action) => io.onAction?.(engine, action));
+        const { value, usage, week } = await io.engines[engine]({
+          ...given,
+          model,
+          ...(acts ? { acts } : {}),
+        });
         io.onUsage?.(engine, usage);
         if (week) io.onWeek?.(engine, week);
         // Noted before the answer is judged: one that cannot be used took as much of the plan.

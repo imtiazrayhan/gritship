@@ -86,6 +86,30 @@ describe('exec', () => {
     await expect(sh('sleep 30', { timeout: 300 })).rejects.toThrow(/timed out/);
   });
 
+  it('hands on each whole line of the output as it comes', async () => {
+    const lines: string[] = [];
+    const run = sh('echo one; sleep 1; echo two; printf three', {
+      heard: (line: string) => lines.push(line),
+    });
+
+    // While the program still runs: a tool that works for minutes says what it does now.
+    await expect.poll(() => lines).toEqual(['one']);
+    const result = await run;
+
+    expect(lines).toEqual(['one', 'two', 'three']);
+    expect(result.out).toBe('one\ntwo\nthree');
+  });
+
+  it('goes on when the one that hears the lines fails', async () => {
+    const result = await sh('echo one; echo two', {
+      heard: () => {
+        throw new Error('no');
+      },
+    });
+
+    expect(result).toMatchObject({ code: 0, out: 'one\ntwo\n' });
+  });
+
   it('stops what a program left behind when it is told to', async () => {
     const began = Date.now();
     // The program ends at once. What it started holds its output open for 30 seconds.

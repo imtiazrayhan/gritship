@@ -622,6 +622,8 @@ export function forgedOf(value: unknown): Forged | null {
     const released = pushed?.ok ? releasedOf(value['released']) : null;
     // After a release the main branch holds the change, and GitHub has nothing to pull.
     const opened = pushed?.ok && !released?.ok ? openedOf(value['opened']) : null;
+    // Only a folder whose change is on GitHub is ever removed.
+    const cleared = pushed?.ok && isDate(value['cleared']) ? value['cleared'] : null;
     return {
       ok: true,
       at,
@@ -637,6 +639,7 @@ export function forgedOf(value: unknown): Forged | null {
       ...(pushed ? { pushed } : {}),
       ...(released ? { released } : {}),
       ...(opened ? { opened } : {}),
+      ...(cleared ? { cleared } : {}),
     };
   }
   if (value['ok'] !== false) return null;
@@ -1425,6 +1428,26 @@ export function rewatched(
         ? { ...task, forged: { ...task.forged, released: { ...out, seen } } }
         : not('gone');
     }),
+  );
+}
+
+/**
+ * Writes on a task that the work folder of the change that Forge made at `at` was removed. Only
+ * a closed task whose change is on GitHub takes it: no other folder is removed.
+ */
+export function cleared(
+  name: unknown,
+  id: unknown,
+  at: string,
+  when: string,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) =>
+      task.closed && task.forged?.ok && task.forged.at === at && task.forged.pushed?.ok
+        ? { ...task, forged: { ...task.forged, cleared: when } }
+        : not('gone'),
+    ),
   );
 }
 
