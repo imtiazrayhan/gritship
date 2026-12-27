@@ -17,6 +17,7 @@ import { currentScope, Stopped, stopScope, withScope } from './exec';
 import { forged, known as boardOf, run } from './board';
 import { work } from './forge';
 import {
+  acted,
   anew,
   AT_ONCE,
   brief,
@@ -35,6 +36,7 @@ import {
   turnRadar,
   turnSignal,
   watch,
+  type Io,
 } from './helm';
 import { EACH, note } from './log';
 import { follow } from './power';
@@ -3708,6 +3710,148 @@ describe('the quiet hours', () => {
     expect(saved(root)).not.toHaveProperty('quiet');
     expect(kept.rests).toBe(true);
     expect(setQuiet('nowhere', NIGHT, root)).not.toHaveProperty('quiet');
+  });
+});
+
+describe('a project in which nobody does anything', () => {
+  const DAY = 86_400_000;
+  /** Some days after noon, and hours after that. */
+  const later = (days: number, hours = 0) =>
+    new Date(noon.getTime() + days * DAY + hours * 3_600_000);
+  /** A project whose Radar is due at each look, and what Helm heard of the commits on GitHub. */
+  function world(more: object = {}, name = 'thing') {
+    const root = projects();
+    putBoard(root, [old(1, { notes: [mine('Why?')] }), old(2, { auto: true })], null);
+    const from = { on: true, forge: true, rounds: [], acted: noon.toISOString(), ...more };
+    fs.writeFileSync(file(root, 'helm', name), JSON.stringify(from));
+    const ai = tools({ tasks: [entry(1)] });
+    const scout = radar(root, twoAdded, false);
+    const forge = smith(root);
+    let at = noon;
+    const commit = vi.fn<Io['commit']>(() => Promise.resolve(null));
+    const io = { root, models: both, ask: ai.ask, radar: scout.start, forge: forge.start, commit };
+    const look = async (now: Date) => {
+      at = now;
+      const before = scout.names.length;
+      await tick({ ...io, now: () => at });
+      return scout.names.slice(before);
+    };
+    const idle = () => known(name, root, at).idle === true;
+    return { root, io, ai, forge, commit, look, idle };
+  }
+
+  it('gets no run that is due after five days', async () => {
+    const { commit, look, idle } = world();
+
+    expect(await look(later(4, 23))).toEqual(['thing']);
+    expect(commit).not.toHaveBeenCalled();
+
+    expect(await look(later(5))).toEqual([]);
+    expect(idle()).toBe(true);
+    expect(commit).toHaveBeenCalledOnce();
+    // From five days ago on, in the clone of the project.
+    expect(commit.mock.calls[0]?.[0]).toMatch(/thing\/repo$/);
+    expect(commit.mock.calls[0]?.[1]).toEqual(noon);
+  });
+
+  it('gives Forge the tasks that wait for it, and answers the owner', async () => {
+    const { ai, forge, look } = world();
+
+    expect(await look(later(6))).toEqual([]);
+    expect(ai.jobs).toHaveLength(1);
+    expect(forge.got).toHaveLength(1);
+  });
+
+  it('goes on after a commit of somebody, for which it looks once an hour', async () => {
+    const { commit, look, idle } = world();
+    await look(later(6));
+    expect(await look(later(6, 0.9))).toEqual([]);
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    commit.mockResolvedValueOnce(later(5, 20).toISOString());
+    expect(await look(later(6, 1))).toEqual(['thing']);
+    expect(idle()).toBe(false);
+    // The five days count from that commit.
+    expect(await look(later(10, 19))).toEqual(['thing']);
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(await look(later(10, 20))).toEqual([]);
+  });
+
+  it('goes on at once after an act of the owner', async () => {
+    const { root, look, idle } = world();
+    await look(later(6));
+    vi.useFakeTimers({ now: later(6, 0.2), toFake: ['Date'] });
+
+    acted('nowhere', root);
+    expect(idle()).toBe(true);
+    acted('thing', root);
+    expect(idle()).toBe(false);
+    expect(await look(later(6, 0.3))).toEqual(['thing']);
+  });
+
+  it('keeps what it did when GitHub gives no answer', async () => {
+    const { commit, look, idle } = world();
+    commit.mockRejectedValue(new Error('git could not fetch the repo.'));
+
+    expect(await look(later(6))).toEqual(['thing']);
+    expect(idle()).toBe(false);
+    commit.mockResolvedValueOnce(null);
+    expect(await look(later(7))).toEqual([]);
+    expect(await look(later(8))).toEqual([]);
+    expect(idle()).toBe(true);
+  });
+
+  it('runs all the same when the owner has Helm look', async () => {
+    const { root, io, commit } = world();
+    const scout = radar(root);
+
+    await round('thing', { ...io, radar: scout.start, now: () => later(9) });
+
+    expect(scout.names).toEqual(['thing']);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('is no such project where Forge gets its tasks and releases them by itself', async () => {
+    const { root, look, idle } = world({ idle: noon.toISOString() });
+    const release = { on: true, url: 'https://example.com/' };
+    fs.writeFileSync(path.join(root, 'thing', 'release.json'), JSON.stringify(release));
+
+    expect(idle()).toBe(false);
+    expect(await look(later(30))).toEqual(['thing']);
+    turnForge('thing', false, root);
+    expect(await look(later(31))).toEqual([]);
+  });
+
+  it('asks nobody for the commits of a website', async () => {
+    const { root, look, commit } = world({}, 'example.com');
+    fs.rmSync(path.join(root, 'thing'), { recursive: true });
+
+    expect(await look(later(4))).toEqual(['example.com']);
+    expect(await look(later(5))).toEqual([]);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('counts from now on when the file says nothing of it, or no date', async () => {
+    for (const one of [undefined, 'yesterday', 12]) {
+      const { root, look } = world({ acted: one, idle: one });
+
+      expect(await look(later(40))).toEqual(['thing']);
+      expect(saved(root)).toMatchObject({ acted: later(40).toISOString() });
+    }
+  });
+
+  it('counts anew when the owner switches Helm on, and writes nothing down while it is off', () => {
+    const { root, idle } = world({ idle: noon.toISOString() });
+    expect(idle()).toBe(true);
+
+    turn('thing', false, root);
+    expect(idle()).toBe(false);
+    const before = saved(root);
+    acted('thing', root);
+    expect(saved(root)).toEqual(before);
+    turn('thing', true, root);
+    expect(saved(root)).not.toHaveProperty('idle');
+    expect(saved(root)).not.toMatchObject({ acted: noon.toISOString() });
   });
 });
 

@@ -51,10 +51,12 @@ import {
 import { told } from './direct';
 import { endOf, known as forgeOf, mend, work, workContent } from './forge';
 import { isQuiet, quietOf } from './hours';
+import { lastCommit } from './idle';
 import { onSleep } from './power';
 import { find, known as readingOf, line, live, load as profileOf, readers, short } from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
 import { radar } from './radar';
+import { stateOf as releaseOf } from './release';
 import { dayOf, known as signalOf, run as runSignal, soughtOf } from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
@@ -77,6 +79,7 @@ export const PACE: Pace = {
   tries: 3,
   once: AT_ONCE,
   day: 3,
+  idle: 5,
 };
 /** The rounds that are kept. */
 const KEPT = 20;
@@ -518,6 +521,14 @@ interface Saved {
   /** The hours in which Helm starts nothing by itself. There only when the owner set them. */
   quiet?: Quiet;
   /**
+   * When somebody else than GritShip did something in the project last, as an ISO date: the owner
+   * in the app, or anybody with a commit. Not there in a file from before this was written down, and
+   * after the switch of Helm was turned on: then the days count from the next run that is due.
+   */
+  acted?: string;
+  /** Set while the runs wait because that is long ago: when Helm looked for a commit last. */
+  idle?: string;
+  /**
    * There from the moment when the project is added until it started by itself. It stands beside
    * the switches, so that one write turns them on and takes it away. A project from before there
    * was such a start never has it.
@@ -699,6 +710,8 @@ function load(folder: string): Saved {
       .map(triesOf)
       .filter((one) => one !== null),
     ...(quiet ? { quiet } : {}),
+    ...(isDate(saved['acted']) ? { acted: saved['acted'] } : {}),
+    ...(isDate(saved['idle']) ? { idle: saved['idle'] } : {}),
     ...(saved['owed'] === true ? { owed: true } : {}),
     // Where Forge has tasks already there is nothing to ask.
     ...(saved['asks'] === true && saved['forge'] !== true ? { asks: true } : {}),
@@ -749,6 +762,56 @@ export function begin(project: Project, folder: string): boolean {
 
 /** True while a project has its quiet hours. */
 const rests = ({ quiet }: Saved, now: Date): boolean => quiet !== undefined && isQuiet(quiet, now);
+
+/**
+ * True where the owner had the project go on without them: Forge gets tasks by itself, and what it
+ * makes is released by itself. Nothing waits for anybody there, so that nobody comes says nothing.
+ */
+const alone = (project: Project, folder: string, { forge }: Saved): boolean =>
+  project.repo !== null && forge && releaseOf(folder).on;
+
+/** The time from one look for a commit to the next, while the runs of a project wait for one. */
+const RELOOK = 3_600_000;
+
+/**
+ * True while the runs of a project wait, because nobody but GritShip did anything there for days.
+ * What they find would pile up unread. It is asked only when a run is due.
+ */
+async function isIdle(project: Project, folder: string, io: Io): Promise<boolean> {
+  const saved = load(folder);
+  const now = io.now();
+  const from = now.getTime() - PACE.idle * 86_400_000;
+  /** Writes down what is known now. The file is read again: a look at GitHub takes a while. */
+  const note = (did: Pick<Saved, 'acted' | 'idle'>) => {
+    const latest = load(folder);
+    delete latest.idle;
+    save(folder, { ...latest, ...did });
+  };
+  if (alone(project, folder, saved)) {
+    if (saved.idle) note({});
+    return false;
+  }
+  if (!saved.acted) {
+    note({ acted: now.toISOString() });
+    return false;
+  }
+  if (Date.parse(saved.acted) > from) return false;
+  if (saved.idle && now.getTime() - Date.parse(saved.idle) < RELOOK) return true;
+  const { tasks } = boardOf(project.name, io.root);
+  const seen = project.repo
+    ? await io.commit(path.join(folder, 'repo'), new Date(from), tasks).catch(() => undefined)
+    : null;
+  // The owner did something while GitHub was asked.
+  if (load(folder).acted !== saved.acted) return false;
+  // GitHub did not answer, so nobody knows. Then the runs go on, or wait, as before.
+  if (seen === undefined && !saved.idle) return false;
+  if (seen) {
+    note({ acted: new Date(Math.min(Date.parse(seen), now.getTime())).toISOString() });
+    return false;
+  }
+  note({ idle: now.toISOString() });
+  return true;
+}
 
 /** The first runs of new projects that go on, by project folder. */
 const firsts = new Map<string, First>();
@@ -859,6 +922,8 @@ export interface Io {
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
   mend: (name: string, id: number) => Promise<Forging>;
+  /** When somebody else than GritShip made the newest commit since a moment, or null. */
+  commit: (clone: string, since: Date, tasks: readonly Task[]) => Promise<string | null>;
   now: () => Date;
 }
 
@@ -1141,7 +1206,13 @@ function forget({ name }: Project, folder: string, root: string): void {
 type Step = <T>(now: First['now'], job: () => Promise<T | null>) => Promise<T | null>;
 
 /** Has the agents of the owner run that are due, one after the other, in the order of their numbers. */
-async function lead(project: Project, folder: string, io: Io, step: Step): Promise<Started[]> {
+async function lead(
+  project: Project,
+  folder: string,
+  io: Io,
+  step: Step,
+  waits: () => Promise<boolean>,
+): Promise<Started[]> {
   const { name } = project;
   const one = (known: Agents, id: number) => known.agents.find((agent) => agent.id === id);
   const all: Started[] = [];
@@ -1150,7 +1221,7 @@ async function lead(project: Project, folder: string, io: Io, step: Step): Promi
     const started = await step('own', async () => {
       // Asked again for each: the owner may have changed or removed it while the one before it ran.
       const due = dues().find((agent) => agent.id === id);
-      if (!timely(due?.next ?? null, project, folder, io)) return null;
+      if (!timely(due?.next ?? null, project, folder, io) || (await waits())) return null;
       let called = '';
       const last = await attempt(id, project, folder, io, async () => {
         const agent = one(await io.agent(name, id), id);
@@ -1220,10 +1291,12 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const takes = <T>(who: Timer | 'forge', job: () => Promise<T | null>) =>
     load(folder)[who] ? step(who, job) : null;
   const heard = await step('helm', () => hear(project, folder, profile, io, force));
+  /** True when a run that is due waits, because nobody works on the project. */
+  const waits = async () => !force && (await isIdle(project, folder, io));
   const scouted = await takes('radar', async () => {
     const board = boardOf(name, io.root);
     const { radar, tries } = load(folder);
-    return radar && !board.running && due(board, io.now(), tries)
+    return radar && !board.running && due(board, io.now(), tries) && !(await waits())
       ? attempt('radar', project, folder, io, async () => (await io.radar(name)).last)
       : null;
   });
@@ -1235,20 +1308,20 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     return saved[which] ? NEXT[which](name, io.root, saved.tries) : null;
   };
   const looked = await takes('beacon', async () =>
-    timely(next('beacon'), project, folder, io)
+    timely(next('beacon'), project, folder, io) && !(await waits())
       ? attempt('beacon', project, folder, io, async () => (await io.beacon(name)).last)
       : null,
   );
   tell({ beacon: looked });
   const beacon = begun(looked, beaconOf(name, io.root).last);
   const sought = await takes('signal', async () =>
-    timely(next('signal'), project, folder, io)
+    timely(next('signal'), project, folder, io) && !(await waits())
       ? attempt('signal', project, folder, io, async () => (await io.signal(name)).last)
       : null,
   );
   tell({ signal: sought });
   const signal = begun(sought, signalOf(name, io.root).last);
-  const agents = await lead(project, folder, io, step);
+  const agents = await lead(project, folder, io, step, waits);
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
   const after = load(folder);
@@ -1332,6 +1405,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     ...(on && strained ? { strain: strained } : {}),
     ...(quiet ? { quiet } : {}),
     ...(on && rests(saved, now) ? { rests: true } : {}),
+    ...(on && saved.idle && !alone(project, folder, saved) ? { idle: true } : {}),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
     radar: { on: radar, next: NEXT.radar(project.name, root, tries) },
@@ -1393,6 +1467,7 @@ function whole(io: Partial<Io>): Io {
     agent: (project, id) => runAgent(project, id, { root }),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
+    commit: lastCommit,
     now: () => new Date(),
     ...io,
   };
@@ -1444,6 +1519,25 @@ export function anew(name: unknown, id: unknown, root = projectsRoot): void {
   save(folder, { ...saved, tries });
 }
 
+/**
+ * Notes that the owner did something in a project just now, so the runs of its agents go on. What
+ * the owner asked for does not wait on this, and does not fail with it.
+ */
+export function acted(name: unknown, root = projectsRoot): void {
+  const project = find(name, root);
+  if (!project) return;
+  const folder = path.join(root, project.name);
+  const saved = load(folder);
+  // While Helm is off no run waits, and the switch notes it.
+  if (!saved.on) return;
+  delete saved.idle;
+  try {
+    save(folder, { ...saved, acted: new Date().toISOString() });
+  } catch (error) {
+    console.error(`helm: ${project.name}: ${reason(error)}`);
+  }
+}
+
 /** Turns one of the switches of a project. Only a plain yes switches it on. */
 function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: string): Helm {
   const project = find(name, root);
@@ -1454,6 +1548,8 @@ function set(name: unknown, what: 'on' | 'forge' | Timer, to: unknown, root: str
   delete saved.owed;
   // A switch that is turned on is a new start for what it stands for.
   if (to === true) {
+    delete saved.acted;
+    delete saved.idle;
     saved.tries = saved.tries.flatMap((one) =>
       what === 'on' || one.who === what || (what === 'beacon' && one.who === 'content')
         ? unstopped(one)

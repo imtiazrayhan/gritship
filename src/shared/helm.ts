@@ -106,6 +106,8 @@ export interface Pace {
   once: number;
   /** How many times Helm may give Forge a task of one project on one day of the calendar. */
   day: number;
+  /** After this many days in which nobody but GritShip did anything in a project, its runs wait. */
+  idle: number;
 }
 
 /** Whether Helm gives Forge tasks for one project by itself, and what comes next. */
@@ -213,6 +215,11 @@ export interface Helm {
   quiet?: Quiet;
   /** There only during these hours, while Helm is on. */
   rests?: true;
+  /**
+   * There while Helm starts no run that is due, because nobody but GritShip did anything in the
+   * project for days. Tasks that wait for Forge or Beacon still go to them.
+   */
+  idle?: true;
   /** The numbers of the tasks that wait for Helm now: the owner wrote under them, or added them. */
   waits: number[];
   /** The last rounds in which Helm did something, the newest first. */

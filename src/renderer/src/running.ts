@@ -7,7 +7,7 @@ import { dayOf, failing } from './counting';
 import { called } from './owning';
 import { held, outcome, pledge } from './planning';
 import { lookedUp } from './serving';
-import { failedFor } from './steering';
+import { failedFor, WAITS } from './steering';
 
 /** What the screen knows at the moment when it speaks of Radar. */
 export interface Now extends Omit<Beacons, 'last' | 'topics' | 'limits' | 'radar'> {
@@ -81,21 +81,28 @@ const ONLY_YOU = 'Only you start it';
 const BY_HAND = 'Helm is off, so only you start it';
 
 /** How often Helm starts Radar. With few open tasks it is more often, and `duty` says so. */
-export function starts({ on, radar, pace }: Pick<Helm, 'on' | 'radar' | 'pace'>): string {
+export function starts({
+  on,
+  radar,
+  pace,
+  idle,
+}: Pick<Helm, 'on' | 'radar' | 'pace' | 'idle'>): string {
   if (!radar.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   if (!radar.next.ok && radar.next.why === 'stopped') return failedFor(pace);
+  if (idle) return WAITS;
   return `Helm starts it at least ${pace.stale === 24 ? 'once a day' : `every ${pace.stale} hours`}`;
 }
 
 /** When the next run of Beacon is. `upcoming` says it in full, also why none is due. */
 export function nextOf(
-  { on, beacon, pace }: Pick<Helm, 'on' | 'beacon' | 'pace'>,
+  { on, beacon, pace, idle }: Pick<Helm, 'on' | 'beacon' | 'pace' | 'idle'>,
   now = new Date(),
 ): string {
   if (!beacon.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   if (!beacon.next.ok && beacon.next.why === 'stopped') return failedFor(pace);
+  if (idle) return WAITS;
   if (!beacon.next.ok) return 'No run is due now';
   const { at } = beacon.next;
   if (!at || Date.parse(at) <= now.getTime()) return 'Helm starts it at its next look';

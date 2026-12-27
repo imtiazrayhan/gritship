@@ -246,6 +246,7 @@ describe('what an agent did last', () => {
     const quiet = { from: '22:00', to: '07:00' };
     expect(of('helm', { helm: helm({ quiet, rests: true }) })).toBe('Quiet hours until 07:00');
     expect(of('helm', { helm: helm({ quiet }) })).not.toContain('Quiet');
+    expect(of('helm', { helm: helm({ idle: true }) })).toBe('Waits until you do something here');
     expect(of('helm', { helm: null })).toBe('');
   });
 

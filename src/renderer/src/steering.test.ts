@@ -17,6 +17,7 @@ import {
   gets,
   goes,
   habit,
+  idled,
   hint,
   idle,
   paced,
@@ -46,6 +47,7 @@ const pace: Pace = {
   tries: 3,
   once: 5,
   day: 3,
+  idle: 5,
 };
 const at = '2026-12-25T12:00:00.000Z';
 
@@ -333,6 +335,17 @@ describe('coming', () => {
     expect(said(null)).toContain('Helm starts its first run after the quiet hours.');
   });
 
+  it('says that the runs of a project wait in which nobody did anything, and what ends that', () => {
+    const helm = { on: true, busy: false, pace, idle: true as const };
+
+    expect(coming('Radar', { ok: true, at: null }, helm, { atWork: false, stop: null })).toBe(
+      'Helm starts no run of Radar now, because nobody did anything in this project for 5 days. It starts runs again after anything that you do here, such as a comment or a run.',
+    );
+    const due = { on: true, next: { ok: true, at: null } as const };
+    const timers = { radar: due, beacon: due, signal: due };
+    expect(runs('radar', { ...helm, ...timers }, { atWork: false, stop: null })).toBe(false);
+  });
+
   it('says of an agent that failed again and again what the fault is, and what starts it again', () => {
     const next: Due = { ok: false, why: 'stopped', detail: 'EACCES: permission denied' };
     const helm = { on: true, busy: false, pace };
@@ -415,6 +428,25 @@ describe('caution', () => {
       text: 'The release is switched off for this project, so nothing reaches the main branch by itself. For that you merge the pull request on GitHub.',
       problem: false,
     });
+  });
+});
+
+describe('idled', () => {
+  const helm = (next: number | null, idle = true) => ({
+    ...(idle ? { idle: true as const } : {}),
+    ...{ pace, forge: { on: true, next, today: 0, again: null } },
+  });
+
+  it('says why the runs wait, what goes on, and what ends it', () => {
+    expect(idled(helm(4), true)).toBe(
+      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work. Forge still gets the tasks that wait. Helm starts runs again after anything that you do here, such as a comment or a run, and after a commit on GitHub.',
+    );
+    expect(idled(helm(null), true)).not.toContain('Forge');
+    // A website has no repo to which anybody could push.
+    expect(idled(helm(4), false)).toBe(
+      'Nobody did anything in this project for 5 days, so Helm starts no runs that look for work. Helm starts runs again after anything that you do here, such as a comment or a run.',
+    );
+    expect(idled(helm(4, false), true)).toBeNull();
   });
 });
 
