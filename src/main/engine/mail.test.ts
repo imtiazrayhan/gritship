@@ -726,6 +726,47 @@ describe('known', () => {
   });
 });
 
+describe('the file of the connections', () => {
+  it('is shut to others when it was open to them', async () => {
+    await connect(api, io);
+    fs.chmodSync(file(), 0o644);
+
+    expect(known(io.root)).toHaveLength(1);
+
+    expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+  });
+
+  it('is not read when others may write it, and nothing is written over it', async () => {
+    await connect(api, io);
+    const before = fs.readFileSync(file(), 'utf8');
+    for (const mode of [0o620, 0o602, 0o666]) {
+      fs.chmodSync(file(), mode);
+
+      expect(known(io.root)).toEqual([]);
+      expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+
+      expect(fs.readFileSync(file(), 'utf8')).toBe(before);
+      expect(fs.statSync(file()).mode & 0o777).toBe(mode);
+    }
+    fs.chmodSync(file(), 0o600);
+    expect(known(io.root)).toHaveLength(1);
+  });
+
+  it('is not read through a link, and the link stays', async () => {
+    await connect(api, io);
+    const other = path.join(io.root, 'other.json');
+    fs.renameSync(file(), other);
+    const before = fs.readFileSync(other, 'utf8');
+    fs.symlinkSync(other, file());
+
+    expect(known(io.root)).toEqual([]);
+    expect(await connect(api, io)).toEqual({ ok: false, why: 'failed' });
+
+    expect(fs.readlinkSync(file())).toBe(other);
+    expect(fs.readFileSync(other, 'utf8')).toBe(before);
+  });
+});
+
 describe('remove', () => {
   it('deletes the stored secret, and leaves the other connection', async () => {
     const { smtp } = await gmail();
