@@ -210,6 +210,39 @@ describe('the release switch', () => {
     expect(live.asked).toEqual([]);
   });
 
+  it.each([
+    { repo: 'https://github.com/other/thing', added: '2026-01-01T00:00:00Z' },
+    { repo: 'https://github.com/owner/thing', added: '2026-01-02T00:00:00Z' },
+    null,
+  ])('refuses both changes when the project is replaced by %j', async (replacement) => {
+    const at = projects();
+    const folder = path.dirname(at.file);
+    const file = path.join(folder, 'project.json');
+    const original = { repo: 'https://github.com/owner/thing', added: '2026-01-01T00:00:00Z' };
+    fs.writeFileSync(file, JSON.stringify(original));
+    await turn('thing', true, 'https://thing.example/', { root: at.root, look: page().look });
+
+    let answer!: (up: boolean) => void;
+    const check = new Promise<boolean>((resolve) => {
+      answer = resolve;
+    });
+    const io = { root: at.root, look: () => check };
+    const turning = turn('thing', true, 'https://next.example/', io);
+    const changing = setUrl('thing', 'https://next.example/', io);
+
+    fs.rmSync(folder, { recursive: true });
+    if (replacement) {
+      fs.mkdirSync(folder);
+      fs.writeFileSync(file, JSON.stringify(replacement));
+    }
+    answer(true);
+
+    const refused = { ok: false, why: 'unknown', release: { on: false, url: null } };
+    expect(await turning).toEqual(refused);
+    expect(await changing).toEqual(refused);
+    expect(fs.existsSync(at.file)).toBe(false);
+  });
+
   it('keeps the old switch when the new address does not answer', async () => {
     const at = projects();
     await turn('thing', true, 'https://thing.example/', { root: at.root, look: page().look });
