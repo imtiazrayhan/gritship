@@ -157,6 +157,20 @@ describe('Services', () => {
     }
   });
 
+  it('needs a saved page while releases are on, but still lets page speed go off', () => {
+    const missing = { page: null, released: true };
+    const off = speedOf({}, missing);
+    expect(off.field).toContain('disabled');
+    expect(off.button).toContain('disabled');
+    expect(off.speed).toContain('Settings → Project');
+    expect(off.speed).toContain('Live website URL');
+
+    const on = speedOf({ speed: true }, missing);
+    expect(on.button).not.toContain('disabled');
+    expect(on.speed).toContain('Settings → Project');
+    expect(on.speed).not.toContain('Turn this switch off');
+  });
+
   it('says so when the address is gone while page speed is on, and lets it go off', () => {
     const { speed, button } = speedOf({ speed: true }, { page: null });
 

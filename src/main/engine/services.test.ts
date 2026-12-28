@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { saveAutonomy } from './autonomy';
+import { setUrl } from './release';
 import { known, stateOf, turnGithub, turnGmail, turnSpeed } from './services';
 
 const made: string[] = [];
@@ -275,6 +277,36 @@ describe('the switch of page speed', () => {
     expect(turnSpeed('thing', true, 'thing', root)).toMatchObject({ ok: false, release: { url } });
     expect(known('thing', root).speed).toBe(false);
     expect(saved(root)).toEqual({ on: false, url });
+  });
+
+  it('requires the owner to save a page in Project while automatic releases are on', async () => {
+    const root = projects();
+    saveAutonomy(path.join(root, 'thing'), { mode: 'custom', automatic: ['releases'] });
+    release(root, { on: false, url: null });
+
+    // Even a valid address from the switch cannot replace the check in Project.
+    expect(turnSpeed('thing', true, url, root)).toMatchObject({
+      ok: false,
+      why: 'link',
+      services: { speed: false },
+      release: { on: true, url: null },
+    });
+    expect(fs.existsSync(fileOf(root))).toBe(false);
+    expect(saved(root)).toEqual({ on: false, url: null });
+
+    await setUrl('thing', url, { root, look: async () => true });
+    expect(turnSpeed('thing', true, '', root)).toMatchObject({
+      ok: true,
+      services: { speed: true },
+      release: { on: true, url },
+    });
+
+    fs.rmSync(releaseFile(root));
+    expect(turnSpeed('thing', false, '', root)).toMatchObject({
+      ok: true,
+      services: { speed: false },
+      release: { on: true, url: null },
+    });
   });
 
   it('does not change the address while the release is on', () => {
