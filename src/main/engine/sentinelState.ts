@@ -20,6 +20,7 @@ export interface RecordOfPull {
   sensitive?: true;
   reviewedChecks?: string;
   focused?: 'attempted' | 'passed' | 'reviewed';
+  focusedSteps?: string[];
   review?: Verdict;
   problem?: string;
 }
@@ -93,6 +94,9 @@ function record(v: unknown) {
     (v.reviewedChecks !== undefined && !isDate(v.reviewedChecks)) ||
     (v.focused !== undefined &&
       !['attempted', 'passed', 'reviewed'].some((s) => v.focused === s)) ||
+    (v.focusedSteps !== undefined &&
+      (!Array.isArray(v.focusedSteps) ||
+        !v.focusedSteps.every((name: unknown) => typeof name === 'string'))) ||
     (v.problem !== undefined && typeof v.problem !== 'string') ||
     (v.review !== undefined && !verdict(v.review))
   )

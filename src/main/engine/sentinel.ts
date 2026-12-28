@@ -32,6 +32,23 @@ function locate(value: unknown, root: string) {
   return { name: project.name, folder: path.join(root, project.name), repo: project.repo };
 }
 
+function sameSteps(a: string[], b: string[]) {
+  return a.length === b.length && a.every((name, i) => name === b[i]);
+}
+
+// The task can change while the diff is loading. Never infer a pass from its current text.
+function verifiedFocused(item: RecordOfPull, task?: Task) {
+  if (item.focused !== 'passed' && item.focused !== 'reviewed') return;
+  const names = item.focusedSteps;
+  if (names?.length && task && sameSteps(names, focusedSteps(task.done))) return names;
+  if (item.focused === 'reviewed') {
+    delete item.review;
+    delete item.behindOnly;
+  }
+  delete item.focused;
+  delete item.focusedSteps;
+}
+
 export function known(value: unknown, root = projectsRoot): Sentinel {
   const { name, folder, repo } = locate(value, root);
   const settings = policy(folder);
@@ -44,7 +61,10 @@ export function known(value: unknown, root = projectsRoot): Sentinel {
       at,
       error,
       history,
-      pulls: pulls.map((item) => entry(folder, item, settings, tasks)),
+      pulls: pulls.map((item) => {
+        verifiedFocused(item, linked(item.pr, tasks));
+        return entry(folder, item, settings, tasks);
+      }),
     };
   } catch (error) {
     return { ...info, at: null, error: reason(error), history: [], pulls: [] };
@@ -89,8 +109,11 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
       ]),
     )
     .digest('hex');
-  if (old && matches(old.pr, pr) && old.context === context && !pr.draft && !old.pr.draft)
-    return { ...old, pr };
+  if (old && matches(old.pr, pr) && old.context === context && !pr.draft && !old.pr.draft) {
+    const item = { ...old, pr };
+    verifiedFocused(item, task);
+    return item;
+  }
   // A fix can arrive outside the board. A change of base is a reason to run
   // fresh checks on the same branch, never evidence that the failure is gone.
   const baseChanged =
@@ -195,10 +218,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       check();
       const all = tasks();
       const task = linked(pr, all);
-      const focused =
-        task && (item.focused === 'passed' || item.focused === 'reviewed')
-          ? focusedSteps(task.done)
-          : undefined;
+      const focused = verifiedFocused(item, task);
       const result = await (io.review ?? review)(
         folder,
         pr,
@@ -441,15 +461,18 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       end.id !== start.id ||
       end.at !== start.at ||
       end.previous !== start.previous ||
-      end.focused !== start.focused
+      end.focused !== start.focused ||
+      (start.focused && !sameSteps(start.required, end.required))
     )
       throw new Error('The task changed during checks. The result was discarded.');
     if (start.focused) {
       latest.focused = 'passed';
+      latest.focusedSteps = start.required;
       log(state, pr, 'Focused tests passed. The base failure still blocks release.');
       return;
     }
     delete latest.focused;
+    delete latest.focusedSteps;
     if (
       !rechecked(
         name,
