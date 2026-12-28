@@ -51,6 +51,7 @@ import type { Camera } from './pictures';
 import { ENDS, round, turn, turnForge, turnRadar } from './helm';
 import { refresh } from './project';
 import type { Form } from './pull';
+import { protectedTests } from './regression';
 import { AWAY, LOOKS, PACE, prepareRelease, STRIKES } from './release';
 
 const there12: Opened = { ok: true, at: '2026-12-25T10:11:00.000Z', number: 12 };
@@ -7846,8 +7847,9 @@ describe('regression protection', () => {
     steps: [{ name: 'test', ok: true, out: null, secs: 1, regressions: [file] }],
     left: [],
   };
-  it('checks the stored file and blob after the merged PR work folder is cleared', async () => {
+  it('keeps a merged PR test protected through cleanup and attempted discard', async () => {
     const commit = 'a'.repeat(40);
+    const regression = { file, blob: 'b'.repeat(40) };
     const at = projects([
       old(1, {
         defect: true,
@@ -7861,14 +7863,16 @@ describe('regression protection', () => {
           files: [{ path: file, added: 1, removed: 0 }],
           more: 0,
           checks: green,
-          regression: { file, blob: 'b'.repeat(40) },
+          regression,
           pushed: { ok: true, at: passed.at, commit, base: 'main' },
           opened: { ok: true, at: passed.at, number: 1, end: { as: 'merged', at: passed.at } },
-          cleared: passed.at,
         },
       }),
       old(2),
     ]);
+    expect(await clear('thing', at.root)).toEqual([1]);
+    expect(await discard('thing', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
+    expect(protectedTests(boardOf('thing', at.root).tasks)).toEqual([regression]);
     const check = vi.fn(checks(green).check);
     await work('thing', 2, {
       root: at.root,
@@ -7943,6 +7947,9 @@ describe('regression protection', () => {
       test: 'held',
     };
     fs.writeFileSync(path.join(at.root, 'thing', 'board.json'), JSON.stringify(board));
+    expect(await discard('thing', 1, at.root)).toMatchObject({ ok: false, why: 'failed' });
+    expect(protectedTests(boardOf('thing', at.root).tasks)).toEqual([{ file, blob }]);
+    expect(fs.existsSync(at.folder(1))).toBe(true);
     await work('thing', 2, { root: at.root, models, ask: tools().ask, check: checks(green).check });
     expect(at.task(2)?.forged).toMatchObject({
       held: expect.arrayContaining([

@@ -25,8 +25,8 @@ const change = (more: object = {}): Forged =>
   }) as Forged;
 
 /** What the task screen draws of Forge as HTML: the button of its head, and then the parts. */
-const drawn = (forged: Forged, step: Forge['step'] = null) => {
-  const task = { id: 4, auto: true, forged } as Task;
+const drawn = (forged: Forged, step: Forge['step'] = null, closed?: Task['closed']) => {
+  const task = { id: 4, auto: true, forged, closed } as Task;
   const both = { task, project, at: step ? 4 : null, stop: null, locked: false, start: () => {} };
   return renderToStaticMarkup(
     <>
@@ -79,6 +79,31 @@ describe('Next and Work', () => {
       'no other confirmed occurrence',
     );
   });
+  it('hides discard only once the regression test is protected', () => {
+    const file = 'gritship-regression-4.test.ts';
+    const regression = { file, blob: 'b'.repeat(40) };
+    const checks = {
+      ran: true,
+      at,
+      steps: [{ name: 'test', ok: true, secs: 1, out: null, regressions: [file] }],
+      left: [],
+    };
+    const released = {
+      ok: true,
+      at,
+      commit: 'a'.repeat(40),
+      base: 'main',
+      url: 'https://thing.example/',
+      test: 'held',
+    };
+    const opened = { ok: true, at, number: 12, end: { as: 'merged', at } };
+    const merged = change({ regression, checks, opened, cleared: at });
+    const discard = 'Discard the change';
+    expect(buttons(drawn(change({ regression, checks })))).toContain(discard);
+    expect(buttons(drawn(change({ regression, checks, released })))).not.toContain(discard);
+    expect(buttons(drawn(merged, null, { as: 'done', at }))).not.toContain(discard);
+  });
+
   it('never draw the same button twice, and fill only the one of the head', () => {
     const filled = (html: string) =>
       [...html.matchAll(/<button[^>]*class="button primary"[^>]*>([^<]*)</g)].map(([, on]) => on);

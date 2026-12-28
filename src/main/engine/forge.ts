@@ -3305,8 +3305,11 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
   const project = find(name, root);
   if (!project) return no('unknown');
   const folder = path.join(root, project.name);
-  const task = boardOf(project.name, root).tasks.find((one) => one.id === id);
+  const current = () => boardOf(project.name, root).tasks.find((one) => one.id === id);
+  const task = current();
   if (!task) return no('gone');
+  const keep = () => no('failed', 'GritShip keeps this change to protect its regression test.');
+  if (protectedTests([task]).length) return keep();
   const worker: Worker = makerOf(task);
   if (going.has(slotOf(folder, worker))) {
     const label = worker === 'beacon' ? 'Beacon' : 'Forge';
@@ -3322,6 +3325,9 @@ export async function discard(name: unknown, id: unknown, root = projectsRoot): 
     return no('failed', short(reason(error)));
   }
   await fs.promises.rm(ofTask(folder, task.id), { recursive: true, force: true }).catch(() => {});
+  // A pull request may have been recorded as merged while the folder was being removed.
+  const latest = current();
+  if (latest && protectedTests([latest]).length) return keep();
   return forged(project.name, task.id, null, '', root);
 }
 

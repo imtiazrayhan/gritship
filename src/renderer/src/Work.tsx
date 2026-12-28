@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Filed, Task, Worker } from '../../shared/board';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
+import { protectedTests } from '../../shared/regression';
 import { Criteria } from './Evidence';
 import { Compare } from './Compare';
 import type { Project } from '../../shared/project';
@@ -284,7 +285,9 @@ export function Work({
     field?.setSelectionRange(field.value.length, field.value.length);
   };
 
-  const buttons = sure ? (
+  const canDiscard = did?.ok && !protectedTests([task]).length;
+  const confirming = sure && canDiscard;
+  const buttons = confirming ? (
     <>
       <button
         type="button"
@@ -303,7 +306,7 @@ export function Work({
     </>
   ) : (
     <>
-      {did?.ok && (
+      {canDiscard && (
         <button type="button" className="button" disabled={busy} onClick={() => setSure(true)}>
           Discard the change
         </button>
