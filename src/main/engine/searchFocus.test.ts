@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest';
 import type { Task, Released } from '../../shared/board';
-import { focusOf, followSearch } from './searchFocus';
+import { focusOf, followSearch, pageChanges } from './searchFocus';
 import type { Query } from './searchConsole';
 
 const property = 'sc-domain:example.com';
@@ -26,6 +26,30 @@ const sample: Query = async (start, last, dimensions, filters) => {
   return [filters?.length === 2 ? counts : { ...counts, impressions: 1000 }];
 };
 const choose = () => followSearch(property, sample, end, fresh, []);
+it('compares only significant page movements on the exact site, without inferring zeros', async () => {
+  const changes = await pageChanges(
+    property,
+    async (_, last, dimensions) => {
+      expect(dimensions).toEqual(['page']);
+      const row = last === end ? after : before;
+      return [
+        { keys: [page], ...row },
+        { keys: [page + '/quiet'], ...before },
+        { keys: [page + '/small'], ...row, impressions: 50 },
+        { keys: ['https://sample.example.com/'], ...row },
+        { keys: [page + '?key=hidden'], ...row },
+        ...(last === end ? [{ keys: [page + '/new'], ...row }] : []),
+      ];
+    },
+    end,
+    'example.com',
+  );
+  expect(changes).toEqual([{ page, end, before, after }]);
+  expect(focusOf(property, { ...fresh, pages: changes })?.pages).toEqual(changes);
+  expect(() =>
+    focusOf(property, { ...fresh, pages: [{ ...changes[0], page: 'https://wrong.com/' }] }),
+  ).toThrow();
+});
 const day = '2026-12-15T23:00:00Z';
 const work = (key: string, release?: Released): Task => ({
   id: 4,

@@ -53,9 +53,18 @@ export interface Observation {
 }
 
 export interface SearchFocus {
+  pages?: PageChange[];
   candidate: Comparison | null;
   pending?: { target: Comparison; task: number; added: string }[];
   history?: Observation[];
   observation: Observation | null;
   failed: boolean;
+}
+
+/** Weekly page totals for publishing projects. No search terms. */
+export interface PageChange {
+  page: string;
+  end: string;
+  before: Totals;
+  after: Totals;
 }

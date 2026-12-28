@@ -2,7 +2,7 @@ import type { Acting } from './acting';
 import type { Entry } from './activity';
 import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
-import type { Beacon } from './beacon';
+import type { Beacon, Editorial } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
 import type { Chats, Destination, Taken } from './chat';
 import type { Choice } from './feature';
@@ -110,6 +110,7 @@ export interface Bridge {
     edit(name: string, id: number, patch: TaskEdit): Promise<Changed>;
   };
   beacon: {
+    editorial(name: string): Promise<Editorial | null>;
     /** How the last run of Beacon ended for a project, whether a scan goes on, and any active content task. No AI is asked. */
     known(name: string): Promise<Beacon>;
     /** Has Beacon run once, on the user's plan, and returns how the run ended. Its tasks are on the board. This can take minutes. */

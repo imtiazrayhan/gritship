@@ -20,6 +20,7 @@ import {
   whole,
 } from './agentsFixture';
 import { BeaconScreen } from './BeaconScreen';
+import { EditorialReport, filterArchive } from './EditorialPanel';
 
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
 afterEach(() => vi.useRealTimers());
@@ -42,6 +43,60 @@ const checked = { topics: null, limits: { run: 3, waiting: 3 } };
 const known = { board, beacon: { ...checked, last, running: false }, log: [run] };
 
 describe('the screen of Beacon', () => {
+  it('only shows the editorial calendar on publishing repos', () => {
+    const profile = {
+      found: {
+        ...screen().state.facts.profile!.found!,
+        typeOverride: 'publishing' as const,
+        research: 'Guide topics',
+      },
+    };
+    expect(drawn({ profile })).toContain('Editorial calendar');
+    expect(drawn({ profile })).toContain('approved topic');
+    expect(drawn()).not.toContain('Editorial calendar');
+  });
+  it('searches paths, titles and files, and separates overlapping paths from pages to check for missing links', () => {
+    const pages = [
+      { title: 'Home', route: '/', file: 'site/index.html', incoming: [], outgoing: [] },
+      { title: 'A guide', route: '/one', file: 'content/intro.md', incoming: [], outgoing: [] },
+      {
+        title: 'Other',
+        route: '/two',
+        file: 'site/test.html',
+        incoming: [],
+        outgoing: [],
+        ambiguous: true as const,
+      },
+    ];
+    for (const term of ['GUIDE', '/one', 'intro'])
+      expect(filterArchive(pages, term, 'all')).toEqual([pages[1]]);
+    expect(filterArchive(pages, '', 'unlinked')).toEqual([pages[1]]);
+    expect(filterArchive(pages, '', 'ambiguous')).toEqual([pages[2]]);
+    expect(filterArchive([...pages].reverse(), '/', 'all')[0]).toEqual(pages[0]);
+    const row = {
+      page: 'https://example.com/one',
+      before: { clicks: 5, impressions: 100, position: 10 },
+      after: { clicks: 10, impressions: 125, position: 8 },
+      end: '2026-12-24',
+    };
+    const html = renderToStaticMarkup(
+      <EditorialReport
+        name="thing"
+        report={{
+          pages,
+          partial: true,
+          changes: [row],
+          results: [{ ...row, task: 5, event: '2026-12-17' }],
+          weeks: [{ start: '2026-12-28', title: 'Review guide', why: 'Check version', task: 5 }],
+        }}
+      />,
+    );
+    expect(html).toContain('3 pages · 1 without incoming links');
+    expect(html).toContain('Partial scan');
+    expect(html).toContain('CTR 5.0% → 8.0%');
+    expect(html).toContain('Review guide');
+    expect(html).toContain('after confirmed releases');
+  });
   it('has the three numbers of Beacon', () => {
     expect(numbers(drawn(known))).toEqual([
       ['Last run', 'Wednesday', 'The next one is in 5 days'],

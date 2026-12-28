@@ -1,7 +1,14 @@
 import { confirmed } from '../../shared/deployment';
 import { createHash } from 'node:crypto';
 import type { Task } from '../../shared/board';
-import type { Comparison, Observation, SearchFocus, SearchPair, Totals } from '../../shared/pulse';
+import type {
+  Comparison,
+  Observation,
+  PageChange,
+  SearchFocus,
+  SearchPair,
+  Totals,
+} from '../../shared/pulse';
 import { isRecord } from './ask';
 import { pacific, shift, type Query } from './searchConsole';
 
@@ -17,19 +24,7 @@ function pair(property: string, page: unknown, query: unknown): SearchPair | nul
     /[\p{C}<>@]/u.test(query)
   )
     return null;
-  // Only public paths in this property can enter the existing site review. Drop URL parameters and fragments.
-  if (page.length > 300 || !/^https?:\/\/[a-z0-9.-]+\/[a-zA-Z0-9._~/-]*$/.test(page)) return null;
-  let url: URL;
-  try {
-    url = new URL(page);
-  } catch {
-    return null;
-  }
-  if (url.href !== page) return null;
-  if (property.startsWith('sc-domain:')) {
-    const domain = property.slice(10);
-    if (url.hostname !== domain && !url.hostname.endsWith('.' + domain)) return null;
-  } else if (!page.startsWith(property)) return null;
+  if (!publicPath(property, page)) return null;
   const key =
     'pulse-' +
     createHash('sha256')
@@ -37,6 +32,24 @@ function pair(property: string, page: unknown, query: unknown): SearchPair | nul
       .digest('hex')
       .slice(0, 16);
   return { page, query, key };
+}
+
+// Only public paths in this property can enter the existing site review. Drop URL parameters and fragments.
+function publicPath(property: string, page: unknown): page is string {
+  if (typeof page !== 'string') return false;
+  if (page.length > 300 || !/^https?:\/\/[a-z0-9.-]+\/[a-zA-Z0-9._~/-]*$/.test(page)) return false;
+  let url: URL;
+  try {
+    url = new URL(page);
+  } catch {
+    return false;
+  }
+  if (url.href !== page) return false;
+  if (property.startsWith('sc-domain:')) {
+    const domain = property.slice(10);
+    if (url.hostname !== domain && !url.hostname.endsWith('.' + domain)) return false;
+  } else if (!page.startsWith(property)) return false;
+  return true;
 }
 
 function totals(raw: unknown): Totals {
@@ -108,6 +121,19 @@ export function focusOf(property: string, value: unknown): SearchFocus | undefin
     observation: value.observation === null ? null : read(value.observation),
     failed: value.failed,
   };
+  if (value.pages !== undefined) {
+    if (!Array.isArray(value.pages) || value.pages.length > 50) throw new Error();
+    focus.pages = value.pages.map((row: unknown) => {
+      if (
+        !isRecord(row) ||
+        !publicPath(property, row.page) ||
+        typeof row.end !== 'string' ||
+        shift(row.end, 0) !== row.end
+      )
+        throw new Error();
+      return { page: row.page, end: row.end, before: totals(row.before), after: totals(row.after) };
+    });
+  }
   if (value.history !== undefined) {
     if (!Array.isArray(value.history) || value.history.length > historyLimit) throw new Error();
     focus.history = value.history.map(read);
@@ -141,6 +167,34 @@ function signal(before: Totals, after: Totals, pageBefore?: Totals, pageAfter?: 
 
 export function growing(row: Comparison) {
   return signal(row.before, row.after, row.pageBefore, row.pageAfter)?.expand === true;
+}
+
+// Page totals cannot be reconstructed by summing the top query pairs. Missing
+// rows in either week's sample give us no basis for a comparison.
+export async function pageChanges(
+  property: string,
+  query: Query,
+  end: string,
+  host: string,
+): Promise<PageChange[]> {
+  const week = async (last: string) => {
+    const map = new Map<string, Totals>();
+    for (const row of await query(shift(last, -6), last, ['page'])) {
+      if (!isRecord(row) || !Array.isArray(row.keys) || row.keys.length !== 1) throw new Error();
+      const page: unknown = row.keys[0];
+      if (!publicPath(property, page) || new URL(page).hostname !== host) continue;
+      if (map.has(page)) throw new Error();
+      map.set(page, totals(row));
+    }
+    return map;
+  };
+  const [prior, recent] = await Promise.all([week(shift(end, -7)), week(end)]);
+  const changes: PageChange[] = [];
+  for (const [page, after] of recent) {
+    const before = prior.get(page);
+    if (before && signal(before, after)) changes.push({ page, end, before, after });
+  }
+  return changes;
 }
 
 async function ranked(

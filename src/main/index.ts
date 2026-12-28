@@ -35,7 +35,7 @@ import {
   run as runAgent,
 } from './engine/agents';
 import { untried } from './engine/agy';
-import { known as beaconOf, run as runBeacon } from './engine/beacon';
+import { editorial, known as beaconOf, run as runBeacon } from './engine/beacon';
 import {
   add as addTask,
   close,
@@ -687,6 +687,7 @@ function start(): void {
   answer('board:add', (name, own) => addTask(name, own));
   answer('board:edit', (name, id, patch) => editTask(name, id, patch, undefined, atWork));
   answer('beacon:known', (name) => beaconOf(name));
+  answer('beacon:editorial', (name) => editorial(name));
   answer('beacon:run', (name) => startBeacon(name));
   answer('beacon:work', (name, id) => workContent(name, id));
   answer('agents:known', (name) => agentsOf(name));

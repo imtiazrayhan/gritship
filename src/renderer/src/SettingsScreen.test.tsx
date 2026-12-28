@@ -82,6 +82,26 @@ const button = (html: string, text: string) =>
   new RegExp(`<button([^>]*)>${text}</button>`).exec(html)?.[1] ?? null;
 
 describe('SettingsScreen', () => {
+  it('shows the suggested type separately from a publishing override and research consent', () => {
+    const html = drawn({
+      known: {
+        profile: {
+          found: {
+            ...found,
+            classification: { type: 'saas', reason: 'A signed-in workspace.' },
+            typeOverride: 'publishing',
+          },
+        },
+      },
+    });
+    expect(html).toContain('Project type');
+    expect(html).toContain('Automatic · SaaS and web apps');
+    expect(html).toContain('A signed-in workspace.');
+    expect(html).toContain('value="publishing" selected=""');
+    expect(html).toContain('Research article sources');
+    expect(drawn()).not.toContain('Research article sources');
+  });
+
   it('shows one group at a time without unmounting unfinished forms', () => {
     const general = drawn();
     expect(general).toContain('href="#/p/thing/settings" aria-current="page">Project</a>');

@@ -6,6 +6,7 @@ import type { Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import { objective, recall, remember } from './memory';
 import { assignment, guidance, plan } from './strategy';
+import { investigationBrief } from './investigation';
 
 const roots: string[] = [];
 function project() {
@@ -60,6 +61,21 @@ const failed = (when: string) =>
       checks: { at: when, ran: true, steps: [{ ok: false, out: 'private trace' }] },
     },
   });
+
+it('gives Beacon the publishing plan and Radar a reading path while preserving urgent repairs', () => {
+  const dir = project();
+  const site: Profile = { ...launch, typeOverride: 'publishing' };
+  const { strategy } = plan(dir, [], site, now);
+  expect(strategy.lead).toBe('Beacon');
+  expect(guidance(strategy)).toContain('existing answer');
+  expect(JSON.stringify(strategy.objectives)).not.toContain('signup');
+  expect(
+    plan(dir, [task(3, 'Repair template', { priority: 'p1' })], site, now).strategy.reason,
+  ).toContain('Task #3');
+  expect(
+    investigationBrief({ area: 'Maintenance', code: true, content: true }, [], [], true),
+  ).toContain('source links');
+});
 
 it('keeps blocked initiative steps off the weekly plan', () => {
   const initiative = { title: 'Publish', acceptance: 'Live', steps: [1, 2] };

@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Task } from '../../shared/board';
+import { projectType } from '../../shared/product';
+import { automatic } from '../../shared/autonomy';
+import { EditorialPanel } from './EditorialPanel';
 import { AgentScreen } from './AgentScreen';
 import { halt, offer, told, type Line, type Now } from './beaconing';
 import { changes } from './counting';
@@ -20,6 +23,8 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
   const { facts, doing, said } = state;
   const { board, helm, beacon } = facts;
   const { project, acts } = desk;
+  const profile = facts.profile?.found;
+  const publishing = !!project.repo && projectType(profile) === 'publishing';
   const works = working(state);
   const now: Now | null = board &&
     beacon && {
@@ -28,6 +33,8 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       board,
       last: beacon.last,
       topics: beacon.topics,
+      research: publishing && !!profile?.research,
+      automaticSEO: !!project.repo && !!helm?.autonomy && automatic(helm.autonomy, 'seo'),
       limits: beacon.limits,
       atWork: works.beacon,
       radar: works.radar,
@@ -104,13 +111,20 @@ export function BeaconScreen({ desk, state, ai }: Screen) {
       state={state}
       who="beacon"
       name="Beacon"
-      sub="Checks search visibility, suggests new pages and edits content."
+      sub={
+        publishing
+          ? 'Reviews the archive, checks search visibility and edits articles.'
+          : 'Checks search visibility, suggests new pages and edits content.'
+      }
       numbers={numbers}
       beforeFirstRun={!!now && !last && !now.atWork && !stop}
       said={[...open, ...faults]}
       more={more}
       below={
         <>
+          {publishing && (
+            <EditorialPanel name={project.name} key={'archive-' + project.name} last={last?.at} />
+          )}
           <PulsePanel name={project.name} key={project.name} tasks={tasks} />
           {contentList.length > 0 && (
             <Panel title="Latest content changes">

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Later, type Job } from './ask';
-import { AGENTS, brief, correct, known, load, read } from './profile';
+import { AGENTS, brief, correct, known, load, productContext, read } from './profile';
+import { projectType } from '../../shared/product';
 
 const made: string[] = [];
 const temp = (name: string) => {
@@ -87,6 +88,44 @@ describe('AGENTS', () => {
     expect(signal?.when).toBe(
       'It fits when the product is public and would gain from links or partners.',
     );
+  });
+});
+
+describe('project type', () => {
+  it('separates the reading from owner choices, including across rescans', async () => {
+    const root = projects();
+    const scan = async (type: string) => {
+      const ai = tools({
+        ...good(),
+        classification: { type, reason: 'The articles are in content/.' },
+        typeOverride: 'commerce',
+        research: 'unapproved topic',
+      });
+      await read('thing', { root, models: both, ask: ai.ask, refresh: fresh });
+      expect(ai.jobs[0]?.prompt).toContain('publishing');
+      expect(ai.jobs[0]?.schema.required).toContain('classification');
+      return known('thing', root).profile!;
+    };
+    const first = await scan('publishing');
+    expect(projectType(first)).toBe('publishing');
+    expect(first.research).toBeUndefined();
+    expect(productContext(first)).toContain('reader');
+    const words = { about: first.about, audience: first.audience };
+    expect(correct('thing', { ...words, typeOverride: 'bad' }, root).ok).toBe(false);
+    expect(correct('thing', { ...words, research: true }, root).ok).toBe(false);
+    expect(
+      correct('thing', { ...words, typeOverride: 'publishing', research: 'Visitor counts' }, root)
+        .ok,
+    ).toBe(true);
+    const next = await scan('saas');
+    expect(next.classification?.type).toBe('saas');
+    expect(projectType(next)).toBe('publishing');
+    expect(next.research).toBe('Visitor counts');
+    expect(correct('thing', { ...words, typeOverride: 'auto' }, root).ok).toBe(true);
+    const restored = known('thing', root).profile!;
+    expect(projectType(restored)).toBe('saas');
+    expect(restored.research).toBeUndefined();
+    expect(projectType(await scan('invented'))).toBeUndefined();
   });
 });
 

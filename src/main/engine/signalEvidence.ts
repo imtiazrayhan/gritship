@@ -59,6 +59,10 @@ function inspect(html: string, email: string, quote: string) {
   return { address: address || mail.test(words), quoted: passage.test(words) };
 }
 
+export function hasPassage(html: string, quote: string): boolean {
+  return inspect(html, '', fold(quote)).quoted;
+}
+
 export function publisherPage(page: unknown, site: string): page is string {
   return (
     typeof page === 'string' &&

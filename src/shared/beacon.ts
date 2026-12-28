@@ -6,6 +6,27 @@
 // Types only: the page gets no code from here.
 import type { Ran } from './board';
 import type { Forge } from './forge';
+import type { PageChange } from './pulse';
+
+export interface Article {
+  file: string;
+  route: string;
+  title: string;
+  date?: string;
+  incoming: string[];
+  outgoing: string[];
+  ambiguous?: true;
+}
+
+export interface EditorialSearch {
+  changes: PageChange[];
+  results: (PageChange & { task: number; event: string })[];
+}
+export interface Editorial extends EditorialSearch {
+  pages: Article[];
+  partial: boolean;
+  weeks: { start: string; title: string; why: string; file?: string; task?: number }[];
+}
 
 /** What is known of Beacon for one project. */
 export interface Beacon {

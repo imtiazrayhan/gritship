@@ -4,6 +4,12 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- Project scans suggest one of five project types. Choose your own in **Settings → Project** and keep it across new readings.
+- Publishing repositories get reader-focused planning, a searchable article archive with internal links, and a four-week editorial calendar in Beacon. Connected Pulse data highlights weekly search changes and results after confirmed releases.
+- Publishers can opt into research on a public topic, including with automatic SEO. Beacon checks source passages and leaves proposals for owner approval.
+
 ### Changed
 
 - Signal can find up to 20 new outreach leads per project each day, up from five. Helm can search every six hours. Automatic sending stays capped at five new emails per project per day.

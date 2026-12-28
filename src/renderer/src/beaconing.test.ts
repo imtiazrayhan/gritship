@@ -92,6 +92,12 @@ const now = (more: Partial<Now> = {}): Now => ({
 
 const AT_WORK =
   'Beacon is at work. This can take a few minutes. You can leave this screen, and the run goes on.';
+
+it('explains the active research permission independently of automatic SEO', () => {
+  expect(seeks(now({ automaticSEO: true }))).toContain('skips the web search');
+  expect(seeks(now({ automaticSEO: true, research: true }))).toContain('approved topic');
+  expect(seeks(now({ ai: ai(false, true), research: true }))).toContain('needs Claude Code');
+});
 const NEVER = 'Beacon has not run for this project yet.';
 const FOR_RADAR = 'Beacon waits while Radar is at work: one run at a time spares your AI plan.';
 const FOR_SIGNAL = 'Beacon waits while Signal is at work: one run at a time spares your AI plan.';

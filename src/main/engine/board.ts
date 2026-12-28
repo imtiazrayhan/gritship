@@ -4,6 +4,7 @@
 // None of it is run. The owner closes tasks, writes under them and adds tasks of their own,
 // and Helm puts on the board what it decided about those.
 import { initiativeOf, maxSteps, prerequisite } from '../../shared/initiative';
+import { projectType } from '../../shared/product';
 import { workAreas, automatic, labels, type Autonomy } from '../../shared/autonomy';
 import { autonomyOf } from './autonomy';
 import { workflowOf } from './workflow';
@@ -1340,6 +1341,11 @@ export interface Filer {
    * is `auto`, and of the board it is told its own tasks of this kind and no other.
    */
   web?: boolean;
+  /** Optional public-topic job. Discard tasks whose cited passage cannot be checked. */
+  research?: {
+    topic: string;
+    verify: (row: Record<string, unknown>) => Promise<string | null>;
+  };
   /** The tasks that one run of it may add, when that is fewer than a run of Radar may add. */
   most?: number;
   /** When set, forces every task added by this filer to have this kind (e.g. 'content' for topics). */
@@ -1424,7 +1430,9 @@ export function request(
     ),
     // Only Radar investigates product metrics. Never share them with a web or custom job.
     observations?.prompt ?? '',
-    focus ? investigationBrief(focus, told, queue) : followUp(queue),
+    focus
+      ? investigationBrief(focus, told, queue, projectType(profile) === 'publishing')
+      : followUp(queue),
     choice
       ? [
           'Classify each task by its primary user outcome in area. Choose exactly one of ' +
@@ -1453,9 +1461,10 @@ export function request(
         )
       : '',
     notes,
-    // After the rules, which these words of the owner cannot change. A job on the web gets them
-    // too: the owner wrote them for this agent to work by.
-    directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
+    // The separate source researcher only receives the public topic approved for this purpose.
+    as?.research
+      ? ''
+      : directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -1540,8 +1549,10 @@ async function work(
     investigation,
     notes.prompt,
   );
-  // Beacon uses one answer format for both phases. The web phase gets no notes
-  // or recipients, and its optional fields are ignored by the disabled exchange.
+  const research = web ? as?.research : undefined;
+  const permitted = () => !research || profileOf(folder)?.research === research.topic;
+  if (!permitted()) return no('failed', 'The research topic changed.');
+  // The web phase gets no notes or recipients.
   const report = as?.agent === 'growth' ? withNotes : notes.schema;
   const answer = await ask({
     prompt,
@@ -1582,16 +1593,31 @@ async function work(
               ...(source && { prevention: preventionShape }),
             },
           }
-        : SHAPE,
+        : research
+          ? object({
+              tasks: {
+                type: 'array',
+                maxItems: as?.most,
+                items: object({
+                  ...SAID,
+                  source: text,
+                  passage: text,
+                  claim: text,
+                  sourceDate: text,
+                  limits: text,
+                }),
+              },
+              summary: text,
+              blocked: text,
+            })
+          : SHAPE,
     ),
     check: web ? unsearched : unread,
     model: able,
     minutes: 12,
     skill: as?.skill ?? 'radar',
     ...(web
-      ? // The open web and nothing of this Mac: a search, no file and no folder. And no tool that
-        // opens a page: what a search shows is enough to judge by, and it costs one call.
-        { tools: ['WebSearch'] }
+      ? { tools: research ? ['WebSearch', 'WebFetch'] : ['WebSearch'] }
       : project.repo
         ? // Reading tools only: no file is changed, and no command of the repo is run.
           { tools: ['Read', 'Glob', 'Grep'], cwd: clone, names: true }
@@ -1604,7 +1630,20 @@ async function work(
     : undefined;
   const repo = project.repo && !web ? locations(clone) : null;
   const paths = repo?.files ?? [];
-  const wanted = (Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [])
+  let rows = Array.isArray(value['tasks']) ? (value['tasks'] as unknown[]) : [];
+  let skipped = 0;
+  if (research) {
+    const checked = [];
+    for (const row of rows.slice(0, roomFor(folder, before.tasks, as))) {
+      if (!permitted()) return no('failed', 'The research topic changed.');
+      const evidence = isRecord(row) && said(row) && (await research.verify(row));
+      if (evidence && isRecord(row)) checked.push({ ...row, evidence });
+      else skipped++;
+    }
+    if (!permitted()) return no('failed', 'The research topic changed.');
+    rows = checked;
+  }
+  const wanted = rows
     .map((one) => (isRecord(one) ? said(one) : null))
     .filter((one) => one !== null)
     .filter(
@@ -1684,7 +1723,12 @@ async function work(
     at,
     by: answer.by,
     added: added.length,
-    summary: line(value['summary'], 300),
+    summary: skipped
+      ? 'Skipped ' +
+        skipped +
+        ' proposals without a matching source passage. ' +
+        line(value['summary'], 220)
+      : line(value['summary'], 300),
     ...recordsOf(found.map(({ name, record }) => [name, record])),
   };
   // The board says how the last run of Radar ended, also after a run of another agent.

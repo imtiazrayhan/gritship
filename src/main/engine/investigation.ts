@@ -22,6 +22,20 @@ const questions = {
     'Check dependency findings, failing checks, stale instructions and integrations that no longer match the code.',
 };
 export type Area = keyof typeof questions;
+const editorial: Record<Area, string> = {
+  Product:
+    'Walk through an article as a reader. Verify the promised answer, worked example and next step.',
+  Engineering:
+    'Trace archive templates, pagination, canonical URLs and feeds. Find shared faults that break many reading paths.',
+  Growth:
+    'Check how readers discover existing answers through topic pages, related links, feeds and search. Prefer a useful existing URL.',
+  Conversion:
+    'Follow a reader to the promised next step. Verify destinations and downloads. Do not assume a signup is needed.',
+  Retention:
+    'Revisit a series as a returning reader. Look for missing updates, broken sequences and hard-to-find follow-ups.',
+  Maintenance:
+    'Check time-sensitive claims, source links and documented versions. Age alone does not justify a rewrite.',
+};
 export const areas = Object.keys(questions) as Area[];
 export interface Investigation {
   area: Area;
@@ -176,9 +190,10 @@ export function investigationBrief(
   { area, code, content, since }: Investigation,
   tasks: readonly Task[],
   queue = followUps(tasks, since),
+  publishing = false,
 ) {
   return [
-    'Investigation: ' + area + '. ' + questions[area],
+    'Investigation: ' + area + '. ' + (publishing ? editorial : questions)[area],
     'Use the product brief and the 30-day focus to choose a concrete user outcome. Check what has already shipped before proposing more work. Urgent breakage still comes first.',
     'Prefer work for ' +
       [code && 'Forge (code)', content && 'Beacon (content)'].filter(Boolean).join(' and ') +

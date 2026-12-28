@@ -125,14 +125,18 @@ function intent(text: string) {
   return 'unclear';
 }
 
-export function pageMap(clone: string, page?: string): string {
+export function pageMap(
+  clone: string,
+  page?: string,
+  archive?: readonly { file: string; route: string }[],
+): string {
   try {
     if (!fs.lstatSync(clone).isDirectory()) return '';
     const root = fs.realpathSync(clone);
     const target = page && new URL(page).pathname.replace(/\/$/, '');
     const rank = (route: string) =>
       route === target ? 0 : route === '/' ? 1 : intent(route) === 'unclear' ? 3 : 2;
-    const choices = candidates(root).sort(
+    const choices = (archive ? [...archive] : candidates(root)).sort(
       (a, b) => rank(a.route) - rank(b.route) || a.file.localeCompare(b.file),
     );
     const headings = new Map<string, string>();
