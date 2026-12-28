@@ -25,6 +25,10 @@ export function problem(why: Refusal, detail: string | null): Problem {
       return say('Only repos on GitHub work for now.');
     case 'exists':
       return say(`This project is here already${detail ? `, as "${detail}"` : ''}.`);
+    case 'shared-folder':
+      return say(
+        `Both addresses use the same project folder. Leave it in place and open ${detail ? `"${detail}"` : 'the existing project'} in All projects.`,
+      );
     case 'taken':
       return say(
         `A folder is in the way${detail ? `: ${detail}` : ''}. Move it away, then try again.`,

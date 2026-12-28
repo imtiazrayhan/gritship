@@ -472,6 +472,11 @@ describe('add', () => {
     const root = freshRoot();
     const reach = async () => true;
     await add('example.com', { root, reach });
+    const original = list(root);
+    const folder = path.join(root, 'example.com');
+    const file = path.join(folder, 'project.json');
+    const saved = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(path.join(folder, 'notes.txt'), 'mine');
 
     expect(await add('https://example.com/', { root, reach })).toEqual({
       ok: false,
@@ -480,9 +485,22 @@ describe('add', () => {
     });
     expect(await add('example.com/other', { root, reach })).toEqual({
       ok: false,
-      why: 'taken',
-      detail: path.join(root, 'example.com'),
+      why: 'shared-folder',
+      detail: 'example.com',
     });
+    expect(list(root)).toEqual(original);
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
+    expect(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8')).toBe('mine');
+  });
+
+  it('names the folder in the way of a website when it is not a project', async () => {
+    const root = freshRoot();
+    const folder = path.join(root, 'example.com');
+    fs.mkdirSync(folder, { recursive: true });
+
+    const added = await add('example.com/other', { root, reach: async () => true });
+
+    expect(added).toEqual({ ok: false, why: 'taken', detail: folder });
   });
 
   it('refuses a bad link before it does anything', async () => {

@@ -25,6 +25,8 @@ export type Refusal =
   | 'host'
   /** This repo or website is a project already. `detail` is its name. */
   | 'exists'
+  /** This address would use another project's folder. `detail` is the project's name. */
+  | 'shared-folder'
   /** A folder with the project's name is there already. `detail` is that folder. */
   | 'taken'
   /** GitHub does not show the repo to this Mac. */
