@@ -216,6 +216,30 @@ describe('the website', () => {
 });
 
 describe('the docs', () => {
+  it('explains Sentinel defaults, scheduled review and what the reviewer receives', () => {
+    const tasks = read('docs/tasks/index.html');
+    const sentinel = one(tasks, /<h3 id="sentinel">([\s\S]*?)<h3 id="pictures">/) ?? '';
+    expect(sentinel).toContain(
+      'Sentinel defaults to Autonomous when the project has an explicit grant for automatic releases; without that grant, it defaults to Off.',
+    );
+    expect(sentinel).toContain('A saved Sentinel mode takes precedence over this default.');
+    expect(sentinel).toContain('Open “Pull requests” to inspect or change the mode');
+    expect(sentinel).toContain('<a href="/docs/services#on">enable GitHub</a>');
+    expect(sentinel).toContain(
+      'when Helm and GitHub are on, Sentinel is not Off, and either “Require pull requests” is on, the project has no saved autonomy choice, or an open task has a successfully opened, routed pull request.',
+    );
+    expect(sentinel).toContain(
+      'Helm must also be outside its rest period and not held by a task limit.',
+    );
+    expect(sentinel).toContain(
+      'your AI tool gets the pull request text and diff, including those from outside contributors.',
+    );
+    expect(sentinel).toContain('the goal of a matching task and any shared acceptance criteria');
+    expect(sentinel).toContain('The reviewer has no tools and runs no code from the pull request.');
+    expect(linksOf(tasks)).toContain('#sentinel');
+    expect(linksOf(sentinel)).toContain('#alone');
+  });
+
   it('explains updates and the older-version exception on the overview', () => {
     const overview = read('docs/index.html');
     const built = one(overview, /<ul class="built">([\s\S]*?)<\/ul>/) ?? '';
