@@ -42,6 +42,7 @@ import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
 import { engineFor, isRecord, Later, not as no, type Answer, type Job } from './ask';
+import { exchange } from './agentNotes';
 import {
   able,
   branchName,
@@ -837,12 +838,13 @@ function handoff(folder: string, task: Task) {
  * comes after the rules, which these words cannot change. The message that a run of Beacon was
  * started for is not in it: such a run can go on beside the work on a task.
  */
-const directed = (folder: string, request: string, worker: Worker, task: Task) =>
+const directed = (folder: string, request: string, worker: Worker, task: Task, notes = '') =>
   [
     request,
     assignment(folder, task, task.outside ? [] : tasksIn(folder)),
     handoff(folder, task),
     task.outside ? '' : productContext(profileOf(folder)),
+    notes,
     told(folder, worker, false),
   ]
     .filter(Boolean)
@@ -865,19 +867,22 @@ const coderForRetry = (folder: string, task: Task, by: Answer['by']) =>
 async function attempt(
   project: Project,
   folder: string,
-  id: number,
+  task: Task,
   commit: string,
   models: Team,
   io: Io,
   worker: Worker,
-): Promise<{ did: Forged; words: string; mark: string; firstModel?: string }> {
+  notes: ReturnType<typeof exchange>,
+): Promise<{
+  did: Forged;
+  words: string;
+  mark: string;
+  firstModel?: string;
+  answer?: unknown;
+}> {
+  const { id } = task;
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
-  // Read now and not when the button was pressed: the fetch took a while, and the owner may
-  // have written under the task since.
-  const { tasks } = boardOf(project.name, io.root);
-  const task = tasks.find((one) => one.id === id);
-  if (!task) throw new Error('The task is not on the board anymore.');
   let mark = await make(clone, work, id, commit);
   const candidates =
     !io.recovery && worker === 'beacon' && task.priority !== 'p1'
@@ -886,12 +891,18 @@ async function attempt(
   const initial = !io.recovery && !task.forged && !task.firstCheck && !task.outside;
   const order =
     initial && task.priority !== 'p1' && candidates.length > 1
-      ? prefer(candidates, worker, results(tasks, new Date()), conserving)
+      ? prefer(candidates, worker, results(tasksIn(folder), new Date()), conserving)
       : candidates;
   const answer = await io.ask(
     {
-      prompt: directed(folder, brief(project, task, undefined, worker, io.recovery), worker, task),
-      schema: SHAPE,
+      prompt: directed(
+        folder,
+        brief(project, task, undefined, worker, io.recovery),
+        worker,
+        task,
+        notes.prompt,
+      ),
+      schema: notes.schema(SHAPE),
       check: unsaid,
       model: order,
       // File tools only. Without a shell no command of the repo is run, and nothing is pushed.
@@ -958,6 +969,7 @@ async function attempt(
       more,
     },
     firstModel: initial ? order.find((model) => engineFor(model) === answer.by) : undefined,
+    answer: said,
     words: wordsOf(said),
     mark,
   };
@@ -1676,7 +1688,12 @@ async function once(
     return no('failed', short(reason(error)));
   }
 
-  const hold = blocked(folder, id);
+  // The owner may have added a comment while the fetch ran. Use the current assignment
+  // for both the editor and the decision about sharing notes.
+  const tasks = tasksIn(folder);
+  const assigned = tasks.find((task) => task.id === id);
+  if (!assigned) return no('failed', 'The task is no longer on the board.');
+  const hold = waitingForStep(tasks, id);
   if (hold) return no('failed', hold);
 
   // From here the work takes minutes, and the user may have left the screen. How it ends is
@@ -1689,17 +1706,21 @@ async function once(
   let did: Forged | null = null;
   let words = '';
   let firstModel: string | undefined;
+  // Corrections and independent reviews have a narrower brief.
+  using notes = exchange(folder, from || assigned.outside ? null : worker, true);
+  let answer: unknown;
   let mark = from?.mark ?? '';
   try {
     if (!from) {
-      ({ did, words, mark, firstModel } = await attempt(
+      ({ did, words, mark, firstModel, answer } = await attempt(
         project,
         folder,
-        id,
+        assigned,
         commit,
         team,
         io,
         worker,
+        notes,
       ));
     }
   } catch (error) {
@@ -1738,6 +1759,7 @@ async function once(
   if (did) {
     const first = await keep(did, words);
     if (!first.ok || !did.ok) return first;
+    notes.finish(answer);
     at = did.at;
   }
   if (from?.revise) {

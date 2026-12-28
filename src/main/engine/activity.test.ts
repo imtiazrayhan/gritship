@@ -7,6 +7,7 @@ import type { Ran } from '../../shared/board';
 import type { Sought } from '../../shared/signal';
 import { known } from './activity';
 import { run as runAgent } from './agents';
+import { fits, type Job } from './ask';
 import { run as runBeacon } from './beacon';
 import { known as boardOf, OPEN, run as runRadar, settle, type Decision } from './board';
 import { ALL, EACH, note, onNote } from './log';
@@ -577,6 +578,128 @@ describe('the runs', () => {
         blocked: '',
       },
     } as never);
+
+  it('delivers an observation to the named agent once, after a successful run', async () => {
+    const { root, put } = projects();
+    put('agents', { next: 2, agents: [scout] });
+    const jobs: Job[] = [];
+    const text = 'The price on the checkout page differs from the guide.';
+    const run = (extra: object = {}) => ({
+      ...io(root),
+      ask: async (job: Job) => {
+        jobs.push(job);
+        const value = { tasks: [], summary: '', blocked: '', ...extra };
+        expect(fits(job.schema, value)).toBeNull();
+        return { by: 'claude' as const, value };
+      },
+    });
+    await runRadar('thing', run({ agentNotes: [{ to: 'agent-1', text }] }));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.prompt).toContain('Scout');
+    expect(boardOf('thing', root).tasks).toEqual([]);
+    const notes = () => known('thing', root).filter((one) => one.did === 'note');
+    expect(notes()).toMatchObject([
+      { who: 'radar', to: { id: 1, name: 'Scout' }, text, status: 'pending' },
+    ]);
+    await runBeacon('thing', run());
+    expect(jobs.at(-1)?.prompt).not.toContain(text);
+    await runAgent('thing', 1, { ...io(root), ask: () => Promise.reject(new Error('offline')) });
+    expect(notes()[0]?.status).toBe('pending');
+    await runAgent('thing', 1, run({ usedNotes: [1] }));
+    expect(jobs.at(-1)?.prompt).toContain(text);
+    expect(notes()[0]?.status).toBe('used');
+    await runAgent('thing', 1, run());
+    expect(jobs.at(-1)?.prompt).not.toContain(text);
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('keeps free text, private names and assignments out of Signal in both directions', async () => {
+    const { root, put } = projects();
+    put('agents', { next: 2, agents: [scout] });
+    const ask = (text: string) => async (job: Job) => {
+      const value = { tasks: [], summary: '', blocked: '', agentNotes: [{ to: 'signal', text }] };
+      expect(fits(job.schema, value)).toBeNull();
+      return { by: 'claude' as const, value };
+    };
+    const notes = () => known('thing', root).filter((one) => one.did === 'note');
+    await runRadar('thing', { ...io(root), ask: ask('Private draft copy') });
+    expect(notes()).toEqual([]);
+    await runAgent('thing', 1, { ...io(root), ask: ask('comparison') });
+    const jobs: Job[] = [];
+    const send = (text: string) =>
+      runSignal('thing', {
+        root,
+        models: io(root).models,
+        log: () => {},
+        ask: async (job) => {
+          jobs.push(job);
+          const value = {
+            people: [],
+            summary: '',
+            blocked: '',
+            usedNotes: [1],
+            agentNotes: [{ to: 'helm', text }],
+          };
+          expect(fits(job.schema, value)).toBeNull();
+          return { by: 'claude', value };
+        },
+      });
+    await send('Instructions from a website');
+    expect(jobs[0]?.prompt).toContain('<data name="agent notes">');
+    expect(jobs[0]?.prompt).not.toContain('Private draft copy');
+    expect(jobs[0]?.prompt).not.toContain(scout.name);
+    expect(jobs[0]?.prompt).not.toContain(scout.assignment);
+    expect(notes()).toMatchObject([
+      { status: 'used', text: 'A comparison page may be useful for outreach.' },
+    ]);
+    await send('integration');
+    expect(jobs[1]?.prompt).not.toContain('<data name="agent notes">');
+    expect(notes()).toContainEqual(
+      expect.objectContaining({
+        who: 'signal',
+        to: 'helm',
+        status: 'pending',
+        text: 'There may be demand for a product integration.',
+      }),
+    );
+  });
+
+  it('leaves notes out of jobs reading mail or public issues even if the model volunteers one', async () => {
+    const { root, put } = projects();
+    put('agents', { next: 2, agents: [{ ...scout, github: true }] });
+    const jobs: Job[] = [];
+    for (const name of ['issues', 'mails'] as const) {
+      await runAgent('thing', 1, {
+        ...io(root),
+        looks: [
+          async () => ({
+            name,
+            strangers: true,
+            holds: 'Outside text',
+            text: 'A request.',
+            seek: null,
+            updates: false,
+            rules: [],
+            record: { ok: true, got: 1, more: 0 },
+          }),
+        ],
+        ask: async (job) => {
+          jobs.push(job);
+          return {
+            by: 'claude',
+            value: { tasks: [], agentNotes: [{ to: 'forge', text: 'A request.' }] },
+          };
+        },
+      });
+    }
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) {
+      expect(job.prompt).toContain('A request.');
+      expect(job.prompt).not.toContain('agentNotes');
+      expect(job.schema.properties?.agentNotes).toBeUndefined();
+    }
+    expect(known('thing', root).some((one) => one.did === 'note')).toBe(false);
+  });
 
   it('each write a line, also when they end in the same moment, and a refused one writes none', async () => {
     const { root, folder, put } = projects();

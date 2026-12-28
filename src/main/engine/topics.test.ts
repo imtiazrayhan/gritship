@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Task } from '../../shared/board';
+import { exchange, history } from './agentNotes';
 import { Later, type Job } from './ask';
 import { known, run } from './beacon';
 import { known as boardOf, type Found } from './board';
@@ -513,6 +514,32 @@ describe('a run of Beacon that looks for new pages', () => {
     });
     expect(known('thing', root)).toEqual(beacon);
     expect(saved(root, 'growth')).toEqual({ last: beacon.last, topics: beacon.topics });
+  });
+
+  it('shares the answer format but never exchanges notes through the web search', async () => {
+    const root = projects();
+    const folder = path.join(root, 'thing');
+    const text = 'The export is still in private beta.';
+    using forge = exchange(folder, 'forge', true);
+    forge.finish({ agentNotes: [{ to: 'beacon', text }] });
+    const ai = tools({
+      check: { ...checked(), usedNotes: [] },
+      look: { ...pages(), agentNotes: [{ to: 'forge', text: 'From the open web.' }] },
+    });
+    await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      refresh: git().refresh,
+      suggest: engine().suggest,
+    });
+    const [scan, seeds, web] = ai.jobs;
+    expect(scan?.prompt).toContain(text);
+    expect(seeds?.prompt).not.toContain(text);
+    expect(web?.prompt).not.toContain(text);
+    expect(web?.prompt).not.toContain('note recipients');
+    expect(web?.schema).toEqual(scan?.schema);
+    expect(history(folder)).toMatchObject([{ who: 'forge', to: 'beacon', status: 'skipped' }]);
   });
 
   it('files each page as a task of Beacon that waits for the owner, whatever the agent said', async () => {

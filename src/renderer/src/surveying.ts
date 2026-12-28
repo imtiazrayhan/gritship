@@ -11,9 +11,10 @@ import type { Line } from './beaconing';
 import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
 import { working, type Facts, type Said, type State } from './desk';
 import { currentLocale } from './locale';
+import { nameOf } from './Parts';
 import { clock, moment as scheduled } from './planning';
 import { blocked, follows, promise, READING } from './reading';
-import { whoIs, type Place, type Who } from './route';
+import type { Place, Who } from './route';
 import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
 import { again, isToday, numbered as named, result, soon, when } from './telling';
 
@@ -480,6 +481,8 @@ const ENDS: Record<End, (task: string) => string> = {
 /** A line of the log in short, for a narrow list. It names its task, because no column does. */
 export function brief(entry: Entry, { board }: Pick<Facts, 'board'>): string {
   switch (entry.did) {
+    case 'note':
+      return `Left a note for ${nameOf(entry.to)}.`;
     case 'ran':
     case 'sought': {
       if (!entry.ran.ok) return 'The run failed.';
@@ -545,8 +548,10 @@ export function owns({
   const all = new Map<number, string>();
   for (const { id, name } of agents?.agents ?? []) all.set(id, name);
   // One that was removed keeps its lines, the newest of them with its last name.
-  for (const { who } of log ?? []) {
-    if (typeof who === 'object' && !all.has(whoIs(who) as number)) all.set(who.id, who.name);
+  for (const entry of log ?? []) {
+    for (const who of entry.did === 'note' ? [entry.who, entry.to] : [entry.who]) {
+      if (typeof who === 'object' && !all.has(who.id)) all.set(who.id, who.name);
+    }
   }
   return [...all].map(([id, name]) => ({ id, name }));
 }

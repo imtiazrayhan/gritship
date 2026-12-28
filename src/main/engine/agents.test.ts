@@ -6,6 +6,7 @@ import type { Agent, Agents, Kept } from '../../shared/agents';
 import type { Ran } from '../../shared/board';
 import type { Project } from '../../shared/project';
 import { add, brief, change, known, pace, reads, remove, run } from './agents';
+import { exchange, history } from './agentNotes';
 import { Later, type Job } from './ask';
 import { brief as beaconBrief, run as beacon } from './beacon';
 import { brief as radarBrief, known as boardOf, look, looked, OPEN, type Kind } from './board';
@@ -162,6 +163,25 @@ describe('add', () => {
     keep(path.join(root, 'thing'), 'all', 'Write short.');
 
     expect(after(add('thing', words(), root)).map(({ id }) => id)).toEqual([3]);
+  });
+
+  it('keeps notes with a renamed agent and away from a replacement after a reset', () => {
+    const root = projects();
+    const folder = path.join(root, 'thing');
+    add('thing', words(), root);
+    using job = exchange(folder, 'forge', true);
+    job.finish({ agentNotes: [{ to: 'agent-1', text: 'The price list changed.' }] });
+    const renamed = after(change('thing', 1, words({ name: 'Price reader' }), root))[0]!;
+    {
+      using reader = exchange(folder, renamed, true);
+      expect(reader.prompt).toContain('The price list changed.');
+    }
+    fs.rmSync(file(root));
+    const replacement = after(add('thing', words(), root))[0]!;
+    expect(replacement.id).toBe(2);
+    using reader = exchange(folder, replacement, true);
+    expect(reader.prompt).not.toContain('The price list changed.');
+    expect(history(folder)[0]?.to).toEqual({ id: 1, name: 'Price watch' });
   });
 
   it('takes a name of 2 to 40 letters, on one line', () => {

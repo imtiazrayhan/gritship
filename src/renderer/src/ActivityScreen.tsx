@@ -4,7 +4,7 @@ import type { Entry } from '../../shared/activity';
 import { dayOf, linesOf } from './counting';
 import type { Facts, Screen } from './desk';
 import './overview.css';
-import { By, Head, nameOf, Panel, Picker, Rows, Said } from './Parts';
+import { Badge, By, Head, nameOf, Panel, Picker, Rows, Said } from './Parts';
 import { clock } from './planning';
 import { FIVE, to, whoIs, type Who } from './route';
 import { has } from './search';
@@ -13,6 +13,14 @@ import { day, line } from './telling';
 
 /** How many lines show at first, and how many more after each press. */
 const PAGE = 50;
+
+const status = {
+  pending: 'Pending',
+  delivered: 'Delivered',
+  used: 'Used',
+  skipped: 'Skipped',
+  expired: 'Expired',
+};
 
 /** Whose lines are shown. Each choice is an address, so it is a link. */
 function Filter({
@@ -49,7 +57,11 @@ export function matching(log: readonly Entry[], query: string, facts: Facts): En
     const { text, place } = line(entry, facts);
     const id = place?.on === 'task' ? place.id : null;
     const title = facts.board?.tasks.find((one) => one.id === id)?.title ?? '';
-    return has(`${text} ${nameOf(entry.who)} ${id === null ? '' : `Task ${id}`} ${title}`, query);
+    const state = entry.did === 'note' ? status[entry.status] : '';
+    return has(
+      `${text} ${nameOf(entry.who)} ${id === null ? '' : `Task ${id}`} ${title} ${state}`,
+      query,
+    );
   });
 }
 
@@ -84,13 +96,20 @@ function Days({ desk, state, log }: Pick<Screen, 'desk' | 'state'> & { log: read
             items={entries.map((entry) => {
               const { text, place } = line(entry, state.facts);
               return {
-                key: `${entry.at} ${entry.did} ${'task' in entry ? entry.task : whoIs(entry.who)}`,
+                key:
+                  entry.did === 'note'
+                    ? entry.id
+                    : `${entry.at} ${entry.did} ${'task' in entry ? entry.task : whoIs(entry.who)}`,
                 href: place ? to(desk.project.name, place) : undefined,
                 cells: [
                   <span className="about">{clock(entry.at)}</span>,
                   <By who={entry.who} />,
                   text,
-                  place?.on === 'task' && <span className="about">{`Task ${place.id}`}</span>,
+                  entry.did === 'note' ? (
+                    <Badge tone="grey">{status[entry.status]}</Badge>
+                  ) : (
+                    place?.on === 'task' && <span className="about">{`Task ${place.id}`}</span>
+                  ),
                 ],
               };
             })}

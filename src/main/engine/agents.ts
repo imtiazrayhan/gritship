@@ -2,8 +2,8 @@
 // words. A run of such an agent is a run of Radar with that assignment, as a run of Beacon is:
 // it has the same tools, reads the same places, and ends in the same ways. What it finds lands
 // as tasks on the same board, under the same limits, and each task has the name of the agent.
-// Whatever the assignment says, the agent reads the product and files tasks, and does nothing
-// else: GritShip gives it no other tool, and takes nothing but tasks from its answer.
+// The assignment cannot grant tools or permission to contact people. Alongside tasks a run
+// without outside input can share an observation within the project.
 //
 // The owner can choose for an agent that it reads GitHub, that it reads Gmail, or both. GritShip
 // then reads there for it, as github.ts and gmail.ts say, and the agent gets the answers as data.
@@ -17,6 +17,7 @@ import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { isRecord, not as no } from './ask';
+import { history } from './agentNotes';
 import { write } from './atomic';
 import { withScope } from './exec';
 import { kept } from './direct';
@@ -279,10 +280,12 @@ export function add(name: unknown, words: unknown, root = projectsRoot): Kept {
     const said = wordsOf(words, agents);
     if ('ok' in said) return said;
     const added = new Date().toISOString();
-    // An owner can delete agents.json. What an agent from before then was told is still kept by its
-    // number, and is not meant for this one.
+    // Deleting agents.json does not erase directions or notes addressed to the old agents.
     const told = (kept(folder) ?? []).map(({ who }) => (typeof who === 'number' ? who : 0));
-    const id = Math.max(next, ...told.map((one) => one + 1));
+    const participants = history(folder).flatMap(({ who, to }) =>
+      [who, to].map((agent) => (typeof agent === 'object' ? agent.id : 0)),
+    );
+    const id = Math.max(next, Math.max(0, ...told, ...participants) + 1);
     const agent: Held = {
       id,
       ...said,

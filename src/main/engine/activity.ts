@@ -8,6 +8,7 @@ import type { Ended, Entry, Finder, Gave } from '../../shared/activity';
 import type { Author, Forged, Ran, Task, Worker } from '../../shared/board';
 import type { Sought } from '../../shared/signal';
 import { known as agentsOf } from './agents';
+import { history } from './agentNotes';
 import { isRecord } from './ask';
 import { known as beaconOf } from './beacon';
 import { known as boardOf, NAMED, ranOf } from './board';
@@ -167,5 +168,5 @@ export function known(name: unknown, root = projectsRoot): Entry[] {
     const key = keyOf(entry);
     if (!once.has(key)) once.set(key, entry);
   }
-  return kept([...once.values()]);
+  return kept([...once.values(), ...history(folder)]);
 }

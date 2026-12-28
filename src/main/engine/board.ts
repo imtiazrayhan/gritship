@@ -10,7 +10,7 @@ import { workflowOf } from './workflow';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import type { Answered } from '../../shared/activity';
+import type { Answered, Finder } from '../../shared/activity';
 import type { Choice, FeatureDecision, Proposal } from '../../shared/feature';
 import type {
   Board,
@@ -69,6 +69,7 @@ import {
   type EngineName,
   type Schema,
 } from './ask';
+import { exchange, withNotes } from './agentNotes';
 import { write } from './atomic';
 import { savedCriteria } from './criteria';
 import { told as directed } from './direct';
@@ -1345,6 +1346,13 @@ export interface Extra {
   looks?: readonly Look[];
 }
 
+const finder = (as?: Filer): Finder =>
+  !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent;
+
+// An open web search can include outside input even when all the earlier lookups were empty.
+const outside = (found: readonly Looked[], as?: Filer) =>
+  as?.web === true || found.some((one) => one.strangers && one.text);
+
 /** A thin finding can still help the owner. It cannot be handed straight to a worker. */
 function actionable(one: Said) {
   return [one.why, one.evidence, one.todo, one.done].every(
@@ -1369,10 +1377,10 @@ export function request(
   today: Date,
   as?: Filer,
   investigation?: Investigation,
+  notes = '',
 ) {
   const web = as?.web === true;
-  // On the web a stranger can have a part in every word, whatever was looked up for the job.
-  const strangers = web || found.some((one) => one.strangers && one.text);
+  const strangers = outside(found, as);
   const hosts = !web && !project.repo && project.site ? hostsOf(project.site) : [];
   const mark = as?.agent;
   const told = web
@@ -1437,6 +1445,7 @@ export function request(
           guidance(plan(folder, told, profile, new Date()).strategy, !!project.repo),
         )
       : '',
+    notes,
     // After the rules, which these words of the owner cannot change. A job on the web gets them
     // too: the owner wrote them for this agent to work by.
     directed(folder, !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent.id),
@@ -1512,6 +1521,7 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
+  using notes = exchange(folder, outside(found, as) ? null : finder(as), !!project.repo);
   const { prompt, strangers, hosts, source, experiment, focus, queue, classify } = request(
     project,
     folder,
@@ -1521,10 +1531,14 @@ async function work(
     new Date(),
     as,
     investigation,
+    notes.prompt,
   );
+  // Beacon uses one answer format for both phases. The web phase gets no notes
+  // or recipients, and its optional fields are ignored by the disabled exchange.
+  const report = as?.agent === 'growth' ? withNotes : notes.schema;
   const answer = await ask({
     prompt,
-    schema:
+    schema: report(
       !as && !strangers && project.repo
         ? {
             ...SHAPE,
@@ -1562,6 +1576,7 @@ async function work(
             },
           }
         : SHAPE,
+    ),
     check: web ? unsearched : unread,
     model: able,
     minutes: 12,
@@ -1667,6 +1682,7 @@ async function work(
   };
   // The board says how the last run of Radar ended, also after a run of another agent.
   save(folder, { ...board, tasks: [...board.tasks, ...added], last: as ? board.last : ran });
+  notes.finish(value);
   if (!as && !strangers && project.repo) {
     try {
       revise(folder, profile.read, value['intelligence']);
@@ -1736,7 +1752,7 @@ export async function once(
       // The run failed already, and its reason goes to the screen. This one would only hide it.
     }
   }
-  const who = !as ? 'radar' : as.agent === 'growth' ? 'beacon' : as.agent;
+  const who = finder(as);
   // After the record of the agent: when the app is closed between the two, the log lacks a line
   // that activity.ts finds in that record.
   note(folder, { did: 'ran', who, at: ran.at, ran });

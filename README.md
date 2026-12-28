@@ -217,6 +217,16 @@ A task shows its objective and verification guidance. For a linked product measu
 
 ## Coordinate work across agents
 
+### Agent notes
+
+Open **Activity** to see notes between agents. Filter by the sender or recipient, or search the text. For example, Forge might tell Beacon that the export now includes refunds. On its next eligible run, Beacon decides whether that affects its work. It can verify the change and propose a documentation task, or skip the note. **Used** and **Skipped** reflect the recipient’s report. **Delivered** means it received the note without reporting a choice.
+
+Notes never start a run, create a task on their own or grant approval. Helm reads them when it already has board work for you. Forge and Beacon can use them on the first edit of an assigned task. Reviews, corrections, chat and jobs with outside input such as mail or public issues stay separate. Signal and website-only projects exchange predefined topics to keep private text out of web searches.
+
+Each eligible job can leave one note of up to 280 characters. GritShip keeps up to five pending notes per recipient. Unread notes expire after 30 days. The project’s `agent-notes.json` holds up to 100 notes on your Mac. Like the rest of a job’s context, incoming notes go to the AI tool handling that job.
+
+### Initiatives
+
 Helm can start an initiative as part of a Radar scan. Radar proposes an ordered set of new tasks with evidence and a shared, testable goal. Helm links the steps only if each one fits an enabled worker. For example, Forge might repair a broken signup flow before Beacon updates the instructions. When priorities match, a check repair or a verified initiative’s next step comes first. After the final step reaches the main branch, Radar checks up to three completed initiatives per repository scan. The task shows the assessment and its evidence. Queued and inconclusive checks carry over to the next scan. Changing the steps, requirements or delivered revisions invalidates the earlier assessment.
 
 Open the first of two or more unstarted tasks in a repository and choose **Start an initiative**. Name the initiative, write acceptance criteria shared by the steps, and add each task in order. For example, Forge can implement a new search filter before Beacon updates the guide. A task with outside input can’t join. Up to ten tasks can share one initiative, and the first task can unlink them later.
