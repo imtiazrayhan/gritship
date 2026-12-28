@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import type { Autonomy } from '../../shared/autonomy';
 import type { Entry, Sentinel } from '../../shared/sentinel';
 import { PullsView } from './PullsScreen';
 
@@ -44,12 +45,17 @@ const report: Sentinel = {
   history: [],
 };
 
-function draw(change: Partial<Sentinel> = {}, row: Partial<Entry> = {}) {
+function draw(
+  change: Partial<Sentinel> = {},
+  row: Partial<Entry> = {},
+  autonomy?: Autonomy['mode'],
+) {
   return renderToStaticMarkup(
     <PullsView
       name="demo"
       report={{ ...report, pulls: [{ ...pr, ...row }], ...change }}
       helm
+      autonomy={autonomy}
       deploy
       send={vi.fn()}
       stop={vi.fn()}
@@ -111,6 +117,18 @@ it('summarizes rechecks and offers only the action available for each revision',
     draw({ pulls: [...pulls, { ...pr, number: 27, held: true, rechecked: false }] }),
   ).toContain('4 affected PRs · 1 ready to merge · 1 to update · 1 to recheck · 1 still blocked');
   expect(draw({ mode: 'review', pulls })).not.toMatch(/Recheck proposed merge|Update branch/);
+});
+
+it('explains delayed retries only for fully autonomous projects', () => {
+  const full = draw({ mode: 'autonomous' }, {}, 'full');
+  expect(full).toContain('retry failed branch updates or fixes after a delay');
+  expect(full).not.toContain('up to two branch updates or fixes');
+
+  for (const autonomy of [undefined, 'custom'] as const) {
+    const limited = draw({ mode: 'autonomous' }, {}, autonomy);
+    expect(limited).toContain('up to two branch updates or fixes');
+    expect(limited).not.toContain('after a delay');
+  }
 });
 
 it('explains automatic ownership and correction separately from merge permission', () => {
