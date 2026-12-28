@@ -1,7 +1,7 @@
 {
   "name": "gritship",
   "productName": "GritShip",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "AI agents that look after your project and keep shipping it, on your own Mac.",
   "private": true,
   "license": "GPL-3.0-only",

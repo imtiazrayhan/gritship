@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-28
+
 ### Added
 
 - **Forge** can request verified assets and approved npm packages for code tasks and corrections. GritShip supplies a built-in JetBrains Mono bundle for offline builds. Add project-specific approvals in [resources.json](README.md#approved-resources-for-forge). Builds and tests stay offline.
