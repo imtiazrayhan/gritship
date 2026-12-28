@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signal · GritShip docs</title>
-<meta name="description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
+<meta name="description" content="Signal finds outreach contacts and writes drafts. With permission and a sender, scheduled runs can send eligible new emails automatically.">
 <link rel="canonical" href="https://www.gritship.com/docs/signal">
 <meta property="og:url" content="https://www.gritship.com/docs/signal">
 <meta property="og:title" content="Signal · GritShip docs">
-<meta property="og:description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
+<meta property="og:description" content="Signal finds outreach contacts and writes drafts. With permission and a sender, scheduled runs can send eligible new emails automatically.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app. Or you <a href="/docs/mail">connect Gmail or Resend</a>, and send it from the app with two presses.</p>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product and writes a draft for each. By default, drafts wait for you; if you authorize outreach and select a sender, scheduled runs can send eligible new drafts without your review. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web and names a few people. You can send a waiting draft from your own mail program, or <a href="/docs/mail">connect Gmail or Resend</a> and send it from the app.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -210,15 +210,18 @@
       <h2 id="limits">How many drafts</h2>
       <ul>
         <li><strong>At most 5 drafts in a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A draft counts for the day on which it was added, also after you sent or dismissed it.</li>
-        <li><strong>At most 10 drafts that wait.</strong> While 10 wait for you, Signal adds none. Send or dismiss some to make room.</li>
+        <li><strong>At most 10 drafts that wait for a drafts-only run.</strong> While 10 wait for you, a drafts-only run adds none. Send or dismiss some to make room. A scheduled run with an authorized sender can still add new drafts for automatic sending.</li>
         <li><strong>Nobody twice.</strong> Signal proposes nobody who is on the record, and nobody else of the same site. That holds for drafts that wait, and for drafts that you sent or dismissed.</li>
       </ul>
-      <p>The limits are low because each draft is an email to a stranger, and you are to read it before it goes.</p>
+      <p>Each draft is an email to a stranger. GritShip cannot check that its words are true or that its address is correct, so review drafts before sending when you want to check them yourself.</p>
+      <h3 id="automatic-sending">Automatic sending</h3>
+      <p>Standard autopilot leaves outreach as drafts. To allow automatic outreach, choose “Fully autonomous” or choose “Choose by area” and enable “Send outreach emails” in Add a project or Settings → Project automation. Then select a connected Gmail or Resend account under “Send new outreach from”. Without a selected sender, Signal saves drafts for review. If you replace the connection, select it again.</p>
+      <p>With permission and a selected sender, Helm can send eligible new drafts from scheduled Signal runs, including the first scheduled round, up to 5 new emails per project per calendar day. Existing drafts, drafts from manual runs, and uncertain deliveries remain for review. A draft edited during the run also stays for you to send. Helm checks the sender again before sending; if permission or the sender changes, automatic sending stops.</p>
       <p>The record is <code>signal.json</code> in <a href="/docs/files-on-your-mac#signal">the folder of the project</a>. Do not delete this file to start again. Without it, Signal forgets whom it proposed, and could propose the same people again.</p>
 
       <h2 id="does-not">What Signal does not do</h2>
       <ul>
-        <li><strong>It sends no email by itself.</strong> GritShip sends a draft only when you <a href="/docs/mail">connected Gmail or Resend</a>, and only after two presses of yours for that one draft. Signal gets none of your mail. So it does not know whether a person answered.</li>
+        <li><strong>It does not read replies.</strong> Signal gets none of your mail, so it does not know whether a person answered. See <a href="#automatic-sending">Automatic sending</a> for when GritShip can send a new draft without a press.</li>
         <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
         <li><strong>It adds no task.</strong> What Signal finds is on the screen “Drafts”, and it changes no code.</li>
       </ul>
