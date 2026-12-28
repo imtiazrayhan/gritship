@@ -637,12 +637,14 @@ describe('the pull request of a change', () => {
   const open = {
     closedAt: null,
     headRefName: 'gritship/task-3',
+    headRefOid: 'a'.repeat(40),
+    baseRefName: 'main',
     isCrossRepository: false,
     mergedAt: null,
     number: 12,
     state: 'OPEN',
   };
-  const seen = { number: 12, head: 'gritship/task-3' };
+  const seen = { number: 12, head: 'gritship/task-3', commit: open.headRefOid, base: 'main' };
 
   it('is read with one call that changes nothing', async () => {
     rows(open);
@@ -650,7 +652,8 @@ describe('the pull request of a change', () => {
     expect(await pull(REPO, 12, bin)).toEqual({ ...seen, end: null });
     expect(await pull(REPO, 'gritship/task-3', bin)).toEqual({ ...seen, end: null });
 
-    const fields = 'closedAt,headRefName,isCrossRepository,mergedAt,number,state';
+    const fields =
+      'baseRefName,closedAt,headRefName,headRefOid,isCrossRepository,mergedAt,number,state';
     expect(calls().map(({ args }) => args)).toEqual([
       ['pr', 'view', '12', '--repo', 'owner/thing', '--json', fields],
       ['pr', 'view', 'gritship/task-3', '--repo', 'owner/thing', '--json', fields],
@@ -679,6 +682,8 @@ describe('the pull request of a change', () => {
       { ...open, state: 'DRAFT', closedAt: at },
       { ...open, number: '12' },
       { ...open, headRefName: '--web' },
+      { ...open, headRefOid: 'not a commit' },
+      { ...open, baseRefName: '--web' },
       // A fork can have a branch of the same name.
       { ...open, isCrossRepository: true },
     ]) {

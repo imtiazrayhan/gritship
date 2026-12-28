@@ -96,7 +96,7 @@ describe('gh', () => {
         "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
         "...['--json', 'author,body,createdAt,labels,number,title'], ],",
         "pull: (repo: string, which: string) => [ ...['pr', 'view', which, '--repo', repo],",
-        "...['--json', 'closedAt,headRefName,isCrossRepository,mergedAt,number,state'], ],",
+        "...[ '--json', 'baseRefName,closedAt,headRefName,headRefOid,isCrossRepository,mergedAt,number,state', ], ],",
         "deployments: (repo: string, commit: string) => [ ...['api', '--method', 'GET'],",
         '`repos/${repo}/deployments?sha=${commit}&per_page=10`, ],',
         "states: (repo: string, id: number) => [ ...['api', '--method', 'GET'],",

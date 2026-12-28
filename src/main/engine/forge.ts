@@ -2733,6 +2733,14 @@ export async function follow(
     const now = await ask(project.repo, known?.number ?? branchOf(id));
     // GitHub finds the last pull request of a branch, and an earlier change can have had one.
     if (now?.head !== branchOf(id) || (now.end && now.end.at < sent.at)) continue;
+    // A reused branch or retargeted PR cannot prove this change landed.
+    if (
+      (known && now.number !== known.number) ||
+      now.commit !== sent.commit ||
+      !sent.base ||
+      now.base !== sent.base
+    )
+      continue;
     // The agent is on the way to a new change of this task, and that work says what comes next.
     if (atWork(folder, id)) continue;
     if (known && known.end?.as === now.end?.as) continue;

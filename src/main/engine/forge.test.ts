@@ -2977,12 +2977,27 @@ describe('the push', () => {
       };
     };
 
+    it('leaves a task open if a different revision or target was merged on GitHub', async () => {
+      const at = projects();
+      signed();
+      await sound(at);
+      const end = { as: 'merged', at: later() } as const;
+      for (const pull of [
+        { number: 12, head, end, commit: 'b'.repeat(40), base: main(at) },
+        { number: 12, head, end, commit: there(at)!, base: 'different' },
+        { number: 11, head, end, commit: there(at)!, base: main(at) },
+      ]) {
+        expect(await follow('thing', at.root, github(pull).ask)).toEqual([]);
+        expect(at.task(1)?.closed).toBeUndefined();
+      }
+    });
+
     it('closes the task as done after the merge, and removes the work folder', async () => {
       const at = projects();
       signed();
       await sound(at);
       const end = { as: 'merged', at: later() } as const;
-      const { asked, ask } = github({ number: 12, head, end });
+      const { asked, ask } = github({ commit: there(at)!, base: main(at), number: 12, head, end });
 
       expect(await follow('thing', at.root, ask)).toEqual([1]);
 
@@ -3005,12 +3020,22 @@ describe('the push', () => {
       await sound(at);
       const end = { as: 'closed', at: later() } as const;
 
-      expect(await follow('thing', at.root, github({ number: 12, head, end }).ask)).toEqual([]);
+      expect(
+        await follow(
+          'thing',
+          at.root,
+          github({ commit: there(at)!, base: main(at), number: 12, head, end }).ask,
+        ),
+      ).toEqual([]);
       expect(at.task(1)).not.toHaveProperty('closed');
       expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12, end } });
       expect(fs.existsSync(at.folder(1))).toBe(true);
 
-      await follow('thing', at.root, github({ number: 12, head, end: null }).ask);
+      await follow(
+        'thing',
+        at.root,
+        github({ commit: there(at)!, base: main(at), number: 12, head, end: null }).ask,
+      );
       expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12 } });
       expect(at.task(1)?.forged).not.toHaveProperty('opened.end');
     });
@@ -3024,13 +3049,25 @@ describe('the push', () => {
 
       for (const none of [
         null,
-        { number: 3, head, end: old },
-        { number: 4, head: 'other', end: { as: 'merged', at: later() } as const },
+        { commit: there(at)!, base: main(at), number: 3, head, end: old },
+        {
+          commit: there(at)!,
+          base: main(at),
+          number: 4,
+          head: 'other',
+          end: { as: 'merged', at: later() } as const,
+        },
       ]) {
         expect(await follow('thing', at.root, github(none).ask)).toEqual([]);
         expect(at.task(1)).toEqual(before);
       }
-      const { asked, ask } = github({ number: 14, head, end: null });
+      const { asked, ask } = github({
+        commit: there(at)!,
+        base: main(at),
+        number: 14,
+        head,
+        end: null,
+      });
       await follow('thing', at.root, ask);
       expect(asked).toEqual([[expect.any(String), head]]);
       expect(at.task(1)?.forged).toMatchObject({ opened: { ok: true, number: 14 } });
@@ -5742,7 +5779,13 @@ describe('going on with the change that a task has', () => {
       const merged = gitIn(at.from, 'rev-parse', 'refs/heads/gritship/task-1');
       fs.writeFileSync(path.join(at.folder(1), 'hand.txt'), 'mine\n');
       const end = { as: 'merged', at: new Date(Date.now() + 60_000).toISOString() } as const;
-      const now = { number: 12, head: 'gritship/task-1', end };
+      const now = {
+        number: 12,
+        head: 'gritship/task-1',
+        commit: merged,
+        base: gitIn(at.from, 'branch', '--show-current'),
+        end,
+      };
       await follow('thing', at.root, () => Promise.resolve(now));
       reopen('thing', 1, at.root);
 
