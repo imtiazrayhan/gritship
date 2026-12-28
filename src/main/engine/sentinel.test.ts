@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../shared/board';
 import type { Mode, Verdict } from '../../shared/sentinel';
-import { known as board } from './board';
+import { edit, known as board } from './board';
 import { stopScope } from './exec';
 import type { checkPull, repairPull } from './forge';
 import { apart } from './diffGate';
@@ -280,6 +280,64 @@ describe('Sentinel', () => {
       expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
       expect(remote.merge).not.toHaveBeenCalled();
     });
+    it.each(['during', 'after'])('rechecks a test replaced %s a focused run', async (when) => {
+      const { put, io, root, get, remote } = project('autonomous');
+      const first = 'npm test -- a.test.ts';
+      const next = 'npm test -- b.test.ts';
+      put('board', { tasks: [{ ...waiting, done: first }] });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockImplementationOnce(async () => {
+          if (when === 'during') edit('demo', task.id, { done: next }, root);
+          return { ...passed, steps: [{ ...passed.steps[0]!, name: first }] };
+        })
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name: next }] });
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      await auto();
+      if (when === 'after') {
+        expect(get().pulls[0]?.focused).toBe('passed');
+        edit('demo', task.id, { done: next }, root);
+      }
+      expect(get().pulls[0]?.focused).not.toBe('passed');
+      await auto();
+      await auto();
+      await auto();
+      expect(recheck.mock.calls.map((call) => call[6])).toEqual([true, true]);
+      expect(io.review.mock.calls.map((call) => [call[3]?.done, call[4]])).toEqual([
+        [first, undefined],
+        [next, undefined],
+        [next, [next]],
+      ]);
+      expect(get().pulls[0]?.blockers).toContain(hold.said);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('requires a new focused run for a saved review without step names', async () => {
+      const { put, io, folder, get } = project('autonomous');
+      const name = 'npm test -- a.test.ts';
+      put('board', { tasks: [{ ...waiting, done: name }] });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name }] });
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      await auto();
+      await auto();
+      const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+      expect(state.pulls[0].focusedSteps).toEqual([name]);
+      delete state.pulls[0].focusedSteps;
+      put('sentinel', state);
+      expect(get().pulls[0]?.focused).not.toBe('passed');
+      await auto();
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls.map((call) => call[4])).toEqual([
+        undefined,
+        [name],
+        undefined,
+        [name],
+      ]);
+    });
+
     it('checks an updated default branch even if the repair landed outside the board', async () => {
       const { put, io, remote, root } = project('autonomous');
       const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
