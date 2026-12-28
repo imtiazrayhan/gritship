@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- **Plan a feature** in Helm chat compares ideas and drafts a proposal you can revise, approve or decline. Approval adds the tasks to the board under your normal Autopilot settings. **Helm → Feature decisions** keeps the reasoning and links to the work.
+
 ## 0.8.0 - 2026-12-27
 
 ### Added

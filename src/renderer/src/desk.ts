@@ -9,7 +9,8 @@ import type { AiState } from '../../shared/ai';
 import type { Beacon } from '../../shared/beacon';
 import type { Board, Changed, Closed, Own, Ran, TaskEdit } from '../../shared/board';
 import type { Bridge } from '../../shared/bridge';
-import type { Chats, Named } from '../../shared/chat';
+import type { Chats, Destination } from '../../shared/chat';
+import type { Choice } from '../../shared/feature';
 import type { Forge, Pair, Patch, Preview } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Connection, Form, Mailbox, Opened, Service } from '../../shared/mail';
@@ -270,7 +271,8 @@ export interface Acts {
    * Sends a message to an agent: in a chat that is there, or in a new one. The number of the chat
    * when the message was taken, and null when it was not. The answer comes later.
    */
-  tell(to: { chat: number } | { who: Named }, words: string): Promise<number | null>;
+  tell(to: Destination, words: string): Promise<number | null>;
+  decide(chat: number, proposal: string, choice: Choice): void;
   /** Has done what an answer waits for with a button. `at` is the moment of that answer. */
   allow(chat: number, at: string): void;
   /** Takes away one thing that an agent was told for all its runs. The chat says why when it did not work. */
@@ -1030,6 +1032,12 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
       }
       return taken;
     },
+    decide: (chat, proposal, choice) =>
+      void act(['chat', chat], ['chat', (words) => ({ at: chat, text: words })], async () => {
+        const did = await app.chat.decide(name, chat, proposal, choice);
+        if (did.ok) take({ board: did.board });
+        else say('chat', { at: chat, text: refusal(did.why, did.detail) });
+      }),
     allow: (chat, at) =>
       void act(['chat', chat], ['chat', (words) => ({ at: chat, text: words })], async () => {
         const did = await app.chat.allow(name, chat, at);

@@ -4,7 +4,8 @@ import type { Agents, Kept, Often, Source, Words } from './agents';
 import type { AiState } from './ai';
 import type { Beacon } from './beacon';
 import type { Board, Changed, Closed, Own, TaskEdit } from './board';
-import type { Chats, Named, Taken } from './chat';
+import type { Chats, Destination, Taken } from './chat';
+import type { Choice } from './feature';
 import type { Finding } from './doctor';
 import type { Sentinel, Request, Policy } from './sentinel';
 import type { Forge, Forging, Pair, Patch, Preview } from './forge';
@@ -284,7 +285,9 @@ export interface Bridge {
      * has the agent answer it on the user's plan. It returns when the message is kept. The answer
      * comes later, and `answered` waits for it.
      */
-    send(name: string, to: { chat: number } | { who: Named }, text: string): Promise<Taken>;
+    send(name: string, to: Destination, text: string): Promise<Taken>;
+    /** Decide on a saved proposal. The page supplies no task text. */
+    decide(name: string, chat: number, proposal: string, choice: Choice): Promise<Changed>;
     /** Waits until the agent has answered in a chat, and returns the chats as they are then. */
     answered(name: string, chat: number): Promise<Chats>;
     /**

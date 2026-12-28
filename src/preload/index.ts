@@ -133,6 +133,8 @@ const bridge: Bridge = {
   chat: {
     known: (name) => ipcRenderer.invoke('chat:known', name),
     send: (name, to, text) => ipcRenderer.invoke('chat:send', name, to, text),
+    decide: (name, id, proposal, choice) =>
+      ipcRenderer.invoke('chat:decide', name, id, proposal, choice),
     answered: (name, chat) => ipcRenderer.invoke('chat:answered', name, chat),
     allow: (name, chat, at) => ipcRenderer.invoke('chat:allow', name, chat, at),
     forget: (name, direction) => ipcRenderer.invoke('chat:forget', name, direction),
