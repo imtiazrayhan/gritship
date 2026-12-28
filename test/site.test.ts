@@ -216,6 +216,10 @@ describe('the website', () => {
 });
 
 describe('the docs', () => {
+  it('links from the overview to the Sentinel guide', () => {
+    expect(linksOf(read('docs/index.html'))).toContain('/docs/tasks#sentinel');
+  });
+
   it('explains updates and the older-version exception on the overview', () => {
     const overview = read('docs/index.html');
     const built = one(overview, /<ul class="built">([\s\S]*?)<\/ul>/) ?? '';
