@@ -485,25 +485,30 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     if (!listeners.size) return;
     // First, because the app answers in the order in which it is asked: every run waits for this
     // answer, and else the screens would say for a moment that GritShip reads the project.
-    if (!state.facts.profile) {
+    const { profile } = state.facts;
+    // Helm can retry a failed first reading while the overview stays open.
+    if (!profile || (profile.starts && !profile.found && !state.doing.read)) {
       void see(['read', text], async () => {
         const known = await app.projects.known(name);
+        const { profile: found, starts } = known;
+        // A retry can finish between looks. Show its profile with the new state of Helm.
+        const begun = profile && found && !known.reading && (await status.catch(() => null));
+        if (state.facts.profile?.found || (profile && state.doing.read)) return {};
         if (!state.doing.read && listeners.size) {
-          // A reading that was started before this project was opened goes on, and the page waits
-          // for it. It asks for no new one: this one can end before the app hears the question.
+          // Only wait for this reading. It can end before the app hears the question.
           if (known.reading) reading('read', () => app.projects.read(name, true));
-          // It ended before that, and nobody was told why.
+          else if (profile && found) say('read', null);
           else if (known.failed) say('read', trouble(known.failed.why, known.failed.detail));
         }
-        const { profile: found, starts } = known;
-        return { profile: starts ? { found, starts } : { found } };
+        return { profile: starts ? { found, starts } : { found }, ...(begun && { helm: begun }) };
       });
     }
     // These three belong together: Helm and Forge name tasks of the board.
+    const status = app.helm.known(name);
     void see(['radar', text], async () => {
       const [board, helm, forge] = await Promise.all([
         app.board.known(name),
-        app.helm.known(name),
+        status,
         app.forge.known(name),
       ]);
       return { board, helm, forge };

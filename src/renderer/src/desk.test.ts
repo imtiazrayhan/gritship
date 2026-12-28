@@ -688,7 +688,64 @@ describe('openDesk', () => {
   });
 
   /** What the app says of a project that was read. */
-  const read = { profile: screen().state.facts.profile?.found, reading: false };
+  const read = { profile: screen().state.facts.profile?.found ?? null, reading: false };
+  const failedReading = {
+    profile: null,
+    reading: false,
+    starts: true,
+    failed: { why: 'later', detail: 'out of quota' },
+  } as const;
+
+  it('opens Tasks when the first reading succeeds between looks at the overview', async () => {
+    const known = vi.fn<Bridge['projects']['known']>();
+    known.mockResolvedValue(read);
+    known.mockResolvedValueOnce(failedReading);
+    const ask = vi.fn();
+    const automatic = { ...helm, autonomy: { mode: 'full' } };
+    const status = vi.fn(async () => automatic);
+    status.mockResolvedValueOnce({ ...automatic, on: false });
+    const desk = openDesk(
+      project,
+      app({
+        projects: { known, read: ask },
+        helm: { known: status },
+        board: { known: async () => board([], { tasks: [task(1)] }) },
+      }),
+    );
+    desk.listen(() => {});
+    await settle();
+    expect(page(desk, { on: 'overview' })).toContain('out of quota');
+
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(desk.now().said.read).toBeUndefined();
+    expect(desk.now().facts.helm?.on).toBe(true);
+    expect(page(desk, { on: 'overview' })).not.toContain('out of quota');
+    expect(page(desk, { on: 'tasks', tab: 'open' })).toContain('The title of 1');
+    await vi.advanceTimersByTimeAsync(LOOK);
+    expect(known).toHaveBeenCalledTimes(2);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('waits once for an automatic retry of the first reading', async () => {
+    const known = vi.fn<Bridge['projects']['known']>();
+    known.mockResolvedValue({ profile: null, reading: true, starts: true });
+    known.mockResolvedValueOnce(failedReading);
+    const answer = later();
+    const ask = vi.fn(() => answer.promise);
+    const desk = openDesk(project, app({ projects: { known, read: ask } }));
+    desk.listen(() => {});
+    await settle();
+    await vi.advanceTimersByTimeAsync(2 * LOOK);
+    expect(working(desk.now()).reading).toBe(true);
+    expect(ask.mock.calls).toEqual([['thing', true]]);
+
+    answer.give({ ok: true, profile: read.profile });
+    await settle();
+    expect(desk.now().facts.profile).toEqual({ found: read.profile });
+    expect(desk.now().said.read).toBeUndefined();
+    expect(working(desk.now()).reading).toBe(false);
+  });
+
   /** What is known of Signal. `last` says how its last run ended. */
   const seeks = (last: object | null) => ({
     ...{ drafts: [], last, running: false, room: 5, readable: true },
