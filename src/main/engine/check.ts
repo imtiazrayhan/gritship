@@ -10,6 +10,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { passedFiles } from './regression';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
@@ -1007,9 +1008,30 @@ export function tidy(): void {
   copies.clear();
 }
 
+// Vitest filters by substring. Only a passing file summary or a passing verbose test in
+// the requested file proves it ran. Keep directory names even when the basename matches.
+function passedFile(did: ExecResult, repo: string, file: string): boolean {
+  const output = stripVTControlCharacters(did.out + '\n' + did.err);
+  for (const line of output.split('\n')) {
+    const result = /^(?:PASS|✓|✔)\s+(.+)$/.exec(line.trim())?.[1];
+    if (!result) continue;
+    const relative = result.startsWith(repo + '/') ? result.slice(repo.length + 1) : result;
+    const [, name, detail] = /^(?:\.\/)*(\S+)\s*(.*)$/.exec(relative) ?? [];
+    if (name !== file) continue;
+    if (!detail || detail.startsWith('> ')) return true;
+    const counts = /^\((\d+) tests?(?: \| (\d+) skipped)?\)(?:\s+[\d.]+m?s)?$/.exec(detail);
+    if (counts && Number(counts[1]) > Number(counts[2] ?? 0)) return true;
+  }
+  return false;
+}
+
+type RequestedTest =
+  | { name: string; by: 'npm'; file: string; args: string[] }
+  | { name: string; by: 'pnpm'; args: string[] };
+
 /** Recognize only fixed test forms from a task's acceptance criteria. Never run its text. */
 function requestedTests(done: string) {
-  const tests = new Map<string, { name: string; by: 'npm' | 'pnpm'; args: string[] }>();
+  const tests = new Map<string, RequestedTest>();
   for (const match of done.matchAll(
     /\b(?:npm test -- ([\w./-]*\w)|pnpm --filter ([\w@./-]+) test)(?=$|\s|[`),]|\.(?:\s|$))/g,
   )) {
@@ -1017,7 +1039,12 @@ function requestedTests(done: string) {
     // The board keeps 64 characters per step. A truncated name cannot serve as evidence.
     if (name.length > 64) continue;
     if (file && /^(?:\w[\w.-]*\/)*\w[\w.-]*\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
-      tests.set(name, { name, by: 'npm', args: ['run', 'test', '--', file] });
+      tests.set(name, {
+        name,
+        by: 'npm',
+        file,
+        args: ['run', 'test', '--', '--reporter=verbose', file],
+      });
     if (pkg && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(pkg))
       tests.set(name, {
         name,
@@ -1259,7 +1286,8 @@ export async function check(
         const did = await step('check', test.args, 15);
         if (did.code === 130 || halted()) return stopped();
         const ok = did.code === 0;
-        const empty = await isEmpty(did, repo, true);
+        const missing = ok && test.by === 'npm' && !passedFile(did, repo, test.file);
+        const empty = missing || (await isEmpty(did, repo, true));
         steps.push({
           name: test.name,
           ok,
