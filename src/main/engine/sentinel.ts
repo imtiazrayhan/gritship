@@ -398,6 +398,15 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       start.focused,
     );
     if (!passedScripts(result, start.required)) {
+      // A changed base gets a full attempt first. If it still fails, the next
+      // round can collect independent evidence without lifting the shared hold.
+      if (
+        io.automatic &&
+        item.baseChanged &&
+        !start.focused &&
+        candidate({ ...item, baseChanged: undefined })?.focused
+      )
+        delete item.baseChanged;
       log(state, pr, 'Local recheck did not pass. The original checks still apply.');
       checkpoint();
       return;

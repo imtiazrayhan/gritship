@@ -163,6 +163,30 @@ describe('Sentinel', () => {
       await auto();
       expect(remote.merge).toHaveBeenCalledTimes(1);
     });
+    it('still collects focused evidence after the new default branch fails a full recheck', async () => {
+      const { put, io, remote, root, run } = project('autonomous');
+      const name = 'npm test -- test/site.test.ts';
+      put('board', { tasks: [{ ...waiting, done: name + ' passes.' }] });
+      await run();
+      const next = { ...pr, base: merged };
+      remote.list.mockResolvedValue([next]);
+      remote.view.mockResolvedValue(next);
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValueOnce({ ...passed, steps: failed })
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name }] });
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      await auto();
+      await auto();
+      await auto();
+      expect(recheck.mock.calls.map((call) => [call[3], call[6]])).toEqual([
+        [merged, false],
+        [merged, true],
+      ]);
+      expect(io.review.mock.calls.at(-1)?.[4]).toEqual([name]);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
     it('checks an updated default branch even if the repair landed outside the board', async () => {
       const { put, io, remote, root } = project('autonomous');
       const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);

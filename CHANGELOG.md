@@ -12,6 +12,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Autonomous Sentinel can fix agent-created branches with auto-deploy off. It can verify ownership of older PRs from local activity and run missing checks. Before an automatic merge, an older PR needs fresh evidence and review.
 - Sentinel can run a named Vitest file or pnpm workspace test while a shared failure blocks the full suite. A focused pass leaves the release hold intact.
 
+### Fixed
+
+- Sentinel checks open PRs against the current target branch commit when GitHub lists an older base. If the new base still fails the full recheck, a later round can collect focused test results.
+
 ## 0.9.0 - 2026-12-27
 
 ### Added

@@ -186,7 +186,7 @@ When a check fails on the unchanged base for two or more open tasks, **Overview*
 
 After the repair passes that check and merges or has a confirmed deployment, open **Pull requests** to see what still needs attention. In **Assisted**, choose **Recheck proposed merge** to test an eligible PR against the current base in a local copy. A passing run clears only the matching check hold. If the branch is behind, **Update branch** reapplies the change to that base, runs checks and gets a second reading before pushing to the task branch. This uses one of the two correction attempts. The new commit needs a fresh Sentinel review, passing CI and any required GitHub approvals.
 
-In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. A failed recheck keeps the original checks in place and you can retry it. Browser workflows need separate verification. A verified repair or a change to the default branch can trigger a new preview. A fresh pass lifts only the matching shared failure.
+In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. Sentinel reads the current target branch commit even when GitHub reports an earlier base on an open PR. A verified repair or a change to the default branch can trigger a new preview. A fresh pass lifts only the matching shared failure. A failed recheck keeps the original checks in place. On a later round, Sentinel can still collect focused evidence for the task. Browser workflows need separate verification.
 
 ## How a change reaches your live site
 
