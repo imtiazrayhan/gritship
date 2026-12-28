@@ -137,6 +137,10 @@ describe('when Helm starts a run', () => {
     }) as unknown as Helm;
 
   it('is once a day for Radar, and never while Helm or its switch is off', () => {
+    expect(starts(helm({ discovery: { hours: 1, area: 'Growth' } }))).toBe('Growth · Every hour');
+    expect(starts(helm({ discovery: { hours: 3, area: 'Engineering' } }))).toBe(
+      'Engineering · Every 3 hours',
+    );
     expect(starts(helm())).toBe('Helm starts it at least once a day');
     expect(starts(helm({ pace: { stale: 48 } }))).toBe('Helm starts it at least every 48 hours');
     expect(starts(helm({ on: false }))).toBe('Helm is off, so only you start it');

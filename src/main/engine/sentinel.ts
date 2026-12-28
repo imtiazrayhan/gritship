@@ -1,17 +1,20 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { initiativeOf } from '../../shared/initiative';
+import { affectedByCheck, passedScripts } from '../../shared/repairs';
 import type { Task, Worker } from '../../shared/board';
 import type { Request, Sentinel } from '../../shared/sentinel';
 import { isRecord } from './ask';
-import { followed, known as board } from './board';
+import { followed, known as board, rechecked } from './board';
+import { apart } from './diffGate';
+import { focusedSteps } from './check';
 import { halted, withScope } from './exec';
-import { atWork, clear, repairPull } from './forge';
+import { atWork, checkPull, clear, repairPull } from './forge';
 import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
 import { fine, stateOf as release } from './release';
-import { entry, linked } from './sentinelGate';
+import { entry, linked, preview } from './sentinelGate';
 import { github, numbered, type Remote } from './sentinelGit';
 import { policy, savePolicy } from './sentinelPolicy';
 import { review } from './sentinelReview';
@@ -87,7 +90,21 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     .digest('hex');
   if (old && matches(old.pr, pr) && old.context === context && !pr.draft && !old.pr.draft)
     return { ...old, pr };
-  return { pr, context, held: old?.held ?? false, attempts: old?.attempts ?? 0 };
+  // A fix can arrive outside the board. A change of base is a reason to run
+  // fresh checks on the same branch, never evidence that the failure is gone.
+  const baseChanged =
+    old &&
+    old.pr.head === pr.head &&
+    old.pr.branch === pr.branch &&
+    old.pr.target === pr.target &&
+    old.pr.base !== pr.base;
+  return {
+    pr,
+    context,
+    held: old?.held ?? false,
+    attempts: old?.attempts ?? 0,
+    ...(baseChanged && { baseChanged: true as const }),
+  };
 }
 
 interface Io {
@@ -95,16 +112,20 @@ interface Io {
   remote: ReturnType<typeof github>;
   review: typeof review;
   repair: typeof repairPull;
+  recheck: typeof checkPull;
   look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
   /** Supplied only by Helm. Re-read switches after each wait. */
   automatic: (worker?: Worker) => boolean;
+  correcting: (worker: Worker) => void;
 }
 
 function requested(value: unknown): value is Request {
   return (
     isRecord(value) &&
     valid(value) &&
-    ['review', 'merge', 'fix', 'hold', 'resume'].some((action) => value.action === action)
+    ['review', 'merge', 'fix', 'hold', 'resume', 'recheck', 'update'].some(
+      (action) => value.action === action,
+    )
   );
 }
 
@@ -156,20 +177,34 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     busy.set(folder, 'Reviewing #' + pr.number);
     delete item.review;
     delete item.problem;
+    delete item.behindOnly;
+    delete item.sensitive;
+    delete item.reviewedChecks;
     checkpoint();
     try {
       const diff = await remote.diff(pr);
       check();
       const all = tasks();
       const task = linked(pr, all);
+      const focused =
+        task && (item.focused === 'passed' || item.focused === 'reviewed')
+          ? focusedSteps(task.done)
+          : undefined;
       const result = await (io.review ?? review)(
         folder,
         pr,
         diff.patch,
         task && { ...task, initiative: initiativeOf(all, task.id) },
+        focused,
       );
       check();
       item.review = { ...result, owner: result.owner || diff.owner };
+      if (focused) item.focused = 'reviewed';
+      if (diff.owner && !diff.behindOnly) item.sensitive = true;
+      const proof = task?.forged?.ok && task.forged.checks;
+      if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
+        item.reviewedChecks = proof.at;
+      if (diff.behindOnly && !result.owner) item.behindOnly = true;
       log(
         state,
         pr,
@@ -199,13 +234,14 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return { item, pr };
   }
 
-  async function perform(old: RecordOfPull, kind: 'merge' | 'fix' | 'review') {
+  async function perform(old: RecordOfPull, kind: 'merge' | 'fix' | 'review' | 'update') {
     const automatic = !!io.automatic;
     const origin = automatic ? 'Sentinel' : 'You';
     busy.set(folder, `Checking #${old.pr.number}`);
     if (kind !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
       throw new Error('Review only mode cannot merge or request corrections.');
     const before = release(folder);
+    const routing = policy(folder).requirePull;
     if (automatic && kind === 'merge' && (!before.url || !(await look(before.url))))
       throw new Error('The live page did not answer. Automatic merge paused.');
     const { item, pr } = await fresh(old);
@@ -216,20 +252,26 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (
       automatic &&
       (mode !== 'autonomous' ||
-        now.manual.length ||
+        (kind === 'merge' ? now.manual.length : !now.automaticFix) ||
         before.url !== release(folder).url ||
         !active(task?.worker))
     )
       return;
-    if (kind === 'fix') {
-      if (!now.canFix || !task || !item.review)
+    if (kind === 'fix' || kind === 'update') {
+      const update = kind === 'update';
+      if (!(update ? now.canUpdate : now.canFix) || !task || !item.review)
         throw new Error('This change cannot be corrected automatically.');
       busy.set(folder, 'Requesting changes on #' + pr.number);
       item.attempts++;
+      io.correcting?.(task.worker);
       log(
         state,
         pr,
-        origin + ' requested a correction from ' + (task.worker === 'forge' ? 'Forge.' : 'Beacon.'),
+        update
+          ? origin + ' requested an update to the repaired base.'
+          : origin +
+              ' requested a correction from ' +
+              (task.worker === 'forge' ? 'Forge.' : 'Beacon.'),
       );
       checkpoint();
       const result = await (io.repair ?? repairPull)(
@@ -237,8 +279,34 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         task.id,
         {
           head: pr.head,
-          found: item.review.findings,
-          allowed: () => active(task.worker) && (!automatic || policy(folder).requirePull),
+          ...(pr.merge === 'conflicts' && { base: pr.base }),
+          ...(update && { base: pr.base, update: true as const }),
+          found: update
+            ? []
+            : [
+                ...(pr.merge === 'conflicts'
+                  ? [
+                      'Resolve the text conflict, keeping the current default branch changes and the intended behavior of this task.',
+                    ]
+                  : []),
+                ...(pr.ci === 'failed'
+                  ? [
+                      'GitHub CI failed for this revision. Fix only a cause you can verify in this change. Do not weaken checks. If the cause is unclear, report the blocker.',
+                    ]
+                  : []),
+                ...item.review.findings,
+              ],
+          allowed: () => {
+            if (!active(task.worker)) return false;
+            if (!automatic) return true;
+            const current = release(folder);
+            return (
+              policy(folder).requirePull === routing &&
+              current.on === before.on &&
+              current.url === before.url &&
+              current.script === before.script
+            );
+          },
         },
         { root },
       );
@@ -305,11 +373,97 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
   }
 
+  function candidate(item: RecordOfPull) {
+    const next = preview(folder, item, tasks());
+    return next && active(next.worker) ? next : undefined;
+  }
+
+  async function retry(old: RecordOfPull) {
+    const { item, pr } = await fresh(old);
+    const start = candidate(item);
+    if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
+    if (io.automatic && (start.focused ? item.focused : item.retried === start.key)) return;
+    busy.set(folder, 'Rechecking #' + pr.number);
+    // Checkpoint before starting the sandbox. A failed run must not spin every round.
+    if (start.focused) item.focused = 'attempted';
+    else item.retried = start.key;
+    checkpoint();
+    const result = await (io.recheck ?? checkPull)(
+      name,
+      start.id,
+      pr.head,
+      pr.base,
+      () => active(start.worker),
+      { root },
+      start.focused,
+    );
+    if (!passedScripts(result, start.required)) {
+      // A changed base gets a full attempt first. If it still fails, the next
+      // round can collect independent evidence without lifting the shared hold.
+      if (
+        io.automatic &&
+        item.baseChanged &&
+        !start.focused &&
+        candidate({ ...item, baseChanged: undefined })?.focused
+      )
+        delete item.baseChanged;
+      log(state, pr, 'Local recheck did not pass. The original checks still apply.');
+      checkpoint();
+      return;
+    }
+    const latest = (await fresh(item)).item;
+    const end = candidate(latest);
+    if (
+      !end ||
+      end.id !== start.id ||
+      end.at !== start.at ||
+      end.previous !== start.previous ||
+      end.focused !== start.focused
+    )
+      throw new Error('The task changed during checks. The result was discarded.');
+    if (start.focused) {
+      latest.focused = 'passed';
+      log(state, pr, 'Focused tests passed. The base failure still blocks release.');
+      return;
+    }
+    delete latest.focused;
+    if (
+      !rechecked(
+        name,
+        start.id,
+        start.at,
+        start.previous,
+        { ...result, against: { head: pr.head, base: pr.base } },
+        apart(start.steps),
+        root,
+      ).ok
+    )
+      throw new Error('The task changed during checks. The result was discarded.');
+    log(state, pr, 'Local checks passed on the proposed merge.');
+  }
+
   async function scan() {
     busy.set(folder, 'Checking GitHub');
     const rows = await remote.list();
     check();
     const all = tasks();
+    // Spend the bounded review batch on changes that unblock the team first.
+    if (io.automatic) {
+      const affected = affectedByCheck(all);
+      const rank = (pr: Remote) => {
+        const task = linked(pr, all);
+        if (!task) return 5;
+        if (task.repairs) return -(affected.get(task.repairs.script)?.length ?? 0);
+        // Land a rechecked PR first. Every other merge changes its tested base.
+        const checks = task.forged?.ok && task.forged.checks;
+        if (checks && checks.ran) {
+          if (checks.against) return 1;
+          if (checks.steps.some((s) => !s.ok && s.alone)) return 2;
+        }
+        return initiativeOf(all, task.id) ? 3 : 4;
+      };
+      rows.sort((a, b) => rank(a) - rank(b) || a.number - b.number);
+    }
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
     const absent = new Map(state.absent?.map((item) => [item.number, item]));
     state.pulls = rows.map((pr) => {
@@ -345,7 +499,21 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     // Cap plan use in busy repositories. An incomplete diff can be retried by hand.
     let left = 3;
     for (const [i, item] of state.pulls.entries()) {
-      if (!item.review && !item.problem && !item.held && !item.pr.draft) {
+      const made = linked(item.pr, all)?.forged;
+      const checks = made?.ok && made.checks;
+      // A result that arrived after review deserves a new verdict, in the same bounded batch.
+      const newProof =
+        checks &&
+        checks.ran &&
+        checks.against?.head === item.pr.head &&
+        checks.against.base === item.pr.base &&
+        item.reviewedChecks !== checks.at;
+      if (
+        (!item.review || newProof || item.focused === 'passed') &&
+        !item.problem &&
+        !item.held &&
+        !item.pr.draft
+      ) {
         await read(item, rows[i]!);
         if (!--left) break;
       }
@@ -374,9 +542,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (mode === 'autonomous' && io.automatic) {
       for (const item of state.pulls) {
         const now = describe(item);
-        if (!now.task || now.manual.length || !active(now.task.worker)) continue;
-        if (!now.blockers.length) return perform(item, 'merge');
-        if (now.canFix) return perform(item, 'fix');
+        if (!now.task || !active(now.task.worker)) continue;
+        if (now.automaticFix) return perform(item, now.canUpdate ? 'update' : 'fix');
+        const next = candidate(item);
+        if (next && (next.focused ? !item.focused : item.retried !== next.key)) return retry(item);
+        if (!now.manual.length && !now.blockers.length) return perform(item, 'merge');
       }
     }
   }
@@ -393,6 +563,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         item.held = action.action === 'hold';
         log(state, item.pr, item.held ? 'You put this PR on hold.' : 'You resumed this PR.');
         return;
+      }
+      if (action.action === 'recheck') {
+        if (mode !== 'assisted' && mode !== 'autonomous')
+          throw new Error('Review only mode cannot run local checks.');
+        return retry(item);
       }
       return perform(item, action.action);
     });

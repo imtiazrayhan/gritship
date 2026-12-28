@@ -51,10 +51,10 @@ const at = '2026-12-25T12:00:00.000Z';
 describe('duty', () => {
   it('says what Helm does, with the numbers that it works by', () => {
     expect(duty(pace)).toBe(
-      'Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. It has Radar run when the last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual. Helm changes only the board, and nothing of your product.',
+      'Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. Radar scans every 1 to 24 hours based on ready work. It slows down after repeated scans find none. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual. Helm changes only the board, and nothing of your product.',
     );
     expect(duty({ ...pace, stale: 48, quiet: 12, few: 3 })).toContain(
-      'when the last run is 48 hours old, or 12 hours old while fewer than 3 tasks are open',
+      'Radar scans every 1 to 48 hours based on ready work.',
     );
   });
 });
@@ -178,8 +178,8 @@ describe('routine', () => {
 
   it('says all that follows from the switch for Radar, before the user turns it on', () => {
     expect(routine('radar', false, pace)).toEqual([
-      'With this switch on, and while Helm is on, Helm has Radar run when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open, and when it never ran. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
-      'Radar then works as it does after a press on its button. An AI looks at the product as it is now, and Radar adds what is worth doing to the list of tasks. It changes nothing of the product.',
+      'With this switch on, and while Helm is on, Helm has Radar run at its first opportunity. With automatic code or content work on, Radar waits 1 hour for an empty queue, 3 hours for 1–2 ready tasks, 6 hours for 3–5 and 24 hours for more. Scans that find no ready work slow the pace. Otherwise it waits 24 hours, or 6 hours with fewer than 5 open tasks. When a run that Helm started fails, Helm starts it again after 30 minutes. After 3 tries the run counts, and the next one is due as usual.',
+      'Radar rotates through product, engineering, growth, conversion, retention and maintenance. It can group related tasks into an initiative with a shared goal. A scan only changes the board.',
       'Each run works on your AI plan and can take a few minutes.',
     ]);
     expect(routine('radar', true, pace, true)[2]).toBe(
@@ -920,9 +920,9 @@ describe('the short line under a switch', () => {
       words: 'Helm starts Beacon when its last run is 7 days old.',
     });
     expect(cadence('radar', pace)).toEqual({
-      title: 'Run every day',
+      title: 'Find work automatically',
       words:
-        'Helm starts Radar when its last run is 24 hours old, or 6 hours old while fewer than 5 tasks are open.',
+        'Radar scans every 1 to 24 hours based on ready work. It slows down after repeated scans find none.',
     });
     expect(cadence('signal', pace)).toEqual({
       title: 'Run every day',

@@ -47,6 +47,15 @@ export interface Entry extends PullRequest {
   blockers: string[];
   manual: string[];
   canFix: boolean;
+  canRecheck?: true;
+  canUpdate?: true;
+  /** Present on affected PRs, true once local checks pass on the current head and base. */
+  rechecked?: boolean;
+  /** The worker's own PR. Existing PRs require fresh evidence before an automatic merge. */
+  managed?: 'routed' | 'existing';
+  automaticFix?: boolean;
+  needsChecks?: boolean;
+  focused?: 'ready' | 'passed' | 'failed';
 }
 
 export interface Decision extends Revision {
@@ -66,4 +75,6 @@ export interface Sentinel extends Policy {
   history: Decision[];
 }
 
-export type Request = Revision & { action: 'merge' | 'review' | 'fix' | 'hold' | 'resume' };
+export type Request = Revision & {
+  action: 'merge' | 'review' | 'fix' | 'hold' | 'resume' | 'recheck' | 'update';
+};

@@ -226,10 +226,12 @@ describe('the channels between the page and the app', () => {
 
   // The run of Radar in the engine can measure nothing by itself: a window takes Electron. The test
   // above holds that Helm starts Radar with it too, by hand and by its timer.
-  it('has Radar run with what measures the live page, whoever starts it: the page, or Helm', () => {
+  it('passes live page checks to every Radar run and accepts an investigation only from Helm', () => {
     expect(main).toMatch(/import \{ browse, measure \} from '\.\/speed';/);
+    expect(main).toContain("import type { Investigation } from './engine/investigation';");
     expect(main).toContain(
-      'const startRadar = (name: unknown) => radar(name, { measure, journey: checks.scheduled });',
+      'const startRadar = (name: unknown, investigation?: Investigation) =>\n' +
+        '  radar(name, { measure, journey: checks.scheduled, investigation });',
     );
     expect(main).toContain("answer('board:run', (name) => startRadar(name));");
     // The import and that one use: no other agent is started with it, and the page has no way to it.

@@ -73,7 +73,7 @@ describe('the screen of Radar', () => {
     const html = drawn(known);
 
     expect(switches(html)).toEqual([['Helm has Radar run for this project by itself', true]]);
-    expect(seen(html)).toContain('Run every day');
+    expect(seen(html)).toContain('Find work automatically');
     expect(seen(html)).toContain(cadence('radar', helm.pace).words);
     // What it does and costs is folded away, and there before the switch is turned.
     const off = { helm: { ...helm, radar: { ...helm.radar, on: false } } };

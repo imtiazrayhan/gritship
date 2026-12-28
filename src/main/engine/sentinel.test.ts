@@ -6,10 +6,12 @@ import type { Task } from '../../shared/board';
 import type { Mode, Verdict } from '../../shared/sentinel';
 import { known as board } from './board';
 import { stopScope } from './exec';
-import type { repairPull } from './forge';
+import type { checkPull, repairPull } from './forge';
+import { apart } from './diffGate';
 import { act, configure, known, pullPage, refresh } from './sentinel';
 import type { Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
+import type { review } from './sentinelReview';
 import { revision } from './sentinelState';
 
 const at = '2026-12-01T00:00:00.000Z';
@@ -100,7 +102,7 @@ function project(mode: Mode = 'assisted') {
   const io = {
     root,
     remote,
-    review: vi.fn(async () => good),
+    review: vi.fn<typeof review>().mockResolvedValue(good),
     repair: vi.fn<typeof repairPull>(),
     look: vi
       .fn<(url: string, revision?: (commit: string) => void) => Promise<boolean>>()
@@ -114,6 +116,491 @@ function project(mode: Mode = 'assisted') {
 }
 
 describe('Sentinel', () => {
+  describe('rechecking shared failures', () => {
+    const later = '2026-12-02T00:00:00.000Z';
+    const failed = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+    const hold = { stops: 'release', said: apart(failed) };
+    const passed = {
+      ran: true as const,
+      at: later,
+      left: [],
+      steps: [{ name: 'test', ok: true, secs: 2, out: null }],
+    };
+    const made = task.forged?.ok ? task.forged : undefined;
+    const waiting = {
+      ...task,
+      forged: { ...made, checks: { ran: true, at, left: [], steps: failed }, held: [hold] },
+    };
+    const fix = {
+      ...task,
+      id: 2,
+      key: 'check',
+      repairs: { script: 'test', out: null },
+      closed: { as: 'done', at: later },
+      forged: {
+        ...made,
+        branch: 'gritship/task-2',
+        opened: { ok: true, number: 13, at, end: { as: 'merged', at: later } },
+      },
+    };
+
+    it('requires a verified repair, a scheduled round and an enabled worker before retrying', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      put('board', { tasks: [waiting, { ...fix, forged: made }] });
+      await auto();
+      put('board', { tasks: [waiting, fix] });
+      await refresh('demo', { ...io, recheck });
+      await refresh('demo', { ...io, recheck, automatic: (worker) => !worker });
+      expect(recheck).not.toHaveBeenCalled();
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        checks: { against: { head, base }, steps: passed.steps },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+      await auto();
+      expect(remote.merge).toHaveBeenCalledTimes(1);
+    });
+    it('still collects focused evidence after the new default branch fails a full recheck', async () => {
+      const { put, io, remote, root, run } = project('autonomous');
+      const name = 'npm test -- test/site.test.ts';
+      put('board', { tasks: [{ ...waiting, done: name + ' passes.' }] });
+      await run();
+      const next = { ...pr, base: merged };
+      remote.list.mockResolvedValue([next]);
+      remote.view.mockResolvedValue(next);
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValueOnce({ ...passed, steps: failed })
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name }] });
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      await auto();
+      await auto();
+      await auto();
+      expect(recheck.mock.calls.map((call) => [call[3], call[6]])).toEqual([
+        [merged, false],
+        [merged, true],
+      ]);
+      expect(io.review.mock.calls.at(-1)?.[4]).toEqual([name]);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('checks an updated default branch even if the repair landed outside the board', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      put('board', { tasks: [waiting] });
+      await auto();
+      expect(recheck).not.toHaveBeenCalled();
+      const next = { ...pr, base: merged };
+      remote.list.mockResolvedValue([next]);
+      remote.view.mockResolvedValue(next);
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        checks: { against: { head, base: merged } },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
+    it('preserves unrelated holds and never grants an older PR permission to merge', async () => {
+      const { put, io, root, remote } = project('autonomous');
+      const other = { stops: 'release', said: 'Keep this hold.' };
+      put('board', {
+        tasks: [
+          {
+            ...waiting,
+            forged: {
+              ...waiting.forged,
+              held: [hold, other],
+              opened: { ok: true, number: 12, at },
+            },
+          },
+          fix,
+        ],
+      });
+      const result = await refresh('demo', {
+        ...io,
+        automatic: () => true,
+        recheck: async () => passed,
+      });
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [other] });
+      expect(result.pulls[0]?.manual.join()).toContain('not cleared');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('does not use a repair merged to a different target branch', async () => {
+      const { put, io } = project('autonomous');
+      put('board', {
+        tasks: [
+          waiting,
+          {
+            ...fix,
+            forged: { ...fix.forged, pushed: { ok: true, commit: merged, at, base: 'other' } },
+          },
+        ],
+      });
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const result = await refresh('demo', { ...io, automatic: () => true, recheck });
+      expect(recheck).not.toHaveBeenCalled();
+      expect(result.pulls[0]?.rechecked).toBe(false);
+    });
+    it('finishes a recovery before merging unrelated work that would invalidate it', async () => {
+      const { put, io, remote } = project('autonomous');
+      const other = { ...pr, number: 3, branch: 'gritship/task-3' };
+      remote.list.mockResolvedValue([other, pr]);
+      remote.view.mockImplementation(async (number?: number) => (number === 3 ? other : pr));
+      put('board', {
+        tasks: [
+          waiting,
+          fix,
+          {
+            ...task,
+            id: 3,
+            key: 'other',
+            forged: {
+              ...made,
+              branch: other.branch,
+              opened: { ok: true, at, number: 3, routed: head },
+            },
+          },
+        ],
+      });
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const round = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      await round();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+      await round();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+    });
+    it('updates a stale PR after a passing merge preview, then waits for fresh review and CI', async () => {
+      const { io, put, remote, root } = project('autonomous');
+      const stale: Remote = { ...pr, merge: 'behind', ci: 'failed' };
+      const updated: Remote = { ...pr, head: 'f'.repeat(40), ci: 'pending' };
+      const behind = { patch: 'old patch', owner: true, behindOnly: true as const };
+      put('board', { tasks: [waiting, fix] });
+      remote.list.mockResolvedValue([stale]);
+      remote.view.mockResolvedValue(stale);
+      remote.diff.mockResolvedValueOnce(behind);
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const scheduled = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      io.repair.mockImplementationOnce(async (_name, _id, correction) => {
+        expect(correction).toMatchObject({ head, base, update: true, found: [] });
+        const changed = structuredClone(task);
+        if (!changed.forged?.ok || !changed.forged.pushed?.ok || !changed.forged.opened?.ok)
+          throw new Error();
+        changed.forged.pushed.commit = updated.head;
+        changed.forged.opened.routed = updated.head;
+        put('board', { tasks: [changed, fix] });
+        remote.view.mockResolvedValue(updated);
+        remote.list.mockResolvedValue([updated]);
+        return { ok: true, board: board('demo', root) };
+      });
+      const preview = await scheduled();
+      expect(recheck).toHaveBeenCalledOnce();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(preview.pulls[0]?.canUpdate).toBe(true);
+      expect((await scheduled()).pulls[0]).toMatchObject({
+        head: updated.head,
+        blockers: ['Waiting for CI.'],
+      });
+      expect(io.repair).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(remote.diff).toHaveBeenLastCalledWith(updated);
+      const green: Remote = { ...updated, ci: 'passed' };
+      remote.list.mockResolvedValue([green]);
+      remote.view.mockResolvedValue(green);
+      await scheduled();
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(green, 'merge');
+    });
+    it.each(['sensitive', 'uncertain', 'manual', 'other hold', 'changes requested'])(
+      'does not update an outdated branch automatically when it is %s',
+      async (why) => {
+        const { io, put, remote, auto } = project('autonomous');
+        const stale: Remote = {
+          ...pr,
+          merge: 'behind',
+          approval: why === 'changes requested' ? 'changes' : 'none',
+        };
+        remote.list.mockResolvedValue([stale]);
+        remote.view.mockResolvedValue(stale);
+        const diff = {
+          patch: 'old patch',
+          owner: true,
+          ...(why !== 'sensitive' && { behindOnly: true as const }),
+        };
+        remote.diff.mockResolvedValue(diff);
+        if (why === 'uncertain') io.review.mockResolvedValue({ ...good, owner: true });
+        put('board', {
+          tasks: [
+            {
+              ...task,
+              forged: {
+                ...made,
+                checks: { ...passed, against: { head, base } },
+                ...(why === 'manual' && { opened: { ok: true, at, number: 12 } }),
+                ...(why === 'other hold' && {
+                  held: [{ stops: 'release', said: 'Review first.' }],
+                }),
+              },
+            },
+          ],
+        });
+        await auto();
+        expect(io.repair).not.toHaveBeenCalled();
+        expect(remote.merge).not.toHaveBeenCalled();
+      },
+    );
+    it('lets the owner retry a failed preview in Assisted mode without granting a merge', async () => {
+      const { io, put, remote, run } = project('assisted');
+      put('board', { tasks: [waiting, fix] });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(passed);
+      const retry = () => act('demo', { ...revision(pr), action: 'recheck' }, { ...io, recheck });
+      expect((await run()).pulls[0]?.canRecheck).toBe(true);
+      const failed = (await retry()).pulls[0];
+      expect(failed?.blockers).toContain(hold.said);
+      expect(failed?.blockers).toContain(
+        'The last recheck did not pass. Review the task or try again.',
+      );
+      expect((await retry()).pulls[0]?.blockers).toEqual([]);
+      expect(recheck).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+    });
+    it('keeps an incomplete recheck blocked and tries only once for the same revision', async () => {
+      const { put, io, remote } = project('autonomous');
+      put('board', { tasks: [waiting, fix] });
+      const recheck = vi
+        .fn<typeof checkPull>()
+        .mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name: 'lint' }] });
+      const auto = () => refresh('demo', { ...io, automatic: () => true, recheck });
+      await auto();
+      expect((await auto()).pulls[0]?.blockers).toContain(hold.said);
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('discards passing results when the base moves during checks and blocks stale results', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      put('board', { tasks: [waiting, fix] });
+      const changed = { ...pr, base: merged };
+      await refresh('demo', {
+        ...io,
+        automatic: () => true,
+        recheck: async () => {
+          remote.view.mockResolvedValue(changed);
+          return passed;
+        },
+      });
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({ held: [hold] });
+      put('board', {
+        tasks: [{ ...task, forged: { ...made, checks: { ...passed, against: { head, base } } } }],
+      });
+      remote.list.mockResolvedValue([changed]);
+      const result = await refresh('demo', io);
+      expect(result.pulls[0]?.blockers.join()).toContain('different revision');
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('rechecks an updated branch before merging when another PR has moved the base', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      put('board', {
+        tasks: [{ ...task, forged: { ...made, checks: { ...passed, against: { head, base } } } }],
+      });
+      const changed = { ...pr, base: merged };
+      remote.list.mockResolvedValue([changed]);
+      remote.view.mockResolvedValue(changed);
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const result = await refresh('demo', { ...io, automatic: () => true, recheck });
+      expect(result.pulls[0]?.rechecked).toBe(true);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        checks: { against: { head, base: merged } },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('managing existing PRs independently of deployment', () => {
+    const recorded = {
+      did: 'ended',
+      who: 'forge',
+      task: 1,
+      at,
+      end: 'pushed',
+      failed: null,
+      pull: 12,
+    };
+    const made = task.forged?.ok ? task.forged : undefined;
+    const existing = { ...task, forged: { ...made, opened: { ok: true, at, number: 12 } } };
+    const passed = {
+      ran: true as const,
+      at: '2026-12-04T00:00:00.000Z',
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    };
+    function setup() {
+      const p = project('autonomous');
+      p.put('board', { tasks: [existing] });
+      p.put('activity', { entries: [recorded] });
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      return {
+        ...p,
+        recheck,
+        tick: () => refresh('demo', { ...p.io, recheck, automatic: () => true }),
+      };
+    }
+    it('adopts a recorded worker PR only after a fresh preview and a new review', async () => {
+      const { tick, remote, io, recheck, run } = setup();
+      io.review.mockResolvedValueOnce({ ...good, owner: true, summary: 'Missing checks.' });
+      await run();
+      expect(recheck).not.toHaveBeenCalled();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls[1]?.[3]?.forged).toMatchObject({
+        checks: { against: { head, base } },
+      });
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+    });
+    it.each([
+      { end: 'waits' },
+      { pull: 13 },
+      { task: 2 },
+      { who: 'beacon' },
+      { at: '2026-11-01T00:00:00.000Z' },
+      { did: 'began' },
+    ])('leaves a manual push alone with mismatched evidence %j', async (change) => {
+      const { tick, remote, io, put, recheck } = setup();
+      put('activity', { entries: [{ ...recorded, ...change }] });
+      io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+      await tick();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it.each(['off', 'script', 'routing'] as const)(
+      'can correct an agent PR with merge permission disabled by %s',
+      async (kind) => {
+        const { tick, remote, io, put, root } = setup();
+        if (kind === 'routing') configure('demo', { mode: 'autonomous', requirePull: false }, root);
+        else
+          put('release', {
+            on: kind !== 'off',
+            url: 'https://example.com/',
+            ...(kind === 'script' && { script: 'smoke' }),
+          });
+        io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+        io.repair.mockImplementation(async (_name, _id, correction) => {
+          expect(correction.allowed()).toBe(true);
+          return { ok: true, board: board('demo', root) };
+        });
+        await tick();
+        expect(io.repair).toHaveBeenCalledTimes(1);
+        expect(remote.merge).not.toHaveBeenCalled();
+        expect(io.look).not.toHaveBeenCalled();
+      },
+    );
+    it('keeps deployment off after successful checks and review', async () => {
+      const { tick, put, remote, recheck, io } = setup();
+      put('release', { on: false, url: 'https://example.com/' });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('sends fresh proof to the reviewer when checks were missing, and still obeys an owner flag', async () => {
+      const { tick, put, io, recheck, remote } = setup();
+      put('board', { tasks: [{ ...existing, forged: { ...existing.forged, checks: undefined } }] });
+      io.review.mockResolvedValue({ ...good, owner: true });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+    });
+    it('requires a specifically requested test even with a passing test script', async () => {
+      const { tick, put, recheck, remote } = setup();
+      put('board', {
+        tasks: [{ ...task, done: 'Run npm test -- test/site.test.ts before shipping.' }],
+      });
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('collects focused evidence once while a shared failure still blocks the full suite', async () => {
+      const { tick, put, recheck, io, remote, root } = setup();
+      const name = 'npm test -- test/site.test.ts';
+      const steps = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+      const hold = { stops: 'release', said: apart(steps) };
+      put('board', {
+        tasks: [
+          {
+            ...existing,
+            done: name + ' passes.',
+            forged: {
+              ...existing.forged,
+              checks: { ran: true, at, left: [], steps },
+              held: [hold],
+            },
+          },
+        ],
+      });
+      recheck.mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name }] });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(recheck.mock.calls[0]?.[6]).toBe(true);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls[1]?.[4]).toEqual([name]);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        held: [hold],
+        checks: { steps },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('does not grant a merge based on old activity if the reviewer flags sensitive work', async () => {
+      const { tick, remote, io } = setup();
+      io.review.mockResolvedValue({ ...good, owner: true, findings: ['Owner choice needed'] });
+      await tick();
+      await tick();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('can correct a plain text conflict when lag is the only escalation from GitHub', async () => {
+      const { tick, io, root, remote } = setup();
+      const conflict = { ...pr, merge: 'conflicts' as const };
+      remote.list.mockResolvedValue([conflict]);
+      remote.view.mockResolvedValue(conflict);
+      const diff = { patch: 'docs', owner: true, behindOnly: true as const };
+      remote.diff.mockResolvedValue(diff);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await tick();
+      expect(io.repair).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('keeps sensitive work out of unattended corrections and merges', async () => {
+      const { tick, remote, io, recheck } = setup();
+      remote.diff.mockResolvedValue({ patch: 'billing', owner: true });
+      io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+      await tick();
+      await tick();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+  });
+
   it('builds GitHub links only for known projects and positive PR numbers', () => {
     const { root } = project();
     expect(pullPage('demo', 12, root)).toBe('https://github.com/owner/demo/pull/12');
@@ -354,6 +841,83 @@ describe('Sentinel', () => {
     expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, found: ['Broken URL.'] });
     expect(remote.merge).not.toHaveBeenCalled();
   });
+  it.each(['ci', 'conflict'] as const)(
+    'sends a reviewed %s failure back to its worker within the same correction limit',
+    async (why) => {
+      const { io, root, remote, auto, run } = project('autonomous');
+      const row: Remote =
+        why === 'ci' ? { ...pr, ci: 'failed', merge: 'blocked' } : { ...pr, merge: 'conflicts' };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      expect((await run()).pulls[0]?.canFix).toBe(true);
+      expect(io.repair).not.toHaveBeenCalled();
+      await auto();
+      await auto();
+      expect((await auto()).pulls[0]?.canFix).toBe(false);
+      expect(io.repair).toHaveBeenCalledTimes(2);
+      const request = io.repair.mock.calls[0]![2];
+      expect(request.base).toBe(why === 'ci' ? undefined : base);
+      expect(request.found.join(' ')).toContain(why === 'ci' ? 'CI failed' : 'conflict');
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+  it('withdraws an automatic correction when the owner disables auto-deploy during the job', async () => {
+    const { io, remote, auto, put, root } = project('autonomous');
+    const failed: Remote = { ...pr, ci: 'failed' };
+    remote.list.mockResolvedValue([failed]);
+    remote.view.mockResolvedValue(failed);
+    const permission: boolean[] = [];
+    io.repair.mockImplementation(async (_name, _id, correction) => {
+      permission.push(correction.allowed());
+      put('release', { on: false, url: 'https://example.com/' });
+      permission.push(correction.allowed());
+      return { ok: true, board: board('demo', root) };
+    });
+    await auto();
+    expect(permission).toEqual([true, false]);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('reviews linked work first and never repairs a PR after its checks recover or a hold is set', async () => {
+    const { io, remote, auto, ask } = project('autonomous');
+    const failed: Remote = { ...pr, ci: 'failed' };
+    remote.list.mockResolvedValue([
+      ...[21, 22, 23].map((number) => ({ ...pr, fork: true, number })),
+      failed,
+    ]);
+    await auto();
+    expect(remote.diff).toHaveBeenNthCalledWith(1, failed);
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+    await ask('hold');
+    remote.view.mockResolvedValue(failed);
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+  it.each(['fork', 'old grant', 'sensitive', 'requested changes'])(
+    'never lets failing CI override a %s restriction',
+    async (why) => {
+      const { io, remote, auto, put } = project('autonomous');
+      const row: Remote = {
+        ...pr,
+        ci: 'failed',
+        fork: why === 'fork',
+        approval: why === 'requested changes' ? 'changes' : 'approved',
+      };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      if (why === 'old grant') {
+        const t = structuredClone(task);
+        if (!t.forged?.ok) throw new Error();
+        t.forged.opened = { ok: true, number: 12, at, routed: base };
+        put('board', { tasks: [t] });
+      }
+      if (why === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+      await auto();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
   it('reviews a correction immediately and waits for fresh CI before a later round can merge it', async () => {
     const { io, put, root, remote, auto } = project('autonomous');
     const corrected: Remote = { ...pr, head: 'e'.repeat(40), ci: 'pending' };

@@ -1007,9 +1007,44 @@ export function tidy(): void {
   copies.clear();
 }
 
+/** Recognize only fixed test forms from a task's acceptance criteria. Never run its text. */
+function requestedTests(done: string) {
+  const tests = new Map<string, { name: string; by: 'npm' | 'pnpm'; args: string[] }>();
+  for (const match of done.matchAll(
+    /\b(?:npm test -- ([\w./-]*\w)|pnpm --filter ([\w@./-]+) test)(?=$|\s|[`),]|\.(?:\s|$))/g,
+  )) {
+    const [name, file, pkg] = match;
+    // The board keeps 64 characters per step. A truncated name cannot serve as evidence.
+    if (name.length > 64) continue;
+    if (file && /^(?:\w[\w.-]*\/)*\w[\w.-]*\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
+      tests.set(name, { name, by: 'npm', args: ['run', 'test', '--', file] });
+    if (pkg && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(pkg))
+      tests.set(name, {
+        name,
+        by: 'pnpm',
+        args: ['--filter', pkg, '--fail-if-no-match', 'run', 'test'],
+      });
+    if (tests.size === 2) break;
+  }
+  return [...tests.values()];
+}
+
+export function focusedSteps(done: string) {
+  const tests = requestedTests(done);
+  const names = tests.map((t) => t.name);
+  // A workspace typecheck can build the local packages imported by the named tests.
+  if (tests.some((t) => t.by === 'pnpm') && /\bpnpm typecheck\b/.test(done))
+    names.unshift('typecheck');
+  return names;
+}
+
 /** What a run of the checks is told beside the copy. */
 export interface Asked {
   report?: boolean;
+  /** Task criteria for a Sentinel merge preview. */
+  verify?: string;
+  /** Evidence only. Never replace the task's full checks with this result. */
+  focused?: boolean;
   /** The scripts to run. Without it, each check that the repo has. */
   only?: readonly string[];
   /**
@@ -1067,6 +1102,8 @@ export async function check(
     await fill(repo + path.sep);
     const todo = plan(repo, live ? [live.script] : asked.only, !live && asked.report);
     if (!todo.ok) return no(todo.why, todo.detail);
+    const extra = requestedTests(asked.verify ?? '');
+    if (asked.focused && !extra.length) return no('failed', 'No supported focused tests.');
     // The gate passes on https alone. A script would fail there and say nothing about the site.
     if (live && !live.url.startsWith('https:')) {
       return no(
@@ -1152,7 +1189,32 @@ export async function check(
         return { ran: true, at: now(), steps: [one], left: [] };
       }
       const steps: Step[] = [];
-      for (const [n, name] of todo.scripts.entries()) {
+      // A filtered app test bypasses the root build graph. Prepare libraries in
+      // conventional pnpm workspaces without running the blocked application build.
+      if (
+        asked.focused &&
+        todo.by === 'pnpm' &&
+        extra.some((t) => t.by === 'pnpm') &&
+        todo.scripts.includes('build') &&
+        ['pnpm-workspace.yaml', 'packages', 'apps'].every((file) =>
+          fs.existsSync(path.join(repo, file)),
+        )
+      ) {
+        const built = await step(
+          'check',
+          ['--filter', './packages/*', 'run', '--if-present', 'build'],
+          15,
+        );
+        if (built.code === 130 || halted()) return stopped();
+        if (built.code !== 0)
+          return no('failed', 'Workspace libraries could not be built for the focused test.');
+      }
+      const scripts = asked.focused
+        ? todo.scripts.filter(
+            (s) => s === 'typecheck' && focusedSteps(asked.verify ?? '').includes(s),
+          )
+        : todo.scripts;
+      for (const [n, name] of scripts.entries()) {
         const began = Date.now();
         const flags =
           todo.verbose && name === 'test'
@@ -1181,8 +1243,26 @@ export async function check(
           ...((await isEmpty(did, repo)) ? { empty: true as const } : {}),
         });
         if (!ok && !alone) {
-          return { ran: true, at: now(), steps, left: todo.scripts.slice(n + 1) };
+          return { ran: true, at: now(), steps, left: scripts.slice(n + 1) };
         }
+      }
+      for (const test of extra) {
+        // Only a direct Vitest invocation is known to accept a file filter.
+        if (test.by !== todo.by || (test.by === 'npm' && !todo.verbose))
+          return no('failed', 'Cannot confirm this test with the project’s test runner.');
+        const began = Date.now();
+        const did = await step('check', test.args, 15);
+        if (did.code === 130 || halted()) return stopped();
+        const ok = did.code === 0;
+        const empty = await isEmpty(did, repo);
+        steps.push({
+          name: test.name,
+          ok,
+          secs: Math.round((Date.now() - began) / 1000),
+          out: ok ? null : said(did, repo, 15),
+          ...(empty && { empty: true as const }),
+        });
+        if (!ok || empty) break;
       }
       return { ran: true, at: now(), steps, left: [] };
     };

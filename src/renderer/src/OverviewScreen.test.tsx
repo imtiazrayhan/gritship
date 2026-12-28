@@ -115,6 +115,164 @@ const rows = (html: string) =>
   ]);
 
 describe('OverviewScreen', () => {
+  const resting = (change = {}, ai = {}) =>
+    part(
+      drawn(
+        {
+          forge: { task: null, step: null },
+          helm: {
+            ...facts.helm,
+            radar: { on: true, next: { ok: true, at: at(25, '14:19') } },
+            forge: { ...facts.helm.forge, next: null },
+            content: { on: false, next: 18, again: null },
+            discovery: { area: 'Product', code: 0, content: 5, hours: 1, misses: 1 },
+            ...change,
+          },
+        },
+        {},
+        repo,
+        ai,
+      ),
+      'What’s next',
+    );
+
+  it('explains idle workers, disabled content, the next investigation and open PRs', () => {
+    const html = resting();
+    expect(html).toContain('Forge has no ready code tasks.');
+    expect(html).toContain('5 content tasks are ready, but automatic writing is off.');
+    expect(html).toContain('Radar’s next Product scan is due in 38 minutes.');
+    expect(html).toContain('1 open pull request');
+    expect(resting({ sentinel: { mode: 'off' } })).toContain('Sentinel is off');
+    expect(
+      resting({ sentinel: { mode: 'autonomous', github: true, requirePull: true } }),
+    ).toContain('1 needs manual review');
+    expect(html).toContain('1 failed check');
+    expect(html).toContain('1 question');
+    for (const path of ['agents/beacon', 'agents/radar', 'pulls', 'tasks/7', 'tasks/12'])
+      expect(html).toContain('href="#/p/thing/' + path + '"');
+    expect(part(drawn({ helm: { ...facts.helm, radar: { on: true } } }), 'What’s next')).toBe('');
+  });
+
+  it('explains pauses, failures and capacity instead of promising work during a hold', () => {
+    for (const [change, reason] of [
+      [{ on: false }, 'Autopilot is paused'],
+      [{ quiet: { from: '12:00', to: '14:00' }, rests: true }, 'Quiet hours until 14:00'],
+      [{ strain: 'battery' }, 'plugged in'],
+      [{ saves: { until: null } }, 'weekly limit'],
+      [{ radar: { on: false } }, 'Automatic Radar scans are off'],
+      [{ radar: { on: true, next: { ok: false, why: 'full' } } }, 'board is full'],
+      [{ radar: { on: true, next: { ok: false, why: 'stopped' } } }, 'failed'],
+      [{ radar: { on: true, next: { ok: true, saves: { until: null } } } }, 'weekly limit'],
+    ] as const) {
+      const html = resting(change);
+      expect(html).toContain(reason);
+      expect(html).not.toContain('due in 38 minutes');
+    }
+    expect(resting({}, { models: null })).not.toContain('due in 38 minutes');
+    expect(resting({ discovery: { area: 'Growth', hours: 6, misses: 3 } })).toContain('3 scans');
+    expect(resting({ forge: { ...facts.helm.forge, again: at(25, '14:00') } })).toContain('14:00');
+  });
+
+  it('links a shared base failure to the repair that can unblock it', () => {
+    const checks = { ran: true, steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks })),
+          task(2, made({ checks })),
+          task(3, {
+            repairs: { script: 'build', out: null },
+            ...made({ opened: { ok: true, number: 46 } }),
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    expect(part(html, 'What’s next')).toContain(
+      'href="#/p/thing/tasks/3">The build check fails on the base branch for 2 tasks. Repair #3 is in PR #46.',
+    );
+  });
+
+  it('groups affected PRs with the repair and leaves independent decisions visible', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'test', ok: false, alone: true }] };
+    const affected = (id: number, extra = {}) =>
+      task(id, made({ checks, opened: { ok: true, number: id }, ...extra }));
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          affected(1),
+          affected(2),
+          affected(4, { held: [{ stops: 'release', said: 'Sensitive file.' }] }),
+          affected(5, { opened: { ok: true, number: 5, end: { as: 'closed', at: at(25) } } }),
+          task(3, {
+            repairs: { script: 'test', out: null },
+            ...made({ opened: { ok: true, number: 46 } }),
+          }),
+        ],
+      },
+    });
+    const waiting = part(html, 'Waiting for you');
+    expect(waiting).toContain('Task 3, pull request 46 · 3 tasks depend on this repair');
+    expect(waiting).not.toContain('Title 1');
+    expect(waiting).not.toContain('Title 2');
+    expect(waiting).toContain('Title 4');
+    expect(waiting).toContain('Title 5');
+    const idle = resting({ discovery: { repairUntil: at(25, '15:30'), area: 'Product' } });
+    expect(idle).toContain('Helm paused routine code and content');
+    expect(idle).not.toContain('Forge has no ready code tasks.');
+  });
+
+  it('distinguishes a verified repair from a check that still fails on the base', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks, opened: { ok: true, number: 41 } })),
+          task(2, made({ checks, opened: { ok: true, number: 42 } })),
+          task(3, {
+            repairs: { script: 'build', out: null },
+            closed: { as: 'done', at: at(25) },
+            ...made({
+              checks: { ran: true, steps: [{ name: 'build', ok: true }], left: [] },
+              pushed: { ok: true, base: 'main' },
+              opened: { ok: true, number: 46, end: { as: 'merged', at: at(25) } },
+            }),
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    const next = part(html, 'What’s next');
+    expect(next).toContain(
+      'href="#/p/thing/pulls">Repair #3 passed the build check. 2 PRs still need rechecking.',
+    );
+    expect(next).not.toContain('fails on the base');
+  });
+
+  it('links a waiting initiative to the step that needs verification', () => {
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, {
+            initiative: { title: 'Docs', steps: [1, 2], acceptance: 'Readers can start' },
+          }),
+          task(2, { auto: true, kind: 'content' }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    expect(part(html, 'What’s next')).toContain(
+      'href="#/p/thing/tasks/1">Task #2 needs verification of #1.',
+    );
+  });
+
   it('has the button that stops jobs only while the app says that one runs', () => {
     const acts = { stop: () => {} };
     const calm = { forge: { task: null, step: null } };

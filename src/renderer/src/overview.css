@@ -1,5 +1,23 @@
 /* The screens of the overview and the activity. What every screen shares is in app.css. */
 
+.outlook {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.outlook a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.outlook a:hover {
+  text-decoration-color: currentColor;
+}
+
 /* ---- The chart: a place for each day, and a square bar where something was pushed */
 
 .chart {

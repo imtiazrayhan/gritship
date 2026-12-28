@@ -118,6 +118,33 @@ const press = (text: string) => {
 const headings = (html: string) => [...html.matchAll(/<h2[^>]*>([^<]*)</g)].map(([, text]) => text);
 
 describe('one task', () => {
+  it('links a repair to the tasks with that same failure on the base', () => {
+    const affected: Task = {
+      ...task,
+      id: 1,
+      title: 'Update docs',
+      forged: {
+        ...forged,
+        checks: {
+          ran: true,
+          at,
+          left: [],
+          steps: [{ name: 'test', ok: false, secs: 1, out: null, alone: true }],
+        },
+      },
+    };
+    const others = [affected, { ...task, id: 2, forged }];
+    const html = drawn({ repairs: { script: 'test', out: null } }, { others });
+    expect(html).toContain('<dt>Affected tasks</dt>');
+    expect(html).toContain('href="#/p/thing/tasks/1">#1 Update docs</a>');
+    expect(html.match(/<dt>Affected tasks<\/dt><dd>(.*?)<\/dd>/)?.[1]).toBe(
+      '<p><a href="#/p/thing/tasks/1">#1 Update docs</a></p>',
+    );
+    expect(drawn({ repairs: { script: 'build', out: null } }, { others })).not.toContain(
+      'Affected tasks',
+    );
+  });
+
   it('offers ordered initiatives only for eligible tasks and shows the blocking step', () => {
     const first = { ...task, id: 1, title: 'Build a demo' };
     const initiative = { title: 'Release demo', acceptance: 'Works offline.', steps: [1, 9] };

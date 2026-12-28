@@ -30,7 +30,6 @@ import {
   ranOf,
   rulesFor,
   says,
-  type Extra,
   type Filer,
   type Look,
   type Looked,
@@ -379,7 +378,8 @@ const filer = ({ id, name, assignment }: Held): Filer => ({
 const LOOKS: readonly Look[] = [runs(), alerts(), issues()];
 
 /** What a run of an agent of the owner can get beside what every run gets. */
-interface Given extends Required<Extra> {
+interface Given {
+  looks: readonly Look[];
   /**
    * What reads the mail for an agent that reads Gmail. The app hands it in: it takes the app
    * password, and only the app can open that. Without it no mail is read.

@@ -13,6 +13,7 @@ const row = {
   state: 'OPEN',
   headRefOid: head,
   baseRefOid: base,
+  baseRef: { name: 'main', target: { oid: base } },
   baseRefName: 'main',
   headRefName: 'ui',
   changedFiles: 1,
@@ -57,6 +58,25 @@ const diff = {
 };
 
 describe('the GitHub requests of Sentinel', () => {
+  it('checks the live target on both list and view when an open PR reports an older base', async () => {
+    const latest = 'e'.repeat(40);
+    const moved = { ...row, baseRef: { name: 'main', target: { oid: latest } } };
+    const calls = response(page([moved]), graph({ pullRequest: moved }));
+    expect((await api.list())[0]?.base).toBe(latest);
+    expect((await api.view(5)).base).toBe(latest);
+    for (const call of calls.mock.calls)
+      expect(JSON.parse(call[2]!.input!).query).toContain('baseRef { name target { oid } }');
+  });
+  it('never falls back to an outdated commit for a missing, mismatched or invalid live base', async () => {
+    response(
+      page([{ ...row, baseRef: null }]),
+      page([{ ...row, baseRef: { ...row.baseRef, name: 'other' } }]),
+      page([{ ...row, baseRef: { name: 'main', target: { oid: 'invalid' } } }]),
+      graph({ pullRequest: { ...row, state: 'CLOSED', baseRef: null } }),
+    );
+    for (let i = 0; i < 3; i++) await expect(api.list()).rejects.toThrow(/incomplete/);
+    expect(await api.view(5)).toMatchObject({ state: 'CLOSED', base });
+  });
   it('pages through open PRs, including drafts, forks and changes requested without a required review', async () => {
     const calls = response(
       page([row], 'more'),
@@ -160,6 +180,38 @@ describe('the GitHub requests of Sentinel', () => {
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
   });
+  it('gives the reviewer bounded check evidence for the exact revision without tool output', async () => {
+    response(graph({ pullRequest: row }));
+    const pr = await api.view(5);
+    const prompt = (base: string) =>
+      request(
+        '/missing',
+        pr,
+        'patch',
+        {
+          id: 1,
+          title: 'Docs',
+          done: 'npm test -- test/site.test.ts passes.',
+          forged: {
+            ok: true,
+            pushed: { ok: true, commit: pr.head },
+            checks: {
+              ran: true,
+              against: { head: pr.head, base },
+              steps: [
+                { name: 'npm test -- test/site.test.ts', ok: true, out: 'private test output' },
+                { name: 'build', ok: true, empty: true },
+              ],
+              left: [],
+            },
+          },
+        } as unknown as import('../../shared/board').Task,
+        ['reader'],
+      ).prompt;
+    expect(prompt(pr.base)).toContain('Passed on the proposed merge');
+    expect(prompt(pr.base)).not.toContain('private test output');
+    expect(prompt(head)).not.toContain('Passed on the proposed merge');
+  });
   it('escalates sensitive paths, old names, code, stale bases and redactions', async () => {
     const key = 'ghp_' + 'Q'.repeat(36);
     const files = [
@@ -181,6 +233,18 @@ describe('the GitHub requests of Sentinel', () => {
       expect(result.owner).toBe(true);
       expect(result.patch).not.toContain(key);
     }
+  });
+  it('distinguishes an outdated base from a change that also needs a human reader', async () => {
+    response(
+      graph({ pullRequest: row }),
+      { ...diff, behind_by: 1 },
+      { ...diff, behind_by: 1, files: [{ ...diff.files[0], filename: 'billing.ts' }] },
+      { ...diff, behind_by: '1' },
+    );
+    const pr = await api.view(5);
+    expect(await api.diff(pr)).toMatchObject({ owner: true, behindOnly: true });
+    expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
+    expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
   });
   it('sends only a validated SHA and strategy, never treats an ambiguous merge as success', async () => {
     const calls = response({ merged: false }, { merged: true, sha: base });

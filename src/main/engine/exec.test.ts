@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stand } from '../../../test/stand';
 import { exec, halted, LEFT_OUT, Stopped, stopScope, stopwatch, withScope } from './exec';
 
 const sh = (script: string, options = {}) => exec('/bin/sh', ['-c', script], options);
@@ -145,6 +146,28 @@ describe('exec', () => {
   it('reports a program that does not exist', async () => {
     await expect(exec('/no/such/program', [])).rejects.toThrow(/ENOENT/);
     expect((await exec('/no/such/program', [], { soft: true })).code).toBe(127);
+  });
+
+  it('returns a failure when soft is set and starting the program throws at once', async () => {
+    const error = Object.assign(new Error('spawn EPERM'), { code: 'EPERM' });
+    vi.resetModules();
+    vi.doMock('node:child_process', () => ({
+      spawn: () => {
+        throw error;
+      },
+    }));
+    try {
+      const mocked = await import('./exec');
+      expect(await mocked.exec('/bin/ps', [], { soft: true })).toEqual({
+        code: 127,
+        out: '',
+        err: 'Error: spawn EPERM',
+      });
+      await expect(mocked.exec('/bin/ps', [])).rejects.toThrow('spawn EPERM');
+    } finally {
+      vi.doUnmock('node:child_process');
+      vi.resetModules();
+    }
   });
 
   it('counts a program that a signal ended as failed', async () => {
@@ -510,19 +533,62 @@ describe('exec', () => {
 });
 
 describe('what an earlier start of the app left running', () => {
+  // macOS refuses setuid `/bin/ps` with EPERM inside a sandbox. Outside one, the real `/bin/ps`
+  // runs; inside one, a stand-in prints the same columns for the processes the test started.
+  const realPs =
+    spawnSync('/bin/ps', ['-A', '-o', 'pid=,pgid=,lstart='], { stdio: 'ignore' }).status === 0;
+  const DAYS = 'Sun Mon Tue Wed Thu Fri Sat'.split(' ');
+  const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  const lstart = (at: number) => {
+    const date = new Date(at);
+    const two = (n: number) => String(n).padStart(2, '0');
+    const dow = DAYS[date.getUTCDay()] ?? '';
+    const mon = MONTHS[date.getUTCMonth()] ?? '';
+    const day = String(date.getUTCDate()).padStart(2, ' ');
+    const h = two(date.getUTCHours());
+    const m = two(date.getUTCMinutes());
+    const s = two(date.getUTCSeconds());
+    return `${dow} ${mon} ${day} ${h}:${m}:${s} ${date.getUTCFullYear()}`;
+  };
   const made: string[] = [];
   const left: number[] = [];
+  const started: { pid: number; pgid: number; at: number }[] = [];
   const temp = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-reap-'));
     made.push(dir);
     return dir;
   };
+  const psPath = (): string | undefined => {
+    if (realPs) return undefined;
+    const dir = temp();
+    const bin = path.join(dir, 'ps');
+    const rows = [
+      { pid: process.pid, pgid: process.pid, at: Date.now() - 60_000 },
+      ...started.filter(({ pid }) => alive(pid)),
+    ];
+    fs.writeFileSync(
+      `${bin}.txt`,
+      rows.map(({ pid, pgid, at }) => `${pid} ${pgid} ${lstart(at)}\n`).join(''),
+    );
+    stand(
+      bin,
+      [
+        '[ "$LC_ALL" = C ] && [ "$TZ" = UTC0 ] || exit 2',
+        '[ "$*" = "-A -o pid=,pgid=,lstart=" ] || exit 2',
+        'cat "$0.txt"',
+        '',
+      ].join('\n'),
+    );
+    return bin;
+  };
   /** A program in a group of its own, as `exec` starts one, that nobody waits for. */
   const lone = () => {
     const child = spawn('/bin/sleep', ['30'], { stdio: 'ignore', detached: true });
     child.unref();
-    left.push(child.pid ?? 0);
-    return child.pid ?? 0;
+    const pid = child.pid ?? 0;
+    left.push(pid);
+    started.push({ pid, pgid: pid, at: Date.now() });
+    return pid;
   };
   /**
    * A program that started another one in its own group and then ended, as npm can end when the
@@ -536,8 +602,11 @@ describe('what an earlier start of the app left running', () => {
     let out = '';
     leader.stdout.on('data', (text: Buffer) => (out += String(text)));
     await new Promise((done) => leader.on('close', done));
-    left.push(leader.pid ?? 0);
-    return { group: leader.pid ?? 0, member: Number(out) };
+    const group = leader.pid ?? 0;
+    const member = Number(out);
+    left.push(group);
+    started.push({ pid: member, pgid: group, at: Date.now() });
+    return { group, member };
   };
   /** The number of a process that ended: of a start of the app that is gone. */
   const gone = () => spawnSync('/usr/bin/true').pid;
@@ -555,6 +624,7 @@ describe('what an earlier start of the app left running', () => {
   };
 
   afterEach(() => {
+    started.splice(0);
     for (const pid of left.splice(0)) {
       try {
         process.kill(-pid, 'SIGKILL');
@@ -571,7 +641,7 @@ describe('what an earlier start of the app left running', () => {
     noted(dir, gone(), program);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(1);
+    expect(await reap(dir, psPath())).toBe(1);
 
     await expect.poll(() => alive(program)).toBe(false);
     // Only the folder of this start is left, for the programs that it starts.
@@ -587,7 +657,7 @@ describe('what an earlier start of the app left running', () => {
     const file = noted(dir, app, program);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(0);
+    expect(await reap(dir, psPath())).toBe(0);
 
     expect(alive(program)).toBe(true);
     expect(fs.existsSync(file)).toBe(true);
@@ -603,7 +673,7 @@ describe('what an earlier start of the app left running', () => {
     fs.utimesSync(path.join(dir, String(app)), before, before);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(1);
+    expect(await reap(dir, psPath())).toBe(1);
 
     await expect.poll(() => alive(program)).toBe(false);
     expect(alive(app)).toBe(true);
@@ -618,7 +688,7 @@ describe('what an earlier start of the app left running', () => {
     noted(dir, gone(), program);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(1);
+    expect(await reap(dir, psPath())).toBe(1);
 
     await expect.poll(() => alive(program)).toBe(false);
   });
@@ -644,7 +714,7 @@ describe('what an earlier start of the app left running', () => {
     noted(dir, gone(), group);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(1);
+    expect(await reap(dir, psPath())).toBe(1);
 
     await expect.poll(() => alive(member)).toBe(false);
   });
@@ -660,7 +730,7 @@ describe('what an earlier start of the app left running', () => {
     fs.utimesSync(path.join(dir, String(app)), before, before);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(0);
+    expect(await reap(dir, psPath())).toBe(0);
 
     expect(alive(member)).toBe(true);
   });
@@ -674,7 +744,7 @@ describe('what an earlier start of the app left running', () => {
     fs.utimesSync(file, before, before);
     const { reap } = await fresh();
 
-    expect(await reap(dir)).toBe(0);
+    expect(await reap(dir, psPath())).toBe(0);
 
     expect(alive(program)).toBe(true);
     expect(fs.existsSync(file)).toBe(false);

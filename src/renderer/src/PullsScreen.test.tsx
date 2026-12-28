@@ -90,6 +90,55 @@ it('explains why a PR waits and leaves writes out of review only and blocked row
   expect(draw({ github: false })).toContain('settings?tab=connections">Mail &amp; services</a>');
   expect(draw({ pulls: [] })).toContain('No open pull requests.');
 });
+it('summarizes rechecks and offers only the action available for each revision', () => {
+  const retry = { ...pr, canRecheck: true as const, blockers: ['Original checks failed.'] };
+  const update = {
+    ...pr,
+    rechecked: true as const,
+    number: 25,
+    canUpdate: true as const,
+    blockers: ['Behind.'],
+  };
+  const ready = { ...pr, rechecked: true as const, number: 26 };
+  const pulls = [retry, update, ready];
+  const html = draw({ pulls });
+  expect(html).toContain('3 affected PRs · 1 ready to merge · 1 to update · 1 to recheck');
+  expect(html).toContain('Local checks passed against bbbbbbbb');
+  expect(html).toContain('Recheck proposed merge');
+  expect(html).toContain('Update branch');
+  expect(html.match(/Squash and merge/g)).toHaveLength(1);
+  expect(
+    draw({ pulls: [...pulls, { ...pr, number: 27, held: true, rechecked: false }] }),
+  ).toContain('4 affected PRs · 1 ready to merge · 1 to update · 1 to recheck · 1 still blocked');
+  expect(draw({ mode: 'review', pulls })).not.toMatch(/Recheck proposed merge|Update branch/);
+});
+
+it('explains automatic ownership and correction separately from merge permission', () => {
+  const html = draw(
+    { mode: 'autonomous' },
+    { managed: 'existing', canFix: true, automaticFix: true, task: { worker: 'beacon', id: 7 } },
+  );
+  expect(html).toContain('Existing PR verified from Beacon’s activity');
+  expect(html).toContain('can fix this branch even with automatic merging off');
+  expect(draw({ mode: 'review' }, { managed: 'existing' })).not.toContain('Existing PR verified');
+});
+it('counts an existing PR pending verification once and distinguishes focused tests', () => {
+  const html = draw(
+    { mode: 'autonomous' },
+    { canRecheck: true, needsChecks: true, focused: 'ready' },
+  );
+  expect(html).toContain('Run focused tests');
+  expect(html).not.toContain('-1 still blocked');
+  expect(draw({ mode: 'autonomous' }, { focused: 'passed' })).toContain('Focused tests passed');
+});
+it('shows a repair for CI and conflicts even when the reader found nothing', () => {
+  for (const issue of [{ ci: 'failed' }, { merge: 'conflicts' }] as const) {
+    const html = draw({}, { ...issue, canFix: true, task: { id: 4, worker: 'forge' } });
+    expect(html).toContain('Needs fixes');
+    expect(html).toContain('Send to Forge for fixes');
+    expect(html).not.toContain('Squash and merge');
+  }
+});
 it('offers fixes to the right worker for the linked task and escapes findings', () => {
   const row: Partial<Entry> = {
     review: { ...pr.review!, findings: ['<script>bad()</script>'] },

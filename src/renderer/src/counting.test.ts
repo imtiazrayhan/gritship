@@ -178,6 +178,30 @@ describe('waitsForYou', () => {
     expect(waitsForYou({ ...known, board: null })).toEqual([]);
   });
 
+  it('counts one shared repair decision while keeping each PR accessible in Tasks', () => {
+    const pr = (number: number, checks: Checks) =>
+      made({ checks, opened: { ok: true, at: at(20), number } });
+    const tasks = [
+      task(1, { forged: pr(12, aside) }),
+      task(2, { forged: pr(13, aside) }),
+      task(3, { repairs: { script: 'test', out: null }, forged: pr(14, passed) }),
+    ];
+    expect(waitsForYou(facts(tasks))).toHaveLength(3);
+    expect(totalWaiting(facts(tasks))).toBe(1);
+    expect(totalWaiting(facts(tasks.slice(0, 2)))).toBe(2);
+    expect(
+      totalWaiting(
+        facts([
+          ...tasks,
+          task(4, {
+            forged: pr(15, aside),
+            notes: [{ at: at(21), by: 'helm', asks: true, text: 'Which link?' }],
+          }),
+        ]),
+      ),
+    ).toBe(2);
+  });
+
   it('counts waiting drafts and pending Forge setup in totalWaiting', () => {
     const known = facts([task(1, { outside: { able: true }, auto: false })], {
       helm: { waits: [], asks: true } as never,

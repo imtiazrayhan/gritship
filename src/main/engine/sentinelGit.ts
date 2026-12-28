@@ -28,7 +28,8 @@ export interface Remote extends PullRequest {
 }
 
 const fields = `
-  number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid baseRefName baseRefOid
+  number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid
+  baseRefName baseRefOid baseRef { name target { oid } }
   isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
   statusCheckRollup { state contexts { totalCount } }
   reviewDecision latestOpinionatedReviews(first: 50) { totalCount nodes { state } }
@@ -81,7 +82,8 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
   const {
     number,
     headRefOid: head,
-    baseRefOid: base,
+    baseRefOid,
+    baseRef,
     headRefName: branch,
     baseRefName: to,
     isCrossRepository: fork,
@@ -94,7 +96,7 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
   if (
     !numbered(number) ||
     !oid(head) ||
-    !oid(base) ||
+    !oid(baseRefOid) ||
     typeof fork !== 'boolean' ||
     typeof draft !== 'boolean' ||
     !count(files) ||
@@ -109,6 +111,19 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     (state !== 'OPEN' && state !== 'MERGED' && state !== 'CLOSED')
   )
     throw invalid();
+  // The recorded baseRefOid can predate later pushes to the target branch.
+  // Only a closed PR may outlive its target and use the historical commit.
+  let base = baseRefOid;
+  if (state === 'OPEN') {
+    if (
+      !isRecord(baseRef) ||
+      baseRef.name !== to ||
+      !isRecord(baseRef.target) ||
+      !oid(baseRef.target.oid)
+    )
+      throw invalid();
+    base = baseRef.target.oid;
+  }
   const primary = repo.defaultBranchRef;
   return {
     number,
@@ -193,7 +208,14 @@ function comparison(result: unknown, pr: PullRequest) {
   const safe = redact(patch);
   const sensitive =
     /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
-  return { patch: safe, owner: result.behind_by !== 0 || safe !== patch || sensitive.test(patch) };
+  const inspect = safe !== patch || sensitive.test(patch);
+  return {
+    patch: safe,
+    owner: result.behind_by !== 0 || inspect,
+    ...(!inspect &&
+      count(result.behind_by) &&
+      result.behind_by > 0 && { behindOnly: true as const }),
+  };
 }
 
 export function github(repo: string, bin = find()) {

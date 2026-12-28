@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from './ask';
 import { add, close, comment, known, look, type Kind, type Look } from './board';
 import { keep as tell } from './direct';
+import type { Investigation } from './investigation';
 import type { Newest } from './project';
 import { AGAIN, radar, unchanged } from './radar';
 
@@ -90,8 +91,9 @@ async function world(files: object[] = [], { repo = true } = {}) {
     () => Promise.resolve(null),
   ];
   const jobs: Job[] = [];
-  const run = (tasks: object[] = [], during = () => {}) =>
+  const run = (tasks: object[] = [], during = () => {}, investigation?: Investigation) =>
     radar(name, {
+      investigation,
       ...{ root, looks, models: () => Promise.resolve(['claude-opus-5-6']) },
       refresh: () => Promise.resolve(null),
       ask: (job) => {
@@ -102,9 +104,9 @@ async function world(files: object[] = [], { repo = true } = {}) {
       },
     });
   const pull = vi.fn((): Promise<Newest> => Promise.resolve({ ok: true, commit: head }));
-  const same = (days = 0) => {
+  const same = (days = 0, investigation?: Investigation) => {
     const now = new Date(Date.now() + days * DAY);
-    return unchanged(name, { root, looks, pull, now });
+    return unchanged(name, { root, looks, pull, now, investigation });
   };
   await run(files);
   return {
@@ -114,6 +116,14 @@ async function world(files: object[] = [], { repo = true } = {}) {
 }
 
 describe('unchanged', () => {
+  it('skips an identical investigation but lets Helm ask a different question on the same commit', async () => {
+    const { run, same, jobs } = await world();
+    const study = { area: 'Engineering', code: true, content: false } as const;
+    await run([], undefined, study);
+    expect(jobs.at(-1)?.prompt).toContain('Investigation: Engineering');
+    expect(await same(0, study)).toBe(true);
+    expect(await same(0, { ...study, area: 'Retention' })).toBe(false);
+  });
   it('is true for a run that would get the same commit, the same request and the same lists', async () => {
     const { same, jobs, pull, head, folder } = await world();
 

@@ -3,7 +3,10 @@
 // it the change as git tells it, so each rule can be tested on a text.
 import path from 'node:path';
 import type { Held, Step } from '../../shared/board';
+import { apart, few } from '../../shared/repairs';
 import { isRecord } from './ask';
+
+export { apart, few };
 
 /** One line of a change, with its number in the file that has it: the new one, or the old one. */
 export interface Line {
@@ -382,23 +385,6 @@ export interface Change {
   secrets: string;
   /** How many letters of a change the second reader is given. */
   read: number;
-}
-
-/** Names a few things in a sentence, and counts the rest. */
-export function few(names: readonly string[]): string {
-  const some = [...new Set(names)];
-  const shown = some.slice(0, 3);
-  if (some.length > 3) return `${shown.join(', ')} and ${some.length - 3} more`;
-  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown.join('');
-}
-
-/** What the checks that fail without a change too say about it. Empty when there is none. */
-export function apart(steps: readonly Step[]): string {
-  const names = steps.filter(({ ok }) => !ok).map(({ name }) => name);
-  if (!names.length) return '';
-  return names.length > 1
-    ? `The checks ${few(names)} fail without this change too, so they say nothing about it.`
-    : `The check ${names[0]} fails without this change too, so it says nothing about it.`;
 }
 
 /**

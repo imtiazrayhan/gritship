@@ -80,12 +80,19 @@ export function listed(ids: readonly number[]): string {
 const ONLY_YOU = 'Only you start it';
 const BY_HAND = 'Helm is off, so only you start it';
 
-/** How often Helm starts Radar. With few open tasks it is more often, and `duty` says so. */
-export function starts({ on, radar, pace }: Pick<Helm, 'on' | 'radar' | 'pace'>): string {
+/** The current interval, including any slowdown after unproductive scans. */
+export function starts({
+  on,
+  radar,
+  pace,
+  discovery,
+}: Pick<Helm, 'on' | 'radar' | 'pace' | 'discovery'>): string {
   if (!radar.on) return ONLY_YOU;
   if (!on) return BY_HAND;
   if (!radar.next.ok && radar.next.why === 'stopped') return failedFor(pace);
   if (radar.next.ok && radar.next.saves) return LIMIT;
+  if (discovery)
+    return `${discovery.area} · Every ${discovery.hours === 1 ? 'hour' : discovery.hours + ' hours'}`;
   return `Helm starts it at least ${pace.stale === 24 ? 'once a day' : `every ${pace.stale} hours`}`;
 }
 

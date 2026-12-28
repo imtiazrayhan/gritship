@@ -15,9 +15,9 @@ const help: Record<Mode, string> = {
   off: 'Turn on review to see open pull requests from people, bots and GritShip. Sentinel sends PR text and diffs to your AI tool.',
   review: 'Sentinel reviews open PRs. Merges and corrections stay on GitHub.',
   assisted:
-    'Sentinel reviews open PRs. You decide when to request a fix or merge a reviewed commit.',
+    'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Helm can request up to two fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Helm can recheck proposed merges after a repair, request up to two branch updates or fixes, and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -26,8 +26,9 @@ type Controls = { name: string; send: (cmd: Command) => void; locked: boolean };
 const status = (pr: Entry) => {
   if (pr.held) return 'On hold';
   if (pr.draft) return 'Draft';
-  if (pr.review?.findings.length) return 'Needs fixes';
+  if (pr.canFix || pr.review?.findings.length) return 'Needs fixes';
   if (!pr.review && !pr.problem) return 'Queued';
+  if (pr.needsChecks && pr.canRecheck) return 'Blocked';
   if (pr.blockers.length) return 'Blocked';
   return 'Ready';
 };
@@ -71,7 +72,22 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
             ? 'requested changes'
             : pr.approval}{' '}
         · Merge {pr.merge}
+        {pr.rechecked && ' · Local checks passed against ' + base.slice(0, 8)}
       </p>
+      {mode === 'autonomous' && pr.managed === 'existing' && task && (
+        <p className="hint">
+          Existing PR verified from {task.worker === 'forge' ? 'Forge' : 'Beacon'}’s activity.
+        </p>
+      )}
+      {mode === 'autonomous' && pr.automaticFix && (
+        <p className="hint">Sentinel can fix this branch even with automatic merging off.</p>
+      )}
+      {pr.focused === 'passed' && (
+        <p className="hint">Focused tests passed. The full checks still need to pass.</p>
+      )}
+      {pr.focused === 'failed' && (
+        <p className="hint">Focused tests did not pass. You can retry them.</p>
+      )}
       {review && (
         <div className="pull-review">
           <p>
@@ -89,6 +105,18 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
       {pr.blockers.length > 0 && <p className="note problem">{pr.blockers.join(' ')}</p>}
       {write && pr.manual.length > 0 && <p className="hint">{pr.manual.join(' ')}</p>}
       <div className="row">
+        {write && pr.canRecheck && (
+          <button className="button primary" disabled={locked} onClick={() => request('recheck')}>
+            {pr.focused === 'ready' || pr.focused === 'failed'
+              ? 'Run focused tests'
+              : 'Recheck proposed merge'}
+          </button>
+        )}
+        {write && pr.canUpdate && (
+          <button className="button primary" disabled={locked} onClick={() => request('update')}>
+            Update branch
+          </button>
+        )}
         {write && ready && (
           <button
             className="button primary"
@@ -140,6 +168,26 @@ interface Props {
 
 const filters = ['All', 'Ready', 'Needs fixes', 'Blocked', 'Queued', 'On hold', 'Draft'] as const;
 
+function recovery(pulls: Entry[]) {
+  const affected = pulls.filter((pr) => pr.canRecheck || pr.rechecked !== undefined);
+  if (!affected.length) return;
+  const ready = affected.filter(
+    (pr) => !pr.canUpdate && !pr.canRecheck && status(pr) === 'Ready',
+  ).length;
+  const update = affected.filter((pr) => !pr.canRecheck && pr.canUpdate).length;
+  const check = affected.filter((pr) => pr.canRecheck).length;
+  const waiting = affected.length - ready - update - check;
+  return [
+    affected.length === 1 ? '1 affected PR' : affected.length + ' affected PRs',
+    ready + ' ready to merge',
+    update && update + ' to update',
+    check && check + ' to recheck',
+    waiting && waiting + ' still blocked',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
   const { pulls, history, busy, mode, requirePull, github } = report;
   const [filter, choose] = useState<string>('All');
@@ -147,6 +195,7 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
   const working = busy || pending;
   const enabled = github && mode !== 'off';
   const rows = filter === 'All' ? pulls : pulls.filter((item) => status(item) === filter);
+  const summary = recovery(pulls);
   const locked = !!working || !enabled;
   return (
     <>
@@ -214,8 +263,9 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
           )}
           {mode === 'autonomous' && (
             <p className="hint">
-              Only new changes routed with auto-deploy and the responsible agent enabled qualify. A
-              live test script requires your decision.{' '}
+              Enabled agents can fix their own PRs even with auto-deploy off. Sentinel checks older
+              PRs against the activity log and verifies the proposed merge before automatic release.
+              A live test script requires your decision.{' '}
               {(!deploy || !requirePull) && (
                 <>
                   Automatic merging is paused. Enable PR routing and{' '}
@@ -275,6 +325,7 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
               </select>
             )}
           </div>
+          {!historyOpen && summary && <p className="body hint">{summary}</p>}
           {historyOpen ? (
             history.length ? (
               history.map((item, i) => (

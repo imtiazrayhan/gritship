@@ -1063,6 +1063,113 @@ describe('check', () => {
     expect(steps.map((step) => step.cmd.at(-1))).toEqual(['ci']);
   });
 
+  it('verifies a named Vitest file in the sandbox alongside the normal checks', async () => {
+    const { io, steps } = runner();
+    const target = 'test/site.test.ts';
+    const did = await check(full, io, undefined, {
+      report: true,
+      verify: 'Confirm npm test -- ' + target + ' passes.',
+    });
+    expect(steps.at(-1)?.cmd.slice(-4)).toEqual(['run', 'test', '--', target]);
+    expect(steps.at(-1)?.phase).toBe('check');
+    expect(did.ran && did.steps.map((s) => s.name)).toEqual([
+      'lint',
+      'typecheck',
+      'test',
+      'build',
+      'npm test -- ' + target,
+    ]);
+  });
+  it('limits workspace verification to an exact pnpm package and its test script', async () => {
+    const { io, steps } = runner();
+    const repo = repoOf({
+      'package.json': pack({ test: 'turbo run test' }),
+      'pnpm-lock.yaml': 'lockfileVersion: 9',
+    });
+    const did = await check(repo, io, undefined, {
+      report: true,
+      verify: 'pnpm typecheck and pnpm --filter @team/web test pass.',
+    });
+    expect(steps.at(-1)?.cmd.slice(-5)).toEqual([
+      '--filter',
+      '@team/web',
+      '--fail-if-no-match',
+      'run',
+      'test',
+    ]);
+    expect(did.ran && did.steps.at(-1)?.name).toBe('pnpm --filter @team/web test');
+  });
+  it('runs the workspace typecheck before the named suite when the task needs both', async () => {
+    const { io, steps } = runner();
+    const repo = repoOf({
+      'package.json': pack({ test: 'turbo run test', typecheck: 'turbo run typecheck' }),
+      'pnpm-lock.yaml': 'lockfileVersion: 9',
+    });
+    const did = await check(repo, io, undefined, {
+      report: true,
+      focused: true,
+      verify: 'pnpm typecheck and pnpm --filter @team/web test pass.',
+    });
+    expect(steps.filter((s) => s.phase === 'check').map((s) => s.cmd.at(-1))).toEqual([
+      'typecheck',
+      'test',
+    ]);
+    expect(did.ran && did.steps.map((s) => s.name)).toEqual([
+      'typecheck',
+      'pnpm --filter @team/web test',
+    ]);
+  });
+  it('prepares local workspace libraries before focused app tests and stops if their build fails', async () => {
+    const repo = repoOf({
+      'package.json': pack({ test: 'turbo run test', build: 'turbo run build' }),
+      'pnpm-lock.yaml': 'lockfileVersion: 9',
+      'pnpm-workspace.yaml': 'packages:\n  - packages/*\n  - apps/*\n',
+      'packages/library/package.json': pack({ build: 'tsc' }),
+      'apps/site/package.json': pack({ test: 'node --test' }),
+    });
+    const { io, steps } = runner({ build: { code: 1, err: 'Library build failed' } });
+    const result = await check(repo, io, undefined, {
+      report: true,
+      focused: true,
+      verify: 'pnpm --filter @team/site test',
+    });
+    expect(result.ran).toBe(false);
+    expect(steps.at(-1)?.cmd.slice(-5)).toEqual([
+      '--filter',
+      './packages/*',
+      'run',
+      '--if-present',
+      'build',
+    ]);
+    expect(steps.at(-1)?.phase).toBe('check');
+  });
+  it('never executes instructions, flags, globs or traversal from verification text', async () => {
+    const { io, steps } = runner();
+    await check(full, io, undefined, {
+      report: true,
+      verify:
+        'npm test -- ../evil.test.ts npm test -- --flag.test.ts npm test -- src/*.test.ts pnpm --filter * test npm test -- a.test.ts;other',
+    });
+    expect(steps).toHaveLength(5);
+  });
+
+  it('reports only the requested suite in a focused run and fails closed on a mismatched runner', async () => {
+    const { io, steps } = runner();
+    const name = 'npm test -- test/site.test.ts';
+    const result = await check(full, io, undefined, {
+      report: true,
+      verify: name + '.',
+      focused: true,
+    });
+    expect(result.ran && result.steps.map((step) => step.name)).toEqual([name]);
+    expect(steps.filter((s) => s.phase === 'check')).toHaveLength(1);
+    const mismatch = await check(full, io, undefined, {
+      report: true,
+      verify: 'pnpm --filter @team/web test',
+      focused: true,
+    });
+    expect(mismatch.ran).toBe(false);
+  });
   it('asks direct Vitest runs for names only when verifying regression tests', async () => {
     const { steps, io } = runner();
     await check(full, io, undefined, { only: ['test'], report: true });

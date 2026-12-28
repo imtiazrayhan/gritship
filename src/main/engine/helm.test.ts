@@ -271,6 +271,267 @@ describe('due', () => {
   });
 });
 
+describe('discovery for repositories on autopilot', () => {
+  const ready = (id: number, more: Partial<Task> = {}) => old(id, { auto: true, ...more });
+  const enable = (root: string, more = {}) =>
+    put(root, 'helm', { on: true, forge: true, beacon: true, content: false, ...more });
+
+  it.each([
+    [0, 1],
+    [1, 3],
+    [2, 3],
+    [3, 6],
+    [5, 6],
+    [6, 24],
+  ])(
+    'schedules from %i eligible tasks after %i hours, ignoring work the agents cannot take',
+    (count, hours) => {
+      const root = projects();
+      enable(root, { starts: [{ task: 6, at: ago(3), ended: true }] });
+      putBoard(root, [
+        ready(1, {
+          forged: change({ pushed: sent, opened: { ok: true, at: ago(1), number: 42 } }),
+        }),
+        ready(2, { forged: { ok: false, at: ago(1), why: 'blocked', detail: null } }),
+        old(3, { outside: { able: true } }),
+        ready(4, { kind: 'content' }),
+        ready(5, { notes: [{ by: 'helm', asks: true, text: 'Which?', at: ago(1) }] }),
+        ready(6),
+        old(7, { initiative: { title: 'Build', acceptance: 'Works.', steps: [7, 8] } }),
+        ready(8),
+        ready(9, { notes: [mine('Wait.')] }),
+        ...Array.from({ length: count }, (_, i) => ready(i + 10)),
+      ]);
+      const helm = known('thing', root, noon);
+      expect(helm.radar.next).toEqual({ ok: true, at: ago(1 - hours) });
+      expect(helm.discovery).toMatchObject({ code: count, content: 1, hours });
+      expect(helm.sentinel).toMatchObject({ mode: 'off' });
+      turnContent('thing', true, root);
+      if (!count) expect(known('thing', root, noon).radar.next).toEqual({ ok: true, at: ago(-2) });
+    },
+  );
+
+  it('rotates after successful scans, backs off on empty results and resets on fresh work', async () => {
+    const root = projects();
+    enable(root, { beacon: false });
+    putBoard(root, olds(8));
+    const seen: string[] = [];
+    const look = async (hour: number, useful = false) => {
+      const at = ago(-hour);
+      return round(
+        'thing',
+        {
+          root,
+          models: both,
+          now: () => new Date(at),
+          same: async () => false,
+          radar: async (name, investigation) => {
+            seen.push(investigation!.area);
+            const tasks = boardOf(name, root).tasks;
+            if (useful) tasks.push(ready(9, { added: at }));
+            putBoard(root, tasks, {
+              ok: true,
+              by: 'claude',
+              at,
+              added: Number(useful),
+              summary: 'Checked.',
+            });
+            return boardOf(name, root);
+          },
+          forge: smith(root).start,
+        },
+        false,
+      );
+    };
+    expect((await look(0)).discovery?.hours).toBe(1);
+    expect((await look(1)).discovery?.hours).toBe(3);
+    await look(3);
+    expect(seen).toHaveLength(2);
+    expect((await look(4)).discovery?.hours).toBe(6);
+    expect((await look(10)).discovery?.hours).toBe(24);
+    await look(33);
+    expect(seen).toHaveLength(4);
+    expect((await look(34, true)).discovery?.hours).toBe(1);
+    await look(35);
+    expect(new Set(seen)).toEqual(
+      new Set(['Product', 'Engineering', 'Growth', 'Conversion', 'Retention', 'Maintenance']),
+    );
+  });
+
+  it('prioritizes the repair that unblocks the most open tasks of equal urgency', () => {
+    const blocked = (id: number, name: string, alone = true) =>
+      ready(id, {
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [
+              { name, ok: false, ...(alone && { alone: true as const }), secs: 1, out: null },
+            ],
+          },
+        }),
+      });
+    const tasks = [
+      ready(1, { repairs: { script: 'test', out: null } }),
+      ready(2, { repairs: { script: 'build', out: null } }),
+      blocked(3, 'test'),
+      blocked(4, 'build'),
+      blocked(5, 'build'),
+      blocked(6, 'test', false),
+      { ...blocked(7, 'test'), closed: { as: 'done' as const, at: ago(0) } },
+    ];
+    expect(pick(tasks)?.id).toBe(2);
+    expect(pick(tasks.map((t) => (t.id === 2 ? { ...t, auto: false } : t)))?.id).toBe(1);
+  });
+
+  it('slows routine code, content and discovery for a shared failure without starving the queue', async () => {
+    const root = projects();
+    enable(root, { content: true });
+    put(root, 'growth', { last: ranAt(1) });
+    const blocked = (id: number) =>
+      ready(id, {
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [{ name: 'test', ok: false, alone: true, secs: 1, out: null }],
+          },
+        }),
+      });
+    const repair = ready(3, { repairs: { script: 'test', out: null } });
+    const pending = [blocked(1), blocked(2), ready(4), ready(5, { kind: 'content' })];
+    putBoard(root, [...pending, repair]);
+    const forge = smith(root);
+    const content = smith(root);
+    const scan = radar(root);
+    const io = {
+      root,
+      now,
+      models: both,
+      forge: forge.start,
+      beacon: async () => beaconOf('thing', root),
+      beaconWork: content.start,
+      radar: scan.start,
+    };
+    const next = known('thing', root, noon);
+    expect(next.discovery).toMatchObject({ code: 1, content: 0, hours: 6, repairUntil: ago(-5) });
+    expect(next.forge.next).toBe(3);
+    expect(next.content?.next).toBeNull();
+    await round('thing', io, false);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([3]);
+    expect(content.got).toEqual([]);
+    expect(scan.names).toEqual([]);
+    const later = known('thing', root, new Date(ago(-5)));
+    expect(later.forge.next).toBe(4);
+    expect(later.content?.next).toBe(5);
+    putBoard(root, [...pending, repair, ready(6, { priority: 'p1' })]);
+    expect(known('thing', root, noon).forge.next).toBe(6);
+    const owner = ready(7, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] });
+    expect(
+      pick([...pending, { ...repair, forged: change() }, owner], [], 'code', [], noon)?.id,
+    ).toBe(7);
+    const deployed = change({
+      pushed: sent,
+      checks: {
+        ran: true,
+        at: ago(0),
+        steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+        left: [],
+      },
+      released: {
+        ...sent,
+        url: 'https://thing.example/',
+        test: 'held',
+        deployment: { at: ago(0), revision: commit },
+      },
+    });
+    expect(pick([...pending, { ...repair, forged: deployed }], [], 'code', [], noon)?.id).toBe(4);
+    putBoard(root, [...pending, { ...repair, closed: { as: 'unwanted', at: ago(0) } }]);
+    expect(known('thing', root, noon).discovery).toMatchObject({ code: 1, content: 1, hours: 3 });
+  });
+
+  it('reviews existing work before discovery and picks a check repair before other work of equal urgency', async () => {
+    const root = projects();
+    enable(root, { beacon: false });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    put(root, 'services', { github: true });
+    putBoard(root, [ready(1), ready(2, { repairs: { script: 'test', out: null } })], null);
+    const order: string[] = [];
+    await round(
+      'thing',
+      {
+        root,
+        now,
+        models: both,
+        same: async () => false,
+        sentinel: async () => {
+          order.push('sentinel');
+        },
+        radar: (name) => {
+          order.push('radar');
+          return radar(root).start(name);
+        },
+        forge: (name, id) => {
+          order.push('forge ' + id);
+          return smith(root).start(name, id);
+        },
+      },
+      false,
+    );
+    expect(order).toEqual(['sentinel', 'radar', 'forge 2']);
+    expect(known('thing', root).sentinel).toMatchObject({
+      mode: 'autonomous',
+      github: true,
+      requirePull: true,
+    });
+  });
+
+  it('keeps the correcting worker on the PR for the rest of this round', async () => {
+    const root = projects();
+    enable(root, { beacon: false, radar: false });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    put(root, 'services', { github: true });
+    putBoard(root, [ready(1)]);
+    const forge = vi.fn(smith(root).start);
+    const sentinel = vi.fn(
+      async (_name: string, allowed: (w: 'forge') => boolean, correcting: (w: 'forge') => void) => {
+        if (allowed('forge')) correcting('forge');
+      },
+    );
+    await round('thing', { root, now, models: both, sentinel, forge }, false);
+    expect(sentinel).toHaveBeenCalledOnce();
+    expect(forge).not.toHaveBeenCalled();
+    await round('thing', { root, now, models: both, sentinel: async () => {}, forge }, false);
+    expect(forge).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks the ready queue if work arrives while comparing scan inputs', async () => {
+    const root = projects();
+    enable(root, { beacon: false });
+    putBoard(root, []);
+    const scan = vi.fn(radar(root).start);
+    await round(
+      'thing',
+      {
+        root,
+        now,
+        models: both,
+        forge: smith(root).start,
+        radar: scan,
+        same: async () => {
+          putBoard(root, [ready(1)]);
+          return false;
+        },
+      },
+      false,
+    );
+    expect(scan).not.toHaveBeenCalled();
+  });
+});
+
 describe('pick', () => {
   const ready = (id: number, more: Partial<Task> = {}) => old(id, { auto: true, ...more });
   const helms = (text: string, asks?: true) => ({
@@ -317,6 +578,8 @@ describe('pick', () => {
       }),
     ).toBeNull();
     expect(available(merged)?.id).toBe(2);
+    const separate = ready(4, { kind: 'content', priority: 'p1' });
+    expect(pick([merged, step, separate], [], 'content', [4])?.id).toBe(2);
     const passed = { ...first, forged: change({ pushed, checks, released }) };
     expect(available(passed)?.id).toBe(2);
     const next = { ...step, closed, forged: merged.forged };
@@ -4418,11 +4681,14 @@ describe('the part of a weekly limit that is left to the owner', () => {
 
     // Nothing is due in this project, so nobody asks, also while the switch of Forge is on.
     const root = projects();
-    putBoard(root, []);
+    putBoard(root, [], ranAt(59 / 60));
     fs.writeFileSync(file(root, 'helm'), JSON.stringify({ on: true, forge: true, rounds: [] }));
     models.mockClear();
     await tick({ ...io, root });
     expect(models).not.toHaveBeenCalled();
+    // With an empty queue the hour boundary now makes Radar due.
+    await tick({ ...io, root, now: () => new Date(noon.getTime() + 60_000) });
+    expect(models).toHaveBeenCalledOnce();
   });
 
   it('asks the tools again when it asked them last before the clock was set back', async () => {

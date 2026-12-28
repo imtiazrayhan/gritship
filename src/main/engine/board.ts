@@ -73,6 +73,7 @@ import { LEFT_OUT, withScope } from './exec';
 import { data, visible } from './fence';
 import { decisionsOf } from './feature';
 import { investigate, pending, preventionBrief, preventionOf, sourceOf } from './prevention';
+import { investigationBrief, type Investigation } from './investigation';
 import { regressionId } from './regression';
 import { browserGuidance } from './journey';
 import { managedKey } from '../../shared/outcomes';
@@ -537,8 +538,13 @@ export function checksOf(value: unknown): Checks | null {
     }
     if (!steps.length) return null;
     const workflow = workflowOf(value['workflow']);
+    const against = value['against'];
+    const head = isRecord(against) && commitName(against.head);
+    const base = isRecord(against) && commitName(against.base);
+    if (against !== undefined && (!head || !base)) return null;
     return {
       ran: true,
+      ...(head && base && { against: { head, base } }),
       ...(workflow && { workflow }),
       at,
       steps: steps.slice(0, 8),
@@ -1248,6 +1254,7 @@ export interface Filer {
 
 /** What a run can get beside what every agent that files tasks gets. */
 export interface Extra {
+  investigation?: Investigation;
   /** What GritShip looks up for the agent before the run. */
   looks?: readonly Look[];
 }
@@ -1275,6 +1282,7 @@ export function request(
   found: readonly Looked[],
   today: Date,
   as?: Filer,
+  investigation?: Investigation,
 ) {
   const web = as?.web === true;
   // On the web a stranger can have a part in every word, whatever was looked up for the job.
@@ -1300,6 +1308,7 @@ export function request(
       tasks.filter((task) => strangers || !task.outside);
   const source = !as && !strangers && project.repo ? pending(tasks) : undefined;
   const observations = !as && !strangers && project.repo ? research(folder, tasks) : undefined;
+  const focus = !as && !strangers && project.repo ? investigation : undefined;
   const prompt = [
     (as?.brief ?? radarBrief.bind(null, !!observations?.flag))(
       project,
@@ -1312,6 +1321,7 @@ export function request(
     ),
     // Only Radar investigates product metrics. Never share them with a web or custom job.
     observations?.prompt ?? '',
+    focus ? investigationBrief(focus, told) : '',
     source ? preventionBrief(source) : '',
     !as && !strangers ? browserGuidance(project, folder) : '',
     !as && !strangers && project.repo
@@ -1335,6 +1345,7 @@ export function request(
     prompt,
     strangers,
     hosts,
+    focus,
     ...(source && { source }),
     ...(observations?.flag && { experiment: observations.flag }),
   };
@@ -1344,13 +1355,44 @@ export function request(
 const roomFor = (tasks: readonly Task[], as?: Filer) =>
   Math.min(roomOf(tasks), as?.most ?? PER_RUN);
 
+/** Link only the findings accepted from this very run. An omitted prerequisite
+ * (for instance, a duplicate on the board) must not start a later step alone. */
+function coordinate(value: unknown, added: Task[], focus: Investigation) {
+  if (!isRecord(value) || !Array.isArray(value.steps) || !value.steps.length) return;
+  const members = (value.steps as unknown[]).map((key) =>
+    typeof key === 'string' && key
+      ? added.find((t) => t.key === keyOf(line(key, 200)) && t.key !== '')
+      : undefined,
+  );
+  const first = members[0];
+  const group = first && initiativeFrom({ ...value, steps: members.map((t) => t?.id) }, first.id);
+  if (
+    first &&
+    group &&
+    members.every(
+      (t) =>
+        t?.auto &&
+        !t.outside &&
+        !managedKey.test(t.key) &&
+        t.evidence &&
+        t.todo &&
+        t.done &&
+        focus[kindOf(t)],
+    )
+  ) {
+    first.initiative = group;
+  } else {
+    for (const task of members) if (task) task.auto = false;
+  }
+}
+
 /** The work of a run: the newest files, one job, and the tasks on the board. */
 async function work(
   project: Project,
   folder: string,
   profile: Profile,
   able: readonly string[],
-  { ask, refresh, looks = [] }: Io & Extra,
+  { ask, refresh, looks = [], investigation }: Io & Extra,
   as?: Filer,
 ): Promise<Ran> {
   const web = as?.web === true;
@@ -1366,7 +1408,7 @@ async function work(
   );
   const before = load(folder);
   if (!before) throw new Error('The file board.json of this project cannot be read.');
-  const { prompt, strangers, hosts, source, experiment } = request(
+  const { prompt, strangers, hosts, source, experiment, focus } = request(
     project,
     folder,
     profile,
@@ -1374,6 +1416,7 @@ async function work(
     found,
     new Date(),
     as,
+    investigation,
   );
   const answer = await ask({
     prompt,
@@ -1389,6 +1432,13 @@ async function work(
                 maxItems: PER_RUN,
               },
               intelligence: intelligenceShape,
+              ...(focus && {
+                initiative: object({
+                  title: text,
+                  acceptance: text,
+                  steps: { type: 'array', items: text, maxItems: PER_RUN },
+                }),
+              }),
               ...(source && { prevention: preventionShape }),
             },
           }
@@ -1464,6 +1514,7 @@ async function work(
     by: answer.by,
     ...(as ? { agent: as.agent } : {}),
   }));
+  if (focus) coordinate(value['initiative'], added, focus);
   if (same && original?.forged?.ok) {
     const linked = finding && added.find((t) => t.key === finding.key);
     const covered = finding && !choose([finding], held, 1).length;
@@ -2085,6 +2136,36 @@ export function checked(
         ? { ...task, forged: { ...task.forged, checks } }
         : not('gone'),
     ),
+  );
+}
+
+/** Replace only the result we started from. Keep every unrelated hold and release decision. */
+export function rechecked(
+  name: string,
+  id: number,
+  at: string,
+  previous: string | undefined,
+  checks: Extract<Checks, { ran: true }>,
+  hold: string,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, id, (task) => {
+      const made = task.forged;
+      if (
+        task.closed ||
+        !made?.ok ||
+        made.at !== at ||
+        made.checks?.at !== previous ||
+        !made.pushed?.ok ||
+        made.pushed.commit !== checks.against?.head ||
+        !made.opened?.ok ||
+        made.opened.end
+      )
+        return not('gone');
+      const held = (made.held ?? []).filter((h) => h.stops !== 'release' || h.said !== hold);
+      return { ...task, forged: { ...made, checks, held } };
+    }),
   );
 }
 
