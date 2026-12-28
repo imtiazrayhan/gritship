@@ -49,6 +49,7 @@ import {
   landing,
   lately,
   narrowed,
+  outlook,
   span,
   summed,
   today,
@@ -250,6 +251,19 @@ export function OverviewScreen({
                   : []),
               ]}
             />
+          )}
+          {!first && known && board && helm?.radar && !anyWorking && (
+            <Panel title="What’s next">
+              <div className="body">
+                <div className="outlook">
+                  {outlook(helm, tasks, project, ai, waits).map(({ place, text }) => (
+                    <a key={text} href={to(project.name, place)}>
+                      {text}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </Panel>
           )}
           <Columns
             wide={

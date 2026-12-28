@@ -4,7 +4,8 @@
 // agent of the owner run as often as the owner chose for it. Helm itself changes only the board.
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
-import { prerequisite } from '../../shared/initiative';
+import { initiativeOf, prerequisite } from '../../shared/initiative';
+import { areas, nextArea, type Area, type Investigation } from './investigation';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
 import type { Objective } from '../../shared/strategy';
@@ -392,17 +393,20 @@ const isDue = (next: Due, now: Date): boolean =>
 type Scouted = Pick<Board, 'tasks' | 'last' | 'room'>;
 
 /**
- * When the next run of Radar is due: a day after the last one, or sooner while few tasks are open.
+ * Read-only projects keep the original open-board cadence.
  * One that Helm left out, at `passed`, counts for that like one that Radar did.
  */
-function scouting({ tasks, last, room }: Scouted, tries: readonly Tries[], passed?: string): Due {
+function scouting(
+  { tasks, last, room }: Scouted,
+  tries: readonly Tries[],
+  passed?: string,
+  hours?: number,
+): Due {
   if (room === 0) return { ok: false, why: 'full' };
-  const open = tasks.filter((task) => !task.closed).length;
-  const hours = open < PACE.few ? PACE.quiet : PACE.stale;
   return after(
     'radar',
     last?.ok && leftOut(last, passed) ? { ...last, at: passed } : last,
-    hours,
+    hours ?? (tasks.filter((task) => !task.closed).length < PACE.few ? PACE.quiet : PACE.stale),
     tries,
   );
 }
@@ -421,10 +425,9 @@ export const due = (
 
 /** When the next run of such an agent is due, as the records on the disk say now. */
 const NEXT: Record<
-  Timer,
-  (name: string, root: string, saved: Pick<Saved, 'tries' | 'passed'>) => Due
+  Exclude<Timer, 'radar'>,
+  (name: string, root: string, saved: Pick<Saved, 'tries'>) => Due
 > = {
-  radar: (name, root, { tries, passed }) => scouting(boardOf(name, root), tries, passed),
   beacon: (name, root, { tries }) =>
     boardOf(name, root).room === 0
       ? { ok: false, why: 'full' }
@@ -468,6 +471,59 @@ interface Start {
 /** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
 const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === 'later');
 
+function eligible(tasks: readonly Task[], starts: readonly Start[], kind: TaskKind) {
+  const unheard = waiting(tasks);
+  return tasks.filter(
+    (task) =>
+      !task.closed &&
+      task.auto &&
+      !task.outside &&
+      kindOf(task) === kind &&
+      untouched(task.forged) &&
+      prerequisite(tasks, task.id) === null &&
+      !unheard.includes(task) &&
+      !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
+      // A deleted board can reuse the number of an earlier task.
+      !starts.some(
+        (one) => one.ended && one.task === task.id && Date.parse(one.at) >= Date.parse(task.added),
+      ),
+  );
+}
+
+function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
+  const on = field === 'forge' ? saved.forge : saved.beacon && saved.content;
+  return on && !stopOf(field, saved.tries, madeSince(tasks, field));
+}
+
+function discovery(project: Project, board: Scouted, saved: Saved, focus: Objective) {
+  const { tasks, last } = board;
+  const workers = {
+    code: enabled(saved, tasks, 'forge'),
+    content: enabled(saved, tasks, 'content'),
+  };
+  if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
+  const code = eligible(tasks, saved.starts, 'code');
+  const content = eligible(tasks, saved.contentStarts ?? [], 'content');
+  const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
+  const normal = !count ? 1 : count <= 2 ? 3 : count <= PACE.few ? PACE.quiet : PACE.stale;
+  // A manual run supersedes the scheduled scan. An unsuccessful attempt follows
+  // the usual retry policy and never advances the rotation.
+  const misses =
+    saved.scan && (last?.at === saved.scan.at || last?.ok === false) ? saved.scan.misses : 0;
+  const floor = misses >= 4 ? PACE.stale : misses === 3 ? PACE.quiet : misses === 2 ? 3 : 1;
+  const area = nextArea(focus, saved.scan?.area);
+  return {
+    investigation: { area, ...workers, since: saved.scan?.at },
+    summary: {
+      area,
+      code: code.length,
+      content: content.length,
+      hours: Math.max(normal, floor),
+      misses,
+    },
+  };
+}
+
 /**
  * The task that Helm gives Forge (`code`) or Beacon (`content`) next, or null when none fits. It
  * is the most important open task of that kind that the agent could do alone and has not worked
@@ -483,22 +539,7 @@ export function pick(
   kind: TaskKind = 'code',
   preferred: readonly number[] = [],
 ): Task | null {
-  const unheard = waiting(tasks);
-  const fit = tasks.filter(
-    (task) =>
-      task.auto &&
-      kindOf(task) === kind &&
-      prerequisite(tasks, task.id) === null &&
-      !task.closed &&
-      untouched(task.forged) &&
-      !unheard.includes(task) &&
-      !task.notes?.findLast((note) => note.by === 'helm')?.asks &&
-      // The numbers begin anew when the owner deletes board.json. A start that is older than
-      // the task was for another task.
-      !starts.some(
-        (one) => one.ended && one.task === task.id && Date.parse(one.at) >= Date.parse(task.added),
-      ),
-  );
+  const fit = eligible(tasks, starts, kind);
   // A task that no AI could work on goes behind the ones that were never tried, the oldest try
   // first. So one task that no AI can do does not hold up the others.
   const tried = (task: Task) => (task.forged ? Date.parse(task.forged.at) : 0);
@@ -507,8 +548,14 @@ export function pick(
     const i = preferred.indexOf(task.id);
     return i < 0 ? preferred.length : i;
   };
+  const continuation = (t: Task) =>
+    t.repairs ? 0 : (initiativeOf(tasks, t.id)?.steps.indexOf(t.id) ?? 0) > 0 ? 1 : 2;
   const order = (a: Task, b: Task) =>
-    tried(a) - tried(b) || a.priority.localeCompare(b.priority) || rank(a) - rank(b) || a.id - b.id;
+    tried(a) - tried(b) ||
+    a.priority.localeCompare(b.priority) ||
+    continuation(a) - continuation(b) ||
+    rank(a) - rank(b) ||
+    a.id - b.id;
   return fit.sort(order)[0] ?? null;
 }
 
@@ -585,6 +632,7 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
+  scan?: { at: string; area: Area; misses: number };
   allocation?: Allocation;
   budget?: boolean;
   runs?: Runs;
@@ -794,8 +842,13 @@ function load(folder: string): Saved {
     .filter((start) => start !== null);
   const allocation = allocationOf(saved.allocation);
   const runs = saved.runs;
+  const scan = saved.scan;
+  const area = isRecord(scan) ? areas.find((a) => a === scan.area) : undefined;
   const quiet = quietOf(saved['quiet']);
   return {
+    ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
+      ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
+      : {}),
     ...(allocation ? { allocation } : {}),
     ...(saved.budget === false ? { budget: false } : {}),
     ...(isRecord(runs) &&
@@ -999,7 +1052,7 @@ export interface Io {
   /** Gives the job to the first model that can do it. */
   ask: (job: Job) => Promise<Answer>;
   /** Has Radar run once for a project, and returns the board after it. */
-  radar: (name: string) => Promise<Board>;
+  radar: (name: string, investigation?: Investigation) => Promise<Board>;
   /** Has Beacon run once for a project, and returns what is known of Beacon after it. */
   beacon: (name: string) => Promise<Beacon>;
   /** Has Beacon work on one content task of a project, and returns how that went. */
@@ -1010,13 +1063,17 @@ export interface Io {
   agent: (name: string, id: number) => Promise<Agents>;
   /** Asks GitHub what became of the pull requests of a project. */
   pulls: (name: string) => Promise<unknown>;
-  sentinel: (name: string, automatic: (worker?: 'forge' | 'beacon') => boolean) => Promise<unknown>;
+  sentinel: (
+    name: string,
+    automatic: (worker?: 'forge' | 'beacon') => boolean,
+    correcting: (worker: 'forge' | 'beacon') => void,
+  ) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
   mend: (name: string, id: number) => Promise<Forging>;
   /** True when a run of Radar would get nothing that the last one did not get. It asks no AI. */
-  same: (name: string) => Promise<boolean>;
+  same: (name: string, investigation?: Investigation) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -1184,8 +1241,7 @@ async function giveTask(
   // had the project read again while Helm dealt with the rest.
   const next = () => {
     const saved = load(folder);
-    const enabled = kind === 'content' ? saved.beacon && saved.content : saved.forge;
-    if (!saved.on || !enabled || !project.repo) return null;
+    if (!saved.on || !project.repo) return null;
     const busy =
       kind === 'content'
         ? (beaconOf(project.name, io.root).work?.task ?? null) !== null
@@ -1195,7 +1251,7 @@ async function giveTask(
     if (!force && pause(saved.rounds, io.now(), roundField)) return null;
     const starts = kind === 'content' ? (saved.contentStarts ?? []) : saved.starts;
     const { tasks } = boardOf(project.name, io.root);
-    if (stopOf(roundField, saved.tries, madeSince(tasks, roundField))) return null;
+    if (!enabled(saved, tasks, roundField)) return null;
     const cut = cutOff(folder, tasks, starts, kind);
     const profile = profileOf(folder);
     const planned = profile && priorities(folder, tasks, profile, io.now());
@@ -1460,10 +1516,37 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   const waits = async (tools = ableIn(project, folder)) =>
     (!force && (await saves(io, (now) => heldRun(tools, now)))) || ended();
   /** When a run of Beacon or Signal is due, where its switch is on. */
-  const next = (which: Timer) => {
+  const next = (which: Exclude<Timer, 'radar'>) => {
     const saved = load(folder);
     return saved[which] ? NEXT[which](name, io.root, saved) : null;
   };
+  let correcting: 'forge' | 'beacon' | undefined;
+  // The passive status poll never gains write access. Only a scheduled
+  // round can authorize unattended work, subject to the same plan limits.
+  if (!force && project.repo && policy(folder).mode !== 'off' && services(folder).github) {
+    await step('helm', async () => {
+      const allowed = (worker?: 'forge' | 'beacon') => {
+        const current = load(folder);
+        return (
+          current.on &&
+          !rests(current, io.now()) &&
+          !ended() &&
+          (!worker ||
+            enabled(
+              current,
+              boardOf(name, io.root).tasks,
+              worker === 'forge' ? 'forge' : 'content',
+            ))
+        );
+      };
+      if (!allowed() || (await saves(io, heldTask))) return null;
+      return io
+        .sentinel(name, allowed, (worker) => {
+          correcting = worker;
+        })
+        .catch((error: unknown) => console.error('sentinel:', reason(error)));
+    });
+  }
   const strategy = priorities(folder, boardOf(name, io.root).tasks, profile, io.now()).strategy;
   const order: Timer[] = strategy.budget?.on
     ? strategy.budget.discovery.map(({ name }) =>
@@ -1481,16 +1564,58 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   for (const who of order) {
     if (who === 'radar') {
       const scouted = await takes('radar', async () => {
-        const board = boardOf(name, io.root);
-        const { radar, tries, passed } = load(folder);
-        if (!radar || board.running || !due(board, io.now(), tries, passed)) return null;
-        if (await waits()) return null;
-        if (!force && (await io.same(name))) {
+        const ready = () => {
+          const board = boardOf(name, io.root);
+          const saved = load(folder);
+          if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
+            return null;
+          const plan = discovery(project, board, saved, strategy.focus);
+          const due = scouting(board, saved.tries, saved.passed, plan?.summary.hours);
+          return isDue(due, io.now()) ? { plan, at: board.last?.at } : null;
+        };
+        const before = ready();
+        if (!before || (await waits())) return null;
+        const study = before.plan?.investigation;
+        const same = !force && (await (study ? io.same(name, study) : io.same(name)));
+        // The owner may have run Radar or a worker may have received new work
+        // during the plan check or git fetch.
+        const current = ready();
+        if (!current || current.at !== before.at) return null;
+        const { plan } = current;
+        if (
+          same &&
+          study?.area === plan?.investigation.area &&
+          study?.code === plan?.investigation.code &&
+          study?.content === plan?.investigation.content
+        ) {
           save(folder, { ...load(folder), passed: io.now().toISOString() });
           return null;
         }
-        if (ended()) return null;
-        return attempt('radar', project, folder, io, async () => (await io.radar(name)).last);
+        const ran = await attempt(
+          'radar',
+          project,
+          folder,
+          io,
+          async () => (await io.radar(name, plan?.investigation)).last,
+        );
+        if (ran?.ok && plan) {
+          const after = boardOf(name, io.root);
+          if (after.last?.at === ran.at) {
+            const saved = load(folder);
+            const useful = (['code', 'content'] as const).some(
+              (kind) =>
+                plan.investigation[kind] &&
+                eligible(
+                  after.tasks,
+                  kind === 'code' ? saved.starts : (saved.contentStarts ?? []),
+                  kind,
+                ).some((t) => t.added === ran.at),
+            );
+            const misses = useful ? 0 : Math.min(4, plan.summary.misses + 1);
+            save(folder, { ...saved, scan: { at: ran.at, area: plan.investigation.area, misses } });
+          }
+        }
+        return ran;
       });
       tell({ radar: scouted });
       radar = begun(scouted, boardOf(name, io.root).last);
@@ -1516,8 +1641,9 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   // Last, so Forge (code) and Beacon (content) get the board as Helm and the scanners left it.
   // Dispatch both concurrently so Beacon content creation never waits while Forge works on code.
   const after = load(folder);
-  const wantForge = after.forge;
+  const wantForge = after.forge && correcting !== 'forge';
   const wantContent =
+    correcting !== 'beacon' &&
     after.beacon &&
     after.content &&
     project.repo !== null &&
@@ -1549,29 +1675,6 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       : null;
   const forge = dispatched?.forge ?? null;
   const content = dispatched?.content ?? null;
-  // The passive status poll never gains write access. Only a scheduled
-  // round can authorize unattended work, subject to the same plan limits.
-  if (!force && project.repo && policy(folder).mode !== 'off' && services(folder).github) {
-    await step('helm', async () => {
-      const allowed = (worker?: 'forge' | 'beacon') => {
-        const current = load(folder);
-        return (
-          current.on &&
-          !rests(current, io.now()) &&
-          !ended() &&
-          (worker === 'forge'
-            ? current.forge
-            : worker === 'beacon'
-              ? current.beacon && !!current.content
-              : true)
-        );
-      };
-      if (!allowed() || (await saves(io, heldTask))) return null;
-      return io
-        .sentinel(name, allowed)
-        .catch((error: unknown) => console.error('sentinel:', reason(error)));
-    });
-  }
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge && !content) return;
   keep(
     folder,
@@ -1605,9 +1708,12 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     quiet,
     asks,
   } = saved;
-  const { tasks, last } = boardOf(project.name, root);
+  const board = boardOf(project.name, root);
+  const { tasks, last } = board;
   const profile = profileOf(folder);
   const planned = profile ? priorities(folder, tasks, profile, now) : null;
+  const scan = discovery(project, board, saved, planned?.strategy.focus ?? 'Build')?.summary;
+  const sentinel = project.repo && policy(folder);
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;
   const next = project.repo
@@ -1662,7 +1768,12 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
     ...(leftOut(last, saved.passed) ? { passed: saved.passed } : {}),
     waits: waiting(tasks).map((task) => task.id),
     rounds,
-    radar: { on: radar, next: limited(NEXT.radar(project.name, root, saved)) },
+    ...(scan && { discovery: scan }),
+    ...(sentinel &&
+    (sentinel.mode !== 'off' || tasks.some((t) => t.forged?.ok && t.forged.opened?.ok))
+      ? { sentinel: { ...sentinel, github: services(folder).github } }
+      : {}),
+    radar: { on: radar, next: limited(scouting(board, tries, saved.passed, scan?.hours)) },
     beacon: { on: beacon, next: limited(NEXT.beacon(project.name, root, saved)) },
     signal: { on: signal, next: limited(NEXT.signal(project.name, root, saved), ['claude']) },
     agents: duesOf(project.name, root, tries).map((one) => ({ ...one, next: limited(one.next) })),
@@ -1716,16 +1827,17 @@ function whole(io: Partial<Io>): Io {
     root,
     models: readers,
     ask: live('helm'),
-    radar: (project) => radar(project, { root }),
+    radar: (project, investigation) => radar(project, { root, investigation }),
     beacon: (project) => runBeacon(project, { root }),
     beaconWork: (project, id) => workContent(project, id, { root }),
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
-    sentinel: (project, automatic) => reviewPulls(project, { root, automatic }),
+    sentinel: (project, automatic, correcting) =>
+      reviewPulls(project, { root, automatic, correcting }),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
-    same: (project) => unchanged(project, { root }),
+    same: (project, investigation) => unchanged(project, { root, investigation }),
     now: () => new Date(),
     ...io,
   };

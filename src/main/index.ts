@@ -121,6 +121,7 @@ import { list, remove as removeProject } from './engine/project';
 import { outcomes } from './engine/outcomes';
 import { pulse } from './engine/pulse';
 import { radar } from './engine/radar';
+import type { Investigation } from './engine/investigation';
 import { choose, known as releaseOf, setUrl, turn as turnRelease } from './engine/release';
 import { site } from './engine/seo';
 import { known as servicesOf, turnGithub, turnGmail, turnSpeed } from './engine/services';
@@ -531,7 +532,8 @@ const startAgent = (name: unknown, id: unknown) =>
   runAgent(name, id, { inbox: (terms) => readMail(terms, vault) });
 
 /** Has Radar run, for the page or for Helm, with what measures the live page for it. */
-const startRadar = (name: unknown) => radar(name, { measure, journey: checks.scheduled });
+const startRadar = (name: unknown, investigation?: Investigation) =>
+  radar(name, { measure, journey: checks.scheduled, investigation });
 
 /** Looks which DNS records the sender lacks. It is advice, so a look that fails says nothing. */
 const lookAtMail = (project?: unknown) => checkedMail({ project }).catch(() => []);

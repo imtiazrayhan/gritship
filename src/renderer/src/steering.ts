@@ -37,9 +37,9 @@ export const timed = (helm: Pick<Helm, (typeof TIMERS)[number] | 'agents'>): str
 const runners = (others: readonly string[], radar: boolean) =>
   either([...(radar ? ['Radar'] : []), ...others]);
 
-/** The age at which a run of Radar is due. */
-const aged = (pace: Pace): string =>
-  `${pace.stale} hours old, or ${pace.quiet} hours old while fewer than ${pace.few} tasks are open`;
+/** The full thresholds and fallback are shown before enabling scans. */
+const scans = (pace: Pace): string =>
+  `Radar scans every 1 to ${pace.stale} hours based on ready work. It slows down after repeated scans find none.`;
 
 /** What follows when a run fails that Helm started. */
 const retried = (pace: Pace): string =>
@@ -48,7 +48,7 @@ const retried = (pace: Pace): string =>
 /** What Helm does, said under its name. `radar` is true when it has Radar run. */
 export function duty(pace: Pace, radar = true): string {
   const runs = radar
-    ? `It has Radar run when the last run is ${aged(pace)}.`
+    ? scans(pace)
     : 'It does not have Radar run, because the switch for that is off.';
   return `Helm leads the other agents. It reads what you write under a task and the tasks that you add, does on the board what you ask for, and answers under the task. ${runs} ${retried(pace)} Helm changes only the board, and nothing of your product.`;
 }
@@ -119,8 +119,8 @@ export function routine(
   ];
   if (which === 'radar') {
     return [
-      `${has} Radar run when its last run is ${aged(pace)}, and when it never ran. ${retried(pace)}`,
-      'Radar then works as it does after a press on its button. An AI looks at the product as it is now, and Radar adds what is worth doing to the list of tasks. It changes nothing of the product.',
+      `${has} Radar run at its first opportunity. With automatic code or content work on, Radar waits 1 hour for an empty queue, 3 hours for 1–2 ready tasks, ${pace.quiet} hours for 3–${pace.few} and ${pace.stale} hours for more. Scans that find no ready work slow the pace. Otherwise it waits ${pace.stale} hours, or ${pace.quiet} hours with fewer than ${pace.few} open tasks. ${retried(pace)}`,
+      'Radar rotates through product, engineering, growth, conversion, retention and maintenance. It can group related tasks into an initiative with a shared goal. A scan only changes the board.',
       ...files('Radar'),
     ];
   }
@@ -565,8 +565,8 @@ export const further = ({ on, url }: Release): string =>
 export function cadence(which: Timer, pace: Pace): { title: string; words: string } {
   if (which === 'radar') {
     return {
-      title: `Run every ${pace.stale === 24 ? 'day' : `${pace.stale} hours`}`,
-      words: `Helm starts Radar when its last run is ${aged(pace)}.`,
+      title: 'Find work automatically',
+      words: scans(pace),
     };
   }
   if (which === 'beacon') {

@@ -98,6 +98,7 @@ interface Io {
   look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
   /** Supplied only by Helm. Re-read switches after each wait. */
   automatic: (worker?: Worker) => boolean;
+  correcting: (worker: Worker) => void;
 }
 
 function requested(value: unknown): value is Request {
@@ -226,6 +227,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         throw new Error('This change cannot be corrected automatically.');
       busy.set(folder, 'Requesting changes on #' + pr.number);
       item.attempts++;
+      io.correcting?.(task.worker);
       log(
         state,
         pr,
@@ -237,8 +239,31 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         task.id,
         {
           head: pr.head,
-          found: item.review.findings,
-          allowed: () => active(task.worker) && (!automatic || policy(folder).requirePull),
+          ...(pr.merge === 'conflicts' && { base: pr.base }),
+          found: [
+            ...(pr.merge === 'conflicts'
+              ? [
+                  'Resolve the text conflict, keeping the current default branch changes and the intended behavior of this task.',
+                ]
+              : []),
+            ...(pr.ci === 'failed'
+              ? [
+                  'GitHub CI failed for this revision. Fix only a cause you can verify in this change. Do not weaken checks. If the cause is unclear, report the blocker.',
+                ]
+              : []),
+            ...item.review.findings,
+          ],
+          allowed: () => {
+            if (!active(task.worker)) return false;
+            if (!automatic) return true;
+            const current = release(folder);
+            return (
+              policy(folder).requirePull &&
+              current.on &&
+              current.url === before.url &&
+              !current.script
+            );
+          },
         },
         { root },
       );
@@ -310,6 +335,16 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const rows = await remote.list();
     check();
     const all = tasks();
+    // Spend the bounded review batch on changes that unblock the team first.
+    if (io.automatic) {
+      const rank = (pr: Remote) => {
+        const task = linked(pr, all);
+        if (!task) return 3;
+        if (task.repairs) return 0;
+        return initiativeOf(all, task.id) ? 1 : 2;
+      };
+      rows.sort((a, b) => rank(a) - rank(b) || a.number - b.number);
+    }
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
     const absent = new Map(state.absent?.map((item) => [item.number, item]));
     state.pulls = rows.map((pr) => {

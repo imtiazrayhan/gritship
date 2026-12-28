@@ -242,6 +242,93 @@ afterEach(() => {
 });
 
 describe('run', () => {
+  it('asks for a final check of the shared goal only after all steps have shipped and passed checks', async () => {
+    const root = projects();
+    const at = done.at;
+    const investigation = { area: 'Growth', code: true, content: false } as const;
+    const merged = change({
+      pushed: { ok: true, at, base: 'main', commit: 'a'.repeat(40) },
+      opened: { ok: true, at, number: 3, end: { as: 'merged', at } },
+      checks: { ran: true, at, left: [], steps: [{ name: 'test', ok: true, secs: 2, out: null }] },
+    });
+    const first = old(1, {
+      closed: done,
+      forged: merged,
+      initiative: {
+        title: 'Signup',
+        acceptance: 'Each user can confirm their account.',
+        steps: [1, 2],
+      },
+    });
+    const scan = async (second: Task, since?: string) => {
+      putBoard(root, { tasks: [first, second], last: null });
+      const ai = tools(found([]));
+      await run('thing', {
+        root,
+        models: both,
+        refresh: git().refresh,
+        ask: ai.ask,
+        investigation: { ...investigation, since },
+      });
+      return ai.jobs[0]?.prompt;
+    };
+    const step = old(2, { closed: done, forged: merged });
+    expect(await scan(old(2, { closed: done }))).not.toContain('Each user can confirm');
+    expect(await scan(step)).toContain('Each user can confirm');
+    expect(await scan(step, at)).not.toContain('Each user can confirm');
+  });
+
+  it('links only new steps by key, in dependency order even when priorities reorder them', async () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1)], last: null });
+    const ai = tools({
+      ...found([
+        { ...link(), kind: 'code', priority: 'p3' },
+        { ...audience(), kind: 'content', auto: true, priority: 'p2' },
+      ]),
+      initiative: {
+        title: 'First visit',
+        acceptance: 'Readers can get started.',
+        steps: [link().key, audience().key],
+      },
+    });
+    await run('thing', {
+      root,
+      models: both,
+      refresh: git().refresh,
+      ask: ai.ask,
+      investigation: { area: 'Product', code: true, content: true },
+    });
+    expect(ai.jobs[0]?.prompt).toContain('Investigation: Product');
+    expect(ai.jobs[0]?.schema.properties?.initiative).toBeDefined();
+    expect(known('thing', root).tasks[2]?.initiative).toEqual({
+      title: 'First visit',
+      acceptance: 'Readers can get started.',
+      steps: [3, 2],
+    });
+  });
+
+  it('cannot enlist old tasks or run orphan steps after a prerequisite was filtered out', async () => {
+    const root = projects();
+    putBoard(root, { tasks: [old(1, { ...link(), priority: 'p2' })], last: null });
+    const ai = tools({
+      ...found([
+        { ...link(), kind: 'code' },
+        { ...audience(), kind: 'content', auto: true },
+      ]),
+      initiative: { title: 'Start', acceptance: 'Works.', steps: [link().key, audience().key] },
+    });
+    const board = await run('thing', {
+      root,
+      models: both,
+      refresh: git().refresh,
+      ask: ai.ask,
+      investigation: { area: 'Conversion', code: true, content: true },
+    });
+    expect(board.tasks[0]?.initiative).toBeUndefined();
+    expect(board.tasks[1]?.auto).toBe(false);
+  });
+
   it('keeps an evidence-backed code defect through a saved Radar run', async () => {
     const root = projects();
     const ai = tools(
@@ -3795,7 +3882,10 @@ describe('root cause prevention', () => {
       ask: ai.ask,
       refresh: git().refresh,
       looks: [outside],
+      investigation: { area: 'Engineering', code: true, content: false },
     });
+    expect(ai.jobs[0]?.prompt).not.toContain('Investigation: Engineering');
+    expect(ai.jobs[0]?.schema.properties?.initiative).toBeUndefined();
     expect(ai.jobs[0]?.prompt).not.toContain('verified fix');
     expect(board.tasks).toHaveLength(1);
     expect(pending(board.tasks)?.id).toBe(1);

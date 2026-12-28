@@ -90,6 +90,14 @@ it('explains why a PR waits and leaves writes out of review only and blocked row
   expect(draw({ github: false })).toContain('settings?tab=connections">Mail &amp; services</a>');
   expect(draw({ pulls: [] })).toContain('No open pull requests.');
 });
+it('shows a repair for CI and conflicts even when the reader found nothing', () => {
+  for (const issue of [{ ci: 'failed' }, { merge: 'conflicts' }] as const) {
+    const html = draw({}, { ...issue, canFix: true, task: { id: 4, worker: 'forge' } });
+    expect(html).toContain('Needs fixes');
+    expect(html).toContain('Send to Forge for fixes');
+    expect(html).not.toContain('Squash and merge');
+  }
+});
 it('offers fixes to the right worker for the linked task and escapes findings', () => {
   const row: Partial<Entry> = {
     review: { ...pr.review!, findings: ['<script>bad()</script>'] },

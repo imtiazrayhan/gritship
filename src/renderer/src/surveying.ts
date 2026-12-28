@@ -4,14 +4,15 @@ import type { Entry } from '../../shared/activity';
 import type { AiState } from '../../shared/ai';
 import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
+import { prerequisite } from '../../shared/initiative';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
 import { working, type Facts, type Said, type State } from './desk';
 import { currentLocale } from './locale';
-import { clock } from './planning';
+import { clock, moment as scheduled } from './planning';
 import { blocked, follows, promise, READING } from './reading';
-import { whoIs, type Who } from './route';
+import { whoIs, type Place, type Who } from './route';
 import { failedFor, held, LIMIT, resting, UNTIL } from './steering';
 import { again, isToday, numbered as named, result, soon, when } from './telling';
 
@@ -162,6 +163,130 @@ export function gives({ on, forge, pace }: Pick<Helm, 'on' | 'forge' | 'pace'>):
 
 /** Tasks by their numbers, with the first ones named and the rest counted. */
 export const numbered = (ids: readonly number[]): string => named(ids, 4);
+
+/** The same due time and eligible work that Helm sees. A hold takes precedence
+ * over the clock, even when the scan is already overdue. */
+export function outlook(
+  helm: Helm,
+  tasks: readonly Task[],
+  project: Project,
+  ai: AiState,
+  waits: readonly { task: Task; stands: Standing }[],
+  now = new Date(),
+) {
+  const lines: { place: Place; text: string }[] = [];
+  const agent = (who: Who, text: string) => lines.push({ place: { on: 'agent', who }, text });
+  const { radar, discovery, forge, content, saves } = helm;
+  const until = resting(helm);
+  const stop = blocked(project, ai);
+  if (!helm.on) agent('helm', 'Autopilot is paused.');
+  else if (until) agent('helm', 'Quiet hours until ' + until + '.');
+  else if (helm.strain) agent('helm', 'Helm waits ' + UNTIL[helm.strain] + '.');
+  else if (saves)
+    agent('helm', LIMIT + (saves.until ? ' to reset on ' + scheduled(saves.until) : '') + '.');
+  else if (stop) agent('helm', stop);
+  else {
+    if (helm.waits.length)
+      agent('helm', 'Helm will read your notes on ' + numbered(helm.waits) + '.');
+    if (project.repo) {
+      for (const [who, worker, name, kind, count] of [
+        ['forge', forge, 'Forge', 'code', discovery?.code],
+        ['beacon', content, 'Beacon', 'content', discovery?.content],
+      ] as const) {
+        if (!worker) continue;
+        if (!worker.on) {
+          const off = who === 'forge' ? 'automatic coding' : 'automatic writing';
+          if (count)
+            agent(
+              who,
+              `${count} ${kind} ${count === 1 ? 'task is' : 'tasks are'} ready, but ${off} is off.`,
+            );
+          else if (worker.next !== null || who === 'forge')
+            agent(who, `${name} is off for ${kind} tasks.`);
+        } else if (worker.stopped) agent(who, `${name} stopped after ${helm.pace.tries} failures.`);
+        else if (held(worker)) agent(who, `${name} is waiting for the weekly limit to reset.`);
+        else if (worker.again) agent(who, `${name} can retry at ${clock(worker.again)}.`);
+        else if (worker.next === null) agent(who, `${name} has no ready ${kind} tasks.`);
+        else
+          lines.push({
+            place: { on: 'task', id: worker.next },
+            text: `${name} has task #${worker.next} next.`,
+          });
+      }
+    }
+    const { next } = radar;
+    if (!radar.on) agent('radar', 'Automatic Radar scans are off.');
+    else if (!next.ok)
+      agent(
+        'radar',
+        next.why === 'full'
+          ? 'Radar is waiting because the board is full.'
+          : 'Radar stopped after repeated scans failed.',
+      );
+    else if (next.saves) agent('radar', 'Radar is waiting for the weekly limit to reset.');
+    else {
+      const at = next.at ? Date.parse(next.at) - now.getTime() : 0;
+      const when =
+        !next.at || at <= 0
+          ? 'now'
+          : at < 3_600_000
+            ? soon(next.at, now).toLowerCase()
+            : 'on ' + scheduled(next.at);
+      const topic = discovery ? discovery.area + ' ' : '';
+      const delay =
+        discovery && discovery.misses >= 2
+          ? ` Helm slowed down after ${discovery.misses} scans without ready work.`
+          : '';
+      agent('radar', `Radar’s next ${topic}scan is due ${when}.` + delay);
+    }
+  }
+  const pulls = tasks.filter(
+    (t) => !t.closed && t.forged?.ok && t.forged.opened?.ok && !t.forged.opened.end,
+  );
+  if (pulls.length) {
+    const policy = helm.sentinel;
+    const manual = pulls.filter(
+      ({ forged }) =>
+        !forged?.ok ||
+        !forged.opened?.ok ||
+        !forged.pushed?.ok ||
+        forged.opened.routed !== forged.pushed.commit,
+    ).length;
+    let reason = '';
+    if (policy?.mode === 'off') reason = 'Sentinel is off';
+    else if (policy && !policy.github) reason = 'GitHub is off';
+    else if (policy?.mode === 'review') reason = 'Review only';
+    else if (policy?.mode === 'assisted') reason = 'You decide when to merge';
+    else if (policy && !policy.requirePull) reason = 'PR routing is off';
+    else if (policy && manual)
+      reason = manual === 1 ? '1 needs manual review' : manual + ' need manual review';
+    const count = pulls.length === 1 ? '1 open pull request' : pulls.length + ' open pull requests';
+    lines.push({ place: { on: 'pulls' }, text: reason ? count + ' · ' + reason : count });
+  }
+  for (const [kind, one, plural] of KINDS) {
+    const matches = waits.filter(
+      ({ task, stands }) => stands.kind === kind && !pulls.includes(task),
+    );
+    if (!matches.length) continue;
+    const label = one.replace(/^a /, '');
+    lines.push({
+      place:
+        matches.length === 1
+          ? { on: 'task', id: matches[0]!.task.id }
+          : { on: 'tasks', tab: 'waiting' },
+      text: matches.length + ' ' + (matches.length === 1 ? label : plural),
+    });
+  }
+  const waiting = tasks.find((t) => !t.closed && prerequisite(tasks, t.id) !== null);
+  if (waiting) {
+    const id = prerequisite(tasks, waiting.id)!;
+    lines.push({
+      place: { on: 'task', id },
+      text: `Task #${waiting.id} needs verification of #${id}.`,
+    });
+  }
+  return lines;
+}
 
 /** The changes that rest at one point, under their number. One alone is said in full. */
 export function rests(all: readonly { task: Task; stands: Pick<Standing, 'kind'> }[]): string {

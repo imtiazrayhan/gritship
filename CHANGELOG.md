@@ -4,6 +4,16 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- When the team is idle, **What’s next** in Overview explains the next scan, worker settings, holds, open pull requests and decisions.
+- Radar rotates through six areas of the product. Helm can link related findings into an initiative, assign its steps to Forge and Beacon, and ask Radar to check the shared goal after the steps ship.
+
+### Changed
+
+- Helm schedules Radar every 1, 3, 6 or 24 hours based on the tasks enabled workers can start. It slows down after scans find no ready work. Earlier scans can use more of your AI plan.
+- On scheduled rounds, Sentinel reviews existing PRs before discovery. Eligible corrections now include failed CI and simple text conflicts. Each new revision still needs fresh checks and review.
+
 ## 0.8.0 - 2026-12-27
 
 ### Added

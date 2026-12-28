@@ -70,23 +70,21 @@ export function entry(
     if (!policy.requirePull || !release.on || !release.url || release.script)
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
   }
+  const correction =
+    review && (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts');
   const canFix = !!(
-    review?.findings.length &&
+    correction &&
     task?.auto &&
     !task.outside &&
     made?.ok &&
     !made.cleared &&
     !blockers.length &&
     attempts < 2 &&
-    pr.merge !== 'conflicts' &&
     pr.approval !== 'changes'
   );
-  if (review?.findings.length)
-    blockers.push(
-      attempts >= 2
-        ? 'Two corrections attempted. Review the remaining findings.'
-        : 'Resolve the review findings before merging.',
-    );
+  if (correction && attempts >= 2)
+    blockers.push('Two corrections attempted. Review the remaining findings.');
+  else if (review?.findings.length) blockers.push('Resolve the review findings before merging.');
   if (pr.ci !== 'passed')
     blockers.push(
       { pending: 'Waiting for CI.', failed: 'CI failed.', missing: 'No CI checks reported.' }[

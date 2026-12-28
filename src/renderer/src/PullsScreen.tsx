@@ -17,7 +17,7 @@ const help: Record<Mode, string> = {
   assisted:
     'Sentinel reviews open PRs. You decide when to request a fix or merge a reviewed commit.',
   autonomous:
-    'Helm can request up to two fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Helm can request up to two fixes for review findings, failed CI or text conflicts and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -26,7 +26,7 @@ type Controls = { name: string; send: (cmd: Command) => void; locked: boolean };
 const status = (pr: Entry) => {
   if (pr.held) return 'On hold';
   if (pr.draft) return 'Draft';
-  if (pr.review?.findings.length) return 'Needs fixes';
+  if (pr.canFix || pr.review?.findings.length) return 'Needs fixes';
   if (!pr.review && !pr.problem) return 'Queued';
   if (pr.blockers.length) return 'Blocked';
   return 'Ready';

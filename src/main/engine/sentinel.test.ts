@@ -354,6 +354,83 @@ describe('Sentinel', () => {
     expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, found: ['Broken URL.'] });
     expect(remote.merge).not.toHaveBeenCalled();
   });
+  it.each(['ci', 'conflict'] as const)(
+    'sends a reviewed %s failure back to its worker within the same correction limit',
+    async (why) => {
+      const { io, root, remote, auto, run } = project('autonomous');
+      const row: Remote =
+        why === 'ci' ? { ...pr, ci: 'failed', merge: 'blocked' } : { ...pr, merge: 'conflicts' };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      expect((await run()).pulls[0]?.canFix).toBe(true);
+      expect(io.repair).not.toHaveBeenCalled();
+      await auto();
+      await auto();
+      expect((await auto()).pulls[0]?.canFix).toBe(false);
+      expect(io.repair).toHaveBeenCalledTimes(2);
+      const request = io.repair.mock.calls[0]![2];
+      expect(request.base).toBe(why === 'ci' ? undefined : base);
+      expect(request.found.join(' ')).toContain(why === 'ci' ? 'CI failed' : 'conflict');
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
+  it('withdraws an automatic correction when the owner disables auto-deploy during the job', async () => {
+    const { io, remote, auto, put, root } = project('autonomous');
+    const failed: Remote = { ...pr, ci: 'failed' };
+    remote.list.mockResolvedValue([failed]);
+    remote.view.mockResolvedValue(failed);
+    const permission: boolean[] = [];
+    io.repair.mockImplementation(async (_name, _id, correction) => {
+      permission.push(correction.allowed());
+      put('release', { on: false, url: 'https://example.com/' });
+      permission.push(correction.allowed());
+      return { ok: true, board: board('demo', root) };
+    });
+    await auto();
+    expect(permission).toEqual([true, false]);
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('reviews linked work first and never repairs a PR after its checks recover or a hold is set', async () => {
+    const { io, remote, auto, ask } = project('autonomous');
+    const failed: Remote = { ...pr, ci: 'failed' };
+    remote.list.mockResolvedValue([
+      ...[21, 22, 23].map((number) => ({ ...pr, fork: true, number })),
+      failed,
+    ]);
+    await auto();
+    expect(remote.diff).toHaveBeenNthCalledWith(1, failed);
+    expect(io.repair).not.toHaveBeenCalled();
+    expect(remote.merge).not.toHaveBeenCalled();
+    await ask('hold');
+    remote.view.mockResolvedValue(failed);
+    await auto();
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+  it.each(['fork', 'old grant', 'sensitive', 'requested changes'])(
+    'never lets failing CI override a %s restriction',
+    async (why) => {
+      const { io, remote, auto, put } = project('autonomous');
+      const row: Remote = {
+        ...pr,
+        ci: 'failed',
+        fork: why === 'fork',
+        approval: why === 'requested changes' ? 'changes' : 'approved',
+      };
+      remote.list.mockResolvedValue([row]);
+      remote.view.mockResolvedValue(row);
+      if (why === 'old grant') {
+        const t = structuredClone(task);
+        if (!t.forged?.ok) throw new Error();
+        t.forged.opened = { ok: true, number: 12, at, routed: base };
+        put('board', { tasks: [t] });
+      }
+      if (why === 'sensitive') remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+      await auto();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    },
+  );
   it('reviews a correction immediately and waits for fresh CI before a later round can merge it', async () => {
     const { io, put, root, remote, auto } = project('autonomous');
     const corrected: Remote = { ...pr, head: 'e'.repeat(40), ci: 'pending' };

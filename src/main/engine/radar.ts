@@ -12,6 +12,7 @@ import { advisories } from './audit';
 import { known, request, run, type Look, type Looked } from './board';
 import { inClone, withCloneLock } from './git';
 import { alerts, runs } from './github';
+import type { Investigation } from './investigation';
 import { speed, type Measure } from './pagespeed';
 import { find, live, load as profileOf, type Io } from './profile';
 import { newest, projectsRoot } from './project';
@@ -33,6 +34,7 @@ export const AGAIN = 3;
 
 /** What a run of Radar can get beside what every run gets. */
 interface Given {
+  investigation?: Investigation;
   /**
    * What measures the live page. The app hands it in: it takes a window, and only the app can open
    * one. Without it no page is measured.
@@ -73,7 +75,12 @@ const nameOf = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const foundOf = (found: readonly (Looked | null)[]) =>
   nameOf(found.map((one) => one && [one.name, one.text, one.record.ok]));
 
-function askedOf(project: Project, folder: string, root: string): string {
+function askedOf(
+  project: Project,
+  folder: string,
+  root: string,
+  investigation?: Investigation,
+): string {
   const profile = profileOf(folder);
   if (!profile) throw new Error('GritShip has not read this project yet.');
   // The date is in the request. A new day alone is nothing new to find.
@@ -84,6 +91,8 @@ function askedOf(project: Project, folder: string, root: string): string {
     known(project.name, root).tasks,
     [],
     new Date(0),
+    undefined,
+    investigation,
   );
   // The guide that goes with the request is a new one after an update of the app.
   return nameOf([prompt, skill('radar')]);
@@ -126,7 +135,7 @@ export async function radar(name: unknown, io: Partial<Io & Given> = {}): Promis
     ask: async (job) => {
       if (readsRepo(project, folder)) {
         // In the same step as the request was made: the owner can close a task while the AI works.
-        const asked = askedOf(project, folder, root);
+        const asked = askedOf(project, folder, root, io.investigation);
         const head = await inClone(path.join(folder, 'repo'), ['rev-parse', 'HEAD']);
         if (head.code === 0) read = { commit: head.out.trim(), asked, found: foundOf(found) };
       }
@@ -157,7 +166,14 @@ export async function unchanged(
     now = new Date(),
     looks = LOOKS,
     pull = newest,
-  }: { root?: string; now?: Date; looks?: readonly Look[]; pull?: typeof newest } = {},
+    investigation,
+  }: {
+    root?: string;
+    now?: Date;
+    looks?: readonly Look[];
+    pull?: typeof newest;
+    investigation?: Investigation;
+  } = {},
 ): Promise<boolean> {
   const project = find(name, root);
   const folder = path.join(root, project?.name ?? '');
@@ -168,7 +184,7 @@ export async function unchanged(
     if (!last || !read) return false;
     if (now.getTime() - Date.parse(last.at) >= AGAIN * 86_400_000) return false;
     // What is on this Mac first. Only when that is the same, GitHub is asked.
-    if (askedOf(project, folder, root) !== read.asked) return false;
+    if (askedOf(project, folder, root, investigation) !== read.asked) return false;
     const clone = path.join(folder, 'repo');
     const at = await withCloneLock(clone, () => pull(clone));
     if (!at.ok || at.commit !== read.commit) return false;

@@ -4118,6 +4118,98 @@ describe('the push', () => {
       expect(tip(at)).toBe(before);
     });
 
+    it('leaves a delete/modify conflict for the owner without asking an AI to restore the file', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      gitIn(at.from, 'rm', 'README.md');
+      gitIn(at.from, 'commit', '-m', 'Retire the old instructions');
+      const ai = acts({ value: fine });
+      await repairPull(
+        'thing',
+        1,
+        { head, base: tip(at), found: ['Resolve the conflict.'], allowed: () => true },
+        {
+          root: at.root,
+          ...roomy,
+          models: readers,
+          check: checks().check,
+          ask: ai.ask,
+          open: gh().open,
+        },
+      );
+      expect(ai.jobs).toHaveLength(0);
+      expect(gitIn(at.folder(1), 'rev-parse', 'HEAD')).toBe(head);
+      expect(gitIn(at.folder(1), 'status', '--porcelain')).toBe('');
+      expect(there(at)).toBe(head);
+    });
+
+    it('resolves a conflict against the exact new base in isolation before checking and reviewing it', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      fs.writeFileSync(path.join(at.from, 'README.md'), '# A product\n\nRead /doc.\n');
+      gitIn(at.from, 'commit', '-am', 'Update the wording');
+      const base = tip(at);
+      const held = checks();
+      const tool = gh();
+      const attempt = (ai: ReturnType<typeof acts>, revision = base) =>
+        repairPull(
+          'thing',
+          1,
+          { head, base: revision, found: ['Resolve the conflict.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            models: readers,
+            check: held.check,
+            ask: ai.ask,
+            open: tool.open,
+          },
+        );
+      const stopped = acts({ value: said({ blocked: 'Unclear.' }) });
+      await attempt(stopped, 'a'.repeat(40));
+      expect(stopped.jobs).toHaveLength(0);
+      await attempt(stopped);
+      expect(stopped.jobs).toHaveLength(1);
+      expect(gitIn(at.folder(1), 'rev-parse', 'HEAD')).toBe(head);
+      expect(gitIn(at.folder(1), 'status', '--porcelain')).toBe('');
+      expect(there(at)).toBe(head);
+      const marker = acts({
+        edit: (dir) => fs.appendFileSync(path.join(dir, 'README.md'), 'Still broken.\n'),
+      });
+      await attempt(marker);
+      expect(held.copies).toHaveLength(0);
+      expect(gitIn(at.folder(1), 'rev-parse', 'HEAD')).toBe(head);
+      let conflict = '';
+      const ai = acts(
+        {
+          edit: (dir) => {
+            conflict = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+            fs.writeFileSync(path.join(dir, 'README.md'), '# A product\n\nRead /docs.\n');
+          },
+        },
+        { value: fine },
+      );
+      await attempt(ai);
+      expect(conflict).toContain('<<<<<<<');
+      expect(ai.jobs[0]?.cwd).not.toBe(at.folder(1));
+      expect(fs.existsSync(ai.jobs[0]!.cwd!)).toBe(false);
+      expect(ai.jobs[1]?.skill).toBe('review');
+      expect(held.copies).toHaveLength(1);
+      expect(tip(at)).toBe(base);
+      expect(there(at)).not.toBe(head);
+      expect(gitIn(at.from, 'rev-parse', there(at) + '^')).toBe(base);
+      expect(gitIn(at.from, 'show', there(at) + ':README.md')).toContain('Read /docs.');
+      expect(tool.got).toHaveLength(1);
+    }, 20000);
+
     it('blocks manual initiative work, then passes the verified deployment to Beacon and its reader', async () => {
       const initiative = {
         title: 'Better docs',
