@@ -124,13 +124,16 @@ Repository work needs a connected repository. Website-only projects can use rese
 
 ## Switch projects
 
-Click the project name at the top of the sidebar and choose another project to open its **Overview**. A check mark shows the current project. You can also press `⌘K` and type a project name.
+Click the project initial at the top of the sidebar and choose another project to open **Harbor**, its overview. A check mark shows the current project. You can also press `⌘K` and type a project name.
 
 Choose **All projects** in the same menu to see how many items need your attention, how many tasks are open and which agents are working. The totals appear above the project list. Choose **Add project** to open the form below the list. It opens automatically for your first project.
 
 ## Review a project
 
-- **Overview** shows what needs your decision and which agents are working, followed by reports. Open **30-day plan** and expand **Objectives and weekly plan** to see Helm’s schedule.
+- **Harbor** is the project overview. Open a teammate on the map or use **List** to include your custom agents. The animation starts paused when macOS Reduce Motion is on. The animation control leaves your agents running. Use **Autopilot** to change whether Helm starts new work.
+- **Studio** puts pending tasks and Signal drafts in one queue. Choose a change to read comments, inspect files and checks, or compare captured screenshots when available. **Open task** takes you to the full task. Drafts use the same editing and sending controls as **Drafts**.
+- **Progress** opens the reports below the map. Open **30-day plan** and expand **Objectives and weekly plan** to see Helm’s schedule.
+- **Screens** lists project pages, teammates and settings. In **Tasks**, switch between **List** and **Board** without losing your search or filters.
 - **Tasks** keeps search beside the list views. Choose **Filter** to narrow the list by priority, type or agent. The button shows the active filter even when the choices are closed.
 - **Needs approval** marks a proposal that uses outside input. Select **Review** in Tasks or open the item from Overview. Check the details and choose **Approve and run Forge** for code or **Approve and run Beacon** for content. This starts one task immediately with the project’s current release settings. **Done** only closes a task.
 - **Settings** opens on **Project**. Use **Agents** for recommendations after the first scan, **Metrics** for product outcomes and search, and **Mail & services** for email, GitHub and page speed.
@@ -178,7 +181,7 @@ For manual outreach in **Drafts**, choose **Send with Gmail** or **Send with Res
 
 You can also set up your own agents and connect the services they need. You give an agent a name and an assignment, and it adds tasks. Two services work, GitHub and Gmail. Others are not built yet.
 
-Use the [chat](https://www.gritship.com/docs/chat) at the top of Overview to write to any agent. The agent can read your code or site. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words.
+Use the [chat](https://www.gritship.com/docs/chat) below the Harbor map to write to any agent. The agent can read your code or site. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words.
 
 ## Plan a feature with Helm
 

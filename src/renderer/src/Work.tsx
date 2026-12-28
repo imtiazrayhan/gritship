@@ -186,6 +186,7 @@ export function Next({
  * away. A release and a pull request are said here too. What comes next is the button of `Next`.
  */
 export function Work({
+  view,
   task,
   project,
   worker = 'forge',
@@ -208,6 +209,7 @@ export function Work({
   visit,
   revise,
 }: Smith & {
+  view?: 'files' | 'checks';
   /** The agent that is at work on the task, or else the one that goes on with its change. */
   maker?: Worker;
   /** What goes on for that task: an AI changes the code or content, the checks run, and so on. */
@@ -318,124 +320,126 @@ export function Work({
 
   return (
     <div className="work">
-      <Panel title="Change" right={did?.ok && !here && buttons}>
-        <div className="body">
-          <div className="words" aria-live="polite">
-            {here && !seen && (
-              <p className="note">
-                {`${who} is at work on this task. This can take a few minutes. You can leave this screen, and the work goes on.`}
-              </p>
-            )}
-            {fixing && (
-              <p className="note">
-                {`${who} corrects its change now. This can take a few minutes. You can leave this screen, and the work goes on.`}
-              </p>
-            )}
-            {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
-            {kept && !here && <p className="note problem">{kept}</p>}
-            {!did && !here && <p className="note">{unmade(worker)}</p>}
-            {can && !here && stop && <p className="note">{stop}</p>}
-            {at !== null && !here && <p className="note">{refusal('busy', String(at), maker)}</p>}
-          </div>
-          {change && !here && (reveal || openFolder || revise) && (
-            <div className="row work-tools">
-              {preview && visit && change.pushed?.ok && !change.released?.ok && (
-                <Previewed
-                  key={change.pushed.commit}
-                  id={task.id}
-                  pushed={change.pushed.at}
-                  ask={preview}
-                  visit={visit}
-                />
+      {view !== 'checks' && (
+        <Panel title="Change" right={did?.ok && !here && buttons}>
+          <div className="body">
+            <div className="words" aria-live="polite">
+              {here && !seen && (
+                <p className="note">
+                  {`${who} is at work on this task. This can take a few minutes. You can leave this screen, and the work goes on.`}
+                </p>
               )}
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(change.branch).then(
-                    () => setCopiedBranch(true),
-                    () => setCopiedBranch(false),
-                  );
-                }}
-              >
-                {copiedBranch ? 'Branch copied' : 'Copy branch'}
-              </button>
-              {reveal && (
-                <button type="button" className="button" onClick={reveal}>
-                  Reveal in Finder
-                </button>
+              {fixing && (
+                <p className="note">
+                  {`${who} corrects its change now. This can take a few minutes. You can leave this screen, and the work goes on.`}
+                </p>
               )}
-              {openFolder && (
-                <button type="button" className="button" onClick={openFolder}>
-                  Open folder
-                </button>
-              )}
-              {revise && can && !stop && note === null && (
+              {did && seen && <p className={did.ok ? 'note' : 'note problem'}>{outcome(did)}</p>}
+              {kept && !here && <p className="note problem">{kept}</p>}
+              {!did && !here && <p className="note">{unmade(worker)}</p>}
+              {can && !here && stop && <p className="note">{stop}</p>}
+              {at !== null && !here && <p className="note">{refusal('busy', String(at), maker)}</p>}
+            </div>
+            {change && !here && (reveal || openFolder || revise) && (
+              <div className="row work-tools">
+                {preview && visit && change.pushed?.ok && !change.released?.ok && (
+                  <Previewed
+                    key={change.pushed.commit}
+                    id={task.id}
+                    pushed={change.pushed.at}
+                    ask={preview}
+                    visit={visit}
+                  />
+                )}
                 <button
                   type="button"
                   className="button"
-                  disabled={busy}
-                  onClick={() => setNote('')}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(change.branch).then(
+                      () => setCopiedBranch(true),
+                      () => setCopiedBranch(false),
+                    );
+                  }}
                 >
-                  {`Revise with ${who}`}
+                  {copiedBranch ? 'Branch copied' : 'Copy branch'}
                 </button>
-              )}
-            </div>
-          )}
-          {note !== null && revise && can && change && (
-            <form
-              className="words revise-box"
-              onSubmit={(event: FormEvent) => {
-                event.preventDefault();
-                if (!note.trim()) return;
-                void revise(note).then((ok) => ok && setNote(without<string | null>(note, null)));
-              }}
-            >
-              <label htmlFor={`revise-${task.id}`}>{`What should ${who} change?`}</label>
-              <textarea
-                id={`revise-${task.id}`}
-                rows={2}
-                maxLength={NOTE}
-                value={note}
-                placeholder="e.g. Keep the existing padding and add a test for empty input."
-                onChange={(event) => setNote(event.target.value)}
-                disabled={busy}
-              />
-              <p className="hint">{`${who} goes on with the change that is here now.`}</p>
-              <div className="row">
-                <button type="submit" className="button primary" disabled={busy || !note.trim()}>
-                  {`Send note to ${who}`}
-                </button>
-                <button type="button" className="button" onClick={() => setNote(null)}>
-                  Cancel
-                </button>
+                {reveal && (
+                  <button type="button" className="button" onClick={reveal}>
+                    Reveal in Finder
+                  </button>
+                )}
+                {openFolder && (
+                  <button type="button" className="button" onClick={openFolder}>
+                    Open folder
+                  </button>
+                )}
+                {revise && can && !stop && note === null && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={() => setNote('')}
+                  >
+                    {`Revise with ${who}`}
+                  </button>
+                )}
               </div>
-            </form>
-          )}
-          {change && (
-            <ul className="files" aria-label="Changed files">
-              {change.files.map((file) => (
-                // A new change is a new list: a row that was open must not show the old text.
-                <File
-                  key={`${change.at} ${file.path}`}
-                  file={file}
-                  ask={patch}
-                  alone={change.files.length === 1}
-                  worker={worker}
-                  quote={revise && can && !stop && !busy ? quote : undefined}
+            )}
+            {note !== null && revise && can && change && (
+              <form
+                className="words revise-box"
+                onSubmit={(event: FormEvent) => {
+                  event.preventDefault();
+                  if (!note.trim()) return;
+                  void revise(note).then((ok) => ok && setNote(without<string | null>(note, null)));
+                }}
+              >
+                <label htmlFor={`revise-${task.id}`}>{`What should ${who} change?`}</label>
+                <textarea
+                  id={`revise-${task.id}`}
+                  rows={2}
+                  maxLength={NOTE}
+                  value={note}
+                  placeholder="e.g. Keep the existing padding and add a test for empty input."
+                  onChange={(event) => setNote(event.target.value)}
+                  disabled={busy}
                 />
-              ))}
-            </ul>
-          )}
-          {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
-          {can && !here && !stop && (
-            <More title={`What ${who} does`}>
-              <Bullets text={pledge(did?.ok === true, live, script, maker)} />
-            </More>
-          )}
-        </div>
-      </Panel>
-      {change && pictures && (
+                <p className="hint">{`${who} goes on with the change that is here now.`}</p>
+                <div className="row">
+                  <button type="submit" className="button primary" disabled={busy || !note.trim()}>
+                    {`Send note to ${who}`}
+                  </button>
+                  <button type="button" className="button" onClick={() => setNote(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+            {change && (
+              <ul className="files" aria-label="Changed files">
+                {change.files.map((file) => (
+                  // A new change is a new list: a row that was open must not show the old text.
+                  <File
+                    key={`${change.at} ${file.path}`}
+                    file={file}
+                    ask={patch}
+                    alone={change.files.length === 1}
+                    worker={worker}
+                    quote={revise && can && !stop && !busy ? quote : undefined}
+                  />
+                ))}
+              </ul>
+            )}
+            {change && change.more > 0 && <p className="about">{rest(change.more)}</p>}
+            {can && !here && !stop && (
+              <More title={`What ${who} does`}>
+                <Bullets text={pledge(did?.ok === true, live, script, maker)} />
+              </More>
+            )}
+          </div>
+        </Panel>
+      )}
+      {!view && change && pictures && (
         <Compare
           key={change.pictures?.at ?? change.at}
           id={task.id}
@@ -444,7 +448,7 @@ export function Work({
           ask={pictures}
         />
       )}
-      {change && (
+      {view !== 'files' && change && (
         <Panel
           title="Checks"
           right={
@@ -549,7 +553,7 @@ export function Work({
           </div>
         </Panel>
       )}
-      {change && (reading || read) && (
+      {view !== 'files' && change && (reading || read) && (
         <Panel title="Code review">
           <div className="body" aria-live="polite">
             {reading ? (
@@ -576,7 +580,7 @@ export function Work({
           </div>
         </Panel>
       )}
-      {sent && (!here || pushing || releasing || opening) && (
+      {view !== 'files' && sent && (!here || pushing || releasing || opening) && (
         <Panel title="GitHub">
           <div className="body" aria-live="polite">
             {pushing ? (

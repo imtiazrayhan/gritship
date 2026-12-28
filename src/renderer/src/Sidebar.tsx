@@ -33,8 +33,8 @@ function Row({
       href={href}
       className={locked ? 'locked' : undefined}
       aria-disabled={locked || undefined}
-      title={locked ? 'Available once the initial project scan finishes' : undefined}
       aria-current={on ? 'page' : undefined}
+      title={locked ? 'Available once the initial project scan finishes' : undefined}
     >
       <span className="mark">{mark}</span>
       {sub ? (
@@ -100,7 +100,7 @@ export function Outside({
 }
 
 /** The screens of a project that have a row of their own, and the places that belong to each. */
-const SCREENS = [
+export const SCREENS = [
   { name: 'Overview', icon: 'overview', place: { on: 'overview' }, holds: ['overview'] },
   {
     name: 'Tasks',
@@ -153,6 +153,7 @@ export function Inside({
   return (
     <Side>
       <Picker
+        monogram
         label="Switch project"
         chosen={project.name}
         items={[
@@ -192,7 +193,7 @@ export function Inside({
             key={screen.name}
             href={leads(screen.place)}
             on={(screen.holds as readonly Place['on'][]).includes(place.on)}
-            mark={<Icon name={screen.icon} />}
+            mark={<Icon name={screen.icon} size={20} />}
             end={ends[screen.place.on]}
             locked={unread && screen.place.on !== 'overview'}
           >
@@ -200,53 +201,66 @@ export function Inside({
           </Row>
         ))}
       </div>
-      <div role="group" aria-labelledby="side-agents">
-        <p id="side-agents">Agents</p>
-        {FIVE.map((who) => (
-          <Row
-            key={who}
-            href={leads({ on: 'agent', who })}
-            on={at === who}
-            mark={<Dot who={who} />}
-            sub={roleOf(who)}
-            end={
-              (who === 'forge'
-                ? works.forge !== null
-                : who === 'beacon'
-                  ? works.beacon || works.beaconWork !== null
-                  : works[who]) && 'Working'
-            }
-            locked={unread}
-          >
-            {nameOf(who)}
-          </Row>
-        ))}
-        {agents?.agents.map(({ id, name }) => (
-          <Row
-            key={id}
-            href={leads({ on: 'agent', who: id })}
-            on={at === id}
-            mark={<Dot who={id} />}
-            end={works.own.some((one) => one.id === id) && 'Working'}
-            locked={unread}
-          >
-            {name}
-          </Row>
-        ))}
-        <Row
-          href={leads({ on: 'new-agent' })}
-          on={place.on === 'new-agent'}
-          mark={<Icon name="add" />}
-          locked={unread}
+      <div className="team-nav">
+        <a
+          href={leads({ on: 'team' })}
+          title="Agents"
+          aria-label="Agents"
+          aria-current={place.on === 'team' ? 'page' : undefined}
+          className={
+            at || place.on === 'new-agent' || place.on === 'pulse' ? 'selected' : undefined
+          }
         >
-          Add agent
-        </Row>
+          <Icon name="team" size={20} />
+        </a>
+        <div role="group" aria-labelledby="side-agents">
+          <p id="side-agents">Agents</p>
+          {FIVE.map((who) => (
+            <Row
+              key={who}
+              href={leads({ on: 'agent', who })}
+              on={at === who}
+              mark={<Dot who={who} />}
+              sub={roleOf(who)}
+              end={
+                (who === 'forge'
+                  ? works.forge !== null
+                  : who === 'beacon'
+                    ? works.beacon || works.beaconWork !== null
+                    : works[who]) && 'Working'
+              }
+              locked={unread}
+            >
+              {nameOf(who)}
+            </Row>
+          ))}
+          {agents?.agents.map(({ id, name }) => (
+            <Row
+              key={id}
+              href={leads({ on: 'agent', who: id })}
+              on={at === id}
+              mark={<Dot who={id} />}
+              end={works.own.some((one) => one.id === id) && 'Working'}
+              locked={unread}
+            >
+              {name}
+            </Row>
+          ))}
+          <Row
+            href={leads({ on: 'new-agent' })}
+            on={place.on === 'new-agent'}
+            mark={<Icon name="add" />}
+            locked={unread}
+          >
+            Add agent
+          </Row>
+        </div>
       </div>
       <div className="last">
         <Row
           href={leads({ on: 'settings' })}
           on={place.on === 'settings'}
-          mark={<Icon name="settings" />}
+          mark={<Icon name="settings" size={20} />}
         >
           Settings
         </Row>

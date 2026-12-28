@@ -1,3 +1,4 @@
+import type { Draft } from '../../shared/signal';
 import { useState } from 'react';
 import { automatic } from '../../shared/autonomy';
 import { phase } from '../../shared/outreach';
@@ -144,6 +145,11 @@ export function DraftsScreen({
       <Tabs
         items={DRAFTS.map((view) => ({
           text: VIEWS[view],
+          count: signal
+            ? view === 'waiting'
+              ? waiting.length
+              : closed.filter((d) => d.closed?.as === view).length
+            : undefined,
           href: to(project.name, { on: 'drafts', tab: view, id: null }),
           on: view === tab,
         }))}
@@ -157,27 +163,15 @@ export function DraftsScreen({
               ratio={[2, 3]}
               wide={list}
               side={
-                <Letter
-                  // What was asked of one draft is not asked of the next.
-                  key={open.id}
-                  project={project.name}
+                <DraftReview
+                  desk={desk}
+                  state={state}
                   draft={open}
-                  signal={signal}
-                  outreach={acts.outreach}
-                  last={ran}
-                  locked={state.doing.draft === open.id}
-                  connections={mail ?? []}
-                  posted={state.posted[open.id]}
                   nextHref={
                     nextWaiting
                       ? to(project.name, { on: 'drafts', tab: 'waiting', id: nextWaiting.id })
                       : undefined
                   }
-                  mail={(one) => acts.open(one, 'mail')}
-                  page={(one) => acts.open(one, 'page')}
-                  mark={acts.mark}
-                  edit={acts.editDraft}
-                  send={acts.send}
                 />
               }
             />
@@ -187,5 +181,32 @@ export function DraftsScreen({
         </div>
       )}
     </>
+  );
+}
+
+export function DraftReview({
+  desk: { project, acts },
+  state,
+  draft,
+  nextHref,
+}: Pick<Screen, 'desk' | 'state'> & { draft: Draft; nextHref?: string }) {
+  return (
+    <Letter
+      key={draft.id}
+      project={project.name}
+      draft={draft}
+      signal={state.facts.signal ?? undefined}
+      outreach={acts.outreach}
+      last={state.facts.signal?.last ?? null}
+      locked={state.doing.draft === draft.id}
+      connections={state.facts.mail ?? []}
+      posted={state.posted[draft.id]}
+      nextHref={nextHref}
+      mail={(one) => acts.open(one, 'mail')}
+      page={(one) => acts.open(one, 'page')}
+      mark={acts.mark}
+      edit={acts.editDraft}
+      send={acts.send}
+    />
   );
 }

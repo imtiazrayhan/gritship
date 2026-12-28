@@ -29,7 +29,7 @@
 /* ---- The quiet hours: two times beside each other */
 
 .hours {
-  grid-template-columns: repeat(2, max-content);
+  grid-template-columns: repeat(auto-fit, minmax(102px, 1fr));
   gap: 12px;
 }
 
@@ -39,7 +39,8 @@
 }
 
 .hours input {
-  width: auto;
+  min-width: 0;
+  padding-inline: 5px;
 }
 
 .hours input:disabled {

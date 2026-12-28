@@ -69,6 +69,64 @@ export function steady(
   ];
 }
 
+function Board({
+  tasks,
+  facts,
+  name,
+}: {
+  tasks: Task[];
+  facts: Screen['state']['facts'];
+  name: string;
+}) {
+  const lanes = new Map(
+    ['Up next', 'In progress', 'Needs review', 'Done', 'Dismissed'].map(
+      (label) => [label, [] as Task[]] as const,
+    ),
+  );
+  for (const task of tasks) {
+    const state = standing(task, facts);
+    const lane = task.closed
+      ? task.closed.as === 'done'
+        ? 'Done'
+        : 'Dismissed'
+      : !state
+        ? 'Up next'
+        : state.kind === 'works'
+          ? 'In progress'
+          : 'Needs review';
+    lanes.get(lane)!.push(task);
+  }
+  return (
+    <div className="task-board">
+      {[...lanes].map(
+        ([label, cards]) =>
+          cards.length > 0 && (
+            <section key={label}>
+              <h2>
+                {label} <small>{cards.length}</small>
+              </h2>
+              {cards.map((task) => (
+                <a key={task.id} href={to(name, { on: 'task', id: task.id })}>
+                  <div>
+                    #{task.id}
+                    <span className={task.priority} title={rank(task.priority)}>
+                      {task.priority.toUpperCase()}
+                    </span>
+                  </div>
+                  <h3>{task.title}</h3>
+                  <div>
+                    <By who={filer(task, facts.board?.tasks ?? [])} />
+                    <Standing task={task} facts={facts} />
+                  </div>
+                </a>
+              ))}
+            </section>
+          ),
+      )}
+    </div>
+  );
+}
+
 /** The tasks of a project. `tab` is the view that is open. */
 export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)[number] }) {
   const { name } = desk.project;
@@ -76,6 +134,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const { board } = facts;
   const tasks = board?.tasks ?? [];
   const { open, closed } = split(tasks);
+  const [layout, setLayout] = useState<'list' | 'board'>('list');
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<QuickFilter>('all');
   const [filtering, setFiltering] = useState(false);
@@ -103,11 +162,12 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
     const stands = standing(task, facts);
     return !stands ? 2 : stands.kind === 'works' ? 1 : 0;
   };
-  const sorted = {
+  const groups = {
     open: open.sort((a, b) => place(a) - place(b)),
     waiting: waitsForYou(facts),
     closed,
-  }[tab];
+  };
+  const sorted = groups[tab];
   // A row that stays only so that no other one takes its place counts here too: else the button of
   // the filter that shows it could go away, and the list with it.
   const base = [...sorted, ...(kept?.tab === tab ? kept.rows : [])];
@@ -170,23 +230,27 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
         <Tabs
           items={TASKS.map((one) => ({
             text: TABS[one],
+            count: board ? groups[one].length : undefined,
             href: to(name, { on: 'tasks', tab: one }),
             on: one === tab,
           }))}
         />
         {board && base.length > 0 && (
           <>
-            <input
-              ref={search}
-              type="search"
-              aria-label="Filter tasks"
-              placeholder="Search tasks…"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setWhole(false);
-              }}
-            />
+            <div className="task-search">
+              <Icon name="search" />
+              <input
+                ref={search}
+                type="search"
+                aria-label="Filter tasks"
+                placeholder="Search tasks…"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setWhole(false);
+                }}
+              />
+            </div>
             <button
               type="button"
               className="button task-filter"
@@ -201,6 +265,22 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   ? `From ${selected?.label}`
                   : selected?.label}
             </button>
+            <div className="segmented" role="group" aria-label="Task layout">
+              {(['list', 'board'] as const).map((option) => (
+                <label key={option}>
+                  <input
+                    type="radio"
+                    name="layout"
+                    checked={option === layout}
+                    onChange={() => {
+                      setKept(null);
+                      setLayout(option);
+                    }}
+                  />
+                  {option === 'list' ? 'List' : 'Board'}
+                </label>
+              ))}
+            </div>
             <div
               id="task-filters"
               className="filter-chips"
@@ -227,119 +307,129 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
         )}
       </div>
       {tab === 'closed' && closed.length > 0 && <p className="note">{tally(closed.length)}</p>}
-      {board && (
-        <div
-          className="task-table"
-          ref={rows}
-          onPointerEnter={hold}
-          onPointerMove={hold}
-          onPointerLeave={release}
-          onFocus={hold}
-          onBlur={release}
-        >
-          <Panel label={TABS[tab]}>
-            {visible.length > 0 ? (
-              <div
-                className={canQuickClose ? 'list acted' : 'list'}
-                style={
-                  {
-                    '--cols': '24px minmax(0, 1fr) 112px 88px 140px',
-                    '--narrow': '24px minmax(0, 1fr) 140px',
-                    '--acts': '128px',
-                  } as React.CSSProperties
-                }
-              >
-                <div className="names">
-                  <span></span>
-                  <span>Task</span>
-                  <span className="wide">Priority</span>
-                  <span className="wide">From</span>
-                  <span>State</span>
-                </div>
-                <ul ref={list}>
-                  {visible.map((task) => (
-                    <li key={task.id}>
-                      <a className="line" href={to(name, { on: 'task', id: task.id })}>
-                        <span className="about">{task.id}</span>
-                        <span>
-                          <Two title={task.title} sub={paragraphs(task.todo || task.why)[0]} />
-                        </span>
-                        <span className="wide">{rank(task.priority)}</span>
-                        <span className="wide">
-                          <By who={filer(task, tasks)} />
-                        </span>
-                        <span>
-                          <Standing task={task} facts={facts} />
-                        </span>
-                        <span className="go" aria-hidden="true">
-                          ›
-                        </span>
-                      </a>
-                      {canQuickClose && (
-                        <div
-                          className="quick-acts"
-                          aria-label={`Quick actions for task ${task.id}`}
-                        >
-                          {isOpen(task) && standing(task, facts)?.kind === 'approval' ? (
-                            <a
-                              className="button quick-btn"
-                              href={to(name, { on: 'task', id: task.id })}
-                              aria-label={`Review task ${task.id} for approval`}
-                            >
-                              Review
-                            </a>
-                          ) : (
+      {board && layout === 'board' && found.length > 0 ? (
+        <Board name={name} tasks={found} facts={facts} />
+      ) : (
+        board && (
+          <div
+            className="task-table"
+            ref={rows}
+            onPointerEnter={hold}
+            onPointerMove={hold}
+            onPointerLeave={release}
+            onFocus={hold}
+            onBlur={release}
+          >
+            <Panel label={TABS[tab]}>
+              {visible.length > 0 ? (
+                <div
+                  className={canQuickClose ? 'list acted' : 'list'}
+                  style={
+                    {
+                      '--cols': '48px minmax(0, 1fr) 85px 120px 164px',
+                      '--narrow': '48px minmax(0, 1fr) 148px',
+                      '--acts': '128px',
+                    } as React.CSSProperties
+                  }
+                >
+                  <div className="names">
+                    <span>ID</span>
+                    <span>Task</span>
+                    <span className="wide">Priority</span>
+                    <span className="wide">From</span>
+                    <span>State</span>
+                  </div>
+                  <ul ref={list}>
+                    {visible.map((task) => (
+                      <li key={task.id}>
+                        <a className="line" href={to(name, { on: 'task', id: task.id })}>
+                          <span className="about">{task.id}</span>
+                          <span>
+                            <Two title={task.title} sub={paragraphs(task.todo || task.why)[0]} />
+                          </span>
+                          <span
+                            className={`wide priority ${task.priority}`}
+                            data-rank={task.priority.toUpperCase()}
+                            title={rank(task.priority)}
+                          >
+                            <span className="visually-hidden">{rank(task.priority)}</span>
+                          </span>
+                          <span className="wide">
+                            <By who={filer(task, tasks)} />
+                          </span>
+                          <span className="task-state">
+                            <Standing task={task} facts={facts} />
+                          </span>
+                          <span className="go" aria-hidden="true">
+                            ›
+                          </span>
+                        </a>
+                        {canQuickClose && (
+                          <div
+                            className="quick-acts"
+                            aria-label={`Quick actions for task ${task.id}`}
+                          >
+                            {isOpen(task) && standing(task, facts)?.kind === 'approval' ? (
+                              <a
+                                className="button quick-btn"
+                                href={to(name, { on: 'task', id: task.id })}
+                                aria-label={`Review task ${task.id} for approval`}
+                              >
+                                Review
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                className="button quick-btn"
+                                disabled={locked || !isOpen(task)}
+                                onClick={() => desk.acts.close(task.id, 'done')}
+                              >
+                                Done
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="button quick-btn"
                               disabled={locked || !isOpen(task)}
-                              onClick={() => desk.acts.close(task.id, 'done')}
+                              onClick={() => desk.acts.close(task.id, 'unwanted')}
                             >
-                              Done
+                              Dismiss
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            className="button quick-btn"
-                            disabled={locked || !isOpen(task)}
-                            onClick={() => desk.acts.close(task.id, 'unwanted')}
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {left > 0 && (
-                  <button type="button" className="foot" onClick={more}>
-                    {`Show ${left} more`}
-                  </button>
-                )}
-              </div>
-            ) : base.length > 0 ? (
-              <div className="body">
-                <p className="note">No tasks match this filter.</p>
-                <div className="row">
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      setQuery('');
-                      setChosen('all');
-                      setWhole(false);
-                      search.current?.focus();
-                    }}
-                  >
-                    Clear filters
-                  </button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {left > 0 && (
+                    <button type="button" className="foot" onClick={more}>
+                      {`Show ${left} more`}
+                    </button>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <p className="body note">{bare(tab)}</p>
-            )}
-          </Panel>
-        </div>
+              ) : base.length > 0 ? (
+                <div className="body">
+                  <p className="note">No tasks match this filter.</p>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => {
+                        setQuery('');
+                        setChosen('all');
+                        setWhole(false);
+                        search.current?.focus();
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="body note">{bare(tab)}</p>
+              )}
+            </Panel>
+          </div>
+        )
       )}
     </>
   );

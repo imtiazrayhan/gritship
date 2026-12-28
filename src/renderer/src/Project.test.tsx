@@ -129,6 +129,10 @@ const title = (html: string) =>
   [...html.matchAll(/<h1[^>]*>(?:<span[^>]*><\/span>)?([^<]*)<\/h1>/g)].map(([, text]) => text);
 
 const places: [Place, string][] = [
+  [{ on: 'studio' }, 'Studio'],
+  [{ on: 'progress' }, 'Progress'],
+  [{ on: 'team' }, 'Agents'],
+  [{ on: 'pulse' }, 'Pulse'],
   [{ on: 'overview' }, 'Overview'],
   [{ on: 'overview', chat: 4 }, 'Overview'],
   [{ on: 'chats' }, 'Chats'],

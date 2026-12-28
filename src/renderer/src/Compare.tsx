@@ -45,7 +45,9 @@ export function Compare({
   pictures,
   taking,
   ask,
+  studio,
 }: {
+  studio?: boolean;
   id: number;
   pictures: Pictures | undefined;
   /** True while they are taken. */
@@ -53,6 +55,8 @@ export function Compare({
   ask: (id: number) => Promise<Pair[]>;
 }) {
   const [pairs, setPairs] = useState<readonly Pair[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const [before, setBefore] = useState(false);
   const [large, setLarge] = useState(false);
   const at = pictures?.ok ? pictures.at : null;
   useEffect(() => {
@@ -66,8 +70,65 @@ export function Compare({
     };
   }, [ask, id, at]);
   // GritShip removes the pictures of a closed task. The record of them says nothing then.
-  if (!taking && (!pictures || (pictures.ok && pairs?.length === 0))) return null;
+  if (!taking && (!pictures || (pictures.ok && pairs?.length === 0)))
+    return studio ? <p className="note">No screenshots are available for this change.</p> : null;
   const shown = !taking && pictures?.ok ? pictures : null;
+  const page = shown?.pages[index];
+  if (studio && shown && page) {
+    const pair = pairs?.[index];
+    const src = before && page.before ? pair?.before : pair?.after;
+    return (
+      <div className="studio-preview">
+        <div className="studio-image" key={page.page}>
+          {src ? (
+            <img
+              src={src}
+              width={page.width}
+              height={page.height}
+              alt={`${before && page.before ? 'Before' : 'After'}: ${page.page}`}
+            />
+          ) : (
+            <p className="note" role="status">
+              {pairs ? 'This screenshot is unavailable.' : 'Loading screenshot…'}
+            </p>
+          )}
+        </div>
+        <div className="preview-tools">
+          {page.before ? (
+            <div className="segmented" role="group" aria-label="Compare screenshots">
+              <button type="button" aria-pressed={before} onClick={() => setBefore(true)}>
+                Before
+              </button>
+              <button type="button" aria-pressed={!before} onClick={() => setBefore(false)}>
+                After
+              </button>
+            </div>
+          ) : (
+            <span>New page</span>
+          )}
+          {shown.pages.length > 1 ? (
+            <select
+              aria-label="Page"
+              value={index}
+              onChange={(e) => {
+                setIndex(Number(e.target.value));
+                setBefore(false);
+              }}
+            >
+              {shown.pages.map((p, i) => (
+                <option key={p.page} value={i}>
+                  {p.page}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="path">{page.page}</span>
+          )}
+        </div>
+        <p className="hint">{caption(shown)}</p>
+      </div>
+    );
+  }
   return (
     <Panel
       title="Before and after"

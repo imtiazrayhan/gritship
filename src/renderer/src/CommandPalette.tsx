@@ -35,7 +35,7 @@ export function buildCommands(
       {
         id: 'overview',
         label: 'Overview',
-        sub: p,
+        sub: 'Harbor · ' + p,
         shortcut: '⌘1',
         href: to(p, { on: 'overview' }),
       },
@@ -96,6 +96,11 @@ export function buildCommands(
         sub: p,
         href: to(p, { on: 'chats' }),
       },
+      { id: 'studio', label: 'Studio', sub: 'Review queue · ' + p, href: to(p, { on: 'studio' }) },
+      { id: 'team', label: 'Agents', sub: p, href: to(p, { on: 'team' }) },
+      { id: 'screens', label: 'Screens', sub: p, href: to(p, { on: 'screens' }) },
+      { id: 'progress', label: 'Project progress', sub: p, href: to(p, { on: 'progress' }) },
+      { id: 'pulse', label: 'Pulse', sub: 'Organic search · ' + p, href: to(p, { on: 'pulse' }) },
       { id: 'settings', label: 'Project settings', sub: p, href: to(p, { on: 'settings' }) },
       { id: 'new-agent', label: 'Add custom agent', sub: p, href: to(p, { on: 'new-agent' }) },
     );

@@ -1,7 +1,7 @@
 import type { BrowserWindowConstructorOptions, Rectangle, Session } from 'electron';
 
 /** The background of the page, as `--bg` in src/renderer/src/app.css has it. */
-export const PAPER = { light: '#f3f4f7', dark: '#08090a' } as const;
+export const PAPER = { light: '#08121b', dark: '#08121b' } as const;
 
 /** The smallest size of the window. The screens need that much. */
 export const SMALLEST = { width: 900, height: 600 } as const;

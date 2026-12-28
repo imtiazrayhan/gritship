@@ -340,18 +340,19 @@ const STANDS: {
   // has the button that asks Helm to look.
   helm: ({ problem }, place, { repo }) =>
     place.on === 'task' ||
-    (problem && (place.on === 'overview' || place.on === 'settings')) ||
+    place.on === 'studio' ||
+    (problem && (place.on === 'overview' || place.on === 'progress' || place.on === 'settings')) ||
     (place.on === 'agent' &&
       (place.who === 'helm' ||
         (problem && (place.who === 'radar' || place.who === 'beacon' || place.who === 'signal')) ||
         (problem && place.who === 'forge' && repo !== null))),
-  task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task',
+  task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task' || on === 'studio',
   tend: ({ at }, place) =>
     at === null ? place.on === 'new-agent' : place.on === 'agent' && place.who === at,
   release: (_, place) => place.on === 'agent' && place.who === 'forge',
   script: (_, place) => place.on === 'agent' && place.who === 'forge',
   services: (_, { on }) => on === 'settings',
-  draft: (_, { on }) => on === 'drafts',
+  draft: (_, { on }) => on === 'drafts' || on === 'studio',
   mail: (_, { on }) => on === 'settings',
   mailbox: (_, { on }) => on === 'mailbox',
   // Under the field in which the message was written: the card of the overview, or the bar of

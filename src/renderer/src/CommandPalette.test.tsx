@@ -27,6 +27,10 @@ describe('CommandPalette', () => {
     expect(items.map((i) => i.id)).toEqual(
       expect.arrayContaining([
         'overview',
+        'studio',
+        'screens',
+        'team',
+        'pulse',
         'tasks',
         'new-task',
         'changes',

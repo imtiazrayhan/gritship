@@ -1,13 +1,7 @@
 /* The screens of the tasks, of one task and of a new one. What every screen shares is in app.css. */
 :root {
   /* A line that a change took out. The one that it added has the fill of what ended well. */
-  --cut-fill: rgba(176, 58, 46, 0.1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --cut-fill: rgba(255, 122, 107, 0.16);
-  }
+  --cut-fill: rgba(255, 122, 107, 0.16);
 }
 
 /* Words beside a badge, or in place of one. */
@@ -365,10 +359,178 @@
   gap: 12px;
 }
 
-.task-toolbar input {
-  flex: 1 1 148px;
-  max-width: 300px;
+.task-toolbar .tabs {
+  flex-basis: 100%;
+  margin-bottom: 10px;
+}
+.task-search {
+  position: relative;
+  width: min(26vw, 280px);
+}
+.task-search .icon {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  color: var(--muted);
+}
+.task-search input {
+  padding-left: 34px;
+  font-size: 13px;
+}
+.task-toolbar .segmented {
   margin-left: auto;
+  position: relative;
+}
+.task-toolbar .segmented label {
+  display: grid;
+  place-items: center;
+  position: relative;
+  border-radius: 6px;
+  font-size: 13px;
+  padding: 4px 12px;
+  color: var(--muted);
+}
+.task-toolbar .segmented input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+}
+.task-toolbar label:has(:checked) {
+  background: var(--soft-over);
+  color: var(--ink);
+}
+.task-toolbar label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+.task-table .panel:has(.list) {
+  border-radius: 0;
+  background: none;
+  border-inline: 0;
+}
+.task-table .list .names {
+  background: var(--chrome);
+  padding-block: 10px;
+}
+.task-table .line {
+  min-height: 58px;
+}
+.task-table .about::before {
+  content: '#';
+}
+.task-table .line .two > span:first-child {
+  font-weight: 550;
+  letter-spacing: -0.018em;
+}
+.task-table .line .two .sub {
+  display: none;
+}
+.task-table .line:is(:hover, :focus-visible) .two .sub {
+  display: block;
+}
+.task-table .line {
+  padding-block: 9px;
+}
+.task-table .line .priority {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.task-table .priority::before {
+  width: 13px;
+  height: 13px;
+  content: '';
+  background: currentColor;
+  clip-path: polygon(
+    0 100%,
+    0 60%,
+    22% 60%,
+    22% 100%,
+    39% 100%,
+    39% 30%,
+    61% 30%,
+    61% 100%,
+    78% 100%,
+    78% 0,
+    100% 0,
+    100% 100%
+  );
+}
+.task-table .priority::after {
+  content: attr(data-rank);
+}
+.task-table .line .p1,
+.task-board .p1 {
+  color: var(--forge);
+}
+.task-table .line .p2,
+.task-board .p2 {
+  color: var(--pulse);
+}
+.task-state:empty::before {
+  content: '●  Open';
+  font-size: 12.5px;
+  color: var(--body);
+}
+.task-state .badge {
+  background: none;
+  padding: 0;
+}
+.task-state .badge:not(.amber)::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.task-state .badge.blue {
+  color: var(--amber);
+}
+.task-state .badge.violet {
+  color: var(--radar);
+}
+.task-board {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+}
+.task-board h2 {
+  font-size: 15px;
+  margin: 8px 0 16px;
+}
+.task-board small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.task-board a {
+  display: grid;
+  gap: 12px;
+  background: var(--chrome);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  padding: 16px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.task-board a:hover {
+  border-color: var(--line);
+  background: var(--over);
+}
+.task-board a > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--body);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.task-board a > div:first-child {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .task-filter {
@@ -377,7 +539,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
-  min-height: 32px;
+  min-height: 36px;
 }
 
 .task-filter[aria-expanded='true'] {
@@ -428,9 +590,17 @@
 }
 
 .chip.active {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--card);
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.task-table .acted .go {
+  position: absolute;
+  right: 20px;
+}
+.task-table .acted li:is(:hover, :focus-within, :has(.quick-acts a)) .go {
+  visibility: hidden;
 }
 
 .quick-acts {
