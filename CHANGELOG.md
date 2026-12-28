@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-28
+
 ### Added
 
 - **Harbor** shows live agent activity on a pausable map, with a list that includes custom agents. **Studio** brings task reviews, screenshots, diffs, check results and outreach drafts into one queue.
@@ -29,6 +31,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 - Incomplete proposals and invalid file or line citations no longer qualify repository work for automatic assignment. Fresh urgent tasks take precedence over routine retries.
 - Named checks run on drafts and corrections. Empty and incomplete runs no longer appear as passing checks. Verified pull request merges retain regression protection.
 - Radar keeps follow-ups beyond the first three and includes checked pushes to main without a live monitor.
+- If both folder names for a new repository are taken, GritShip leaves existing projects in place and explains the conflict.
+- **Page speed** waits for a live URL before it can run on an autonomous repository.
+- If GritShip cannot save a new task as ready, it shows the error on the task and leaves it for you to start.
+- The docs overview now explains how to check for updates in the app.
 
 ## 0.11.1 - 2026-12-28
 
