@@ -83,13 +83,16 @@ describe('add', () => {
   it('marks Forge-ready and starts Forge immediately when requested on a repo project', async () => {
     const asked = vi.fn(async () => 22);
     const forge = vi.fn();
+    const beaconWork = vi.fn();
     const editTask = vi.fn(async () => true);
-    await add(desk(asked, forge, editTask, 'https://github.com/o/shop'), own, {
+    await add(desk(asked, forge, editTask, 'https://github.com/o/shop', beaconWork), own, {
       auto: true,
       startForge: true,
     });
     expect(editTask).toHaveBeenCalledWith(22, { auto: true });
+    expect(forge).toHaveBeenCalledTimes(1);
     expect(forge).toHaveBeenCalledWith(22, 'code');
+    expect(beaconWork).not.toHaveBeenCalled();
     expect(location.hash).toBe('#/p/my%20shop/tasks/22');
   });
 
@@ -104,9 +107,30 @@ describe('add', () => {
       { auto: true, startForge: true },
     );
     expect(editTask).toHaveBeenCalledWith(23, { auto: true });
+    expect(beaconWork).toHaveBeenCalledTimes(1);
     expect(beaconWork).toHaveBeenCalledWith(23);
     expect(forge).not.toHaveBeenCalled();
   });
+
+  it.each(['code', 'content'] as const)(
+    'opens the new %s task without starting either worker when the ready state was not saved',
+    async (kind) => {
+      const asked = vi.fn(async () => 22);
+      const forge = vi.fn();
+      const beaconWork = vi.fn();
+      const editTask = vi.fn(async () => false);
+      const added = await add(
+        desk(asked, forge, editTask, 'https://github.com/o/shop', beaconWork),
+        { ...own, kind },
+        { auto: true, startForge: true },
+      );
+      expect(editTask).toHaveBeenCalledWith(22, { auto: true });
+      expect(forge).not.toHaveBeenCalled();
+      expect(beaconWork).not.toHaveBeenCalled();
+      expect(added).toBe(true);
+      expect(location.hash).toBe('#/p/my%20shop/tasks/22');
+    },
+  );
 
   it('stays on the form when the task was not added', async () => {
     await add(

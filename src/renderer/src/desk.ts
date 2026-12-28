@@ -346,7 +346,8 @@ const STANDS: {
       (place.who === 'helm' ||
         (problem && (place.who === 'radar' || place.who === 'beacon' || place.who === 'signal')) ||
         (problem && place.who === 'forge' && repo !== null))),
-  task: (_, { on }) => on === 'task' || on === 'tasks' || on === 'new-task' || on === 'studio',
+  task: ({ at }, { on }) =>
+    on === 'task' || on === 'tasks' || (on === 'new-task' && at === null) || on === 'studio',
   tend: ({ at }, place) =>
     at === null ? place.on === 'new-agent' : place.on === 'agent' && place.who === at,
   release: (_, place) => place.on === 'agent' && place.who === 'forge',

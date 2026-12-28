@@ -2,7 +2,7 @@ import type { FormEvent } from 'react';
 import type { Own, Priority, TaskKind } from '../../shared/board';
 import type { Desk, Screen } from './desk';
 import { Head, Panel, Said } from './Parts';
-import { rank, refused } from './planning';
+import { rank } from './planning';
 import { to } from './route';
 import { spot, useTyped, without } from './typed';
 import './tasks.css';
@@ -26,11 +26,11 @@ export async function add(
   const id = await acts.addTask(own);
   if (id === null) return false;
   if (project.repo && (options.auto || options.startForge)) {
-    await acts.editTask(id, { auto: true });
-  }
-  if (options.startForge && project.repo) {
-    if (own.kind === 'content') acts.beaconWork(id);
-    else acts.forge(id, 'code');
+    const ready = await acts.editTask(id, { auto: true });
+    if (ready && options.startForge) {
+      if (own.kind === 'content') acts.beaconWork(id);
+      else acts.forge(id, 'code');
+    }
   }
   // The user can be on another screen by now, and stays there.
   if (location.hash === here) location.hash = to(project.name, { on: 'task', id });
@@ -71,7 +71,7 @@ export function NewTaskScreen({ desk, state }: Screen) {
         title="Add task"
         back={{ href: to(desk.project.name, { on: 'tasks', tab: 'open' }), text: 'Tasks' }}
       />
-      <Said line={why ? { text: refused(why, null), problem: true } : null} />
+      <Said line={why?.at === null ? { text: why.text, problem: true } : null} />
       <Panel label="Your task">
         <form className="body words new-task" onSubmit={send}>
           <label htmlFor="own-title">What is to be done</label>
