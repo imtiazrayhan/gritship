@@ -1861,12 +1861,23 @@ function one(tasks: Task[], id: unknown, to: (task: Task) => Task | Changed): Ta
 }
 
 /** Closes a task as done or as not wanted. A closed task can be closed in the other way. */
-export function close(name: unknown, id: unknown, as: unknown, root = projectsRoot): Changed {
+export function close(
+  name: unknown,
+  id: unknown,
+  as: unknown,
+  root = projectsRoot,
+  working?: (folder: string, id: number) => boolean,
+): Changed {
   if (as !== 'done' && as !== 'unwanted') {
     return not('failed', 'A task is closed as done or as not wanted.');
   }
-  return change(name, root, (tasks) =>
-    one(tasks, id, (task) => ({ ...task, closed: { at: now(), as } })),
+  return change(name, root, (tasks, project) =>
+    one(tasks, id, (task) => {
+      if (working?.(path.join(root, project.name), task.id)) {
+        return not('failed', 'Stop the job or wait for it to finish before closing this task.');
+      }
+      return { ...task, closed: { at: now(), as } };
+    }),
   );
 }
 

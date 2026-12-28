@@ -212,6 +212,8 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
   const locked = doing.task !== undefined;
   /** False for a row that stays only so that no other one takes its place. */
   const isOpen = (task: Task) => !task.closed && tasks.includes(task);
+  const canClose = (task: Task) =>
+    !locked && isOpen(task) && facts.forge.task !== task.id && facts.beacon?.work?.task !== task.id;
   const more = () => {
     flushSync(() => setWhole(tab));
     // The button is gone now. Without this the next Tab would begin at the top of the page.
@@ -381,7 +383,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                               <button
                                 type="button"
                                 className="button quick-btn"
-                                disabled={locked || !isOpen(task)}
+                                disabled={!canClose(task)}
                                 onClick={() => desk.acts.close(task.id, 'done')}
                               >
                                 Done
@@ -390,7 +392,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                             <button
                               type="button"
                               className="button quick-btn"
-                              disabled={locked || !isOpen(task)}
+                              disabled={!canClose(task)}
                               onClick={() => desk.acts.close(task.id, 'unwanted')}
                             >
                               Dismiss

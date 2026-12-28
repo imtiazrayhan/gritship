@@ -209,6 +209,11 @@ describe('the tasks', () => {
     expect(html).toContain('Quick actions for task 2');
     expect(html).toContain('>Done</button>');
     expect(html).toContain('>Dismiss</button>');
+    const running = html.split('Quick actions for task 5"')[1]?.split('</li>')[0];
+    expect(running).toMatch(/<button[^>]*disabled=""[^>]*>Done<\/button>/);
+    expect(running).toMatch(/<button[^>]*disabled=""[^>]*>Dismiss<\/button>/);
+    const idle = html.split('Quick actions for task 2"')[1]?.split('</li>')[0];
+    expect(idle).not.toContain('disabled');
     const proposal = html.split('Quick actions for task 22')[1]?.split('</li>')[0];
     expect(proposal).toContain('href="#/p/thing/tasks/22"');
     expect(proposal).toContain('>Review</a>');

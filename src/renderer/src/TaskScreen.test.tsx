@@ -282,7 +282,7 @@ describe('one task', () => {
   });
 
   it('closes an open task in two ways, and opens a closed one again', () => {
-    drawn();
+    drawn({}, { forge: { task: 7, step: 'checks' } });
     press('Done');
     press('Not wanted');
     expect(acts.close?.mock.calls).toEqual([
@@ -590,6 +590,9 @@ describe('one task', () => {
     );
     expect(html).toContain('>Stop all running jobs</button>');
     expect(html).toContain('GritShip runs the checks of the project on a copy of this change now');
+    expect(html).toContain('Stop the job or wait for it to finish before closing this task.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Done<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Not wanted<\/button>/);
   });
 
   it('shows a Stop button while Forge is working on this task', () => {

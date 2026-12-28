@@ -17,6 +17,7 @@ import { check as shipped, tools as nodeTools } from './check';
 import { aim, keep as tell } from './direct';
 import { Stopped, stopScope } from './exec';
 import {
+  atWork,
   branchOf,
   brief,
   clear,
@@ -2795,6 +2796,38 @@ describe('the second reading', () => {
 describe('work that the owner stopped', () => {
   /** What the checks say of a step that the Stop button ended. */
   const cut: Checks = { ran: false, at: passed.at, why: 'failed', detail: 'They were stopped' };
+
+  it.each(['code', 'content'] as const)(
+    'refuses to close the %s task being checked until the job stops',
+    async (kind) => {
+      const at = projects([old(1, { kind }), old(2)]);
+      const during: unknown[] = [];
+      const run = checks(cut, () => {
+        during.push(
+          close('thing', 1, 'done', at.root, atWork),
+          close('thing', 1, 'unwanted', at.root, atWork),
+          close('thing', 2, 'done', at.root, atWork).ok,
+        );
+        stopScope('thing');
+      });
+      const start = kind === 'content' ? workBeacon : work;
+      await start('thing', 1, {
+        root: at.root,
+        models,
+        ask: tools(add('guide.md')).ask,
+        check: run.check,
+        open: gh().open,
+        ...roomy,
+      });
+
+      const refused = { ok: false, why: 'failed', detail: expect.stringContaining('Stop') };
+      expect(during).toEqual([refused, refused, true]);
+      expect(at.task(1)?.closed).toBeUndefined();
+      expect(at.task(2)?.closed?.as).toBe('done');
+      expect(close('thing', 1, 'unwanted', at.root, atWork).ok).toBe(true);
+      expect(at.task(1)?.closed?.as).toBe('unwanted');
+    },
+  );
 
   it('has no second model read a change whose checks were stopped, and pushes nothing', async () => {
     const at = projects();
