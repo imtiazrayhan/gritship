@@ -348,8 +348,11 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
 
 async function addSite(to: Extract<Target, { kind: 'site' }>, io: Io): Promise<Added> {
   const { root, reach } = io;
-  const same = list(root).find((known) => known.site === to.url);
+  const projects = list(root);
+  const same = projects.find((known) => known.site === to.url);
   if (same) return no('exists', same.name);
+  const owner = projects.find((known) => known.name === to.name);
+  if (owner) return no('shared-folder', owner.name);
   const folder = path.join(root, to.name);
   if (fs.existsSync(folder)) return no('taken', shown(folder));
   if (!(await reach(to.url))) return no('silent', to.host);

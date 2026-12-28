@@ -37,6 +37,7 @@ describe('problem', () => {
       'account',
       'host',
       'exists',
+      'shared-folder',
       'taken',
       'access',
       'offline',
@@ -73,6 +74,12 @@ describe('problem', () => {
     expect(problem('exists', 'thing').text).toBe('This project is here already, as "thing".');
     expect(problem('taken', '~/.gritship/projects/thing').text).toBe(
       'A folder is in the way: ~/.gritship/projects/thing. Move it away, then try again.',
+    );
+  });
+
+  it('directs the user to the existing project when two addresses share a folder', () => {
+    expect(problem('shared-folder', 'example.com').text).toBe(
+      'Both addresses use the same project folder. Leave it in place and open "example.com" in All projects.',
     );
   });
 
