@@ -228,6 +228,7 @@ export interface Helm {
     misses: number;
     repairUntil?: string;
     pullsUntil?: string;
+    pullsPaused?: number;
   };
   strategy?: import('./strategy').Strategy;
   /** True when Helm works by itself, a round every few minutes while the app runs. */

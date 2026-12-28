@@ -205,9 +205,9 @@ export function leaks(touched: readonly Touch[]): (Leak & { file: string })[] {
 export const places = (found: readonly (Leak & { file: string })[]): string =>
   few(found.map(({ what, file, line }) => `${what} in ${file}, line ${line}`));
 
-/** The secrets in words, such as the message of a commit. */
-export const leaksIn = (words: string): Leak[] =>
+/** Source excerpts also need the checks for credentials assigned to named variables. */
+export const leaksIn = (words: string, kind: 'prose' | 'code' = 'prose'): Leak[] =>
   search(
     words.split('\n').map((text, n) => ({ n: n + 1, text })),
-    'prose',
+    kind,
   );

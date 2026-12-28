@@ -41,6 +41,8 @@ export interface Verdict {
 }
 
 export interface Entry extends PullRequest {
+  /** Next step for an enabled scheduler, before worker and project pauses. */
+  next?: 'review' | 'fix' | 'update' | 'merge' | 'recheck' | 'owner' | 'wait';
   review?: Verdict;
   problem?: string;
   held: boolean;

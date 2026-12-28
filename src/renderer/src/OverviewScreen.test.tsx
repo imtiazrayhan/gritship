@@ -136,6 +136,16 @@ describe('OverviewScreen', () => {
       'What’s next',
     );
 
+  it('shows the queue threshold instead of promising a time while assignments are paused', () => {
+    const html = resting({
+      discovery: { pullsPaused: 11, pullsUntil: at(25, '15:30'), area: 'Product' },
+    });
+    expect(html).toContain('11 open pull requests');
+    expect(html).toContain('fewer than five');
+    expect(html).not.toContain('Routine work can resume at');
+    expect(html).not.toContain('Forge has no ready code tasks.');
+  });
+
   it('explains idle workers, disabled content, the next investigation and open PRs', () => {
     const html = resting();
     expect(html).toContain('Forge has no ready code tasks.');

@@ -8,6 +8,9 @@ import { write } from './atomic';
 
 const file = (folder: string) => path.join(folder, 'sentinel-policy.json');
 
+/** A release grant alone should only start Sentinel once a task has fallen back to a PR. */
+export const chosen = (folder: string) => fs.existsSync(file(folder));
+
 function parse(value: unknown): Policy | null {
   if (!isRecord(value)) return null;
   const { mode, requirePull } = value;

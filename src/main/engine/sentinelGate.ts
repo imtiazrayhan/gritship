@@ -1,6 +1,6 @@
 import type { Step, Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
-import { repairedAt } from '../../shared/repairs';
+import { apart, repairedAt } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { focusedSteps } from './check';
@@ -116,19 +116,26 @@ export function preview(
   const failed = steps.filter((s) => !s.ok);
   const extra = focusedSteps(task.done);
   let focused = false;
+  let broken = false;
   let key = checks?.at ?? made.at;
   if (failed.length && checks) {
     const repaired = repairKey(pr, failed, checks.at, tasks);
     if (repaired) key = repaired;
-    if (!saved.baseChanged && !repaired) {
-      if (
-        !missing ||
-        saved.sensitive ||
-        !extra.length ||
-        (saved.focused && saved.focused !== 'attempted')
-      )
-        return;
-      focused = true;
+    // Don't spend a sandbox run per PR rediscovering a known failure on this exact base.
+    broken = tasks.some(
+      ({ repairs, closed }) =>
+        !closed &&
+        repairs?.base?.commit === pr.base &&
+        !repairs.base.passed &&
+        failed.some((s) => s.name === repairs.script),
+    );
+    if (broken || (!saved.baseChanged && !repaired)) {
+      focused =
+        !!missing &&
+        !saved.sensitive &&
+        extra.length > 0 &&
+        (!saved.focused || saved.focused === 'attempted');
+      if (!focused && !saved.baseChanged && !repaired) return;
     }
   }
   const against = checks?.ran && checks.against;
@@ -150,11 +157,26 @@ export function preview(
     at: made.at,
     worker: made.worker ?? 'forge',
     steps,
+    broken: broken && !focused,
     required,
     focused,
     previous: checks?.at,
     key,
   };
+}
+
+function waiting(item: RecordOfPull, full: boolean) {
+  return full && !!item.retryAfter && Date.parse(item.retryAfter) > Date.now();
+}
+
+export function due(
+  item: RecordOfPull,
+  next: NonNullable<ReturnType<typeof preview>>,
+  full: boolean,
+) {
+  if (next.broken) return false;
+  const tried = next.focused ? item.focused : item.retried === next.key;
+  return !tried || (full && !waiting(item, full));
 }
 
 // Older worker pushes and manual pushes look alike on the board. Only the
@@ -209,6 +231,7 @@ export function entry(
   const release = stateOf(folder);
   const against = made?.ok && made.checks?.ran && made.checks.against;
   const rechecked = against && against.head === pr.head && against.base === pr.base;
+  const reread = rechecked && saved.reviewedChecks !== made.checks?.at;
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
   const managed = task && manages(folder, task, pr);
@@ -236,6 +259,7 @@ export function entry(
     !review.findings.length &&
     (!review.owner || saved.behindOnly);
   let mayCorrect = false;
+  let owner = false;
   if (held) blockers.push('On hold until you resume this PR.');
   if (pr.draft) blockers.push('Waiting for the author to mark this PR ready.');
   if (!pr.main) blockers.push('Review this target branch on GitHub.');
@@ -275,8 +299,12 @@ export function entry(
       manual.push('Local review is incomplete.');
     // Deployment settings apply only to the merge. An eligible branch correction
     // still requires a complete local reading and a non-sensitive Sentinel review.
-    const reread = rechecked && saved.reviewedChecks !== checks?.at;
     mayCorrect = !!managed && !manual.length && !saved.sensitive && !reread;
+    const shared = checks?.ran && checks.steps.some((s) => !s.ok && s.alone) && apart(checks.steps);
+    owner =
+      !!manual.length ||
+      !managed ||
+      !!made.held?.some((hold) => hold.stops !== 'release' || hold.said !== shared);
     if (!managed) manual.push('This task was not cleared for automatic release.');
     else if (needsChecks || reread)
       manual.push('Automatic merging waits for checks and review on the proposed merge.');
@@ -284,12 +312,15 @@ export function entry(
       !release.on ||
       release.script ||
       ((!policy.requirePull || !release.url) && !fallback(folder))
-    )
+    ) {
+      owner = true;
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
+    }
   }
   const correction =
     review && (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts');
-  const exhausted = attempts >= 2 && autonomyOf(folder)?.mode !== 'full';
+  const full = autonomyOf(folder)?.mode === 'full';
+  const exhausted = attempts >= 2 && !full;
   const editable = !!(
     task?.auto &&
     !task.outside &&
@@ -329,8 +360,43 @@ export function entry(
       }[pr.merge],
     );
   if (!pr.method) blockers.push('No supported merge method is enabled.');
+  const automaticFix = mayCorrect && (canFix || canUpdate);
+  // Use one decision for the queue, the scheduler and the next pass. A recheck button
+  // can still be available when the automatic attempt has already been spent.
+  function next(): Entry['next'] {
+    if (held || pr.draft || policy.mode === 'off') return 'wait';
+    if (!review || reread || saved.focused === 'passed') {
+      if (!problem || (full && made && !waiting(saved, full))) return 'review';
+      return full && made ? 'wait' : 'owner';
+    }
+    if (policy.mode === 'autonomous' && task) {
+      if (automaticFix) return waiting(saved, full) ? 'wait' : canUpdate ? 'update' : 'fix';
+      if (retry && due(saved, retry, full)) return 'recheck';
+      if (!manual.length && !blockers.length) return 'merge';
+      if (retry && (full || retry.broken) && !owner) return 'wait';
+    }
+    if (
+      owner ||
+      !task ||
+      !made?.ok ||
+      !made.opened?.ok ||
+      !pr.method ||
+      !blockers.length ||
+      canFix ||
+      canUpdate ||
+      review.findings.length ||
+      pr.approval === 'changes' ||
+      pr.ci === 'failed' ||
+      pr.merge === 'conflicts' ||
+      !pr.main ||
+      (retry && !full)
+    )
+      return 'owner';
+    return 'wait';
+  }
   return {
     ...pr,
+    next: next(),
     held,
     review,
     problem,
@@ -341,7 +407,7 @@ export function entry(
     ...(affected && { rechecked: !!rechecked }),
     ...(retry && { canRecheck: true }),
     ...(managed && { managed }),
-    ...(mayCorrect && (canFix || canUpdate) && { automaticFix: true }),
+    ...(automaticFix && { automaticFix: true }),
     ...(needsChecks && retry && { needsChecks: true }),
     ...(retry?.focused
       ? { focused: saved.focused === 'attempted' ? ('failed' as const) : ('ready' as const) }

@@ -294,13 +294,13 @@ Package additions support standalone npm projects with a version 3 `package-lock
 
 ## Pull requests and Sentinel
 
-Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `gh auth login` and enable GitHub under **Settings → Mail & services**. Sentinel starts **Off** on standard autopilot. An explicit release grant enables autonomous PR fallback unless you have chosen a Sentinel mode. When enabled, it sends PR text and the diff to your AI tool for review. It lists open PRs from GritShip, people and bots, including forks. Drafts wait until they’re ready.
+Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `gh auth login` and enable GitHub under **Settings → Mail & services**. Sentinel starts **Off** on standard autopilot. An explicit release grant enables autonomous PR fallback unless you have chosen a Sentinel mode. When enabled, it sends PR text and the diff to your AI tool for review. For verified GritShip PRs it can also include up to four short excerpts from committed files (8,000 characters total). The reviewer has no file or shell tools. It lists open PRs from GritShip, people and bots, including forks. Drafts wait until they’re ready.
 
 | Mode | Who can act |
 | --- | --- |
 | Review only | Sentinel gives findings in the app. You handle the PR on GitHub. |
 | Assisted | You can merge a reviewed commit or send findings back to Forge or Beacon on eligible tasks. |
-| Autonomous | Sentinel can recheck, update or correct eligible PRs and merge up to three per scheduled round. Outside contributions and sensitive changes still need your decision. |
+| Autonomous | Sentinel can recheck, update or correct eligible PRs and merge up to three per batch. Outside contributions and sensitive changes still need your decision. |
 
 **Require pull requests** is a separate switch. It prevents direct releases to the default branch and asks GritShip to open a PR even when you push a task branch from the app. Enable it with **Assisted** to review each merge yourself. Turning on Sentinel alone leaves the existing release path in place.
 
@@ -312,9 +312,13 @@ Put each requirement on its own line under **Done when**. The second reader and 
 
 **Verification** runs in the project sandbox. Forge and Beacon run supported named tests from the task on a draft and its corrections. Sentinel can collect missing checks on the proposed merge and ask the reviewer to reconsider with the results. If the task names a Vitest file with `npm test -- test/site.test.ts` or an exact pnpm workspace with `pnpm --filter @team/web test`, Sentinel can run up to two such tests. It constructs the arguments itself. It never runs arbitrary instructions from a PR or review. A focused pass leaves any full-suite failure in place. A change to the head or base invalidates that evidence.
 
-On scheduled rounds, Helm asks Sentinel to check existing PRs before looking for new work. Sentinel prioritizes shared repairs and changes ready to land. Within a priority group it gives unreviewed changes a turn when the base keeps moving. After each merge it refreshes GitHub and checks the new base before continuing. If GitHub still shows the old state or another push landed, the batch stops.
+With autopilot on, Sentinel checks GitHub every five minutes, even during a long Helm round. When a batch makes progress and more work is ready, Sentinel waits ten seconds and requests another turn. It shares the team's job limit, observes quiet hours and AI usage limits, and pauses when the Mac needs a break. Empty or blocked queues wait for the regular check. If you rely on automatic release fallback without choosing a Sentinel mode, a routed PR must be open first.
 
-With GitHub and Autonomous mode on, every five open task PRs delay routine assignments by an hour from the newest PR, up to six hours. **Overview** shows when work can resume. A smaller queue can shorten the wait. Repairs, corrections, interrupted work, priority 1 tasks, your tasks and explicit Helm check-ins can continue.
+Open **Pull requests** to see the current operation. Filter by **Sentinel can continue**, **Needs you** or **Waiting**. The counts reflect the next step. A PR waiting for review can still need your decision later.
+
+Sentinel prioritizes shared repairs, changes ready to land and eligible corrections. When a shared check is known to fail on the current base, Sentinel waits for fresh evidence before automatically repeating that full check on affected PRs. It can still collect focused test results. Within a priority group it gives unreviewed changes a turn when the base keeps moving. After each merge it refreshes GitHub and checks the new base before continuing. If GitHub still shows the old state or another push landed, the batch stops.
+
+With GitHub and Autonomous mode on, **more than 10 open PRs** pause routine Forge and Beacon assignments until **fewer than five** remain. The pause survives a restart. Below that threshold, the usual delay of one hour per five open task PRs applies from the newest task PR. **Overview** shows the wait. Repairs, corrections, interrupted work, priority 1 tasks, your tasks and explicit Helm check-ins can continue.
 
 On an eligible PR, the original worker can address review findings, failed CI or a conflict where both branches edited the same regular text file. The worker edits an isolated copy, runs local checks and gets a second reading. A new commit needs fresh Sentinel review and passing CI. Sentinel allows two correction attempts per PR on standard and custom projects. Fully autonomous projects keep retrying eligible corrections with a delay. Conflicts involving binary files, renames or deletions need manual review.
 

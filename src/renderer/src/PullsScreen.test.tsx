@@ -76,6 +76,45 @@ it('shows the exact commit, target, review and matching one-click merge action',
     expect(html).toContain(words);
   expect(draw({}, { method: 'merge' })).toContain('Merge reviewed commit');
 });
+
+it('separates Sentinel work, owner decisions and waits with the active PR visible', () => {
+  const pulls = (['review', 'fix', 'merge', 'recheck', 'update', 'owner', 'wait'] as const).map(
+    (next, number) => ({ ...pr, number: number + 1, next }),
+  );
+  const html = draw({ mode: 'autonomous', pulls, busy: 'Reviewing #1' });
+  expect(html).toContain('Reviewing #1');
+  expect(html).toContain('Sentinel can continue · 5');
+  expect(html).toContain('Needs you · 1');
+  expect(html).toContain('Waiting · 1');
+  expect(html).toContain('Filter pull requests');
+  expect(draw({ mode: 'autonomous', pulls: [{ ...pr, next: 'owner' }] })).toContain(
+    'Needs you · 1',
+  );
+  expect(draw({ mode: 'off', pulls })).not.toContain('Sentinel can continue');
+});
+
+it('shows paused automation and keeps disabled workers out of the automatic count', () => {
+  const pulls = [
+    { ...pr, next: 'fix' as const, task: { worker: 'forge' as const, id: 1 } },
+    { ...pr, number: 25, next: 'review' as const },
+  ];
+  const draw = (pause?: string) =>
+    renderToStaticMarkup(
+      <PullsView
+        name="demo"
+        report={{ ...report, mode: 'autonomous', pulls }}
+        helm
+        deploy
+        workers={{ forge: false, beacon: true }}
+        pause={pause}
+        send={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+  expect(draw()).toContain('Sentinel can continue · 1');
+  expect(draw('Quiet hours')).toContain('Quiet hours');
+  expect(draw('Quiet hours')).toContain('Waiting · 2');
+});
 it('explains why a PR waits and leaves writes out of review only and blocked rows', () => {
   expect(draw({ mode: 'review' })).not.toContain('Squash and merge');
   expect(draw({ mode: 'review', requirePull: false })).toContain(

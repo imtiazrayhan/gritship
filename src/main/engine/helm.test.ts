@@ -558,6 +558,65 @@ describe('discovery for repositories on autopilot', () => {
     expect(forge.got).toEqual([6]);
   });
 
+  it('pauses routine assignments above ten PRs until fewer than five remain, even after a restart', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const later = () => new Date(ago(-12));
+    const forge = smith(root);
+    const io = { root, now: later, models: both, forge: forge.start, sentinel: async () => {} };
+    const fill = (size: number, extra: Task[] = []) =>
+      putBoard(root, [...queued(size), ready(12), ready(13, { kind: 'content' }), ...extra]);
+    fill(10);
+    expect(known('thing', root, later()).forge.next).toBe(12);
+    fill(11);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([]);
+    expect(known('thing', root, later()).discovery).toMatchObject({
+      pullsPaused: 11,
+      code: 0,
+      content: 0,
+    });
+    const copy = temp('gritship-after-restart-');
+    fs.cpSync(root, copy, { recursive: true });
+    putBoard(copy, [...queued(5), ready(12)]);
+    expect(known('thing', copy, later()).forge.next).toBeNull();
+    fill(5, [ready(14, { repairs: { script: 'test', out: null } })]);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([14]);
+    fill(5, [ready(15, { priority: 'p1' })]);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([14, 15]);
+    fill(4);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([14, 15, 12]);
+    fill(7);
+    expect(known('thing', root, later()).discovery?.pullsPaused).toBeUndefined();
+  });
+
+  it('remembers a queue that first crossed ten before the same pass merged three', async () => {
+    const root = projects();
+    enable(root, { radar: false, beacon: false });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    const forge = smith(root);
+    const fill = (size: number) => putBoard(root, [...queued(size), ready(12)]);
+    fill(8);
+    const sentinel: Io['sentinel'] = async (_, _allowed, _correcting, schedule) => {
+      fill(11);
+      schedule.listed();
+      fill(8);
+    };
+    const helm = await round(
+      'thing',
+      { root, sentinel, models: both, forge: forge.start, now: () => new Date(ago(-12)) },
+      false,
+    );
+    expect(helm.discovery?.pullsPaused).toBe(8);
+    expect(forge.got).toEqual([]);
+  });
+
   it('verifies an external repair after the base moves without resuming unanswered work', async () => {
     const root = projects();
     enable(root, { radar: false, beacon: false, starts: [start] });
@@ -4966,6 +5025,116 @@ describe('turnBeacon and turnSignal', () => {
 });
 
 describe('tick', () => {
+  function patrol() {
+    const root = projects();
+    put(root, 'helm', { on: true, radar: false, forge: true });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, []);
+    const sentinel = vi.fn<Io['sentinel']>(async () => {});
+    const strain = vi.fn(async (): Promise<Strain | null> => null);
+    const io = { root, sentinel, strain, now, models: both, pulls: async () => {} };
+    return { root, sentinel, strain, io };
+  }
+
+  it('continues a productive Sentinel pass without repeating Helm, then rests when blocked', async () => {
+    vi.useFakeTimers();
+    const { io, sentinel } = patrol();
+    const pulse = vi.fn();
+    sentinel.mockImplementationOnce(async (_, allowed, _correcting, { again }) => {
+      expect(allowed()).toBe(true);
+      again();
+    });
+    await tick({ ...io, pulse });
+    expect(sentinel).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sentinel).toHaveBeenCalledTimes(2);
+    expect(pulse).toHaveBeenCalledOnce();
+  });
+
+  it('honors an explicit Sentinel mode without requiring PR routing but keeps implicit fallback dormant', async () => {
+    const { root, sentinel, io } = patrol();
+    put(root, 'autonomy', { mode: 'custom', automatic: ['releases'] });
+    fs.unlinkSync(file(root, 'sentinel-policy'));
+    await tick(io);
+    expect(sentinel).not.toHaveBeenCalled();
+    put(root, 'sentinel-policy', { mode: 'review', requirePull: false });
+    await tick(io);
+    expect(sentinel).toHaveBeenCalledOnce();
+  });
+
+  it('drops a queued continuation after sleep even if the Mac has already resumed', async () => {
+    vi.useFakeTimers();
+    const { io, sentinel } = patrol();
+    const events = new Map<string, () => void>();
+    follow({ on: (event, fn) => events.set(event, fn), getCurrentThermalState: () => 'nominal' });
+    const stop = watch(() => {});
+    try {
+      sentinel.mockImplementationOnce(async (_, _allowed, _correcting, { again }) => again());
+      await tick(io);
+      events.get('suspend')!();
+      events.get('resume')!();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sentinel).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+    }
+  });
+
+  it.each(['stop', 'autopilot', 'mode', 'github', 'quiet', 'heat', 'update'])(
+    'cancels a pending Sentinel continuation on %s',
+    async (why) => {
+      vi.useFakeTimers();
+      const { root, io, sentinel, strain } = patrol();
+      sentinel.mockImplementationOnce(async (_, _allowed, _correcting, { again }) => again());
+      await tick(io);
+      if (why === 'stop') stopScope('thing');
+      if (why === 'autopilot') turn('thing', false, root);
+      if (why === 'mode') put(root, 'sentinel-policy', { mode: 'off', requirePull: true });
+      if (why === 'github') put(root, 'services', { github: false });
+      if (why === 'quiet') setQuiet('thing', { from: '00:00', to: '23:59' }, root);
+      if (why === 'heat') strain.mockResolvedValue('heat');
+      try {
+        if (why === 'update') jobs.waiting = true;
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sentinel).toHaveBeenCalledOnce();
+      } finally {
+        jobs.waiting = false;
+      }
+    },
+  );
+
+  it('checks PRs during a long Radar job without starting a second pass for the project', async () => {
+    const { root, io, sentinel } = patrol();
+    turnRadar('thing', true, root);
+    putBoard(root, [], null);
+    const long = held<null>();
+    const reading = held<null>();
+    const scout = vi.fn(async () => {
+      await long.promise;
+      return boardOf('thing', root);
+    });
+    const first = tick({ ...io, same: async () => false, radar: scout });
+    try {
+      await vi.waitFor(() => expect(scout).toHaveBeenCalledOnce());
+      sentinel.mockImplementationOnce(async () => {
+        await reading.promise;
+      });
+      const second = tick(io);
+      try {
+        await vi.waitFor(() => expect(sentinel).toHaveBeenCalledTimes(2));
+        await tick(io);
+        expect(sentinel).toHaveBeenCalledTimes(2);
+      } finally {
+        reading.end(null);
+        await second;
+      }
+    } finally {
+      long.end(null);
+      await first;
+    }
+  });
+
   it('schedules Sentinel only for opted-in active repositories and rechecks worker switches', async () => {
     const root = projects();
     const sentinel = vi.fn(
@@ -5327,6 +5496,28 @@ describe('the part of a weekly limit that is left to the owner', () => {
     return { root, did, io, models, at: () => known(name, root, noon) };
   }
   const ALL = ['pulls', 'helm', 'radar', 'beacon', 'signal', 'own', 'forge', 'content'];
+
+  it('rechecks the weekly reserve between Sentinel passes', async () => {
+    vi.useFakeTimers();
+    const root = projects();
+    put(root, 'helm', { on: true, radar: false });
+    put(root, 'services', { github: true });
+    put(root, 'sentinel-policy', { mode: 'autonomous', requirePull: true });
+    putBoard(root, []);
+    say({ claude: 50 });
+    const sentinel = vi.fn<Io['sentinel']>(async (_, _allowed, _correcting, { again }) => again());
+    await tick({
+      root,
+      now,
+      models: both,
+      pulls: async () => {},
+      sentinel,
+      strain: async () => null,
+    });
+    say({ claude: 90 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sentinel).toHaveBeenCalledOnce();
+  });
 
   it('is no matter below 85 percent, and holds back all that Helm starts from there on', async () => {
     say({ claude: 84 });
