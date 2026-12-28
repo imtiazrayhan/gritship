@@ -34,6 +34,14 @@ export function useTyped<T>(
   return [now, put];
 }
 
+/** Moves an unsent draft only if the destination has no draft of its own. */
+export function move(from: string, to: string): void {
+  if (!kept.has(from) || kept.has(to)) return;
+  kept.set(to, kept.get(from));
+  kept.delete(from);
+  for (const heard of listeners) heard();
+}
+
 /** Forgets what was typed in a project that is gone. A new one can get the same name. */
 export function forget(project: string): void {
   for (const at of kept.keys()) if (JSON.parse(at)[0] === project) kept.delete(at);
