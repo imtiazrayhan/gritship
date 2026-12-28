@@ -525,6 +525,28 @@ describe('add', () => {
     expect(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8')).toBe('mine');
   });
 
+  it('names Example.com only when the disk treats example.com as the same folder', async () => {
+    const root = freshRoot();
+    const folder = path.join(root, 'example.com');
+    fs.mkdirSync(path.join(root, 'Example.com'), { recursive: true });
+    const file = path.join(root, 'Example.com/project.json');
+    const saved = JSON.stringify({ repo: null, site: 'https://example.com/' });
+    fs.writeFileSync(file, saved);
+    const sameFolder = fs.existsSync(folder);
+    if (!sameFolder) fs.mkdirSync(folder);
+    const original = list(root);
+
+    const added = await add('https://example.com/other', { root, reach: async () => true });
+
+    expect(added).toEqual(
+      sameFolder
+        ? { ok: false, why: 'shared-folder', detail: 'Example.com' }
+        : { ok: false, why: 'taken', detail: folder },
+    );
+    expect(list(root)).toEqual(original);
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
+  });
+
   it('names the folder in the way of a website when it is not a project', async () => {
     const root = freshRoot();
     const folder = path.join(root, 'example.com');

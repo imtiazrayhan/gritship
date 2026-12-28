@@ -305,6 +305,17 @@ async function save(
   }
 }
 
+function folderOwner(root: string, projects: Project[], candidate: string) {
+  return projects.find((known) => {
+    if (known.name === candidate) return true;
+    if (known.name.toLowerCase() !== candidate) return false;
+    // On a case-sensitive disk, Thing and thing can be different folders.
+    const saved = fs.statSync(path.join(root, known.name), { bigint: true });
+    const occupied = fs.statSync(path.join(root, candidate), { bigint: true });
+    return saved.dev === occupied.dev && saved.ino === occupied.ino;
+  });
+}
+
 async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<Added> {
   const { root, remotes, full } = io;
   const address = `https://github.com/${to.owner}/${to.repo}`;
@@ -319,14 +330,7 @@ async function addRepo(to: Extract<Target, { kind: 'repo' }>, io: Io): Promise<A
   );
   if (!name) {
     for (const candidate of candidates) {
-      const owner = projects.find((known) => {
-        if (known.name === candidate) return true;
-        if (known.name.toLowerCase() !== candidate) return false;
-        // On a case-sensitive disk, Thing and thing can be different folders.
-        const saved = fs.statSync(path.join(root, known.name), { bigint: true });
-        const occupied = fs.statSync(path.join(root, candidate), { bigint: true });
-        return saved.dev === occupied.dev && saved.ino === occupied.ino;
-      });
+      const owner = folderOwner(root, projects, candidate);
       if (owner) return no('shared-folder', owner.name);
     }
     return no('taken', shown(path.join(root, short)));
@@ -366,10 +370,12 @@ async function addSite(to: Extract<Target, { kind: 'site' }>, io: Io): Promise<A
   const projects = list(root);
   const same = projects.find((known) => known.site === to.url);
   if (same) return no('exists', same.name);
-  const owner = projects.find((known) => known.name === to.name);
-  if (owner) return no('shared-folder', owner.name);
   const folder = path.join(root, to.name);
-  if (fs.existsSync(folder)) return no('taken', shown(folder));
+  if (fs.existsSync(folder)) {
+    const owner = folderOwner(root, projects, to.name);
+    if (owner) return no('shared-folder', owner.name);
+    return no('taken', shown(folder));
+  }
   if (!(await reach(to.url))) return no('silent', to.host);
   return save(io, to.name, { repo: null, site: to.url });
 }
