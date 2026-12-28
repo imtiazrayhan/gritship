@@ -9,6 +9,7 @@ import { told } from './direct';
 import { data, visible } from './fence';
 import { line, live, load, productContext } from './profile';
 import { redact } from './redact';
+import { passing, regressionId } from './regression';
 import type { Remote } from './sentinelGit';
 
 const schema = (task?: Task) =>
@@ -63,12 +64,21 @@ function evidence(pr: Remote, task?: Task, focused?: readonly string[]) {
   const steps = checks.steps.filter((s) => allowed.has(s.name));
   const names = steps.filter((s) => s.ok && !s.empty).map((s) => s.name);
   const empty = steps.filter((s) => s.empty).map((s) => s.name);
+  const file = made.regression?.file;
   return [
     names.length
       ? 'Passed on the proposed merge (exact PR head and base): ' +
         names.join(', ') +
         '. This evidence supersedes earlier reports only for the listed checks.'
       : missing,
+    ...(task.defect &&
+    file &&
+    regressionId(file) === task.id &&
+    passing(checks)?.regressions?.includes(file)
+      ? [
+          `Reproduced the defect with an isolated assertion on the original code. The same test passed on this proposed merge in ${file}.`,
+        ]
+      : []),
     ...(empty.length ? [`No tests ran in ${empty.join(', ')}.`] : []),
   ].join(' ');
 }
@@ -95,6 +105,8 @@ export function request(
       'Return a summary of what changes and the evidence for your decision. List up to eight actionable defects in findings, most important first. Give an empty list only when there are none. Set owner to true for sensitive changes, insufficient evidence or uncertainty. Explain why in the summary.',
       'Put specific correctable defects in findings. A defect alone does not require an owner. Keep owner review for sensitive changes, unclear intent or unresolved uncertainty. A passing check only verifies what it actually exercises.',
       ...reviewRules(task),
+      task?.defect &&
+        'GritShip requires one standalone regression test file for a defect. Assess whether it catches the bug. A separate file alone is intentional.',
       evidence(pr, task, focused),
       productContext(load(folder)),
       told(folder, 'all', false),

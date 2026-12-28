@@ -6,7 +6,13 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- **Forge** can request verified assets and approved npm packages for code tasks and corrections. GritShip supplies a built-in JetBrains Mono bundle for offline builds. Add project-specific approvals in [resources.json](README.md#approved-resources-for-forge). Builds and tests stay offline.
 - **Team Chat** is the default for new conversations. Helm chooses up to three agents for each question, or you can @mention them yourself. Replies share the thread and only the first agent can act. Direct chats and saved history remain available.
+
+### Changed
+
+- Sentinel prioritizes shared repairs and PRs ready to merge. In Autonomous mode it can merge up to three per scheduled round, refreshing the base and review after each merge. Helm spaces out routine assignments as open task PRs accumulate. Overview shows the wait.
+- Sentinel can recover missing regression test results on open PRs, including projects using Node’s built-in test runner. Forge looks for offline build fixes and Helm can verify a repair that landed outside GritShip.
 
 ### Fixed
 

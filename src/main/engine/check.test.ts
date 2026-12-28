@@ -882,6 +882,76 @@ describe('check', () => {
     'package-lock.json': lock,
   });
 
+  describe('node:test regression evidence', () => {
+    const file = 'apps/web/test/gritship-regression-7.test.mjs';
+    const project = (test = 'node --test test/*.test.mjs') =>
+      repoOf({
+        'package-lock.json': lock,
+        'package.json': pack({ test: 'turbo run test' }),
+        'apps/web/package.json': pack({ test }),
+        [file]: 'import "node:test";',
+      });
+    const result = (pass: number, fail: number, skipped = 0) =>
+      [
+        'TAP version 13',
+        fail ? "not ok 1 - regression\n  code: 'ERR_ASSERTION'" : 'ok 1 - regression',
+        '# tests 1',
+        '# suites 0',
+        '# pass ' + pass,
+        '# fail ' + fail,
+        '# cancelled 0',
+        '# skipped ' + skipped,
+        '# todo 0',
+        '# duration_ms 32',
+        '',
+      ].join('\n');
+    it('runs the exact file in the sandbox after the project test and requires a non-empty pass', async () => {
+      for (const out of [result(1, 0), result(0, 0, 1), '', result(0, 1)]) {
+        const { io, steps } = runner({ test: { out: '✓ ' + file }, ['./' + file]: { out } });
+        const did = await check(project(), io, undefined, {
+          regressions: [file, '../' + file, '--help'],
+        });
+        expect(steps.map((s) => s.phase)).toEqual(['install', 'check', 'check']);
+        expect(steps[2]?.cmd).toEqual([found.node, '--test', '--test-reporter=tap', './' + file]);
+        expect(did.ran && did.steps[0]?.regressions).toEqual(
+          out === result(1, 0) ? [file] : undefined,
+        );
+      }
+    });
+    it('requires the full suite to fail and an isolated assertion for the overlaid file', async () => {
+      for (const out of [
+        result(0, 1),
+        result(0, 1).replace('ERR_ASSERTION', 'MODULE_NOT_FOUND'),
+        result(1, 0),
+      ]) {
+        const { io } = runner({
+          test: { code: 1, out: 'Failing test' },
+          ['./' + file]: { code: 1, out },
+        });
+        const did = await check(project(), io, undefined, { only: ['test'], overlay: file });
+        expect(did.ran && did.steps[0]?.ok).toBe(false);
+        expect(did.ran && did.steps[0]?.assertion).toBe(out === result(0, 1) ? file : undefined);
+      }
+    });
+    it('never interprets a custom command or follows a link to identify a test runner', async () => {
+      const { io, steps } = runner();
+      await check(project('node --test test/*.test.mjs && other'), io, undefined, {
+        regressions: [file],
+      });
+      await check(
+        async (to) => {
+          await project()(to);
+          fs.renameSync(path.join(to, 'apps/web'), path.join(to, 'actual'));
+          fs.symlinkSync('../actual', path.join(to, 'apps/web'));
+        },
+        io,
+        undefined,
+        { regressions: [file] },
+      );
+      expect(steps.filter((s) => s.phase === 'check')).toHaveLength(2);
+    });
+  });
+
   it('installs the packages and runs each check on a copy, which it then removes', async () => {
     const { steps, io, gates, reach } = runner();
 

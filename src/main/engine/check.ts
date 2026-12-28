@@ -10,7 +10,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { passedFiles } from './regression';
+import { passedFiles, regressionId } from './regression';
 import type { Checks, Mark, Step, Unchecked } from '../../shared/board';
 import { isRecord } from './ask';
 import { printed, PRINTED } from './board';
@@ -1041,6 +1041,10 @@ export function focusedSteps(done: string) {
 /** What a run of the checks is told beside the copy. */
 export interface Asked {
   report?: boolean;
+  /** Exact regression files from the change and previous releases. */
+  regressions?: readonly string[];
+  /** The only file added to the clean baseline during reproduction. */
+  overlay?: string;
   /** Task criteria for the change or a Sentinel merge preview. */
   verify?: string;
   /** Evidence only. Never replace the task's full checks with this result. */
@@ -1054,6 +1058,43 @@ export interface Asked {
   alone?: (name: string) => Promise<boolean>;
   /** Gets the copy of the repo after its build passed, before the copy goes. */
   built?: (repo: string) => Promise<void>;
+}
+
+// Node's default reporter names individual tests, not their files. Only use the
+// built-in runner for files covered by a known package script in the pristine copy.
+function nodeSuite(repo: string, file: string) {
+  if (!regressionId(file) || path.basename(path.dirname(file)) !== 'test') return false;
+  try {
+    const target = path.join(repo, file);
+    const folder = path.dirname(path.dirname(target));
+    if (fs.realpathSync(target) !== target || !plain(repo, file) || !plain(folder, 'package.json'))
+      return false;
+    const manifest: unknown = JSON.parse(
+      fs.readFileSync(path.join(folder, 'package.json'), 'utf8'),
+    );
+    const test = isRecord(manifest) && isRecord(manifest.scripts) && manifest.scripts.test;
+    return (
+      typeof test === 'string' &&
+      file.endsWith('.test.mjs') &&
+      test.trim() === 'node --test test/*.test.mjs'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function nodeEvidence({ code, out }: ExecResult) {
+  if (!out.startsWith('TAP version 13\n') || out.length >= READ) return;
+  const counts =
+    /\n# tests (\d+)\n# suites \d+\n# pass (\d+)\n# fail (\d+)\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms [\d.]+\s*$/.exec(
+      out,
+    );
+  if (!counts || !Number(counts[1]) || Number(counts[2]) + Number(counts[3]) !== Number(counts[1]))
+    return;
+  if (code === 0 && counts[1] === counts[2] && counts[3] === '0') return 'passed';
+  if (code === 1 && counts[3] === '1' && /^\s+code: 'ERR_ASSERTION'$/m.test(out))
+    return 'assertion';
+  return;
 }
 
 /**
@@ -1102,6 +1143,9 @@ export async function check(
     await fill(repo + path.sep);
     const todo = plan(repo, live ? [live.script] : asked.only, !live && asked.report);
     if (!todo.ok) return no(todo.why, todo.detail);
+    const suites = [...new Set(asked.overlay ? [asked.overlay] : asked.regressions)].filter(
+      (file) => nodeSuite(repo, file),
+    );
     const extra = requestedTests(asked.verify ?? '');
     if (asked.focused && !extra.length) return no('failed', 'No supported focused tests.');
     // The gate passes on https alone. A script would fail there and say nothing about the site.
@@ -1232,8 +1276,34 @@ export async function check(
         const alone = !ok && (await asked.alone?.(name).catch(() => false)) === true;
         // The stop ended that run too, so nobody knows whether the change broke the check.
         if (halted()) return stopped();
-        const regressions = ok && name === 'test' ? passedFiles(did.out + '\n' + did.err) : [];
+        const regressions =
+          ok && name === 'test'
+            ? passedFiles(did.out + '\n' + did.err).filter((file) => !suites.includes(file))
+            : [];
+        let assertion: string | undefined;
+        if (name === 'test' && (ok || asked.overlay)) {
+          const deadline = Date.now() + 3 * 60_000;
+          for (const file of suites) {
+            if (Date.now() >= deadline || halted()) break;
+            const single = await at.shut({
+              phase: 'check',
+              base: base!,
+              tools: found,
+              cache,
+              installer: own,
+              minutes: 1,
+              cmd: [found.node, '--test', '--test-reporter=tap', './' + file],
+              last: READ,
+            });
+            if (single.code === 130 || halted()) return stopped();
+            const evidence = nodeEvidence(single);
+            if (ok && evidence === 'passed') regressions.push(file);
+            if (did.code === 1 && file === asked.overlay && evidence === 'assertion')
+              assertion = file;
+          }
+        }
         steps.push({
+          ...(assertion && { assertion }),
           ...(regressions.length && { regressions }),
           name,
           ok,

@@ -33,7 +33,7 @@ Match each criterion to specific evidence. A changed line can show a link destin
 - **A test that proves nothing.** Ask of each new test: would it pass without the change? It would when it never gets to the new code because something else answers first, when it asserts what was true before, or when it replaces the code that it should test.
 - **The way of the product is left.** The code beside the change checks who owns a thing, checks what comes in, or reports an error in one way, and the new code does not.
 - **The edge.** Nothing, zero, an empty list, the first and the last, the same thing twice.
-- What your request names: a weakened check, a dependency, a secret, a setting that the task does not need.
+- What your request names: a weakened check, an unapproved dependency, a secret, a setting that the task does not need.
 
 ## What is no finding
 

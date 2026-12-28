@@ -197,6 +197,13 @@ export function outlook(
           scheduled(discovery.repairUntil) +
           ' or until the shared repair lands or closes. Urgent work and your tasks can continue.',
       );
+    else if (discovery?.pullsUntil)
+      agent(
+        'helm',
+        'Sentinel is working through open pull requests. Routine work can resume at ' +
+          scheduled(discovery.pullsUntil) +
+          ' or sooner if the queue shrinks. Repairs, urgent work and your tasks can continue.',
+      );
     if (project.repo) {
       for (const [who, worker, name, kind, count] of [
         ['forge', forge, 'Forge', 'code', discovery?.code],
@@ -216,7 +223,8 @@ export function outlook(
         else if (held(worker)) agent(who, `${name} is waiting for the weekly limit to reset.`);
         else if (worker.again) agent(who, `${name} can retry at ${clock(worker.again)}.`);
         else if (worker.next === null) {
-          if (!discovery?.repairUntil) agent(who, `${name} has no ready ${kind} tasks.`);
+          if (!discovery?.repairUntil && !discovery?.pullsUntil)
+            agent(who, `${name} has no ready ${kind} tasks.`);
         } else
           lines.push({
             place: { on: 'task', id: worker.next },

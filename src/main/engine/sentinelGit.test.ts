@@ -183,22 +183,26 @@ describe('the GitHub requests of Sentinel', () => {
   it('gives the reviewer bounded check evidence for the exact revision without tool output', async () => {
     response(graph({ pullRequest: row }));
     const pr = await api.view(5);
-    const prompt = (base: string) =>
+    const file = 'test/gritship-regression-1.test.ts';
+    const prompt = (base: string, passed = file) =>
       request(
         '/missing',
         pr,
         'patch',
         {
           id: 1,
+          defect: true,
           title: 'Docs',
           done: 'npm test -- test/site.test.ts passes.',
           forged: {
             ok: true,
+            regression: { file, blob: 'a'.repeat(40) },
             pushed: { ok: true, commit: pr.head },
             checks: {
               ran: true,
               against: { head: pr.head, base },
               steps: [
+                { name: 'test', ok: true, regressions: [passed] },
                 { name: 'npm test -- test/site.test.ts', ok: true, out: 'private test output' },
                 { name: 'build', ok: true, empty: true },
               ],
@@ -209,6 +213,12 @@ describe('the GitHub requests of Sentinel', () => {
         ['reader'],
       ).prompt;
     expect(prompt(pr.base)).toContain('Passed on the proposed merge');
+    expect(prompt(pr.base)).toContain('Reproduced the defect');
+    expect(prompt(pr.base)).toContain(file);
+    expect(prompt(pr.base, 'test/gritship-regression-2.test.ts')).not.toContain(
+      'Reproduced the defect',
+    );
+    expect(prompt(head)).not.toContain('Reproduced the defect');
     expect(prompt(pr.base)).toContain('No tests ran in build.');
     expect(prompt(pr.base)).not.toContain('private test output');
     expect(prompt(head)).not.toContain('Passed on the proposed merge');

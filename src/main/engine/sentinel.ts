@@ -13,8 +13,9 @@ import { atWork, checkPull, clear, repairPull } from './forge';
 import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
+import { missingRegression, regressionHold } from './regression';
 import { fine, stateOf as release } from './release';
-import { entry, linked, preview } from './sentinelGate';
+import { entry, linked, preview, repairKey } from './sentinelGate';
 import { github, numbered, type Remote } from './sentinelGit';
 import { autonomyOf } from './autonomy';
 import { fallback, policy, savePolicy } from './sentinelPolicy';
@@ -181,7 +182,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     checkpoint();
   };
 
-  async function read(item: RecordOfPull, pr: Remote) {
+  async function read(item: RecordOfPull, pr: Remote, scheduled = false) {
     check();
     busy.set(folder, 'Reviewing #' + pr.number);
     delete item.review;
@@ -193,6 +194,24 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     try {
       const diff = await remote.diff(pr);
       check();
+      // On a busy branch most PRs trail the tip. Collect evidence before using
+      // a review slot so the reviewer can assess the current merge in one pass.
+      if (
+        scheduled &&
+        diff.behindOnly &&
+        pr.merge === 'clean' &&
+        pr.ci === 'passed' &&
+        pr.method === 'merge'
+      ) {
+        const now = describe(item);
+        const next = now.managed && !now.rechecked && candidate(item, true);
+        if (next && !next.focused && due(item, next)) {
+          await retry(item, true);
+          check();
+          item = state.pulls.find((x) => x.pr.number === pr.number)!;
+          busy.set(folder, 'Reviewing #' + pr.number);
+        }
+      }
       const all = tasks();
       const task = linked(pr, all);
       const focused =
@@ -215,23 +234,29 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
         item.reviewedChecks = proof.at;
       if (diff.behindOnly && !owner) item.behindOnly = true;
+      const verdict = item.behindOnly ? describe(item).review! : item.review;
+      const next = scheduled && verdict.owner && !item.sensitive && candidate(item);
       log(
         state,
         pr,
-        item.review.owner
-          ? 'Owner review needed.'
-          : result.findings.length
-            ? 'Changes requested by Sentinel.'
-            : 'Reviewed by Sentinel.',
+        next && due(item, next)
+          ? 'Sentinel is checking the proposed merge before asking for review.'
+          : verdict.owner
+            ? 'Owner review needed.'
+            : result.findings.length
+              ? 'Changes requested by Sentinel.'
+              : 'Reviewed by Sentinel.',
         undefined,
-        item.review,
+        verdict,
       );
     } catch (error) {
+      if (!state.pulls.includes(item)) throw error;
       defer(item);
       item.problem = reason(error);
       log(state, pr, item.problem);
     }
     checkpoint();
+    return item;
   }
 
   async function fresh(old: RecordOfPull) {
@@ -261,7 +286,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       throw new Error('The live page did not answer. Automatic merge paused.');
     const { item, pr } = await fresh(old);
     if (pr.draft || item.held) throw new Error('Resume the PR or mark it ready before continuing.');
-    if (kind === 'review') return read(item, pr);
+    if (kind === 'review') {
+      await read(item, pr);
+      return;
+    }
     const now = describe(item);
     const task = now.task;
     if (
@@ -356,6 +384,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     log(state, pr, origin + ' merged into ' + pr.target + '.', commit);
     checkpoint();
     await complete(pr, linkedTask, new Date().toISOString());
+    return commit;
   }
 
   async function complete(pr: Remote, linkedTask: Task | undefined, at: string) {
@@ -390,8 +419,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
   }
 
-  function candidate(item: RecordOfPull) {
-    const next = preview(folder, item, tasks());
+  function candidate(item: RecordOfPull, reviewing = false) {
+    const next = preview(folder, item, tasks(), reviewing);
     return next && active(next.worker) ? next : undefined;
   }
 
@@ -400,9 +429,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return !tried || (continuous() && !waiting(item));
   }
 
-  async function retry(old: RecordOfPull) {
+  async function retry(old: RecordOfPull, reviewing = false) {
     const { item, pr } = await fresh(old);
-    const start = candidate(item);
+    const start = candidate(item, reviewing);
     if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
     if (io.automatic && !due(item, start)) return;
     busy.set(folder, 'Rechecking #' + pr.number);
@@ -419,6 +448,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       () => active(start.worker),
       { root },
       start.focused,
+      pr.merge === 'clean' && pr.method === 'merge',
     );
     if (!passedScripts(result, start.required)) {
       // A changed base gets a full attempt first. If it still fails, the next
@@ -435,7 +465,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return;
     }
     const latest = (await fresh(item)).item;
-    const end = candidate(latest);
+    const end = candidate(latest, reviewing);
     if (
       !end ||
       end.id !== start.id ||
@@ -450,43 +480,36 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return;
     }
     delete latest.focused;
+    const { regression, samePatch, ...checks } = result;
     if (
       !rechecked(
         name,
         start.id,
         start.at,
         start.previous,
-        { ...result, against: { head: pr.head, base: pr.base } },
+        { ...checks, against: { head: pr.head, base: pr.base, ...(samePatch && { samePatch }) } },
         apart(start.steps),
         root,
+        regression,
       ).ok
     )
       throw new Error('The task changed during checks. The result was discarded.');
-    log(state, pr, 'Local checks passed on the proposed merge.');
+    if (missingRegression(linked(pr, tasks()))) {
+      // Keep an inconclusive preview from scheduling itself again under its new timestamp.
+      latest.retried = checks.at;
+      log(state, pr, 'Local checks passed, but the regression test still needs proof.');
+    } else log(state, pr, 'Local checks passed on the proposed merge.');
   }
 
-  async function scan() {
+  let reviews = 3;
+  const landed = new Set<number>();
+  async function scan(after?: string): Promise<void> {
     busy.set(folder, 'Checking GitHub');
     const rows = await remote.list();
     check();
+    // Wait for GitHub to show the merge. Never keep writing on a stale or unexpected base.
+    if (after && rows.some((pr) => landed.has(pr.number) || (pr.main && pr.base !== after))) return;
     const all = tasks();
-    // Spend the bounded review batch on changes that unblock the team first.
-    if (io.automatic) {
-      const affected = affectedByCheck(all);
-      const rank = (pr: Remote) => {
-        const task = linked(pr, all);
-        if (!task) return 5;
-        if (task.repairs) return -(affected.get(task.repairs.script)?.length ?? 0);
-        // Land a rechecked PR first. Every other merge changes its tested base.
-        const checks = task.forged?.ok && task.forged.checks;
-        if (checks && checks.ran) {
-          if (checks.against) return 1;
-          if (checks.steps.some((s) => !s.ok && s.alone)) return 2;
-        }
-        return initiativeOf(all, task.id) ? 3 : 4;
-      };
-      rows.sort((a, b) => rank(a) - rank(b) || a.number - b.number);
-    }
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
     const absent = new Map(state.absent?.map((item) => [item.number, item]));
     state.pulls = rows.map((pr) => {
@@ -519,32 +542,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     state.absent = [...absent.values()];
     checkpoint();
-    // Cap plan use in busy repositories. An incomplete diff can be retried by hand.
-    let left = 3;
-    for (const [i, item] of state.pulls.entries()) {
-      const made = linked(item.pr, all)?.forged;
-      const checks = made?.ok && made.checks;
-      // A result that arrived after review deserves a new verdict, in the same bounded batch.
-      const newProof =
-        checks &&
-        checks.ran &&
-        checks.against?.head === item.pr.head &&
-        checks.against.base === item.pr.base &&
-        item.reviewedChecks !== checks.at;
-      if (
-        (!item.review || newProof || item.focused === 'passed') &&
-        (!item.problem || (continuous() && !waiting(item) && made)) &&
-        !item.held &&
-        !item.pr.draft
-      ) {
-        await read(item, rows[i]!);
-        if (!--left) break;
-      }
-    }
-    check();
     const last = state.history.find((x) => x.commit);
     const live = release(folder);
     if (
+      !after &&
       last &&
       !last.confirmed &&
       live.on &&
@@ -560,19 +561,98 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       )
         last.confirmed = true;
     }
-    // A manual refresh is always read-only on GitHub. Helm takes at most one
-    // action, since one merge can change the base of every other PR.
-    if (mode === 'autonomous' && io.automatic) {
-      for (const item of state.pulls) {
+    const queue = state.pulls.map((item, i) => ({ item, remote: rows[i]! }));
+    if (io.automatic) {
+      const affected = affectedByCheck(all);
+      const settings = policy(folder);
+      const rank = (item: RecordOfPull) => {
+        const { pr } = item;
+        const task = linked(pr, all);
+        if (!task || !task.forged?.ok) return 9;
+        const now = entry(folder, item, settings, all);
+        if (!now.managed || !pr.main || item.held || pr.draft) return 8;
+        const clean =
+          pr.ci === 'passed' &&
+          pr.merge === 'clean' &&
+          (pr.approval === 'approved' || pr.approval === 'none') &&
+          pr.method;
+        const checks = task.forged.checks;
+        const failed = checks?.ran ? checks.steps.filter((s) => !s.ok) : [];
+        const shared = failed.length && failed.every((s) => s.alone) && apart(failed);
+        const recovery = missingRegression(task);
+        if (
+          task.forged.held?.some(
+            (h) => !(recovery && regressionHold(h)) && (h.stops !== 'release' || h.said !== shared),
+          )
+        )
+          return 7;
+        if (clean && task.repairs && !failed.length)
+          return -(affected.get(task.repairs.script)?.length ?? 0);
+        if (!now.manual.length && !now.blockers.length) return 0;
+        if (now.rechecked || now.canUpdate) return 1;
+        // Finish a verified repair before another merge invalidates its evidence.
+        if (clean && shared && checks && repairKey(pr, failed, checks.at, all)) return 2;
+        if (!clean || failed.length) return 6;
+        if (now.managed === 'routed') return 3;
+        return initiativeOf(all, task.id) ? 4 : 5;
+      };
+      // Rotate unchanged heads behind unreviewed work when the base keeps moving.
+      const order = new Map(
+        queue.map(({ item }) => {
+          const last = state.history.findIndex(
+            (d) => d.number === item.pr.number && d.head === item.pr.head && d.review,
+          );
+          return [item, { rank: rank(item), age: last === -1 ? state.history.length : last }];
+        }),
+      );
+      queue.sort(({ item: a }, { item: b }) => {
+        const x = order.get(a)!,
+          y = order.get(b)!;
+        return x.rank - y.rank || y.age - x.age || a.pr.number - b.pr.number;
+      });
+    }
+    // A merge invalidates all other reviews. Spend the remaining budget on the new base.
+    for (const queued of queue) {
+      let { item } = queued;
+      const made = linked(item.pr, all)?.forged;
+      const checks = made?.ok && made.checks;
+      // A result that arrived after review deserves a new verdict, in the same bounded batch.
+      const newProof =
+        checks &&
+        checks.ran &&
+        checks.against?.head === item.pr.head &&
+        checks.against.base === item.pr.base &&
+        item.reviewedChecks !== checks.at;
+      if (
+        reviews &&
+        (!item.review || newProof || item.focused === 'passed') &&
+        (!item.problem || (continuous() && !waiting(item) && made)) &&
+        !item.held &&
+        !item.pr.draft
+      ) {
+        item = await read(item, queued.remote, mode === 'autonomous' && !!io.automatic);
+        reviews--;
+      }
+      if (mode === 'autonomous' && io.automatic && item.review) {
+        check();
         const now = describe(item);
         if (!now.task || !active(now.task.worker)) continue;
         if (now.automaticFix) {
-          if (!waiting(item)) return perform(item, now.canUpdate ? 'update' : 'fix');
+          if (!waiting(item)) {
+            await perform(item, now.canUpdate ? 'update' : 'fix');
+            return;
+          }
           continue;
         }
         const next = candidate(item);
         if (next && due(item, next)) return retry(item);
-        if (!now.manual.length && !now.blockers.length) return perform(item, 'merge');
+        if (!now.manual.length && !now.blockers.length) {
+          const commit = await perform(item, 'merge');
+          if (!commit) return;
+          landed.add(item.pr.number);
+          if (landed.size < 3 && reviews && state.pulls.length && active()) await scan(commit);
+          return;
+        }
       }
     }
   }

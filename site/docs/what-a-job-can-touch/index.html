@@ -215,6 +215,11 @@
       </ul>
       <p>The AI still reads the code of the repo, and what it reads goes to the vendor of the AI tool. A change is only as good as the AI that wrote it: read every file before you use it.</p>
 
+      <h3 id="resources">Approved resources for Forge</h3>
+      <p>Forge can ask GritShip for up to three named resources when it edits code or corrects a change. For example, the built-in JetBrains Mono bundle supplies six font files, a local stylesheet and the license so the build can run offline. Outside tasks cannot request resources.</p>
+      <p>You can approve specific images, fonts, JSON data and npm packages in <code>resources.json</code> beside the project’s <code>board.json</code>. See “Approved resources for Forge” in the <a href="https://github.com/imtiazrayhan/gritship">project README</a> for the format. A file in the repository cannot grant approval. Forge gets IDs and filenames and chooses a folder inside its checkout.</p>
+      <p>GritShip downloads assets from exact public HTTPS addresses. It rejects redirects, private network addresses, oversized responses and files or license notices that fail verification. For standalone npm projects with a version 3 lockfile, it checks exact versions, license metadata and integrity in a temporary sandbox with install scripts disabled. New dependencies and binary changes still need your release review.</p>
+
       <h2 id="guide">The guide of a job</h2>
       <p>GritShip can put a guide in front of the request of a job: a text of its own that says how to do that work well. Each of these has one: Helm, Radar, Beacon, the look for new pages of Beacon, Beacon's content-creation work, Signal, Forge, the second reader, and the agents that you set up. The reading of a project and an answer in a chat have none. This holds for every guide.</p>
       <ul>

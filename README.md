@@ -244,6 +244,40 @@ Open the first of two or more unstarted tasks in a repository and choose **Start
 
 Helm and manual starts wait for every earlier step to pass its checks and have a confirmed deployment, a merged pull request or an explicitly authorized push without a live check. Closing a task by hand does not establish either. Each agent and reviewer gets the shared criteria and a handoff with the previous step’s title and changed filenames. A task’s existing permissions still apply. The task page links to every step and shows which one is holding up the rest.
 
+## Approved resources for Forge
+
+For a code task or correction, Forge can request up to three resources by ID. GritShip supplies them in the task’s isolated checkout before checks. The built-in `jetbrains-mono` bundle includes six variable WOFF2 subsets, local CSS and the [font license](https://github.com/google/fonts/blob/main/ofl/jetbrainsmono/OFL.txt). For example, you can ask Forge to replace a build-time Google Fonts request with the local bundle. Tasks from outside sources cannot request downloads.
+
+To approve more resources for one project, create `~/.gritship/projects/<project>/resources.json` beside `board.json`. The file is optional. Only approve public URLs and versions you trust. Obtain the SHA-256 values for the exact file and license notice from a trusted source. For npm use the exact release’s `dist.integrity` and license. Replace the placeholder hashes before use.
+
+```json
+{
+  "assets": [
+    {
+      "file": "logo.png",
+      "url": "https://cdn.example.com/logo.png",
+      "sha256": "<64 lowercase hex digits>",
+      "license": "MIT",
+      "noticeUrl": "https://cdn.example.com/LICENSE.txt",
+      "noticeSha256": "<64 lowercase hex digits>"
+    }
+  ],
+  "packages": [
+    {
+      "name": "picocolors",
+      "version": "1.1.1",
+      "license": "ISC",
+      "integrity": "<exact dist.integrity value including the sha512- prefix>",
+      "dev": true
+    }
+  ]
+}
+```
+
+Use a lowercase filename ending in `.woff2`, `.png`, `.jpg`, `.webp` or `.data.json`. GritShip checks the format and digest and includes the verified license notice. It recognizes OFL-1.1, MIT, Apache-2.0, CC0-1.0 and CC-BY-4.0 notices. Files are limited to 4 MB and notices to 128 KB. The app rejects redirects, local addresses, credentials and query strings. Forge sees filenames and package IDs. The app keeps the source URLs out of the request.
+
+Package additions support standalone npm projects with a version 3 `package-lock.json`. GritShip resolves the requested versions in a temporary folder through the npm registry gate, verifies the integrity and installed package metadata, and runs no install scripts. Each new package in the resolved tree must be explicitly requested and approved. Existing resolutions stay intact. Use MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, OFL-1.1 or 0BSD. The project’s regular checks and release holds for new packages and binary files still apply.
+
 ## Pull requests and Sentinel
 
 Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `gh auth login` and enable GitHub under **Settings → Mail & services**. Sentinel starts **Off** on standard autopilot. An explicit release grant enables autonomous PR fallback unless you have chosen a Sentinel mode. When enabled, it sends PR text and the diff to your AI tool for review. It lists open PRs from GritShip, people and bots, including forks. Drafts wait until they’re ready.
@@ -252,7 +286,7 @@ Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `
 | --- | --- |
 | Review only | Sentinel gives findings in the app. You handle the PR on GitHub. |
 | Assisted | You can merge a reviewed commit or send findings back to Forge or Beacon on eligible tasks. |
-| Autonomous | Helm can recheck, update, correct or merge one eligible PR per scheduled round. Outside contributions and sensitive changes still need your decision. |
+| Autonomous | Sentinel can recheck, update or correct eligible PRs and merge up to three per scheduled round. Outside contributions and sensitive changes still need your decision. |
 
 **Require pull requests** is a separate switch. It prevents direct releases to the default branch and asks GritShip to open a PR even when you push a task branch from the app. Enable it with **Assisted** to review each merge yourself. Turning on Sentinel alone leaves the existing release path in place.
 
@@ -264,7 +298,11 @@ Put each requirement on its own line under **Done when**. The second reader and 
 
 **Verification** runs in the project sandbox. Forge and Beacon run supported named tests from the task on a draft and its corrections. Sentinel can collect missing checks on the proposed merge and ask the reviewer to reconsider with the results. If the task names a Vitest file with `npm test -- test/site.test.ts` or an exact pnpm workspace with `pnpm --filter @team/web test`, Sentinel can run up to two such tests. It constructs the arguments itself. It never runs arbitrary instructions from a PR or review. A focused pass leaves any full-suite failure in place. A change to the head or base invalidates that evidence.
 
-On scheduled rounds, Helm asks Sentinel to check existing PRs before looking for new work. Linked check repairs and initiative steps get reviewed first. On an eligible PR, the original worker can address review findings, failed CI or a conflict where both branches edited the same regular text file. The worker edits an isolated copy, runs local checks and gets a second reading. A new commit needs fresh Sentinel review and passing CI. Sentinel allows two correction attempts per PR on standard and custom projects. Fully autonomous projects keep retrying eligible corrections with a delay. Conflicts involving binary files, renames or deletions need manual review.
+On scheduled rounds, Helm asks Sentinel to check existing PRs before looking for new work. Sentinel prioritizes shared repairs and changes ready to land. Within a priority group it gives unreviewed changes a turn when the base keeps moving. After each merge it refreshes GitHub and checks the new base before continuing. If GitHub still shows the old state or another push landed, the batch stops.
+
+With GitHub and Autonomous mode on, every five open task PRs delay routine assignments by an hour from the newest PR, up to six hours. **Overview** shows when work can resume. A smaller queue can shorten the wait. Repairs, corrections, interrupted work, priority 1 tasks, your tasks and explicit Helm check-ins can continue.
+
+On an eligible PR, the original worker can address review findings, failed CI or a conflict where both branches edited the same regular text file. The worker edits an isolated copy, runs local checks and gets a second reading. A new commit needs fresh Sentinel review and passing CI. Sentinel allows two correction attempts per PR on standard and custom projects. Fully autonomous projects keep retrying eligible corrections with a delay. Conflicts involving binary files, renames or deletions need manual review.
 
 GritShip checks the PR again before merging and sends GitHub the reviewed head commit. It requires a complete text diff of up to 60,000 characters, passing CI, a clean merge into the default branch, required GitHub approvals and no unresolved Sentinel findings. It never submits a GitHub approval. The reviewer reads the diff without running code from the PR.
 
@@ -276,11 +314,13 @@ When a check fails on the unchanged base for two or more open tasks, **Overview*
 
 With Forge enabled, Helm can recheck one affected script per scheduled round in a sandbox on the latest default branch. This uses no AI. The repair shows the result, time and tested commit. If the branch stays on that commit and the check passes, Helm closes an obsolete repair that produced no change. It keeps any existing change or PR. Each affected PR still needs its own checks.
 
-If the script still fails and Helm’s first repair attempt produced no change, Helm can try again within the project’s permitted areas. This applies to **Standard autopilot** and **Choose by area** too. Helm waits six hours before repeating a failed default branch check and 30 minutes after an inconclusive check.
+If the script still fails and Helm’s first repair attempt produced no change, Helm can try again within the project’s permitted areas. This applies to **Standard autopilot** and **Choose by area** too. Forge looks for ways to build offline using existing resources while preserving the checks. Helm normally waits six hours after a failed default branch check and 30 minutes after an inconclusive check. When Sentinel sees a new default branch commit, Helm can test it sooner, even if a blocked repair is waiting for your answer.
 
 After the repair passes that check and merges or has a confirmed deployment, open **Pull requests** to see what still needs attention. In **Assisted**, choose **Recheck proposed merge** to test an eligible PR against the current base in a local copy. A passing run clears only the matching check hold. If the branch is behind, **Update branch** reapplies the change to that base, runs checks and gets a second reading before pushing to the task branch. This counts as a correction attempt. The new commit needs a fresh Sentinel review, passing CI and any required GitHub approvals.
 
-In **Autonomous**, Sentinel can take one action per scheduled round. It tries a local recheck once per revision and check result. Fully autonomous projects retry eligible failed checks after a delay. Sentinel reads the current target branch commit even when GitHub reports an earlier base on an open PR. A verified repair, a change to the default branch or a newer passing check on that exact base can trigger a new preview. A fresh pass lifts only the matching shared failure. A failed recheck keeps the original checks in place. On a later round, Sentinel can still collect focused evidence for the task. Browser workflows need separate verification.
+Sentinel tries a local recheck once per revision and check result. Fully autonomous projects retry eligible failed checks after a delay. A verified repair, a change to the default branch or a newer passing check on that exact base can trigger a new preview. If GitHub permits a clean merge commit on a branch that has fallen behind, Sentinel can proceed without updating that branch only after verifying the files, modes and contents changed by the patch are identical, testing the proposed merge and reviewing it on the new base. GitHub requirements still apply.
+
+For a missing regression result, Sentinel can verify the new test on the proposed merge, run the unmodified base suite, then add just that test to the base and confirm an assertion fails. For packages using `node --test test/*.test.mjs`, GritShip can check the exact file separately when the project runner prints only test names. A passing project suite alone cannot clear a regression hold. Other holds remain in place. Browser workflows need separate verification.
 
 ## How a change reaches your live site
 

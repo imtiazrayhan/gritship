@@ -87,7 +87,9 @@ describe('the ways out of the app to other computers', () => {
       // The gate of a step, the requests for a page that a user or a site names, and what Beacon
       // gets of the live page that the owner named. Signal uses this public-only reader for publisher articles and cited contact and quotation pages.
       'node:http': ['main/engine/check.ts', 'main/engine/outer.ts', 'main/engine/seo.ts'],
-      'node:https': ['main/engine/outer.ts', 'main/engine/seo.ts'],
+      // Forge resources use exact owner-approved or built-in URLs, public DNS
+      // addresses only, no redirect and matching file and notice digests.
+      'node:https': ['main/engine/outer.ts', 'main/engine/resources.ts', 'main/engine/seo.ts'],
       // The second one asks for the records of the domain that the owner sends mail from.
       'node:dns': ['main/engine/domain.ts', 'main/engine/outer.ts'],
       // The last two ask only whether a text is a number of a computer.

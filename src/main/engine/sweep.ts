@@ -13,6 +13,7 @@ export const TEMP = [
   'gritship-check-',
   'gritship-job-',
   'gritship-limits-',
+  'gritship-resolve-',
 ] as const;
 export const DRAFTS = ['.adding-', '.removed-'] as const;
 

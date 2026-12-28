@@ -1,7 +1,25 @@
-import type { Checks, Step, Task } from '../../shared/board';
+import type { Checks, Held, Step, Task } from '../../shared/board';
 import { verified } from '../../shared/initiative';
 
 const filename = /^gritship-regression-([1-9]\d{0,14})\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+export const NEEDS_PASS =
+  'The fix needs one new regression test with a passing result from the test reporter.';
+export const NEEDS_FAILURE =
+  'The new test did not demonstrate an isolated assertion failure on the original code.';
+export const regressionHold = (hold: Held) =>
+  hold.stops === 'release' && (hold.said === NEEDS_PASS || hold.said === NEEDS_FAILURE);
+
+export function missingRegression(task?: Task) {
+  const made = task?.forged;
+  return (
+    task?.defect &&
+    made?.ok &&
+    made.worker !== 'beacon' &&
+    made.held?.some(regressionHold) &&
+    made.files.some(({ path }) => regressionId(path) === task.id)
+  );
+}
 
 export function regressionId(file: string): number | null {
   if (file.length > 500 || !/^([a-zA-Z0-9_@-][a-zA-Z0-9_.@-]*\/)*[\w.-]+$/.test(file)) return null;
@@ -34,7 +52,8 @@ export function passing(checks: Checks | undefined): Step | undefined {
 export function reproduced(checks: Checks, file: string): boolean {
   if (!checks.ran || checks.marks || checks.steps.length !== 1) return false;
   const step = checks.steps[0];
-  if (!step || step.name !== 'test' || step.ok || step.alone || !step.out) return false;
+  if (!step || step.name !== 'test' || step.ok || step.alone || step.empty) return false;
+  if (!step.out) return false;
   const text = plain(step.out);
   if (
     /timed? out|was stopped|cannot find|module not found|syntaxerror|referenceerror|typeerror|failed to (?:load|resolve|import)|unhandled|no tests? (?:found|ran)/i.test(
@@ -42,6 +61,7 @@ export function reproduced(checks: Checks, file: string): boolean {
     )
   )
     return false;
+  if (step.assertion) return step.assertion === file && !!regressionId(file);
   const failures = text.split(/^\s*FAIL\s+/m).slice(1);
   return (
     failures.length === 1 &&

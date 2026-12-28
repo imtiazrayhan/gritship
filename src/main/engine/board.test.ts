@@ -2897,6 +2897,8 @@ describe('mending', () => {
       repairs,
     });
     expect(known('thing', root).tasks).toHaveLength(3);
+    expect(task?.todo).toContain('offline');
+    expect(task?.todo).not.toContain('change nothing');
   });
 
   it('files no second task while one is open, or after the owner did not want it', () => {

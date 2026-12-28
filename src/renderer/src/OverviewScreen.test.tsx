@@ -153,6 +153,12 @@ describe('OverviewScreen', () => {
     expect(part(drawn({ helm: { ...facts.helm, radar: { on: true } } }), 'What’s next')).toBe('');
   });
 
+  it('explains when the PR backlog slows routine work', () => {
+    const html = resting({ discovery: { pullsUntil: at(25, '15:30'), area: 'Product' } });
+    expect(html).toContain('Sentinel is working through open pull requests');
+    expect(html).not.toContain('Forge has no ready code tasks.');
+  });
+
   it('explains pauses, failures and capacity instead of promising work during a hold', () => {
     for (const [change, reason] of [
       [{ on: false }, 'Autopilot is paused'],
