@@ -15,9 +15,9 @@ const help: Record<Mode, string> = {
   off: 'Turn on review to see open pull requests from people, bots and GritShip. Sentinel sends PR text and diffs to your AI tool.',
   review: 'Sentinel reviews open PRs. Merges and corrections stay on GitHub.',
   assisted:
-    'Sentinel reviews open PRs. You decide when to request a fix or merge a reviewed commit.',
+    'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Helm can request up to two fixes for review findings, failed CI or text conflicts and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Helm can recheck proposed merges after a repair, request up to two branch updates or fixes, and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -71,6 +71,7 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
             ? 'requested changes'
             : pr.approval}{' '}
         · Merge {pr.merge}
+        {pr.rechecked && ' · Local checks passed against ' + base.slice(0, 8)}
       </p>
       {review && (
         <div className="pull-review">
@@ -89,6 +90,16 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
       {pr.blockers.length > 0 && <p className="note problem">{pr.blockers.join(' ')}</p>}
       {write && pr.manual.length > 0 && <p className="hint">{pr.manual.join(' ')}</p>}
       <div className="row">
+        {write && pr.canRecheck && (
+          <button className="button primary" disabled={locked} onClick={() => request('recheck')}>
+            Recheck proposed merge
+          </button>
+        )}
+        {write && pr.canUpdate && (
+          <button className="button primary" disabled={locked} onClick={() => request('update')}>
+            Update branch
+          </button>
+        )}
         {write && ready && (
           <button
             className="button primary"
@@ -140,6 +151,24 @@ interface Props {
 
 const filters = ['All', 'Ready', 'Needs fixes', 'Blocked', 'Queued', 'On hold', 'Draft'] as const;
 
+function recovery(pulls: Entry[]) {
+  const affected = pulls.filter((pr) => pr.canRecheck || pr.rechecked !== undefined);
+  if (!affected.length) return;
+  const ready = affected.filter((pr) => status(pr) === 'Ready').length;
+  const update = affected.filter((pr) => pr.canUpdate).length;
+  const check = affected.filter((pr) => pr.canRecheck).length;
+  const waiting = affected.length - ready - update - check;
+  return [
+    affected.length === 1 ? '1 affected PR' : affected.length + ' affected PRs',
+    ready + ' ready to merge',
+    update && update + ' to update',
+    check && check + ' to recheck',
+    waiting && waiting + ' still blocked',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
   const { pulls, history, busy, mode, requirePull, github } = report;
   const [filter, choose] = useState<string>('All');
@@ -147,6 +176,7 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
   const working = busy || pending;
   const enabled = github && mode !== 'off';
   const rows = filter === 'All' ? pulls : pulls.filter((item) => status(item) === filter);
+  const summary = recovery(pulls);
   const locked = !!working || !enabled;
   return (
     <>
@@ -275,6 +305,7 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
               </select>
             )}
           </div>
+          {!historyOpen && summary && <p className="body hint">{summary}</p>}
           {historyOpen ? (
             history.length ? (
               history.map((item, i) => (

@@ -12,6 +12,8 @@ export interface RecordOfPull {
   held: boolean;
   attempts: number;
   retried?: string;
+  /** The base moved and neither the diff checks nor the reader found any other reason to stop. */
+  behindOnly?: true;
   review?: Verdict;
   problem?: string;
 }
@@ -69,6 +71,7 @@ function record(v: unknown) {
     !Number.isSafeInteger(v.attempts) ||
     v.attempts < 0 ||
     (v.retried !== undefined && !isDate(v.retried)) ||
+    (v.behindOnly !== undefined && (v.behindOnly !== true || !verdict(v.review))) ||
     (v.problem !== undefined && typeof v.problem !== 'string') ||
     (v.review !== undefined && !verdict(v.review))
   )

@@ -385,6 +385,74 @@ describe('discovery for repositories on autopilot', () => {
     expect(pick(tasks.map((t) => (t.id === 2 ? { ...t, auto: false } : t)))?.id).toBe(1);
   });
 
+  it('slows routine code, content and discovery for a shared failure without starving the queue', async () => {
+    const root = projects();
+    enable(root, { content: true });
+    put(root, 'growth', { last: ranAt(1) });
+    const blocked = (id: number) =>
+      ready(id, {
+        forged: change({
+          checks: {
+            ran: true,
+            at: ago(1),
+            left: [],
+            steps: [{ name: 'test', ok: false, alone: true, secs: 1, out: null }],
+          },
+        }),
+      });
+    const repair = ready(3, { repairs: { script: 'test', out: null } });
+    const pending = [blocked(1), blocked(2), ready(4), ready(5, { kind: 'content' })];
+    putBoard(root, [...pending, repair]);
+    const forge = smith(root);
+    const content = smith(root);
+    const scan = radar(root);
+    const io = {
+      root,
+      now,
+      models: both,
+      forge: forge.start,
+      beacon: async () => beaconOf('thing', root),
+      beaconWork: content.start,
+      radar: scan.start,
+    };
+    const next = known('thing', root, noon);
+    expect(next.discovery).toMatchObject({ code: 1, content: 0, hours: 6, repairUntil: ago(-5) });
+    expect(next.forge.next).toBe(3);
+    expect(next.content?.next).toBeNull();
+    await round('thing', io, false);
+    await round('thing', io, false);
+    expect(forge.got).toEqual([3]);
+    expect(content.got).toEqual([]);
+    expect(scan.names).toEqual([]);
+    const later = known('thing', root, new Date(ago(-5)));
+    expect(later.forge.next).toBe(4);
+    expect(later.content?.next).toBe(5);
+    putBoard(root, [...pending, repair, ready(6, { priority: 'p1' })]);
+    expect(known('thing', root, noon).forge.next).toBe(6);
+    const owner = ready(7, { by: 'you', notes: [{ by: 'helm', text: 'Ready.', at: ago(0) }] });
+    expect(
+      pick([...pending, { ...repair, forged: change() }, owner], [], 'code', [], noon)?.id,
+    ).toBe(7);
+    const deployed = change({
+      pushed: sent,
+      checks: {
+        ran: true,
+        at: ago(0),
+        steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+        left: [],
+      },
+      released: {
+        ...sent,
+        url: 'https://thing.example/',
+        test: 'held',
+        deployment: { at: ago(0), revision: commit },
+      },
+    });
+    expect(pick([...pending, { ...repair, forged: deployed }], [], 'code', [], noon)?.id).toBe(4);
+    putBoard(root, [...pending, { ...repair, closed: { as: 'unwanted', at: ago(0) } }]);
+    expect(known('thing', root, noon).discovery).toMatchObject({ code: 1, content: 1, hours: 3 });
+  });
+
   it('reviews existing work before discovery and picks a check repair before other work of equal urgency', async () => {
     const root = projects();
     enable(root, { beacon: false });

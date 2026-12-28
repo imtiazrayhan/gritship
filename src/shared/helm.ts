@@ -213,7 +213,14 @@ export interface Helm {
   /** Routing switches for the PRs on the board. Reading Overview never polls GitHub. */
   sentinel?: import('./sentinel').Policy & { github: boolean };
   /** Counts include eligible work for a disabled worker so Overview can explain the switch. */
-  discovery?: { area: string; code: number; content: number; hours: number; misses: number };
+  discovery?: {
+    area: string;
+    code: number;
+    content: number;
+    hours: number;
+    misses: number;
+    repairUntil?: string;
+  };
   strategy?: import('./strategy').Strategy;
   /** True when Helm works by itself, a round every few minutes while the app runs. */
   on: boolean;

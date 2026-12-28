@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
+import { affectedByCheck } from '../../shared/repairs';
 import { Initiative } from './Initiative';
 import { standing, steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
@@ -160,6 +161,11 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   }
 
   const from = filer(task, board?.tasks ?? []);
+  const affected =
+    task.repairs &&
+    board?.tasks.findLast((t) => t.repairs?.script === task.repairs?.script) === task
+      ? affectedByCheck(board.tasks).get(task.repairs.script)
+      : undefined;
   const kind = kindOf(task);
   const worker = workerOf(task);
   const who = worker === 'beacon' ? 'Beacon' : 'Forge';
@@ -413,6 +419,20 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                         </dd>
                       </div>
                     ))}
+                    {affected && (
+                      <div>
+                        <dt>Affected tasks</dt>
+                        <dd>
+                          {affected.map((other) => (
+                            <p key={other.id}>
+                              <a href={to(project.name, { on: 'task', id: other.id })}>
+                                #{other.id} {other.title}
+                              </a>
+                            </p>
+                          ))}
+                        </dd>
+                      </div>
+                    )}
                     {task.repairs?.out && (
                       <div>
                         <dt>What the check printed</dt>

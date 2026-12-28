@@ -195,6 +195,65 @@ describe('OverviewScreen', () => {
     );
   });
 
+  it('groups affected PRs with the repair and leaves independent decisions visible', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'test', ok: false, alone: true }] };
+    const affected = (id: number, extra = {}) =>
+      task(id, made({ checks, opened: { ok: true, number: id }, ...extra }));
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          affected(1),
+          affected(2),
+          affected(4, { held: [{ stops: 'release', said: 'Sensitive file.' }] }),
+          affected(5, { opened: { ok: true, number: 5, end: { as: 'closed', at: at(25) } } }),
+          task(3, {
+            repairs: { script: 'test', out: null },
+            ...made({ opened: { ok: true, number: 46 } }),
+          }),
+        ],
+      },
+    });
+    const waiting = part(html, 'Waiting for you');
+    expect(waiting).toContain('Task 3, pull request 46 · 3 tasks depend on this repair');
+    expect(waiting).not.toContain('Title 1');
+    expect(waiting).not.toContain('Title 2');
+    expect(waiting).toContain('Title 4');
+    expect(waiting).toContain('Title 5');
+    const idle = resting({ discovery: { repairUntil: at(25, '15:30'), area: 'Product' } });
+    expect(idle).toContain('Helm paused routine code and content');
+    expect(idle).not.toContain('Forge has no ready code tasks.');
+  });
+
+  it('distinguishes a verified repair from a check that still fails on the base', () => {
+    const checks = { ran: true, at: at(24), steps: [{ name: 'build', ok: false, alone: true }] };
+    const html = drawn({
+      board: {
+        ...facts.board,
+        tasks: [
+          task(1, made({ checks, opened: { ok: true, number: 41 } })),
+          task(2, made({ checks, opened: { ok: true, number: 42 } })),
+          task(3, {
+            repairs: { script: 'build', out: null },
+            closed: { as: 'done', at: at(25) },
+            ...made({
+              checks: { ran: true, steps: [{ name: 'build', ok: true }], left: [] },
+              pushed: { ok: true, base: 'main' },
+              opened: { ok: true, number: 46, end: { as: 'merged', at: at(25) } },
+            }),
+          }),
+        ],
+      },
+      helm: { ...facts.helm, radar: { on: false } },
+      forge: { task: null },
+    });
+    const next = part(html, 'What’s next');
+    expect(next).toContain(
+      'href="#/p/thing/pulls">Repair #3 passed the build check. 2 PRs still need rechecking.',
+    );
+    expect(next).not.toContain('fails on the base');
+  });
+
   it('links a waiting initiative to the step that needs verification', () => {
     const html = drawn({
       board: {

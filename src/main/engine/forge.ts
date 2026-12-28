@@ -36,6 +36,7 @@ import type {
   Worker,
 } from '../../shared/board';
 import { managedKey } from '../../shared/outcomes';
+import { passedAgain } from '../../shared/repairs';
 import type { Forge, Forging, Patch } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Project } from '../../shared/project';
@@ -261,13 +262,17 @@ export function unsound(work: string, mark: string): string | null {
 }
 
 /** The files that were changed in a work folder, as git sees them. What git ignores is no part of a change. */
-async function changed(admin: string, work: string): Promise<{ files: Filed[]; more: number }> {
+async function changed(
+  admin: string,
+  work: string,
+  staged = false,
+): Promise<{ files: Filed[]; more: number }> {
   const run = async (args: string[]) => {
     const did = await inWork(admin, work, args);
     if (did.code !== 0) throw new Error(fault(did.err) ?? `git ${args[0]} failed in the folder.`);
     return did.out;
   };
-  await run(['add', '-A']);
+  if (!staged) await run(['add', '-A']);
   const counted = (said: string | undefined) => (/^\d+$/.test(said ?? '') ? Number(said) : null);
   const all = (await run(['diff', '--cached', '--numstat', '-z', ...PLAIN]))
     .split('\0')
@@ -1299,10 +1304,19 @@ function further(before: Step, steps: readonly Step[]): boolean {
   return now.ok || now.alone === true || failure(now) !== failure(before);
 }
 
+async function mergeTree(clone: string, base: string, head: string) {
+  const merge = await inClone(clone, ['merge-tree', '--write-tree', base, head], 120_000, {
+    plain: true,
+  });
+  return merge.code === 0 ? commitName(merge.out.trim()) : null;
+}
+
 interface Correction {
   head: string;
-  /** A conflict must be resolved against the same default branch commit Sentinel reviewed. */
+  /** Use the exact default branch commit Sentinel reviewed. */
   base?: string;
+  /** Apply a clean merge of the repaired base without asking a model to rewrite the patch. */
+  update?: true;
   found: readonly string[];
   allowed: () => boolean;
 }
@@ -1340,10 +1354,19 @@ async function correctPull(
     const target = base ?? original;
     const found = [...correction.found];
     let start = head;
+    if (correction.update && !base) return stop('Missing the repaired base commit.');
     if (base) {
       const latest = await withCloneLock(clone, () => io.newest(clone));
       if (!latest.ok || latest.commit !== base || !allowed())
         return stop('The default branch changed. Refresh the pull request.');
+    }
+    if (base && correction.update) {
+      const behind = await inClone(clone, ['merge-base', '--is-ancestor', base, head]);
+      if (behind.code !== 1) return stop('Could not confirm the branch needs updating.');
+      const merged = await mergeTree(clone, base, head);
+      if (!merged) return stop('The branch no longer merges cleanly. Review it on GitHub.');
+      start = merged;
+    } else if (base) {
       const merge = await inClone(
         clone,
         ['merge-tree', '--write-tree', '-z', '--no-messages', base, head],
@@ -1395,17 +1418,27 @@ async function correctPull(
       return stop('Could not prepare a clean copy for correction.');
     await copy(scratch.admin, dir, dir + path.sep);
     if (!allowed() || halted()) return stop('Sentinel paused.');
-    const result = await correct(
-      project,
-      folder,
-      task,
-      { found },
-      models,
-      mark,
-      io,
-      worker,
-      scratch,
-    );
+    let result: Mended;
+    if (correction.update) {
+      if (!task.forged?.ok) return stop('The original change is missing.');
+      const files = await changed(scratch.admin, dir, true);
+      if (!files.files.length) return stop('The change is already on the default branch.');
+      result = {
+        did: {
+          ok: true,
+          at: new Date().toISOString(),
+          by: task.forged.by,
+          ...markWorker(worker),
+          branch: branchOf(id),
+          folder: shown(work),
+          ...files,
+        },
+        words: 'Updated the change against the repaired default branch.',
+        left: [],
+      };
+    } else {
+      result = await correct(project, folder, task, { found }, models, mark, io, worker, scratch);
+    }
     if ('stop' in result) return result;
     if (
       !result.did.ok ||
@@ -1604,6 +1637,10 @@ async function once(
     const change = after.ok ? after.board.tasks.find((one) => one.id === id)?.forged : undefined;
     return change?.ok ? change : undefined;
   };
+  // An update should only carry forward the clean merge. A new failure or
+  // review finding needs a separate decision before anyone rewrites the patch.
+  const updateBase = from?.correction?.update ? from.correction.base : undefined;
+  if (updateBase && !passedAgain(from?.change.checks, standing()?.checks)) return after;
   // What earlier work on this change corrected stays counted.
   let made = standing()?.fixes?.made ?? 0;
   let flaky = standing()?.fixes?.flaky;
@@ -1746,10 +1783,18 @@ async function once(
       return after;
     }
     if (from?.correction && !from.correction.allowed()) return after;
+    if (updateBase && (change.held?.length || !passedAgain(from?.change.checks, change.checks)))
+      return after;
     now.step = 'push';
     const sent = await send(folder, task, from?.correction);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
     if (!kept.ok || !sent.ok || halted()) return kept;
+    if (updateBase && change.checks?.ran) {
+      // Another PR may land before this one. Keep the new head tied to its tested base.
+      const against = { head: sent.commit, base: updateBase };
+      kept = told(checked(project.name, id, change.at, { ...change.checks, against }, io.root));
+      if (!kept.ok) return kept;
+    }
     // Only a push the agent made by itself can qualify for automatic release.
     const to = stateOf(folder);
     // The main branch gets only a change in which there is nothing for the owner to look at.
@@ -1806,7 +1851,7 @@ async function once(
     const read = await reread(project, folder, task, change, readers, io);
     const review: Review = read.read ? { ...read, then: null, detail: null } : read;
     const noted = told(reviewed(project.name, id, change.at, review, io.root));
-    if (!noted.ok || !review.read || !review.found.length) return noted;
+    if (!noted.ok || !review.read || !review.found.length || updateBase) return noted;
     const ended = (then: Unfixed, detail: string | null, said: string) =>
       told(
         forged(
@@ -2739,10 +2784,7 @@ export async function checkPull(
     if (!latest.ok || latest.commit !== base || !active()) return null;
     const local = await inClone(clone, ['rev-parse', '--verify', headOf(id)]);
     if (local.code !== 0 || local.out.trim() !== head) return null;
-    const merge = await inClone(clone, ['merge-tree', '--write-tree', base, head], 120_000, {
-      plain: true,
-    });
-    return merge.code === 0 ? commitName(merge.out.trim()) : null;
+    return mergeTree(clone, base, head);
   });
   if (!tree || !active()) return null;
   // An owner can start an ordinary check while the preview is running.

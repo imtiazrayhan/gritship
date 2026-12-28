@@ -176,6 +176,14 @@ GritShip checks the PR again before merging and sends GitHub the reviewed head c
 
 Automatic merges also require **Require pull requests**, **Auto-deploy to main**, an enabled worker, a reachable live page and no live test script. Only commits newly routed in Autonomous mode by an eligible task with passing local checks and review qualify. A matching merge closes the task. With auto-deploy on, Sentinel can confirm the latest merge for up to a day if the site reports its commit in `X-GritShip-Commit`. PR merges have no automatic rollback.
 
+### When one check blocks several PRs
+
+When a check fails on the unchanged base for two or more open tasks, **Overview** links them to one repair. Open the repair to see the affected tasks. Separate questions and other holds stay visible. Helm prioritizes the repair, spaces Radar scans at least six hours apart and defers routine code and content for up to six hours after the latest failure. Normal scheduling resumes sooner if the repair lands or closes. Priority 1 tasks, repairs, your own tasks and manual starts can continue.
+
+After the repair passes that check and merges or has a confirmed deployment, open **Pull requests** to see what still needs attention. In **Assisted**, choose **Recheck proposed merge** to test an eligible PR against the current base in a local copy. A passing run clears only the matching check hold. If the branch is behind, **Update branch** reapplies the change to that base, runs checks and gets a second reading before pushing to the task branch. This uses one of the two correction attempts. The new commit needs a fresh Sentinel review, passing CI and any required GitHub approvals.
+
+In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. A failed recheck keeps the original checks in place and you can retry it. Browser workflows need separate verification. Older PRs keep their original merge permissions.
+
 ## How a change reaches your live site
 
 GritShip verifies the public live page you provide when adding a repository. If the page answers successfully, automatic releases start enabled. You can turn **Auto-deploy to main** off or on later. Only changes that pass all release checks and need no owner review can reach the main branch automatically.

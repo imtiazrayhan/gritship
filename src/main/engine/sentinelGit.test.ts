@@ -182,6 +182,18 @@ describe('the GitHub requests of Sentinel', () => {
       expect(result.patch).not.toContain(key);
     }
   });
+  it('distinguishes an outdated base from a change that also needs a human reader', async () => {
+    response(
+      graph({ pullRequest: row }),
+      { ...diff, behind_by: 1 },
+      { ...diff, behind_by: 1, files: [{ ...diff.files[0], filename: 'billing.ts' }] },
+      { ...diff, behind_by: '1' },
+    );
+    const pr = await api.view(5);
+    expect(await api.diff(pr)).toMatchObject({ owner: true, behindOnly: true });
+    expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
+    expect(await api.diff(pr)).not.toHaveProperty('behindOnly');
+  });
   it('sends only a validated SHA and strategy, never treats an ambiguous merge as success', async () => {
     const calls = response({ merged: false }, { merged: true, sha: base });
     const pr = { number: 5, head, base, target: 'main' };
