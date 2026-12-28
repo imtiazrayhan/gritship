@@ -708,11 +708,11 @@ describe('the preview of a pushed change', () => {
   const list = `repos/owner/thing/deployments?sha=${sha}&per_page=10`;
   const of = (id: number) => `repos/owner/thing/deployments/${id}/statuses?per_page=30`;
   // As Vercel has it: also its production has `production_environment` false.
-  const made = (id: number, environment = 'Preview') => ({
+  const made = (id: number, environment = 'Preview', production_environment = false) => ({
     id,
     sha,
     environment,
-    production_environment: false,
+    production_environment,
   });
   const url = 'https://thing-git-task-3.vercel.app/';
   const state = (state: string, at = '10:00', environment_url: unknown = url) => ({
@@ -768,6 +768,14 @@ describe('the preview of a pushed change', () => {
     expect(await preview(REPO, sha, bin)).toBeNull();
     // The site beside it is a preview all the same.
     hosted([made(8, 'Production'), [state('success')]], [made(7), [state('success')]]);
+    expect(await preview(REPO, sha, bin)).toEqual({ url });
+  });
+
+  it('finds a preview beside a deployment that GitHub marks as production', async () => {
+    hosted(
+      [made(8, 'Live', true), [state('success', '10:00', 'https://thing.example/')]],
+      [made(7), [state('success')]],
+    );
     expect(await preview(REPO, sha, bin)).toEqual({ url });
   });
 
@@ -900,9 +908,11 @@ describe('the preview of a pushed change', () => {
       expect(await preview(REPO, sha, bin)).toEqual({ url });
       hosted([made(7), [state('pending')]]);
       expect(await preview(REPO, sha, bin)).toBe('building');
-      hosted([made(7, 'Production'), [state('success')]]);
-      noted(done);
-      expect(await preview(REPO, sha, bin)).toBeNull();
+      for (const live of [made(7, 'Production'), made(7, 'Live', true)]) {
+        hosted([live, [state('success')]]);
+        noted(done);
+        expect(await preview(REPO, sha, bin)).toBeNull();
+      }
       expect(calls().some(({ args }) => args.includes(notes))).toBe(false);
     });
   });
