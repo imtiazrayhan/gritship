@@ -98,16 +98,21 @@ describe('git', () => {
   });
 
   it('leaves no program behind that watches the files, as the settings of the owner can ask', async () => {
-    owner('[core]\n\tfsmonitor = true\n');
+    owner();
     const dir = repo();
-    // The commit above was made by a git that has these settings.
-    execFileSync('git', ['fsmonitor--daemon', 'stop'], { cwd: dir, stdio: 'ignore' });
+    // Enabled after `repo()` so setup does not start a daemon that fails to stop when the
+    // temporary folder path exceeds macOS's 103-byte Unix socket limit.
+    owner('[core]\n\tfsmonitor = true\n');
+    try {
+      expect((await inClone(dir, ['config', '--get', 'core.fsmonitor'])).out.trim()).toBe('false');
+      await inClone(dir, ['add', '-A']);
+      await inClone(dir, ['commit', '--quiet', '--allow-empty', '-m', 'second']);
 
-    await inClone(dir, ['add', '-A']);
-    await inClone(dir, ['commit', '--quiet', '--allow-empty', '-m', 'second']);
-
-    // It ends with 0 only while such a program runs for the folder.
-    expect(spawnSync('git', ['fsmonitor--daemon', 'status'], { cwd: dir }).status).not.toBe(0);
+      // It ends with 0 only while such a program runs for the folder.
+      expect(spawnSync('git', ['fsmonitor--daemon', 'status'], { cwd: dir }).status).not.toBe(0);
+    } finally {
+      spawnSync('git', ['fsmonitor--daemon', 'stop'], { cwd: dir, stdio: 'ignore' });
+    }
   });
 
   it('runs the hooks of the owner for a commit and a push, and for nothing else', async () => {

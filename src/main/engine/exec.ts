@@ -418,7 +418,15 @@ export function exec(
     for (const name of unset) delete full[name];
 
     // Its own process group, so that a timeout stops what the program started as well.
-    const child = spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
+    const start = () => spawn(bin, args, { cwd, env: full, stdio: 'pipe', detached: true });
+    let child: ReturnType<typeof start>;
+    try {
+      child = start();
+    } catch (error) {
+      if (soft) resolve({ code: 127, out: '', err: String(error) });
+      else reject(error);
+      return;
+    }
     note(child.pid, true);
     const scope = scopeStore.getStore()?.scope;
     const printed = { out: keeper(first, last), err: keeper(first, last) };
