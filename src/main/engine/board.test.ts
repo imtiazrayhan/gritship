@@ -1117,6 +1117,29 @@ describe('a run that got texts of strangers', () => {
     return { ai, at: { root, models: both, ask: ai.ask, refresh: git().refresh, looks } };
   };
 
+  it('asks for a work area, persists it and holds unselected findings including after a reload', async () => {
+    const root = projects();
+    fs.writeFileSync(
+      path.join(root, 'thing', 'autonomy.json'),
+      JSON.stringify({ mode: 'custom', automatic: ['documentation'] }),
+    );
+    const { at, ai } = io(
+      root,
+      [],
+      found([
+        { ...link(), area: 'bugs' },
+        { ...audience(), kind: 'content', area: 'documentation', auto: true },
+      ]),
+    );
+    const board = await run('thing', at);
+    expect(ai.jobs[0]?.prompt).toContain('security');
+    expect(ai.jobs[0]?.schema.properties?.tasks?.items?.properties?.area?.enum).toContain('growth');
+    expect(board.tasks[0]).toMatchObject({ area: 'bugs', approval: true });
+    expect(board.tasks[1]).toMatchObject({ area: 'documentation', auto: true });
+    expect(board.tasks[1]?.approval).toBeUndefined();
+    expect(known('thing', root)).toEqual(board);
+  });
+
   it('files no task that is auto, whatever the agent said, and keeps what it said beside', async () => {
     const root = projects();
     const { at } = io(root, [open(false), open(true)]);

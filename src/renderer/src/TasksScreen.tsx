@@ -25,7 +25,8 @@ export function filterTasks(
   const q = query.trim().toLowerCase();
   return list.filter((task) => {
     if (filter === 'p1' && task.priority !== 'p1') return false;
-    if (filter === 'auto' && !(task.auto && kindOf(task) === 'code')) return false;
+    if (filter === 'auto' && !(task.auto && !task.approval && kindOf(task) === 'code'))
+      return false;
     if (filter === 'content' && kindOf(task) !== 'content') return false;
     if (filter === 'needs-you') {
       const s = standing(task, facts);

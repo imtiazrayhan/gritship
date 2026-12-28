@@ -1,0 +1,188 @@
+import { useEffect, useState } from 'react';
+import { automatic, labels, permissions, toggle, type Autonomy } from '../../shared/autonomy';
+import type { Connection } from '../../shared/mail';
+import type { Desk } from './desk';
+import { Panel } from './Parts';
+
+export function Automation({
+  choice,
+  change,
+  locked,
+  mail,
+  repo = true,
+}: {
+  choice?: Autonomy;
+  change: (next: Autonomy | undefined) => void;
+  locked: boolean;
+  mail?: Connection[];
+  repo?: boolean;
+}) {
+  const [available, setAvailable] = useState<Connection[]>([]);
+  const outreach = choice && automatic(choice, 'outreach');
+  useEffect(() => {
+    if (!outreach || mail) return;
+    let active = true;
+    void window.gritship.mail
+      .known()
+      .then((senders) => {
+        if (active) setAvailable(senders);
+      })
+      .catch(() => setAvailable([]));
+    return () => {
+      active = false;
+    };
+  }, [outreach, mail]);
+  const senders = mail ?? available;
+  const from = senders.find(
+    (s) =>
+      s.service === choice?.sender?.service &&
+      s.address === choice.sender.address &&
+      s.added === choice.sender.added,
+  );
+  return (
+    <div className="automation">
+      <div className="words">
+        <label htmlFor="automation">How much should GritShip do?</label>
+        <select
+          id="automation"
+          value={choice?.mode ?? 'standard'}
+          disabled={locked}
+          onChange={(e) => {
+            const mode = e.target.value;
+            if (mode === 'full') change({ mode, sender: choice?.sender });
+            else if (mode === 'custom') change({ mode, automatic: [] });
+            else change(undefined);
+          }}
+        >
+          <option value="standard">Standard autopilot</option>
+          <option value="full">Fully autonomous</option>
+          <option value="custom">Choose by area</option>
+        </select>
+      </div>
+      {choice?.mode === 'full' && (
+        <p className="hint">
+          {repo &&
+            'Agents build features, fix bugs and security issues, improve performance and onboarding, write docs and SEO content, and work on retention and growth. Failed checks get automatic retries while other work continues. '}
+          Social posts are saved in Drafts for you to copy.
+        </p>
+      )}
+      {choice?.mode === 'custom' && (
+        <>
+          <p id="automatic-help" className="hint">
+            Check what GritShip can do automatically. Leave an area unchecked to review the task or
+            draft first.
+          </p>
+          <fieldset
+            aria-describedby="automatic-help"
+            className="automation-areas"
+            disabled={locked}
+          >
+            <legend>Automate</legend>
+            {permissions
+              .filter((key) => repo || key === 'social' || key === 'outreach')
+              .map((key) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    name={key}
+                    checked={automatic(choice, key)}
+                    onChange={() => change(toggle(choice, key))}
+                  />
+                  {labels[key]}
+                </label>
+              ))}
+          </fieldset>
+          {automatic(choice, 'social') && (
+            <p className="hint">Social posts stay in Drafts for you to copy.</p>
+          )}
+        </>
+      )}
+      {outreach && (
+        <div className="words">
+          <label htmlFor="outreach-account">Send new outreach from</label>
+          <select
+            id="outreach-account"
+            disabled={locked || !senders.length}
+            value={from?.service ?? ''}
+            onChange={(event) => {
+              const match = senders.find((s) => s.service === event.target.value);
+              change({
+                ...choice,
+                sender: match && {
+                  service: match.service,
+                  address: match.address,
+                  added: match.added,
+                },
+              });
+            }}
+          >
+            <option value="">Drafts only until you select an account</option>
+            {senders.map((s) => (
+              <option key={s.service} value={s.service}>
+                {s.address} · {s.service === 'gmail' ? 'Gmail' : 'Resend'}
+              </option>
+            ))}
+          </select>
+          {from?.service === 'resend' && !mail && (
+            <p className="hint">
+              This project will keep an encrypted copy of the selected Resend connection. Disconnect
+              it in the project’s Mail &amp; services settings.
+            </p>
+          )}
+          <p className="hint">
+            {from
+              ? 'Signal can send up to five new emails a day from this account without asking you. Existing drafts stay unsent.'
+              : 'Connect Gmail or Resend in Mail & services, then select the sender here. Other work continues.'}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AutomationSettings({
+  desk,
+  current,
+  mail,
+  locked,
+}: {
+  desk: Desk;
+  current?: Autonomy;
+  mail: Connection[];
+  locked: boolean;
+}) {
+  const [choice, change] = useState(current);
+  const repo = !!desk.project.repo;
+  return (
+    <Panel title="Project automation">
+      <div className="body">
+        <Automation choice={choice} change={change} mail={mail} locked={locked} repo={repo} />
+        {!choice && (
+          <p className="hint">
+            {repo &&
+              'Eligible tasks run automatically. Releases use your saved auto-deploy setting and require a verified live URL. '}
+            You send outreach yourself. Scheduled social posts stop.
+          </p>
+        )}
+        {choice && repo && (
+          <p className="hint">
+            {automatic(choice, 'releases')
+              ? 'Eligible changes can go to main without approval. Without a live URL, releases have no live check or rollback.'
+              : 'You review and merge pull requests.'}
+          </p>
+        )}
+        <p className="hint">Helm and the individual agent switches still control when work runs.</p>
+        <div className="row">
+          <button
+            type="button"
+            className="button primary"
+            disabled={locked || JSON.stringify(choice) === JSON.stringify(current)}
+            onClick={() => desk.acts.autonomy(choice ?? 'standard')}
+          >
+            Save automation
+          </button>
+        </div>
+      </div>
+    </Panel>
+  );
+}

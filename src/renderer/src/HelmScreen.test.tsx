@@ -93,7 +93,7 @@ describe('the screen of Helm', () => {
 
   it('has the three numbers of Helm', () => {
     expect(numbers(drawn({ helm: { ...helm, waits: [12, 9] } }))).toEqual([
-      ['Next look', 'In 6 minutes', 'Every 10 minutes'],
+      ['Next look', 'In 4 minutes', 'Every 5 minutes'],
       ['Tasks for Forge today', '2', 'Task 3 is next'],
       ['Comments to answer', '2', 'On tasks 9 and 12'],
     ]);
@@ -138,7 +138,7 @@ describe('the screen of Helm', () => {
     expect(numbers(open)[0]?.[1]).toBe('Later');
 
     const some = drawn({ helm: { ...helm, forge } });
-    expect(numbers(some)[0]).toEqual(['Next look', 'In 6 minutes', 'Every 10 minutes']);
+    expect(numbers(some)[0]).toEqual(['Next look', 'In 4 minutes', 'Every 5 minutes']);
     expect(seen(some)).toContain(`${used}. Helm gives Forge no task before ${day} at 09:00.`);
   });
 
@@ -158,7 +158,7 @@ describe('the screen of Helm', () => {
       ['Helm works by itself for this project', true],
       ['Helm has quiet hours for this project', false],
     ]);
-    expect(seen(html)).toContain('Helm looks at the project every 10 minutes while GritShip runs.');
+    expect(seen(html)).toContain('Helm looks at the project every 5 minutes while GritShip runs.');
     for (const text of [
       duty(helm.pace),
       rhythm(true, helm.pace, true, ['Beacon']),

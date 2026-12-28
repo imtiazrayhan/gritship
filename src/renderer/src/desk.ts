@@ -92,7 +92,7 @@ export interface Doing {
   signal: true;
   /** The number of the agent of the user for whose run the page waits. */
   agent: number;
-  helm: 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look';
+  helm: 'social' | 'autonomy' | 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look';
   /** The answer to the question whether Forge starts the work. */
   answer: true;
   /** The number of the task that is changed, or null for a new one. */
@@ -199,6 +199,8 @@ export interface Acts {
   turn(which: 'turn' | 'give' | 'content' | 'budget' | Timer, on: boolean): void;
   /** Sets the hours in which Helm starts nothing by itself, or takes them away with null. */
   quiet(hours: Quiet | null): void;
+  social(): void;
+  autonomy(choice: NonNullable<Helm['autonomy']> | 'standard'): void;
   look(): void;
   /** Says whether Forge starts the work of a new project. It does nothing while nobody is asked. */
   answer(start: boolean): void;
@@ -662,6 +664,25 @@ export function openDesk(project: Project, app: Omit<Bridge, 'ai'>): Desk {
     turn: (which, on) =>
       void act(['helm', which], ['helm', (words) => ({ text: words, problem: true })], async () =>
         take({ helm: await app.helm[which === 'give' ? 'forge' : which](name, on) }),
+      ),
+    social: () =>
+      void act(
+        ['helm', 'social'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => take({ helm: await app.helm.social(name) }),
+      ),
+    autonomy: (choice) =>
+      void act(
+        ['helm', 'autonomy'],
+        ['helm', (words) => ({ text: words, problem: true })],
+        async () => {
+          const helm = await app.helm.autonomy(name, choice);
+          take({
+            helm,
+            board: await app.board.known(name),
+            release: await app.release.known(name),
+          });
+        },
       ),
     quiet: (hours) =>
       void act(['helm', 'quiet'], ['helm', (words) => ({ text: words, problem: true })], async () =>

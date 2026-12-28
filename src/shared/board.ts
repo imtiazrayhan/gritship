@@ -314,9 +314,9 @@ export type Released =
       /**
        * How the test of the live page ended. `held`: the page still answered at the end.
        * `broke`: it stopped answering. null: the test goes on, or the app was closed before
-       * its end.
+       * its end. 'unmonitored' records a push to main without a live URL.
        */
-      test: 'held' | 'broke' | null;
+      test: 'held' | 'broke' | 'unmonitored' | null;
       /** Only there after a test that the app did not see the end of, and a later start of the app. */
       seen?: Seen;
       /** The last HTTPS observation. A null revision means only availability was established. */
@@ -474,6 +474,11 @@ export interface Initiative {
 
 /** One thing that is worth doing, in the words of the AI that found it or of the owner. */
 export interface Task {
+  area?: import('./autonomy').WorkArea;
+  /** Derived from the current project choice, never accepted from an agent or saved task. */
+  approval?: true;
+  /** Reviewed git trees whose live check failed and whose release was undone. */
+  rolledBack?: string[];
   /** Stored once, on the first task. All step IDs refer to this same board. */
   initiative?: Initiative;
   defect?: true;

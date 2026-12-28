@@ -578,13 +578,14 @@ export function Work({
             {pushing ? (
               <p className="note">
                 GritShip commits the change and pushes its branch to GitHub now.
-                {live ? '' : ' Nothing reaches the main branch.'}
+                {live !== null ? '' : ' Nothing reaches the main branch.'}
               </p>
             ) : releasing && !out ? (
               // The few seconds before the main branch has the change.
               <p className="note">
-                The branch of the task is on GitHub. GritShip now looks at the live page, and then
-                pushes the change to the main branch.
+                {live === ''
+                  ? 'GritShip is pushing this change to the main branch without a live page check.'
+                  : 'The branch of the task is on GitHub. GritShip now looks at the live page, and then pushes the change to the main branch.'}
               </p>
             ) : opening ? (
               <p className="note">

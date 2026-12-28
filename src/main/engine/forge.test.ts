@@ -4697,6 +4697,78 @@ describe('the push', () => {
       },
     );
 
+    it('routes a rejected full automation release to Sentinel on its exact tested head', async () => {
+      const at = projects();
+      signed();
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'refuse');
+      const folder = path.join(at.root, 'thing');
+      fs.writeFileSync(path.join(folder, 'autonomy.json'), JSON.stringify({ mode: 'full' }));
+      await prepareRelease(folder, undefined);
+      const before = tip(at);
+      await releasing(at, live(false));
+      expect(tip(at)).toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+      expect(at.task(1)?.forged).not.toHaveProperty('released');
+    });
+
+    it('repairs a release hold in full mode before asking for review and shipping again', async () => {
+      const at = projects();
+      signed();
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
+      const folder = path.join(at.root, 'thing');
+      fs.writeFileSync(path.join(folder, 'autonomy.json'), JSON.stringify({ mode: 'full' }));
+      await prepareRelease(folder, undefined);
+      fs.writeFileSync(path.join(at.from, 'package.json'), '{}');
+      gitIn(at.from, 'add', '-A');
+      gitIn(at.from, 'commit', '--quiet', '-m', 'a package');
+      const before = tip(at);
+      await releasing(at, live(false), waits(), (dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'package.json'),
+          JSON.stringify({ dependencies: { '@some/one': '1.0.0' } }),
+        ),
+      );
+      const change = at.task(1)?.forged;
+      expect(change).toMatchObject({ held: [{ stops: 'release' }] });
+      expect(change).not.toHaveProperty('pushed');
+      expect(tip(at)).toBe(before);
+      const ai = acts(
+        {
+          edit: (dir) => {
+            fs.writeFileSync(path.join(dir, 'package.json'), '{}');
+            fixLink(dir);
+          },
+        },
+        { value: fine },
+      );
+      await resume('thing', 1, {
+        root: at.root,
+        models: readers,
+        ask: ai.ask,
+        check: inTurn(passed).check,
+        open: gh().open,
+      });
+      expect(tip(at)).not.toBe(before);
+      expect(at.task(1)?.forged).toMatchObject({ released: { ok: true } });
+    });
+
+    it('ships to main without claiming a deployment when no live page is configured', async () => {
+      const at = projects();
+      signed();
+      gitIn(at.from, 'config', 'receive.denyCurrentBranch', 'ignore');
+      const folder = path.join(at.root, 'thing');
+      fs.writeFileSync(path.join(folder, 'autonomy.json'), JSON.stringify({ mode: 'full' }));
+      await prepareRelease(folder, undefined);
+      const page = live(false);
+      await releasing(at, page);
+      expect(tip(at)).toBe(there(at));
+      expect(page.asked).toEqual([]);
+      expect(at.task(1)).toMatchObject({
+        closed: { as: 'done' },
+        forged: { released: { ok: true, commit: tip(at), test: 'unmonitored', url: '' } },
+      });
+    });
+
     it('puts a change that it pushed by itself on the main branch, and watches the live page', async () => {
       const at = projects();
       signed();
@@ -5139,6 +5211,27 @@ describe('the push', () => {
       expect(at.task(1)?.forged).not.toHaveProperty('released.seen');
       await rewatch(tell, { ...io, look: live(true).look, online: () => Promise.resolve(true) });
       expect(found).toEqual([['thing', 1, true]]);
+    });
+
+    it('remembers an automatic rollback and prevents releasing the same failed tree again', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'autonomy.json'),
+        JSON.stringify({ mode: 'full' }),
+      );
+      await releasing(at, live(true, false));
+      expect(at.task(1)?.forged).toMatchObject({
+        released: { ok: true, test: 'broke', undo: { ok: true } },
+      });
+      const back = tip(at);
+      expect(at.task(1)?.closed).toBeUndefined();
+      await releasing(at, live(true));
+      expect(tip(at)).toBe(back);
+      expect(at.task(1)?.forged).toMatchObject({
+        held: [{ stops: 'push', said: expect.stringContaining('rolled back') }],
+      });
     });
 
     it('undoes a release when the live page stops answering', async () => {

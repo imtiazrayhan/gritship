@@ -1,7 +1,6 @@
 // What the app's main process and its page tell each other about Signal, the agent that finds
 // people who are worth one email: its drafts, the run that adds them, and what the owner does
-// with them. A run sends nothing. GritShip sends one draft at a time, when the owner asks for it
-// and has connected Gmail or Resend. Types only: the page gets no code from here.
+// with them. Helm may send fresh drafts through a selected account after a scheduled run. Types only: the page gets no code from here.
 import type { EngineName } from './ai';
 import type { Service, Unposted } from './mail';
 

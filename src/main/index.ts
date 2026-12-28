@@ -79,6 +79,7 @@ import {
   known as helmOf,
   pauseAll,
   round,
+  setAutonomy,
   setQuiet,
   tick,
   turn,
@@ -89,7 +90,10 @@ import {
   turnRadar,
   turnSignal,
   watch,
+  writePost,
 } from './engine/helm';
+import { sameSender } from './engine/autonomy';
+import type { Sender } from '../shared/autonomy';
 import { onNote } from './engine/log';
 import {
   connect as connectMail,
@@ -134,6 +138,7 @@ import {
   run as runSignal,
   send,
   source,
+  type Post,
 } from './engine/signal';
 import { add, known, read } from './engine/start';
 import { suggest } from './engine/suggest';
@@ -542,8 +547,17 @@ const lookAtMail = (project?: unknown) => checkedMail({ project }).catch(() => [
 /** Has Beacon run, for the page or for Helm, with what asks a search engine what people type, and with what looks at the live site. */
 const startBeacon = (name: unknown) => runBeacon(name, { suggest, site: site() });
 
+const sendFrom =
+  (name: unknown): Post =>
+  (...email) =>
+    post(...email, { ...vault, project: name });
+const selectedSender = (name: string, sender: Sender) =>
+  mailOf(undefined, name).some((s) => sameSender(sender, s)) ? sendFrom(name) : undefined;
+
 /** What the first round of a new project gets, which begins without the page. */
-const alone = { helm: { agent: startAgent, radar: startRadar, beacon: startBeacon } };
+const alone = {
+  helm: { agent: startAgent, radar: startRadar, beacon: startBeacon, post: selectedSender },
+};
 
 /** Removes the work folders that the closed tasks of a project no longer need, and tells the page. */
 const tidyWork = (name: unknown) =>
@@ -601,7 +615,7 @@ function start(): void {
   answer('projects:list', () => list());
   // What the page sends is checked where it is read: add refuses all that is no link.
   // The project then starts by itself, with or without a window.
-  answer('projects:add', (link, liveUrl) => add(link, alone, liveUrl));
+  answer('projects:add', (link, liveUrl, choice) => add(link, alone, liveUrl, choice));
   // A name from the page is only compared with the names of the projects on the disk, and the
   // words of the user are cut to size where they are read.
   answer('projects:known', (name) => known(name));
@@ -662,6 +676,8 @@ function start(): void {
   });
   answer('helm:forge', (name, on) => turnForge(name, on));
   answer('helm:radar', (name, on) => turnRadar(name, on));
+  answer('helm:social', (name) => writePost(name));
+  answer('helm:autonomy', (name, choice) => setAutonomy(name, choice));
   answer('helm:budget', (name, on) => turnBudget(name, on));
   answer('helm:beacon', (name, on) => turnBeacon(name, on));
   answer('helm:content', (name, on) => turnContent(name, on));
@@ -767,9 +783,7 @@ function start(): void {
   answer('signal:mail', (name, id) => open(letter(name, id)));
   answer('signal:page', (name, id) => open(source(name, id)));
   // The page names a draft and a connection. The email is the draft as it is on the disk.
-  answer('signal:send', (name, id, service) =>
-    send(name, id, service, (...email) => post(...email, { ...vault, project: name })),
-  );
+  answer('signal:send', (name, id, service) => send(name, id, service, sendFrom(name)));
   // At once, for the buttons that send wait for it. A new look at the DNS records of the sender is
   // for the next answer: it can take three seconds.
   answer('mail:senders', (name) => senders(name));
@@ -821,8 +835,7 @@ function start(): void {
   // memory.
   follow(powerMonitor);
   watch(
-    () =>
-      void tick({ agent: startAgent, radar: startRadar, beacon: startBeacon, pulse: startPulse }),
+    () => void tick({ ...alone.helm, pulse: startPulse, resume: (name) => read(name, alone) }),
     strain,
   );
   void lookAtMail();

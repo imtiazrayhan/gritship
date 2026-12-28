@@ -6,7 +6,14 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- **Project automation** in Add a project and Settings offers fully autonomous work or individual controls for features, bugs, security, performance, onboarding, documentation, SEO, retention, growth, releases, social posts and outreach. Standard autopilot remains the default. You can switch back to it at any time without losing drafts or disconnecting mail.
+- Fully autonomous projects retry failed scans, checks and eligible PR repairs while other work continues. Explicit release permission can ship to the default branch without a live URL, which means no live check or rollback.
+- Choose a connected sender for automatic delivery of new scheduled Signal drafts. Create social posts daily or on request and copy them from Drafts.
 - **Plan a feature** in Helm chat compares ideas and drafts a proposal you can revise, approve or decline. Approval adds the tasks to the board under your normal Autopilot settings. **Helm → Feature decisions** keeps the reasoning and links to the work.
+
+### Changed
+
+- Helm checks projects and open task pull requests every 5 minutes. The first check still runs one minute after launch. Agent schedules and retry delays are unchanged.
 
 ## 0.10.0 - 2026-12-27
 

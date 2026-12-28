@@ -6,6 +6,9 @@ import type { Added, LiveIssue, Project } from '../../shared/project';
 import { begin, finish, inTurn, mark, owe, owes, round, type Io as HelmIo } from './helm';
 import { find, known as readingOf, read as readProject, type Io as ReadIo } from './profile';
 import { add as addProject, projectsRoot, type Io as AddIo } from './project';
+import { parseAutonomy, saveAutonomy, sameSender } from './autonomy';
+import { automatic } from '../../shared/autonomy';
+import { known as senders, prepareSender } from './mail';
 import { prepareRelease } from './release';
 import { prepareServices } from './services';
 
@@ -77,15 +80,31 @@ function start(
  * does not wait for that, and the reading waits for its turn among the jobs that GritShip began by
  * itself.
  */
-export async function add(link: unknown, io: Partial<Io> = {}, liveUrl?: unknown): Promise<Added> {
+export async function add(
+  link: unknown,
+  io: Partial<Io> = {},
+  liveUrl?: unknown,
+  options?: unknown,
+): Promise<Added> {
   const { root = projectsRoot } = io;
+  const choice = parseAutonomy(options);
+  if (options !== undefined && !choice)
+    return { ok: false, why: 'failed', detail: 'Choose valid automation settings.' };
+  if (choice?.sender && !senders(path.dirname(root)).some((s) => sameSender(choice.sender, s)))
+    return { ok: false, why: 'failed', detail: 'Choose a connected sender.' };
   let liveIssue: LiveIssue | undefined;
   const added = await addProject(link, {
     ...io.add,
     root,
     // The project must not be visible to the first round with only some of its settings.
     prepare: async (folder, project) => {
+      if (choice) saveAutonomy(folder, choice);
       if (project.repo) liveIssue = await prepareRelease(folder, liveUrl, io.look);
+      if (liveIssue === 'link' && choice && automatic(choice, 'releases'))
+        throw new Error(
+          'Enter a valid public website or leave the URL blank to release without a live check.',
+        );
+      if (choice?.sender) prepareSender(path.dirname(root), folder, choice.sender);
       prepareServices(folder, project);
       owe(folder);
     },

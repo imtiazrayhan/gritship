@@ -803,6 +803,18 @@ describe('run', () => {
     ]);
   });
 
+  it('leaves old drafts alone when scheduling new outreach and still counts the daily limit', async () => {
+    const root = projects();
+    const ai = tools();
+    const io = { root, models: both, ask: ai.ask, now, log: quiet, sending: true };
+    put(root, { drafts: olds(WAITING), last: null });
+    const added = await run('thing', io);
+    expect(added.last).toMatchObject({ ok: true, added: 2 });
+    expect(added.drafts.slice(0, WAITING).every((d) => !d.closed)).toBe(true);
+    put(root, { drafts: olds(WAITING, { added: ago(1) }), last: null });
+    expect((await run('thing', io)).last).toMatchObject({ ok: false, why: 'day' });
+  });
+
   it('adds no draft while as many wait for the owner as may wait', async () => {
     const root = projects();
     const ai = tools();

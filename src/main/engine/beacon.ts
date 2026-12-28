@@ -1,7 +1,7 @@
 // Beacon, the agent that helps the product to be found through search engines. A run has two
 // parts. In the first an AI looks at the pages that the product has now, and says what would
 // help a search engine to find them and to understand them. It reads and does nothing else, it
-// looks nothing up outside the product, and it proposes no new page. GritShip gives it the faults
+// looks nothing up outside the product. With SEO automation it can propose new pages. GritShip gives it the faults
 // that seo.ts found on the live site. In the second, which
 // topics.ts holds, another job looks up what people search for and proposes pages that the
 // product lacks. That job sees the web and nothing of the product but what GritShip understood
@@ -9,6 +9,8 @@
 // same board, under the same limits, and each task says that Beacon filed it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { automatic } from '../../shared/autonomy';
+import { autonomyOf } from './autonomy';
 import type { Beacon, TopicLimits } from '../../shared/beacon';
 import type { Ran, Task } from '../../shared/board';
 import type { Profile } from '../../shared/profile';
@@ -51,6 +53,7 @@ export function brief(
   today = new Date(),
   found: readonly Looked[] = [],
   target?: Comparison & { previous?: { kind: string; event: string; clicks: number[] } },
+  pages = false,
 ): string {
   const code = project.repo !== null;
   const given = found.filter(({ text }) => text);
@@ -76,7 +79,9 @@ export function brief(
     ].join('\n'),
     [
       'Rules:',
-      '- Every task is a search improvement to a page that exists now, or to the sitemap or the robots file. Propose no new page, no new post and no new section.',
+      pages
+        ? '- Propose search improvements and useful new pages. For a new page, identify the question a visitor needs answered and cite files that establish the answer. Follow the existing publishing layout and give it an internal link. Use only product evidence. Never invent keyword data.'
+        : '- Every task is a search improvement to a page that exists now, or to the sitemap or the robots file. Propose no new page, no new post and no new section.',
       ...(target
         ? [
             '- The Pulse data compares two consecutive weeks ending on the given date, earlier first. The page totals cover all queries. The separate figures describe a single query whose words are private. The numbers guide inspection and cannot establish cause. If previous page clicks are supplied, compare the weeks before and after that earlier change. A merge does not confirm deployment. Avoid repeating an unsuccessful edit.',
@@ -224,16 +229,19 @@ async function both(
   { suggest, site, ...at }: Io & Partial<Given>,
 ): Promise<Ended> {
   const target = searchTarget(project, folder, boardOf(project.name, at.root).tasks);
-  const filer: Filer = target
-    ? {
-        ...BEACON,
-        brief: (project, profile, board, room, hosts, today, found) =>
-          brief(project, profile, board, room, hosts, today, found, target),
-      }
-    : BEACON;
+  const choice = autonomyOf(folder);
+  const pages = !!project.repo && !!choice && automatic(choice, 'seo');
+  const filer: Filer =
+    target || pages
+      ? {
+          ...BEACON,
+          brief: (project, profile, board, room, hosts, today, found) =>
+            brief(project, profile, board, room, hosts, today, found, target, pages),
+        }
+      : BEACON;
   const last = await once(project, folder, { ...at, looks: site ? [site] : [] }, filer);
   // What stopped the check would stop the look as well, or the owner is busy with what it found.
-  if (!last.ok || !suggest) return { last, topics: null };
+  if (!last.ok || !suggest || pages) return { last, topics: null };
   if (proposed(project.name, at.root) >= WAITING) return { last, topics: null };
   const looks = [phrases({ models: at.models, ask: at.ask, suggest })];
   return { last, topics: await once(project, folder, { ...at, looks }, TOPICS) };

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Policy } from '../../shared/sentinel';
+import { automatic } from '../../shared/autonomy';
+import { autonomyOf } from './autonomy';
 import { isRecord } from './ask';
 import { write } from './atomic';
 
@@ -17,13 +19,19 @@ function parse(value: unknown): Policy | null {
   return { mode, requirePull };
 }
 
+/** An explicit release grant covers PR fallback when the default branch rejects direct pushes. */
+export function fallback(folder: string) {
+  const choice = autonomyOf(folder);
+  return !!choice && automatic(choice, 'releases');
+}
+
 export function policy(folder: string): Policy {
   try {
     const saved = parse(JSON.parse(fs.readFileSync(file(folder), 'utf8')));
     if (saved) return saved;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return { mode: 'off', requirePull: false };
+      return { mode: fallback(folder) ? 'autonomous' : 'off', requirePull: false };
   }
   // A damaged switch must never restore direct pushes or enable writes.
   return { mode: 'off', requirePull: true };

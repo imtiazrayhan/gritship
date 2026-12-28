@@ -5,8 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiState } from '../../shared/ai';
 import type { Added, Project } from '../../shared/project';
+import { Automation, AutomationSettings } from './Automation';
+import { permissions } from '../../shared/autonomy';
 import { LEAD } from './adding';
-import { LOOK } from './desk';
+import { type Desk, LOOK } from './desk';
 import { unturned } from './forging';
 import * as page from './pressFixture';
 import { enter, Listed, ProjectsScreen, watch, type Seen } from './ProjectsScreen';
@@ -301,8 +303,99 @@ describe('Listed', () => {
   });
 });
 
+it.each(['full', 'custom'] as const)(
+  'lets the owner save Standard autopilot in Settings after choosing %s',
+  async (mode) => {
+    const autonomy = vi.fn();
+    const desk = { project: code, acts: { autonomy } } as unknown as Desk;
+    const screen = (
+      <AutomationSettings
+        desk={desk}
+        current={mode === 'full' ? { mode } : { mode, automatic: ['bugs'] }}
+        mail={[]}
+        locked={false}
+      />
+    );
+    expect(page.drawn(screen)).toContain('Standard autopilot');
+    await page.does(
+      page.part('select', (p) => p.id === 'automation'),
+      'onChange',
+      'standard',
+    );
+    expect(page.drawn(screen)).not.toContain('Send new outreach from');
+    expect(autonomy).not.toHaveBeenCalled();
+    await page.press('Save automation');
+    expect(autonomy).toHaveBeenCalledWith('standard');
+  },
+);
+
 describe('the live website URL of a new project', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it.each(['custom', 'full'])(
+    'submits the selected %s automation policy before the first run',
+    async (mode) => {
+      const given = vi.fn(async () => ({ ok: true, project: code }));
+      vi.stubGlobal('window', { gritship: { projects: { add: given } } });
+      const screen = <ProjectsScreen ai={ai} projects={[]} said={null} load={async () => {}} />;
+      page.drawn(screen);
+      await page.does(
+        page.part('input', (p) => p.id === 'link'),
+        'onChange',
+        'github.com/o/thing',
+      );
+      page.drawn(screen);
+      await page.does(
+        page.part('select', (p) => p.id === 'automation'),
+        'onChange',
+        mode,
+      );
+      const html = page.drawn(screen);
+      if (mode === 'custom') {
+        for (const key of permissions) expect(html).toContain('name="' + key + '"');
+        await page.does(
+          page.part('input', (p) => p.name === 'security'),
+          'onChange',
+        );
+        expect(page.drawn(screen)).toContain('You control releases.');
+      } else {
+        expect(html).toContain('automatic retries');
+        expect(html).toContain('Drafts only until you select an account');
+        expect(html).toContain('release to main');
+      }
+      await page.does(page.part('form'), 'onSubmit');
+      expect(given.mock.calls).toEqual([
+        [
+          'github.com/o/thing',
+          undefined,
+          mode === 'full' ? { mode } : { mode, automatic: ['security'] },
+        ],
+      ]);
+    },
+  );
+
+  it('selects only a connected account and leaves its name and signature out of the policy', async () => {
+    const change = vi.fn();
+    const sender = {
+      service: 'gmail' as const,
+      address: 'team@example.org',
+      added: '2026-01-01T00:00:00.000Z',
+    };
+    page.drawn(
+      <Automation
+        locked={false}
+        choice={{ mode: 'full' }}
+        change={change}
+        mail={[{ ...sender, name: 'Team', signature: 'Thanks' }]}
+      />,
+    );
+    await page.does(
+      page.part('select', (p) => p.id === 'outreach-account'),
+      'onChange',
+      'gmail',
+    );
+    expect(change).toHaveBeenCalledWith({ mode: 'full', sender });
+  });
+
   const add = async (result: () => Promise<Added>) => {
     const given = vi.fn(result);
     vi.stubGlobal('window', { gritship: { projects: { add: given } } });

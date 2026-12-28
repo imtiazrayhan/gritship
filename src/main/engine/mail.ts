@@ -44,6 +44,8 @@ import {
   type Unopened,
   type Unposted,
 } from '../../shared/mail';
+import type { Sender as Selected } from '../../shared/autonomy';
+import { sameSender } from './autonomy';
 import { isRecord } from './ask';
 import { write } from './atomic';
 import { isDate, lines } from './board';
@@ -270,6 +272,15 @@ export function senders(project: unknown, root = home): Sender[] {
     const { address, name, added } = kept;
     return [{ project: source, address, name, added }];
   });
+}
+
+/** Resend belongs to a project. Only the account explicitly selected at
+ * onboarding gets the same encrypted copy offered by Mail & services. */
+export function prepareSender(root: string, folder: string, sender: Selected) {
+  const kept = load(root)[sender.service];
+  if (!kept || !sameSender(sender, { ...kept, service: sender.service }))
+    throw new Error('The selected sender changed. Select a connected account.');
+  if (sender.service === 'resend') save(folder, { resend: kept });
 }
 
 export const known = (root = home, project?: unknown): Connection[] => shown(active(root, project));

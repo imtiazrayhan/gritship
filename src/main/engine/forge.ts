@@ -98,7 +98,8 @@ import { redact } from './redact';
 import { initiativeOf, verified, waitingForStep } from '../../shared/initiative';
 import { runWorkflow, workflowHold } from './workflow';
 import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
-import { policy } from './sentinelPolicy';
+import { autonomyOf } from './autonomy';
+import { fallback, policy } from './sentinelPolicy';
 import { leaks, leaksIn, places } from './secrets';
 
 /** The letters of the changes to one file that the screen gets. */
@@ -432,6 +433,11 @@ export function brief(
       ? `The folder that you work in holds the repository of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`
       : `The folder that you work in holds the code of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`,
     ...asked(task, 'You, after an earlier try', worker),
+    ...(task.rolledBack?.length
+      ? [
+          'An earlier implementation was rolled back after a failed live check. Diagnose the failure and use a different, testable implementation. Leave all checks intact.',
+        ]
+      : []),
     ...(!content && managedExperiment(task)
       ? [
           (task.key.startsWith('gritship-signup-')
@@ -1633,6 +1639,30 @@ async function once(
     if (!kept.ok || !revised.did.ok) return kept;
     at = revised.did.at;
   }
+  // Rework the reason for the hold in the same isolated folder. Every
+  // check and both reviews still apply to the resulting change.
+  if (
+    from &&
+    !from.revise &&
+    !from.change.pushed?.ok &&
+    from.change.held?.length &&
+    autonomyOf(folder)?.mode === 'full' &&
+    !halted()
+  ) {
+    const task = boardOf(project.name, io.root).tasks.find((t) => t.id === id);
+    if (!task) return no('gone');
+    const found = [
+      'Keep the task small. Resolve these findings without weakening, skipping or changing any checks.',
+      ...from.change.held.map((h) => h.said),
+    ];
+    now.step = 'fix';
+    const fixed = await correct(project, folder, task, { found }, models, mark, io, worker);
+    if (!('stop' in fixed)) {
+      const kept = await keep(fixed.did, fixed.words);
+      if (!kept.ok || !fixed.did.ok) return kept;
+      at = fixed.did.at;
+    }
+  }
   // The change is on the board before its checks begin: they take minutes, and the owner can
   // read the change meanwhile.
   now.step = 'checks';
@@ -1751,6 +1781,11 @@ async function once(
       after.board.tasks,
       io,
     );
+    if (task.rolledBack?.includes(await tree(adminOf(clone, id), work)))
+      held.push({
+        stops: 'push',
+        said: 'This exact version was rolled back after a failed live check. Correct the implementation before releasing again.',
+      });
     const reason = workflowHold(stateOf(folder).workflow, change.checks);
     if (reason) held.push({ stops: 'release', said: reason });
     if (!secret) return told(weighed(project.name, id, change.at, held, io.root, regression));
@@ -1790,6 +1825,13 @@ async function once(
     if (from?.correction && !from.correction.allowed()) return after;
     if (updateBase && (change.held?.length || !passedAgain(from?.change.checks, change.checks)))
       return after;
+    const checks = change.checks;
+    const baseHold =
+      checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
+    // Leave a held change local for the next correction. A failure on the
+    // unchanged base belongs to a separate repair and merge preview.
+    const held = change.held?.some((hold) => hold.stops !== 'release' || hold.said !== baseHold);
+    if (held && autonomyOf(folder)?.mode === 'full') return after;
     now.step = 'push';
     const sent = await send(folder, task, from?.correction);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
@@ -1804,30 +1846,38 @@ async function once(
     const to = stateOf(folder);
     // The main branch gets only a change in which there is nothing for the owner to look at.
     const route = policy(folder);
-    if (!route.requirePull && !from?.correction && to.on && to.url && !change.held?.length) {
+    let routePull =
+      route.requirePull || (fallback(folder) && (!!from?.correction || !!change.held?.length));
+    if (!route.requirePull && !from?.correction && to.on && !change.held?.length) {
       now.step = 'release';
       const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
-      const out = await release(folder, task, sent, to.url, io, now, note);
-      kept = note(out);
-      // The main branch holds the commit then, also after an undo: GitHub has nothing to pull.
-      if (out.ok) return kept;
+      const out = await release(folder, task, sent, to.url ?? '', io, now, note);
+      // A known refusal leaves the tested head available for a PR. Never
+      // infer that a push failed from a timeout or an ambiguous response.
+      if (
+        !out.ok &&
+        ['guarded', 'moved', 'down'].includes(out.why) &&
+        fallback(folder) &&
+        route.mode === 'autonomous' &&
+        !to.script
+      ) {
+        routePull = true;
+      } else {
+        kept = note(out);
+        if (out.ok) return kept;
+      }
     }
     if (!kept.ok || !project.repo || halted()) return kept;
     now.step = 'open';
     const form = { head: branchOf(id), base: sent.base, title: task.title, body: wordsFor(task) };
     const made = await io.open(project.repo, form);
-    // Only a change that was deliberately routed in place of a release can
-    // be merged unattended. A failed release or a manual push has no such grant.
-    // A base failure still blocks the merge. Only a passing preview can lift that hold.
-    const checks = change.checks;
-    const baseHold =
-      checks?.ran && checks.steps.every((step) => step.ok || step.alone) && apart(checks.steps);
+    // Only the deliberately routed head can later qualify for a merge.
     const automatic =
-      route.requirePull &&
+      routePull &&
       route.mode === 'autonomous' &&
       to.on &&
       !to.script &&
-      !change.held?.some((hold) => hold.stops !== 'release' || hold.said !== baseHold) &&
+      !held &&
       (!from?.correction ||
         (from.change.opened?.ok && from.change.opened.routed === from.correction.head));
     return told(
@@ -2251,7 +2301,7 @@ async function release(
   try {
     if (!sent.base) return not('failed', 'GitHub did not name the main branch of the repo.');
     // A page that gives no answer now cannot show later that the release broke it.
-    if (!(await io.look(url))) return not('down');
+    if (url && !(await io.look(url))) return not('down');
     // Seen before the release, so that the change has no say in what its own test may reach.
     // Without all of them the script could fail on a site that is fine, and undo a good release.
     const reach = stateOf(folder).script ? await io.hosts(url).catch(() => undefined) : null;
@@ -2263,7 +2313,7 @@ async function release(
     const main = `refs/heads/${sent.base}`;
     const did = await withCloneLock(clone, () => {
       const current = stateOf(folder);
-      if (!current.on || current.url !== url || halted() || policy(folder).requirePull)
+      if (!current.on || (current.url ?? '') !== url || halted() || policy(folder).requirePull)
         throw new Stopped();
       const hold =
         blocked(folder, task.id) ??
@@ -2281,6 +2331,7 @@ async function release(
       test: null,
       ...(reach && { expectsTrial: true as const }),
     } as const;
+    if (!url) return { ...out, test: 'unmonitored' };
     note(out);
     const { up, deployment } = await watchDeployment(url, io);
     // The network stayed away. The task says that the watch did not end, as after a quit of the

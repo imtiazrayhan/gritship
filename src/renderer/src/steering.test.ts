@@ -35,7 +35,7 @@ import {
 } from './steering';
 
 const pace: Pace = {
-  every: 10,
+  every: 5,
   stale: 24,
   quiet: 6,
   few: 5,
@@ -62,7 +62,7 @@ describe('duty', () => {
 describe('rhythm', () => {
   it('says how often Helm looks when it is on, and what a look costs', () => {
     expect(rhythm(true, pace)).toBe(
-      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar is due.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 5 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar is due.',
     );
     expect(rhythm(true, { ...pace, every: 30 })).toContain('every 30 minutes');
   });
@@ -76,7 +76,7 @@ describe('rhythm', () => {
 
   it('says that the work of Forge is on the AI plan too, when Helm gives it tasks', () => {
     expect(rhythm(true, pace, true)).toBe(
-      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 5 minutes. It asks an AI, on your AI plan, only when a task waits for it, a run of Radar is due, or it gives Forge a task.',
     );
   });
 });
@@ -103,7 +103,7 @@ describe('timed', () => {
 describe('rhythm, busy and idle with Beacon and Signal', () => {
   it('say that their runs are on the AI plan too', () => {
     expect(rhythm(true, pace, false, ['Beacon'])).toBe(
-      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 10 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar or Beacon is due.',
+      'Helm is on. While GritShip runs, also with its window closed, it looks at this project every 5 minutes. It asks an AI, on your AI plan, only when a task waits for it or a run of Radar or Beacon is due.',
     );
     expect(rhythm(true, pace, true, ['Beacon', 'Signal'])).toContain(
       'only when a task waits for it, a run of Radar, Beacon or Signal is due, or it gives Forge a task.',
@@ -541,6 +541,13 @@ describe('errand', () => {
 });
 
 describe('caution', () => {
+  it('warns about an explicit release grant with no live checks', () => {
+    expect(caution('')).toMatchObject({
+      problem: true,
+      text: expect.stringContaining('without a live check'),
+    });
+    expect(further({ on: true, url: null })).toContain('without a live check');
+  });
   it('says plainly that a change goes live without the user when the release is on', () => {
     expect(caution('https://thing.example/')).toEqual({
       text: 'Auto-deploy is on. Require pull requests sends changes through the PR queue. Otherwise a change can go live without your approval when every check passes and nothing needs your review. For direct releases, GritShip then looks at https://thing.example/ for 10 minutes, and undoes the release when the page stops answering.',
@@ -913,7 +920,7 @@ describe('wait', () => {
 
 describe('the short line under a switch', () => {
   it('says what the switch does, with the numbers that Helm works by', () => {
-    expect(habit(pace)).toBe('Helm looks at the project every 10 minutes while GritShip runs.');
+    expect(habit(pace)).toBe('Helm looks at the project every 5 minutes while GritShip runs.');
     expect(share()).toBe('Each round, Helm picks the most important task Forge can do alone.');
     expect(cadence('beacon', pace)).toEqual({
       title: 'Run every week',
@@ -983,7 +990,7 @@ describe('asked', () => {
 
 describe('paced', () => {
   it('says how often Helm looks, and nothing of that while no look comes by itself', () => {
-    expect(paced({ looks: at, pace })).toBe('Every 10 minutes');
+    expect(paced({ looks: at, pace })).toBe('Every 5 minutes');
     expect(paced({ looks: null, pace })).toBe('Only when you have it look');
   });
 

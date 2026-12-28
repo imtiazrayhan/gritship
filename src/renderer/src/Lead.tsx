@@ -5,6 +5,7 @@ import type { Task, Worker } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { Helm, Quiet } from '../../shared/helm';
 import type { Release } from '../../shared/release';
+import type { Doing } from './desk';
 import type { Line } from './beaconing';
 import { Badge, More, Paragraphs, Said, Switch } from './Parts';
 import { moment } from './planning';
@@ -92,7 +93,7 @@ interface Told {
    */
   release: Release | null;
   /** What the user asked for and what is on its way: a turn of one of the switches, or a look. */
-  doing: 'turn' | 'give' | 'content' | 'budget' | Timer | 'quiet' | 'look' | null;
+  doing: Doing['helm'] | null;
 }
 
 /** True when Helm gives Forge tasks. */
@@ -228,7 +229,7 @@ export function Give({
 }) {
   const { helm, release, doing } = told;
   if (!release) return null;
-  const limit = caution(release.on ? release.url : null, release.script);
+  const limit = caution(release.on ? (release.url ?? '') : null, release.script);
   const content = worker === 'beacon';
   const on = content ? writes(told) : gives(told);
 

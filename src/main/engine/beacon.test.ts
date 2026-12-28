@@ -52,6 +52,24 @@ function projects({ read = true } = {}) {
   return root;
 }
 
+it('asks for new search pages from repository evidence only when SEO is authorized', async () => {
+  const root = projects();
+  const folder = path.join(root, 'thing');
+  fs.writeFileSync(
+    path.join(folder, 'autonomy.json'),
+    JSON.stringify({ mode: 'custom', automatic: ['seo'] }),
+  );
+  const ai = tools(found([{ ...title(), kind: 'content' }]));
+  await run('thing', { root, models: both, ask: ai.ask, refresh: git().refresh });
+  expect(ai.jobs[0]?.prompt).toContain('useful new pages');
+  expect(ai.jobs[0]?.tools).not.toContain('WebSearch');
+  expect(boardOf('thing', root).tasks[0]).toMatchObject({
+    area: 'seo',
+    auto: true,
+    kind: 'content',
+  });
+});
+
 const title = () => ({
   title: 'Give the page about prices a title of its own',
   key: 'prices-title',

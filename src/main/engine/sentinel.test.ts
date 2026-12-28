@@ -467,6 +467,48 @@ describe('Sentinel', () => {
       });
       expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
     });
+    it('retries a failed preview in full mode and still requires a fresh review', async () => {
+      const { tick, put, recheck, io, remote } = setup();
+      put('autonomy', { mode: 'full' });
+      recheck.mockResolvedValueOnce(null);
+      vi.useFakeTimers();
+      try {
+        await tick();
+        vi.advanceTimersByTime(29 * 60_000);
+        await tick();
+        expect(recheck).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(60_000);
+        await tick();
+        expect(recheck).toHaveBeenCalledTimes(2);
+        expect(remote.merge).not.toHaveBeenCalled();
+        await tick();
+        expect(io.review).toHaveBeenCalledTimes(2);
+        expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('applies area approval to older PRs even when branch repairs are independent of releases', async () => {
+      const { tick, put, recheck, io, remote, root } = setup();
+      put('board', { tasks: [{ ...existing, area: 'bugs' }] });
+      put('autonomy', { mode: 'custom', automatic: [] });
+      io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+      await tick();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+      put('autonomy', { mode: 'custom', automatic: ['bugs'] });
+      const permission: boolean[] = [];
+      io.repair.mockImplementation(async (_name, _id, correction) => {
+        permission.push(correction.allowed());
+        put('autonomy', { mode: 'custom', automatic: [] });
+        permission.push(correction.allowed());
+        return { ok: true, board: board('demo', root) };
+      });
+      await tick();
+      expect(io.repair).toHaveBeenCalledTimes(1);
+      expect(permission).toEqual([true, false]);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
     it.each([
       { end: 'waits' },
       { pull: 13 },
@@ -763,6 +805,41 @@ describe('Sentinel', () => {
     expect(remote.merge).toHaveBeenCalledTimes(1);
     expect(board('demo', root).tasks[0]!.closed).toBeUndefined();
   });
+  it('uses automatic PR fallback only for a routed current revision in an authorized work area', async () => {
+    const { auto, put, remote, folder, io } = project();
+    fs.unlinkSync(path.join(folder, 'sentinel-policy.json'));
+    put('release', { on: false, url: null });
+    put('board', { tasks: [{ ...task, area: 'performance' }] });
+    put('autonomy', { mode: 'custom', automatic: ['releases'] });
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    put('autonomy', { mode: 'full' });
+    await auto();
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+    expect(io.look).not.toHaveBeenCalled();
+  });
+
+  it('keeps retrying CI repairs in full mode with a delay instead of exhausting corrections', async () => {
+    const { auto, put, io, remote, root } = project('autonomous');
+    put('autonomy', { mode: 'full' });
+    const bad: Remote = { ...pr, ci: 'failed', merge: 'blocked' };
+    remote.list.mockResolvedValue([bad]);
+    remote.view.mockResolvedValue(bad);
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    vi.useFakeTimers();
+    try {
+      for (let n = 1; n <= 4; n++) {
+        await auto();
+        await auto();
+        expect(io.repair).toHaveBeenCalledTimes(n);
+        vi.advanceTimersByTime(86_400_000);
+      }
+      expect(remote.merge).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('automatically merges only eligible releases during an authorized round', async () => {
     const { run, auto, remote, io } = project('autonomous');
     const row = (await run()).pulls[0]!;

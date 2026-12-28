@@ -49,6 +49,8 @@ export function standing(
   }
   const did = task.forged;
   if (needsApproval(task)) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  if (helm?.retries?.includes(task.id))
+    return { kind: 'works', text: 'Retry scheduled', tone: 'violet' };
   if (!did) {
     // High-priority findings that Forge or Beacon cannot fix alone also need the user's attention.
     if (task.priority === 'p1' && task.auto === false && task.by !== 'you') {
