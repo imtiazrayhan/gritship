@@ -1,4 +1,5 @@
 import { working, type Screen } from './desk';
+import { FeatureHistory } from './Feature';
 import { Going, Hours, Itself, LookNow, Rounds } from './Lead';
 import { Now } from './Now';
 import { Columns, Head, Panel, Said, Stats, Stop } from './Parts';
@@ -84,6 +85,7 @@ export function HelmScreen({ desk, state, ai }: Screen) {
               tasks={board?.tasks ?? []}
             />
           )}
+          <FeatureHistory desk={desk} state={state} />
           <Columns
             ratio={[2, 1]}
             wide={

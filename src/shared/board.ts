@@ -3,6 +3,7 @@
 // page gets no code from here.
 import type { WorkflowResult } from './workflow';
 import type { EngineName } from './ai';
+import type { FeatureDecision } from './feature';
 import type { Unfetched } from './mail';
 import type { Load, Speed } from './speed';
 
@@ -654,6 +655,8 @@ export interface Limits {
 
 /** The board of a project as it is now. */
 export interface Board {
+  /** Decisions in Helm chats, oldest first. */
+  features?: FeatureDecision[];
   /** Open and closed, in the order added, the oldest first. */
   tasks: Task[];
   /** How the last run ended, or why it did not start. Null when Radar never ran. */

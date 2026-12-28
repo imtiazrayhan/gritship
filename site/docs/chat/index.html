@@ -79,6 +79,7 @@
 
       <nav class="toc" aria-label="On this page">
         <a href="#write">Write a message</a>
+        <a href="#features">Plan a feature with Helm</a>
         <a href="#answers">What the agent answers from</a>
         <a href="#leads">What a message can lead to</a>
         <a href="#button">When GritShip asks you first</a>
@@ -100,6 +101,16 @@
         <li><strong>An answer works on your AI plan.</strong> It is one <a href="/docs/what-a-job-can-touch">job</a> of an AI. Each model gets 5 minutes, and when the first one fails, the next one is asked.</li>
       </ul>
 
+      <h2 id="features">Plan a feature with Helm</h2>
+      <p>In Overview, choose Helm and press “Plan a feature” before sending a message. Try “Should we add team invitations or advanced analytics first? What would change your recommendation?” Helm can compare the alternatives, check assumptions and suggest the smallest useful version.</p>
+      <ol>
+        <li><strong>Choose an option.</strong> Say “Let’s go with invitations” or ask for a proposal. Helm draws on the conversation to describe the scope, reasoning, success criteria and up to five tasks.</li>
+        <li><strong>Review the draft.</strong> Press “Review proposal” to check each task, its priority and how to tell when it’s done. Choose “Back to chat” to ask for changes. Only the latest draft can be approved.</li>
+        <li><strong>Decide.</strong> “Decline” records the choice without adding tasks. Approval adds all the reviewed tasks together. In a repository, multiple tasks form an <a href="/docs/tasks#initiative">initiative</a>. Helm can assign eligible tasks on a later round under your Autopilot settings. Website tasks stay manual.</li>
+      </ol>
+      <p>Helm can also offer a proposal in an ordinary chat. Once you send a planning message or receive a proposal, the chat stays in planning mode. Messages there can discuss or revise a draft. Only the approval button adds the proposed tasks. Start a new chat to give direct commands.</p>
+      <p>Open “Feature decisions” on Helm’s screen to see the reasoning, the original discussion and links to approved tasks. The <a href="/docs/tasks#strategy">30-day plan</a> considers these tasks alongside other work on the board.</p>
+
       <h2 id="answers">What the agent answers from</h2>
       <p>The agent of a chat is an AI that GritShip starts for each message, with the name and the work of that agent. It gets your message and these things:</p>
       <ul>
@@ -109,13 +120,14 @@
         <li><strong>Its own work.</strong> How its last run ended, or for Forge the task that it works on now. An agent of your own also gets its assignment.</li>
         <li><strong>Its <a href="#directions">directions</a>.</strong></li>
         <li><strong>The chat so far.</strong> The 20 messages before your newest one.</li>
+        <li><strong>For Helm.</strong> The 30-day plan, the current draft and the ten latest feature decisions. In a repository Helm also gets the saved product brief, unless the chat includes details of a task with outside input.</li>
       </ul>
       <p>The AI changes nothing. It has no tool that writes a file, runs a command or sends anything. It does no search on the web. The page <a href="/docs/what-a-job-can-touch">What a job can touch</a> has the limits.</p>
       <p>The AI is told to say only what it saw, to name the file or the page that an answer comes from, and to say so when it does not know. An AI can still be wrong.</p>
       <p>Repository chats usually try Codex when enabled, then Gemini through agy and Claude Code. When a plan reaches 70% of its weekly limit, others get priority. <a href="/docs/connect-an-ai#models">Connect an AI</a> has the list. For a website, only Claude Code answers.</p>
 
       <h2 id="leads">What a message can lead to</h2>
-      <p>Beside the answer, a message can lead to one of five things. The AI names the one that your message asks for, and GritShip does it. A line under the answer says what GritShip did.</p>
+      <p>Outside feature planning, a message can lead to one of five actions. The AI names the one that your message asks for, and GritShip does it. A line under the answer says what GritShip did.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="What a message can lead to">
         <table>
           <thead>
@@ -132,7 +144,7 @@
       </div>
       <p>Three things hold for all five.</p>
       <ul>
-        <li><strong>GritShip keeps your words, and not those of the AI.</strong> A direction, a comment and a new task are your message, word for word. The AI chooses one of the five things and, for a task, gives its number. It writes nothing that GritShip keeps or acts on.</li>
+        <li><strong>Direct requests use your words.</strong> A direction, a comment and a new task use your message word for word. Tasks from a <a href="#features">feature proposal</a> use the draft you reviewed and approved.</li>
         <li><strong>A message leads to one thing.</strong> Write a second message for a second thing.</li>
         <li><strong>The AI can choose wrong.</strong> It can take a question for a piece of work, or the other way round. The line under the answer says what was done, so you see it at once. You can <a href="#directions">remove a direction</a>, and you can close a task or answer under it on its own screen.</li>
       </ul>

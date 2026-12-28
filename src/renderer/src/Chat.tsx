@@ -1,10 +1,12 @@
 // What the screens of the chats share: a conversation, and the field for the next message. How
 // they look is in chat.css.
-import type { ReactNode } from 'react';
-import type { Chat, Led, Named } from '../../shared/chat';
+import { useRef, type ReactNode } from 'react';
+import type { Chat, Destination, Led } from '../../shared/chat';
+import { latestProposal } from '../../shared/feature';
 import './chat.css';
 import { added, asked, came, drafted, saidAt, unanswered, UNREADABLE } from './chatting';
 import type { Screen } from './desk';
+import { FeatureCard } from './Feature';
 import { Icon } from './Icon';
 import { Badge, By, nameOf, Rows, Two } from './Parts';
 import { paragraphs } from './planning';
@@ -116,6 +118,7 @@ export function Talk({
   beside = false,
 }: Open & { chat: Chat; beside?: boolean }) {
   const name = nameOf(chat.who);
+  const latest = latestProposal(chat);
   return (
     <ol className="talk">
       {chat.messages.map((message) => (
@@ -135,6 +138,15 @@ export function Talk({
               led={message.led}
               at={message.at}
               beside={beside}
+            />
+          )}
+          {chat.who === 'helm' && message.by === 'agent' && message.proposal && (
+            <FeatureCard
+              desk={desk}
+              state={state}
+              chat={chat}
+              proposal={message.proposal}
+              latest={message.proposal === latest}
             />
           )}
         </li>
@@ -162,7 +174,7 @@ export function Write({
   sent,
   children,
 }: Open & {
-  goes: { chat: number } | { who: Named };
+  goes: Destination;
   name: string;
   /** Called with the number of the chat when a message was taken. */
   sent?: (chat: number) => void;
@@ -173,6 +185,10 @@ export function Write({
   // A new chat has one form, whichever agent is chosen for it.
   const [words, setWords] = useTyped(spot(desk.project.name, 'chat', at ?? 'new'), '');
   const chat = chats?.chats.find((one) => one.id === at);
+  const [plan, setPlan] = useTyped(spot(desk.project.name, 'planning', at ?? 'new'), false);
+  const helm = ('who' in goes ? goes.who : chat?.who) === 'helm';
+  const planning = helm && (plan || chat?.planning);
+  const input = useRef<HTMLTextAreaElement>(null);
   const full =
     chat !== undefined && chats !== null && chat.messages.length >= chats.limits.messages;
   // A message that is on its way, or one that the agent still answers.
@@ -183,18 +199,24 @@ export function Write({
   const send = async () => {
     if (off) return;
     const here = location.hash;
-    const taken = await desk.acts.tell(goes, words);
+    const taken = await desk.acts.tell(planning ? { ...goes, planning: true } : goes, words);
     if (taken === null) return;
     // What was typed since then is the next message.
     setWords(without(words, ''));
+    if (planning) setPlan(false);
     // The user can have left for another screen meanwhile. Nothing calls them back.
     if (location.hash === here) sent?.(taken);
   };
   const field = (
     <textarea
+      ref={input}
       rows={children ? 3 : 1}
       aria-label={`Message to ${name}`}
-      placeholder={`Ask ${name}, or tell it what to do`}
+      placeholder={
+        planning
+          ? 'Compare feature ideas, choose an option or ask for a proposal'
+          : `Ask ${name}, or tell it what to do`
+      }
       maxLength={chats?.limits.message}
       value={words}
       onChange={(event) => setWords(event.target.value)}
@@ -206,6 +228,20 @@ export function Write({
       }}
     />
   );
+  const mode = helm && !chat?.planning && (
+    <button
+      type="button"
+      className="button plan-feature"
+      aria-pressed={plan}
+      disabled={busy || full}
+      onClick={() => {
+        setPlan(!plan);
+        input.current?.focus();
+      }}
+    >
+      Plan a feature
+    </button>
+  );
   const button = (
     <button type="submit" className="button primary" disabled={off}>
       Send
@@ -213,6 +249,11 @@ export function Write({
   );
   const notes = (
     <>
+      {planning && (
+        <p className="note hint">
+          Feature planning · Only approval adds tasks. Start a new chat for direct commands.
+        </p>
+      )}
       {chats?.readable === false && <p className="note problem">{UNREADABLE}</p>}
       {full && (
         <p className="note">{`This chat has ${chats?.limits.messages} messages, and it takes no more. Start a new chat.`}</p>
@@ -239,6 +280,7 @@ export function Write({
           {field}
           <div>
             {children}
+            {mode}
             {button}
           </div>
           {notes}
@@ -247,6 +289,7 @@ export function Write({
         <>
           <div className="bar">
             {field}
+            {mode}
             {button}
           </div>
           {notes}

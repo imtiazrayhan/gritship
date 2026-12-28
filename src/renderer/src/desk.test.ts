@@ -1245,6 +1245,28 @@ describe('openDesk', () => {
       expect(desk.now().said.chat?.at).toBe(7);
     });
 
+    it('passes the saved proposal ID and choice, refreshes the board and reports a stale decision in its chat', async () => {
+      const after = board(['New feature']);
+      const decide = vi.fn(() => Promise.resolve({ ok: true, board: after }));
+      const desk = openDesk(
+        project,
+        app({ chat: { decide }, board: { known: () => Promise.resolve(after) } }),
+      );
+      desk.listen(() => {});
+      desk.acts.decide(7, 'draft', 'approve');
+      expect(desk.now().doing).toEqual({ chat: 7 });
+      await settle();
+      expect(decide).toHaveBeenCalledWith('thing', 7, 'draft', 'approve');
+      expect(desk.now().facts.board).toEqual(after);
+      decide.mockResolvedValue({ ok: false, why: 'failed', detail: 'Already decided' } as never);
+      desk.acts.decide(7, 'draft', 'decline');
+      await settle();
+      expect(desk.now().said.chat).toMatchObject({
+        at: 7,
+        text: expect.stringContaining('Already decided'),
+      });
+    });
+
     it('takes a direction away', async () => {
       const left = { ...chats(false), directions: [] };
       const forget = vi.fn(() => Promise.resolve(left));
