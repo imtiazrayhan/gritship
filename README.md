@@ -170,6 +170,10 @@ Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `
 
 **Refresh & review** checks GitHub without writing there. Each pass reviews up to three new or changed PRs. Use **Hold** to pause a PR, **Resume** to continue, and **History** to see earlier findings.
 
+When several tasks fail the same check on the unchanged repository, **Overview → What’s next** links to the repair and shows how many tasks it affects. Among equally urgent repairs, Helm and Sentinel favor the one blocking the most tasks.
+
+In **Autonomous** mode, a verified repair or a change to the default branch can trigger a local recheck of an affected PR. Sentinel checks one clean merge preview per scheduled round in the sandbox. Both branches stay untouched. All previous scripts must run and pass on the exact commits. A failed attempt keeps the hold and waits for a new revision or new check results. A successful attempt clears only the matching check failure. Earlier PRs keep their original merge permissions. A saved browser workflow still needs a separate check.
+
 On scheduled rounds, Helm asks Sentinel to check existing PRs before looking for new work. Linked check repairs and initiative steps get reviewed first. On an eligible PR, the original worker can address review findings, failed CI or a conflict where both branches edited the same regular text file. The worker edits an isolated copy, runs local checks and gets a second reading. A new commit needs fresh Sentinel review and passing CI. Sentinel allows two correction attempts per PR. Conflicts involving binary files, renames or deletions need manual review.
 
 GritShip checks the PR again before merging and sends GitHub the reviewed head commit. It requires a complete text diff of up to 60,000 characters, passing CI, a clean merge into the default branch, required GitHub approvals and no unresolved Sentinel findings. It never submits a GitHub approval. The reviewer reads the diff without running code from the PR.

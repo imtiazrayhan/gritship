@@ -162,6 +162,24 @@ describe('Sentinel', () => {
       await auto();
       expect(remote.merge).toHaveBeenCalledTimes(1);
     });
+    it('checks an updated default branch even if the repair landed outside the board', async () => {
+      const { put, io, remote, root } = project('autonomous');
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      const auto = () => refresh('demo', { ...io, recheck, automatic: () => true });
+      put('board', { tasks: [waiting] });
+      await auto();
+      expect(recheck).not.toHaveBeenCalled();
+      const next = { ...pr, base: merged };
+      remote.list.mockResolvedValue([next]);
+      remote.view.mockResolvedValue(next);
+      await auto();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        checks: { against: { head, base: merged } },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+
     it('preserves unrelated holds and never grants an older PR permission to merge', async () => {
       const { put, io, root, remote } = project('autonomous');
       const other = { stops: 'release', said: 'Keep this hold.' };

@@ -89,7 +89,21 @@ function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPul
     .digest('hex');
   if (old && matches(old.pr, pr) && old.context === context && !pr.draft && !old.pr.draft)
     return { ...old, pr };
-  return { pr, context, held: old?.held ?? false, attempts: old?.attempts ?? 0 };
+  // A fix can arrive outside the board. A change of base is a reason to run
+  // fresh checks on the same branch, never evidence that the failure is gone.
+  const baseChanged =
+    old &&
+    old.pr.head === pr.head &&
+    old.pr.branch === pr.branch &&
+    old.pr.target === pr.target &&
+    old.pr.base !== pr.base;
+  return {
+    pr,
+    context,
+    held: old?.held ?? false,
+    attempts: old?.attempts ?? 0,
+    ...(baseChanged && { baseChanged: true as const }),
+  };
 }
 
 interface Io {
@@ -333,7 +347,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
   }
 
-  function candidate({ pr, held, review, problem }: RecordOfPull) {
+  function candidate({ pr, held, review, problem, baseChanged }: RecordOfPull) {
     if (
       held ||
       problem ||
@@ -373,7 +387,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       return;
     const failed = checks.steps.filter((s) => !s.ok);
     // A closed card is not evidence that the same script passed on a landed repair.
-    if (failed.length) {
+    if (failed.length && !baseChanged) {
       const fixed = new Set<string>();
       for (const repair of all) {
         const change = repair.forged;
@@ -390,8 +404,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       }
       if (!failed.every((s) => fixed.has(s.name))) return;
     } else if (
-      !checks.against ||
-      (checks.against.head === pr.head && checks.against.base === pr.base)
+      !failed.length &&
+      (!checks.against || (checks.against.head === pr.head && checks.against.base === pr.base))
     )
       return;
     return { id: task.id, at: made.at, worker: made.worker ?? 'forge', checks };
