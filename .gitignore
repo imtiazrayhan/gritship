@@ -4,6 +4,9 @@
 .env.*
 .env*.local
 !.env.example
+*.p12
+*.p8
+*.certSigningRequest
 node_modules
 out
 dist

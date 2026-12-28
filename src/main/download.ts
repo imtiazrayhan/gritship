@@ -5,7 +5,7 @@ const REPO = 'imtiazrayhan/gritship';
 const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const ASSETS = 'https://release-assets.githubusercontent.com';
 // GitHub Actions signs the name (including the version and architecture) and the SHA-256 of
-// the disk image. The Mac app's ad-hoc signature alone cannot identify its publisher.
+// the finished disk image. This update key stays independent of the Apple signing certificate.
 const publisher = createPublicKey(`-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAT3n+SFZJe1Gr2z7rqdomyhzj482fHpxpV4A8EfJDnVk=
 -----END PUBLIC KEY-----`);

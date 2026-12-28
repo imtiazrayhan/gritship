@@ -221,7 +221,7 @@
 
       <h2 id="keychain">When macOS asks about the keychain</h2>
       <p>The entry in the keychain names the app that made it. macOS can ask you when another app wants to read it.</p>
-      <p>The app is not signed with an ID of a developer that Apple gave out: see <a href="/docs/download#why">Why macOS asks</a>. So macOS knows one version of it by its exact content, and a new version can count as another app. After <a href="/docs/download#update">an update</a>, macOS can therefore ask whether GritShip may use “GritShip Safe Storage”, and want the password of your keychain. That is normally the password of your Mac.</p>
+      <p>When you <a href="/docs/download#update">update</a> from an older or local build to a <a href="/docs/download#why">Developer ID release</a>, the signature changes. macOS may ask whether GritShip can use “GritShip Safe Storage” again. Your keychain password is usually the password you use to log in to your Mac.</p>
       <p>GritShip needs that entry when you connect, when you send, when you open <a href="#mailbox">the Mailbox</a>, and before a run of an agent that <a href="#read">reads Gmail</a>. So a question that comes at such a moment, right after an update, is to be expected. Helm can start a run of such an agent, so the question can also come while you do something else. When you refuse it, GritShip cannot read the secret. No email goes out then, and the draft waits. A run goes on without the mails, and it does so too when nobody answers the question within two minutes.</p>
 
       <h2 id="connecting">If a connection does not work</h2>

@@ -4,6 +4,16 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.11.1 - 2026-12-28
+
+### Changed
+
+- The Mac download is signed with Developer ID and notarized by Apple. On a Mac that allows identified developers, open GritShip from Applications and confirm the first launch. Local builds still work without an Apple developer account.
+
+### Fixed
+
+- When two website addresses would share a project folder, GritShip points you to the existing project and tells you to leave the folder in place.
+
 ## 0.11.0 - 2026-12-28
 
 ### Added
