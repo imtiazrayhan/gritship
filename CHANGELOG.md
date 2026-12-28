@@ -4,24 +4,33 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-28
+
+### Added
+
+- Helm can recheck a shared failure on the current default branch without using AI. The repair task shows the result, commit and time. If the check passes, Helm can close an obsolete repair that produced no change. Each affected PR still needs its own passing checks.
+- **Overview → What’s next** shows repair progress, questions that need your answer and Sentinel’s latest decision.
+
+### Changed
+
+- Helm keeps unrelated work moving when a repair stalls or waits on a PR. For eligible local retries, it asks the agent to try a different approach and prefers another available coding model. A repeated blocker becomes one question on the task.
+- In **Standard autopilot** and **Choose by area**, Helm can retry a repair it started that produced no change if the default branch still fails the check. Your existing permissions still apply.
+
+## 0.10.0 - 2026-12-27
+
 ### Added
 
 - **Project automation** in Add a project and Settings offers fully autonomous work or individual controls for features, bugs, security, performance, onboarding, documentation, SEO, retention, growth, releases, social posts and outreach. Standard autopilot remains the default. You can switch back to it at any time without losing drafts or disconnecting mail.
 - Fully autonomous projects retry failed scans, checks and eligible PR repairs while other work continues. Explicit release permission can ship to the default branch without a live URL, which means no live check or rollback.
 - Choose a connected sender for automatic delivery of new scheduled Signal drafts. Create social posts daily or on request and copy them from Drafts.
 - **Plan a feature** in Helm chat compares ideas and drafts a proposal you can revise, approve or decline. Approval adds the tasks to the board under your normal Autopilot settings. **Helm → Feature decisions** keeps the reasoning and links to the work.
-
-### Changed
-
-- Helm checks projects and open task pull requests every 5 minutes. The first check still runs one minute after launch. Agent schedules and retry delays are unchanged.
-
-## 0.10.0 - 2026-12-27
-
-### Added
-
 - Overview groups PRs that share a failing base check under one repair. Helm gives that repair up to six hours before starting more routine work. After the fix lands, Sentinel can recheck the proposed merges, update eligible branches and get fresh reviews. **Pull requests** shows what is ready and what still needs attention.
 - Autonomous Sentinel can fix agent-created branches with auto-deploy off. It can verify ownership of older PRs from local activity and run missing checks. Before an automatic merge, an older PR needs fresh evidence and review.
 - Sentinel can run a named Vitest file or pnpm workspace test while a shared failure blocks the full suite. A focused pass leaves the release hold intact.
+
+### Changed
+
+- Helm checks projects and open task pull requests every 5 minutes. The first check still runs one minute after launch.
 
 ### Fixed
 

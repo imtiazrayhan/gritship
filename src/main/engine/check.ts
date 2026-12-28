@@ -21,7 +21,7 @@ import { connect, Inner } from './outer';
 import { short } from './profile';
 
 /** The scripts of package.json that are checks, in the order in which they run. */
-const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
+export const KNOWN = ['lint', 'typecheck', 'test', 'build'] as const;
 
 const SANDBOX = '/usr/bin/sandbox-exec';
 

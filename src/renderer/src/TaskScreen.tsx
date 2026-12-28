@@ -161,6 +161,9 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
   }
 
   const from = filer(task, board?.tasks ?? []);
+  const base = task.repairs?.base;
+  const output =
+    base && (base.passed || !base.commit) ? 'Previous failure output' : 'What the check printed';
   const affected =
     task.repairs &&
     board?.tasks.findLast((t) => t.repairs?.script === task.repairs?.script) === task
@@ -433,12 +436,23 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                         </dd>
                       </div>
                     )}
+                    {base && (
+                      <div>
+                        <dt>Default branch check</dt>
+                        <dd>
+                          {base.commit
+                            ? `${base.passed ? 'Passed' : 'Failed'} on ${base.commit.slice(0, 8)}`
+                            : 'No conclusive result'}
+                          {` · ${day(base.at)}, ${clock(base.at)}`}
+                        </dd>
+                      </div>
+                    )}
                     {task.repairs?.out && (
                       <div>
-                        <dt>What the check printed</dt>
+                        <dt>{output}</dt>
                         <dd>
                           {/* What a check printed is shown as text. Nothing in it is run or read as a page. */}
-                          <pre tabIndex={0} aria-label="What the check printed">
+                          <pre tabIndex={0} aria-label={output}>
                             {plain(task.repairs.out)}
                           </pre>
                         </dd>

@@ -7,6 +7,7 @@
 // times), has a second model review the change, and commits/pushes/opens a pull request (or
 // releases and live-verifies when auto-release is on).
 import { confirmed } from '../../shared/deployment';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,7 +70,7 @@ import {
   weighed,
   workerOf,
 } from './board';
-import { check, type Asked, type Live } from './check';
+import { check, KNOWN, type Asked, type Live } from './check';
 import { passing, protectedTests, regressionId, reproduced } from './regression';
 import { assignment } from './strategy';
 import { modelsNow, spare } from './connect';
@@ -306,10 +307,14 @@ async function copy(
   // What git holds of the folder can change after a commit: the owner can add a file to it by
   // hand. So the files of a commit get a list of their own, and the one of the folder stays.
   const run = async (args: string[]) => {
-    const did = await inWork(admin, work, args, 300_000, {
+    const how: How = {
       plain: true,
       env: commit ? { GIT_INDEX_FILE: index } : {},
-    });
+    };
+    const did =
+      admin === path.join(work, '.git')
+        ? await inClone(work, args, 300_000, how)
+        : await inWork(admin, work, args, 300_000, how);
     if (did.code !== 0) throw new Error(fault(did.err) ?? 'git could not copy the change.');
   };
   try {
@@ -418,6 +423,7 @@ export function brief(
   task: Task,
   again?: Cause,
   worker: Worker = 'forge',
+  recovery = false,
 ): string {
   const failed = again && 'failed' in again ? again.failed : null;
   const found = again && 'found' in again ? again.found : null;
@@ -433,6 +439,11 @@ export function brief(
       ? `The folder that you work in holds the repository of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`
       : `The folder that you work in holds the code of the product, from ${project.repo}, on a branch of its own. Change the files there with your file tools. You have no shell: you cannot run a command, a test or a build, you cannot install a package, and you cannot use git. GritShip keeps what you changed and shows it to the owner.`,
     ...asked(task, 'You, after an earlier try', worker),
+    ...(recovery
+      ? [
+          'Helm is giving this task a fresh investigation. Use earlier attempts as evidence. Identify why the previous solution failed and try a different approach. Check for a fix already in the repository, an existing local resource or an offline alternative. Preserve the intended behavior, every check and the sandbox restrictions. If blocked, give the specific cause, what you tried and the smallest decision or resource you need from the owner.',
+        ]
+      : []),
     ...(task.rolledBack?.length
       ? [
           'An earlier implementation was rolled back after a failed live check. Diagnose the failure and use a different, testable implementation. Leave all checks intact.',
@@ -699,6 +710,8 @@ export interface Team {
 }
 
 export interface Io {
+  /** Helm is retrying a task that previously stalled. */
+  recovery?: boolean;
   /** The folder that holds the projects. */
   root: string;
   /** The models that do the work. Null when no AI tool is ready. */
@@ -819,6 +832,9 @@ const makerOf = (task: Task): Worker =>
 
 const skillFor = (worker: Worker) => (worker === 'beacon' ? 'content' : 'forge');
 const markWorker = (worker: Worker) => (worker === 'beacon' ? ({ worker: 'beacon' } as const) : {});
+// Keep the engine on a job without a change only when Helm may need to try another one.
+const coderForRetry = (folder: string, task: Task, by: Answer['by']) =>
+  task.repairs || autonomyOf(folder)?.mode === 'full' ? { by } : {};
 
 /** The work on one task: a new folder, one job, and what the job changed. */
 async function attempt(
@@ -839,11 +855,11 @@ async function attempt(
   let mark = await make(clone, work, id, commit);
   const answer = await io.ask(
     {
-      prompt: directed(folder, brief(project, task, undefined, worker), worker, task),
+      prompt: directed(folder, brief(project, task, undefined, worker, io.recovery), worker, task),
       schema: SHAPE,
       check: unsaid,
       model:
-        worker === 'beacon' && task.priority !== 'p1'
+        !io.recovery && worker === 'beacon' && task.priority !== 'p1'
           ? (models.draft ?? models.coder)
           : models.coder,
       // File tools only. Without a shell no command of the repo is run, and nothing is pushed.
@@ -864,7 +880,18 @@ async function attempt(
   const stamp = markWorker(worker);
   const blocked = lines(said['blocked'], 800);
   if (blocked) {
-    return { did: { ok: false, at, ...stamp, why: 'blocked', detail: null }, words: blocked, mark };
+    return {
+      did: {
+        ok: false,
+        at,
+        ...stamp,
+        ...coderForRetry(folder, task, answer.by),
+        why: 'blocked',
+        detail: null,
+      },
+      words: blocked,
+      mark,
+    };
   }
   // Before git looks at the folder for the first time since the job.
   const planted = unsound(work, mark);
@@ -874,7 +901,18 @@ async function attempt(
   const { files, more } = await changed(adminOf(clone, id), work);
   // What the AI says that it did is not put under the task then: the folder says otherwise.
   if (!files.length) {
-    return { did: { ok: false, at, ...stamp, why: 'empty', detail: null }, words: '', mark };
+    return {
+      did: {
+        ok: false,
+        at,
+        ...stamp,
+        ...coderForRetry(folder, task, answer.by),
+        why: 'empty',
+        detail: null,
+      },
+      words: '',
+      mark,
+    };
   }
   return {
     did: {
@@ -953,7 +991,7 @@ async function correct(
     before = was;
     const answer = await io.ask(
       {
-        prompt: directed(folder, brief(project, task, cause, worker), worker, task),
+        prompt: directed(folder, brief(project, task, cause, worker, io.recovery), worker, task),
         schema: 'found' in cause ? FOLLOWED : SHAPE,
         check: unsaid,
         model: models,
@@ -984,7 +1022,14 @@ async function correct(
     // Asked before the next question, which removes the folder: these files are the change.
     if ((await tree(admin, work)) === before) return { stop: 'same', detail: null, words: '' };
     if (!files.length) {
-      const did: Forged = { ok: false, at, ...stamp, why: 'empty', detail: null };
+      const did: Forged = {
+        ok: false,
+        at,
+        ...stamp,
+        ...coderForRetry(folder, task, answer.by),
+        why: 'empty',
+        detail: null,
+      };
       return { did, words: '', left: [] };
     }
     const found = 'found' in cause ? cause.found : [];
@@ -1304,6 +1349,29 @@ function failure({ name, out }: Step): string {
   return [name, ...[...new Set(rows)].filter(Boolean).sort()].join('\n');
 }
 
+/** A second attempt that reached a different failure is still making progress. */
+export function repeatedFailure(before: Forged, after: Forged): string | null {
+  if (!before.ok || !after.ok) {
+    const stuck = (made: Forged) => !made.ok && (made.why === 'blocked' || made.why === 'empty');
+    // Helm also resumes an interrupted second attempt after the tools recover.
+    return (stuck(before) || (!before.ok && before.why === 'later')) && stuck(after)
+      ? 'No change was possible on either attempt.'
+      : null;
+  }
+  if (after.pushed?.ok || after.released || after.checks?.marks) return null;
+  // An unavailable tool or an interrupted run did not get a second try.
+  const stop = after.fixes?.stop;
+  if (stop === 'later' || stop === 'failed' || stop === 'time') return null;
+  const first = failedOf(before.checks),
+    last = failedOf(after.checks);
+  if (!first || !last || failure(first) !== failure(last)) return null;
+  const output = last.out && stop !== 'blocked' ? line(redact(last.out), 240) : '';
+  return (
+    `The ${last.name} check failed the same way twice.` +
+    (output ? ` It reported “${output}”.` : '')
+  );
+}
+
 /**
  * True when the checks got further after a correction: the check that failed before does not
  * fail because of the change now, or it fails with other words.
@@ -1535,6 +1603,16 @@ async function once(
     const all = await io.models();
     if (!all?.coder.length) return no('ai');
     team = all;
+    if (io.recovery && all.coder.length > 1) {
+      const previous = tasksIn(folder).find((task) => task.id === id)?.forged?.by;
+      // Older blocked jobs kept no engine. Rotate the usual first choice in that case.
+      const by = previous ?? engineFor(all.coder[0]!);
+      const other = all.coder.filter((model) => engineFor(model) !== by);
+      const coder = other.length
+        ? [...other, ...all.coder.filter((model) => engineFor(model) === by)]
+        : [...all.coder.slice(1), all.coder[0]!];
+      team = { ...all, coder };
+    }
     if (!fs.existsSync(clone)) return no('failed', 'The clone of the repo is not in the folder.');
     // Asked before an AI works: without room its change could not be written or checked.
     if (await io.full()) return no('space');
@@ -1942,7 +2020,7 @@ async function once(
           ...(change.fixes ? { fixes: change.fixes } : {}),
           review: {
             ...review,
-            then: 'fixed',
+            then: 'fixed' as const,
             ...(mended.left.length ? { left: mended.left } : {}),
           },
         }
@@ -2815,6 +2893,53 @@ export const work = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
 /** Has Beacon work on one content task, and returns the board as it is after that. */
 export const workContent = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
   workFor('beacon', name, id, io);
+
+/** Verify the unmodified default branch, even if a repair never produced a worktree. */
+export async function checkBase(
+  name: string,
+  script: string,
+  allowed: () => boolean,
+  io: Partial<Io> = {},
+): Promise<{ commit: string; step: Step } | null> {
+  const at = ready(io);
+  const project = find(name, at.root);
+  if (!project?.repo || !KNOWN.some((s) => s === script) || !allowed() || (await at.full()))
+    return null;
+  const folder = path.join(at.root, project.name);
+  const clone = cloneOf(folder);
+  const active = () => !halted() && allowed();
+  const latest = () =>
+    withCloneLock(clone, async () => {
+      if (!active()) return null;
+      const got = await at.newest(clone);
+      return got.ok ? commitName(got.commit) : null;
+    });
+  const commit = await latest();
+  if (!commit || !active()) return null;
+  const admin = path.join(clone, '.git');
+  const index = path.join(admin, 'gritship-base-' + crypto.randomUUID());
+  const result = await at.check((to) => copy(admin, clone, to, commit, undefined, index), {
+    only: [script],
+  });
+  if (
+    !result.ran ||
+    result.marks ||
+    result.workflow ||
+    result.left.length ||
+    result.steps.length !== 1
+  )
+    return null;
+  const step = result.steps[0];
+  if (!step || step.name !== script || step.empty || (await latest()) !== commit || !active())
+    return null;
+  // A stale cached failure would otherwise immediately file another repair.
+  alone.set([folder, script, commit].join('\n'), {
+    failed: !step.ok,
+    out: step.out,
+    until: Date.now() + ALONE,
+  });
+  return { commit, step };
+}
 
 /** Check the proposed merge in the normal sandbox. Neither checkout is changed. */
 export async function checkPull(

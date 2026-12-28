@@ -272,9 +272,16 @@ export function outlook(
     const count = pulls.length === 1 ? '1 open pull request' : pulls.length + ' open pull requests';
     lines.push({ place: { on: 'pulls' }, text: reason ? count + ' · ' + reason : count });
   }
+  const latest = helm.sentinel?.latest;
+  if (latest)
+    lines.push({
+      place: { on: 'pulls' },
+      text: `Sentinel · PR #${latest.number} · ${scheduled(latest.at)} · ${latest.what}`,
+    });
   for (const [script, affected] of affectedByCheck(tasks)) {
     const repair = tasks.findLast((task) => task.repairs?.script === script);
-    const fixed = repair && repairedAt(repair);
+    const base = repair?.repairs?.base;
+    const fixed = base?.passed ? base.at : repair && repairedAt(repair);
     if (
       repair &&
       fixed &&
@@ -293,7 +300,9 @@ export function outlook(
           : affected.length + ' ' + item + 's still need';
       lines.push({
         place: prs ? { on: 'pulls' } : { on: 'task', id: repair.id },
-        text: `Repair #${repair.id} passed the ${script} check. ${count} rechecking.`,
+        text: base?.passed
+          ? `The ${script} check passed on the default branch. ${count} rechecking.`
+          : `Repair #${repair.id} passed the ${script} check. ${count} rechecking.`,
       });
       continue;
     }
@@ -303,11 +312,13 @@ export function outlook(
     if (repair) {
       const status = repair.closed
         ? 'is closed'
-        : made?.ok && made.opened?.ok && !made.opened.end
-          ? 'is in PR #' + made.opened.number
-          : made && !made.ok
-            ? 'is blocked'
-            : 'is on the board';
+        : repair.notes?.findLast((n) => n.by === 'helm')?.asks
+          ? 'needs your answer'
+          : made?.ok && made.opened?.ok && !made.opened.end
+            ? 'is in PR #' + made.opened.number
+            : made && !made.ok
+              ? 'is blocked'
+              : 'is on the board';
       text += ` Repair #${repair.id} ${status}.`;
     }
     lines.push({ place: { on: 'task', id: repair?.id ?? affected[0]!.id }, text });

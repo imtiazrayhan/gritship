@@ -30,6 +30,8 @@ export interface Repairs {
   script: string;
   /** What it printed on the repo without any change: all of it, or the beginning and the end. */
   out: string | null;
+  /** A scheduled check of the default branch. An inconclusive attempt has no commit. */
+  base?: { at: string; commit: string | null; passed: boolean };
 }
 
 /** What was written under a task: by the owner, by Helm in answer, or by Forge or Beacon about its work. */
@@ -450,7 +452,14 @@ export type Forged =
        */
       cleared?: string;
     }
-  | { ok: false; at: string; worker?: Worker; why: Unforged; detail: string | null };
+  | {
+      ok: false;
+      at: string;
+      by?: EngineName;
+      worker?: Worker;
+      why: Unforged;
+      detail: string | null;
+    };
 
 export type Prevention =
   | { at: string; state: 'incomplete' }

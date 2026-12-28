@@ -886,7 +886,14 @@ export function forgedOf(value: unknown): Forged | null {
   }
   if (value['ok'] !== false) return null;
   if (!['later', 'blocked', 'empty', 'unsafe', 'failed'].includes(why as string)) return null;
-  return { ok: false, at, ...worker, why: why as Unforged, detail: line(detail, 300) || null };
+  return {
+    ok: false,
+    at,
+    ...(isEngine(by) && { by }),
+    ...worker,
+    why: why as Unforged,
+    detail: line(detail, 300) || null,
+  };
 }
 
 /** The mark of the agent that filed a task, as it was saved. Null when it names no agent. */
@@ -986,6 +993,12 @@ function savedOf(raw: string): Saved | null {
     const script = mends ? line(mends['script'], 64) : '';
     if (mends && script && by !== 'you') {
       task.repairs = { script, out: printed(mends['out'], PRINTED) || null };
+      const base = mends.base;
+      if (isRecord(base) && isDate(base.at) && typeof base.passed === 'boolean') {
+        const commit = commitName(base.commit);
+        if (commit || (base.commit === null && !base.passed))
+          task.repairs.base = { at: base.at, commit, passed: base.passed };
+      }
     }
     // The check above saw the shape of these two. What it cannot see is checked here.
     if (one['closed'] !== undefined) {
@@ -2180,10 +2193,21 @@ export function mending(
   const folder = path.join(root, project.name);
   try {
     const board = load(folder);
-    const there = board?.tasks.some(
+    const there = board?.tasks.find(
       (task) => task.repairs?.script === script && (!task.closed || task.closed.as === 'unwanted'),
     );
-    if (!board || there) return false;
+    if (!board) return false;
+    if (there) {
+      // A later failure on the unchanged branch supersedes the old pass.
+      if (!there.closed && there.repairs?.base?.passed)
+        save(folder, {
+          ...board,
+          tasks: board.tasks.map((t) =>
+            t === there ? { ...t, repairs: { script, out: printed(out, PRINTED) || null } } : t,
+          ),
+        });
+      return false;
+    }
     const task: Task = {
       id: nextId(board.tasks),
       key: keyOf(`check ${script}`),
@@ -2205,6 +2229,30 @@ export function mending(
     // The check is seen again on the next change, and the task is filed then.
     return false;
   }
+}
+
+/** Evidence about the base can retire an obsolete repair. It never clears a change or its holds. */
+export function checkedBase(
+  name: string,
+  seen: Task,
+  at: string,
+  result: { commit: string; step: Step } | null,
+  root = projectsRoot,
+): Changed {
+  return change(name, root, (tasks) =>
+    one(tasks, seen.id, (task) => {
+      if (!task.repairs || task.closed || JSON.stringify(task) !== JSON.stringify(seen))
+        return not('gone');
+      const passed = result?.step.ok === true;
+      const base = { at, commit: result?.commit ?? null, passed };
+      const out = result && !passed ? printed(result.step.out, PRINTED) || null : task.repairs.out;
+      return {
+        ...task,
+        repairs: { ...task.repairs, out, base },
+        ...(passed && !task.forged?.ok && { closed: { as: 'done' as const, at } }),
+      };
+    }),
+  );
 }
 
 /**

@@ -98,7 +98,7 @@ To stop all of this for a project, turn "Autopilot" off on Overview or the scree
 Choose a mode in **Add a project**. You can change it later in **Settings → Project automation**.
 
 - **Standard autopilot** is the default. A verified live URL enables automatic releases during setup. Without one, work stops at pull requests. To switch back, select **Standard autopilot** in Settings and click **Save automation**. Releases use the project’s saved auto-deploy setting. You send outreach yourself and daily social drafts stop. Connected accounts and existing drafts stay available.
-- **Fully autonomous** authorizes all work areas and releases. Helm retries a failed first scan. If a change fails checks, it stays out of the release. Helm alternates new work with repairs, starting retries after 30 minutes and increasing the delay up to one day. After a confirmed rollback, the agent starts from the updated branch. GritShip blocks another release of the same failed file tree. Repeated failures keep a place in the queue. The board shows **Retry scheduled**.
+- **Fully autonomous** authorizes all work areas and releases. Helm retries a failed first scan. If a change fails checks, it stays out of the release. Helm alternates new work with repairs, starting retries after 30 minutes and increasing the delay up to one day. The board shows **Retry scheduled**. After a confirmed rollback, the agent starts from the updated branch. GritShip blocks another release of the same failed file tree.
 - **Choose by area** starts with everything unchecked. Select new features, bug fixes, security fixes, performance, onboarding, documentation, SEO, retention and growth separately. Unchecked and unclassified tasks wait for **Approve and run**. That approval applies to one task. Choose releases, social writing and sending outreach separately.
 
 **Releases.** Explicit release permission lets eligible changes go to the default branch even without a live URL. In that case there is no live check or rollback. A successful push records a merge, without claiming a deployment. If the branch requires a PR, GritShip can route the tested commit through Sentinel. GitHub permissions, branch rules, checks, secret detection and owner holds still apply. Other work continues while one task waits.
@@ -157,7 +157,9 @@ Open **Helm → Feature decisions** to revisit decisions, discussions and tasks.
 
 ## How Helm finds work
 
-Open **Overview → What’s next** while the team is idle. It shows when Radar is due, why a worker is waiting and which pull requests or decisions need attention. For example, a project can have five ready content tasks while **Take content tasks from Helm** is off on Beacon’s screen.
+Open **Overview → What’s next** while the team is idle. It shows when Radar is due, why a worker is waiting, the latest saved Sentinel decision and which pull requests or questions need attention. For example, a project can have five ready content tasks while **Take content tasks from Helm** is off on Beacon’s screen.
+
+When Helm retries a stalled local task, it asks the agent to use the earlier diagnosis and try a different approach. It prefers another available coding model. If both attempts produce no change or the same check still fails the same way, Helm posts one **Question for you** on the task. Reply there with the missing information or decision. Helm can resume eligible work after it reads your reply. Other tasks can continue while the question is open.
 
 With **Find work automatically** on and at least one repository worker taking tasks, Helm schedules Radar by the work those agents can start. Open PRs, pending decisions, blocked steps and tasks for a disabled worker don’t fill that queue.
 
@@ -206,11 +208,15 @@ Automatic merges require release permission, an enabled worker and no live test 
 
 ### When one check blocks several PRs
 
-When a check fails on the unchanged base for two or more open tasks, **Overview** links them to one repair. Open the repair to see the affected tasks. Separate questions and other holds stay visible. Outside fully autonomous mode, Helm prioritizes the repair, spaces Radar scans at least six hours apart and defers routine code and content for up to six hours after the latest failure. Normal scheduling resumes sooner if the repair lands or closes. Priority 1 tasks, repairs, your own tasks and manual starts can continue.
+When a check fails on the unchanged base for two or more open tasks, **Overview** links them to one repair. Open the repair to see the affected tasks. Outside fully autonomous mode, Helm gives a new repair priority for up to six hours after the latest failure. During that time Radar scans are at least six hours apart. Priority 1 tasks, repairs, your own tasks and manual starts can continue. Routine work resumes as soon as the repair is blocked, needs your input, finishes checks or waits on a PR.
+
+With Forge enabled, Helm can recheck one affected script per scheduled round in a sandbox on the latest default branch. This uses no AI. The repair shows the result, time and tested commit. If the branch stays on that commit and the check passes, Helm closes an obsolete repair that produced no change. It keeps any existing change or PR. Each affected PR still needs its own checks.
+
+If the script still fails and Helm’s first repair attempt produced no change, Helm can try again within the project’s permitted areas. This applies to **Standard autopilot** and **Choose by area** too. Helm waits six hours before repeating a failed default branch check and 30 minutes after an inconclusive check.
 
 After the repair passes that check and merges or has a confirmed deployment, open **Pull requests** to see what still needs attention. In **Assisted**, choose **Recheck proposed merge** to test an eligible PR against the current base in a local copy. A passing run clears only the matching check hold. If the branch is behind, **Update branch** reapplies the change to that base, runs checks and gets a second reading before pushing to the task branch. This counts as a correction attempt. The new commit needs a fresh Sentinel review, passing CI and any required GitHub approvals.
 
-In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. Fully autonomous projects retry eligible failed checks after a delay. Sentinel reads the current target branch commit even when GitHub reports an earlier base on an open PR. A verified repair or a change to the default branch can trigger a new preview. A fresh pass lifts only the matching shared failure. A failed recheck keeps the original checks in place. On a later round, Sentinel can still collect focused evidence for the task. Browser workflows need separate verification.
+In **Autonomous**, Sentinel can take one action per scheduled round. It tries a local recheck once per revision and check result. Fully autonomous projects retry eligible failed checks after a delay. Sentinel reads the current target branch commit even when GitHub reports an earlier base on an open PR. A verified repair, a change to the default branch or a newer passing check on that exact base can trigger a new preview. A fresh pass lifts only the matching shared failure. A failed recheck keeps the original checks in place. On a later round, Sentinel can still collect focused evidence for the task. Browser workflows need separate verification.
 
 ## How a change reaches your live site
 

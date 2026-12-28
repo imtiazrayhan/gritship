@@ -2697,6 +2697,21 @@ describe('mending', () => {
     expect(has(old(1, { repairs: { script: 'lint', out: null } }))).toEqual([true, 2]);
   });
 
+  it('discards malformed base evidence and invalidates a prior pass when a check fails again', () => {
+    const root = projects();
+    const base = { commit: 'a'.repeat(40), at: old(1).added, passed: true };
+    putBoard(root, {
+      tasks: [
+        old(1, { repairs: { ...repairs, base } }),
+        old(2, { repairs: { ...repairs, base: { ...base, commit: 'wrong' } } }),
+      ],
+      last: null,
+    });
+    expect(known('thing', root).tasks[1]?.repairs).toEqual(repairs);
+    expect(mending('thing', 'test', 'New failure', 'agy', root)).toBe(false);
+    expect(known('thing', root).tasks[0]?.repairs).toEqual({ script: 'test', out: 'New failure' });
+  });
+
   it('files nothing for a project that is not there, or on a board that cannot be read', () => {
     const root = projects();
 
