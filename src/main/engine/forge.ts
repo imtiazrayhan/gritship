@@ -96,6 +96,7 @@ import { redact } from './redact';
 import { initiativeOf, verified, waitingForStep } from '../../shared/initiative';
 import { runWorkflow, workflowHold } from './workflow';
 import { AWAY, fine, holds, hosts, online, PACE, stateOf } from './release';
+import { policy } from './sentinelPolicy';
 import { leaks, leaksIn, places } from './secrets';
 
 /** The letters of the changes to one file that the screen gets. */
@@ -1296,6 +1297,12 @@ function further(before: Step, steps: readonly Step[]): boolean {
   return now.ok || now.alone === true || failure(now) !== failure(before);
 }
 
+interface Correction {
+  head: string;
+  found: readonly string[];
+  allowed: () => boolean;
+}
+
 /**
  * The work on one task. With `from`, it goes on from the change that the task has: `at` is the
  * date of that change and `mark` what the `.git` file of its folder holds. No new folder is
@@ -1308,7 +1315,7 @@ async function once(
   io: Io,
   now: Going,
   worker: Worker,
-  from?: { change: Made; mark: string; revise: boolean },
+  from?: { change: Made; mark: string; revise: boolean; correction?: Correction },
 ): Promise<Forging> {
   const clone = cloneOf(folder);
   const work = workOf(folder, id);
@@ -1328,6 +1335,20 @@ async function once(
       if (!got.ok) return no('fetch', short(got.why));
       commit = got.commit;
     } else {
+      if (from.correction) {
+        // Never ask for a fresh implementation or pick up someone's local edits.
+        const admin = adminOf(clone, id);
+        const tip = await inWork(admin, work, ['rev-parse', 'HEAD']);
+        const dirty = await inWork(admin, work, ['status', '--porcelain', '--untracked-files=all']);
+        if (
+          tip.code ||
+          tip.out.trim() !== from.correction.head ||
+          dirty.code ||
+          dirty.out ||
+          !from.correction.allowed()
+        )
+          return no('failed', 'The reviewed work folder changed or the correction was paused.');
+      }
       await rejoin(clone, work, id, from.change);
     }
   } catch (error) {
@@ -1396,7 +1417,7 @@ async function once(
       await clear();
       return no('gone');
     }
-    const cause = { revise: true } as const;
+    const cause = from.correction ? { found: from.correction.found } : ({ revise: true } as const);
     const revised = await correct(project, folder, task, cause, models, mark, io, worker);
     if ('stop' in revised) {
       const { stop, detail } = revised;
@@ -1558,15 +1579,16 @@ async function once(
     if (!settled(change.review, await tree(adminOf(clone, id), work).catch(() => null))) {
       return after;
     }
+    if (from?.correction && !from.correction.allowed()) return after;
     now.step = 'push';
-    const sent = await send(folder, task);
+    const sent = await send(folder, task, from?.correction);
     let kept = told(pushed(project.name, id, change.at, sent, io.root));
     if (!kept.ok || !sent.ok || halted()) return kept;
-    // Only here, after a push that the agent made by itself, is a change released or gets a pull
-    // request. What the owner pushes with the button goes to its branch and no further.
+    // Only a push the agent made by itself can qualify for automatic release.
     const to = stateOf(folder);
     // The main branch gets only a change in which there is nothing for the owner to look at.
-    if (to.on && to.url && !change.held?.length) {
+    const route = policy(folder);
+    if (!route.requirePull && !from?.correction && to.on && to.url && !change.held?.length) {
       now.step = 'release';
       const note = (state: Released) => told(released(project.name, id, change.at, state, io.root));
       const out = await release(folder, task, sent, to.url, io, now, note);
@@ -1578,7 +1600,25 @@ async function once(
     now.step = 'open';
     const form = { head: branchOf(id), base: sent.base, title: task.title, body: wordsFor(task) };
     const made = await io.open(project.repo, form);
-    return told(opened(project.name, id, change.at, made, io.root));
+    // Only a change that was deliberately routed in place of a release can
+    // be merged unattended. A failed release or a manual push has no such grant.
+    const automatic =
+      route.requirePull &&
+      route.mode === 'autonomous' &&
+      to.on &&
+      !to.script &&
+      !change.held?.length &&
+      (!from?.correction ||
+        (from.change.opened?.ok && from.change.opened.routed === from.correction.head));
+    return told(
+      opened(
+        project.name,
+        id,
+        change.at,
+        made.ok && automatic ? { ...made, routed: sent.commit } : made,
+        io.root,
+      ),
+    );
   }
 
   /** The reading of a change that no check failed on, and what follows from it. */
@@ -1819,7 +1859,7 @@ export function pushRefusal(said: string, timedOut = false): Extract<Unpushed, U
  * The branch on GitHub is written only when it is not there, or stands where GritShip left
  * it. A branch that someone else made or moved holds work that is not GritShip's.
  */
-async function send(folder: string, task: Task): Promise<Pushed> {
+async function send(folder: string, task: Task, correction?: Correction): Promise<Pushed> {
   const clone = cloneOf(folder);
   const work = workOf(folder, task.id);
   const admin = adminOf(clone, task.id);
@@ -1907,6 +1947,7 @@ async function send(folder: string, task: Task): Promise<Pushed> {
         const noted = await inClone(clone, ['update-ref', ref, commit]);
         if (noted.code !== 0) throw new Error(fault(noted.err) ?? 'git could not note the push.');
       };
+      if (correction && (remote !== correction.head || !correction.allowed())) return fail('moved');
       if (remote && remote !== sha && remote !== (await kept(sentOf(task.id)))) {
         if (remote !== (await kept(triedOf(task.id)))) return fail('moved');
         // The last push got there after all. The next note takes the place of the one of it.
@@ -1916,6 +1957,8 @@ async function send(folder: string, task: Task): Promise<Pushed> {
         await note(triedOf(task.id), sha);
         const hold = blocked(folder, task.id);
         if (hold) return fail('failed', hold);
+        if (correction && (halted() || !correction.allowed()))
+          return fail('failed', 'Sentinel was paused.');
         const did = await inClone(
           clone,
           // The lease holds between the look above and the push: git writes the branch only
@@ -1994,7 +2037,8 @@ async function release(
     const main = `refs/heads/${sent.base}`;
     const did = await withCloneLock(clone, () => {
       const current = stateOf(folder);
-      if (!current.on || current.url !== url || halted()) throw new Stopped();
+      if (!current.on || current.url !== url || halted() || policy(folder).requirePull)
+        throw new Stopped();
       const hold =
         blocked(folder, task.id) ??
         workflowHold(current.workflow, task.forged?.ok ? task.forged.checks : undefined);
@@ -2373,7 +2417,17 @@ export const mend = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<
 export const revise = (name: unknown, id: unknown, io: Partial<Io> = {}): Promise<Forging> =>
   goOn(name, id, io, true);
 
-function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Promise<Forging> {
+export function repairPull(name: string, id: number, correction: Correction, io: Partial<Io> = {}) {
+  return goOn(name, id, io, true, correction);
+}
+
+function goOn(
+  name: unknown,
+  id: unknown,
+  io: Partial<Io>,
+  revise: boolean,
+  correction?: Correction,
+): Promise<Forging> {
   const root = io.root ?? projectsRoot;
   const project = find(name, root);
   if (!project) return Promise.resolve(no('unknown'));
@@ -2385,7 +2439,8 @@ function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Pro
   const at = ready(io, worker);
   const slot = slotOf(folder, worker);
   const now = going.get(slot);
-  if (now) return now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
+  if (now)
+    return !correction && now.id === id ? now.done : Promise.resolve(no('busy', String(now.id)));
   const refused = unfit(project, task);
   if (!task || refused) return Promise.resolve(no(refused ?? 'gone'));
   const hold = waitingForStep(tasks, task.id);
@@ -2395,13 +2450,25 @@ function goOn(name: unknown, id: unknown, io: Partial<Io>, revise: boolean): Pro
   const change = task.forged;
   const admin = adminOf(cloneOf(folder), task.id);
   const work = workOf(folder, task.id);
+  if (
+    correction &&
+    (!change?.ok ||
+      !change.pushed?.ok ||
+      change.pushed.commit !== correction.head ||
+      !change.opened?.ok ||
+      change.opened.end ||
+      change.released ||
+      change.held?.length ||
+      !fs.existsSync(work))
+  )
+    return Promise.resolve(no('failed', 'The reviewed change is no longer available.'));
   if (revise && change?.ok && !fs.existsSync(work)) return workFor(worker, name, id, io);
   const mark = change?.ok && ours(admin, work) ? markOf(admin, work) : null;
   if (!change?.ok || mark === null) {
     return Promise.resolve(no('failed', 'This task has no change in its folder to correct.'));
   }
   const begun: Going = { id: task.id, step: revise ? 'fix' : 'checks' };
-  const from = { change, mark, revise };
+  const from = { change, mark, revise, correction };
   const done = withScope(project.name, () =>
     once(project, folder, task.id, at, begun, worker, from),
   ).finally(() => {
@@ -2509,7 +2576,12 @@ export function recheck(name: unknown, id: unknown, io: Partial<Io> = {}): Promi
  * Commits the change that a task has and pushes its branch to GitHub, and returns the board as
  * it is after that. No AI is asked.
  */
-export function publish(name: unknown, id: unknown, root = projectsRoot): Promise<Forging> {
+export function publish(
+  name: unknown,
+  id: unknown,
+  root = projectsRoot,
+  create: Io['open'] = open,
+): Promise<Forging> {
   const project = find(name, root);
   if (!project) return Promise.resolve(no('unknown'));
   const folder = path.join(root, project.name);
@@ -2527,15 +2599,23 @@ export function publish(name: unknown, id: unknown, root = projectsRoot): Promis
   }
   const hold = blocked(folder, task.id);
   if (hold) return Promise.resolve(no('failed', hold));
-  const done = withScope(project.name, () => send(folder, task))
-    .then((result): Forging => {
-      const noted = pushed(project.name, task.id, change.at, result, root);
-      if (noted.ok) return { ok: true, board: noted.board };
-      return noted.why === 'gone'
-        ? no('gone')
-        : no('failed', noted.detail ?? 'How the push ended could not be written on the board.');
-    })
-    .finally(() => going.delete(slot));
+  const done = withScope(project.name, async (): Promise<Forging> => {
+    const result = await send(folder, task);
+    let noted = pushed(project.name, task.id, change.at, result, root);
+    if (noted.ok && result.ok && project.repo && !halted() && policy(folder).requirePull) {
+      const made = await create(project.repo, {
+        head: branchOf(task.id),
+        base: result.base,
+        title: task.title,
+        body: wordsFor(task),
+      });
+      noted = opened(project.name, task.id, change.at, made, root);
+    }
+    if (noted.ok) return { ok: true, board: noted.board };
+    return noted.why === 'gone'
+      ? no('gone')
+      : no('failed', noted.detail ?? 'How the push ended could not be written on the board.');
+  }).finally(() => going.delete(slot));
   going.set(slot, { id: task.id, step: 'push', done });
   return done;
 }

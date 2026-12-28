@@ -248,7 +248,7 @@ export interface Pulled {
  * as made, and so does one that the owner made. `end` is not there while GitHub has it open.
  */
 export type Opened =
-  | { ok: true; at: string; number: number; end?: Pulled }
+  | { ok: true; at: string; number: number; end?: Pulled; routed?: string }
   | { ok: false; at: string; why: Unopened; detail: string | null };
 
 /** Why a change was not released, or why a release was not undone. */

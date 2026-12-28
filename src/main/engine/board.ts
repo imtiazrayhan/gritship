@@ -786,9 +786,10 @@ function openedOf(value: unknown): Opened | null {
   if (value['ok'] === true) {
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
     const end = value['end'];
+    const routed = commitName(value['routed']);
     return isRecord(end) && (end['as'] === 'merged' || end['as'] === 'closed') && isDate(end['at'])
       ? { ok: true, at, number, end: { as: end['as'], at: end['at'] } }
-      : { ok: true, at, number };
+      : { ok: true, at, number, ...(routed ? { routed } : {}) };
   }
   const why = UNOPENED.find((one) => one === value['why']);
   if (value['ok'] !== false || !why) return null;

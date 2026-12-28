@@ -23,6 +23,7 @@ import {
   ended,
   LASTS,
   follow,
+  repairPull,
   mend as resume,
   known,
   page,
@@ -4000,6 +4001,85 @@ describe('the push', () => {
         online,
         open,
       });
+
+    const route = (at: At, mode = 'autonomous') =>
+      fs.writeFileSync(
+        path.join(at.root, 'thing', 'sentinel-policy.json'),
+        JSON.stringify({ mode, requirePull: true }),
+      );
+
+    it('routes eligible automatic releases through a PR and binds eligibility to the pushed commit', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      const before = tip(at);
+      const tool = gh(),
+        page = live(true);
+      await releasing(at, page, waits(), fixLink, tool.open);
+      expect(tip(at)).toBe(before);
+      expect(page.asked).toEqual([]);
+      expect(tool.got).toHaveLength(1);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
+    });
+
+    it('opens a PR on a manual branch push with routing on, without automatic merge permission', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await work('thing', 1, {
+        root: at.root,
+        models: team([]),
+        ask: acts({ edit: fixLink }).ask,
+        check: checks().check,
+      });
+      const tool = gh();
+      await publish('thing', 1, at.root, tool.open);
+      expect(tool.got).toHaveLength(1);
+      expect(at.task(1)?.forged).toMatchObject({ opened: there12 });
+      expect(at.task(1)?.forged).not.toHaveProperty('opened.routed');
+    });
+
+    it('rechecks and reopens only the reviewed branch after a Sentinel correction', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      const before = tip(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      const tool = gh();
+      const ai = acts(
+        { edit: (dir) => fs.writeFileSync(path.join(dir, 'extra.txt'), 'fixed') },
+        { value: fine },
+      );
+      const revisePull = () =>
+        repairPull(
+          'thing',
+          1,
+          { head, found: ['Preserve the empty state.'], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            open: tool.open,
+            ask: ai.ask,
+            models: readers,
+            check: checks().check,
+          },
+        );
+      const local = path.join(at.folder(1), 'own.txt');
+      fs.writeFileSync(local, 'owner work');
+      expect((await revisePull()).ok).toBe(false);
+      expect(ai.jobs).toHaveLength(0);
+      fs.unlinkSync(local);
+      expect((await revisePull()).ok).toBe(true);
+      expect(ai.jobs[0].prompt).toContain('Preserve the empty state.');
+      expect(ai.jobs[1].skill).toBe('review');
+      expect(there(at)).not.toBe(head);
+      expect(tool.got).toHaveLength(1);
+      expect(tip(at)).toBe(before);
+    });
 
     it('blocks manual initiative work, then passes the verified deployment to Beacon and its reader', async () => {
       const initiative = {
