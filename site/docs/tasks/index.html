@@ -210,8 +210,8 @@
           <dd>The task needs an account, a payment, a message to a person, a decision that is yours, or something outside the repo. Every task of a website project reads so: there is no repo that an agent could change.</dd>
         </div>
         <div>
-          <dt>“Forge could do this alone, but it waits for you.”</dt>
-          <dd>The agent that filed the task had read texts that anybody can write, such as issues on GitHub or mails. Helm never gives <a href="/docs/services#waits">such a task</a> to Forge. Read it first. When you want it, press “Run Forge on this”. When Forge could not do it alone, the line is “This one needs you.”, with the same reason.</dd>
+          <dt>“Needs approval”</dt>
+          <dd>The proposal uses <a href="/docs/services#waits">outside input</a> such as a web page, an issue or email. Choose “Review” in Tasks or open the proposal from Overview. Check the details and press “Approve and run Forge” for code or “Approve and run Beacon” for content. This starts work on that one task. Helm cannot start it automatically. The project’s usual release settings apply. Choose “Not wanted” to decline. “Done” only closes the task.</dd>
         </div>
         <div>
           <dt>“You added this task.”</dt>
@@ -430,7 +430,7 @@
 
       <h2 id="forge">Forge</h2>
       <p>Forge is the agent that changes code. It works on one task when you ask it to, or when <a href="#give">Helm gives it the task</a>: an AI changes the code, and GritShip then runs <a href="#checks">the checks of the project</a> on a copy of the change. A change that passes all of this is committed, and <a href="#push">its branch is pushed to GitHub</a>. GritShip then <a href="#pull">makes the pull request</a>. With <a href="#release">auto-deploy</a> on, eligible changes can reach the main branch after every release check passes.</p>
-      <p>An open task that Forge could do alone has the button “Run Forge on this”: <a href="#task">its last line</a> says so. A website project has no such task, because it has no repo.</p>
+      <p>To start Forge, choose “Run Forge on this” or, for a proposal marked “Needs approval”, “Approve and run Forge”. A website project has no such task, because it has no repo.</p>
 
       <h3>What Forge does</h3>
       <ol class="steps">

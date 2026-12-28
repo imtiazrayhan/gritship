@@ -244,7 +244,7 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                   {
                     '--cols': '24px minmax(0, 1fr) 112px 88px 140px',
                     '--narrow': '24px minmax(0, 1fr) 140px',
-                    '--acts': '116px',
+                    '--acts': '128px',
                   } as React.CSSProperties
                 }
               >
@@ -279,14 +279,24 @@ export function TasksScreen({ desk, state, tab }: Screen & { tab: (typeof TASKS)
                           className="quick-acts"
                           aria-label={`Quick actions for task ${task.id}`}
                         >
-                          <button
-                            type="button"
-                            className="button quick-btn"
-                            disabled={locked || !isOpen(task)}
-                            onClick={() => desk.acts.close(task.id, 'done')}
-                          >
-                            Done
-                          </button>
+                          {isOpen(task) && standing(task, facts)?.kind === 'approval' ? (
+                            <a
+                              className="button quick-btn"
+                              href={to(name, { on: 'task', id: task.id })}
+                              aria-label={`Review task ${task.id} for approval`}
+                            >
+                              Review
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              className="button quick-btn"
+                              disabled={locked || !isOpen(task)}
+                              onClick={() => desk.acts.close(task.id, 'done')}
+                            >
+                              Done
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="button quick-btn"

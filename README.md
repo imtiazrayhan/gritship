@@ -103,6 +103,7 @@ Choose **All projects** in the same menu to see how many items need your attenti
 
 - **Overview** shows what needs your decision and which agents are working, followed by reports. Open **30-day plan** and expand **Objectives and weekly plan** to see Helm’s schedule.
 - **Tasks** keeps search beside the list views. Choose **Filter** to narrow the list by priority, type or agent. The button shows the active filter even when the choices are closed.
+- **Needs approval** marks a proposal that uses outside input. Select **Review** in Tasks or open the item from Overview. Check the details and choose **Approve and run Forge** for code or **Approve and run Beacon** for content. This starts one task immediately with the project’s current release settings. **Done** only closes a task.
 - **Settings** opens on **Project**. Use **Agents** for recommendations after the first scan, **Metrics** for product outcomes and search, and **Mail & services** for email, GitHub and page speed.
 
 ## Product brief

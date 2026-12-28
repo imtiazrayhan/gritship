@@ -168,6 +168,11 @@ export const workerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside'>): Worker
 export const makerOf = (task: Pick<Task, 'kind' | 'agent' | 'outside' | 'forged'>): Worker =>
   task.forged?.worker ?? (task.forged?.ok ? 'forge' : workerOf(task));
 
+/** A missed start leaves the proposal waiting for the same one-time decision. */
+export function needsApproval({ outside, forged }: Pick<Task, 'outside' | 'forged'>) {
+  return !!outside?.able && (!forged || (!forged.ok && forged.why === 'later'));
+}
+
 /** Who a task waits for. */
 export function doer(task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agent'>): string {
   const agent = workerOf(task) === 'beacon' ? 'Beacon' : 'Forge';
@@ -175,7 +180,7 @@ export function doer(task: Pick<Task, 'auto' | 'by' | 'outside' | 'kind' | 'agen
     const read =
       'The agent that filed it had read texts that anybody can write, such as issues or mail.';
     return task.outside.able
-      ? `${agent} could do this alone, but it waits for you. ${read} So Helm never gives this task to ${agent}. Read it first. Then have ${agent} do it with the button.`
+      ? `This task uses outside input, such as web pages, issues or email. Helm never starts ${agent} on it automatically.`
       : `This one needs you. ${read}`;
   }
   // Nobody has judged a task of the user until Helm looked, so it says where it came from.

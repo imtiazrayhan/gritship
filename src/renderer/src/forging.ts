@@ -6,7 +6,7 @@ import type { Checks, Filed, Forged, Reading, Task, Unread, Worker } from '../..
 import type { Patch, Unstarted } from '../../shared/forge';
 import type { Project } from '../../shared/project';
 import type { Release, Unturned } from '../../shared/release';
-import { moment } from './planning';
+import { moment, needsApproval } from './planning';
 import { toolName, trouble } from './reading';
 
 const label = (worker: Worker) => (worker === 'beacon' ? 'Beacon' : 'Forge');
@@ -21,13 +21,14 @@ export function able(
 
 /** What the button of Forge or Beacon says. `at` is the number of the task that agent works on, or null. */
 export function offer(
-  task: Pick<Task, 'id' | 'forged'>,
+  task: Pick<Task, 'id' | 'forged' | 'outside'>,
   at: number | null,
   worker: Worker = 'forge',
 ): string {
   const who = label(worker);
   if (at === task.id) return `${who} is at work…`;
-  return task.forged?.ok ? `Re-run ${who}` : `Run ${who} on this`;
+  if (task.forged?.ok) return `Re-run ${who}`;
+  return needsApproval(task) ? `Approve and run ${who}` : `Run ${who} on this`;
 }
 
 /** The minutes of work on a task after which GritShip begins no further correction. */

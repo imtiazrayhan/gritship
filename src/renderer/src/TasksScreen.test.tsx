@@ -172,7 +172,10 @@ describe('the tasks', () => {
           },
           state: {
             facts: {
-              board: board(tasks),
+              board: board([
+                ...tasks,
+                task(22, { agent: 'growth', auto: false, outside: { able: true } }),
+              ]),
               helm: { waits: [3] },
               forge: { task: 5, step: 'code' },
               beacon: { last: ran },
@@ -192,6 +195,11 @@ describe('the tasks', () => {
     expect(html).toContain('Quick actions for task 2');
     expect(html).toContain('>Done</button>');
     expect(html).toContain('>Dismiss</button>');
+    const proposal = html.split('Quick actions for task 22')[1]?.split('</li>')[0];
+    expect(proposal).toContain('href="#/p/thing/tasks/22"');
+    expect(proposal).toContain('>Review</a>');
+    expect(proposal).toContain('>Dismiss</button>');
+    expect(proposal).not.toContain('>Done</button>');
   });
 
   it('filters tasks by search query, priority, Forge-ready, needs-you, and agent', () => {

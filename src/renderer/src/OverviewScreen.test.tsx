@@ -303,6 +303,8 @@ describe('OverviewScreen', () => {
       },
     });
     expect(part(html, 'Waiting for you')).toContain('Needs approval');
+    expect(part(html, 'Waiting for you')).toContain('Task 20 · Review to approve');
+    expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/tasks/20"');
     expect(part(html, 'Waiting for you')).toContain('Needs you');
     expect(part(html, 'Waiting for you')).toContain('2 outreach drafts ready to review');
     expect(part(html, 'Waiting for you')).toContain('href="#/p/thing/drafts"');

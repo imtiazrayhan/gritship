@@ -10,7 +10,7 @@ import type { Release } from '../../shared/release';
 import type { Draft } from '../../shared/signal';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
-import { ordered } from './planning';
+import { needsApproval, ordered } from './planning';
 import { whoIs, type Who } from './route';
 import { wait } from './steering';
 
@@ -47,10 +47,8 @@ export function standing(
     return { kind: 'question', text: 'Question for you', tone: 'blue' };
   }
   const did = task.forged;
-  // After a try for which no AI was there, a task stands where it stood before that try.
-  if (!did || (!did.ok && did.why === 'later' && task.outside?.able)) {
-    // Proposals (such as Beacon pages or tasks from GitHub issues / Gmail) wait for the user's click.
-    if (task.outside?.able) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  if (needsApproval(task)) return { kind: 'approval', text: 'Needs approval', tone: 'blue' };
+  if (!did) {
     // High-priority findings that Forge or Beacon cannot fix alone also need the user's attention.
     if (task.priority === 'p1' && task.auto === false && task.by !== 'you') {
       return { kind: 'owner', text: 'Needs you', tone: 'blue' };

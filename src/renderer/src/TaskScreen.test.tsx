@@ -78,6 +78,7 @@ const drawn = (
     said = {},
     models = {} as object | null,
     others = [] as Task[],
+    release = null as { on: boolean; url: string } | null,
   } = {},
 ) => {
   pressed.length = 0;
@@ -97,7 +98,7 @@ const drawn = (
             forge,
             beacon: null,
             agents: null,
-            release: null,
+            release,
           },
           doing,
           said,
@@ -256,6 +257,74 @@ describe('one task', () => {
     expect(texts()).not.toContain('Done');
     press('Open again');
     expect(acts.reopen).toHaveBeenCalledWith(9);
+  });
+
+  const proposal = { auto: false, outside: { able: true } };
+  it('approves just the code task and starts Forge without closing it or changing autopilot', () => {
+    const html = drawn(proposal);
+    expect(html).toContain('Needs approval');
+    expect(html).toContain('Approval starts Forge on this task only.');
+    expect(texts()).not.toContain('Run Forge on this');
+    press('Approve and run Forge');
+    expect(acts.forge).toHaveBeenCalledExactlyOnceWith(9, 'code');
+    expect(acts.beaconWork).not.toHaveBeenCalled();
+    expect(acts.close).not.toHaveBeenCalled();
+    expect(acts.editTask).not.toHaveBeenCalled();
+  });
+
+  it('shows release consequences or the reason approval is disabled beside the action', () => {
+    const notice = (html: string) => html.split('</header>')[1]?.split('<section')[0];
+    expect(
+      notice(drawn(proposal, { release: { on: true, url: 'https://example.org/' } })),
+    ).toContain('Auto-deploy is on.');
+    expect(notice(drawn(proposal, { models: null }))).toContain('No AI tool is ready.');
+    expect(notice(drawn(proposal, { forge: { task: 4, step: 'code' } }))).toContain(
+      'Forge works on task 4',
+    );
+    expect(notice(drawn(proposal, { doing: { task: 9 } }))).toContain('Saving');
+  });
+
+  it('offers Beacon approval for content, including an older page proposal after a missed start', () => {
+    drawn({ ...proposal, kind: 'content' }, { forge: { task: 7, step: 'code' } });
+    press('Approve and run Beacon');
+    drawn({
+      ...proposal,
+      agent: 'growth',
+      forged: { ok: false, worker: 'beacon', at, why: 'later', detail: null },
+    });
+    press('Approve and run Beacon');
+    expect(acts.beaconWork?.mock.calls).toEqual([[9], [9]]);
+    expect(acts.forge).not.toHaveBeenCalled();
+    expect(acts.editTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps approval unavailable during a lock, and separate from declining, working or reviewing a change', () => {
+    const approval = () => pressed.find(({ children }) => children === 'Approve and run Forge');
+    for (const state of [
+      { models: null },
+      { forge: { task: 7, step: 'code' } as Forge },
+      { doing: { task: 9 } },
+    ]) {
+      drawn(proposal, state);
+      expect(approval()?.disabled).toBe(true);
+    }
+    drawn(proposal);
+    press('Not wanted');
+    expect(acts.close).toHaveBeenCalledWith(9, 'unwanted');
+    expect(acts.forge).not.toHaveBeenCalled();
+    drawn(proposal, { forge: { task: 9, step: 'code' } });
+    expect(approval()).toBeUndefined();
+    drawn({ ...proposal, forged: { ok: false, at, why: 'blocked', detail: null } });
+    expect(texts()).toContain('Run Forge on this');
+    expect(approval()).toBeUndefined();
+    for (const more of [
+      { forged },
+      { outside: { able: false } },
+      { closed: { at, as: 'unwanted' as const } },
+    ]) {
+      drawn({ ...proposal, ...more });
+      expect(approval()).toBeUndefined();
+    }
   });
 
   it('has Forge begin on a task without a change, and shows no steps for it', () => {

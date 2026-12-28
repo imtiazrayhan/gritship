@@ -18,6 +18,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Fixed
 
+- Tasks marked “Needs approval” now offer a visible Review link and an explicit button to approve and start Forge or Beacon. The task explains when approval is unavailable.
+
 - Clear local storage for the isolated browser before each preview or workflow so a previous build cannot affect the next check.
 
 - Helm counts measured visitor-to-signup work and its experiment wins under Acquire, even after renaming the task.

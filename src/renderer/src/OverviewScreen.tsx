@@ -124,7 +124,10 @@ export function OverviewScreen({
         key: `task-${task.id}`,
         href: to(project.name, { on: 'task', id: task.id }),
         cells: [
-          <Two title={task.title} sub={about(task)} />,
+          <Two
+            title={task.title}
+            sub={stands.kind === 'approval' ? about(task) + ' · Review to approve' : about(task)}
+          />,
           <Badge tone={stands.tone}>{stands.text}</Badge>,
           <By who={who} />,
         ],
