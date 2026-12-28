@@ -216,6 +216,19 @@ describe('the website', () => {
 });
 
 describe('the docs', () => {
+  it('explains updates and the older-version exception on the overview', () => {
+    const overview = read('docs/index.html');
+    const built = one(overview, /<ul class="built">([\s\S]*?)<\/ul>/) ?? '';
+    expect(built).toContain('GritShip does not run on an Intel Mac.');
+    expect(built).toContain('Starting with 0.7.0, GritShip checks for updates in the background.');
+    expect(built).toContain('Check for Updates…');
+    expect(built).toContain('You choose when to install, and can wait for running work to finish.');
+    expect(built).toContain('Versions before 0.7.0 need a');
+    expect(built).toContain('<a href="/docs/download#update">one-time manual update</a>');
+    expect(built).not.toContain('an update by itself');
+    expect(built).not.toContain('download the new version');
+  });
+
   it('show the same list of pages on every page', () => {
     const unmarked = (page: string) => listOf(page).replace(' aria-current="page"', '');
     const first = unmarked('docs/index.html');
