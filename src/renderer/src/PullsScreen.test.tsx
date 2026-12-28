@@ -87,7 +87,7 @@ it('explains why a PR waits and leaves writes out of review only and blocked row
   expect(html).toContain('Resume');
   expect(html).not.toContain('Squash and merge');
   expect(draw({ busy: 'Reviewing #24' })).toContain('Stop project');
-  expect(draw({ github: false })).toContain('settings?tab=connections');
+  expect(draw({ github: false })).toContain('settings?tab=connections">Mail &amp; services</a>');
   expect(draw({ pulls: [] })).toContain('No open pull requests.');
 });
 it('offers fixes to the right worker for the linked task and escapes findings', () => {

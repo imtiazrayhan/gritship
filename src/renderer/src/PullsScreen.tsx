@@ -196,8 +196,8 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
           {!github && (
             <p className="note problem">
               Enable GitHub in{' '}
-              <a href={to(name, { on: 'settings', tab: 'connections' })}>Connections</a> to start
-              reviewing PRs.
+              <a href={to(name, { on: 'settings', tab: 'connections' })}>Mail &amp; services</a> to
+              start reviewing PRs.
             </p>
           )}
           {enabled && !helm && (
