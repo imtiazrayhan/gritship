@@ -97,13 +97,13 @@ function save(folder: string, release: Release): void {
 /**
  * Names the live page of a repo for what looks at it besides a release. The switch and the script
  * stay as they are. While the release is on, the address stays too: a release is tested on that
- * page, and only `turn` and `setUrl` look whether a page answers. False when the address has not the
- * right form. Nothing is saved then.
+ * page, and only `turn` and `setUrl` look whether a page answers. Returns false if the release is
+ * on without a saved page or the new address is invalid.
  */
 export function namePage(folder: string, url: unknown): boolean {
   // Read by `stateOf`, so a file that says "on" without a page does not go on by getting one.
   const now = stateOf(folder);
-  if (now.on) return true;
+  if (now.on) return now.url !== null;
   const to = target(url);
   if (to.kind !== 'site') return false;
   save(folder, { ...now, url: to.url });

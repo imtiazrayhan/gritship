@@ -90,11 +90,13 @@ function PageSpeed({
   }
   // While one of the two switches is on, the saved page is in use.
   const closed = on || released;
-  const able = !repo || released || url.trim() !== '';
+  const address = closed ? (page ?? '') : url;
+  const able = !repo || address.trim() !== '';
+  const missing = closed && !able;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (able && !closed && !doing) turn(true, url);
+    if (able && !closed && !doing) turn(true, address);
   };
 
   return (
@@ -104,11 +106,11 @@ function PageSpeed({
       words={SHORT.speed}
       about={!repo && page ? [measures(page), ...SPEED] : SPEED}
       on={on}
-      stop={on && !page ? LOST : null}
+      stop={missing ? LOST : null}
       able={able}
       doing={doing}
       said={said}
-      turn={(on) => turn(on, url)}
+      turn={(on) => turn(on, address)}
     >
       {repo && (
         <form className="words" onSubmit={submit}>
@@ -116,13 +118,13 @@ function PageSpeed({
           <input
             id="page"
             type="text"
-            value={closed ? (page ?? '') : url}
+            value={address}
             onChange={(event) => setUrl(event.target.value)}
             placeholder="www.your-product.com"
             {...PLAIN}
             disabled={doing || closed}
           />
-          <p className="note">{sameAddress(closed)}</p>
+          {!missing && <p className="note">{sameAddress(closed)}</p>}
         </form>
       )}
     </Service>

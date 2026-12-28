@@ -65,9 +65,9 @@ export function sameAddress(closed: boolean): string {
 /** The same, said in the part "Release". */
 export const SAME_AS_SPEED = 'The part "Page speed" uses the same address.';
 
-/** Said while page speed is on for a project with a repo and GritShip knows no live page of it. */
+/** Said when the address at the page speed switch is locked and empty. */
 export const LOST =
-  'GritShip knows no live page of this project any more, so Radar gets no numbers. Turn this switch off, type the address and turn it on again.';
+  'Radar needs a live page to measure. In Settings → Project, enter the address in "Live website URL" and click "Save URL".';
 
 /** Said above the agents of the user while a service is on: what the choice for each of them means. */
 export const READS: Record<Source, string> = {
