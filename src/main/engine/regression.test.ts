@@ -90,7 +90,10 @@ it('protects a verified PR regression even after clearing, only for that task an
     },
   });
   expect(protectedTests([task()])).toEqual([regression]);
-  expect(protectedTests([task({ cleared: '2026-12-29T12:00:00Z' })])).toEqual([regression]);
+  const cleared = task({ cleared: '2026-12-29T12:00:00Z' });
+  expect(protectedTests([cleared])).toEqual([regression]);
+  delete cleared.closed;
+  expect(protectedTests([cleared])).toEqual([regression]);
   expect(protectedTests([task({}, 2)])).toEqual([]);
   expect(protectedTests([task({ pushed: { ok: true, commit: checks.against.base } })])).toEqual([]);
   expect(protectedTests([task({ opened: { ok: true, end: { as: 'closed' } } })])).toEqual([]);
