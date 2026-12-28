@@ -31,13 +31,16 @@ export function regressionId(file: string): number | null {
 // eslint-disable-next-line no-control-regex
 const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, '');
 
+// Capture the file and the summary before the verbose test title starts with ">".
+const reporter = /^\s*(?:PASS|✓|✔)\s+(?:\.\/)?(\S+)(?:\s|$)([^>]*)/;
+
 // Only a successful test reporter line counts. A filename in a warning or a skipped suite does not.
 export function passedFiles(output: string): string[] {
   const files = new Set<string>();
   for (const line of plain(output).split('\n')) {
-    const match = /^\s*(?:PASS|✓|✔)\s+(?:\.\/)?(\S+)(?:\s|$)/.exec(line);
-    if (match?.[1] && regressionId(match[1]) && !/\b(?:skip(?:ped)?|todo|pending)\b/i.test(line))
-      files.add(match[1]);
+    const [, file, summary = ''] = reporter.exec(line) ?? [];
+    if (file && regressionId(file) && !/\b(?:skip(?:ped)?|todo|pending)\b/i.test(summary))
+      files.add(file);
     if (files.size >= 500) break;
   }
   return [...files];
