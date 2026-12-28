@@ -121,8 +121,11 @@ const ranAt = (hours: number): Ran => ({
 const failedAt = (hours: number) =>
   ({ ok: false, at: ago(hours), why: 'later', detail: null }) as const;
 
-const file = (root: string, what: 'board' | 'helm', name = 'thing') =>
-  path.join(root, name, `${what}.json`);
+const file = (
+  root: string,
+  what: 'board' | 'helm' | 'sentinel-policy' | 'services',
+  name = 'thing',
+) => path.join(root, name, `${what}.json`);
 /** A board whose Radar ran an hour ago, so that Helm has no reason to start it. */
 const putBoard = (root: string, tasks: Task[], last: Ran | null = ranAt(1), name = 'thing') =>
   fs.writeFileSync(file(root, 'board', name), JSON.stringify({ tasks, last }));
@@ -3880,6 +3883,39 @@ describe('turnBeacon and turnSignal', () => {
 });
 
 describe('tick', () => {
+  it('schedules Sentinel only for opted-in active repositories and rechecks worker switches', async () => {
+    const root = projects();
+    const sentinel = vi.fn(
+      async (_project: string, allowed: (worker?: 'forge' | 'beacon') => boolean) => {
+        expect(allowed()).toBe(true);
+        expect(allowed('forge')).toBe(false);
+        turnForge('thing', true, root);
+        expect(allowed('forge')).toBe(true);
+        expect(allowed('beacon')).toBe(false);
+        turn('thing', false, root);
+        expect(allowed()).toBe(false);
+      },
+    );
+    const io = { root, sentinel, now, models: both, ask: tools({}).ask, radar: radar(root).start };
+    turn('thing', true, root);
+    await tick(io);
+    fs.writeFileSync(
+      file(root, 'sentinel-policy'),
+      JSON.stringify({ mode: 'autonomous', requirePull: true }),
+    );
+    await tick(io);
+    fs.writeFileSync(file(root, 'services'), JSON.stringify({ github: true }));
+    await round('thing', io);
+    expect(sentinel).not.toHaveBeenCalled();
+    await tick(io);
+    await tick(io);
+    expect(sentinel).toHaveBeenCalledTimes(1);
+    expect(known('thing', root).on).toBe(false);
+    turn('thing', true, root);
+    setQuiet('thing', { from: '00:00', to: '23:59' }, root);
+    await tick(io);
+    expect(sentinel).toHaveBeenCalledTimes(1);
+  });
   it('only schedules Pulse for enabled projects outside quiet hours', async () => {
     const root = projects();
     const pulse = vi.fn();

@@ -1,0 +1,336 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Task } from '../../shared/board';
+import type { Mode, Verdict } from '../../shared/sentinel';
+import { known as board } from './board';
+import { stopScope } from './exec';
+import type { repairPull } from './forge';
+import { act, configure, known, pullPage, refresh } from './sentinel';
+import type { Remote } from './sentinelGit';
+import { policy } from './sentinelPolicy';
+import { revision } from './sentinelState';
+
+const at = '2026-12-01T00:00:00.000Z';
+const head = 'a'.repeat(40),
+  base = 'b'.repeat(40),
+  merged = 'c'.repeat(40);
+const pr: Remote = {
+  number: 12,
+  head,
+  base,
+  branch: 'gritship/task-1',
+  target: 'main',
+  main: true,
+  title: 'Update link',
+  author: 'dev',
+  body: 'Description never saved',
+  files: 1,
+  additions: 1,
+  deletions: 1,
+  fork: false,
+  draft: false,
+  approval: 'none',
+  merge: 'clean',
+  method: 'merge',
+  ci: 'passed',
+  state: 'OPEN',
+};
+const task: Task = {
+  id: 1,
+  title: 'Update link',
+  key: 'link',
+  why: 'Broken',
+  evidence: '404',
+  todo: 'Fix it',
+  done: 'Opens',
+  priority: 'p2',
+  auto: true,
+  by: 'claude',
+  added: at,
+  forged: {
+    ok: true,
+    at,
+    by: 'claude',
+    branch: pr.branch,
+    folder: 'work/task-1',
+    more: 0,
+    files: [{ path: 'ui.ts', added: 1, removed: 1 }],
+    checks: { ran: true, at, steps: [{ name: 'test', ok: true, secs: 3, out: null }], left: [] },
+    review: {
+      read: true,
+      at,
+      by: 'codex',
+      found: [],
+      tree: 'd'.repeat(40),
+      then: null,
+      detail: null,
+    },
+    pushed: { ok: true, at, commit: head, base: 'main' },
+    opened: { ok: true, number: 12, at, routed: head },
+  },
+};
+const good: Verdict = { by: 'codex', summary: 'Fixes the link.', findings: [], owner: false, at };
+const approval = { ...revision(pr), action: 'merge' };
+const roots: string[] = [];
+afterEach(() => {
+  for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function project(mode: Mode = 'assisted') {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-'));
+  roots.push(root);
+  const folder = path.join(root, 'demo');
+  fs.mkdirSync(folder);
+  const put = (key: string, value: unknown) =>
+    fs.writeFileSync(path.join(folder, key + '.json'), JSON.stringify(value));
+  put('project', { repo: 'https://github.com/owner/demo', site: null });
+  put('services', { github: true });
+  put('release', { on: true, url: 'https://example.com/' });
+  put('board', { tasks: [task], last: null });
+  const set = (mode: Mode) => configure('demo', { mode, requirePull: true }, root);
+  set(mode);
+  const remote = {
+    list: vi.fn(async (): Promise<Remote[]> => [pr]),
+    view: vi.fn(async (): Promise<Remote> => pr),
+    diff: vi.fn(async () => ({ patch: 'private patch', owner: false })),
+    merge: vi.fn(async () => merged),
+  };
+  const io = {
+    root,
+    remote,
+    review: vi.fn(async () => good),
+    repair: vi.fn<typeof repairPull>(),
+    look: vi.fn(async (_url: string, _revision?: (commit: string) => void) => true),
+  };
+  const get = () => known('demo', root);
+  const run = () => refresh('demo', io);
+  const auto = () => refresh('demo', { ...io, automatic: () => true });
+  const ask = (action: string) => act('demo', { ...revision(pr), action }, io);
+  return { io, remote, root, folder, put, set, get, run, auto, ask };
+}
+
+describe('Sentinel', () => {
+  it('builds GitHub links only for known projects and positive PR numbers', () => {
+    const { root } = project();
+    expect(pullPage('demo', 12, root)).toBe('https://github.com/owner/demo/pull/12');
+    expect(pullPage('demo', '../12', root)).toBeNull();
+    expect(pullPage('unknown', 12, root)).toBeNull();
+  });
+  it('defaults to off, validates settings and keeps a damaged routing switch closed', async () => {
+    const { get, run, root, folder, remote, put, set } = project();
+    fs.unlinkSync(path.join(folder, 'sentinel-policy.json'));
+    expect(get()).toMatchObject({ mode: 'off', requirePull: false });
+    await run();
+    expect(() => configure('demo', { mode: 'autonomous', requirePull: 1 }, root)).toThrow();
+    expect(() => act('demo', { ...approval, head: 'main' }, { root })).toThrow();
+    put('sentinel-policy', { mode: 'bad' });
+    expect(policy(folder)).toEqual({ mode: 'off', requirePull: true });
+    set('autonomous');
+    put('services', { github: false });
+    await run();
+    expect(remote.list).not.toHaveBeenCalled();
+  });
+  it('reviews the backlog in bounded batches, skips drafts, persists no raw bodies or patches, and reuses exact reviews', async () => {
+    const { io, remote, run, folder } = project('review');
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      ...pr,
+      number: i + 1,
+      fork: true,
+      draft: i === 1,
+    }));
+    remote.list.mockResolvedValue(rows);
+    expect((await run()).pulls).toHaveLength(6);
+    expect(io.review).toHaveBeenCalledTimes(3);
+    await run();
+    await run();
+    expect(io.review).toHaveBeenCalledTimes(5);
+    const saved = fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8');
+    expect(saved).not.toContain(pr.body);
+    expect(saved).not.toContain('private patch');
+    remote.list.mockResolvedValue([
+      { ...rows[0]!, base: merged },
+      { ...rows[1]!, draft: false },
+      { ...rows[2]!, head: merged },
+    ]);
+    await run();
+    expect(io.review).toHaveBeenCalledTimes(8);
+  });
+  it('never writes in review only, even with a forged click', async () => {
+    const { auto, ask, remote, io } = project('review');
+    await auto();
+    expect((await ask('merge')).error).toContain('Review only');
+    await ask('fix');
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(io.repair).not.toHaveBeenCalled();
+  });
+  it('keeps holds through a refresh, restart and revision change', async () => {
+    const { auto, ask, get, remote, run } = project('autonomous');
+    await run();
+    await ask('hold');
+    expect(get().pulls[0]!.held).toBe(true);
+    remote.list.mockResolvedValueOnce([{ ...pr, head: merged }]);
+    expect((await auto()).pulls[0]!.held).toBe(true);
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect((await ask('resume')).pulls[0]!.held).toBe(false);
+  });
+  it('assisted merges only the selected reviewed commit, closes the matching task and checks for the deployed merge SHA', async () => {
+    const { auto, ask, get, root, remote, io, run } = project();
+    await auto();
+    expect(get().pulls[0]!.blockers).toEqual([]);
+    expect(remote.merge).not.toHaveBeenCalled();
+    const result = await ask('merge');
+    expect(result.error).toBeNull();
+    expect(result.pulls).toEqual([]);
+    expect(remote.merge).toHaveBeenCalledWith(pr, 'merge');
+    expect(board('demo', root).tasks[0]!).toMatchObject({
+      closed: { as: 'done' },
+      forged: { opened: { number: 12, end: { as: 'merged' } } },
+    });
+    expect(result.history[0]!.commit).toBe(merged);
+    remote.list.mockResolvedValue([]);
+    io.look.mockImplementationOnce(async (_, report) => {
+      report?.(head);
+      return true;
+    });
+    expect((await run()).history[0]!.confirmed).toBeUndefined();
+    io.look.mockImplementationOnce(async (_, report) => {
+      report?.(merged);
+      return true;
+    });
+    expect((await run()).history[0]!.confirmed).toBe(true);
+    await ask('merge');
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { head: merged },
+    { base: merged },
+    { target: 'staging' },
+    { body: 'Different goal' },
+    { draft: true },
+    { ci: 'pending' },
+    { ci: 'failed' },
+    { ci: 'missing' },
+    { approval: 'changes' },
+    { approval: 'required' },
+    { approval: 'unknown' },
+    { merge: 'conflicts' },
+    { merge: 'behind' },
+    { merge: 'unknown' },
+    { merge: 'blocked' },
+    { method: null },
+    { state: 'CLOSED' },
+  ] as Partial<Remote>[])('rechecks before an owner merge and refuses %j', async (change) => {
+    const { run, ask, remote } = project();
+    await run();
+    remote.view.mockResolvedValue({ ...pr, ...change });
+    expect((await ask('merge')).error).toBeTruthy();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('accepts an explicit owner decision on reviewed external changes without closing a lookalike task', async () => {
+    const { remote, root, auto, ask } = project('autonomous');
+    const fork = { ...pr, fork: true };
+    remote.list.mockResolvedValue([fork]);
+    remote.view.mockResolvedValue(fork);
+    expect((await auto()).pulls[0]!.task).toBeUndefined();
+    expect(remote.merge).not.toHaveBeenCalled();
+    await ask('merge');
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+    expect(board('demo', root).tasks[0]!.closed).toBeUndefined();
+  });
+  it('automatically merges only eligible releases during an authorized round', async () => {
+    const { run, auto, remote, io } = project('autonomous');
+    const row = (await run()).pulls[0]!;
+    expect(row.manual).toEqual([]);
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect((await auto()).error).toBeNull();
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+    expect(io.look).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    'script',
+    'off',
+    'owner',
+    'held',
+    'checks',
+    'browser',
+    'manual',
+    'sensitive',
+    'unreachable',
+    'old grant',
+    'branch',
+    'paused',
+    'stopped',
+  ])('never bypasses %s', async (kind) => {
+    const { io, put, auto, remote, set } = project('autonomous');
+    const t = structuredClone(task);
+    if (!t.forged?.ok) throw new Error();
+    if (kind === 'script')
+      put('release', { on: true, url: 'https://example.com/', script: 'smoke' });
+    if (kind === 'off') put('release', { on: false, url: 'https://example.com/' });
+    if (kind === 'owner') t.auto = false;
+    if (kind === 'held') t.forged.held = [{ stops: 'release', said: 'Sensitive.' }];
+    if (kind === 'checks') delete t.forged.checks;
+    if (kind === 'browser')
+      put('release', { on: true, url: 'https://example.com/', workflow: 'invalid' });
+    if (kind === 'manual') t.forged.opened = { ok: true, number: 12, at };
+    if (kind === 'old grant') t.forged.opened = { ok: true, number: 12, at, routed: base };
+    if (kind === 'sensitive') io.remote.diff.mockResolvedValue({ owner: true, patch: 'billing' });
+    if (kind === 'unreachable') io.look.mockResolvedValue(false);
+    if (kind === 'branch') remote.list.mockResolvedValue([{ ...pr, branch: 'unexpected' }]);
+    if (kind === 'paused')
+      remote.view.mockImplementation(async () => {
+        set('review');
+        return pr;
+      });
+    if (kind === 'stopped')
+      remote.view.mockImplementation(async () => {
+        stopScope('demo');
+        return pr;
+      });
+    put('board', { tasks: [t] });
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('checkpoints a lost merge response and rejects double-clicks and concurrent jobs', async () => {
+    const { get, run, auto, ask, remote } = project('autonomous');
+    await run();
+    remote.merge.mockImplementation(async () => {
+      expect(get().pulls[0]!.held).toBe(true);
+      expect((await ask('merge')).error).toContain('busy');
+      throw new Error('Response lost');
+    });
+    expect((await auto()).error).toContain('lost');
+    await auto();
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+  });
+  it('hands actionable feedback to the original worker, bounds retries and never merges findings', async () => {
+    const { io, root, auto, put, remote } = project('autonomous');
+    put('board', { tasks: [{ ...task, forged: { ...task.forged, worker: 'beacon' } }] });
+    io.review.mockResolvedValue({ ...good, findings: ['Broken URL.'] });
+    io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+    await auto();
+    await auto();
+    await auto();
+    expect(io.repair).toHaveBeenCalledTimes(2);
+    expect(io.repair.mock.calls[0]![2]).toMatchObject({ head, found: ['Broken URL.'] });
+    expect(remote.merge).not.toHaveBeenCalled();
+  });
+  it('keeps failed reviews blocked and allows a deliberate retry', async () => {
+    const { io, ask, auto, remote } = project('autonomous');
+    io.review.mockRejectedValueOnce(new Error('No plan available.'));
+    expect((await auto()).pulls[0]!.problem).toBe('No plan available.');
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect((await ask('review')).pulls[0]!.review).toMatchObject(good);
+  });
+  it('does not overwrite a corrupt hold or history', async () => {
+    const { run, put, get, remote } = project('autonomous');
+    put('sentinel', { pulls: [{}] });
+    expect(get().error).toContain('sentinel.json');
+    await expect(run()).rejects.toThrow(/sentinel.json/);
+    expect(remote.list).not.toHaveBeenCalled();
+  });
+});

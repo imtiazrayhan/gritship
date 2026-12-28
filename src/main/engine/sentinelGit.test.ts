@@ -86,7 +86,7 @@ describe('the GitHub requests of Sentinel', () => {
       },
       { number: 6, draft: true, fork: true, merge: 'conflicts', approval: 'changes', ci: 'failed' },
     ]);
-    expect(JSON.parse(calls.mock.calls[1][2]!.input!).variables).toEqual({
+    expect(JSON.parse(calls.mock.calls[1]![2]!.input!).variables).toEqual({
       owner: 'owner',
       name: 'site',
       after: 'more',
@@ -132,7 +132,7 @@ describe('the GitHub requests of Sentinel', () => {
     const pr = await api.view(5);
     const result = await api.diff(pr);
     expect(result.owner).toBe(false);
-    expect(calls.mock.calls[1][1]).toEqual([
+    expect(calls.mock.calls[1]![1]).toEqual([
       'api',
       '--method',
       'GET',
@@ -179,7 +179,7 @@ describe('the GitHub requests of Sentinel', () => {
     await expect(api.merge(pr, 'squash')).rejects.toThrow(/unconfirmed/);
     expect(await api.merge(pr, 'squash')).toBe(base);
     expect(calls).toHaveBeenCalledTimes(2);
-    expect(calls.mock.calls[0][1]).toEqual([
+    expect(calls.mock.calls[0]![1]).toEqual([
       'api',
       '--method',
       'PUT',

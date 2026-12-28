@@ -1,0 +1,370 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { initiativeOf } from '../../shared/initiative';
+import type { Task, Worker } from '../../shared/board';
+import type { Request, Sentinel } from '../../shared/sentinel';
+import { isRecord } from './ask';
+import { followed, known as board } from './board';
+import { halted, withScope } from './exec';
+import { clear, repairPull } from './forge';
+import { jobs } from './jobs';
+import { find, short } from './profile';
+import { projectsRoot } from './project';
+import { fine, stateOf as release } from './release';
+import { entry, linked } from './sentinelGate';
+import { github, numbered, type Remote } from './sentinelGit';
+import { policy, savePolicy } from './sentinelPolicy';
+import { review } from './sentinelReview';
+import { load, log, matches, save, valid, type RecordOfPull } from './sentinelState';
+import { stateOf } from './services';
+
+const busy = new Map<string, string>();
+const reason = (err: unknown) =>
+  short(err instanceof Error ? err.message : '') || 'Sentinel could not complete the request.';
+
+function locate(value: unknown, root: string) {
+  const project = find(value, root);
+  if (!project?.repo) throw new Error('Select a project with a GitHub repository.');
+  return { name: project.name, folder: path.join(root, project.name), repo: project.repo };
+}
+
+export function known(value: unknown, root = projectsRoot): Sentinel {
+  const { name, folder, repo } = locate(value, root);
+  const settings = policy(folder);
+  const info = { ...settings, github: stateOf(folder).github, busy: busy.get(folder) ?? null };
+  try {
+    const { at, error, pulls, history } = load(folder, repo);
+    const tasks = board(name, root).tasks;
+    return {
+      ...info,
+      at,
+      error,
+      history,
+      pulls: pulls.map((item) => entry(folder, item, settings, tasks)),
+    };
+  } catch (error) {
+    return { ...info, at: null, error: reason(error), history: [], pulls: [] };
+  }
+}
+
+export function pullPage(name: unknown, id: unknown, root = projectsRoot) {
+  const repo = find(name, root)?.repo;
+  return repo && numbered(id) ? repo + '/pull/' + id : null;
+}
+
+export function configure(value: unknown, next: unknown, root = projectsRoot) {
+  const { folder } = locate(value, root);
+  savePolicy(folder, next);
+  return known(value, root);
+}
+
+// Store neither the PR body nor the patch. A change in intent also invalidates a
+// review, even if the commits are the same.
+function current(remote: Remote, tasks: Task[], old?: RecordOfPull): RecordOfPull {
+  const { body, state, ...pr } = remote;
+  if (state !== 'OPEN') throw new Error('This PR is no longer open. Refresh the list.');
+  const task = linked(pr, tasks);
+  const context = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        pr.title,
+        body,
+        pr.branch,
+        pr.fork,
+        pr.main,
+        pr.files,
+        pr.additions,
+        pr.deletions,
+        task?.id,
+        task?.title,
+        task?.why,
+        task?.todo,
+        task?.done,
+        task && initiativeOf(tasks, task.id)?.acceptance,
+      ]),
+    )
+    .digest('hex');
+  if (old && matches(old.pr, pr) && old.context === context && !pr.draft && !old.pr.draft)
+    return { ...old, pr };
+  return { pr, context, held: old?.held ?? false, attempts: old?.attempts ?? 0 };
+}
+
+interface Io {
+  root: string;
+  remote: ReturnType<typeof github>;
+  review: typeof review;
+  repair: typeof repairPull;
+  look: (url: string, revision?: (commit: string) => void) => Promise<boolean>;
+  /** Supplied only by Helm. Re-read switches after each wait. */
+  automatic: (worker?: Worker) => boolean;
+}
+
+function requested(value: unknown): value is Request {
+  return (
+    isRecord(value) &&
+    valid(value) &&
+    ['review', 'merge', 'fix', 'hold', 'resume'].some((action) => value.action === action)
+  );
+}
+
+export function refresh(name: unknown, io: Partial<Io> = {}) {
+  return run(name, null, io);
+}
+
+export function act(name: unknown, action: unknown, io: Partial<Io> = {}) {
+  if (!requested(action)) throw new Error('Select an exact pull request revision.');
+  return run(name, action, io);
+}
+
+async function run(value: unknown, action: Request | null, io: Partial<Io>): Promise<Sentinel> {
+  const root = io.root ?? projectsRoot;
+  const { name, repo, folder } = locate(value, root);
+  const view = () => known(name, root);
+  if (busy.has(folder))
+    return { ...view(), error: 'Sentinel is busy. Wait for the current operation.' };
+  const state = load(folder, repo);
+  const remote = io.remote ?? github(repo);
+  const look = io.look ?? ((url, revision) => fine(url, undefined, undefined, revision));
+  const mode = policy(folder).mode;
+  const tasks = () => board(name, root).tasks;
+  const active = (worker?: Worker) =>
+    mode !== 'off' &&
+    !jobs.waiting &&
+    !halted() &&
+    mode === policy(folder).mode &&
+    stateOf(folder).github &&
+    find(name, root)?.repo === repo &&
+    (!io.automatic || io.automatic(worker));
+  const check = () => {
+    if (!active())
+      throw new Error(
+        'Sentinel is paused. Check the mode, GitHub connection and autopilot settings.',
+      );
+  };
+  const checkpoint = () => save(folder, state);
+  const describe = (item: RecordOfPull) => entry(folder, item, policy(folder), tasks());
+  const replace = (item: RecordOfPull) => {
+    const at = state.pulls.findIndex((x) => x.pr.number === item.pr.number);
+    if (at < 0) throw new Error('Refresh to find this pull request.');
+    state.pulls[at] = item;
+    checkpoint();
+  };
+
+  async function read(item: RecordOfPull, pr: Remote) {
+    check();
+    busy.set(folder, 'Reviewing #' + pr.number);
+    delete item.review;
+    delete item.problem;
+    checkpoint();
+    try {
+      const diff = await remote.diff(pr);
+      check();
+      const all = tasks();
+      const task = linked(pr, all);
+      const result = await (io.review ?? review)(
+        folder,
+        pr,
+        diff.patch,
+        task && { ...task, initiative: initiativeOf(all, task.id) },
+      );
+      check();
+      item.review = { ...result, owner: result.owner || diff.owner };
+      log(
+        state,
+        pr,
+        result.findings.length
+          ? `Found ${result.findings.length} issue(s). ${result.summary}`
+          : result.summary,
+      );
+    } catch (error) {
+      item.problem = reason(error);
+      log(state, pr, item.problem);
+    }
+    checkpoint();
+  }
+
+  async function fresh(old: RecordOfPull) {
+    check();
+    const pr = await remote.view(old.pr.number);
+    check();
+    const item = current(pr, tasks(), old);
+    replace(item);
+    if (!matches(pr, old.pr) || item.context !== old.context)
+      throw new Error('The PR changed. Review the new revision first.');
+    return { item, pr };
+  }
+
+  async function perform(old: RecordOfPull, kind: 'merge' | 'fix' | 'review') {
+    const automatic = !!io.automatic;
+    const origin = automatic ? 'Sentinel' : 'You';
+    busy.set(folder, `Checking #${old.pr.number}`);
+    if (kind !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
+      throw new Error('Review only mode cannot merge or request corrections.');
+    const before = release(folder);
+    if (automatic && kind === 'merge' && (!before.url || !(await look(before.url))))
+      throw new Error('The live page did not answer. Automatic merge paused.');
+    const { item, pr } = await fresh(old);
+    if (pr.draft || item.held) throw new Error('Resume the PR or mark it ready before continuing.');
+    if (kind === 'review') return read(item, pr);
+    const now = describe(item);
+    const task = now.task;
+    if (
+      automatic &&
+      (mode !== 'autonomous' ||
+        now.manual.length ||
+        before.url !== release(folder).url ||
+        !active(task?.worker))
+    )
+      return;
+    if (kind === 'fix') {
+      if (!now.canFix || !task || !item.review)
+        throw new Error('This change cannot be corrected automatically.');
+      busy.set(folder, 'Requesting changes on #' + pr.number);
+      item.attempts++;
+      log(
+        state,
+        pr,
+        origin + ' requested a correction from ' + (task.worker === 'forge' ? 'Forge.' : 'Beacon.'),
+      );
+      checkpoint();
+      const result = await (io.repair ?? repairPull)(
+        name,
+        task.id,
+        {
+          head: pr.head,
+          found: item.review.findings,
+          allowed: () => active(task.worker) && (!automatic || policy(folder).requirePull),
+        },
+        { root },
+      );
+      if (!result.ok)
+        throw new Error('Correction could not start. ' + (result.detail ?? result.why));
+      const changed = result.board.tasks.find((t) => t.id === task.id)?.forged;
+      if (!changed?.ok || !changed.pushed?.ok || changed.pushed.commit === pr.head)
+        throw new Error('No new revision was pushed. Check task #' + task.id + '.');
+      check();
+      const updated = await remote.view(pr.number);
+      const next = current(updated, tasks(), item);
+      replace(next);
+      if (updated.head !== changed.pushed.commit || !linked(updated, tasks()))
+        throw new Error('The corrected branch changed. Refresh to review it.');
+      if (!updated.draft && !next.held) await read(next, updated);
+      return;
+    }
+    if (!item.review || now.blockers.length)
+      throw new Error(now.blockers[0] ?? 'Review this PR before merging.');
+    const linkedTask = linked(pr, tasks());
+    // A crash or lost response cannot repeat an unattended write. Leave the
+    // hold in place until the PR disappears or the owner explicitly resumes it.
+    item.held = true;
+    busy.set(folder, 'Merging #' + pr.number);
+    log(state, pr, origin + ' requested a merge into ' + pr.target + '.');
+    checkpoint();
+    check();
+    const commit = await remote.merge(pr, pr.method);
+    state.pulls = state.pulls.filter((x) => x.pr.number !== pr.number);
+    log(state, pr, origin + ' merged into ' + pr.target + '.', commit);
+    checkpoint();
+    const made = linkedTask?.forged;
+    if (linkedTask && made?.ok && made.opened?.ok) {
+      const latest = linked(pr, tasks());
+      if (
+        latest?.id !== linkedTask.id ||
+        latest.forged?.at !== made.at ||
+        !followed(
+          name,
+          linkedTask.id,
+          made.at,
+          {
+            ...made.opened,
+            end: { as: 'merged', at: new Date().toISOString() },
+          },
+          root,
+        ).ok
+      )
+        throw new Error('Merged. The task changed and needs reconciliation.');
+      await clear(name, root);
+    }
+  }
+
+  async function scan() {
+    busy.set(folder, 'Checking GitHub');
+    const rows = await remote.list();
+    check();
+    const all = tasks();
+    const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
+    state.pulls = rows.map((pr) => current(pr, all, prior.get(pr.number)));
+    for (const item of state.pulls) prior.delete(item.pr.number);
+    state.at = new Date().toISOString();
+    checkpoint();
+    // A disappearing PR might have been merged or closed on GitHub.
+    for (const item of [...prior.values()].slice(0, 20)) {
+      check();
+      const latest = await remote.view(item.pr.number).catch(() => null);
+      if (latest && latest.state !== 'OPEN')
+        log(state, latest, latest.state === 'MERGED' ? 'Merged on GitHub.' : 'Closed on GitHub.');
+    }
+    // Cap plan use in busy repositories. An incomplete diff can be retried by hand.
+    let left = 3;
+    for (const [i, item] of state.pulls.entries()) {
+      if (!item.review && !item.problem && !item.held && !item.pr.draft) {
+        await read(item, rows[i]!);
+        if (!--left) break;
+      }
+    }
+    check();
+    const last = state.history.find((x) => x.commit);
+    const live = release(folder);
+    if (
+      last &&
+      !last.confirmed &&
+      live.on &&
+      live.url &&
+      Date.now() - Date.parse(last.at) < 86_400_000
+    ) {
+      let observed: string | undefined;
+      if (
+        (await look(live.url, (sha) => {
+          observed = sha;
+        })) &&
+        observed === last.commit
+      )
+        last.confirmed = true;
+    }
+    // A manual refresh is always read-only on GitHub. Helm takes at most one
+    // action, since one merge can change the base of every other PR.
+    if (mode === 'autonomous' && io.automatic) {
+      for (const item of state.pulls) {
+        const now = describe(item);
+        if (!now.task || now.manual.length || !active(now.task.worker)) continue;
+        if (!now.blockers.length) return perform(item, 'merge');
+        if (now.canFix) return perform(item, 'fix');
+      }
+    }
+  }
+
+  busy.set(folder, 'Starting Sentinel');
+  try {
+    await withScope(name, async () => {
+      check();
+      state.error = null;
+      if (!action) return scan();
+      const item = state.pulls.find((x) => matches(x.pr, action));
+      if (!item) throw new Error('The selected revision is out of date. Refresh and review again.');
+      if (action.action === 'hold' || action.action === 'resume') {
+        item.held = action.action === 'hold';
+        log(state, item.pr, item.held ? 'You put this PR on hold.' : 'You resumed this PR.');
+        return;
+      }
+      return perform(item, action.action);
+    });
+  } catch (error) {
+    state.error = reason(error);
+    if (action) log(state, action, state.error);
+  } finally {
+    busy.delete(folder);
+    if (find(name, root)?.repo === repo) checkpoint();
+  }
+  return view();
+}

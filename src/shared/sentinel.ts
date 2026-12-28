@@ -52,6 +52,8 @@ export interface Entry extends PullRequest {
 export interface Decision extends Revision {
   at: string;
   what: string;
+  commit?: string;
+  confirmed?: true;
 }
 
 export interface Sentinel extends Policy {

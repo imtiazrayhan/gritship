@@ -74,6 +74,9 @@ import { told } from './direct';
 import { endOf, follow, known as forgeOf, mend, work, workContent } from './forge';
 import { isQuiet, quietOf } from './hours';
 import { onSleep } from './power';
+import { refresh as reviewPulls } from './sentinel';
+import { policy } from './sentinelPolicy';
+import { stateOf as services } from './services';
 import {
   productContext,
   find,
@@ -1007,6 +1010,7 @@ export interface Io {
   agent: (name: string, id: number) => Promise<Agents>;
   /** Asks GitHub what became of the pull requests of a project. */
   pulls: (name: string) => Promise<unknown>;
+  sentinel: (name: string, automatic: (worker?: 'forge' | 'beacon') => boolean) => Promise<unknown>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number) => Promise<Forging>;
   /** Has the agent that made the change of a task go on from it, and returns how that ended. */
@@ -1545,6 +1549,29 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
       : null;
   const forge = dispatched?.forge ?? null;
   const content = dispatched?.content ?? null;
+  // The passive status poll never gains write access. Only a scheduled
+  // round can authorize unattended work, subject to the same plan limits.
+  if (!force && project.repo && policy(folder).mode !== 'off' && services(folder).github) {
+    await step('helm', async () => {
+      const allowed = (worker?: 'forge' | 'beacon') => {
+        const current = load(folder);
+        return (
+          current.on &&
+          !rests(current, io.now()) &&
+          !ended() &&
+          (worker === 'forge'
+            ? current.forge
+            : worker === 'beacon'
+              ? current.beacon && !!current.content
+              : true)
+        );
+      };
+      if (!allowed() || (await saves(io, heldTask))) return null;
+      return io
+        .sentinel(name, allowed)
+        .catch((error: unknown) => console.error('sentinel:', reason(error)));
+    });
+  }
   if (!heard && !radar && !beacon && !signal && !agents.length && !forge && !content) return;
   keep(
     folder,
@@ -1695,6 +1722,7 @@ function whole(io: Partial<Io>): Io {
     signal: (project) => runSignal(project, { root }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
+    sentinel: (project, automatic) => reviewPulls(project, { root, automatic }),
     forge: (project, id) => work(project, id, { root }),
     mend: (project, id) => mend(project, id, { root }),
     same: (project) => unchanged(project, { root }),

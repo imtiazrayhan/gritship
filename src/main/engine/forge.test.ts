@@ -4111,8 +4111,8 @@ describe('the push', () => {
       expect(ai.jobs).toHaveLength(0);
       fs.unlinkSync(local);
       expect((await revisePull()).ok).toBe(true);
-      expect(ai.jobs[0].prompt).toContain('Preserve the empty state.');
-      expect(ai.jobs[1].skill).toBe('review');
+      expect(ai.jobs[0]!.prompt).toContain('Preserve the empty state.');
+      expect(ai.jobs[1]!.skill).toBe('review');
       expect(there(at)).not.toBe(head);
       expect(tool.got).toHaveLength(1);
       expect(tip(at)).toBe(before);
