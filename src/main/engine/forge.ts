@@ -3234,6 +3234,8 @@ export async function preview(
 
 /** The most pull requests of a project that one look asks GitHub about. */
 const PULLS = 20;
+/** Walk each project's open tasks from newest to oldest, then start again at the newest. */
+const pullEnds = new Map<string, number>();
 
 /**
  * Asks GitHub what became of the pull requests of the open tasks of a project, and writes it on
@@ -3252,15 +3254,19 @@ export async function follow(
   if (!project) return [];
   const folder = path.join(root, project.name);
   const done: number[] = [];
-  const open = boardOf(project.name, root).tasks.filter(
-    ({ closed, forged }) => !closed && forged?.ok && forged.pushed?.ok && !forged.released?.ok,
-  );
-  for (const { id, forged } of open.slice(-PULLS)) {
+  const open = boardOf(project.name, root).tasks.filter(({ closed, forged }) => {
+    if (closed || !forged?.ok || !forged.pushed?.ok || forged.released?.ok) return false;
+    // The owner opened the task again after the merge. That end was heard of.
+    return !(forged.opened?.ok && forged.opened.end?.as === 'merged');
+  });
+  const end = Math.min(pullEnds.get(folder) ?? open.length, open.length);
+  const start = Math.max(0, end - PULLS);
+  if (start) pullEnds.set(folder, start);
+  else pullEnds.delete(folder);
+  for (const { id, forged } of open.slice(start, end)) {
     if (!forged?.ok || !forged.pushed?.ok) continue;
     const { opened, pushed: sent } = forged;
     const known = opened?.ok ? opened : null;
-    // The owner opened the task again after the merge. That end was heard of.
-    if (known?.end?.as === 'merged') continue;
     const now = await ask(project.repo, known?.number ?? branchOf(id));
     // GitHub finds the last pull request of a branch, and an earlier change can have had one.
     if (now?.head !== branchOf(id) || (now.end && now.end.at < sent.at)) continue;
