@@ -249,6 +249,12 @@ export function known(name: unknown, root = projectsRoot): Release {
   return project ? stateOf(path.join(root, project.name)) : OFF;
 }
 
+// A project removed during a page check can be added again under the same name.
+function sameProject(project: Project, root: string): boolean {
+  const current = find(project.name, root);
+  return !!current && current.repo === project.repo && current.added === project.added;
+}
+
 /**
  * Switches the release on or off for a project. It goes on only with the address of a page
  * that answers now: that page is what a release is tested on. Switched off, it keeps the
@@ -267,15 +273,17 @@ export async function turn(
   const now = stateOf(folder);
   const not = (why: Unturned): Turned => ({ ok: false, why, release: now });
   if (!project.repo) return not('repo');
-  const next = async (): Promise<Release | Unturned> => {
-    if (on !== true) return { ...now, on: false };
+  let release: Release;
+  if (on === true) {
     const to = target(url);
-    if (to.kind !== 'site') return 'link';
+    if (to.kind !== 'site') return not('link');
+    if (!(await look(to.url))) return not('down');
+    if (!sameProject(project, root)) return { ok: false, why: 'unknown', release: OFF };
     // Read again after the look, which takes a while: the owner may have named a script since.
-    return (await look(to.url)) ? { ...stateOf(folder), on: true, url: to.url } : 'down';
-  };
-  const release = await next();
-  if (typeof release === 'string') return not(release);
+    release = { ...stateOf(folder), on: true, url: to.url };
+  } else {
+    release = { ...now, on: false };
+  }
   save(folder, release);
   return { ok: true, release };
 }
@@ -336,7 +344,10 @@ export async function setUrl(name: unknown, url: unknown, io: Partial<Io> = {}):
   }
   const to = target(trimmed);
   if (to.kind !== 'site') return not('link');
-  if (now.on && !(await look(to.url))) return not('down');
+  if (now.on) {
+    if (!(await look(to.url))) return not('down');
+    if (!sameProject(project, root)) return { ok: false, why: 'unknown', release: OFF };
+  }
   const fresh = stateOf(folder);
   const release: Release = {
     ...fresh,
