@@ -10,6 +10,7 @@ import { followSearch } from './searchFocus';
 import { pacific, shift } from './searchConsole';
 import { unfit } from './agy';
 import { change } from './outreach';
+import { setUrl } from './release';
 import { outreachFeedback } from './signalEvidence';
 import { fits, Later, type Job } from './ask';
 import { aim, keep as tell } from './direct';
@@ -547,6 +548,70 @@ describe('run', () => {
     expect(signal.running).toBe(false);
     expect(signal.room).toBe(PER_DAY - 2);
     expect(known('thing', root, noon)).toEqual(signal);
+  });
+
+  it('uses the saved live URL for a repo even with auto-deploy off', async () => {
+    const root = projects();
+    const site = 'https://www.thing.example.org/app';
+    const repo = 'https://github.com/owner/thing';
+    await setUrl('thing', site, { root });
+    const body = person().body + '\n' + site;
+    const ai = tools(
+      found([
+        person(1, { body }),
+        person(2, { body: person().body + '\n' + repo }),
+        person(3, { body: body + '\n' + repo }),
+        person(4, { email: 'sam@thing.example.org', page: 'https://thing.example.org/contact' }),
+        person(5, { body: body + '/other' }),
+      ]),
+    );
+
+    const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+
+    expect(ai.jobs[0]?.prompt).toContain(`Its address: ${site}`);
+    expect(ai.jobs[0]?.prompt).not.toContain(repo);
+    expect(signal.drafts).toEqual([kept(1, 1, { body })]);
+  });
+
+  it('uses the live URL for scheduled drafts and falls back to GitHub after it is cleared', async () => {
+    const root = projects();
+    await setUrl('thing', 'thing.example.org', { root });
+    const first = person(1, {
+      body: person().body + '\nhttps://thing.example.org',
+      quotePage: person().page,
+    });
+    const scheduled = await run('thing', {
+      root,
+      models: both,
+      ask: tools(found([first])).ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async () => published(first.email + ' ' + first.quote),
+    });
+    expect(scheduled.drafts).toMatchObject([
+      { body: first.body, evidence: { status: 'verified' } },
+    ]);
+
+    await setUrl('thing', '', { root });
+    const repo = 'https://github.com/owner/thing';
+    const body = person().body + '\n' + repo;
+    const ai = tools(found([person(2, { body })]));
+
+    const signal = await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+
+    expect(ai.jobs[0]?.prompt).toContain(`Its address: ${repo}`);
+    expect(signal.drafts).toEqual([...scheduled.drafts, kept(2, 2, { body })]);
+  });
+
+  it('keeps local addresses and nonstandard ports from the live settings out of outreach', async () => {
+    const root = projects();
+    for (const site of ['https://thing.local/', 'https://thing.example.org:8080/']) {
+      await setUrl('thing', site, { root });
+      const ai = tools(found([]));
+      await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+      expect(ai.jobs[0]?.prompt).not.toContain(site);
+    }
   });
 
   it('counts the room by the day on which the run ended, also after midnight', async () => {
@@ -2256,6 +2321,14 @@ describe('proposed', () => {
     expect(refused(mail('It is at HTTPS://WWW.Example.com/Shop now.'), site)).toBeNull();
     expect(refused(mail('It is at https://github.com/owner/thing.'), site)).toBe(other);
     expect(refused(mail('It is at https://example.com.site9.example.net.'), site)).toBe(other);
+  });
+
+  it('recognizes a GitHub repo link even when the draft leaves off https://', () => {
+    const body = mail('See github.com/owner/thing for the code.');
+    expect(refused(body, code)).toBeNull();
+    expect(refused(body, { ...code, site: site.site })).toBe(
+      'its mail links to another place than the product',
+    );
   });
 
   it('refuses a subject that plays an answer, or that says nothing', () => {

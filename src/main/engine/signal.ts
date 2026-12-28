@@ -49,9 +49,11 @@ import { data, going, isDate, lines, object, text } from './board';
 import { told } from './direct';
 import { halted, withScope } from './exec';
 import { note } from './log';
+import { innerName } from './outer';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { distributionPage } from './pulse';
 import { projectsRoot } from './project';
+import { livePage } from './release';
 
 export { addressOf, nameOf };
 
@@ -141,8 +143,8 @@ const PATTERN =
 /** The site of the product itself, when the project names a website. */
 const ownSite = (project: Project) => (project.site ? (hostsOf(project.site)[0] ?? null) : null);
 
-/** A web address in running text: one with a scheme, or with `www.` in front. */
-const LINK = /\b[a-z][a-z\d+.-]*:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi;
+/** A repo link is often written without a scheme or `www.`. */
+const LINK = /\b(?:[a-z][a-z\d+.-]*:\/\/|www\.|github\.com\/)[^\s<>"']+/gi;
 const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
 /** A bracket, a tag or a line to fill in. */
 const BLANK = /\[[^\]\n]*\]|\{\{|\}\}|<\/?[a-z][^>\n]*>|_{3,}/i;
@@ -151,7 +153,9 @@ const BLANK = /\[[^\]\n]*\]|\{\{|\}\}|<\/?[a-z][^>\n]*>|_{3,}/i;
 function own(link: string, project: Project): boolean {
   // The end of a sentence is no part of the address.
   const ended = link.replace(/[.,;:!?)\]]+$/, '');
-  const address = (/^www\./i.test(ended) ? `https://${ended}` : ended).toLowerCase();
+  const address = (
+    /^(?:www\.|github\.com\/)/i.test(ended) ? `https://${ended}` : ended
+  ).toLowerCase();
   let url: URL;
   try {
     url = new URL(address);
@@ -164,7 +168,11 @@ function own(link: string, project: Project): boolean {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
   // What follows a question mark or a hash can name the reader, and so tell who clicked.
   if (url.username || url.password || url.port || url.search || url.hash) return false;
-  if (project.site && siteOf(url.hostname) === ownSite(project)) return true;
+  if (project.site) {
+    // For a repo, only Pulse can supply a page other than the one the owner chose.
+    if (project.repo) return ended === project.site || `${ended}/` === project.site;
+    return siteOf(url.hostname) === ownSite(project);
+  }
   const here = `${url.origin}${url.pathname}/`;
   return project.repo !== null && here.startsWith(`${project.repo}/`.toLowerCase());
 }
@@ -180,8 +188,8 @@ function own(link: string, project: Project): boolean {
  * a trick: one that plays an answer, which the first mail to a person never is, and one that hides
  * what the mail is about.
  *
- * Only an address with a scheme or with `www.` in front is seen as a link. A bare name in a
- * sentence, such as example.org, is not, and some mail programs make a link of that too.
+ * Apart from GitHub paths, a bare name such as example.org is not seen as a link, and some
+ * mail programs make a link of that too.
  */
 function unsendable(
   subject: string,
@@ -696,6 +704,9 @@ async function work(
   if (contacts.unreadable)
     return no(io.now(), 'failed', 'Check the outreach record and do-not-contact list.');
   const start = io.now();
+  // A repo keeps its live URL in the release settings, even when auto-deploy is off.
+  const page = pageOf(livePage(project, folder));
+  const product = page && !innerName(page.site) ? { ...project, site: page.page } : project;
   const recent = skippedResources(before.drafts, start);
   const selected = distributionPage(project, folder, start, recent);
   const resource = validResource(selected) ? selected : undefined;
@@ -703,7 +714,7 @@ async function work(
   const answer = await io.ask({
     prompt: [
       brief(
-        project,
+        product,
         profile,
         sitesOf(before.drafts),
         roomOf(before.drafts, start, io.sending),
@@ -738,7 +749,7 @@ async function work(
     // A website project normally permits any first-party path. Keep the same cooldown there.
     if ((body.match(LINK) ?? []).some((link) => recent.has(link.replace(/[.,;:!?)\]]+$/, ''))))
       continue;
-    const read = proposed(one, project, resource && body.includes(resource) ? resource : undefined);
+    const read = proposed(one, product, resource && body.includes(resource) ? resource : undefined);
     if (typeof read === 'string') io.log(`${project.name}: left a person out: ${read}`);
     else if (isRecord(one) && !contacts.blocked.includes(read.email)) {
       wanted.push(read);

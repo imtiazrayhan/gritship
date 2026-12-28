@@ -132,7 +132,7 @@
         <li>Nobody reads the address, or it is kept for another matter, such as <code>noreply</code>, <code>abuse</code> or <code>billing</code>.</li>
         <li>The address is a pattern, such as <code>firstname@example.org</code>.</li>
         <li>Signal proposed this person before, or someone else of the same site.</li>
-        <li>The site is the product’s own. GritShip can tell that only for a project with a website.</li>
+        <li>The contact is on your product’s own website, including the live site you saved for a repo.</li>
         <li>The draft has no subject or no text, a subject of more than 90 letters, or a text of more than 1,000 letters.</li>
         <li>The draft links to another place than the product, or its link could tell who clicked.</li>
         <li>The draft holds an email address, a letter that cannot be seen, a blank to fill in such as <code>[name]</code>, or markup.</li>
@@ -142,7 +142,7 @@
 
       <h3>What GritShip cannot check</h3>
       <p>Before a scheduled send, GritShip checks the contact address and quoted passage on public pages from the cited site. For resource pitches it also checks that the proposed article lacks the link. If a check fails or is uncertain, the draft waits for review. These checks cannot tell you whether the mailbox receives mail. Check the contact page before sending a draft yourself.</p>
-      <p>Check the facts in the message yourself. Editing a draft clears any earlier verification. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
+      <p>Check the facts in the message yourself. Editing a draft clears any earlier verification. Signal recognizes links that start with a scheme such as <code>https://</code>, with <code>www.</code> or with <code>github.com/</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
       <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. It also says what the email asks for: “A link” or “A partner”. A draft that the last run added has the label “New”. Press the row, and the draft opens with these parts:</p>
@@ -175,7 +175,8 @@
       <p>On Signal runs at least 7 and 28 days after you send or mark the draft sent, Signal revisits up to three due articles. If both checks are overdue, it records only the later one. The draft shows the actual dates. Dismissing a draft or removing the resource line before sending stops follow-up. Edits made outside GritShip are invisible to it. Turning off scheduled Signal runs leaves manual runs available.</p>
       <p>Signal looks for a direct link to the exact resource URL, ignoring fragments. It reads up to 2 MiB of static HTML without following redirects or running scripts. A blocked request, redirect, incomplete response or unreadable page is inconclusive. A link inserted by JavaScript may be missed. A new link means it was absent at drafting and present at the latest check. That does not establish what caused it or whether it brought visitors.</p>
       <p>Signal gives other resources priority when two sent pitches for the same URL in the past 90 days had no link at drafting or at the 28-day check, and no follow-up in that group found a link. A missing baseline or an inconclusive final check does not count against the resource.</p>
-      <p>A draft may link only to the product. For a project with a website, that is a page of the website. For a project with a repo, it is the repo on GitHub or the exact public resource supplied by Pulse. When the repo is private, other people cannot open that link. Then press “Edit” and put in another one.</p>
+      <p>For a repo, set “Live website URL” in Settings → Project to the public page you want people to visit. Signal uses that URL in new drafts even when auto-deploy is off. Without a usable public URL, Signal falls back to the GitHub repo. If the repo is private, recipients may be unable to open it. Use “Edit” to change a link in a waiting draft.</p>
+      <p>Website-only projects can link to any page on their site. For either kind of project, a resource pitch uses the exact public link from Pulse.</p>
 
       <h2 id="act">What you can do with a draft</h2>
       <p>All of this works while Signal runs, and a run keeps what you did meanwhile.</p>
