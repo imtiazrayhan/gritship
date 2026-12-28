@@ -110,12 +110,19 @@ async function world(files: object[] = [], { repo = true } = {}) {
   };
   await run(files);
   return {
-    ...{ root, folder, put, profile, jobs, run, pull, same, head },
+    ...{ root, folder, put, profile, jobs, run, pull, same, head, git },
     fails: (now: string[] | Error) => void (failed = now),
   };
 }
 
 describe('unchanged', () => {
+  it('retries a scan if the repository changed while the model was reading it', async () => {
+    const { run, git, same } = await world();
+    const board = await run([task], () => git('commit', '--quiet', '--allow-empty', '-m', 'More'));
+    expect(board.last?.ok).toBe(false);
+    expect(board.tasks).toHaveLength(0);
+    expect(await same()).toBe(false);
+  });
   it('skips an identical investigation but lets Helm ask a different question on the same commit', async () => {
     const { run, same, jobs } = await world();
     const study = { area: 'Engineering', code: true, content: false } as const;

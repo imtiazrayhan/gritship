@@ -1,35 +1,20 @@
-import { prerequisite } from '../../shared/initiative';
+import { guide, lower, verificationPlan } from '../../shared/purpose';
+import { affectedByCheck } from '../../shared/repairs';
+import { initiativeOf, prerequisite } from '../../shared/initiative';
 import type { Task } from '../../shared/board';
 import type { Finding, Metric, Outcomes } from '../../shared/outcomes';
 import type { Profile } from '../../shared/profile';
-import type { Lesson, Objective, Strategy } from '../../shared/strategy';
+import type { Lesson, Strategy } from '../../shared/strategy';
 import type { Draft } from '../../shared/signal';
 import { allocate, type Usage } from './budget';
 import { skippedResources } from './backlinks';
 import { searchPriority } from './pulse';
 import { analyze } from './impact';
 import { byMetric, objective, objectives, recall } from './memory';
+import { alignment, historyBrief, workHistory } from './knowledge';
 import { placesOf } from './places';
 import { loadOutcomes } from './outcomeState';
 
-const guide: Record<Objective, { action: string; measure: string }> = {
-  Build: {
-    action: 'Repair a reproducible failure in the core workflow.',
-    measure: 'A regression test fails before the fix and passes after it.',
-  },
-  Acquire: {
-    action: 'Trace the path from a search result or landing page to the product.',
-    measure: 'Check indexing, links and the next step on the page.',
-  },
-  Activate: {
-    action: 'Remove an obstacle between signup and the first successful use.',
-    measure: 'A new user can finish the core action from a clean start.',
-  },
-  Retain: {
-    action: 'Check whether a returning user can resume and repeat their work.',
-    measure: 'A saved session can be reopened without losing progress.',
-  },
-};
 const byStage = {
   development: 'Build',
   launch: 'Acquire',
@@ -74,6 +59,12 @@ function observed(report: Outcomes | undefined): Lesson[] {
         objective: byMetric[f.metric],
         at: f.event,
         result: 'observed' as const,
+        trend:
+          f.after === f.baseline
+            ? 'unchanged'
+            : lower(f.metric) === f.after < f.baseline
+              ? 'improved'
+              : 'worsened',
         detail:
           f.title + ' ' + direction + ' after this change. Other factors may have contributed.',
       },
@@ -144,8 +135,9 @@ function choose(
 
 // These are tie breakers within the same priority and strategic rank. Count
 // concrete signals once so verbose tasks cannot win by repeating claims.
-function assess(task: Task, failed: number) {
+function assess(task: Task, failed: number, downstream: number, brief?: Profile['brief']) {
   if (task.outside) return { score: 0 };
+  const { core, pain } = alignment(task, brief);
   const citations = placesOf(task.evidence ?? '').length;
   const risk =
     /\b(database|migration|billing|payments?|checkout|secrets?|credentials?|authentication|permissions?|delete|destructive)\b/i.test(
@@ -163,12 +155,18 @@ function assess(task: Task, failed: number) {
   const score =
     (task.defect || task.repairs ? 2 : task.why ? 1 : 0) +
     support +
+    Number(core) +
+    Number(downstream > 0) +
+    Number(pain) +
     Number(!!task.done) -
     effort -
     (risk ? 2 : 0) -
     Math.min(3, failed);
   const assessment = [
     benefit,
+    core ? 'core workflow' : '',
+    downstream ? 'affects ' + downstream + (downstream === 1 ? ' other task' : ' other tasks') : '',
+    pain ? 'customer pain point' : '',
     citations
       ? citations + (citations === 1 ? ' file cited' : ' files cited')
       : task.evidence
@@ -186,7 +184,7 @@ function assess(task: Task, failed: number) {
 export function plan(
   folder: string,
   tasks: readonly Task[],
-  profile: Pick<Profile, 'intelligence'>,
+  profile: Pick<Profile, 'intelligence' | 'brief'>,
   now: Date,
   drafts?: readonly Draft[],
   usage?: Usage,
@@ -230,7 +228,19 @@ export function plan(
     const index = linked.indexOf(task.id);
     return index >= 0 ? index : linked.length + Number(objective(task) !== focus);
   };
-  const assessments = new Map(open.map((t) => [t.id, assess(t, failures.get(t.id) ?? 0)]));
+  // Use known dependants as evidence of reach. User counts cannot be inferred from a task description.
+  const affected = affectedByCheck(tasks);
+  const assessments = new Map(
+    open.map((t) => {
+      const steps = initiativeOf(tasks, t.id)?.steps;
+      const downstream = t.repairs
+        ? (affected.get(t.repairs.script)?.length ?? 0)
+        : steps
+          ? steps.length - steps.indexOf(t.id) - 1
+          : 0;
+      return [t.id, assess(t, failures.get(t.id) ?? 0, downstream, profile.brief)];
+    }),
+  );
   const merit = (t: Task) => assessments.get(t.id)?.score ?? 0;
   // Owner permissions, prior attempts and urgency are still applied by pick().
   const ordered = open.sort(
@@ -327,15 +337,21 @@ export function plan(
     reason,
     ...(lead ? { lead } : {}),
     ...(budget ? { budget } : {}),
+    history: workHistory(tasks, recent),
+    observations: report?.findings.flatMap(({ task, metric, title, event, baseline, after }) =>
+      task && event && baseline !== undefined
+        ? [{ task, metric, title, event, baseline, after }]
+        : [],
+    ),
     lessons: recent.slice(0, 12),
     ...(warnings.length ? { warning: warnings.join(' ') } : {}),
   };
-  return { strategy, preferred };
+  return { strategy, preferred, failures };
 }
 
 // Keep the brief stable across calendar days. Never send saved task text, provider
 // readings or the owner's private notes to a different job through the plan.
-export function guidance(strategy: Strategy) {
+export function guidance(strategy: Strategy, repository = false) {
   const counts = strategy.lessons.slice(0, 6).map((x) => x.objective + ' ' + x.result);
   return [
     '30-day focus: ' + strategy.focus + '. ' + guide[strategy.focus].action,
@@ -344,16 +360,22 @@ export function guidance(strategy: Strategy) {
         counts.join(', ') +
         '. Investigate failures before retrying. Preserve proven wins. A release alone does not prove business impact.'
       : '',
+    repository ? historyBrief(strategy.history) : '',
     'This is planning context only. Respect the owner’s directions, task scope and approval rules.',
   ]
     .filter(Boolean)
     .join('\n');
 }
-export function assignment(folder: string, task: Task) {
+export function assignment(folder: string, task: Task, tasks: readonly Task[] = []) {
   const o = objective(task);
-  const { failures } = recall(folder, [task]);
+  const related =
+    task.outside || (task.agent && task.agent !== 'growth')
+      ? []
+      : tasks.filter((t) => t.id !== task.id);
+  const { failures, lessons } = recall(folder, [...related, task]);
   return [
-    'Objective: ' + o + '. ' + guide[o].measure,
+    'Objective: ' + o + '. ' + verificationPlan(task),
+    historyBrief(workHistory(related, lessons, task)),
     'Stay within this task. Do not expand the change to achieve the broader objective.',
     failures.has(task.id)
       ? 'A previous check failed on this task. Reproduce the failure and add a regression check before retrying.'

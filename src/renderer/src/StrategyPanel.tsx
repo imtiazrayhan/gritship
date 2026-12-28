@@ -30,6 +30,11 @@ export function StrategyPanel({
   const fields = [
     ['Product', profile?.about],
     ['Audience', profile?.audience],
+    ['Core workflow', profile?.brief?.workflow],
+    ['Features', profile?.brief?.features],
+    ['Customer pain points', profile?.brief?.friction],
+    ['Constraints', profile?.brief?.constraints],
+    ['Decisions', profile?.brief?.decisions],
     ['Stage', insight?.stage],
     ['Value', insight?.value],
     ['Market', insight?.market],
@@ -193,6 +198,23 @@ export function StrategyPanel({
             );
           })}
         </More>
+        {strategy.history?.some((row) => row.files.length) && (
+          <details className="shut">
+            <summary>Files changed in related work</summary>
+            <ul>
+              {strategy.history
+                .filter((row) => row.files.length)
+                .map((row) => (
+                  <li key={row.id}>
+                    <a href={to(name, { on: 'task', id: row.id })}>
+                      #{row.id} · {row.workflow}
+                    </a>
+                    <p className="hint">{row.files.join(', ')}</p>
+                  </li>
+                ))}
+            </ul>
+          </details>
+        )}
         {strategy.lessons.length > 0 && (
           <details className="shut">
             <summary>Lessons from past work · {strategy.lessons.length}</summary>

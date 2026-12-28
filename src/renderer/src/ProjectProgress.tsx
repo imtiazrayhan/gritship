@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { Checks, Task } from '../../shared/board';
+import { confirmed } from '../../shared/deployment';
+import { passed } from '../../shared/initiative';
+import type { Task } from '../../shared/board';
 import { Badge, Panel, Rows, Two } from './Parts';
 import { ordered } from './planning';
 import { to, type Measurement } from './route';
@@ -24,12 +26,6 @@ function relevant(task: Task): Measurement | undefined {
     return 'search';
 }
 
-const passed = (checks?: Checks | null) =>
-  checks?.ran &&
-  checks.steps.length > 0 &&
-  !checks.left?.length &&
-  checks.steps.every((step) => step.ok && !step.empty);
-
 export function progress(tasks: readonly Task[], now: number) {
   const opportunities: Task[] = [];
   let tested = 0,
@@ -51,7 +47,14 @@ export function progress(tasks: readonly Task[], now: number) {
     if (passed(f.checks) && f.checks?.ran && f.checks.steps.some((s) => s.name === 'test'))
       tested++;
     const r = f.released;
-    if (!r?.ok || r.test !== 'held' || r.undo || (r.trial && !passed(r.trial.end))) continue;
+    if (
+      !r?.ok ||
+      r.test !== 'held' ||
+      r.undo ||
+      (r.deployment && !confirmed(r)) ||
+      ((r.trial || r.expectsTrial) && !passed(r.trial?.end))
+    )
+      continue;
     live++;
     const age = now - Date.parse(r.at);
     if (task.outside || task.closed?.as === 'unwanted' || !(age >= 0 && age < 14 * 86400000))
@@ -128,8 +131,8 @@ export function ProjectProgress({ name, tasks }: { name: string; tasks: readonly
       {(tested > 0 || live > 0) && (
         <div className="body">
           <p className="note">
-            <strong>Verified</strong> · {tested} {tested === 1 ? 'change' : 'changes'} passed tests
-            · {live} {live === 1 ? 'release' : 'releases'} passed live checks
+            <strong>Checks</strong> · {tested} {tested === 1 ? 'change' : 'changes'} passed tests ·{' '}
+            {live} {live === 1 ? 'release' : 'releases'} passed availability checks
           </p>
         </div>
       )}

@@ -67,6 +67,17 @@ const drawn = (
       id={id}
     />,
   );
+it('explains scheduled source checks to an owner who selected a sender', () => {
+  const html = drawn(known([]), 'waiting', null, {
+    facts: {
+      signal: known([]),
+      helm: { autonomy: { mode: 'full', sender: { address: 'owner@example.org' } } },
+    },
+  });
+  expect(html).toContain('owner@example.org after checking the address and quotation');
+  expect(html).toContain('Review any drafts left here.');
+});
+
 it('offers the latest local social post to copy and a manual way to write another', () => {
   const html = drawn(known([]), 'waiting', null, {
     facts: {

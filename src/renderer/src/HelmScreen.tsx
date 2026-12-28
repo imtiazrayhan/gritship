@@ -6,6 +6,7 @@ import { Columns, Head, Panel, Said, Stats, Stop } from './Parts';
 import { trouble } from './reading';
 import { asked, paced, resting, spare } from './steering';
 import { back, soon } from './telling';
+import { AgentPerformance } from './AgentPerformance';
 import { StrategyPanel } from './StrategyPanel';
 import './agents.css';
 
@@ -85,6 +86,11 @@ export function HelmScreen({ desk, state, ai }: Screen) {
               tasks={board?.tasks ?? []}
             />
           )}
+          <AgentPerformance
+            performance={told.helm.performance}
+            strategy={told.helm.strategy}
+            drafts={facts.signal?.drafts ?? []}
+          />
           <FeatureHistory desk={desk} state={state} />
           <Columns
             ratio={[2, 1]}

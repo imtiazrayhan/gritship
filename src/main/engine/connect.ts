@@ -19,7 +19,7 @@ import { claudeBin, surroundings as claudeAround } from './claude';
 import { surroundings as codexAround } from './codex';
 import { codexPlan, type CodexPlan } from './codexPlan';
 import { exec, findProgram, halted, type ExecResult } from './exec';
-import { modelsFor } from './models';
+import { CONSERVE, modelsFor } from './models';
 import { redact } from './redact';
 
 export { modelsFor };
@@ -177,6 +177,14 @@ export function noteSpent(engine: EngineName, date: string | null): void {
 
 /** Whether the limit of a tool is used up, as far as that is known. */
 export const spent = (engine: EngineName, now = Date.now()): boolean => now < (until[engine] ?? 0);
+
+/** Local results can only change the order within the unconstrained tier. */
+export function conserving(model: string, now = Date.now()) {
+  const engine = engineFor(model);
+  return (
+    spent(engine, now) || scarce(engine, now) || (weekSeen(now, engine)?.used ?? 0) >= CONSERVE
+  );
+}
 
 /**
  * How much of the weekly limit for Gemini is used, from the quota list of agy. The list is

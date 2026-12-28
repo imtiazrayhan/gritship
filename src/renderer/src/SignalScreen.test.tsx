@@ -54,6 +54,19 @@ const open = (html: string) =>
   ].map(([, look, text]) => [look, text]);
 
 describe('the screen of Signal', () => {
+  it('distinguishes manual drafts from verified scheduled sends when a sender is selected', () => {
+    const html = drawn({
+      helm: { ...helm, autonomy: { sender: { address: 'owner@example.org' } } },
+    });
+    expect(html).toContain('owner@example.org after checking the address and quotation');
+    expect(html).toContain('Manual runs only draft emails.');
+    expect(html).not.toContain('A run sends nothing');
+    expect(html).not.toContain('No email is sent by this');
+    expect(html).not.toContain('fewer than 5 drafts wait');
+    expect(html).toContain('Drafts without confirmation wait for your review.');
+    expect(html).toContain('Manual runs stop at 10');
+  });
+
   it('has its numbers, its runs and one filled button', () => {
     const html = drawn();
 

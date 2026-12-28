@@ -49,3 +49,50 @@ it('keeps regression protection after a failed rollback but retires it after a s
   expect(protectedTests([task(false)])).toEqual([regression]);
   expect(protectedTests([task(true)])).toEqual([]);
 });
+
+it('protects a verified PR regression even after clearing, only for that task and head', () => {
+  const at = '2026-12-28T12:00:00Z';
+  const head = 'b'.repeat(40);
+  const regression = { file, blob: 'a'.repeat(40) };
+  const checks = {
+    ran: true as const,
+    at,
+    steps: [{ name: 'test', ok: true, secs: 1, out: null, regressions: [file] }],
+    left: [],
+    against: { head, base: 'c'.repeat(40) },
+  };
+  const task = (more: object = {}, id = 1): Task => ({
+    id,
+    added: at,
+    key: 'pr-test',
+    title: 'Regression',
+    priority: 'p2',
+    auto: true,
+    by: 'claude',
+    why: 'Broken',
+    todo: 'Fix',
+    evidence: file,
+    done: 'Pass the test',
+    closed: { as: 'done', at },
+    forged: {
+      ok: true,
+      at,
+      by: 'claude',
+      branch: 'test',
+      folder: 'work',
+      files: [],
+      more: 0,
+      regression,
+      checks,
+      pushed: { ok: true, commit: head, at, base: 'main' },
+      opened: { ok: true, number: 1, at, end: { as: 'merged', at } },
+      ...more,
+    },
+  });
+  expect(protectedTests([task()])).toEqual([regression]);
+  expect(protectedTests([task({ cleared: '2026-12-29T12:00:00Z' })])).toEqual([regression]);
+  expect(protectedTests([task({}, 2)])).toEqual([]);
+  expect(protectedTests([task({ pushed: { ok: true, commit: checks.against.base } })])).toEqual([]);
+  expect(protectedTests([task({ opened: { ok: true, end: { as: 'closed' } } })])).toEqual([]);
+  expect(protectedTests([task({ checks: { ...checks, left: ['build'] } })])).toEqual([]);
+});

@@ -50,6 +50,13 @@ export interface Backlink {
   month?: LinkCheck;
 }
 
+/** What the app found in the public HTML when preparing a scheduled send. */
+export interface Evidence {
+  status: 'verified' | 'missing-address' | 'missing-quote' | 'unavailable';
+  /** The quotation page, when different from the address page. */
+  source?: string;
+}
+
 /**
  * One person whom Signal proposed, with the email that an AI wrote for them. A draft is never
  * removed: the list is also the record of everyone who was proposed, and nobody on it is
@@ -68,11 +75,9 @@ export interface Draft {
   name: string;
   /** The address, in lower case. It has the form of one. Nobody checked that mail reaches it. */
   email: string;
-  /**
-   * The page of that site where the AI says that it read the address: an http or https
-   * address. GritShip did not open it, so only the owner can tell whether the address is there.
-   */
+  /** The page where the AI says that it read the address. */
   page: string;
+  evidence?: Evidence;
   /** Why this person, in the words of the AI. */
   why: string;
   /** One line. */

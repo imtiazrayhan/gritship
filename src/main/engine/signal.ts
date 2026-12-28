@@ -18,6 +18,7 @@ import type {
   Backlink,
   Closed,
   Draft,
+  Evidence,
   Limits,
   Marked,
   Sent,
@@ -40,10 +41,11 @@ import {
 } from './ask';
 import { readPublisher, type Get } from './seo';
 import { dueLink, inspectLink, skippedResources } from './backlinks';
+import { checkEvidence, outreachFeedback, publisherPage } from './signalEvidence';
 import { write } from './atomic';
 import { data, going, isDate, lines, object, text } from './board';
 import { told } from './direct';
-import { withScope } from './exec';
+import { halted, withScope } from './exec';
 import { note } from './log';
 import { find, hostsOf, line, live, load as profileOf, readers, short } from './profile';
 import { distributionPage } from './pulse';
@@ -51,8 +53,7 @@ import { projectsRoot } from './project';
 
 /**
  * The drafts that Signal may add for one project on one day of the calendar. It is low on
- * purpose. Each draft is a mail to a stranger: the owner is to read it before it goes, and a
- * mail account that sends many such mails in a day is soon taken for a spammer's.
+ * purpose. A mail account that sends many such mails in a day is soon taken for a spammer's.
  */
 export const PER_DAY = 5;
 /**
@@ -199,8 +200,7 @@ function own(link: string, project: Project): boolean {
  * what the mail is about.
  *
  * Only an address with a scheme or with `www.` in front is seen as a link. A bare name in a
- * sentence, such as example.org, is not, and some mail programs make a link of that too. The
- * owner reads a draft before it goes.
+ * sentence, such as example.org, is not, and some mail programs make a link of that too.
  */
 function unsendable(
   subject: string,
@@ -244,8 +244,7 @@ const LONG = 20_000;
 
 /**
  * What the AI said of one person, as a draft that can be kept, or the reason why it is
- * refused. GritShip opens no page, so it cannot tell whether the page shows the address, or
- * whether the address works. It keeps the address of the page, and only the owner can look.
+ * refused. Scheduled delivery also requires a fresh check of the cited pages.
  */
 export function proposed(value: unknown, project: Project, resource?: string): Person | string {
   if (!isRecord(value)) return 'it is no entry';
@@ -280,8 +279,7 @@ export function proposed(value: unknown, project: Project, resource?: string): P
     return 'its mail has no public resource on its own line';
   const bad = unsendable(subject, body, project, resource);
   if (bad) return bad;
-  // A mail that could go to anyone is worth nobody's time. GritShip opens no page, so it cannot
-  // tell whether the words stand on one. The owner can look for them.
+  // A mail that could go to anyone is worth nobody's time.
   const quote = line(value['quote'], LONG);
   if (!quotes(body, quote)) return 'its mail quotes no words of a page';
   const words = `Words that the email quotes: \u201c${line(quote.replace(/^["\u201c]|["\u201d]$/g, ''), QUOTE)}\u201d`;
@@ -326,7 +324,7 @@ export function choose(
 }
 
 /** The shape of the answer of the AI. */
-const shape = (resource?: string) =>
+export const shape = (resource?: string, sending = false) =>
   object({
     people: {
       type: 'array',
@@ -339,6 +337,7 @@ const shape = (resource?: string) =>
         subject: text,
         body: text,
         quote: text,
+        ...(sending ? { quotePage: text } : {}),
         ...(resource ? { article: text } : {}),
       }),
       maxItems: PER_DAY,
@@ -369,9 +368,10 @@ export function brief(
   room: number,
   today = new Date(),
   resource?: string,
+  sending = false,
 ): string {
   return [
-    'You are Signal, an agent of GritShip, a Mac app that gives a product a team of AI agents. You find a few people who are worth one email about the product, and you write that email for each of them. You send nothing. The owner of the product reads each draft and sends it, or throws it away. A person gets such a mail once and never again, so name only people for whom it is worth it.',
+    'You are Signal, an agent of GritShip, a Mac app that gives a product a team of AI agents. You find a few people who are worth one email about the product, and you write that email for each of them. You send nothing. A person gets such a mail once and never again, so name only people for whom it is worth it.',
     'You have two tools: one searches the web, and one fetches a page. You have no files and no folder. All that you know of the product is in the block named "product".',
     [
       'Whom to look for:',
@@ -415,6 +415,11 @@ export function brief(
     [
       'Your answer has three parts.',
       '- people: for each person the kind ("link" or "partner"), name (as the page gives it, or empty), email, page (the full address of the page on which you read the email address), why (one or two sentences for the owner: why this person, and what you read of theirs), subject, body, and quote (the words of theirs that the body quotes).',
+      ...(sending
+        ? [
+            '- Scheduled delivery is enabled. For each person give quotePage, the exact page you read for the quotation. It may be the contact page. Use public HTTPS pages on the same site, without parameters or fragments. For a resource pitch quote the article and put its URL in quotePage. Use one pair of double quotes in the body around exactly the words in quote. Leave out anyone whose evidence is uncertain.',
+          ]
+        : []),
       '- summary: one plain sentence of at most 200 letters for the owner on what you found.',
       '- blocked: empty when you could search and read pages. When the search or every page was refused, one sentence that says what stopped you.',
     ].join('\n'),
@@ -457,6 +462,18 @@ const SAVED: Schema = {
   properties: {
     id: { type: 'integer' },
     resource: text,
+    evidence: {
+      type: 'object',
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['verified', 'missing-address', 'missing-quote', 'unavailable'],
+        },
+        source: text,
+      },
+      required: ['status'],
+      additionalProperties: false,
+    },
     backlink: {
       type: 'object',
       properties: { article: text, before: linkCheck, week: linkCheck, month: linkCheck },
@@ -522,6 +539,15 @@ function draftOf(value: unknown): Draft | null {
   const resource = value['resource'];
   if (resource !== undefined && !validResource(resource)) return null;
   const backlink = value.backlink as Backlink | undefined;
+  const evidence = value.evidence as Evidence | undefined;
+  if (
+    evidence &&
+    (domainOf(email) !== site ||
+      page.site !== site ||
+      (evidence.source !== undefined && !publisherPage(evidence.source, site)) ||
+      (evidence.status === 'verified' && !publisherPage(page.page, site)))
+  )
+    return null;
   if (
     backlink &&
     (!resource ||
@@ -536,6 +562,7 @@ function draftOf(value: unknown): Draft | null {
   )
     return null;
   const draft: Draft = {
+    ...(evidence ? { evidence } : {}),
     ...(backlink ? { backlink } : {}),
     ...(resource ? { resource } : {}),
     id,
@@ -697,14 +724,16 @@ async function work(
         roomOf(before.drafts, start, io.sending),
         start,
         resource,
+        io.sending,
       ),
+      outreachFeedback(before.drafts, start),
       // After the rules, which these words of the owner cannot change. The job reads the open
       // web, and the owner wrote them for an agent that does.
       told(folder, 'signal'),
     ]
       .filter(Boolean)
       .join('\n\n'),
-    schema: shape(resource),
+    schema: shape(resource, io.sending),
     check: unsearched,
     model: able,
     minutes: 15,
@@ -717,6 +746,7 @@ async function work(
   const value = isRecord(answer.value) ? answer.value : {};
   const named: unknown[] = Array.isArray(value['people']) ? (value['people'] as unknown[]) : [];
   const wanted: Person[] = [];
+  const citations = new Map<Person, { source: unknown; quote: string }>();
   for (const one of named) {
     const body = isRecord(one) && typeof one.body === 'string' ? one.body : '';
     // A website project normally permits any first-party path. Keep the same cooldown there.
@@ -724,17 +754,41 @@ async function work(
       continue;
     const read = proposed(one, project, resource && body.includes(resource) ? resource : undefined);
     if (typeof read === 'string') io.log(`${project.name}: left a person out: ${read}`);
-    else wanted.push(read);
+    else if (isRecord(one)) {
+      wanted.push(read);
+      if (io.sending) citations.set(read, { source: one.quotePage, quote: line(one.quote, LONG) });
+    }
   }
 
-  // Only inspect the one resource draft that would actually reach the board.
-  const pitch = choose(wanted, before.drafts, roomOf(before.drafts, start, io.sending)).find(
-    (p) => p.resource,
-  );
+  // The quotation and the link check may refer to the same article. Use one snapshot for both.
+  const batch = choose(wanted, before.drafts, roomOf(before.drafts, start, io.sending));
+  const pitch = batch.find((p) => p.resource);
+  let article: ReturnType<Get> | undefined;
+  const publisher: Get = (url, method, signal) => {
+    if (halted() || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0')
+      return Promise.reject(new Error('Publisher check unavailable'));
+    const get = io.publisher ?? readPublisher;
+    if (url.href !== pitch?.article) return get(url, method, signal);
+    return (article ??= get(url, method, signal));
+  };
   const baseline =
-    pitch?.article && pitch.resource
-      ? await inspectLink(pitch.article, pitch.resource, io.publisher ?? readPublisher, io.now)
+    pitch?.article && pitch.resource && publisherPage(pitch.article, pitch.site)
+      ? await inspectLink(pitch.article, pitch.resource, publisher, io.now)
       : undefined;
+  const evidence = new Map<Person, Evidence>();
+  if (io.sending) {
+    await Promise.all(
+      batch.map(async (person) => {
+        const citation = citations.get(person);
+        if (
+          !citation ||
+          (person.resource && (baseline?.result !== 'absent' || citation.source !== person.article))
+        )
+          return;
+        evidence.set(person, await checkEvidence(person, citation, publisher));
+      }),
+    );
+  }
   // The record is read again and written in one step, so that the people are compared with
   // the record as it is now, minutes after the run began, and nothing that the owner did
   // meanwhile is lost.
@@ -759,10 +813,12 @@ async function work(
     (one): Draft[] => {
       const { article, ...person } = one;
       if (one.resource && (one !== pitch || baseline?.result === 'present')) return [];
+      const checked: Evidence = (!halted() && evidence.get(one)) || { status: 'unavailable' };
       return [
         {
           id: next++,
           ...person,
+          ...(io.sending ? { evidence: checked } : {}),
           ...(article && baseline ? { backlink: { article, before: baseline } } : {}),
           added: at,
           by: answer.by,
@@ -1065,6 +1121,7 @@ export function edit(
       return not('failed', 'First say whether this email went out.');
     }
     const next = { ...untried(draft), subject, body };
+    delete next.evidence;
     save(folder, { ...record, drafts: record.drafts.with(at, next) });
     return { ok: true, signal: signalOf(folder, now) };
   } catch (error) {

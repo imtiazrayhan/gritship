@@ -36,7 +36,7 @@ export function stronger(model: string): string | null {
 
 // Start moving work before the 85% automatic pause. A missing reading says nothing
 // about the size of the plan, so ties keep the owner's usual tool order.
-const CONSERVE = 70;
+export const CONSERVE = 70;
 
 interface Plans {
   available?: readonly string[];

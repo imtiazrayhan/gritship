@@ -14,7 +14,7 @@ A phrase costs nothing to read. A search costs the owner each time, whether a ta
 - **The words show what the person wants.** "how to", "what is", "why": to learn. "best", "vs", "alternative", or "for" with a kind of person: to choose. "template", "calculator", "generator", "example", "free": a thing to use at once. The name of a company or of a product alone: that site, and no other.
 - **Pass over these at sight.** A phrase with the name of another product or site. A phrase for a thing that this product does not give: a person who wants a template is not helped by a guide. A phrase of one or two words: the largest sites hold those, and a new page is not found for them. A phrase about a sign-in, a place, a year or a forum, such as "login", "near me" or "reddit".
 - **Take the longer phrase** that says who asks or what stands in their way: "for freelancers", "without a spreadsheet", "by room size". It names a narrower need, fewer pages answer it, and it tells the writer what the page must say.
-- **Group before you search.** Phrases that one page would answer are one need. Search once for the group, with the wording that says the need most plainly.
+- **Group before you search.** Phrases that one page would answer are one need. Search once for the group. Identify the answer a reader expects and the product fact the writer must check. If an existing page may already answer it, include that uncertainty in the task.
 - **The narrow pages first.** Propose no overview, such as "the complete guide to", while the pages that it would lead to are not there.
 
 Choose four to six needs, and then search. Do not search to learn what a phrase means, and do not search a second wording of one need.

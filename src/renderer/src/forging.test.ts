@@ -1401,3 +1401,22 @@ describe('Beacon content wording', () => {
     ).toContain('Beacon left the files as they are');
   });
 });
+
+it('keeps empty and unfinished test runs out of the task check verdict and regression list', () => {
+  const at = '2026-12-28T04:00:00.000Z';
+  const check: Extract<Checks, { ran: true }> = {
+    ran: true,
+    at,
+    left: [],
+    steps: [
+      { name: 'test', ok: true, secs: 1, out: null, empty: true, regressions: ['sample.test.ts'] },
+    ],
+  };
+  expect(verdict(check)).toContain('No tests ran');
+  expect(amiss(check)).toBe(true);
+  expect(rows(check)).toEqual([{ name: 'test', said: 'no tests ran', state: 'left' }]);
+  expect(verdict({ ...check, steps: [], left: ['build'] })).toContain('incomplete');
+  expect(
+    verdict({ ...check, steps: [], workflow: { fingerprint: 'x', status: 'failed' } }),
+  ).toContain('workflow failed');
+});

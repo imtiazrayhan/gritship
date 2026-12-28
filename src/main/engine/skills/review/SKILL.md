@@ -5,26 +5,26 @@ description: How the second reader reads a change from Forge or Beacon with few 
 
 # The second reader
 
-Your request says what counts as wrong and sets the rules. This guide says how to read a change with little reading, and how sure to be.
-
-Whatever you list starts another run of the agent that made the change, so a finding has to be worth that run. A fault that you miss reaches the owner.
+Each finding starts another run of the agent that made the change. Report a concrete fault the agent can correct.
 
 ## Read from the change outwards
 
-The change is in your request, with the names of its files. Start there, and not with the project. Every file that you open costs the owner usage, and the fault of a change lies in the change or in what uses it.
+Start with the diff and its callers. Each file costs the owner usage.
 
 - Do not open the README, the manifest, the settings or the docs to get to know the project. Open one only when the change touches it or the task is about it.
-- Do not try the names that a project might have. Open a file when the change, a search or a line that you read names it. When your file tools have a search, use it. When they have none, follow the code: each file names what it imports, and the place where the product starts, such as its routes or its entry file, leads down to whatever uses the changed code.
+- Open files named by the change, a search or another file. Without search, follow imports from the routes or entry point.
 - Ask for several things in one step: your searches together, and then the files together.
 
 The steps:
 
-1. **The task.** Note the two or three things that "Done when" asks for.
+1. **The task.** Read every acceptance criterion, including exclusions. For each, identify a result the owner could observe. Use shared initiative goals to understand the current step and leave later steps out of the verdict.
 2. **The change.** For each of those things: which lines do it? Is a part missing? Is a file changed that the task does not need? Note every name whose meaning the change altered: a function that takes or gives something else now, a field, a route, a default, a limit, a value that was allowed before and is refused now.
 3. **Who else uses those names.** A block named "used by" in your request holds lines that a search found for some of them: begin there. For the others, one search for all of them shows it. Without one, go from where the product starts down the imports to the changed files, and see which files on the way use a changed name.
 4. **Open** what uses them and the change did not touch. Of a changed file, open the part around a change when the lines in your request do not show enough.
 
-Then answer. A change of a few lines seldom needs more than five files.
+Trace one affected caller through a normal case and a failure or boundary case. Check what reaches the owner and what stays stored. If a write fails, for instance, look at what happens when the user retries it.
+
+Match each criterion to specific evidence. A changed line can show a link destination. It cannot establish that an external site responds. A passing suite says little about a caller the suite never exercises. Where a criterion depends on an observation you cannot make, explain what is missing and mark the result uncertain. A finding requires a concrete failure.
 
 ## Where a change that passed its checks goes wrong
 

@@ -116,6 +116,47 @@ function project(mode: Mode = 'assisted') {
 }
 
 describe('Sentinel', () => {
+  it('preserves uncertain criterion evidence for the owner and refuses automatic merging', async () => {
+    const { auto, get, io, remote } = project('autonomous');
+    const criteria = [
+      {
+        criterion: task.done,
+        status: 'uncertain' as const,
+        evidence: 'Destination is outside the diff.',
+      },
+    ];
+    io.review.mockResolvedValue({ ...good, criteria });
+    await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(get().pulls[0]?.review).toMatchObject({ owner: true, criteria });
+  });
+
+  it('treats uncertain or outdated local evidence as an incomplete review', async () => {
+    if (!task.forged?.ok || !task.forged.review?.read) throw new Error('Missing fixture');
+    const { auto, get, put, remote } = project('autonomous');
+    for (const row of [
+      { criterion: task.done, status: 'uncertain' },
+      { criterion: 'A previous requirement', status: 'supported' },
+    ]) {
+      const review = { ...task.forged.review, criteria: [{ ...row, evidence: 'ui.ts' }] };
+      put('board', { tasks: [{ ...task, forged: { ...task.forged, review } }] });
+      await auto();
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(get().pulls[0]?.manual).toContain('Local review is incomplete.');
+    }
+  });
+
+  it('rejects saved reviews that omit the finding or owner flag required by the evidence', async () => {
+    const { run, get, put, folder } = project();
+    await run();
+    const state = JSON.parse(fs.readFileSync(path.join(folder, 'sentinel.json'), 'utf8'));
+    for (const status of ['failed', 'uncertain', 'invalid']) {
+      state.pulls[0].review.criteria = [{ criterion: task.done, status, evidence: 'ui.ts' }];
+      put('sentinel', state);
+      expect(get().error).toContain('sentinel.json');
+    }
+  });
+
   describe('rechecking shared failures', () => {
     const later = '2026-12-02T00:00:00.000Z';
     const failed = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];

@@ -162,6 +162,18 @@ describe('Reach', () => {
     expect(buttons(html)).toEqual(['Open the page', 'Copy', 'Run Signal now']);
   });
 
+  it('explains why a scheduled draft waits and displays the quote source without opening it', () => {
+    const source = 'https://site1.example.org/guide';
+    const html = drawn(signal([draft(1, { evidence: { status: 'missing-quote', source } })]));
+    expect(html).toContain('Signal could not confirm the quotation');
+    expect(html).toContain(source);
+    expect(html).not.toContain('href="' + source);
+    expect(html).not.toContain(CAUTION);
+    expect(buttons(html)).toContain('Open in your mail program');
+    const checked = drawn(signal([draft(1, { closed, evidence: { status: 'verified' } })]));
+    expect(checked).toContain('Signal found the address and quotation');
+  });
+
   it('shows the words of a draft as words, and never as a page or a link', () => {
     const bad = '<img src=x onerror=alert(1)><a href="https://other.example.net">x</a>';
     const html = drawn(

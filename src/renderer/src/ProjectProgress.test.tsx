@@ -76,3 +76,20 @@ it('does not suggest connections for unverified, reverted or unrelated changes',
   }
   expect(progress([task(1, 'Update navigation', work())], now).suggestion).toBeUndefined();
 });
+
+it('omits a different deployment and a failed browser workflow from the matching success counts', () => {
+  const wrong = task(
+    8,
+    'Signup',
+    work({
+      checks: { ...passed, workflow: { status: 'failed' } },
+      released: {
+        ...released,
+        commit: 'a'.repeat(40),
+        url: 'https://example.org',
+        deployment: { revision: 'b'.repeat(40), at },
+      },
+    }),
+  );
+  expect(progress([wrong], now)).toMatchObject({ tested: 0, live: 0 });
+});

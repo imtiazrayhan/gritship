@@ -1,4 +1,5 @@
 import type { Checks, Step, Task } from '../../shared/board';
+import { verified } from '../../shared/initiative';
 
 const filename = /^gritship-regression-([1-9]\d{0,14})\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
@@ -57,7 +58,17 @@ export function reproduced(checks: Checks, file: string): boolean {
 export function protectedTests(tasks: readonly Task[]) {
   return tasks.flatMap((task) => {
     const made = task.forged;
-    if (!made?.ok || !made.regression || !made.released?.ok || made.released.undo?.ok) return [];
+    if (!made?.ok || !made.regression) return [];
+    if (made.released?.ok) return made.released.undo?.ok ? [] : [made.regression];
+    // A merged PR has no release record. Keep the proof on the board even when
+    // the owner clears the checkout, but never borrow another task's test or head.
+    if (
+      verified(task) !== 'merged' ||
+      regressionId(made.regression.file) !== task.id ||
+      !made.pushed?.ok ||
+      (made.checks?.ran && made.checks.against && made.checks.against.head !== made.pushed.commit)
+    )
+      return [];
     return [made.regression];
   });
 }

@@ -932,13 +932,13 @@ export interface Live {
  */
 const READ = 200_000;
 
-/** True for a script that ended well and ran no test, although the repo has some. */
-const isEmpty = async (did: ExecResult, repo: string): Promise<boolean> =>
+/** A named test is expected even if its file is missing from the checkout. */
+const isEmpty = async (did: ExecResult, repo: string, named = false): Promise<boolean> =>
   did.code === 0 &&
   did.out.length < READ &&
   did.err.length < READ &&
   ranNone(`${did.out}\n${did.err}`) &&
-  (await hasTests(repo));
+  (named || (await hasTests(repo)));
 
 /** What a program prints that found no room on the disk. */
 const NO_ROOM = /ENOSPC|no space left on device/i;
@@ -1041,7 +1041,7 @@ export function focusedSteps(done: string) {
 /** What a run of the checks is told beside the copy. */
 export interface Asked {
   report?: boolean;
-  /** Task criteria for a Sentinel merge preview. */
+  /** Task criteria for the change or a Sentinel merge preview. */
   verify?: string;
   /** Evidence only. Never replace the task's full checks with this result. */
   focused?: boolean;
@@ -1243,10 +1243,15 @@ export async function check(
           ...((await isEmpty(did, repo)) ? { empty: true as const } : {}),
         });
         if (!ok && !alone) {
-          return { ran: true, at: now(), steps, left: scripts.slice(n + 1) };
+          return {
+            ran: true,
+            at: now(),
+            steps,
+            left: [...scripts.slice(n + 1), ...extra.map((t) => t.name)],
+          };
         }
       }
-      for (const test of extra) {
+      for (const [n, test] of extra.entries()) {
         // Only a direct Vitest invocation is known to accept a file filter.
         if (test.by !== todo.by || (test.by === 'npm' && !todo.verbose))
           return no('failed', 'Cannot confirm this test with the project’s test runner.');
@@ -1254,7 +1259,7 @@ export async function check(
         const did = await step('check', test.args, 15);
         if (did.code === 130 || halted()) return stopped();
         const ok = did.code === 0;
-        const empty = await isEmpty(did, repo);
+        const empty = await isEmpty(did, repo, true);
         steps.push({
           name: test.name,
           ok,
@@ -1262,7 +1267,8 @@ export async function check(
           out: ok ? null : said(did, repo, 15),
           ...(empty && { empty: true as const }),
         });
-        if (!ok || empty) break;
+        if (!ok || empty)
+          return { ran: true, at: now(), steps, left: extra.slice(n + 1).map((t) => t.name) };
       }
       return { ran: true, at: now(), steps, left: [] };
     };

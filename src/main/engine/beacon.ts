@@ -34,6 +34,7 @@ import {
 } from './board';
 import { withScope } from './exec';
 import { knownFor } from './forge';
+import { pageMap } from './pageMap';
 import { find, live, readers, type Io } from './profile';
 import { projectsRoot, refresh } from './project';
 import type { Suggest } from './suggest';
@@ -54,6 +55,7 @@ export function brief(
   found: readonly Looked[] = [],
   target?: Comparison & { previous?: { kind: string; event: string; clicks: number[] } },
   pages = false,
+  map = '',
 ): string {
   const code = project.repo !== null;
   const given = found.filter(({ text }) => text);
@@ -82,9 +84,23 @@ export function brief(
       pages
         ? '- Propose search improvements and useful new pages. For a new page, identify the question a visitor needs answered and cite files that establish the answer. Follow the existing publishing layout and give it an internal link. Use only product evidence. Never invent keyword data.'
         : '- Every task is a search improvement to a page that exists now, or to the sitemap or the robots file. Propose no new page, no new post and no new section.',
+      ...(code && map
+        ? [
+            '- The page map is a sample. Treat routes and reader intent as guesses. Inspect the nearest existing answer first, including pages with the same heading. Verify each claim against implementation or configuration and cite the supporting lines. Resolve conflicting facts before adding copy. Never infer that a page or fact is missing from this sample alone.',
+          ]
+        : []),
       ...(target
         ? [
             '- The Pulse data compares two consecutive weeks ending on the given date, earlier first. The page totals cover all queries. The separate figures describe a single query whose words are private. The numbers guide inspection and cannot establish cause. If previous page clicks are supplied, compare the weeks before and after that earlier change. A merge does not confirm deployment. Avoid repeating an unsuccessful edit.',
+            ...(target.previous
+              ? [
+                  target.previous.kind === 'merge'
+                    ? '- Check whether the merged copy is live before interpreting its results. Treat deployment as unknown without evidence.'
+                    : target.previous.clicks[1]! > target.previous.clicks[0]!
+                      ? '- Clicks rose after an earlier release. Keep the answer that readers already find and check for a distinct unmet need.'
+                      : '- Clicks did not rise after an earlier release. Require a different, source-backed correction before proposing another edit to this page.',
+                ]
+              : []),
             target.key.endsWith('-expand')
               ? '- Clicks grew for both the page and the private term. Expand the existing answer only if you can demonstrate a missing step, useful example or relevant internal link. Preserve accurate copy. Avoid duplicate content and filler.'
               : '- Inspect the decline in clicks or click-through rate. Refresh outdated instructions, misleading titles or incomplete answers only where the product demonstrates the problem.',
@@ -137,6 +153,7 @@ export function brief(
         ]
       : []),
     ...material(profile, board),
+    ...(code && map ? [data('page map', map)] : []),
     ...given.map(({ name, text }) => data(name, text)),
   ].join('\n\n');
 }
@@ -231,14 +248,25 @@ async function both(
   const target = searchTarget(project, folder, boardOf(project.name, at.root).tasks);
   const choice = autonomyOf(folder);
   const pages = !!project.repo && !!choice && automatic(choice, 'seo');
-  const filer: Filer =
-    target || pages
-      ? {
-          ...BEACON,
-          brief: (project, profile, board, room, hosts, today, found) =>
-            brief(project, profile, board, room, hosts, today, found, target, pages),
-        }
-      : BEACON;
+  const filer: Filer = {
+    ...BEACON,
+    // Board builds the brief after refreshing the clone. Only this repository job gets the map.
+    brief: (project, profile, board, room, hosts, today, found) =>
+      brief(
+        project,
+        profile,
+        board,
+        room,
+        hosts,
+        today,
+        found,
+        target,
+        pages,
+        project.repo && !found?.some((item) => item.strangers && item.text)
+          ? pageMap(path.join(folder, 'repo'), target?.page)
+          : '',
+      ),
+  };
   const last = await once(project, folder, { ...at, looks: site ? [site] : [] }, filer);
   // What stopped the check would stop the look as well, or the owner is busy with what it found.
   if (!last.ok || !suggest || pages) return { last, topics: null };

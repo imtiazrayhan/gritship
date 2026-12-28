@@ -4,6 +4,7 @@ import type { Decision, PullRequest, Revision, Verdict } from '../../shared/sent
 import { isEngine, isRecord } from './ask';
 import { write } from './atomic';
 import { isDate } from './board';
+import { savedCriteria } from './criteria';
 import { numbered, oid } from './sentinelGit';
 
 export interface RecordOfPull {
@@ -53,14 +54,23 @@ export function valid(value: unknown): value is Revision {
 }
 
 function verdict(v: unknown) {
+  if (!isRecord(v) || !Array.isArray(v.findings)) return false;
+  if (v.criteria !== undefined) {
+    const rows = savedCriteria(v.criteria);
+    if (
+      !rows ||
+      (!v.owner && rows.some((row) => row.status === 'uncertain')) ||
+      (!v.findings.length && rows.some((row) => row.status === 'failed'))
+    )
+      return false;
+    v.criteria = rows;
+  }
   return (
-    isRecord(v) &&
     isDate(v.at) &&
     isEngine(v.by) &&
     typeof v.summary === 'string' &&
     !!v.summary.trim() &&
     typeof v.owner === 'boolean' &&
-    Array.isArray(v.findings) &&
     v.findings.length <= 8 &&
     v.findings.every((item: unknown) => typeof item === 'string' && !!item.trim())
   );

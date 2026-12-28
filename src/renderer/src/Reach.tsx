@@ -187,7 +187,26 @@ export function Letter({
             <dt>Address from</dt>
             <dd>
               <p>{draft.page}</p>
-              {!draft.closed && (
+              {draft.evidence && (
+                <>
+                  {draft.evidence.source && <p>Quote from · {draft.evidence.source}</p>}
+                  <p className="hint">
+                    {
+                      {
+                        verified:
+                          'Signal found the address and quotation in the cited HTML. This does not confirm that the mailbox works.',
+                        'missing-address':
+                          'Signal could not find the address on the contact page. Check it before sending.',
+                        'missing-quote':
+                          'Signal could not confirm the quotation. Check the wording and source before sending.',
+                        unavailable:
+                          'Signal could not complete the source checks. Review the address and quotation before sending.',
+                      }[draft.evidence.status]
+                    }
+                  </p>
+                </>
+              )}
+              {!draft.evidence && !draft.closed && (
                 <p className="hint">
                   {draft.backlink
                     ? 'Check that the email address appears on this page before sending. Signal has not verified the address.'

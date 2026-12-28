@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Entry, Mode, Policy, Request, Sentinel } from '../../shared/sentinel';
+import { Criteria } from './Evidence';
 import { looking, type Screen } from './desk';
 import { Badge, Head, Panel, Switch } from './Parts';
 import { to } from './route';
@@ -93,6 +94,7 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
           <p>
             <strong>Sentinel</strong> · {review.summary}
           </p>
+          <Criteria rows={review.criteria} />
           {review.findings.length > 0 && (
             <ol>
               {review.findings.map((finding, index) => (
@@ -343,6 +345,7 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
                   {item.review && (
                     <div className="pull-review">
                       <p>{item.review.summary}</p>
+                      <Criteria rows={item.review.criteria} />
                       {item.review.findings.length > 0 && (
                         <ol>
                           {item.review.findings.map((finding, n) => (

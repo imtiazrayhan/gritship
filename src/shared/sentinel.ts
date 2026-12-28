@@ -1,5 +1,5 @@
 import type { EngineName } from './ai';
-import type { Worker } from './board';
+import type { CriterionReview, Worker } from './board';
 
 export type Mode = 'off' | 'review' | 'assisted' | 'autonomous';
 
@@ -37,6 +37,7 @@ export interface Verdict {
   summary: string;
   findings: string[];
   owner: boolean;
+  criteria?: CriterionReview[];
 }
 
 export interface Entry extends PullRequest {

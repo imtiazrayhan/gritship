@@ -130,6 +130,24 @@ it('leaves suppressed query rows inconclusive instead of inventing zero clicks',
 });
 
 const guide = 'https://example.com/guide';
+it('breaks ties in favor of a fresh page after a measured decline, without penalizing merges or stale data', async () => {
+  const result = (await choose()).candidate!;
+  const tied: Query = async (_start, last, dims) => {
+    const counts = last === end ? after : before;
+    return dims.length
+      ? [page, guide].map((url) => ({ keys: [url, 'new term'], ...counts }))
+      : [counts];
+  };
+  const next = async (kind: 'release' | 'merge', event = '2026-11-01') => {
+    const history = [
+      { task: 1, added: '2026-09-01', kind, event, result: { ...result, end: '2026-11-08' } },
+    ];
+    return (await followSearch(property, tied, end, { ...fresh, history }, [])).candidate?.page;
+  };
+  expect(await next('release')).toBe(guide);
+  expect(await next('merge')).toBe(page);
+  expect(await next('release', '2026-09-01')).toBe(page);
+});
 function trend(first: number, second: number, pageSecond = second): Query {
   return async (_, last, dims, filters) => {
     const old = last <= '2026-12-07';

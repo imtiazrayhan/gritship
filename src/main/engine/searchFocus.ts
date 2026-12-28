@@ -149,6 +149,7 @@ async function ranked(
   end: string,
   skip: Set<string>,
   pages: Set<string>,
+  history: Observation[],
   host?: string,
 ) {
   const get = async (last: string) => {
@@ -174,8 +175,21 @@ async function ranked(
     if (!skip.has(key))
       choices.push({ target: { page: row.page, query: row.query, key }, ...opportunity });
   }
+  // Only break ties. A decline after a release is a reason to give another page a turn,
+  // but cannot tell us that the change caused it. A merge alone says nothing about deployment.
+  const declined = new Map<string, boolean>();
+  for (const { kind, event, result } of history) {
+    if (kind === 'release' && result && end <= shift(event, 90) && !declined.has(result.page))
+      declined.set(
+        result.page,
+        result.pageAfter.clicks < result.pageBefore.clicks &&
+          result.after.clicks < result.before.clicks,
+      );
+  }
+  const order = (page: string) => (declined.get(page) ? 1 : 0);
+  choices.sort((a, b) => b.score - a.score || order(a.target.page) - order(b.target.page));
   // Bound filtered requests even when the leading pairs lack usable page totals.
-  for (const choice of choices.sort((a, b) => b.score - a.score).slice(0, 3)) {
+  for (const choice of choices.slice(0, 3)) {
     const match = await compare(query, choice.target, end, false);
     if (
       match &&
@@ -308,7 +322,7 @@ export async function followSearch(
   const next =
     pending.length >= pendingLimit || (pending.length && !host)
       ? null
-      : await ranked(property, query, end, new Set(tasks.map((t) => t.key)), pages, host);
+      : await ranked(property, query, end, new Set(tasks.map((t) => t.key)), pages, history, host);
   return {
     candidate: next ?? pending[0]?.target ?? null,
     observation,

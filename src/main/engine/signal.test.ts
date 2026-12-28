@@ -11,6 +11,7 @@ import { pacific, shift } from './searchConsole';
 import { unfit } from './agy';
 import { fits, Later, type Job } from './ask';
 import { aim, keep as tell } from './direct';
+import { stopScope } from './exec';
 import {
   addressOf,
   BODY,
@@ -141,6 +142,12 @@ const both = () => Promise.resolve(['gemini-4-neon-medium', 'claude-sonnet-5-6']
 const agyOnly = () => Promise.resolve(['gemini-4-neon-medium']);
 const now = () => noon;
 const quiet = () => {};
+const published = (body: string) => ({
+  status: 200,
+  headers: { 'content-type': 'text/html; charset=utf-8' },
+  body,
+  whole: true,
+});
 
 /** What is known of Signal after an action of the owner that must have worked. */
 const after = (marked: Marked | Sent) => {
@@ -806,13 +813,234 @@ describe('run', () => {
   it('leaves old drafts alone when scheduling new outreach and still counts the daily limit', async () => {
     const root = projects();
     const ai = tools();
-    const io = { root, models: both, ask: ai.ask, now, log: quiet, sending: true };
+    const io = {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async () => published('No contact'),
+    };
     put(root, { drafts: olds(WAITING), last: null });
     const added = await run('thing', io);
     expect(added.last).toMatchObject({ ok: true, added: 2 });
     expect(added.drafts.slice(0, WAITING).every((d) => !d.closed)).toBe(true);
     put(root, { drafts: olds(WAITING, { added: ago(1) }), last: null });
     expect((await run('thing', io)).last).toMatchObject({ ok: false, why: 'day' });
+  });
+
+  it('checks a scheduled draft against the contact and quotation pages, then clears the check on edit', async () => {
+    const root = projects();
+    const quotePage = 'https://www.site1.example.org/guide';
+    const answer = found([person(1, { quotePage }), person(2, { quotePage: person(2).page })]);
+    const ai = tools(answer);
+    const pages: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url, method) => {
+        pages.push(method + ' ' + url.href);
+        if (url.href === quotePage)
+          return published('<p>Small <b>counters</b> that&nbsp;respect visitors.</p>');
+        if (url.href === person(1).page)
+          return published('<a href="mailto:Someone&#64;site1.example.org">Contact the editor</a>');
+        return published(
+          '<p>Write to someone@site2.example.org. Small counters that respect visitors.</p>Private page text',
+        );
+      },
+    });
+    expect(signal.drafts.map((d) => d.evidence)).toEqual([
+      { status: 'verified', source: quotePage },
+      { status: 'verified' },
+    ]);
+    expect(pages.sort()).toEqual(
+      [person(1).page, person(2).page, quotePage].map((url) => 'GET ' + url).sort(),
+    );
+    expect(ai.jobs[0]?.prompt).toContain('quotePage');
+    expect(fits(ai.jobs[0]!.schema, answer)).toBeNull();
+    expect(fs.readFileSync(file(root), 'utf8')).not.toContain('Private page text');
+    const updated = after(edit('thing', 1, { subject: 'Updated', body: 'Thanks.' }, root, noon));
+    expect(updated.drafts[0]?.evidence).toBeUndefined();
+  });
+
+  it('leaves ambiguous or invented evidence for manual review without trusting an AI verdict', async () => {
+    const root = projects();
+    const ai = tools(
+      found(
+        [1, 2, 3, 4, 5].map((n) =>
+          person(n, {
+            quotePage: person(n).page,
+            evidence: { status: 'verified' },
+            ...(n === 4 ? { body: person(n).body + ' "Another made up quote".' } : {}),
+            ...(n === 5
+              ? { body: person(n).body.replace('small counters', 'invented small counters') }
+              : {}),
+          }),
+        ),
+      ),
+    );
+    const quote = person().quote;
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        const n = Number(url.hostname[4]);
+        const email = person(n).email;
+        if (n === 1)
+          return published(
+            'not' + email + ' ' + email + '.net <script>' + email + '</script>' + quote,
+          );
+        if (n === 2)
+          return published(
+            email + '<template>' + quote + '</template><div hidden><p>' + quote + '</p></div>',
+          );
+        if (n === 3) return published(email + ' Verysmall counters that respect visitors');
+        return published(email + ' ' + quote);
+      },
+    });
+    expect(signal.drafts.map((d) => d.evidence?.status)).toEqual([
+      'missing-address',
+      'missing-quote',
+      'missing-quote',
+      'missing-quote',
+      'missing-quote',
+    ]);
+    expect(after(mark('thing', 1, 'sent', root, noon)).drafts[0]?.closed?.as).toBe('sent');
+  });
+
+  it('skips unsafe and unrelated pages and treats partial, redirected and failed reads as inconclusive', async () => {
+    const root = projects();
+    const ai = tools(
+      found([
+        person(1, { quotePage: person(2).page }),
+        person(2, { page: person(2).page + '?key=1', quotePage: person(2).page }),
+        ...[3, 4, 5].map((n) => person(n, { quotePage: person(n).page })),
+      ]),
+    );
+    const pages: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        pages.push(url.href);
+        const n = Number(url.hostname[4]);
+        if (n === 5) throw new Error('Private error');
+        return {
+          ...published(person(n).email + ' ' + person(n).quote),
+          whole: n !== 3,
+          status: n === 4 ? 302 : 200,
+        };
+      },
+    });
+    expect(pages.sort()).toEqual([3, 4, 5].map((n) => person(n).page));
+    expect(signal.drafts.map((d) => d.evidence?.status)).toEqual(Array(5).fill('unavailable'));
+    expect(JSON.stringify(signal)).not.toContain('Private error');
+  });
+
+  it('does not request a second page or authorize a send after cancellation', async () => {
+    const root = projects();
+    const ai = tools(found([person(1, { quotePage: 'https://site1.example.org/guide' })]));
+    const pages: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        pages.push(url.href);
+        stopScope('thing');
+        return published(person().email + ' ' + person().quote);
+      },
+    });
+    expect(pages).toEqual([person().page]);
+    expect(signal.drafts.some((d) => d.evidence?.status === 'verified')).toBe(false);
+  });
+
+  it('never requests unsafe or previously used sources and treats non-HTML as inconclusive', async () => {
+    const root = projects();
+    put(root, { drafts: [kept(1, 1, { added: ago(100) })], last: null });
+    const ai = tools(
+      found([
+        person(1, { quotePage: person(1).page }),
+        person(2, { quotePage: 'https://site2.example.org/logout' }),
+        person(3, { quotePage: 'http://site3.example.org/about' }),
+        person(4, {
+          page: 'https://site4.local/contact',
+          email: 'someone@site4.local',
+          quotePage: 'https://site4.local/contact',
+        }),
+        person(5, { quotePage: person(5).page }),
+      ]),
+    );
+    const pages: string[] = [];
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        pages.push(url.href);
+        return {
+          ...published(person(5).email + ' ' + person(5).quote),
+          headers: { 'content-type': 'application/json' },
+        };
+      },
+    });
+    expect(pages).toEqual([person(5).page]);
+    expect(signal.drafts.slice(1).map((d) => d.evidence?.status)).toEqual(
+      Array(4).fill('unavailable'),
+    );
+    put(root, {
+      drafts: [
+        kept(1, 1, { evidence: { status: 'verified', source: 'https://site2.example.org/guide' } }),
+      ],
+      last: null,
+    });
+    expect(known('thing', root).readable).toBe(false);
+  });
+
+  it('uses recent dismissals and newly observed links without putting private details in the search job', async () => {
+    const root = projects();
+    const resource = 'https://example.org/secret-topic';
+    const article = 'https://old3.example.net/secret-article';
+    put(root, {
+      last: null,
+      drafts: [
+        ...olds(2, { kind: 'partner', closed: dismissed }),
+        old(3, {
+          resource,
+          body: resource,
+          closed: sent,
+          backlink: {
+            article,
+            before: { at: ago(100), result: 'absent' },
+            week: { at: ago(1), result: 'present' },
+          },
+        }),
+      ],
+    });
+    const ai = tools(found([]));
+    await run('thing', { root, models: both, ask: ai.ask, now, log: quiet });
+    expect(ai.jobs[0]?.prompt).toContain('The owner dismissed several partner drafts');
+    expect(ai.jobs[0]?.prompt).toContain('A new link appeared');
+    expect(ai.jobs[0]?.prompt).not.toMatch(/secret-|someone@|Hello Sam/);
   });
 
   it('adds no draft while as many wait for the owner as may wait', async () => {
@@ -2342,6 +2570,31 @@ it('offers one verified growing page to Signal, never the query or totals, and l
   await run('thing', options);
   expect(ai.jobs[2]!.prompt).not.toContain(page);
   expect(known('thing', root).drafts).toHaveLength(1);
+
+  // The same article is evidence for both the quote and the missing link. Check it only once.
+  const scheduled = async (quotePage: string) => {
+    const other = projects();
+    const calls: string[] = [];
+    for (const file of ['pulse.json', 'release.json'])
+      fs.copyFileSync(path.join(folder, file), path.join(other, 'thing', file));
+    const result = await run('thing', {
+      ...options,
+      root: other,
+      sending: true,
+      ask: tools(found([{ ...pitch(3, page), quotePage }])).ask,
+      publisher: async (url) => {
+        calls.push(url.href);
+        return published(url.href === person(3).page ? person(3).email : person(3).quote);
+      },
+    });
+    return { calls, evidence: result.drafts[0]?.evidence };
+  };
+  const article = 'https://site3.example.org/review';
+  expect(await scheduled(article)).toEqual({
+    calls: [article, person(3).page],
+    evidence: { status: 'verified', source: article },
+  });
+  expect((await scheduled(person(3).page)).evidence?.status).toBe('unavailable');
 });
 
 it('persists a new backlink then its loss without repeating checks or asking an AI', async () => {

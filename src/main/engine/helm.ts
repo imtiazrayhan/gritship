@@ -10,6 +10,8 @@ import { areas, nextArea, type Area, type Investigation } from './investigation'
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
 import type { Objective } from '../../shared/strategy';
+import { performance as agentPerformance } from './performance';
+import { usageSummary } from './usage';
 import { guidance, plan } from './strategy';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -144,7 +146,7 @@ const PART = object({
 });
 
 /** The shape of the answer: one entry for each task that Helm was asked about. */
-const shape = (classify: boolean) =>
+export const shape = (classify: boolean) =>
   object({
     tasks: {
       type: 'array',
@@ -627,7 +629,7 @@ function discovery(
   const floor = misses >= 4 ? PACE.stale : misses === 3 ? PACE.quiet : misses === 2 ? 3 : 1;
   const area = nextArea(focus, saved.scan?.area);
   return {
-    investigation: { area, ...workers, since: saved.scan?.at },
+    investigation: { area, ...workers },
     summary: {
       area,
       code: code.length,
@@ -657,7 +659,7 @@ export function pick(
   full = false,
 ): Task | null {
   const affected = affectedByCheck(tasks);
-  const fit = eligible(
+  const candidates = eligible(
     tasks,
     starts,
     kind,
@@ -665,6 +667,11 @@ export function pick(
     now,
     full,
   );
+  // A fresh P1 cannot wait behind a routine retry. Retain the normal rotation
+  // when only previously unavailable urgent jobs remain.
+  const fit = candidates.some((t) => t.priority === 'p1' && !t.forged)
+    ? candidates.filter((t) => t.priority === 'p1')
+    : candidates;
   // Alternate due repairs and new work. Within repairs the longest wait wins.
   const due = fit.filter((t) => retryable(t, starts, full, now));
   if (due.length) {
@@ -1351,7 +1358,10 @@ async function hear(
           ? 'Choose reasonable defaults for routine implementation details, split large tasks into independently testable changes and proceed without asking whenever the repository supports it.'
           : '',
         // After the rules, which these words of the owner cannot change.
-        guidance(priorities(folder, board.tasks.filter(own), profile, io.now()).strategy),
+        guidance(
+          priorities(folder, board.tasks.filter(own), profile, io.now()).strategy,
+          !alone && !!project.repo,
+        ),
         !alone && project.repo ? productContext(profile) : '',
         told(folder, 'helm'),
       ]
@@ -1709,6 +1719,7 @@ async function outreach(
     (d) => d.added === last.at && !before.drafts.some((old) => old.id === d.id),
   );
   for (const draft of fresh.slice(0, Math.min(last.added, before.limits.day))) {
+    if (draft.evidence?.status !== 'verified') continue;
     const saved = load(folder);
     if (
       ended() ||
@@ -1723,6 +1734,9 @@ async function outreach(
       !current ||
       current.closed ||
       current.tried ||
+      current.evidence?.status !== 'verified' ||
+      current.evidence.source !== draft.evidence.source ||
+      current.page !== draft.page ||
       current.added !== draft.added ||
       current.email !== draft.email ||
       current.subject !== draft.subject ||
@@ -2164,6 +2178,15 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
           .map((t) => t.id),
       }),
     ...(planned ? { strategy: planned.strategy } : {}),
+    ...(planned &&
+      tasks.some((t) => t.forged || t.firstCheck || t.closed || t.rolledBack?.length) && {
+        performance: agentPerformance(
+          tasks,
+          planned.failures,
+          now,
+          usageSummary(path.dirname(root), now).byProject[project.name],
+        ),
+      }),
     busy: going.has(folder),
     looks: on && upcoming !== null ? new Date(upcoming).toISOString() : null,
     ...(on && strained ? { strain: strained } : {}),

@@ -16,8 +16,25 @@ export interface Lesson {
     | 'stopped'
     | 'hold';
   detail: string;
+  trend?: 'improved' | 'worsened' | 'unchanged';
+}
+export interface WorkHistory {
+  id: number;
+  workflow: string;
+  result: Lesson['result'];
+  trend?: Lesson['trend'];
+  files: string[];
 }
 export interface Strategy {
+  history?: WorkHistory[];
+  observations?: {
+    task: number;
+    metric: import('./outcomes').Metric;
+    title: string;
+    event: string;
+    baseline: number;
+    after?: number;
+  }[];
   lead?: Scout;
   budget?: WeeklyBudget;
   start: string;

@@ -162,3 +162,53 @@ it('shows the active allocation, counts and the opt-out on Helm', () => {
   expect(show(true)).toContain('The next task favors exploration');
   expect(show(false)).not.toContain('Allocation since');
 });
+
+it('links the checked file history to the specific task', () => {
+  const history = [
+    { id: 8, workflow: 'account access', result: 'merged' as const, files: ['src/account.ts'] },
+  ];
+  const html = renderToStaticMarkup(
+    <HelmScreen
+      {...screen({
+        helm: { ...helm, strategy: { ...strategy, history } },
+        board: { ...board!, tasks: [task(8)] },
+      })}
+    />,
+  );
+  expect(html).toContain('Files changed in related work');
+  expect(html).toContain('account access');
+  expect(html).toContain('src/account.ts');
+});
+
+it('counts declining errors and increasing activation as favorable observations separately from experiments', () => {
+  const observations = [
+    {
+      task: 1,
+      title: 'Errors',
+      metric: 'errors' as const,
+      baseline: 10,
+      after: 5,
+      event: strategy.start,
+    },
+    {
+      task: 2,
+      title: 'First use',
+      metric: 'activation' as const,
+      baseline: 40,
+      after: 44,
+      event: strategy.start,
+    },
+    {
+      task: 3,
+      title: 'Signup',
+      metric: 'conversion' as const,
+      baseline: 52,
+      event: strategy.start,
+    },
+  ];
+  const html = renderToStaticMarkup(
+    <HelmScreen {...screen({ helm: { ...helm, strategy: { ...strategy, observations } } })} />,
+  );
+  expect(html).toContain('Metrics moving toward improvement</dt><dd>2 of 2 · 100%');
+  expect(html).not.toContain('Recent experiments won');
+});

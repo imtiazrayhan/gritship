@@ -265,11 +265,26 @@ const PLACES: Record<NonNullable<Forge['step']>, number> = {
 const YET = { text: 'Not yet', state: 'open' } as const;
 type Stands = Omit<Stage, 'name'>;
 
+// The compact changes list, progress strip and full check report must agree.
+export function checkGap(checks: Extract<Checks, { ran: true }>) {
+  if (checks.workflow?.status === 'failed') return 'Workflow failed';
+  if (checks.steps.some((step) => step.empty)) return 'No tests ran';
+  if (
+    !checks.steps.length ||
+    checks.left?.length ||
+    checks.marks ||
+    checks.workflow?.status === 'unavailable'
+  )
+    return 'Incomplete';
+}
+
 function checked(checks: Checks | undefined): Stands {
   if (!checks) return YET;
   if (failing(checks)) return { text: 'Failed', state: 'bad' };
   // What ran and counts passed. A check that fails without the change too is set aside.
   if (checks.ran) {
+    const gap = checkGap(checks);
+    if (gap) return { text: gap === 'Workflow failed' ? 'Failed' : gap, state: 'bad' };
     return {
       text: checks.steps.some((step) => step.alone) ? 'Passed in part' : 'Passed',
       state: 'done',
@@ -313,6 +328,7 @@ function pulled({ pushed, opened, released }: ChangedTask['forged']): Stands {
 function shipped(released: Released | undefined, on: boolean): Stands {
   if (!released) return on ? YET : { text: 'Off', state: 'open' };
   if (!released.ok) return { text: 'Not released', state: 'bad' };
+  if (released.test === 'unmonitored' && !released.undo) return { text: 'On main', state: 'open' };
   if (!broke(released) && released.deployment && !confirmed(released))
     return { text: released.deployment.revision ? 'Different build' : 'Unconfirmed', state: 'bad' };
   if (!broke(released)) return { text: 'Released', state: 'done' };

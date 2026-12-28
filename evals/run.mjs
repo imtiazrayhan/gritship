@@ -7,6 +7,7 @@
 //   node evals/run.mjs --start radar-model  plays the cases that you name
 //     --tool claude    choose claude, agy or codex
 //     --codex-default  compare with the model Codex picks on its own (with --tool codex)
+//     --json           output only comparison data, without the text of the jobs
 //     --bare           leaves the guides out, to see what they are worth
 //     --held           plays the cases as well that are kept for the end of a change
 /* global console, process, URL */
@@ -26,6 +27,7 @@ const { values, positionals } = parseArgs({
     bare: { type: 'boolean' },
     'codex-default': { type: 'boolean' },
     held: { type: 'boolean' },
+    json: { type: 'boolean' },
     tool: { type: 'string' },
   },
 });
@@ -45,9 +47,10 @@ const { module } = await runnerImport(fileURLToPath(new URL('evals.ts', import.m
   logLevel: 'error',
 });
 const cases = module.chosen(positionals, values.held);
-console.log(module.plan(cases));
+if (!values.json) console.log(module.plan(cases));
 if (!values.start) {
-  console.log('Nothing was started. Add --start to play them.');
+  if (values.json) console.log(JSON.stringify(module.dryRun(cases)));
+  else console.log('Nothing was started. Add --start to play them.');
   process.exit(0);
 }
 
@@ -56,6 +59,7 @@ if (!models) {
   console.error('No AI tool is ready on this Mac.');
   process.exit(1);
 }
+const results = [];
 let wrong = 0;
 const took = { input: 0, cached: 0, output: 0 };
 for (const one of cases) {
@@ -65,48 +69,32 @@ for (const one of cases) {
     process.exit(1);
   }
   const model = values['codex-default'] ? 'codex' : selected;
-  const began = Date.now();
+  const { stats, judged, error } = await module.evaluate(one, { model, bare: values.bare });
+  if (!judged?.right) wrong++;
+  results.push(stats);
   const tokens = { input: 0, cached: 0, output: 0 };
   let missing = 0;
-  const how = {
-    model,
-    bare: values.bare,
-    onUsage: (usage) => {
-      if (!usage) missing++;
-      for (const kind of Object.keys(took)) {
-        tokens[kind] += usage?.[kind] ?? 0;
-        took[kind] += usage?.[kind] ?? 0;
-      }
-    },
-  };
-  try {
-    const { right, runs } = await module.judge(() => module.play(one, how));
-    if (!right) wrong++;
+  for (const trial of stats.trials) {
+    missing += trial.missingUsage;
+    for (const key of Object.keys(tokens)) {
+      tokens[key] += trial.tokens?.[key] ?? 0;
+      took[key] += trial.tokens?.[key] ?? 0;
+    }
+  }
+  if (values.json) continue;
+  if (judged) {
+    const { right, runs } = judged;
     const good = runs.filter((run) => !run.length).length;
     console.log(`${one.name}, ${model}: ${right ? 'right' : 'wrong'}, ${good} of ${runs.length}`);
     for (const said of new Set(runs.flat())) console.log(`  ${said}`);
-  } catch (error) {
-    // A tool that did not answer says nothing about the guide.
-    wrong++;
-    console.log(`${one.name}, ${model}: not judged. ${error.message}`);
-  } finally {
-    const time = ((Date.now() - began) / 1000).toFixed(1);
-    const unknown = missing ? ', usage unavailable for ' + missing + ' runs' : '';
-    console.log(
-      '  ' +
-        one.models +
-        ', ' +
-        time +
-        's, ' +
-        tokens.input +
-        ' tokens in, ' +
-        tokens.cached +
-        ' cached, ' +
-        tokens.output +
-        ' out' +
-        unknown,
-    );
-  }
+  } else console.log(`${one.name}, ${model}: not judged. ${error}`);
+  const time = (stats.trials.reduce((sum, t) => sum + t.elapsedMs, 0) / 1000).toFixed(1);
+  const unknown = missing ? ', usage unavailable for ' + missing + ' runs' : '';
+  console.log(
+    `  ${one.models}, ${time}s, ${tokens.input} tokens in, ${tokens.cached} cached, ${tokens.output} out${unknown}`,
+  );
 }
-console.log(`${took.input} tokens in, ${took.cached} cached, ${took.output} out.`);
-process.exit(wrong ? 1 : 0);
+if (values.json)
+  console.log(JSON.stringify({ version: 1, dryRun: false, bare: !!values.bare, results }));
+else console.log(`${took.input} tokens in, ${took.cached} cached, ${took.output} out.`);
+process.exitCode = wrong ? 1 : 0;

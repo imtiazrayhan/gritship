@@ -25,6 +25,7 @@ import type { DRAFTS } from './route';
 /** What the screen knows at the moment when it speaks of Signal. */
 export interface Now {
   signal: Signal;
+  scheduledSender?: boolean;
   ai: AiState;
   /** True while Signal runs. */
   atWork: boolean;
@@ -46,11 +47,11 @@ export const ABOUT =
 
 /** The same, for a user who connected Gmail or Resend. */
 export const ABOUT_CONNECTED =
-  'Signal finds people who are worth one email about the product, and writes a draft for each. GritShip sends a draft through your mail connection only after you press two buttons for it. You can also send it from your own mail program, and then you say so here.';
+  'Signal finds people who are worth one email about the product and writes a draft for each. Send a draft through your connection or use your mail program and mark it sent here. If you enable scheduled sending, Signal checks the address and quotation before the app sends a new draft.';
 
-/** Said on every draft that waits. Only the user can look: GritShip opens no page of a draft. */
+/** For drafts without a current source check. */
 export const CAUTION =
-  'GritShip did not open this page and did not test the address. Look at the page before you send, and check that the address is there.';
+  'Check the address on the contact page and confirm the quotation before sending. GritShip did not test the mailbox.';
 
 /** Said with the two buttons that close a draft. */
 export const FINAL =
@@ -116,7 +117,9 @@ export function halt({
 }
 
 /** What a run does, said before the user starts one. `room` is the number of drafts that it may add. */
-export function pledge(room: number, limits: Limits): string {
+export function pledge(room: number, limits: Limits, scheduledSender = false): string {
+  if (scheduledSender)
+    return `A manual run uses Claude Code to search the web and adds at most ${count(room)} for review. Scheduled runs can send new drafts through the selected account. Signal proposes each person once and writes at most ${limits.day} drafts a day.`;
   return `Signal has Claude Code search the web and read pages, and adds at most ${count(room)} to the list. A run sends nothing, and nobody is proposed twice. Signal adds at most ${limits.day} drafts in a day, and none while ${limits.waiting} wait for you. A run works on your Claude plan and can take a few minutes.`;
 }
 
@@ -386,7 +389,10 @@ export function told(now: Now, zone?: string): Line[] {
   }
   if (fault) said.push({ text: fault, problem: true });
   if (!atWork) {
-    said.push({ text: halt(now) ?? pledge(signal.room, signal.limits), problem: false });
+    said.push({
+      text: halt(now) ?? pledge(signal.room, signal.limits, now.scheduledSender),
+      problem: false,
+    });
   }
   return said;
 }
@@ -412,7 +418,11 @@ export function aside(now: Now, zone?: string): Line[] {
  * The numbers of Signal. There are none when its record cannot be read: a 0 would be untrue.
  * `midnight` is the moment at which the day began.
  */
-export function numbers({ drafts, limits, readable }: Signal, midnight: number): Stat[] {
+export function numbers(
+  { drafts, limits, readable }: Signal,
+  midnight: number,
+  scheduledSender = false,
+): Stat[] {
   if (!readable) return [];
   const resources = drafts.filter((draft) => draft.resource);
   const checked = resources.flatMap((d) => {
@@ -429,8 +439,10 @@ export function numbers({ drafts, limits, readable }: Signal, midnight: number):
     {
       name: 'Drafts waiting for you',
       value: drafts.length - closed.length,
-      of: limits.waiting,
-      words: `Signal stops writing at ${limits.waiting}`,
+      of: scheduledSender ? undefined : limits.waiting,
+      words: scheduledSender
+        ? `Manual runs stop at ${limits.waiting}`
+        : `Signal stops writing at ${limits.waiting}`,
     },
     {
       name: 'Written today',

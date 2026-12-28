@@ -4,6 +4,7 @@ import { repairedAt } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { focusedSteps } from './check';
+import { supported } from './criteria';
 import { atWork, branchOf } from './forge';
 import { load as activity } from './log';
 import { stateOf } from './release';
@@ -237,7 +238,8 @@ export function entry(
       blockers.push('Local checks are incomplete or failing.');
     const read =
       made.review?.read && made.review.then === 'fixed' ? made.review.again : made.review;
-    if (!read?.read || read.found.length || !read.tree) manual.push('Local review is incomplete.');
+    if (!read?.read || read.found.length || !read.tree || !supported(task, read.criteria))
+      manual.push('Local review is incomplete.');
     // Deployment settings apply only to the merge. An eligible branch correction
     // still requires a complete local reading and a non-sensitive Sentinel review.
     const reread = rechecked && saved.reviewedChecks !== checks?.at;

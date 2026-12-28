@@ -5,11 +5,9 @@ description: Where the searches and the fetched pages of Signal end without a ma
 
 # Signal
 
-Your request sets the rules for a person and for the mail, and they hold. This guide says where the work of such a job is lost, and what a draft most often gets wrong.
-
 ## Where the work is lost
 
-Each search and each page that you fetch costs the owner the same, whether a mail comes of it or not. In most jobs more than half of the pages end without a mail. These are the reasons, and what to do about each.
+Many searches end without a draft. Save the owner's time by spotting these cases early.
 
 - **A partner without a reason.** A mail to a partner rests on what makes the two products fit, and you may say of the product only what the block "product" says. When the block names nothing that the product works with, such a mail can only ask to talk, and nobody answers that. Then spend your searches on people who could link, and take a partner only when a page that you fetched anyway leads you to one.
 - **A site that cannot give you an address.** Your request takes an address only at the site's own name. A page on a name that many people share can never give one: github.io, substack.com, medium.com, wordpress.com, blogspot.com and their like. Pass over these in the results. Pass over as well a marketplace, a directory, a social network, a forum, an app store, and the page of a product that does the same job as this one.
@@ -19,6 +17,7 @@ Each search and each page that you fetch costs the owner the same, whether a mai
 
 ## What a draft most often gets wrong
 
+- **The two sources.** Keep the contact page and the page you quote side by side. Copy a short passage that still means the same thing in context. A search snippet, a caption added by a search engine or a paraphrase can look like the original. Read the page itself. Skip a publisher who asks people to avoid offers or use a form.
 - **Why this person.** Say one thing that your first fetch of the page told you: what it compares, how it chooses, whom it is for. That costs no search and no page, and it is what makes the mail differ from one that could go to anyone. A site that fits stays in when its page gives you little to say: then name the page and what it lists.
 - **The same mail again.** Drafts of one run that share an opening read like a mailing. Begin each one from its own page.
 - **The ask.** One question that a yes or a no answers, about one small thing: a line in their list, a mention where it helps their readers, a look at the product when the page is next brought up to date. "Would it fit under 'Planning'?"

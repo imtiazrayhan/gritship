@@ -2,6 +2,7 @@ import type { FormEvent } from 'react';
 import type { Priority, TaskKind } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { affectedByCheck } from '../../shared/repairs';
+import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
 import { standing, steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
@@ -334,6 +335,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                   <label htmlFor="edit-done">Done when</label>
                   <textarea
                     id="edit-done"
+                    placeholder="Put each requirement on a separate line."
                     rows={2}
                     maxLength={1200}
                     value={done}
@@ -459,6 +461,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                       </div>
                     )}
                   </dl>
+                  {!task.outside && <Evidence task={task} strategy={helm?.strategy} />}
                   <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
                 </div>
               )}

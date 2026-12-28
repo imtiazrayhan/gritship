@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { invented } from './places';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { invented, locations, sourceBytes } from './places';
 
 const files = [
   'README.md',
@@ -9,6 +12,62 @@ const files = [
   'src/routes/+page.svelte',
   'src/routes/users.$id.tsx',
 ];
+
+describe('repository evidence', () => {
+  const roots: string[] = [];
+  function source() {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gritship-places-')));
+    roots.push(dir);
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, 'main.ts'), 'first\nsecond\n');
+    return { dir, repo };
+  }
+  afterEach(() => {
+    for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it('reads only small regular text files within the given directory', () => {
+    const { dir, repo } = source();
+    fs.writeFileSync(path.join(dir, 'outside.ts'), 'private');
+    fs.symlinkSync(dir, path.join(repo, 'parent'));
+    fs.writeFileSync(path.join(repo, '.env.local'), 'private');
+    fs.writeFileSync(path.join(repo, 'binary.ts'), '\x00');
+    fs.writeFileSync(path.join(repo, 'invalid.ts'), Buffer.from([0xff, 0xfe]));
+    for (const file of [
+      'invalid.ts',
+      '.env.local',
+      'binary.ts',
+      'parent/outside.ts',
+      '../outside.ts',
+      'parent',
+      './main.ts',
+    ]) {
+      expect(sourceBytes(repo, file, 100)).toBeNull();
+    }
+    expect(sourceBytes(repo, 'main.ts', 5)).toBeNull();
+    expect(sourceBytes(repo, 'main.ts', 100)?.toString()).toBe('first\nsecond\n');
+  });
+
+  it('checks ranges, reversed or zero lines and repeated citations separately', () => {
+    const { repo } = source();
+    const files = locations(repo)!;
+    expect(files.verified('Line 2 of MAIN.ts.', true)).toBe(true);
+    expect(files.verified('main.ts#L1-L2.')).toBe(true);
+    for (const text of [
+      'main.ts:0',
+      'main.ts#L1-L3',
+      'main.ts:2-1',
+      'main.ts:1 and main.ts:3',
+      'main.ts:1 and leaf.ts:2',
+      'main.ts:1 and lines 2 to 8 of main.ts.',
+      'main.ts:1 and main.ts lines 2, 7',
+    ]) {
+      expect(files.verified(text)).toBe(false);
+    }
+    expect(files.verified('No missing.ts supplied.')).toBe(true);
+    expect(files.verified('No missing.ts supplied.', true)).toBe(false);
+  });
+});
 
 describe('the files that a finding names and that the repo does not have', () => {
   it.each([

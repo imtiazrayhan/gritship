@@ -84,7 +84,7 @@ function askedOf(
   const profile = profileOf(folder);
   if (!profile) throw new Error('GritShip has not read this project yet.');
   // The date is in the request. A new day alone is nothing new to find.
-  const { prompt } = request(
+  const { prompt, queue } = request(
     project,
     folder,
     profile,
@@ -95,7 +95,8 @@ function askedOf(
     investigation,
   );
   // The guide that goes with the request is a new one after an update of the app.
-  return nameOf([prompt, skill('radar')]);
+  // An incomplete review needs another look even when its question is unchanged.
+  return nameOf([prompt, skill('radar'), queue.map(({ revision, retry }) => [revision, retry])]);
 }
 
 /** True where Radar reads the repo alone, and what GritShip looks up for it. */
@@ -133,13 +134,21 @@ export async function radar(name: unknown, io: Partial<Io & Given> = {}): Promis
       },
     ],
     ask: async (job) => {
-      if (readsRepo(project, folder)) {
+      const clone = path.join(folder, 'repo');
+      const head = project?.repo ? await inClone(clone, ['rev-parse', 'HEAD']) : null;
+      if (head?.code === 0 && readsRepo(project, folder)) {
         // In the same step as the request was made: the owner can close a task while the AI works.
         const asked = askedOf(project, folder, root, io.investigation);
-        const head = await inClone(path.join(folder, 'repo'), ['rev-parse', 'HEAD']);
-        if (head.code === 0) read = { commit: head.out.trim(), asked, found: foundOf(found) };
+        read = { commit: head.out.trim(), asked, found: foundOf(found) };
       }
-      return ask(job);
+      const answer = await ask(job);
+      // Another worker may have refreshed the shared clone during the scan.
+      if (head?.code === 0) {
+        const now = await inClone(clone, ['rev-parse', 'HEAD']);
+        if (now.code !== 0 || now.out !== head.out)
+          throw new Error('The repository changed while Radar was reading it. Run Radar again.');
+      }
+      return answer;
     },
   });
   // Another run that went on already has none of this.

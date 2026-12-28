@@ -90,7 +90,9 @@ function projects({ read = true } = {}) {
     if (read) fs.writeFileSync(path.join(root, name, 'profile.json'), JSON.stringify(profile()));
   };
   put('thing', { repo: 'https://github.com/owner/thing', site: null });
-  fs.mkdirSync(path.join(root, 'thing', 'repo'));
+  const src = path.join(root, 'thing', 'repo', 'src');
+  fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, 'Footer.tsx'), '\n'.repeat(11) + '<a href="/doc">Docs</a>\n');
   put('example.com', { repo: null, site: 'https://www.example.com/shop' });
   return root;
 }
@@ -241,7 +243,222 @@ afterEach(() => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+describe('Radar initiative follow-up', () => {
+  const at = done.at;
+  const commit = 'a'.repeat(40);
+  const shipped = (release: boolean) =>
+    change({
+      pushed: { ok: true, at, base: 'main', commit },
+      ...(release
+        ? { released: { ok: true, at, base: 'main', commit, test: 'unmonitored', url: '' } }
+        : { opened: { ok: true, at, number: 3, end: { as: 'merged', at } } }),
+      checks: { ran: true, at, left: [], steps: [{ name: 'test', ok: true, secs: 2, out: null }] },
+    });
+  const group = (id: number, release = false) => [
+    old(id, {
+      closed: done,
+      forged: shipped(false),
+      initiative: { title: 'Journey ' + id, acceptance: 'Verify flow ' + id, steps: [id, id + 1] },
+    }),
+    old(id + 1, { closed: done, forged: shipped(release) }),
+  ];
+  const evidence = 'signup.ts:1 confirms the saved account.';
+  const met = (task: number) => ({ task, state: 'met', evidence });
+  function setup(tasks: Task[]) {
+    const root = projects();
+    fs.writeFileSync(path.join(root, 'thing', 'repo', 'signup.ts'), 'confirm(account);\n');
+    putBoard(root, { tasks, last: null });
+    const scan = async (reviews: unknown, since?: string, during = () => {}) => {
+      const ai = tools({ ...found([]), reviews });
+      const board = await run('thing', {
+        root,
+        models: both,
+        refresh: git().refresh,
+        ask: (job) => {
+          during();
+          return ai.ask(job);
+        },
+        investigation: { area: 'Product', code: true, content: true, since },
+      });
+      return { board, job: ai.jobs[0], prompt: ai.jobs[0]?.prompt };
+    };
+    return { root, scan };
+  }
+
+  it('checks unmonitored pushes as repository work and persists the assessment once', async () => {
+    const { root, scan } = setup(group(1, true));
+    const first = await scan([met(1)]);
+    expect(first.prompt).toContain('Verify flow 1');
+    expect(first.prompt).toContain('Do not infer live results.');
+    expect(first.job?.schema.properties?.reviews).toBeDefined();
+    const review = known('thing', root).tasks[0]?.initiative?.review;
+    expect(review).toMatchObject({ state: 'met', at: date, evidence });
+    expect((await scan([])).prompt).not.toContain('Verify flow 1');
+    const next = after(edit('thing', 2, { done: 'A revised criterion.' }, root));
+    expect(next.tasks[0]?.initiative?.review).toBeUndefined();
+    expect((await scan([])).prompt).toContain('Verify flow 1');
+  });
+
+  it('preserves overflow across a later scan and retries incomplete answers after unseen goals', async () => {
+    const { root, scan } = setup([1, 3, 5, 7].flatMap((id) => group(id)));
+    const first = await scan([
+      met(1),
+      { ...met(3), state: 'unmet' },
+      { ...met(5), state: 'incomplete' },
+    ]);
+    expect(first.prompt).not.toContain('Verify flow 7');
+    expect(
+      known('thing', root).tasks.flatMap((t) => (t.initiative ? [t.initiative.review?.state] : [])),
+    ).toEqual(['met', 'unmet', 'incomplete', 'pending']);
+    const next = await scan([met(7), met(5)], first.board.last?.at);
+    expect(next.prompt).toContain('Verify flow 7');
+    expect(next.prompt).toContain('Verify flow 5');
+    expect(next.prompt).not.toContain('Verify flow 1');
+    expect(next.prompt!.indexOf('Verify flow 7')).toBeLessThan(
+      next.prompt!.indexOf('Verify flow 5'),
+    );
+    expect((await scan([])).prompt).not.toContain('completed initiatives');
+  });
+
+  it('retries omitted, contradictory and ungrounded answers and drops stale ones', async () => {
+    const { root, scan } = setup(group(1));
+    for (const answers of [
+      [],
+      [met(3)],
+      [met(1), met(1)],
+      [{ ...met(1), evidence: 'signup.ts:99' }],
+      [{ ...met(1), evidence: 'signup.ts:1' }],
+      [{ ...met(1), evidence: 'Looks fine.' }],
+    ]) {
+      const { board, prompt } = await scan(answers);
+      expect(prompt).toContain('Verify flow 1');
+      expect(board.tasks[0]?.initiative?.review?.state).toBe('incomplete');
+    }
+    const changed = await scan([met(1)], undefined, () =>
+      putBoard(root, { tasks: [group(1)[0], old(2, { closed: done })], last: null }),
+    );
+    expect(changed.board.tasks[0]?.initiative?.review).toBeUndefined();
+    expect((await scan([])).prompt).not.toContain('Verify flow 1');
+  });
+
+  it('never accepts a review through the edit form', () => {
+    const { root } = setup([old(1), old(2)]);
+    const initiative = { ...group(1)[0]!.initiative!, review: { ...met(1), at, revision: commit } };
+    const created = after(edit('thing', 1, { initiative }, root));
+    expect(created.tasks[0]?.initiative?.review).toBeUndefined();
+  });
+
+  it('retries an interrupted investigation during the next trusted manual scan', async () => {
+    const { root } = setup(group(1));
+    const manual = (ask: ReturnType<typeof tools>['ask']) =>
+      run('thing', { root, models: both, refresh: git().refresh, ask });
+    const stopped = await manual(tools(new Error('interrupted')).ask);
+    expect(stopped.last?.ok).toBe(false);
+    expect(stopped.tasks[0]?.initiative?.review).toBeUndefined();
+    const ai = tools({ ...found([]), reviews: [met(1)] });
+    const board = await manual(ai.ask);
+    expect(ai.jobs[0]?.prompt).toContain('Verify flow 1');
+    expect(board.tasks[0]?.initiative?.review?.state).toBe('met');
+  });
+
+  it('does not let a later scan overwrite an assessment made while it was running', async () => {
+    const { root, scan } = setup(group(1));
+    const first = await scan([met(1)]);
+    putBoard(root, { tasks: group(1), last: null });
+    const stale = await scan([{ ...met(1), state: 'unmet' }], undefined, () =>
+      putBoard(root, { tasks: first.board.tasks, last: first.board.last }),
+    );
+    expect(stale.board.tasks[0]?.initiative?.review).toEqual(
+      first.board.tasks[0]?.initiative?.review,
+    );
+  });
+});
+
 describe('run', () => {
+  it('asks for an end-to-end trace and holds defects that give no reachable location', async () => {
+    const root = projects();
+    fs.writeFileSync(path.join(root, 'thing', 'repo', 'README.md'), 'Sign up here.\n');
+    const ai = tools(
+      found([{ ...link(), kind: 'code', defect: true, evidence: 'The page is broken.' }]),
+    );
+    const result = await run('thing', { root, models: both, refresh: git().refresh, ask: ai.ask });
+    expect(result.tasks[0]?.auto).toBe(false);
+    expect(ai.jobs[0]?.prompt).toContain('entry point');
+    expect(ai.jobs[0]?.prompt).toContain('file:line');
+  });
+  it('never assigns a defect when the clone gives no evidence at all', async () => {
+    const root = projects();
+    fs.rmSync(path.join(root, 'thing', 'repo', 'src'), { recursive: true, force: true });
+    const { ask } = tools(found([{ ...link(), kind: 'code', defect: true }]));
+    const result = await run('thing', { root, models: both, refresh: git().refresh, ask });
+    expect(result.tasks[0]?.auto).toBe(false);
+  });
+  it.each(['why', 'evidence', 'todo', 'done'])(
+    'withholds automatic work missing %s',
+    async (field) => {
+      const root = projects();
+      const { ask } = tools(found([{ ...link(), [field]: ' \u200B ' }]));
+      const result = await run('thing', { root, models: both, refresh: git().refresh, ask });
+      expect(result.tasks[0]?.auto).toBe(false);
+      expect(known('thing', root).tasks[0]?.auto).toBe(false);
+    },
+  );
+
+  it('holds empty promises and checks every file and line before assigning a task', async () => {
+    const root = projects();
+    const dir = path.join(root, 'thing', 'repo');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'Footer.tsx'), 'first\nsecond\n');
+    const task = (title: string, evidence: string) => ({ ...link(), title, key: title, evidence });
+    const { ask } = tools(
+      found([
+        task('Missing', 'src/Footer.tsx:1 and src/Other.tsx:1 disagree.'),
+        task('Range', 'src/Footer.tsx:1 and src/Footer.tsx:3 disagree.'),
+        task('Overflow', 'Lines 1 to 900 of src/Footer.tsx do nothing.'),
+        { ...task('Vague', 'src/Footer.tsx:2 does nothing.'), done: 'Works.' },
+        task('Valid', 'src/Footer.tsx:1 and Footer.tsx#L2 disagree.'),
+      ]),
+    );
+    const result = await run('thing', { root, models: both, refresh: git().refresh, ask });
+    expect(result.tasks.filter((t) => t.auto).map((t) => t.title)).toEqual(['Valid']);
+  });
+
+  it.each([
+    ['why', 'n/a'],
+    ['todo', 'Fix'],
+    ['evidence', '?'],
+    ['done', 'OK.'],
+  ])('rejects a placeholder for %s', async (field, value) => {
+    const root = projects();
+    const { ask } = tools(found([{ ...link(), [field]: value }]));
+    const result = await run('thing', { root, models: both, refresh: git().refresh, ask });
+    expect(result.tasks[0]?.auto).toBe(false);
+  });
+
+  it('never follows links or ambiguous filenames to verify an automatic task', async () => {
+    const root = projects();
+    const dir = path.join(root, 'thing', 'repo');
+    const outside = path.join(root, 'thing', 'external.ts');
+    fs.writeFileSync(outside, 'private\n');
+    fs.symlinkSync(outside, path.join(dir, 'linked.ts'));
+    fs.linkSync(outside, path.join(dir, 'hard.ts'));
+    for (const name of ['one', 'two']) {
+      fs.mkdirSync(path.join(dir, name));
+      fs.writeFileSync(path.join(dir, name, 'item.ts'), 'export const name = 1;\n');
+    }
+    const items = ['linked.ts', 'hard.ts', 'item.ts', '../external.ts', 'one/item.ts'].map(
+      (file, i) => ({
+        ...link(),
+        title: ['Link', 'Hardlink', 'Ambiguous', 'Traversal', 'Good'][i],
+        key: 'entry-' + i,
+        evidence: file + ':1 needs a new label.',
+      }),
+    );
+    const { ask } = tools(found(items));
+    const result = await run('thing', { root, models: both, refresh: git().refresh, ask });
+    expect(result.tasks.filter((t) => t.auto).map((t) => t.title)).toEqual(['Good']);
+  });
+
   it('asks for a final check of the shared goal only after all steps have shipped and passed checks', async () => {
     const root = projects();
     const at = done.at;
@@ -741,6 +958,7 @@ describe('run', () => {
   it('keeps no secret that the agent read in the product', async () => {
     const root = projects();
     const key = ['sk', 'live', 'abcdefgh12345678ijklmnop'].join('_');
+    fs.writeFileSync(path.join(root, 'thing', 'repo', 'src', 'pay.ts'), '\n\n\nexample\n');
     const evidence = `src/pay.ts, line 4, holds the key ${key}.`;
     const ai = tools({ tasks: [{ ...link(), evidence }], summary: `One key: ${key}` });
 
@@ -4011,4 +4229,14 @@ it('allows exactly one managed experiment without asking Radar to classify a hyp
   expect(ai.jobs[0]?.prompt).not.toContain('Never propose an A/B test');
   expect(ai.jobs[0]?.prompt).toContain('defect=false');
   expect(board.tasks.map((t) => t.key)).toEqual([flag]);
+});
+
+it('leaves a claimed source line for review even if the refreshed checkout is empty', async () => {
+  const root = projects();
+  const repo = path.join(root, 'thing', 'repo');
+  fs.rmSync(repo, { recursive: true });
+  fs.mkdirSync(repo);
+  const { ask } = tools(found([link()]));
+  const board = await run('thing', { root, models: both, refresh: git().refresh, ask });
+  expect(board.tasks[0]?.auto).toBe(false);
 });

@@ -89,7 +89,7 @@ export function DraftsScreen({
           state.facts.helm?.autonomy?.sender
             ? 'Signal sends new scheduled drafts from ' +
               state.facts.helm.autonomy.sender.address +
-              ' while connected. Review any drafts left here.'
+              ' after checking the address and quotation. Review any drafts left here.'
             : 'Signal writes a draft for each person. You send it.'
         }
       />

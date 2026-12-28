@@ -1,6 +1,15 @@
 import type { Draft, LinkCheck } from '../../shared/signal';
 import { pieces } from './html';
-import type { Get } from './seo';
+import type { Answer, Get } from './seo';
+
+export function publisherHtml(response: Answer): string | null {
+  return response.status === 200 &&
+    response.whole &&
+    response.body.trim() &&
+    /^text\/html(?:;|$)/i.test(response.headers['content-type'] ?? '')
+    ? response.body
+    : null;
+}
 
 export async function inspectLink(
   article: string,
@@ -13,17 +22,11 @@ export async function inspectLink(
     result: value,
   });
   try {
-    const response = await get(new URL(article), 'GET', AbortSignal.timeout(6000));
-    if (
-      response.status !== 200 ||
-      !response.whole ||
-      !response.body.trim() ||
-      !/^text\/html(?:;|$)/i.test(response.headers['content-type'] ?? '')
-    )
-      return result('unknown');
+    const html = publisherHtml(await get(new URL(article), 'GET', AbortSignal.timeout(6000)));
+    if (!html) return result('unknown');
     let inert = 0;
     let base: string | undefined;
-    for (const part of pieces(response.body)) {
+    for (const part of pieces(html)) {
       if (part.kind === 'words') continue;
       if (['template', 'noscript', 'xmp'].includes(part.name)) {
         inert = Math.max(0, inert + (part.kind === 'open' ? 1 : -1));

@@ -437,6 +437,20 @@ describe('project automation', () => {
     expect(pick(tasks.slice(1), [{ task: 2, at: ago(0) }], 'code', [], noon, true)).toBeNull();
   });
 
+  it('starts a fresh urgent task before a routine retry without bypassing approval', () => {
+    const retry = old(1, {
+      priority: 'p3',
+      auto: true,
+      forged: { ok: false, why: 'empty', at: ago(2), detail: null },
+    });
+    const urgent = old(2, { priority: 'p1', auto: true });
+    const starts = [{ task: 1, at: ago(3), ended: true as const }];
+    const next = (task: Task) => pick([retry, task], starts, 'code', [1, 2], noon, true);
+    expect(next(urgent)?.id).toBe(2);
+    expect(next({ ...urgent, approval: true })?.id).toBe(1);
+    expect(next({ ...urgent, outside: { able: true } })?.id).toBe(1);
+  });
+
   it('does not let a backlog of stalled cards stop new discovery in full mode', () => {
     const root = projects();
     put(root, 'autonomy', { mode: 'full' });
@@ -2896,7 +2910,7 @@ describe('round with Beacon and Signal', () => {
     put(root, 'helm', { on: true, beacon: true, signal: true, rounds: [], ...helm });
   };
 
-  it.each(['send', 'disconnect', 'revoke', 'manual', 'edited'])(
+  it.each(['send', 'disconnect', 'revoke', 'manual', 'edited', 'unverified', 'missing'])(
     'sends only new unattended drafts through the selected account (%s)',
     async (how) => {
       const root = projects();
@@ -2909,7 +2923,22 @@ describe('round with Beacon and Signal', () => {
         now,
         signal: async () => {
           put(root, 'signal', {
-            drafts: [draft(1), ...drafts(3, { added: ago(0) }, 2)],
+            drafts: [
+              draft(1),
+              ...drafts(
+                3,
+                {
+                  added: ago(0),
+                  ...(how !== 'missing' && {
+                    evidence: {
+                      status:
+                        how === 'unverified' ? ('missing-address' as const) : ('verified' as const),
+                    },
+                  }),
+                },
+                2,
+              ),
+            ],
             last: { ...soughtAt(0), added: 3 },
           });
           return signalOf('thing', root);

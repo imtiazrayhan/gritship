@@ -153,3 +153,24 @@ it('offers fixes to the right worker for the linked task and escapes findings', 
   expect(html).not.toContain('Squash and merge');
   expect(draw({ mode: 'review' }, row)).not.toContain('Send to Beacon');
 });
+
+it('shows the per-requirement evidence as text beside the Sentinel review', () => {
+  const html = draw(
+    {},
+    {
+      review: {
+        ...pr.review!,
+        criteria: [
+          {
+            criterion: 'Survives refresh',
+            status: 'uncertain',
+            evidence: 'Missing <reload> check.',
+          },
+        ],
+      },
+    },
+  );
+  expect(html).toContain('Reviewer assessment · 0 of 1 supported');
+  expect(html).toContain('Survives refresh');
+  expect(html).toContain('Missing &lt;reload&gt; check.');
+});
