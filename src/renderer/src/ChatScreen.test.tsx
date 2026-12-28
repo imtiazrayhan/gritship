@@ -67,6 +67,29 @@ const led = (what: object, who: unknown = 'radar', known: object = {}) =>
   drawn(chat([you('13:02', 'Do it'), agent('13:03', 'Yes.', { led: what })], { who }), known);
 
 describe('ChatScreen', () => {
+  it('credits the speakers, their actions and their directions in a shared conversation', () => {
+    const team = chat(
+      [
+        you('13:02', 'Any news?'),
+        agent('13:03', 'Checking.', { who: 'signal', led: { did: 'ran', cut: true } }),
+        agent('13:04', 'Read the guide.', { who: { id: 2, name: 'Docs' } }),
+      ],
+      { who: 'team' },
+    );
+    const directions = [
+      { id: 1, who: 'all', text: 'Keep it short.', at: at(24) },
+      { id: 2, who: 2, text: 'Cite the docs.', at: at(24) },
+      { id: 3, who: 'forge', text: 'Check the build.', at: at(24) },
+    ];
+    const html = drawn(team, { chats: { chats: [team], directions, readable: true, limits } });
+    expect(html).toContain('Team Chat</h1>');
+    expect(html).toContain('href="#/p/thing/agents/signal">Show Signal</a>');
+    expect(html).toContain('For Docs, ');
+    expect(html).toContain('For all agents, ');
+    expect(html).not.toContain('Check the build.');
+    expect(html).toContain('aria-label="Message to Team Chat"');
+  });
+
   it('is called by its agent, says when it began, and leads back to the chats', () => {
     const html = drawn(chat([you('13:02', 'How?')]));
     expect(html).toContain('<a class="back" href="#/p/thing/chats">');
@@ -154,6 +177,16 @@ describe('ChatScreen', () => {
       expect(drawn({ ...planned, answering: true })).toContain(
         'disabled="">Approve and add 2 tasks',
       );
+    });
+
+    it('offers review of the latest Helm proposal in Team Chat', () => {
+      const html = drawn({
+        ...planned,
+        who: 'team',
+        messages: planned.messages.map((m) => ({ ...m, who: 'helm' })),
+      });
+      expect(html).toContain('Review proposal · 2 tasks');
+      expect(html).toContain('Feature planning');
     });
 
     it('links approved work, and leaves no decision buttons after either choice', () => {

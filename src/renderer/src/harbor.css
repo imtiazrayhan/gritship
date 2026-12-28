@@ -772,8 +772,8 @@
   overflow: hidden;
 }
 .chartroom .ask .past {
-  flex: 1;
-  max-height: calc(100vh - 410px);
+  flex: 1 1 0;
+  max-height: none;
   min-height: 190px;
 }
 .chartroom:has(.past) .write {
@@ -783,7 +783,7 @@
 .chartroom:has(.past) .write .who {
   margin-right: auto;
 }
-.chartroom .write .pick summary:has(.own) .name {
+.chartroom .write .pick summary:has(.own, .chat-team) .name {
   position: static;
   width: auto;
   height: auto;

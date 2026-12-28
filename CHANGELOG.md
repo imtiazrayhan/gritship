@@ -4,6 +4,10 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+### Added
+
+- **Team Chat** is the default for new conversations. Helm chooses up to three agents for each question, or you can @mention them yourself. Replies share the thread and only the first agent can act. Direct chats and saved history remain available.
+
 ## 0.12.0 - 2026-12-28
 
 ### Added

@@ -439,7 +439,8 @@
       <p>Activity shows <a href="/docs/tasks#agent-notes">notes between agents</a> from this file. Each note includes the sender, recipient, date, text and status. GritShip keeps up to 100 notes per project and gives pending notes to the AI tool on the recipient’s next eligible job. Unread notes expire after 30 days.</p>
 
       <h3 id="chat">chat.json</h3>
-      <p>Helm chats can have a <code>planning</code> flag. Each draft is saved as a <code>proposal</code> on Helm’s answer. Its ID identifies the exact draft you reviewed. Keep the draft and its position in the chat intact.</p>
+      <p>Team Chat and direct chats with Helm can have a <code>planning</code> flag. Each draft is saved as a <code>proposal</code> on Helm’s answer. Its ID identifies the exact draft you reviewed. Keep the draft and its position in the chat intact.</p>
+      <p>In Team Chat, the conversation has <code>"who": "team"</code> and each agent reply has its own <code>who</code> identifying the speaker. Up to three replies can follow your message. Direct chats keep the agent on the conversation, as in the example below.</p>
 <pre tabindex="0"><code>{
   "next": 2,
   "chats": [
@@ -463,7 +464,7 @@
     }
   ]
 }</code></pre>
-      <p>This file holds <a href="/docs/chat">your chats with the agents</a>. It is there after your first message. <code>who</code> is the agent of a chat: one of <code>helm</code>, <code>radar</code>, <code>forge</code>, <code>beacon</code> and <code>signal</code>, or the number and the name of an agent of your own, such as <code>{ "id": 1, "name": "Price watch" }</code>. The messages are in the order written, and the first one is yours.</p>
+      <p>This file holds <a href="/docs/chat">your chats with the agents</a>. It is there after your first message. An agent’s <code>who</code> is <code>helm</code>, <code>radar</code>, <code>forge</code>, <code>beacon</code> or <code>signal</code>, or the number and name of an agent of your own, such as <code>{ "id": 1, "name": "Price watch" }</code>. The messages are in the order written, and the first one is yours.</p>
       <p>An answer has <code>by</code> with the word <code>agent</code>, and <code>model</code> names the tool that wrote it. <code>led</code> says what GritShip did for your message, and is left out when the message was a question and no more:</p>
       <ul>
         <li><code>kept</code>: your message is a direction now, in <code>directions.json</code>. <code>all</code> is <code>true</code> when it is one for all agents.</li>

@@ -22,6 +22,7 @@ const places: [Place, string][] = [
   [{ on: 'pulse' }, '/pulse'],
   [{ on: 'screens' }, '/screens'],
   [{ on: 'overview', chat: 7 }, '?chat=7'],
+  [{ on: 'overview', agent: 'helm' }, '?agent=helm'],
   [{ on: 'overview', agent: 'radar' }, '?agent=radar'],
   [{ on: 'overview', agent: 4 }, '?agent=4'],
   [{ on: 'chats' }, '/chats'],
@@ -128,11 +129,12 @@ describe('the address of a screen', () => {
     for (const rest of ['chats/0', 'chats/new', 'chats/1e3']) {
       expect(place(rest), rest).toEqual({ on: 'chats' });
     }
-    // Helm is the agent of a new chat when the address names none, so it is not named.
-    for (const rest of ['?chat=0', '?chat=x', '?agent=nobody', '?agent=helm', '?agent=0']) {
+    // No agent means Team Chat. A direct chat with Helm has its own address.
+    for (const rest of ['?chat=0', '?chat=x', '?agent=nobody', '?agent=0']) {
       expect(place(rest), rest).toEqual({ on: 'overview' });
     }
-    expect(to('x', { on: 'overview', agent: 'helm' })).toBe('#/p/x');
+    expect(place('?agent=helm')).toEqual({ on: 'overview', agent: 'helm' });
+    expect(to('x', { on: 'overview', agent: 'helm' })).toBe('#/p/x?agent=helm');
     // A chat that is open has its agent, so the address names the chat alone.
     expect(place('?chat=3&agent=radar')).toEqual({ on: 'overview', chat: 3 });
     expect(to('x', { on: 'overview', chat: 3, agent: 'radar' })).toBe('#/p/x?chat=3');

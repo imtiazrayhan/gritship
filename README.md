@@ -181,11 +181,17 @@ For manual outreach in **Drafts**, choose **Send with Gmail** or **Send with Res
 
 You can also set up your own agents and connect the services they need. You give an agent a name and an assignment, and it adds tasks. Two services work, GitHub and Gmail. Others are not built yet.
 
-Use the [chat](https://www.gritship.com/docs/chat) below the Harbor map to write to any agent. The agent can read your code or site. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words.
+## Chat with your team
+
+[Team Chat](https://www.gritship.com/docs/chat) opens below the Harbor map. Ask a question and Helm picks the most relevant agent, including agents you’ve added. When a question spans several roles, up to three agents can reply in the same thread. Each sees the recent conversation and the replies before theirs.
+
+Type `@` to choose who answers a particular message. Try “@Beacon @Forge what would it take to launch a free speed checker?” Automatic selection uses one short AI request, and each reply uses a separate job on your AI plan. Mentions skip the selection request. For a direct conversation, open the **Team Chat** menu and choose one agent. Existing direct chats stay with their original agent.
+
+Only the first agent can act on a message. Put that agent first when mentioning several. You can ask it to run, start work on a task, add a task, comment or save a direction. Direct requests to add a task, comment or direction use your own words, including mentions.
 
 ## Plan a feature with Helm
 
-In **Overview**, select **Helm → Plan a feature**. Ask “Should we build team invitations or advanced analytics first?” Helm can compare the options against your project and 30-day plan, question assumptions and suggest a small first version. Choose an option or ask for a proposal.
+In **Team Chat** or a direct chat with Helm, select **Plan a feature**. Ask “Should we build team invitations or advanced analytics first?” Helm can compare the options against your project and 30-day plan, question assumptions and suggest a small first version. Choose an option or ask for a proposal. In Team Chat you can also mention another agent for advice while planning.
 
 Open **Review proposal** to see the reasoning, scope, success criteria and up to five tasks. Ask for changes in the chat, decline the draft or approve the latest version. Only approval adds the proposed tasks. In a repository, multiple tasks form an ordered initiative. Helm can assign eligible work on a later round under your Autopilot settings.
 

@@ -31,7 +31,13 @@ export function ChatsScreen({ desk, state }: Screen) {
                   key: chat.id,
                   href: to(name, { on: 'chat', id: chat.id }),
                   cells: [
-                    <Two title={titleOf(chat)} sub={lastOf(chat, nameOf(chat.who))} />,
+                    <Two
+                      title={titleOf(chat)}
+                      sub={lastOf(
+                        chat,
+                        nameOf(last?.by === 'agent' && last.who ? last.who : chat.who),
+                      )}
+                    />,
                     <By who={chat.who} />,
                     last ? when(last.at) : '',
                   ],

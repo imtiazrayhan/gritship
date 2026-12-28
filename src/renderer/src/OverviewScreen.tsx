@@ -90,7 +90,7 @@ export function OverviewScreen({
   state,
   ai,
   chat = null,
-  agent = 'helm',
+  agent,
   progress = false,
 }: Screen & { chat?: number | null; agent?: Who; progress?: boolean }) {
   const [clicks, setClicks] = useState<number | null>(null);

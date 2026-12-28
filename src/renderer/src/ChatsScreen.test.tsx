@@ -40,6 +40,21 @@ const drawn = (chats: object | null = { chats: list, directions: [], readable: t
 const words = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
 
 describe('ChatsScreen', () => {
+  it('labels a team conversation and credits the newest reply to its speaker', () => {
+    const chat = {
+      ...list[0],
+      who: 'team',
+      messages: [
+        ...list[0]!.messages.slice(0, 1),
+        { by: 'agent', who: 'forge', text: 'Found it.', at: at(25) },
+      ],
+    };
+    const html = drawn({ chats: [chat], directions: [], readable: true, limits });
+    expect(html).toContain('Team Chat');
+    expect(html).toContain('Forge: Found it.');
+    expect(html).toContain('href="#/p/thing/chats/7"');
+  });
+
   it('lists every chat as its first message, with its agent and its newest words, and opens it', () => {
     const rows = [...drawn().matchAll(/<li>(.*?)<\/li>/g)].map(([, row = '']) => [
       /href="([^"]*)"/.exec(row)?.[1],

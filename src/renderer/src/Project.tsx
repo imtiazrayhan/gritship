@@ -54,7 +54,7 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'pulse':
       return <PulseScreen {...screen} />;
     case 'overview':
-      return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent ?? 'helm'} />;
+      return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent} />;
     case 'chats':
       return <ChatsScreen {...screen} />;
     case 'chat':
@@ -93,6 +93,7 @@ function called(place: Place, { board, agents, chats }: Facts): string {
   switch (place.on) {
     case 'chat': {
       const who = chats?.chats.find(({ id }) => id === place.id)?.who;
+      if (who === 'team') return nameOf(who);
       return who ? `Chat with ${nameOf(who)}` : `Chat ${place.id}`;
     }
     case 'task':
