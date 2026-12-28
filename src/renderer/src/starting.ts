@@ -170,7 +170,7 @@ export function question({
       plain(`${have} ${takes}${writes} This uses your AI plan. There is no daily task limit.`),
       // The user can have switched the release on already. Then a change does not stop there.
       ...(release.on
-        ? [plain(`${pushes}.`), caution(release.url, release.script)]
+        ? [plain(`${pushes}.`), caution(release.url ?? '', release.script)]
         : [plain(`${pushes} and opens a pull request. Nothing is merged.`)]),
     ],
     who: both ? 'both' : 'Forge',
