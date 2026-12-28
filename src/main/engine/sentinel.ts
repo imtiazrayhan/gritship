@@ -6,7 +6,7 @@ import type { Request, Sentinel } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { followed, known as board } from './board';
 import { halted, withScope } from './exec';
-import { clear, repairPull } from './forge';
+import { atWork, clear, repairPull } from './forge';
 import { jobs } from './jobs';
 import { find, short } from './profile';
 import { projectsRoot } from './project';
@@ -173,9 +173,13 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       log(
         state,
         pr,
-        result.findings.length
-          ? `Found ${result.findings.length} issue(s). ${result.summary}`
-          : result.summary,
+        item.review.owner
+          ? 'Owner review needed.'
+          : result.findings.length
+            ? 'Changes requested by Sentinel.'
+            : 'Reviewed by Sentinel.',
+        undefined,
+        item.review,
       );
     } catch (error) {
       item.problem = reason(error);
@@ -266,8 +270,21 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     state.pulls = state.pulls.filter((x) => x.pr.number !== pr.number);
     log(state, pr, origin + ' merged into ' + pr.target + '.', commit);
     checkpoint();
+    await complete(pr, linkedTask, new Date().toISOString());
+  }
+
+  async function complete(pr: Remote, linkedTask: Task | undefined, at: string) {
     const made = linkedTask?.forged;
-    if (linkedTask && made?.ok && made.opened?.ok) {
+    if (
+      linkedTask &&
+      !linkedTask.closed &&
+      made?.ok &&
+      made.opened?.ok &&
+      made.opened.end?.as !== 'merged' &&
+      made.pushed?.ok &&
+      at >= made.pushed.at &&
+      !atWork(folder, linkedTask.id)
+    ) {
       const latest = linked(pr, tasks());
       if (
         latest?.id !== linkedTask.id ||
@@ -278,7 +295,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
           made.at,
           {
             ...made.opened,
-            end: { as: 'merged', at: new Date().toISOString() },
+            end: { as: 'merged', at },
           },
           root,
         ).ok
@@ -294,17 +311,37 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     check();
     const all = tasks();
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
-    state.pulls = rows.map((pr) => current(pr, all, prior.get(pr.number)));
-    for (const item of state.pulls) prior.delete(item.pr.number);
+    const absent = new Map(state.absent?.map((item) => [item.number, item]));
+    state.pulls = rows.map((pr) => {
+      const item = current(pr, all, prior.get(pr.number));
+      const was = absent.get(pr.number);
+      prior.delete(pr.number);
+      absent.delete(pr.number);
+      return was ? { ...item, held: was.held, attempts: was.attempts } : item;
+    });
+    for (const { pr, held, attempts } of prior.values())
+      absent.set(pr.number, { number: pr.number, held, attempts });
+    state.absent = [...absent.values()];
     state.at = new Date().toISOString();
     checkpoint();
-    // A disappearing PR might have been merged or closed on GitHub.
-    for (const item of [...prior.values()].slice(0, 20)) {
+    // Resolve missing entries separately. A failed read is no evidence of
+    // closure. Retry later without repeating a merge whose reply was lost.
+    for (const item of state.absent.filter((one) => !one.closed).slice(0, 20)) {
       check();
-      const latest = await remote.view(item.pr.number).catch(() => null);
-      if (latest && latest.state !== 'OPEN')
-        log(state, latest, latest.state === 'MERGED' ? 'Merged on GitHub.' : 'Closed on GitHub.');
+      const latest = await remote.view(item.number).catch(() => null);
+      if (!latest || latest.state === 'OPEN') continue;
+      if (latest.state === 'MERGED') {
+        if (latest.mergedAt) await complete(latest, linked(latest, tasks()), latest.mergedAt);
+        log(state, latest, 'Merged on GitHub.', latest.mergeCommit);
+        absent.delete(item.number);
+      } else {
+        log(state, latest, 'Closed on GitHub.');
+        if (item.held || item.attempts) item.closed = true;
+        else absent.delete(item.number);
+      }
     }
+    state.absent = [...absent.values()];
+    checkpoint();
     // Cap plan use in busy repositories. An incomplete diff can be retried by hand.
     let left = 3;
     for (const [i, item] of state.pulls.entries()) {

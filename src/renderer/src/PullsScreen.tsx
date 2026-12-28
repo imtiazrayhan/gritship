@@ -289,6 +289,18 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
                     </button>{' '}
                     {item.what}
                   </p>
+                  {item.review && (
+                    <div className="pull-review">
+                      <p>{item.review.summary}</p>
+                      {item.review.findings.length > 0 && (
+                        <ol>
+                          {item.review.findings.map((finding, n) => (
+                            <li key={n}>{finding}</li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  )}
                   <p className="hint">
                     {new Date(item.at).toLocaleString()} · <code>{item.head.slice(0, 8)}</code> →{' '}
                     {item.target}

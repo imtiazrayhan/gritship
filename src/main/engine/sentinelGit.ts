@@ -3,6 +3,7 @@
 import type { PullRequest, Revision } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { json } from './audit';
+import { isDate } from './board';
 import { exec, halted } from './exec';
 import { visible } from './fence';
 import { line } from './profile';
@@ -22,10 +23,12 @@ const clean = (value: unknown, max: number) => line(redact(visible(value)), max)
 export interface Remote extends PullRequest {
   body: string;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
+  mergedAt?: string;
+  mergeCommit?: string;
 }
 
 const fields = `
-  number state title body author { login } headRefName headRefOid baseRefName baseRefOid
+  number state mergedAt mergeCommit { oid } title body author { login } headRefName headRefOid baseRefName baseRefOid
   isCrossRepository isDraft changedFiles additions deletions mergeStateStatus mergeable
   statusCheckRollup { state contexts { totalCount } }
   reviewDecision latestOpinionatedReviews(first: 50) { totalCount nodes { state } }
@@ -39,7 +42,8 @@ function approval(pr: Record<string, unknown>): PullRequest['approval'] {
     r.nodes.length !== r.totalCount ||
     r.nodes.some(
       (n: unknown) =>
-        !isRecord(n) || !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(String(n.state)),
+        !isRecord(n) ||
+        !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].some((value) => value === n.state),
     )
   )
     return 'unknown';
@@ -118,6 +122,12 @@ function parse(row: unknown, repo: Record<string, unknown>): Remote {
     additions,
     deletions,
     state,
+    ...(state === 'MERGED' && isDate(row.mergedAt)
+      ? { mergedAt: new Date(row.mergedAt).toISOString() }
+      : {}),
+    ...(state === 'MERGED' && isRecord(row.mergeCommit) && oid(row.mergeCommit.oid)
+      ? { mergeCommit: row.mergeCommit.oid }
+      : {}),
     main: isRecord(primary) && primary.name === to && clean(to, 255) === to,
     title: clean(row.title, 256),
     body: clean(row.body, 4000),

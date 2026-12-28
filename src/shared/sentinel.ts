@@ -52,6 +52,7 @@ export interface Entry extends PullRequest {
 export interface Decision extends Revision {
   at: string;
   what: string;
+  review?: Verdict;
   commit?: string;
   confirmed?: true;
 }

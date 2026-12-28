@@ -104,6 +104,16 @@ describe('the GitHub requests of Sentinel', () => {
     for (const op of [api.list, () => api.view(5), api.list, () => api.view(1), api.list])
       await expect(op()).rejects.toThrow(/incomplete/);
   });
+  it('reads the merge commit separately from the reviewed head', async () => {
+    const mergedAt = '2026-12-01T12:00:00.000Z';
+    const mergeCommit = 'c'.repeat(40);
+    response(
+      graph({
+        pullRequest: { ...row, state: 'MERGED', mergedAt, mergeCommit: { oid: mergeCommit } },
+      }),
+    );
+    expect(await api.view(5)).toMatchObject({ state: 'MERGED', head, mergedAt, mergeCommit });
+  });
   it('requires actual checks, complete reviews and known mergeability', async () => {
     response(
       graph({

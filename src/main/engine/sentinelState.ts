@@ -20,6 +20,8 @@ export interface Snapshot {
   at: string | null;
   error: string | null;
   pulls: RecordOfPull[];
+  // Retain holds and the correction count when a PR temporarily leaves the open list.
+  absent?: { number: number; held: boolean; attempts: number; closed?: true }[];
   history: Decision[];
 }
 
@@ -99,6 +101,18 @@ export function load(folder: string, repo: string): Snapshot {
       (state.error === null || typeof state.error === 'string') &&
       Array.isArray(state.pulls) &&
       state.pulls.every(record) &&
+      (state.absent === undefined ||
+        (Array.isArray(state.absent) &&
+          state.absent.every(
+            (item: unknown) =>
+              isRecord(item) &&
+              numbered(item.number) &&
+              typeof item.held === 'boolean' &&
+              typeof item.attempts === 'number' &&
+              Number.isSafeInteger(item.attempts) &&
+              item.attempts >= 0 &&
+              (item.closed === undefined || item.closed === true),
+          ))) &&
       Array.isArray(state.history) &&
       state.history.every(
         (d: unknown) =>
@@ -106,6 +120,7 @@ export function load(folder: string, repo: string): Snapshot {
           valid(d) &&
           isDate(d.at) &&
           typeof d.what === 'string' &&
+          (d.review === undefined || verdict(d.review)) &&
           (d.commit === undefined || oid(d.commit)) &&
           (d.confirmed === undefined || d.confirmed === true),
       )
@@ -125,11 +140,18 @@ export function save(folder: string, state: Snapshot) {
   write(file(folder), state);
 }
 
-export function log(state: Snapshot, pr: Revision, what: string, commit?: string) {
+export function log(
+  state: Snapshot,
+  pr: Revision,
+  what: string,
+  commit?: string,
+  review?: Verdict,
+) {
   state.history.unshift({
     ...revision(pr),
     at: new Date().toISOString(),
     what,
+    ...(review ? { review } : {}),
     ...(commit ? { commit } : {}),
   });
   state.history.length = Math.min(state.history.length, 100);

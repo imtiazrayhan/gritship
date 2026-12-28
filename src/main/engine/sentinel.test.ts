@@ -176,6 +176,40 @@ describe('Sentinel', () => {
     expect(remote.merge).not.toHaveBeenCalled();
     expect((await ask('resume')).pulls[0]!.held).toBe(false);
   });
+  it('respects a held PR even when GitHub omits it from a list before it reopens', async () => {
+    const { run, auto, remote, ask } = project('autonomous');
+    await run();
+    await ask('hold');
+    remote.list.mockResolvedValueOnce([]);
+    remote.view.mockResolvedValueOnce({ ...pr, state: 'CLOSED' });
+    await auto();
+    const result = await auto();
+    expect(remote.merge).not.toHaveBeenCalled();
+    expect(result.pulls[0]?.held).toBe(true);
+  });
+  it('recovers a merge after a lost response without sending the write again', async () => {
+    const { remote, root, auto, get } = project('autonomous');
+    remote.merge.mockRejectedValueOnce(new Error('Lost reply'));
+    await auto();
+    remote.list.mockResolvedValue([]);
+    remote.view.mockResolvedValue({
+      ...pr,
+      state: 'MERGED',
+      mergedAt: new Date().toISOString(),
+      mergeCommit: merged,
+    });
+    await auto();
+    expect(board('demo', root).tasks[0]?.closed?.as).toBe('done');
+    expect(remote.merge).toHaveBeenCalledTimes(1);
+    expect(get().history[0]?.commit).toBe(merged);
+  });
+  it('keeps individual findings for earlier revisions in history', async () => {
+    const { run, io, remote } = project();
+    io.review.mockResolvedValueOnce({ ...good, findings: ['A missing test.'] });
+    await run();
+    remote.list.mockResolvedValueOnce([{ ...pr, head: merged }]);
+    expect((await run()).history[1]?.review?.findings).toEqual(['A missing test.']);
+  });
   it('assisted merges only the selected reviewed commit, closes the matching task and checks for the deployed merge SHA', async () => {
     const { auto, ask, get, root, remote, io, run } = project();
     await auto();
