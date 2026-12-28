@@ -155,7 +155,7 @@
             <tr><th scope="row"><a href="/docs/tasks#helm">Helm</a></th><td>Looks at the project every 5 minutes, starts the other agents, and answers what you write under a task.</td><td>“Run on autopilot” on the screen of Helm. This stops all the agents.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks">Radar</a></th><td>Looks for useful work <a href="/docs/tasks#runs">every 1 to 24 hours</a> based on ready tasks. It slows down when scans find none and pauses when the board is full.</td><td>“Find work automatically” on the screen of Radar.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#beacon">Beacon</a></th><td>Adds search improvements as tasks and proposes new pages about once a week. In a repository it can also take one eligible content task per round on a branch of its own.</td><td>“Run every week” on the screen of Beacon stops all of it. “Take content tasks from Helm” there stops the work on content tasks alone.</td></tr>
-            <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web, and writes drafts of emails, about once a day while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
+            <tr><th scope="row"><a href="/docs/signal">Signal</a></th><td>Has Claude Code search the whole web and write email drafts, about once a day. Without a selected automatic sender, it runs while fewer than 5 drafts wait for you.</td><td>“Run every day” on the screen of Signal.</td></tr>
             <tr><th scope="row"><a href="/docs/tasks#forge">Forge</a></th><td>Takes one eligible code task per round on a branch of its own in projects with a repository.</td><td>“Take tasks from Helm” on the screen of Forge.</td></tr>
           </tbody>
         </table>
@@ -169,7 +169,7 @@
       <ul>
         <li><strong>Forge or Beacon can open a pull request before you read the change.</strong> When no check of the project failed because of the change, the second reading left nothing to correct and <a href="/docs/tasks#first">nothing in the change waits for your look</a>, GritShip commits the change in your name, <a href="/docs/tasks#push">pushes its branch to GitHub</a> and makes <a href="/docs/tasks#pull">the pull request</a>. The push can start what your repo runs for a branch, such as GitHub Actions. Any other change waits for you.</li>
         <li><strong>Auto-deploy can push to the main branch.</strong> Only eligible changes that pass <a href="/docs/tasks#release">every release check</a> can go live. GritShip checks the live page again before release, watches it afterward and can undo a failed release.</li>
-        <li><strong>No email is sent.</strong> Signal writes drafts, and you send each one yourself.</li>
+        <li><strong>Signal writes email drafts.</strong> By default, you send them yourself. If you authorize outreach and select a sender, the first scheduled round can send eligible new drafts automatically. <a href="/docs/signal#automatic-sending">See the sending limits</a>.</li>
         <li><strong>Radar reads GitHub and measures the live page.</strong> GitHub checks start on for repositories. Page speed starts on for websites and repositories with a live URL. You can change <a href="/docs/services">these switches</a> in Settings. Gmail needs a separate connection and permission.</li>
       </ul>
 
