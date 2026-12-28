@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Autonomy } from '../../shared/autonomy';
 import type { Entry, Mode, Policy, Request, Sentinel } from '../../shared/sentinel';
 import { Criteria } from './Evidence';
 import { looking, type Screen } from './desk';
@@ -18,7 +19,7 @@ const help: Record<Mode, string> = {
   assisted:
     'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Helm can recheck proposed merges after a repair, request up to two branch updates or fixes, and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Helm can recheck proposed merges after a repair and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -162,6 +163,7 @@ interface Props {
   name: string;
   report: Sentinel;
   helm: boolean;
+  autonomy?: Autonomy['mode'];
   deploy: boolean;
   send: Controls['send'];
   pending?: string;
@@ -190,7 +192,7 @@ function recovery(pulls: Entry[]) {
     .join(' · ');
 }
 
-export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
+export function PullsView({ name, report, helm, autonomy, deploy, send, pending, stop }: Props) {
   const { pulls, history, busy, mode, requirePull, github } = report;
   const [filter, choose] = useState<string>('All');
   const [historyOpen, showHistory] = useState(false);
@@ -238,6 +240,13 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
       >
         <div className="body">
           <p>{help[mode]}</p>
+          {mode === 'autonomous' && (
+            <p>
+              {autonomy === 'full'
+                ? 'With full autonomy, Helm can retry failed branch updates or fixes after a delay, even after two attempts.'
+                : 'Helm can request up to two branch updates or fixes.'}
+            </p>
+          )}
           {!requirePull && deploy && (
             <p className="note problem">
               Auto-deploy can still release directly. Turn on Require pull requests to review every
@@ -472,6 +481,7 @@ export function PullsScreen({ desk, state }: Screen) {
           send={send}
           stop={desk.acts.stop}
           helm={!!state.facts.helm?.on}
+          autonomy={state.facts.helm?.autonomy?.mode}
           deploy={!!state.facts.release?.on}
         />
       )}
