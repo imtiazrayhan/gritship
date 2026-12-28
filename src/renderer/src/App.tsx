@@ -200,6 +200,7 @@ export function App() {
       </Shell>
     );
   }
+  const openPalette = () => setPaletteOpen(true);
   const palette = (
     <CommandPalette
       open={paletteOpen}
@@ -212,7 +213,10 @@ export function App() {
   if (!ai || route.at === 'tools') {
     return (
       <>
-        <Shell side={<Outside at="tools" alone={!ai?.models} />}>
+        <Shell
+          openPalette={ai?.models ? openPalette : undefined}
+          side={<Outside at="tools" alone={!ai?.models} />}
+        >
           <ToolsScreen
             ai={ai}
             asking={asking}
@@ -230,7 +234,7 @@ export function App() {
   if (route.at === 'preferences') {
     return (
       <>
-        <Shell side={<Outside at={null} />}>
+        <Shell openPalette={openPalette} side={<Outside at={null} />}>
           <PreferencesScreen ai={ai} />
         </Shell>
         {palette}
@@ -244,6 +248,7 @@ export function App() {
       <>
         <Project
           key={activeProject.name}
+          openPalette={openPalette}
           project={activeProject}
           projects={projects}
           ai={ai}
@@ -257,7 +262,7 @@ export function App() {
   if (open && !projects && !unlisted) return <Shell side={<Side />}>{null}</Shell>;
   return (
     <>
-      <Shell side={<Outside at="projects" />}>
+      <Shell openPalette={openPalette} side={<Outside at="projects" />}>
         <ProjectsScreen
           ai={ai}
           projects={projects}

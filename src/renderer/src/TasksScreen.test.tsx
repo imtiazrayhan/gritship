@@ -73,6 +73,18 @@ const rows = (html: string) =>
   ]);
 
 describe('the tasks', () => {
+  it('groups the same filtered tasks on the board and links each card to its task', () => {
+    left.set('list', 'board');
+    const cards = drawn('open');
+    expect(cards).toMatch(/Up next.*Title 1.*In progress.*Title 5.*Needs review.*Title 2/s);
+    expect(cards).toContain('href="#/p/thing/tasks/5"');
+    expect(cards).not.toContain('Title 6');
+    left.set('all', 'p1');
+    expect(drawn('open')).not.toContain('Title 5');
+    left.clear();
+    left.set('list', 'board');
+    expect(drawn('closed')).toMatch(/Done.*Title 6.*Dismissed.*Title 7/s);
+  });
   it('lists the open ones: what waits for the user, what Forge works on, and then the rest', () => {
     expect(rows(drawn('open'))).toEqual([
       ['#/p/thing/tasks/2', '2', 'Title 2', 'Do 2.', 'Improvement', 'Radar', 'Change to review'],
@@ -109,6 +121,8 @@ describe('the tasks', () => {
     const link = (to: string, more: string, text: string) =>
       expect(html).toContain(`href="${to}"${more}>${text}</a>`);
 
+    expect(html).toContain('data-count="6" href="#/p/thing/tasks"');
+    expect(html).toContain('data-count="1" href="#/p/thing/tasks?tab=waiting"');
     link('#/p/thing/tasks', '', 'Open');
     link('#/p/thing/tasks?tab=waiting', ' aria-current="page"', 'Waiting for you');
     link('#/p/thing/tasks?tab=closed', '', 'Closed');

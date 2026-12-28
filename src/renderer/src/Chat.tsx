@@ -283,6 +283,23 @@ export function Write({
             {mode}
             {button}
           </div>
+          {at === null && helm && !planning && !words && !busy && chats?.readable && (
+            <div className="suggestions" role="group" aria-label="Questions for Helm">
+              {['What needs my review?', 'What’s in progress?'].map((question) => (
+                <button
+                  type="button"
+                  key={question}
+                  onClick={() => {
+                    setWords(question);
+                    input.current?.focus();
+                  }}
+                >
+                  <Icon name="right" size={14} />
+                  {question}
+                </button>
+              ))}
+            </div>
+          )}
           {notes}
         </>
       ) : (

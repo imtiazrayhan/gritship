@@ -259,8 +259,10 @@ export function PulsePanel({
   settings = false,
   expand = false,
   tasks,
+  onClicks,
 }: {
   name: string;
+  onClicks?: (clicks: number | null) => void;
   settings?: boolean;
   expand?: boolean;
   tasks?: Task[];
@@ -277,11 +279,20 @@ export function PulsePanel({
         .known(name)
         .then((result) => {
           if (!live) return;
+          const report = result.report;
+          onClicks?.(
+            !result.error && report && !report.issue && !report.stale
+              ? (report.current?.clicks ?? null)
+              : null,
+          );
           if (result.error) setError(result.error);
           else setReport(result.report);
         })
         .catch(() => {
-          if (live) setError('Could not read Pulse.');
+          if (live) {
+            onClicks?.(null);
+            setError('Could not read Pulse.');
+          }
         });
     read();
     const stop = looking(read);
@@ -289,7 +300,7 @@ export function PulsePanel({
       live = false;
       stop();
     };
-  }, [name, busy]);
+  }, [name, busy, onClicks]);
   async function act(work: () => Promise<PulseResult>) {
     setBusy(true);
     setError(null);
@@ -304,19 +315,15 @@ export function PulsePanel({
       setBusy(false);
     }
   }
-  if (tasks && !report?.focus) return null;
+  if (tasks && !settings && !report?.focus) return null;
   if (!settings && !report && !error) return null;
   return (
     <Panel
       title="Pulse · Organic search"
       right={!settings && <a href={to(name, { on: 'settings', tab: 'metrics' })}>Settings</a>}
     >
-      {report &&
-        (tasks ? (
-          <SearchWork name={name} report={report} tasks={tasks} />
-        ) : (
-          <SearchReading report={report} />
-        ))}
+      {report && (!tasks || settings) && <SearchReading report={report} />}
+      {report?.focus && tasks && <SearchWork name={name} report={report} tasks={tasks} />}
       {error && (
         <p className="body note problem" role="alert">
           {error}

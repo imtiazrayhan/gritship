@@ -1,13 +1,15 @@
-import type { FormEvent } from 'react';
+import { useState, type ReactNode, type FormEvent } from 'react';
+import { Compare } from './Compare';
+import type { ReviewItem } from './ReviewQueue';
 import type { Priority, TaskKind } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { affectedByCheck } from '../../shared/repairs';
 import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
 import { RelatedMail } from './InboxTools';
-import { standing, steps, waitsForYou, type Stage } from './counting';
+import { standing, steps, waitsForYou, waitingDecisions, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
-import { plain, refusal, stopped } from './forging';
+import { plain, refusal, stopped, watched } from './forging';
 import { Icon } from './Icon';
 import { By, Columns, Elapsed, Head, nameOf, Panel, Said, Stop, Two } from './Parts';
 import {
@@ -136,7 +138,14 @@ function Say({
  * One task, with the change of Forge and the comments. Project.tsx draws this only while the task
  * is there, or while the app did not say yet what is there. `task` is missing only then.
  */
-export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
+export function TaskScreen({
+  desk,
+  state,
+  ai,
+  id,
+  studio,
+}: Screen & { id: number; studio?: { queue: ReactNode; item: ReviewItem } }) {
+  const [tab, setTab] = useState<'preview' | 'files' | 'checks' | 'task' | null>(null);
   const { project, acts } = desk;
   const { facts, doing, said } = state;
   const { board, forge, beacon, helm, release } = facts;
@@ -226,9 +235,249 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
       ? task.notes?.findLast((note) => note.by === 'helm')
       : undefined;
 
+  const description = (
+    <>
+      <dl className="parts">
+        {/* A task of the user has a title and perhaps what to do, and no other part. */}
+        {PARTS.filter(([part]) => task[part]).map(([part, label]) => (
+          <div key={part}>
+            <dt>{label}</dt>
+            <dd>
+              {paragraphs(task[part]).map((text, n) => (
+                <p key={n}>{text}</p>
+              ))}
+            </dd>
+          </div>
+        ))}
+        {affected && (
+          <div>
+            <dt>Affected tasks</dt>
+            <dd>
+              {affected.map((other) => (
+                <p key={other.id}>
+                  <a href={to(project.name, { on: 'task', id: other.id })}>
+                    #{other.id} {other.title}
+                  </a>
+                </p>
+              ))}
+            </dd>
+          </div>
+        )}
+        {base && (
+          <div>
+            <dt>Default branch check</dt>
+            <dd>
+              {base.commit
+                ? `${base.passed ? 'Passed' : 'Failed'} on ${base.commit.slice(0, 8)}`
+                : 'No conclusive result'}
+              {` · ${day(base.at)}, ${clock(base.at)}`}
+            </dd>
+          </div>
+        )}
+        {task.repairs?.out && (
+          <div>
+            <dt>{output}</dt>
+            <dd>
+              {/* What a check printed is shown as text. Nothing in it is run or read as a page. */}
+              <pre tabIndex={0} aria-label={output}>
+                {plain(task.repairs.out)}
+              </pre>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {!task.outside && <Evidence task={task} strategy={helm?.strategy} />}
+      <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
+    </>
+  );
+  const action = <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />;
+  const feedback = (
+    <>
+      <Said
+        line={[
+          ...(said.task ? [{ text: refused(said.task, id), problem: true }] : []),
+          ...(said.helm ? [said.helm] : []),
+        ]}
+      />
+      <RelatedMail project={project.name} state={state} task={task} />
+      {approval && (
+        <p className="note" role="status">
+          {approvalNote()}
+        </p>
+      )}
+    </>
+  );
+  const comments = (
+    <Panel title="Comments">
+      {task.notes && (
+        <ol className="notes">
+          {task.notes.map((note, n) => (
+            <li key={n} className="said">
+              <By who={note.by ?? 'you'} />
+              <span className="hint">{`${day(note.at)}, ${clock(note.at)}`}</span>
+              {paragraphs(note.text).map((text, m) => (
+                <p key={m}>{text}</p>
+              ))}
+              {note === question && note.choices && (
+                <div className="answers" role="group" aria-label="Answers to choose from">
+                  {note.choices.map((answer) => (
+                    // What the user began to write below stays: the click did not send it.
+                    <button
+                      key={answer}
+                      type="button"
+                      className="button"
+                      disabled={locked}
+                      onClick={() => void acts.comment(id, answer)}
+                    >
+                      {answer}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <Say
+        at={spot(project.name, 'task', id, 'comment')}
+        id={id}
+        heard={hint(helm?.on === true, worker)}
+        locked={locked}
+        canLook={canLook}
+        comment={acts.comment}
+        look={acts.look}
+      />
+    </Panel>
+  );
+  const made = task.forged?.ok ? task.forged : null;
+  const pictures = made?.pictures;
+  const selected = tab === 'preview' && !pictures?.ok ? null : tab;
+  const view = studio && made ? (selected ?? (pictures?.ok ? 'preview' : 'files')) : 'task';
+  const work = (
+    <Work
+      view={view === 'files' || view === 'checks' ? view : undefined}
+      {...smith}
+      maker={atWork}
+      step={active.step}
+      live={release?.on ? (release.url ?? '') : null}
+      script={release?.script}
+      check={() => acts.forge(id, 'checks')}
+      mend={() => acts.forge(id, 'fix')}
+      discard={() => acts.discard(id)}
+      patch={(path) => acts.patch(id, path)}
+      reveal={typeof acts?.reveal === 'function' ? () => acts.reveal(id) : undefined}
+      openFolder={typeof acts?.openFolder === 'function' ? () => acts.openFolder(id) : undefined}
+      pictures={acts.pictures}
+      preview={acts.preview}
+      visit={acts.visit}
+      revise={
+        typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
+          ? async (note) => {
+              const ok = await acts.comment(id, note);
+              if (ok) acts.forge(id, 'revise');
+              return ok;
+            }
+          : undefined
+      }
+    />
+  );
+  if (studio) {
+    const { queue, item } = studio;
+    const checks = made?.checks;
+    const hold = watched(made ?? undefined);
+    return (
+      <div className="studio">
+        <aside>
+          {queue}
+          {comments}
+        </aside>
+        <section className="review-pane">
+          <div className="review-head">
+            <div>
+              <h1 tabIndex={-1}>{task.title}</h1>
+              <div className="review-tag">
+                <By who={item.who} /> · {item.subtitle} · {item.status}
+              </div>
+            </div>
+            <div className="row">
+              <a className="button" href={to(project.name, { on: 'task', id })}>
+                Open task
+              </a>
+              {action}
+            </div>
+          </div>
+          {feedback}
+          {hold && view !== 'checks' && (
+            <div className="review-hold">
+              <p>{hold.said}</p>
+              <ul className="found">
+                {hold.list.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {made && (
+            <div className="tabs" role="group" aria-label="Review change">
+              {pictures?.ok && (
+                <button
+                  type="button"
+                  aria-pressed={view === 'preview'}
+                  onClick={() => setTab('preview')}
+                >
+                  <Icon name="eye" /> Preview
+                </button>
+              )}
+              <button type="button" aria-pressed={view === 'files'} onClick={() => setTab('files')}>
+                <Icon name="code" /> Files {made.files.length + made.more}
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'checks'}
+                onClick={() => setTab('checks')}
+              >
+                <Icon name="check" /> Checks {checks?.ran && checks.steps.length}
+              </button>
+              <button type="button" aria-pressed={view === 'task'} onClick={() => setTab('task')}>
+                <Icon name="tasks" /> Task
+              </button>
+            </div>
+          )}
+          {view === 'preview' && pictures?.ok ? (
+            <Compare
+              studio
+              key={pictures.at}
+              id={id}
+              pictures={pictures}
+              taking={false}
+              ask={acts.pictures}
+            />
+          ) : view === 'task' ? (
+            <>
+              {question && <p className="note">{question.text}</p>}
+              <Panel title="Task">
+                <div className="body">{description}</div>
+              </Panel>
+              {!made && work}
+            </>
+          ) : (
+            work
+          )}
+        </section>
+      </div>
+    );
+  }
   return (
     <>
       <Head title={task.title} sub={headed(task, from === 'you' ? from : nameOf(from))} back={back}>
+        {waitingDecisions(facts).some((one) => one.task.id === id) && (
+          <a
+            className="button"
+            href={to(project.name, { on: 'studio', item: { kind: 'task', id } })}
+          >
+            <Icon name="studio" /> Review in Studio
+          </a>
+        )}
         {nextWaiting && (
           <a className="button" href={to(project.name, { on: 'task', id: nextWaiting.id })}>
             Next waiting →
@@ -264,20 +513,9 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
             <Stop stop={acts.stop} />
           </>
         )}
-        <Next {...smith} push={() => acts.forge(id, 'push')} page={() => acts.pull(id)} />
+        {action}
       </Head>
-      <Said
-        line={[
-          ...(said.task ? [{ text: refused(said.task, id), problem: true }] : []),
-          ...(said.helm ? [said.helm] : []),
-        ]}
-      />
-      <RelatedMail project={project.name} state={state} task={task} />
-      {approval && (
-        <p className="note" role="status">
-          {approvalNote()}
-        </p>
-      )}
+      {feedback}
       {(task.forged?.ok || active.task === id) && (
         <Strip stages={steps(task, forge, release, beacon?.work)} />
       )}
@@ -414,57 +652,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
                       )}
                     </div>
                   )}
-                  <dl className="parts">
-                    {/* A task of the user has a title and perhaps what to do, and no other part. */}
-                    {PARTS.filter(([part]) => task[part]).map(([part, label]) => (
-                      <div key={part}>
-                        <dt>{label}</dt>
-                        <dd>
-                          {paragraphs(task[part]).map((text, n) => (
-                            <p key={n}>{text}</p>
-                          ))}
-                        </dd>
-                      </div>
-                    ))}
-                    {affected && (
-                      <div>
-                        <dt>Affected tasks</dt>
-                        <dd>
-                          {affected.map((other) => (
-                            <p key={other.id}>
-                              <a href={to(project.name, { on: 'task', id: other.id })}>
-                                #{other.id} {other.title}
-                              </a>
-                            </p>
-                          ))}
-                        </dd>
-                      </div>
-                    )}
-                    {base && (
-                      <div>
-                        <dt>Default branch check</dt>
-                        <dd>
-                          {base.commit
-                            ? `${base.passed ? 'Passed' : 'Failed'} on ${base.commit.slice(0, 8)}`
-                            : 'No conclusive result'}
-                          {` · ${day(base.at)}, ${clock(base.at)}`}
-                        </dd>
-                      </div>
-                    )}
-                    {task.repairs?.out && (
-                      <div>
-                        <dt>{output}</dt>
-                        <dd>
-                          {/* What a check printed is shown as text. Nothing in it is run or read as a page. */}
-                          <pre tabIndex={0} aria-label={output}>
-                            {plain(task.repairs.out)}
-                          </pre>
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
-                  {!task.outside && <Evidence task={task} strategy={helm?.strategy} />}
-                  <p className="about">{task.closed ? ending(task.closed) : doer(task)}</p>
+                  {description}
                 </div>
               )}
             </Panel>
@@ -475,77 +663,10 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
               desk={desk}
               locked={locked || active.task === id}
             />
-            <Work
-              {...smith}
-              maker={atWork}
-              step={active.step}
-              live={release?.on ? (release.url ?? '') : null}
-              script={release?.script}
-              check={() => acts.forge(id, 'checks')}
-              mend={() => acts.forge(id, 'fix')}
-              discard={() => acts.discard(id)}
-              patch={(path) => acts.patch(id, path)}
-              reveal={typeof acts?.reveal === 'function' ? () => acts.reveal(id) : undefined}
-              openFolder={
-                typeof acts?.openFolder === 'function' ? () => acts.openFolder(id) : undefined
-              }
-              pictures={acts.pictures}
-              preview={acts.preview}
-              visit={acts.visit}
-              revise={
-                typeof acts?.comment === 'function' && typeof acts?.reveal === 'function'
-                  ? async (note) => {
-                      const ok = await acts.comment(id, note);
-                      if (ok) acts.forge(id, 'revise');
-                      return ok;
-                    }
-                  : undefined
-              }
-            />
+            {work}
           </>
         }
-        side={
-          <Panel title="Comments">
-            {task.notes && (
-              <ol className="notes">
-                {task.notes.map((note, n) => (
-                  <li key={n} className="said">
-                    <By who={note.by ?? 'you'} />
-                    <span className="hint">{`${day(note.at)}, ${clock(note.at)}`}</span>
-                    {paragraphs(note.text).map((text, m) => (
-                      <p key={m}>{text}</p>
-                    ))}
-                    {note === question && note.choices && (
-                      <div className="answers" role="group" aria-label="Answers to choose from">
-                        {note.choices.map((answer) => (
-                          // What the user began to write below stays: the click did not send it.
-                          <button
-                            key={answer}
-                            type="button"
-                            className="button"
-                            disabled={locked}
-                            onClick={() => void acts.comment(id, answer)}
-                          >
-                            {answer}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-            <Say
-              at={spot(project.name, 'task', id, 'comment')}
-              id={id}
-              heard={hint(helm?.on === true, worker)}
-              locked={locked}
-              canLook={canLook}
-              comment={acts.comment}
-              look={acts.look}
-            />
-          </Panel>
-        }
+        side={comments}
       />
     </>
   );

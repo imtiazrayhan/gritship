@@ -14,6 +14,13 @@ import {
 
 const places: [Place, string][] = [
   [{ on: 'overview' }, ''],
+  [{ on: 'studio' }, '/studio'],
+  [{ on: 'studio', item: { kind: 'draft', id: 4 } }, '/studio/draft/4'],
+  [{ on: 'studio', item: { kind: 'task', id: 8 } }, '/studio/task/8'],
+  [{ on: 'progress' }, '/progress'],
+  [{ on: 'team' }, '/team'],
+  [{ on: 'pulse' }, '/pulse'],
+  [{ on: 'screens' }, '/screens'],
   [{ on: 'overview', chat: 7 }, '?chat=7'],
   [{ on: 'overview', agent: 'radar' }, '?agent=radar'],
   [{ on: 'overview', agent: 4 }, '?agent=4'],
@@ -91,6 +98,9 @@ describe('the address of a screen', () => {
       'tasks/99999999999',
     ]) {
       expect(place(rest), rest).toEqual({ on: 'tasks', tab: 'open' });
+    }
+    for (const rest of ['studio/task/-5', 'studio/draft/0', 'studio/agent/1', 'studio/task/1e3']) {
+      expect(place(rest), rest).toEqual({ on: 'studio' });
     }
     expect(place('activity?who=nobody')).toEqual({ on: 'activity', who: null });
     expect(place('settings?tab=unknown')).toEqual({ on: 'settings' });

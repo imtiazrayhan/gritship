@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { TeamMap } from './Team';
+import { Watch } from './ReviewQueue';
 import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { Ask } from './Ask';
 import { chart, pushes, totalWaiting, waitingDrafts, waitingDecisions, week } from './counting';
@@ -88,7 +91,9 @@ export function OverviewScreen({
   ai,
   chat = null,
   agent = 'helm',
-}: Screen & { chat?: number | null; agent?: Who }) {
+  progress = false,
+}: Screen & { chat?: number | null; agent?: Who; progress?: boolean }) {
+  const [clicks, setClicks] = useState<number | null>(null);
   const { project } = desk;
   const { profile, board, helm, agents, log } = state.facts;
   const known = Boolean(profile?.found);
@@ -180,9 +185,13 @@ export function OverviewScreen({
       </button>
     ) : undefined;
 
-  return (
+  const controls = (
     <>
-      <Head title="Overview" sub={today()}>
+      <Head
+        title={progress ? 'Progress' : 'Overview'}
+        sub={today()}
+        back={progress ? { href: to(project.name, { on: 'overview' }), text: 'Harbor' } : undefined}
+      >
         {anyWorking && typeof desk.acts?.stop === 'function' && <Stop stop={desk.acts.stop} />}
         {first?.read && autopilot}
         {!first && helm?.strategy && (
@@ -198,9 +207,24 @@ export function OverviewScreen({
         )}
       </Head>
       <Now state={state} />
-      {known && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
+      {known && !progress && <Ask desk={desk} state={state} chat={chat} agent={agent} />}
       {/* A turn of a switch says nothing when it worked. Words about a look belong to Helm's screen. */}
       <Said line={state.said.helm?.problem ? state.said.helm : null} />
+    </>
+  );
+  return (
+    <>
+      {known && !first && !progress ? (
+        <div className="harbor">
+          <div className="chartroom">
+            <TeamMap desk={desk} state={state} clicks={clicks} />
+            {controls}
+          </div>
+          <Watch desk={desk} state={state} waits={waits} />
+        </div>
+      ) : (
+        controls
+      )}
       {first && <FirstRun first={first} desk={desk} state={state} ai={ai} />}
       {blank ? (
         !first && <Unread desk={desk} state={state} ai={ai} />
@@ -377,7 +401,7 @@ export function OverviewScreen({
           />
           <BrowserChecksPanel key={'browser-' + project.name} name={project.name} compact />
           <OutcomesPanel key={'outcomes-' + project.name} name={project.name} />
-          <PulsePanel key={'pulse-' + project.name} name={project.name} />
+          <PulsePanel key={'pulse-' + project.name} name={project.name} onClicks={setClicks} />
         </>
       )}
     </>

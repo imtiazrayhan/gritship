@@ -2,40 +2,85 @@ import type { ReactNode } from 'react';
 
 /** The shapes of the icons, as lines in a square of 24. They were drawn for this app. */
 const SHAPES = {
-  overview: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
-  tasks: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
+  orbit: (
+    <>
+      <circle cx="12" cy="12" r="7.5" />
+      <ellipse cx="12" cy="12" rx="11" ry="3.4" transform="rotate(-32 12 12)" />
+    </>
+  ),
+  studio: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M10 4v16M10 10h11" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="m15 15 6 6" />
+    </>
+  ),
+  team: (
+    <>
+      <circle cx="9" cy="8" r="3.4" />
+      <path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 4.6c4 .7 4 6 0 6.8M18 14.5q4 1 4 5.5" />
+    </>
+  ),
+  list: <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  play: <path d="M6 4l13 8-13 8z" />,
+  right: <path d="M4 12h16m-7-7 7 7-7 7" />,
+  left: <path d="M4 12h16M11 5l-7 7 7 7" />,
+  up: <path d="M12 20V4M5 11l7-7 7 7" />,
+  eye: (
+    <>
+      <path d="M2 12Q12-5 22 12 12 29 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  code: <path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16" />,
+  overview: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="2" />
+      <rect x="14" y="3" width="7" height="7" rx="2" />
+      <rect x="3" y="14" width="7" height="7" rx="2" />
+      <rect x="14" y="14" width="7" height="7" rx="2" />
+    </>
+  ),
+  tasks: (
+    <path d="M10 6h11m-11 6h11m-11 6h11M3 6l1.5 1.5L7 4m-4 8 1.5 1.5L7 10m-4 8 1.5 1.5L7 16" />
+  ),
   changes: (
     <>
-      <circle cx="6" cy="6" r="2.4" />
-      <circle cx="6" cy="18" r="2.4" />
-      <circle cx="18" cy="18" r="2.4" />
-      <path d="M6 8.4v7.2M8.4 6h2.1a7.5 7.5 0 0 1 7.5 7.5v2.1" />
+      <circle cx="5" cy="5" r="2.5" />
+      <circle cx="5" cy="19" r="2.5" />
+      <circle cx="19" cy="5" r="2.5" />
+      <path d="M5 7.5v9m0 0C6 9 19 16 19 7.5" />
     </>
   ),
   pulls: (
     <>
-      <circle cx="6" cy="6" r="2.4" />
-      <circle cx="6" cy="18" r="2.4" />
-      <circle cx="18" cy="18" r="2.4" />
-      <path d="M6 8.4v7.2M18 15.6V10a4 4 0 0 0-4-4h-3m3-3-3 3 3 3" />
+      <circle cx="5" cy="5" r="2.4" />
+      <circle cx="5" cy="19" r="2.4" />
+      <circle cx="19" cy="19" r="2.4" />
+      <path d="M5 7.5v9m14 0V10a5 5 0 0 0-5-5h-2.5m3.2-3.2L11.5 5l3.2 3.2" />
     </>
   ),
   drafts: (
     <>
-      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
-      <path d="m4 7.5 8 5.5 8-5.5" />
+      <rect x="2.5" y="4.5" width="19" height="15" rx="3" />
+      <path d="m3 6.5 9 6 9-6" />
     </>
   ),
-  mailbox: <path d="M3.5 13.5 6.5 5.5h11l3 8v5h-17zM3.5 13.5h5l1.2 2.5h4.6l1.2-2.5h5" />,
-  activity: <path d="M3.5 12h4l2.5-7 4 14 2.5-7h4" />,
+  mailbox: <path d="M2 14l3-9h14l3 9v4q0 2-2 2H4q-2 0-2-2zM2 14h6l1.5 2h5l1.5-2h6" />,
+  activity: <path d="M2 12h5l3-9 4 18 3-9h5" />,
   chats: (
-    <path d="M5.5 5h13a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H12l-4.5 3.5v-3.5h-2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />
+    <path d="M21 11.6c0 5-4 8.8-9 8.8a10 10 0 0 1-4.3-1L3 21l1.3-4.8A8.5 8.5 0 0 1 3 11.6C3 6.8 7 3 12 3s9 3.8 9 8.6Z" />
   ),
   settings: (
     <>
-      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-      <circle cx="15" cy="7" r="2" />
-      <circle cx="9" cy="17" r="2" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="m9 5 1-2h4l1 2 2 1 2-.3 2 3.5-1.3 1.6v2.4l1.3 1.6-2 3.5-2-.3-2 1-1 2h-4l-1-2-2-1-2 .3-2-3.5 1.3-1.6v-2.4L3 9.2l2-3.5 2 .3Z" />
     </>
   ),
   projects: (

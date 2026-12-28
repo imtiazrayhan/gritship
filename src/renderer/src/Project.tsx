@@ -1,3 +1,5 @@
+import { Screens, TeamScreen, PulseScreen } from './Team';
+import { Studio } from './Studio';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AiState } from '../../shared/ai';
 import type { Project as Shared } from '../../shared/project';
@@ -41,6 +43,16 @@ const FIVE = {
 /** The screen of a place. */
 function drawn(place: Place, screen: Screen): ReactNode {
   switch (place.on) {
+    case 'progress':
+      return <OverviewScreen {...screen} progress />;
+    case 'studio':
+      return <Studio {...screen} item={place.item} />;
+    case 'screens':
+      return <Screens {...screen} />;
+    case 'team':
+      return <TeamScreen {...screen} />;
+    case 'pulse':
+      return <PulseScreen {...screen} />;
     case 'overview':
       return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent ?? 'helm'} />;
     case 'chats':
@@ -85,6 +97,8 @@ function called(place: Place, { board, agents, chats }: Facts): string {
     }
     case 'task':
       return board?.tasks.find(({ id }) => id === place.id)?.title ?? `Task ${place.id}`;
+    case 'team':
+      return 'Agents';
     case 'pulls':
       return 'Pull requests';
     case 'new-task':
@@ -126,8 +140,9 @@ function Instead({
 export function View({
   place,
   projects,
+  openPalette,
   ...screen
-}: Screen & { place: Place; projects: readonly Shared[] }) {
+}: Screen & { place: Place; projects: readonly Shared[]; openPalette?: () => void }) {
   const { project } = screen.desk;
   const { facts } = screen.state;
   const ids = (all: readonly { id: number }[] | undefined) => all?.map(({ id }) => id) ?? null;
@@ -144,10 +159,15 @@ export function View({
   // Only a reading fills the other screens, and the overview shows how it goes and has the button
   // for it. The connections of mail and the services in Settings need none.
   const unread =
-    facts.profile?.found === null && place.on !== 'overview' && place.on !== 'settings';
+    facts.profile?.found === null &&
+    place.on !== 'overview' &&
+    place.on !== 'settings' &&
+    place.on !== 'screens';
 
   return (
     <Shell
+      openPalette={openPalette}
+      project={{ ...screen, place }}
       side={<Inside project={project} projects={projects} place={place} state={screen.state} />}
     >
       <StartForge desk={screen.desk} state={screen.state} />
@@ -201,7 +221,9 @@ export function Project({
   projects,
   ai,
   place,
+  openPalette,
 }: {
+  openPalette?: () => void;
   project: Shared;
   projects: readonly Shared[];
   ai: AiState;
@@ -215,5 +237,14 @@ export function Project({
   const card = place.on === 'overview' ? (place.chat ?? null) : null;
   useEffect(() => () => desk.leave(place), [desk, screen, card]);
 
-  return <View desk={desk} state={state} ai={ai} place={place} projects={projects} />;
+  return (
+    <View
+      openPalette={openPalette}
+      desk={desk}
+      state={state}
+      ai={ai}
+      place={place}
+      projects={projects}
+    />
+  );
 }

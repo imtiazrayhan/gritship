@@ -240,11 +240,15 @@ export function Rows({
 }
 
 /** The views of a screen. Each one is an address, so it is a link and no switch. */
-export function Tabs({ items }: { items: readonly { text: string; href: string; on: boolean }[] }) {
+export function Tabs({
+  items,
+}: {
+  items: readonly { text: string; href: string; on: boolean; count?: number }[];
+}) {
   return (
     <nav className="tabs" aria-label="View">
-      {items.map(({ text, href, on }) => (
-        <a key={href} href={href} aria-current={on ? 'page' : undefined}>
+      {items.map(({ text, href, on, count }) => (
+        <a key={href} data-count={count} href={href} aria-current={on ? 'page' : undefined}>
           {text}
         </a>
       ))}
@@ -418,11 +422,13 @@ export interface Choice {
 
 /** A button that names what is chosen, and opens a short list of the choices under it. */
 export function Picker({
+  monogram,
   label,
   chosen,
   dot,
   items,
 }: {
+  monogram?: boolean;
   /** What the choice is about. A screen reader says it before what is chosen. */
   label: string;
   /** What is chosen now, as the button says it. It can be something that the list has no more. */
@@ -447,6 +453,11 @@ export function Picker({
       onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && shut(false)}
     >
       <summary className="button" aria-label={`${label}: ${chosen}`}>
+        {monogram && (
+          <span className="monogram" aria-hidden="true">
+            {Array.from(chosen)[0]?.toUpperCase()}
+          </span>
+        )}
         {dot !== undefined && <Dot who={dot} />}
         <span className="name">{chosen}</span> <span aria-hidden="true">▾</span>
       </summary>

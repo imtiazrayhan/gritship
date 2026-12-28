@@ -29,6 +29,11 @@ export type Place =
    * chat, with the agent that `agent` names, or with Helm.
    */
   | { on: 'overview'; chat?: number; agent?: Who }
+  | { on: 'studio'; item?: { kind: 'task' | 'draft'; id: number } }
+  | { on: 'progress' }
+  | { on: 'team' }
+  | { on: 'screens' }
+  | { on: 'pulse' }
   | { on: 'tasks'; tab: (typeof TASKS)[number] }
   | { on: 'task'; id: number }
   | { on: 'new-task' }
@@ -68,6 +73,17 @@ const whoOf = (text: string | undefined | null): Who | null =>
 /** The place that a project address names. What it does not name in full falls back to the nearest whole screen. */
 function placeOf([first, second, third]: readonly string[], asked: URLSearchParams): Place {
   switch (first) {
+    case 'studio': {
+      const id = numbered(third);
+      return id && (second === 'task' || second === 'draft')
+        ? { on: first, item: { kind: second, id } }
+        : { on: first };
+    }
+    case 'progress':
+    case 'team':
+    case 'screens':
+    case 'pulse':
+      return { on: first };
     case 'tasks': {
       if (second === 'new') return { on: 'new-task' };
       const id = numbered(second);
@@ -138,6 +154,13 @@ function pathOf(place: Place): string {
     case 'overview':
       if (place.chat) return `?chat=${place.chat}`;
       return place.agent && place.agent !== 'helm' ? `?agent=${place.agent}` : '';
+    case 'studio':
+      return place.item ? `/studio/${place.item.kind}/${place.item.id}` : '/studio';
+    case 'progress':
+    case 'team':
+    case 'screens':
+    case 'pulse':
+      return '/' + place.on;
     case 'chats':
       return '/chats';
     case 'chat':

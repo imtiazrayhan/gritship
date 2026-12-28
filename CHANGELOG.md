@@ -6,6 +6,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Added
 
+- **Harbor** shows live agent activity on a pausable map, with a list that includes custom agents. **Studio** brings task reviews, screenshots, diffs, check results and outreach drafts into one queue.
+- **Screens** lists the places in a project. **Tasks** now has a board view that shares the list’s search and filters.
 - Agents can leave short notes for teammates in the same project. **Activity** shows the note and whether the recipient used or skipped it during its own work. Notes never start extra runs or grant approval.
 - Choose **Draft reply** in a Gmail or Resend conversation to ask one low-cost model for an editable answer based on recent mail and your project profile. Only **Send answer** sends the reply.
 - Search and organize Mailbox by reply status, outreach and support. Snooze conversations, mark them done and opt into background checks and Mac notifications.
@@ -18,6 +20,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- GritShip now uses a navy and mint interface throughout the Mac app, with a compact sidebar for switching projects and an Autopilot switch in the title bar.
 - Helm uses the product brief, related work and downstream dependencies when ranking comparable tasks. Forge and Beacon can favor a model with a clear local lead on routine first drafts. Beacon checks for overlapping content and considers results of earlier edits.
 - Signal checks the published contact address and quoted passage before a scheduled send. Unverified drafts wait for manual review. Recent dismissals and subsequent link checks guide future searches.
 
