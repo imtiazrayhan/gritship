@@ -8,6 +8,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logged } from '../../shared/activity';
 import type { Checks, Forged, Opened, Step, Task } from '../../shared/board';
 import type { End } from '../../shared/helm';
+import { prerequisite } from '../../shared/initiative';
 import { known as activityOf } from './activity';
 import { exchange } from './agentNotes';
 import { fits, Later, type Answer, type Job } from './ask';
@@ -3235,6 +3236,55 @@ describe('the push', () => {
         expect(await follow('thing', at.root, github(pull).ask)).toEqual([]);
         expect(at.task(1)?.closed).toBeUndefined();
       }
+    });
+
+    const initiative = {
+      title: 'Fix the links',
+      acceptance: 'Both links open the docs.',
+      steps: [1, 2],
+    };
+
+    it('waits for a matching merge after the owner marks the first step done', async () => {
+      const at = projects([old(1, { initiative }), old(2)]);
+      signed();
+      await sound(at);
+      close('thing', 1, 'done', at.root);
+      const closed = at.task(1)?.closed;
+      const waiting = () => prerequisite(boardOf('thing', at.root).tasks, 2);
+      expect(closed?.as).toBe('done');
+      expect(waiting()).toBe(1);
+
+      const end = { as: 'merged', at: later() } as const;
+      const pull = { commit: there(at)!, base: main(at), number: 12, head, end };
+      await follow('thing', at.root, github({ ...pull, head: 'other' }).ask);
+      expect(waiting()).toBe(1);
+      await follow('thing', at.root, github({ ...pull, end: { as: 'closed', at: later() } }).ask);
+      expect(at.task(1)?.forged).not.toHaveProperty('opened.end');
+      expect(waiting()).toBe(1);
+
+      const { asked, ask } = github(pull);
+      expect(await follow('thing', at.root, ask)).toEqual([]);
+      expect(at.task(1)?.closed).toEqual(closed);
+      expect(at.task(1)?.forged).toMatchObject({ opened: { number: 12, end } });
+      expect(waiting()).toBeNull();
+
+      await follow('thing', at.root, ask);
+      expect(asked).toEqual([['https://github.com/owner/thing', 12]]);
+    });
+
+    it('does not look for a merge of an unwanted initiative step', async () => {
+      const at = projects([old(1, { initiative }), old(2)]);
+      signed();
+      await sound(at);
+      close('thing', 1, 'unwanted', at.root);
+      const end = { as: 'merged', at: later() } as const;
+      const { asked, ask } = github({ commit: there(at)!, base: main(at), number: 12, head, end });
+
+      await follow('thing', at.root, ask);
+
+      expect(asked).toEqual([]);
+      expect(at.task(1)?.closed?.as).toBe('unwanted');
+      expect(prerequisite(boardOf('thing', at.root).tasks, 2)).toBe(1);
     });
 
     it('closes the task as done after the merge, and removes the work folder', async () => {

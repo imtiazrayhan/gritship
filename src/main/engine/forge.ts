@@ -3236,10 +3236,8 @@ export async function preview(
 const PULLS = 20;
 
 /**
- * Asks GitHub what became of the pull requests of the open tasks of a project, and writes it on
- * them. The owner merges or closes a pull request on GitHub, and GritShip hears of it only here.
- * A task whose pull request was merged is closed as done. One whose pull request was closed stays
- * open: only the owner knows what to do with it.
+ * Asks GitHub what became of the pull requests of open tasks. A merge closes the task as done.
+ * A step the owner marked done still needs a recorded merge for its initiative to advance.
  *
  * It asks nothing for a project without such a task, and no AI. Returns the tasks that it closed.
  */
@@ -3252,18 +3250,23 @@ export async function follow(
   if (!project) return [];
   const folder = path.join(root, project.name);
   const done: number[] = [];
-  const open = boardOf(project.name, root).tasks.filter(
-    ({ closed, forged }) => !closed && forged?.ok && forged.pushed?.ok && !forged.released?.ok,
+  const tasks = boardOf(project.name, root).tasks;
+  const pending = tasks.filter(
+    ({ id, closed, forged }) =>
+      forged?.ok &&
+      forged.pushed?.ok &&
+      !forged.released?.ok &&
+      !(forged.opened?.ok && forged.opened.end?.as === 'merged') &&
+      (!closed || (closed.as === 'done' && initiativeOf(tasks, id))),
   );
-  for (const { id, forged } of open.slice(-PULLS)) {
+  for (const { id, closed, forged } of pending.slice(-PULLS)) {
     if (!forged?.ok || !forged.pushed?.ok) continue;
     const { opened, pushed: sent } = forged;
     const known = opened?.ok ? opened : null;
-    // The owner opened the task again after the merge. That end was heard of.
-    if (known?.end?.as === 'merged') continue;
     const now = await ask(project.repo, known?.number ?? branchOf(id));
     // GitHub finds the last pull request of a branch, and an earlier change can have had one.
     if (now?.head !== branchOf(id) || (now.end && now.end.at < sent.at)) continue;
+    if (closed && now.end?.as !== 'merged') continue;
     // A reused branch or retargeted PR cannot prove this change landed.
     if (
       (known && now.number !== known.number) ||
@@ -3282,9 +3285,8 @@ export async function follow(
       number: now.number,
       ...(now.end ? { end: now.end } : {}),
     } as const;
-    if (followed(project.name, id, forged.at, pulled, root).ok && now.end?.as === 'merged') {
-      done.push(id);
-    }
+    const saved = followed(project.name, id, forged.at, pulled, root);
+    if (saved.ok && !closed && now.end?.as === 'merged') done.push(id);
   }
   if (done.length) await clear(project.name, root);
   return done;
