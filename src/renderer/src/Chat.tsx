@@ -1,6 +1,6 @@
 // What the screens of the chats share: a conversation, and the field for the next message. How
 // they look is in chat.css.
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Chat, Destination, Led, Partner } from '../../shared/chat';
 import { latestProposal } from '../../shared/feature';
 import './chat.css';
@@ -14,6 +14,100 @@ import { FIVE, to, whoIs } from './route';
 import { spot, useTyped, without } from './typed';
 
 type Open = Pick<Screen, 'desk' | 'state'>;
+
+/** Numbers can point only to this project. Text written by an agent never supplies a URL. */
+function ReplyText({ desk, state, text }: Open & { text: string }) {
+  const [failed, setFailed] = useState(false);
+  const name = desk.project.name;
+  async function open(number: number) {
+    setFailed(!(await window.gritship.sentinel.page(name, number).catch(() => false)));
+  }
+  const content = (part: string) =>
+    part.split(/(\b(?:PR|task|chat) #?[1-9]\d{0,8}\b)/gi).map((piece, i) => {
+      if (i % 2 === 0) return piece;
+      const id = Number(piece.match(/\d+$/)?.[0]);
+      if (/^pr /i.test(piece) && desk.project.repo)
+        return (
+          <button
+            key={i}
+            className="chat-ref"
+            title="Open on GitHub"
+            type="button"
+            onClick={() => void open(id)}
+          >
+            {piece}
+          </button>
+        );
+      if (/^task /i.test(piece) && state.facts.board?.tasks.some((t) => t.id === id))
+        return (
+          <a key={i} href={to(name, { on: 'task', id })}>
+            {piece}
+          </a>
+        );
+      if (/^chat /i.test(piece) && state.facts.chats?.chats.some((c) => c.id === id))
+        return (
+          <a key={i} href={to(name, { on: 'chat', id })}>
+            {piece}
+          </a>
+        );
+      return piece;
+    });
+  return (
+    <>
+      {paragraphs(text).map((part, n) => (
+        <p key={n}>{content(part)}</p>
+      ))}
+      {failed && (
+        <p className="problem" role="alert">
+          Could not open GitHub.
+        </p>
+      )}
+    </>
+  );
+}
+
+function CopyReply({ text }: { text: string }) {
+  const [state, setState] = useState<'Copy reply' | 'Copied' | 'Select the reply to copy it'>(
+    'Copy reply',
+  );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('Copied');
+    } catch {
+      setState('Select the reply to copy it');
+    }
+  };
+  return (
+    <button
+      className="copy-reply"
+      type="button"
+      aria-label={state}
+      title={state}
+      onClick={() => void copy()}
+      onBlur={() => setState('Copy reply')}
+    >
+      {state === 'Copied' ? (
+        <Icon name="check" size={15} />
+      ) : state === 'Copy reply' ? (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <rect x="8" y="8" width="13" height="13" rx="2.5" />
+          <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1" />
+        </svg>
+      ) : (
+        state
+      )}
+    </button>
+  );
+}
 
 /** What a message led to, under the answer to it: a line, what a run added, or a button. */
 function Came({
@@ -116,18 +210,29 @@ export function Talk({
   state,
   chat,
   beside = false,
-}: Open & { chat: Chat; beside?: boolean }) {
+  match,
+}: Open & { chat: Chat; beside?: boolean; match?: number }) {
   const latest = latestProposal(chat);
   return (
     <ol className="talk">
       {chat.messages.map((message, index) => {
         const who = message.by === 'you' ? 'you' : (message.who ?? chat.who);
         return (
-          <li key={`${index} ${message.at}`}>
+          <li
+            key={`${index} ${message.at}`}
+            id={'message-' + (index + 1)}
+            tabIndex={match === index + 1 ? -1 : undefined}
+            className={match === index + 1 ? 'chat-match' : undefined}
+          >
             <By who={who} />
             <span className="hint">{saidAt(message.at)}</span>
+            {message.by === 'agent' && !message.failed && message.text && (
+              <CopyReply text={message.text} />
+            )}
             {message.by === 'agent' && message.failed ? (
               <p className="problem">{unanswered(nameOf(who), message.failed)}</p>
+            ) : message.by === 'agent' ? (
+              <ReplyText desk={desk} state={state} text={message.text} />
             ) : (
               paragraphs(message.text).map((part, n) => <p key={n}>{part}</p>)
             )}
@@ -327,7 +432,12 @@ export function Write({
               role="group"
               aria-label={team ? 'Questions for the team' : 'Questions for Helm'}
             >
-              {['What needs my review?', 'What’s in progress?'].map((question) => (
+              {[
+                'What needs my review?',
+                'What’s in progress?',
+                'What changed today?',
+                ...(desk.project.repo ? ['How many PRs merged today?'] : []),
+              ].map((question) => (
                 <button
                   type="button"
                   key={question}

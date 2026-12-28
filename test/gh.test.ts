@@ -82,7 +82,7 @@ describe('gh', () => {
     expect(source.match(/\bapi\(/g)).toHaveLength(4);
   });
 
-  it('reads five things, by a list of fixed words', () => {
+  it('reads six things, by a list of fixed words', () => {
     // The whole list. The names in it are the only words that do not stand here. The preview of a
     // change takes two questions: which deployments a commit has, and how one of them stands. With
     // no deployment there is one other: what the tools noted on the commit.
@@ -95,6 +95,8 @@ describe('gh', () => {
         '`repos/${repo}/dependabot/alerts?state=open&per_page=100`, ],',
         "issues: (repo: string) => [ ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],",
         "...['--json', 'author,body,createdAt,labels,number,title'], ],",
+        "pulls: (repo: string, filter: string) => [ ...['api', '--method', 'GET', 'search/issues', '-f', `q=repo:${repo} is:pr ${filter}`],",
+        "...['-f', 'per_page=100', '--jq'], '{total_count,incomplete_results,items:[.items[]|{number,repository_url,state,created_at,merged_at:.pull_request.merged_at}]}', ],",
         "pull: (repo: string, which: string) => [ ...['pr', 'view', which, '--repo', repo],",
         "...[ '--json', 'baseRefName,closedAt,headRefName,headRefOid,isCrossRepository,mergedAt,number,state', ], ],",
         "deployments: (repo: string, commit: string) => [ ...['api', '--method', 'GET'],",
@@ -108,6 +110,7 @@ describe('gh', () => {
     // gh gets words of that list and no others, and it is started as it is for a pull request.
     expect(github).toMatch(/await exec\(bin, args, \{ \.\.\.START, last: LONG \}\)/);
     expect(github.match(/(?<!function )\bread\([^,]*/g)).toEqual([
+      'read(ASKS.pulls(name',
       'read(ASKS.pull(`${to.owner}/${to.repo}`',
       'read(ASKS.notes(name',
       'read(ASKS.deployments(name',
@@ -116,7 +119,7 @@ describe('gh', () => {
       'read(ASKS.alerts(repo)',
       'read(ASKS.issues(repo)',
     ]);
-    expect(github.match(/\bASKS\b/g)).toHaveLength(8);
+    expect(github.match(/\bASKS\b/g)).toHaveLength(9);
   });
 
   it('is asked by the screen of the AI tools only whether it has a sign-in', () => {

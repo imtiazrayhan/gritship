@@ -25,8 +25,8 @@ export const DAYS = 14;
 
 /**
  * All that GritShip has gh read, word for word. `repo` is owner/repo, and `branch` is the name
- * of the main branch. No other word comes from outside, and both are held to a form. `which` is
- * the number of a pull request of GritShip, or the branch that it made for a task. `commit` is one
+ * of the main branch. Both are held to a form. `filter` is built from a fixed choice of PR state
+ * and UTC dates. `which` is a PR number or the branch GritShip made for a task. `commit` is one
  * that GritShip pushed, and `id` the number that GitHub gave a deployment of it. Each call
  * changes nothing on GitHub. The alerts of secret scanning are not in this list, and must never
  * be: that answer holds the secrets.
@@ -44,6 +44,11 @@ const ASKS = {
   issues: (repo: string) => [
     ...['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUES)],
     ...['--json', 'author,body,createdAt,labels,number,title'],
+  ],
+  pulls: (repo: string, filter: string) => [
+    ...['api', '--method', 'GET', 'search/issues', '-f', `q=repo:${repo} is:pr ${filter}`],
+    ...['-f', 'per_page=100', '--jq'],
+    '{total_count,incomplete_results,items:[.items[]|{number,repository_url,state,created_at,merged_at:.pull_request.merged_at}]}',
   ],
   pull: (repo: string, which: string) => [
     ...['pr', 'view', which, '--repo', repo],
@@ -139,6 +144,67 @@ const matching = (value: unknown, form: RegExp): string | null =>
   typeof value === 'string' && form.test(value) ? value : null;
 
 const newest = (a: { at: string }, b: { at: string }) => b.at.localeCompare(a.at);
+
+export type PullMeasure = 'merged' | 'opened' | 'open';
+export type PullStats =
+  { ok: true; total: number; items: { number: number; at: string }[] } | Refused;
+
+/** Only a fixed filter and calendar bounds reach GitHub. The total covers the entire search,
+ * even when only the first page of PR numbers and dates is available to chat. */
+export async function pullStats(
+  repo: string,
+  measure: PullMeasure,
+  start: Date,
+  end: Date,
+  bin = find(),
+): Promise<PullStats> {
+  const to = target(repo);
+  if (to.kind !== 'repo' || !(start <= end)) return no('unreadable');
+  const name = `${to.owner}/${to.repo}`;
+  const second = (date: Date) => date.toISOString().slice(0, 19) + 'Z';
+  const range = `${second(start)}..${second(end)}`;
+  const filter =
+    measure === 'open'
+      ? 'is:open'
+      : measure === 'opened'
+        ? 'created:' + range
+        : 'is:merged merged:' + range;
+  const rows = await read(ASKS.pulls(name, filter), bin, true);
+  if (!Array.isArray(rows)) return rows;
+  const page = rows[0];
+  if (!isRecord(page) || page.incomplete_results !== false) return no('unreadable');
+  const total = page.total_count;
+  if (
+    typeof total !== 'number' ||
+    !Number.isSafeInteger(total) ||
+    total < 0 ||
+    !Array.isArray(page.items) ||
+    page.items.length !== Math.min(total, 100)
+  )
+    return no('unreadable');
+  const items = [];
+  const seen = new Set<number>();
+  for (const item of page.items) {
+    if (!isRecord(item)) return no('unreadable');
+    const number = numberOf(item.number);
+    const at = dateOf(measure === 'merged' ? item.merged_at : item.created_at);
+    if (
+      !number ||
+      seen.has(number) ||
+      !at ||
+      typeof item.repository_url !== 'string' ||
+      item.repository_url.toLowerCase() !== 'https://api.github.com/repos/' + name.toLowerCase() ||
+      (item.state !== 'open' && item.state !== 'closed') ||
+      (measure === 'merged' && item.state !== 'closed') ||
+      (measure === 'open' && item.state !== 'open') ||
+      (measure !== 'open' && (Date.parse(at) < start.getTime() || Date.parse(at) > end.getTime()))
+    )
+      return no('unreadable');
+    seen.add(number);
+    items.push({ number, at });
+  }
+  return { ok: true, total, items: items.sort(newest) };
+}
 
 /** One failed run of GitHub Actions. */
 export interface Failure {
@@ -281,6 +347,31 @@ export interface Pull {
   end: Pulled | null;
 }
 
+async function readPull(repo: string | null, which: number | string, bin: string | null) {
+  const to = target(repo);
+  if (to.kind !== 'repo') return null;
+  const rows = await read(ASKS.pull(`${to.owner}/${to.repo}`, String(which)), bin, true);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!isRecord(row)) return null;
+  const number = numberOf(row.number);
+  if (!number || (typeof which === 'number' && number !== which)) return null;
+  let end: Pulled | null = null;
+  if (row.state !== 'OPEN') {
+    if (row.state !== 'MERGED' && row.state !== 'CLOSED') return null;
+    const at = dateOf(row.state === 'MERGED' ? row.mergedAt : row.closedAt);
+    if (!at) return null;
+    end = { as: row.state === 'MERGED' ? 'merged' : 'closed', at };
+  }
+  return { row, number, end };
+}
+
+/** Chat can report a fork's PR status without treating its branch as one we pushed. */
+export async function pullStatus(repo: string, number: number, bin: string | null = find()) {
+  if (!numberOf(number)) return null;
+  const result = await readPull(repo, number, bin);
+  return result && { number, end: result.end };
+}
+
 /**
  * How the pull request of a change stands on GitHub. GritShip pushed the branch, so this asks for
  * no switch: it reads nothing that a stranger wrote. Null when there is none, or when GitHub gave
@@ -292,26 +383,13 @@ export async function pull(
   which: number | string,
   bin: string | null = find(),
 ): Promise<Pull | null> {
-  const to = target(repo);
-  if (to.kind !== 'repo') return null;
-  const rows = await read(ASKS.pull(`${to.owner}/${to.repo}`, String(which)), bin, true);
-  const row = Array.isArray(rows) ? rows[0] : null;
-  if (!isRecord(row) || row['isCrossRepository'] !== false) return null;
-  const number = numberOf(row['number']);
+  const result = await readPull(repo, which, bin);
+  if (!result || result.row.isCrossRepository !== false) return null;
+  const { row, number, end } = result;
   const head = branchName(row['headRefName']);
-  const at = dateOf(row['state'] === 'MERGED' ? row['mergedAt'] : row['closedAt']);
   const commit = commitName(row.headRefOid);
   const base = branchName(row.baseRefName);
-  if (!number || !head || !commit || !base) return null;
-  if (row['state'] === 'OPEN') return { number, head, commit, base, end: null };
-  if (!at || (row['state'] !== 'MERGED' && row['state'] !== 'CLOSED')) return null;
-  return {
-    number,
-    head,
-    commit,
-    base,
-    end: { as: row['state'] === 'MERGED' ? 'merged' : 'closed', at },
-  };
+  return head && commit && base ? { number, head, commit, base, end } : null;
 }
 
 /** The most deployments of one commit that are asked about. A repo can hold several websites. */

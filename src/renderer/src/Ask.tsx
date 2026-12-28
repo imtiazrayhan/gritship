@@ -45,6 +45,7 @@ export function Ask({
           name={nameOf(chat.who)}
         >
           <By who={chat.who} />
+          <a href={to(name, { on: 'chat', id: chat.id })}>Open chat</a>
           <a href={to(name, { on: 'overview' })}>New chat</a>
         </Write>
       ) : (

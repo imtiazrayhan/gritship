@@ -56,9 +56,9 @@ function drawn(place: Place, screen: Screen): ReactNode {
     case 'overview':
       return <OverviewScreen {...screen} chat={place.chat ?? null} agent={place.agent} />;
     case 'chats':
-      return <ChatsScreen {...screen} />;
+      return <ChatsScreen key={screen.desk.project.name} {...screen} />;
     case 'chat':
-      return <ChatScreen {...screen} id={place.id} />;
+      return <ChatScreen {...screen} id={place.id} message={place.message} />;
     case 'tasks':
       return <TasksScreen {...screen} tab={place.tab} />;
     case 'task':
