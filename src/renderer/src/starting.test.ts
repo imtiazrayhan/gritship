@@ -283,6 +283,13 @@ describe('the question whether Forge starts the work', () => {
     expect(lines?.at(-1)?.problem).toBe(true);
   });
 
+  it('marks the release warning as a problem even without a saved live URL', () => {
+    const release = { on: true, url: null };
+    const warning = asked(undefined, { release })?.lines.at(-1);
+    expect(warning).toEqual(caution(''));
+    expect(warning?.problem).toBe(true);
+  });
+
   it('is there only while the app says so, and once it is known how far a change goes', () => {
     for (const asks of [false, undefined]) {
       expect(asked(undefined, { helm: { ...lone, asks } })).toBeNull();
