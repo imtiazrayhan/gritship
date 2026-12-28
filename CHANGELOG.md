@@ -4,6 +4,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-27
+
 ### Added
 
 - Open **Pull requests** to review GitHub PRs with Sentinel, see what blocks a merge, hold a PR, send findings to Forge or Beacon and review the history. Choose Review only, Assisted or Autonomous per project. Sentinel starts off.
