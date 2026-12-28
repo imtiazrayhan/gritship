@@ -18,10 +18,17 @@ it('reads only explicit passing test results and safe test paths', () => {
   for (const line of [
     'FAIL ' + file,
     'PASS ' + file + ' 1 skipped',
+    'PASS ' + file + ' pending',
     'WARN ' + file,
     '✓ ' + file + ' todo',
+    '✓ ' + file + ' (1 test | 1 todo)',
   ])
     expect(passedFiles(line)).toEqual([]);
+});
+it('allows status words in passing test titles and directories', () => {
+  expect(passedFiles('✓ ' + file + ' > preserves pending changes')).toEqual([file]);
+  expect(passedFiles('✔ ' + file + ' > lists skipped steps')).toEqual([file]);
+  expect(passedFiles('PASS todo/' + file)).toEqual(['todo/' + file]);
 });
 it('requires a clean baseline and a matching assertion failure', () => {
   const test = { name: 'test', ok: true, secs: 1, out: null };
