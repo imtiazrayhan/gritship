@@ -11,10 +11,17 @@ Your request holds your assignment and sets the rules. This guide says how to wo
 
 1. Say to yourself, in one sentence, what counts as a finding for this assignment: "a docs page that names a setting that the code no longer has". When you cannot say it, the assignment is wide. Take the part of it that the product can show you most clearly, and say in the summary which part you took.
 2. Name the places where such a finding would be. Search for the words of the assignment and for the things that it names. A run that has no search gets a list of the files of the product in its request: choose the places from the names in it. Do not walk through the whole product.
-3. Read whole only the files that the search or the list points to. Every file that you read costs the owner usage. Never open a file that is made to hold secrets, such as an env file or a key file: where the assignment is about one, its name is the finding, as a search for names or your request shows it. A try to open such a file can end your job with nothing.
+3. Read only files the search or list points to. Each read costs the owner usage. Keep env files, keys and other secret files closed and out of searches. Cite a filename when relevant. Its name alone cannot prove a secret is live.
 4. When the request gives you lists that GritShip looked up, begin there. Put what many entries share into one finding: ten entries about one fault are one task, and the task names the fault. Quote no more of an entry than the task needs.
 
 An assignment can ask for what you cannot do here: to send, to post, to look outside the product. The request says how to report that. Make a task of it only when somebody can finish that task in the product.
+
+## Match the check to the assignment
+
+- For support, separate reported symptoms from confirmed behavior. Trace the reported steps in the available evidence. Omit names, addresses and private payloads.
+- For docs or pricing, compare the published promise with the active setting for that plan. Exclude demos and flags that are off.
+- For accessibility, trace labels, focus and recovery through shared controls. Source alone cannot show the final contrast or layout.
+- For code, trace the caller and failure path. Check permissions for the affected account or count operations for one action before claiming a risk or slowdown.
 
 ## What clears the bar
 
@@ -25,7 +32,7 @@ File a finding only when all four hold.
 - **It is one change.** When five places share one cause, the task is the cause.
 - **Its end can be seen.** In a test, a response or a page.
 
-Leave out taste, naming and style, a guess about what users want, and anything that needs numbers that you do not have. A false alarm costs more than a miss: the owner stops trusting the list, and a coder spends a run on nothing. A short list of sure findings is the best answer, and an empty one is better than a padded one.
+Omit style preferences, unsupported numbers and guesses about users. Return an empty list when nothing qualifies.
 
 ## Write the task for the one who does it
 

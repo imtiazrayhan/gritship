@@ -215,7 +215,7 @@ describe('the skills of the app', () => {
   });
 });
 
-// Radar reads one of its two lists of faults only for a product that has such a part. A list
+// Radar reads a list of faults only for a product that has such a part. A list
 // without its false alarms makes tasks out of what is right, and a coder then breaks it.
 describe('the lists of faults of Radar', () => {
   const { guide = '', files = {} } = skill('radar') ?? {};
@@ -224,6 +224,7 @@ describe('the lists of faults of Radar', () => {
     for (const [file, parts] of [
       ['references/security.md', ['accounts', 'payments', 'uploads', 'an AI model']],
       ['references/ux-flows.md', ['a sign-up', 'a payment', 'another form']],
+      ['references/performance.md', ['repeated requests', 'large lists']],
     ] as const) {
       const [use = ''] = /^Use this for a product with .*$/m.exec(files[file] ?? '') ?? [];
       const [named = ''] = guide.split('\n').filter((line) => line.startsWith(`- \`${file}\``));
@@ -241,6 +242,38 @@ describe('the lists of faults of Radar', () => {
         parts.find((part) => part.startsWith(`${name}\n`)),
         name,
       ).toMatch(/^False alarms: /m);
+    }
+  });
+
+  it('pairs each performance symptom with a check for existing limits or batching', () => {
+    const parts = files['references/performance.md']?.split(/^## /m) ?? [];
+    expect(parts.find((p) => p.startsWith('Repeated requests\n'))).toMatch(/shared request/i);
+    expect(parts.find((p) => p.startsWith('Large lists\n'))).toMatch(/limit in storage/i);
+  });
+});
+
+describe('engineering guidance', () => {
+  it.each([
+    ['security', /untrusted input/i, /another account/i],
+    ['performance', /repeated work/i, /count.*(requests|queries)/i],
+    ['interface', /interactive/i, /keyboard/i],
+  ] as const)('gives Forge a trigger and a way to check %s changes', (name, trigger, check) => {
+    const { guide = '', files = {} } = skill('forge') ?? {};
+    const file = `references/${name}.md`;
+    expect(guide.split('\n').find((line) => line.includes(file))).toMatch(trigger);
+    expect(files[file]).toMatch(check);
+  });
+
+  // Sentinel cannot open a file. The second reader can, but the extra folder can be unavailable.
+  it.each(['review', 'sentinel'])('keeps scope and cost checks in the %s guide itself', (name) => {
+    const guide = skill(name)?.guide ?? '';
+    expect(guide).toMatch(/another account/i);
+    expect(guide).toMatch(/per (row|item)/i);
+  });
+
+  it('keeps guidance for jobs without file tools in the request', () => {
+    for (const name of ['helm', 'sentinel', 'signal', 'topics']) {
+      expect(skill(name)?.files, name).toEqual({});
     }
   });
 });

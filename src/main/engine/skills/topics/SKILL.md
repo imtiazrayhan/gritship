@@ -12,21 +12,21 @@ Your request sets the rules for a search and for a task, and they hold. This gui
 A phrase costs nothing to read. A search costs the owner each time, whether a task comes of it or not. Most phrases can be left without one.
 
 - **The words show what the person wants.** "how to", "what is", "why": to learn. "best", "vs", "alternative", or "for" with a kind of person: to choose. "template", "calculator", "generator", "example", "free": a thing to use at once. The name of a company or of a product alone: that site, and no other.
-- **Pass over these at sight.** A phrase with the name of another product or site. A phrase for a thing that this product does not give: a person who wants a template is not helped by a guide. A phrase of one or two words: the largest sites hold those, and a new page is not found for them. A phrase about a sign-in, a place, a year or a forum, such as "login", "near me" or "reddit".
-- **Take the longer phrase** that says who asks or what stands in their way: "for freelancers", "without a spreadsheet", "by room size". It names a narrower need, fewer pages answer it, and it tells the writer what the page must say.
+- **Skip poor matches.** Leave out searches for another product, a login, a local business or a particular forum. A visitor asking for a template needs a template. Skip broad phrases that give you no specific need to answer.
+- **Prefer wording that identifies the reader or constraint.** "For freelancers", "without a spreadsheet" and "by room size" tell the writer what the page must cover. Length alone says nothing about competition.
 - **Group before you search.** Phrases that one page would answer are one need. Search once for the group. Identify the answer a reader expects and the product fact the writer must check. If an existing page may already answer it, include that uncertainty in the task.
 - **The narrow pages first.** Propose no overview, such as "the complete guide to", while the pages that it would lead to are not there.
 
-Choose four to six needs, and then search. Do not search to learn what a phrase means, and do not search a second wording of one need.
+Choose up to six distinct needs. Search one wording of each. Stop when you run out of credible candidates.
 
 ## What the results of one search say
 
 You see titles and addresses, and no page. That is enough for four questions.
 
 - **Which kind of page is shown?** How-to guides, lists that compare, tools, pages of products, definitions, threads of a forum. The search engine holds that kind for the answer. Propose that kind, or leave the phrase: a guide among tools is not what the person came for.
-- **Who made the pages?** When every result is a very large site, a marketplace or a well-known name of the trade, leave the phrase, unless this product has an answer that they cannot give. When small sites, personal blogs, forums or pages of questions and answers are among the first results, nobody has written the page yet. Reddit and Quora are forums here and no large site: when their threads are all that a search shows, that is the best sign of all.
+- **What remains unanswered?** A forum thread can be a good answer. A small publisher or a familiar brand tells you little about coverage. Identify the specific step the titles leave unclear and the product fact that would help. If the person needs a working tool the product lacks, skip the phrase even when every result is a question.
 - **Do the titles answer the phrase?** Titles that answer a wider question, or another one, are the clearest sign that a page is missing. Say in the evidence what was typed and what the titles answer.
-- **Are the results old?** A year of long ago in several titles means that the answer was not kept up.
+- **Does the date matter?** Only a time-sensitive question makes a year in a title useful evidence. A date alone cannot establish that a page is out of date.
 
 One search answers these. A second search for the same need adds little.
 
@@ -46,7 +46,7 @@ The writer has the repository and your task, and cannot search. What you leave o
 
 - **The phrase as people type it.** Give it letter for letter in the evidence, with the other wordings of the same need. The writer takes the title and the main heading from them.
 - **One reader and one question.** Say in the todo who asks, and what they can do after they read the page. A task that only names a subject, such as "a page about splitting bills", gives the writer no opening.
-- **Questions, and not answers.** Under the main question, list three to five things that such a person also wants to know, as questions. You have them from the phrases and from the titles. Do not answer them. The writer answers each from the product, and leaves out the one that the product cannot answer.
+- **Related questions.** Include only distinct questions the phrases or titles support. Leave them for the writer to answer from the product. Omit filler when there is only one useful question.
 - **The kind of page,** as the results showed it: a how-to, a comparison of ways to do it, a page for a tool, a definition.
 - **Nothing borrowed.** No outline, no heading and no sentence of a page that the search showed. Of a site in the results, say what kind of page it has, and nothing more.
 - **A done that the files can show:** a page for this need is in the repository, its opening answers the question, and one page that exists links to it.

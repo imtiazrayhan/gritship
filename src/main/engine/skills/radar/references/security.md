@@ -2,7 +2,7 @@
 
 Use this for a product with accounts, payments, uploads, an API that others call, or a feature that asks an AI model. Take only the parts that the product has.
 
-For each part: find the place first, with a search when you have one, then read it, then confirm. A fault counts only when a stranger can reach it. In the evidence, say the way in: "A request to POST /api/notes/:id with the id of another user's note reaches line 40, which loads the note without the user."
+Trace a legitimate caller through the code. Check which account, role and record the product permits at each step. A signed-in member can still lack access to a different account. Cite the entry point, the decision and the effect using file and line numbers. Keep credentials and personal data out of the task.
 
 Your request forbids a task that proposes a new package or service. So the cure in a task uses what the product has already: its own check, its own helper, a setting of a library that it uses.
 
@@ -10,6 +10,7 @@ Your request forbids a task that proposes a new package or service. So the cure 
 
 - **A door without the lock that its neighbours have.** Find how the product checks who is signed in: a middleware, a guard, a wrapper. List the handlers that change or show private data. Look for the one that lacks the check.
 - **A record loaded by an id from the request alone.** The handler takes an id and loads the record, and nothing ties the record to the signed-in user. Search for the calls that load by id, and read each.
+- **Shared state.** Check whether a cache, batch read or export preserves the same account and permission filters as a single read. Follow a cache hit as well as a miss. A cache confined to one request may already have the right scope.
 - **A field that the user should not set.** The body of a request is spread into an update, so a stranger can send a role, a price or an owner.
 - **Passwords.** Stored as they are, or with a fast hash such as md5 or sha1. Compared with ==.
 - **A reset or invitation token.** Made with a random function that is not for secrets, or from the time. Without an end, or usable twice.
@@ -44,7 +45,7 @@ False alarms: a query method that binds its values. A template that escapes by d
 ## Secrets and settings
 
 - A key, a token or a password written in a file of code or of settings. Search the code for it.
-- An env file or a key file that is in the repository. Find it by its name: with a search for names, or in what your request says of the files of the product. Never open it and do not search inside it: its name is the evidence, and a try to open it can end your job with nothing.
+- A tracked env file or key file. Use the name alone. Leave its contents closed and out of searches. Its presence can justify a review. The name alone cannot establish that a live secret was exposed.
 - A secret in a variable that the build puts into the browser, such as one that begins with NEXT_PUBLIC_ or VITE_.
 - Access from every origin together with cookies.
 - An error that is sent to the browser with its stack, or a debug setting in what runs live.

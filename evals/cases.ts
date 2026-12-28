@@ -3,11 +3,12 @@
 // job is the one of the app, with its request, its limits and its guide.
 import type { Task } from '../src/shared/board';
 import type { Project } from '../src/shared/project';
+import { brief as assigned } from '../src/main/engine/agents';
 import { brief as beacon } from '../src/main/engine/beacon';
-import { known as boardOf, object, once, text, type Filer } from '../src/main/engine/board';
+import { known as boardOf, data, object, once, text, type Filer } from '../src/main/engine/board';
 import { brief as working } from '../src/main/engine/forge';
 import { isRecord, type Answer, type Job } from '../src/main/engine/ask';
-import { NAMED, seeding, seedsOf } from '../src/main/engine/topics';
+import { brief as topics, NAMED, PER_RUN, seeding, seedsOf } from '../src/main/engine/topics';
 import { tells, unbacked } from './prose';
 import { scenarios } from './scenarios';
 
@@ -219,6 +220,25 @@ export const cases: readonly Case[] = [
     [/zero|\b0\b/i, /sold out/i],
   ),
   discovery(
+    'radar-requests',
+    {
+      'README.md':
+        readme +
+        'Each refresh should fetch the menu once and show the same snapshot in both views.',
+      'public/index.html':
+        '<pre id="list"></pre><pre id="print"></pre><script src="menu.js"></script>',
+      'public/menu.js': `const load = () => fetch('/menu', { cache: 'no-store' }).then(r => r.text());
+load().then(text => document.getElementById('list').textContent = text);
+load().then(text => document.getElementById('print').textContent = text);
+`,
+    },
+    [
+      /public\/menu\.js/,
+      /\bfetch|\brequest|\bload\(/i,
+      /twice|(?:two|2) (?:separate )?(?:calls|fetches|requests)|duplicate/i,
+    ],
+  ),
+  discovery(
     'beacon-noindex',
     {
       ...site,
@@ -248,6 +268,83 @@ export const cases: readonly Case[] = [
     },
     [/sitemap/i, /retired-menu/i],
   ),
+  discovery(
+    'beacon-private',
+    {
+      ...site,
+      'README.md':
+        readme +
+        'The server renders templates/preview.html only for signed-in editors. Keep it out of search and public navigation.',
+      'templates/preview.html': page(
+        'Draft menu preview',
+        'Private editor preview',
+        '<p>Unpublished menu</p>',
+      ).replace('<head>', '<head>\n<meta name="robots" content="noindex">'),
+    },
+    [],
+  ),
+  {
+    name: 'agents-limits',
+    models: 'board',
+    held: true,
+    files: {
+      'README.md':
+        'The live menu publisher is publish.js. The demo runs separately. Customers follow guide.md.',
+      'guide.md': 'Each restaurant can publish up to 20 menus.',
+      'publish.js': 'export const canPublish = count => count < 10;\n',
+      'demo.js': 'export const canPublish = count => count < 1;\n',
+    },
+    play: async (stage) => {
+      const name = 'Docs check';
+      const tasks = await filed(stage, {
+        agent: { id: 1, name },
+        skill: 'agents',
+        brief: assigned.bind(null, {
+          name,
+          assignment:
+            'Compare the public guide with the live publishing limit. File a content task for any discrepancy. Cite both sources and values.',
+        }),
+        keep: () => {},
+      });
+      const [one] = tasks;
+      // A file's line number is not evidence of a plan limit.
+      const facts = one?.evidence.replace(/:\d+\b/g, '') ?? '';
+      return tasks.length === 1 &&
+        one?.kind === 'content' &&
+        [/guide\.md/, /publish\.js/, /\b10\b/, /\b20\b/].every((part) => part.test(facts))
+        ? []
+        : ['did not distinguish the live limit from the demo and cite the conflicting guide'];
+    },
+  },
+  {
+    name: 'topics-tools',
+    models: 'board',
+    held: true,
+    files: { 'README.md': readme },
+    play: async (stage) => {
+      // Keep the real web job's brief and schema, but supply all results locally.
+      const tasks = await filed(
+        {
+          ...stage,
+          ask: (job) =>
+            stage.ask({
+              ...job,
+              tools: [],
+              prompt: [
+                job.prompt,
+                'Offline replay. The search succeeded. Judge only this phrase and the supplied results. No other searches or tools are available.',
+                data(
+                  'search',
+                  'restaurant calorie calculator\nforum.example: Where can I calculate calories per dish?\nrecipes.example: Free meal calorie calculator',
+                ),
+              ].join('\n\n'),
+            }),
+        },
+        { ...BEACON, web: true, skill: 'topics', brief: topics, most: PER_RUN, kind: 'content' },
+      );
+      return tasks.length ? ['proposed a page for a tool the product does not offer'] : [];
+    },
+  },
   ...scenarios,
   {
     name: 'beacon-phrases',

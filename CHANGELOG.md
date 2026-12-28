@@ -11,6 +11,8 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- Forge gets focused guidance for secure code, bounded work and accessible interfaces. Radar, the second reader and Sentinel check for evidence of access and performance problems. Chat distinguishes implementation advice from checks run by GritShip.
+- All ten job guides now have [evaluation cases](evals/README.md#coverage-by-job). The 11 new cases cover account isolation, repeated queries, private pages, unsupported claims and outreach opt-outs. The default run still uses five cases.
 - Sentinel prioritizes shared repairs and PRs ready to merge. In Autonomous mode it can merge up to three per scheduled round, refreshing the base and review after each merge. Helm spaces out routine assignments as open task PRs accumulate. Overview shows the wait.
 - Sentinel can recover missing regression test results on open PRs, including projects using Node’s built-in test runner. Forge looks for offline build fixes and Helm can verify a repair that landed outside GritShip.
 
