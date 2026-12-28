@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signal · GritShip docs</title>
-<meta name="description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
+<meta name="description" content="Use Signal to find publishers and partners, review outreach drafts, match replies, check backlinks and decide whether to follow up.">
 <link rel="canonical" href="https://www.gritship.com/docs/signal">
 <meta property="og:url" content="https://www.gritship.com/docs/signal">
 <meta property="og:title" content="Signal · GritShip docs">
-<meta property="og:description" content="Signal is the agent of GritShip that finds people who are worth one email about your product. It writes a draft for each, and none goes out before you send it.">
+<meta property="og:description" content="Use Signal to find publishers and partners, review outreach drafts, match replies, check backlinks and decide whether to follow up.">
 <meta property="og:type" content="article">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
@@ -75,7 +75,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. GritShip sends nothing by itself. You read a draft, send it from your own mail program, and say so in the app. Or you <a href="/docs/mail">connect Gmail or Resend</a>, and send it from the app with two presses.</p>
+      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. By default, you review each draft and send it in your mail program or with <a href="/docs/mail">Gmail or Resend</a> in the app. You can authorize a sender for new pitches from scheduled runs.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -84,6 +84,7 @@
         <a href="#draft">What a draft holds</a>
         <a href="#act">What you can do with a draft</a>
         <a href="#limits">How many drafts</a>
+        <a href="#replies">Replies and follow-ups</a>
         <a href="#does-not">What Signal does not do</a>
         <a href="#messages">What the screen can say</a>
         <a href="#not-built">What is not built</a>
@@ -140,8 +141,8 @@
       </ul>
 
       <h3>What GritShip cannot check</h3>
-      <p>GritShip does not verify the email address or test delivery. Check the contact page before sending. For resource pitches it can read the proposed article separately to check for a backlink.</p>
-      <p>GritShip also cannot tell whether the words of a draft are true, or whether the words that it quotes stand on the page. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
+      <p>Before a scheduled send, GritShip checks the contact address and quoted passage on public pages from the cited site. For resource pitches it also checks that the proposed article lacks the link. If a check fails or is uncertain, the draft waits for review. These checks cannot tell you whether the mailbox receives mail. Check the contact page before sending a draft yourself.</p>
+      <p>Check the facts in the message yourself. Editing a draft clears any earlier verification. It sees a link only in an address with a start such as <code>www.</code> or <code>https://</code>. Some mail programs also make a link of a bare name, such as <code>example.org</code>. Read the whole draft before you send it.</p>
 
       <h2 id="draft">What a draft holds</h2>
       <p>A draft is a row with the name of the person, or with the name of the site when the page gave no name. It also says what the email asks for: “A link” or “A partner”. A draft that the last run added has the label “New”. Press the row, and the draft opens with these parts:</p>
@@ -213,14 +214,26 @@
         <li><strong>At most 10 drafts that wait.</strong> While 10 wait for you, Signal adds none. Send or dismiss some to make room.</li>
         <li><strong>Nobody twice.</strong> Signal proposes nobody who is on the record, and nobody else of the same site. That holds for drafts that wait, and for drafts that you sent or dismissed.</li>
       </ul>
-      <p>The limits are low because each draft is an email to a stranger, and you are to read it before it goes.</p>
+      <p>Scheduled outreach can send up to five new pitches per project per day with the sender you authorize. Older drafts, manual runs and uncertain deliveries wait for review.</p>
       <p>The record is <code>signal.json</code> in <a href="/docs/files-on-your-mac#signal">the folder of the project</a>. Do not delete this file to start again. Without it, Signal forgets whom it proposed, and could propose the same people again.</p>
+
+      <h2 id="replies">Replies and follow-ups</h2>
+      <p>Choose “Check for replies” in “Outreach results” or open <a href="/docs/mail#mailbox">Mailbox</a>. GritShip looks for recent sent pitches in Gmail’s All Mail or in the selected Resend inbox. A verified original lets it match a reply as short as “Yes”. It checks up to 30 recent pitches per service from the last 30 days. Older mail, a changed account or a missing sent copy can prevent a match.</p>
+      <p>Open the conversation from “Drafts” under “Sent”. Mailbox shows the pitch subject, the reason for the suggestion and a link back to the draft. If a reply appeared separately in Mailbox, use “Link to a sent pitch”. Choose an outcome to record interest, a decline, a backlink, a partnership or a bounce. “Use observed status” clears your choice.</p>
+      <p>Each pitch sent or marked sent counts once. The reply rate divides replies by sent pitches, including bounces in the denominator. A bounce does not count as a reply. Mark interested replies to count them as positive. A backlink alone counts separately from a reply. Several similar outcomes in the past 90 days can inform Signal’s next search, for example by asking it to double-check contact pages after repeated bounces.</p>
+      <h3 id="follow-up">Review a single follow-up</h3>
+      <ol class="steps">
+        <li><p>Choose a delay of 1 to 30 days in “Follow-ups and do-not-contact list”. The default is seven days. A due label means it is time to check the conversation.</p></li>
+        <li><p>Choose “Draft follow-up” on a sent pitch. GritShip needs a confirmed send through the connected account and a readable original. It checks for other activity, including replies, previous follow-ups, bounces and possible opt-outs. Link requests also need a tracked article that still lacks the link. If the checks are inconclusive, GritShip withholds the draft.</p></li>
+        <li><p>Edit the suggestion and choose “Copy follow-up”. GritShip checks again before copying. Paste into the original conversation in your mail program, review the thread and send it there if appropriate. Choose “I followed up” to record it. Edits last while the draft is open.</p></li>
+      </ol>
+      <p>Use “Do not contact” to block an address across projects on this Mac. Signal skips it for new pitches, waiting drafts, automatic outreach and follow-ups. A possible opt-out holds the follow-up for that pitch. Confirm the request and block the address yourself. “Allow outreach” removes it from the shared list. You can still answer personal correspondence in Mailbox.</p>
 
       <h2 id="does-not">What Signal does not do</h2>
       <ul>
-        <li><strong>It sends no email by itself.</strong> GritShip sends a draft only when you <a href="/docs/mail">connected Gmail or Resend</a>, and only after two presses of yours for that one draft. Signal gets none of your mail. So it does not know whether a person answered.</li>
-        <li><strong>It writes no second email.</strong> There is no reminder to a person who did not answer.</li>
-        <li><strong>It adds no task.</strong> What Signal finds is on the screen “Drafts”, and it changes no code.</li>
+        <li><strong>It never sends a follow-up.</strong> The follow-up suggestion uses the original pitch and contact details on your Mac.</li>
+        <li><strong>It tracks no opens or clicks.</strong> Only guidance based on aggregate outcomes goes to Signal’s web search job. Incoming email text stays out.</li>
+        <li><strong>It changes no code.</strong> You decide whether to <a href="/docs/mail#tasks">make a task from a conversation</a>.</li>
       </ul>
 
       <h2 id="messages">What the screen can say</h2>

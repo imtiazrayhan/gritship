@@ -1882,7 +1882,7 @@ export function comment(name: unknown, id: unknown, wrote: unknown, root = proje
 }
 
 /** Adds a task of the owner's own. Only its title, what to do, priority, and optional kind are taken. */
-export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
+export function add(name: unknown, own: unknown, root = projectsRoot, fromMail = false): Changed {
   const fields = isRecord(own) ? own : {};
   if (!line(fields['title'], 120)) return not('empty');
   const words = said({
@@ -1894,7 +1894,7 @@ export function add(name: unknown, own: unknown, root = projectsRoot): Changed {
   if (!words) return not('failed', 'A task has the priority p1, p2 or p3.');
   return change(name, root, (tasks) => [
     ...tasks,
-    { id: nextId(tasks), ...words, added: now(), by: 'you' },
+    { id: nextId(tasks), ...words, added: now(), by: 'you', ...(fromMail && could(true, true)) },
   ]);
 }
 

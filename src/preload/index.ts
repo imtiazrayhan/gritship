@@ -124,6 +124,7 @@ const bridge: Bridge = {
     url: (name, url) => ipcRenderer.invoke('release:url', name, url),
   },
   signal: {
+    outreach: (name, action) => ipcRenderer.invoke('signal:outreach', name, action),
     known: (name) => ipcRenderer.invoke('signal:known', name),
     run: (name) => ipcRenderer.invoke('signal:run', name),
     mark: (name, id, as) => ipcRenderer.invoke('signal:mark', name, id, as),
@@ -178,10 +179,19 @@ const bridge: Bridge = {
     known: (name) => ipcRenderer.invoke('acting:known', name),
   },
   mailbox: {
+    inbox: (name) => ipcRenderer.invoke('mailbox:inbox', name),
+    change: (name, action) => ipcRenderer.invoke('mailbox:change', name, action),
+    onMail: (listener) => {
+      const handle = (_event: Electron.IpcRendererEvent, name: unknown) => {
+        if (typeof name === 'string') listener(name);
+      };
+      ipcRenderer.on('gritship:inbox', handle);
+      return () => ipcRenderer.removeListener('gritship:inbox', handle);
+    },
     known: (name) => ipcRenderer.invoke('mailbox:known', name),
     read: (name, service, id) => ipcRenderer.invoke('mailbox:read', name, service, id),
-    draft: (name, service, id, seen) =>
-      ipcRenderer.invoke('mailbox:draft', name, service, id, seen),
+    draft: (name, service, id, seen, request) =>
+      ipcRenderer.invoke('mailbox:draft', name, service, id, seen, request),
     answer: (name, service, id, to, text) =>
       ipcRenderer.invoke('mailbox:answer', name, service, id, to, text),
     page: (service, id) => ipcRenderer.invoke('mailbox:page', service, id),

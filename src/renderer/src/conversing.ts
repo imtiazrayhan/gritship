@@ -18,9 +18,11 @@ export const keyOf = (service: Service, id: string): string => `${service}/${id}
 
 /** What the Mailbox reads and what it leaves alone, for the user who wants to know. */
 export const ABOUT: readonly string[] = [
-  'With Gmail connected, the Mailbox shows the mail of the last 30 days in your Gmail inbox that names this product or the host of its site, in the subject or in the text. With Resend connected, it shows the conversations of the last 30 days in only the inbox matching this project’s Resend sender. In an inbox whose address is at the site of this project, a conversation does not have to name the product. Otherwise the conversation must name the product. The API key of Resend needs full access for this. The Mailbox shows the 30 newest conversations of each service at most.',
-  'GritShip reads when you open this screen. It changes nothing in Gmail, so a mail that you read here stays unread there. GritShip asks Resend to read the selected inbox and deliver your replies. It shows a mail as plain text, without its attachments.',
-  'Only “Draft reply” shares mail from this screen with your AI provider. GritShip checks the conversation again, then gives one low-cost model the subject, excerpts from up to four messages, the project name and its description and audience if available. GritShip keeps your mail and unsent answers in memory. Your AI tool may keep its own record.',
+  'The Mailbox shows the 30 newest conversations of each service at most. Gmail looks for your product or site in the inbox over the last 30 days. Resend checks only the inbox matching this project’s Resend sender over the same period and requires full access. A Resend inbox on your project’s domain can include mail without a product mention. Both services can also show verified Signal threads, even when the reply does not name the product.',
+  'GritShip reads mail when you open Mailbox, check for new mail or request a follow-up. You can turn on background checks in Mailbox settings. Reading here leaves Gmail unread. The blue dot marks mail you have not opened here that the service has not marked read. Support uses subject keywords and your own marks.',
+  'Message text stays in memory. This Mac keeps local marks, conversation and task IDs, outreach results and approved facts. When you add a task, the text you approve goes to the board where agents can read it.',
+  'When you request a summary, draft or rewrite, GritShip checks the conversation again and asks one low-cost model. A summary uses the subject and excerpts from the displayed messages. Drafts and rewrites use the subject, excerpts from up to four messages, the project name, description and audience, any approved public facts and your reply instructions. A rewrite also shares the current answer. Your private product brief stays out.',
+  'You can preview a rewrite before accepting it and add the sending account’s signature. GritShip keeps your mail and unsent answers in memory. Your AI tool may keep its own record.',
   'Review and edit the text before you press “Send answer”. Only that button sends your answer, as plain text from your Gmail address or your Resend inbox. Gmail or Resend keeps it with your sent mail.',
 ];
 
@@ -95,11 +97,11 @@ export function undrafted(service: Service, why: Undrafted): string {
     case 'ai':
       return 'No low-cost model is available. Check your AI tools or write your own answer.';
     case 'later':
-      return 'GritShip could not draft a reply. Try again or write your own answer.';
+      return 'GritShip could not complete this request. Try again or write your own answer.';
     case 'busy':
-      return 'GritShip is already drafting a reply to this conversation.';
+      return 'An AI request is already in progress for this conversation.';
     case 'changed':
-      return 'This conversation changed. Review the latest mail before drafting again.';
+      return 'This conversation changed. Review the latest mail before trying again.';
     case 'nobody':
       return NOBODY;
     default:

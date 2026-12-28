@@ -4,6 +4,7 @@ import { waitingForStep } from '../../shared/initiative';
 import { affectedByCheck } from '../../shared/repairs';
 import { Evidence } from './Evidence';
 import { Initiative } from './Initiative';
+import { RelatedMail } from './InboxTools';
 import { standing, steps, waitsForYou, type Stage } from './counting';
 import { working, type Desk, type Screen } from './desk';
 import { plain, refusal, stopped } from './forging';
@@ -271,6 +272,7 @@ export function TaskScreen({ desk, state, ai, id }: Screen & { id: number }) {
           ...(said.helm ? [said.helm] : []),
         ]}
       />
+      <RelatedMail project={project.name} state={state} task={task} />
       {approval && (
         <p className="note" role="status">
           {approvalNote()}

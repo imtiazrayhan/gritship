@@ -39,3 +39,62 @@
   margin-top: 8px;
   white-space: pre-wrap;
 }
+
+.mail-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  background: var(--track);
+  border-radius: 8px;
+}
+
+.mail-views button {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: none;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+}
+
+.mail-views button:hover {
+  background: var(--soft);
+}
+
+.mail-views button[aria-pressed='true'] {
+  background: var(--tab);
+}
+
+.mailbox .filters input[type='search'] {
+  margin-left: auto;
+}
+
+.mail-dot {
+  display: inline-block;
+  margin: 0 7px 2px 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--link);
+}
+
+.mailbox .two .badge {
+  margin-left: 8px;
+}
+
+.thread-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-block: 1px solid var(--rule);
+}
+
+.thread-tools select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mail-settings {
+  max-width: 680px;
+}

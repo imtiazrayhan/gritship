@@ -45,6 +45,7 @@ import {
   type Unposted,
 } from '../../shared/mail';
 import type { Sender as Selected } from '../../shared/autonomy';
+import type { Draft } from '../../shared/signal';
 import { sameSender } from './autonomy';
 import { isRecord } from './ask';
 import { write } from './atomic';
@@ -53,7 +54,7 @@ import { lacking } from './domain';
 import { wordsOf } from './html';
 import { line } from './profile';
 import { list, projectsRoot } from './project';
-import { addressOf, BODY, SUBJECT } from './signal';
+import { addressOf, BODY, nameOf as pitchKey, SUBJECT } from './signal';
 
 /**
  * Where the secrets go. All are written here and nowhere else, and nothing outside the code
@@ -89,6 +90,10 @@ export interface Vault {
 export interface Io extends Vault {
   /** Only Preferences uses the unscoped Resend entry. */
   project?: unknown;
+  /** The Mailbox supplies the project's pitches. Reading for an agent never uses them. */
+  pitches?: readonly Draft[];
+  /** A fresh, single-contact check before preparing a follow-up. */
+  followUp?: number;
   /** The folder of GritShip. */
   root: string;
   /** The mail server of Gmail. `ca` is a certificate to trust, which only a test has. */
@@ -627,6 +632,18 @@ interface Answers {
   before: readonly string[];
 }
 
+// Keep the provider's idempotency key out of the message. The same saved pitch
+// can be recognized again without writing a copy of the headers to disk.
+const messageId = (once: string, from: string) =>
+  '<' +
+  crypto
+    .createHash('sha256')
+    .update('mail:' + once)
+    .digest('hex') +
+  '@' +
+  domainOf(from) +
+  '>';
+
 /**
  * Writes one email as Gmail takes it, and gives it to Gmail. With `answers`, the mail programs of
  * both sides show it in the conversation of that mail.
@@ -637,12 +654,14 @@ async function written(
   pass: string,
   mail: Mail,
   answers?: Answers,
+  once?: string,
 ): Promise<Refusal | null> {
   const text = await new MailComposer({
     from: { name, address },
     to: mail.to,
     subject: mail.subject,
     text: mail.body,
+    ...(once && { messageId: messageId(once, address) }),
     ...(answers && { inReplyTo: answers.id, references: [...answers.before, answers.id] }),
   })
     .compile()
@@ -691,7 +710,7 @@ export async function post(
     return 'locked';
   }
   if (service === 'resend') return throughResend(at.api, kept, secret, mail, once);
-  return written(at.smtp, kept, secret, mail);
+  return written(at.smtp, kept, secret, mail, undefined, once);
 }
 
 /** The days that a look into the inbox goes back, and the mails that it brings. */
@@ -735,6 +754,49 @@ const WHOLE = 20_000;
 const WHOLE_BYTES = PAGE_BYTES;
 /** The form of the number that Gmail gives a conversation. It becomes part of a command. */
 const THREAD = /^[1-9]\d{0,19}$/;
+
+/** A different account must not be searched for contacts of the previous one. */
+function sentPitches(io: Io, service: Service, kept: Kept, now: Date): Draft[] {
+  if (typeof io.project !== 'string') return [];
+  const since = Math.max(Date.parse(kept.added), io.followUp ? 0 : now.getTime() - BOX_DAYS * DAY);
+  return (io.pitches ?? [])
+    .filter(
+      ({ closed, id }) =>
+        closed?.as === 'sent' &&
+        closed.through === service &&
+        Date.parse(closed.at) >= since &&
+        (io.followUp === undefined || io.followUp === id),
+    )
+    .sort((a, b) => (b.closed?.at ?? '').localeCompare(a.closed?.at ?? ''))
+    .slice(0, TALKS);
+}
+
+const bounce = (address: string, subject: string) =>
+  /^(?:mailer-daemon|postmaster|bounces?)(?:[+.-][^@]*)?@/i.test(address) &&
+  /delivery.*(?:fail|unsuccessful)|undeliver|failure notice|returned mail/i.test(subject);
+
+/** A missing or truncated history is never evidence that nobody replied. */
+function outcome(
+  pitch: Draft,
+  later: (Pick<Message, 'address' | 'own' | 'text'> & { subject: string })[],
+  complete: boolean,
+) {
+  const replies = later.filter((m) => !m.own && !bounce(m.address, m.subject));
+  return {
+    pitch: pitch.id,
+    replied: replies.length > 0,
+    bounced: later.some((m) => !m.own && bounce(m.address, m.subject)),
+    optedOut: replies.some(
+      (m) =>
+        m.address === pitch.email &&
+        /^\s*(?:please\s+)?(?:unsubscribe\b|remove me\b|stop (?:emailing|contacting|sending)\b|(?:do not|don't|don’t) (?:email|contact)\b)/i.test(
+          m.text,
+        ),
+    ),
+    followedUp: later.some((m) => m.own),
+    canFollowUp: complete && later.length === 0,
+  };
+}
 /**
  * The form of the name that a mail has among all mails. It goes into the head of an answer, so
  * it is a word of a stranger that must not break a line there.
@@ -846,6 +908,7 @@ async function named(
   terms: readonly string[],
   more: SearchObject,
 ): Promise<number[]> {
+  if (!terms.length) return [];
   const found = await client.search(
     { ...more, or: terms.flatMap((term) => [{ subject: term }, { body: term }]) },
     { uid: true, strict: true },
@@ -942,26 +1005,186 @@ async function newest(client: ImapFlow, terms: readonly string[], now: Date): Pr
   });
 }
 
+function gmailPitches(project: unknown, own: string, pitches: Draft[]) {
+  const sent = new Map<string, Draft>();
+  if (typeof project === 'string') {
+    for (const pitch of pitches) {
+      const key = pitchKey({ name: project }, pitch, pitch.subject, pitch.body);
+      sent.set(messageId(key, own), pitch);
+    }
+  }
+  return sent;
+}
+
+/** A forged From or In-Reply-To header is not evidence of a message the owner sent. */
+function original(mail: FetchMessageObject, pitches: Map<string, Draft>, own: string) {
+  const { envelope, labels } = mail;
+  const pitch = pitches.get(envelope?.messageId ?? '');
+  if (
+    pitch &&
+    labels?.has('\\Sent') &&
+    sender(envelope).address === own &&
+    envelope?.to?.length === 1 &&
+    addressOf(envelope.to[0]?.address) === pitch.email &&
+    envelope.subject === pitch.subject
+  )
+    return pitch;
+  return undefined;
+}
+
+/** Bound each IMAP command and the total number of message headers kept for a listing. */
+async function scan(client: ImapFlow, criteria: SearchObject[], since: number, bodies = false) {
+  const ids = new Set<number>();
+  for (let start = 0; start < criteria.length; start += 15) {
+    const match = await client.search(
+      { since: new Date(since - DAY), draft: false, or: criteria.slice(start, start + 15) },
+      { uid: true, strict: true },
+    );
+    if (!match) throw new Error('refused');
+    for (const uid of match) ids.add(uid);
+  }
+  const recent = [...ids].sort((a, b) => a - b).slice(-LOOKED);
+  const heads = recent.length
+    ? await client.fetchAll(
+        recent,
+        {
+          envelope: true,
+          internalDate: true,
+          threadId: true,
+          labels: true,
+          flags: true,
+          bodyStructure: bodies,
+        },
+        { uid: true },
+      )
+    : [];
+  const mails = heads
+    .map((head) => ({ ...head, at: new Date(head.internalDate ?? NaN).getTime() }))
+    .filter((m) => THREAD.test(m.threadId ?? '') && Number.isFinite(m.at) && m.envelope)
+    .sort((a, b) => a.at - b.at || a.uid - b.uid);
+  return { mails, complete: mails.length === ids.size };
+}
+
+/**
+ * Match sent pitches in All Mail by the actual Message-ID. Other messages with that contact can
+ * veto a follow-up, but their threads are never exposed just because an address matches.
+ */
+async function latest(
+  client: ImapFlow,
+  shown: string[],
+  own: string,
+  sent: Map<string, Draft>,
+  since: number,
+  followUp?: number,
+) {
+  const all = await openAll(client);
+  const linked = new Map<string, Draft>();
+  const ids = new Set(followUp ? [] : shown);
+  // Check other correspondence with this person only for the explicit, single-pitch
+  // follow-up check. For the usual refresh the two message headers are enough.
+  const queries = all
+    ? [...sent].flatMap(([id, pitch]): SearchObject[] => [
+        { header: { 'Message-ID': id } },
+        { header: { 'In-Reply-To': id } },
+        ...(followUp ? [{ to: pitch.email }, { from: pitch.email }] : []),
+      ])
+    : [];
+  const contacts = await scan(client, queries, since);
+  for (const m of contacts.mails) {
+    const pitch = original(m, sent, own);
+    if (!pitch || !m.threadId) continue;
+    linked.set(m.threadId, pitch);
+    ids.add(m.threadId);
+  }
+  const history = await scan(
+    client,
+    [...ids].map((threadId) => ({ threadId })),
+    since,
+    linked.size > 0,
+  );
+  // Inspect the beginning of replies to tracked pitches only, for an explicit opt-out.
+  const incoming = history.mails.filter((m) => linked.has(m.threadId ?? '') && !isOwn(m, own));
+  const texts = await textsOf(client, incoming.slice(-TALKS), 2048);
+  const rows: Conversation[] = [];
+  for (const id of ids) {
+    const mails = history.mails.filter((m) => m.threadId === id);
+    const last = mails.at(-1);
+    if (!last) continue;
+    const mine = isOwn(last, own);
+    const to = mine && last.envelope?.to?.[0];
+    const row: Conversation = {
+      id,
+      ...sender(to ? { from: [to] } : last.envelope),
+      subject: outside(last.envelope?.subject, TITLE),
+      date: new Date(last.at).toISOString(),
+      own: mine,
+      ...(last.flags && { unread: !mine && !last.flags.has('\\Seen') }),
+    };
+    const pitch = linked.get(id);
+    const first = pitch && mails.find((m) => original(m, sent, own) === pitch);
+    if (pitch && first) {
+      const same = mails.slice(mails.indexOf(first) + 1);
+      const elsewhere = contacts.mails.filter(
+        (m) =>
+          m.threadId !== id &&
+          m.at >= first.at &&
+          (sender(m.envelope).address === pitch.email ||
+            m.envelope?.to?.some((to) => addressOf(to.address) === pitch.email) ||
+            m.envelope?.inReplyTo === first.envelope?.messageId),
+      );
+      const notices = elsewhere.filter(
+        (m) =>
+          m.envelope?.inReplyTo === first.envelope?.messageId &&
+          bounce(sender(m.envelope).address, m.envelope?.subject ?? ''),
+      );
+      const later = [...same, ...notices].map((m) => ({
+        own: isOwn(m, own),
+        address: sender(m.envelope).address,
+        subject: m.envelope?.subject ?? '',
+        text: texts.get(m.uid) ?? '',
+      }));
+      rows.push({
+        ...row,
+        ...outcome(
+          pitch,
+          later,
+          !!followUp &&
+            contacts.complete &&
+            history.complete &&
+            mails.length === 1 &&
+            !elsewhere.length,
+        ),
+      });
+    } else if (!followUp && shown.includes(id)) rows.push(row);
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date)).slice(0, TALKS);
+}
+
 /**
  * The conversations in the inbox that name a term, the one with the newest mail first. Gmail
- * gives every mail the number of its conversation, and a conversation shows here with the newest
- * of its mails that name a term.
+ * gives every mail the number of its conversation. For a project, use those numbers to find
+ * newer messages too, including sent replies and the project's own verified pitches.
  */
 async function talks(
   client: ImapFlow,
   terms: readonly string[],
   now: Date,
+  details?: { own: string; sent: Map<string, Draft>; followUp?: number },
 ): Promise<Conversation[]> {
   await client.mailboxOpen('INBOX', { readOnly: true });
-  const since = now.getTime() - BOX_DAYS * DAY;
+  const single = details?.followUp && [...details.sent.values()][0]?.closed;
+  const since = single ? Date.parse(single.at) : now.getTime() - BOX_DAYS * DAY;
   // One day early, and the dates below decide: see `newest`.
-  const found = await named(client, terms, { since: new Date(since - DAY) });
-  if (!found.length) return [];
-  const dated = await client.fetchAll(
-    found.slice(-LOOKED),
-    { internalDate: true, threadId: true },
-    { uid: true },
-  );
+  const found = details?.followUp
+    ? []
+    : await named(client, terms, { since: new Date(since - DAY) });
+  const dated = found.length
+    ? await client.fetchAll(
+        found.slice(-LOOKED),
+        { internalDate: true, threadId: true },
+        { uid: true },
+      )
+    : [];
   const last = new Map<string, { uid: number; date: Date }>();
   for (const { uid, internalDate, threadId = '' } of dated) {
     const date = new Date(internalDate ?? NaN);
@@ -973,7 +1196,16 @@ async function talks(
     .map(([id, mail]) => ({ id, ...mail }))
     .sort((one, other) => other.date.getTime() - one.date.getTime())
     .slice(0, TALKS);
-  if (!shown.length) return [];
+  if (!shown.length && !details?.sent.size) return [];
+  if (details)
+    return latest(
+      client,
+      shown.map((one) => one.id),
+      details.own,
+      details.sent,
+      since,
+      details.followUp,
+    );
   const heads = await client.fetchAll(
     shown.map(({ uid }) => uid),
     { envelope: true },
@@ -991,27 +1223,53 @@ async function talks(
   });
 }
 
+/** Gmail gives the folder holding replies as well as received mail a localized name. */
+async function openAll(client: ImapFlow) {
+  const boxes = await client.list();
+  const all = boxes.find((box) => box.specialUse === '\\All' && !box.flags.has('\\Noselect'));
+  await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
+  return !!all;
+}
+
 /**
  * The newest mails of one conversation, the oldest of them first, each with what `more` asks of
- * it, or null when none of its mails names a term: then it is no conversation of this project,
- * whoever asks for it. It leaves open the mailbox that holds them.
+ * it, or null without proof that it belongs to this project. It leaves open the mailbox
+ * that holds them.
  */
 async function mailsOf(
   client: ImapFlow,
   id: string,
   terms: readonly string[],
   more: FetchQueryObject,
+  own: string,
+  sent: Map<string, Draft>,
 ) {
-  // The inbox holds what came in. What the owner sent is in another mailbox, and Gmail has one
-  // that holds both. Its name is in the language of the account, so Gmail is asked which it is.
-  const boxes = await client.list();
-  const all = boxes.find((box) => box.specialUse === '\\All' && !box.flags.has('\\Noselect'));
-  // An owner can hide that mailbox from programs. Then the conversation is what came in.
-  await client.mailboxOpen(all?.path ?? 'INBOX', { readOnly: true });
-  if (!(await named(client, terms, { threadId: id })).length) return null;
+  const all = await openAll(client);
+  const namesProject = (await named(client, terms, { threadId: id })).length > 0;
+  if (!namesProject) {
+    // The original can be older than the twenty messages shown. Verify it before requesting
+    // anything else from a thread identified only by a number from the page.
+    if (!all || !sent.size) return null;
+    const matches = await client.search(
+      {
+        threadId: id,
+        draft: false,
+        or: [...sent.keys()].map((key) => ({ header: { 'Message-ID': key } })),
+      },
+      { uid: true, strict: true },
+    );
+    if (!matches || !matches.length) return null;
+    const proof = await client.fetchAll(
+      matches.slice(-TALKS),
+      { labels: true, envelope: true },
+      { uid: true },
+    );
+    if (!proof.some((m) => original(m, sent, own))) return null;
+  }
   // A draft is no mail yet: nobody got it. It must not take the place of one below.
   const found = await client.search({ threadId: id, draft: false }, { uid: true });
   if (!found) throw new Error('refused');
+  if (!found.length) return null;
   const heads = await client.fetchAll(
     found.slice(-TALK),
     { internalDate: true, labels: true, envelope: true, ...more },
@@ -1062,8 +1320,9 @@ async function whole(
   id: string,
   terms: readonly string[],
   own: string,
+  sent: Map<string, Draft>,
 ): Promise<Whole | null> {
-  const mails = await mailsOf(client, id, terms, { bodyStructure: true });
+  const mails = await mailsOf(client, id, terms, { bodyStructure: true }, own, sent);
   if (!mails) return null;
   const texts = await textsOf(client, mails, WHOLE_BYTES);
   const messages: Message[] = [];
@@ -1101,8 +1360,9 @@ async function askedIn(
   id: string,
   terms: readonly string[],
   own: string,
+  sent: Map<string, Draft>,
 ): Promise<Asked | null> {
-  const mails = await mailsOf(client, id, terms, { headers: ['references'] });
+  const mails = await mailsOf(client, id, terms, { headers: ['references'] }, own, sent);
   if (!mails?.length) return null;
   const last = mails.findLast((mail) => !isOwn(mail, own));
   // The subject is the one of the conversation, whoever wrote last.
@@ -1158,20 +1418,27 @@ type Looked<T> =
 
 /**
  * Signs in to the connected Gmail for one piece of reading, and closes the connection after it.
- * `work` gets the terms that have the form of one, and the address of the owner. No app password
- * is opened without a term: every look is for the mail that names a product.
+ * A look needs a product term or a saved pitch sent through this account.
  */
 async function look<T>(
   terms: readonly string[],
   io: Vault & Partial<Io>,
-  work: (client: ImapFlow, sought: readonly string[], own: string, now: Date) => Promise<T>,
+  work: (
+    client: ImapFlow,
+    sought: readonly string[],
+    own: string,
+    now: Date,
+    sent: Map<string, Draft>,
+  ) => Promise<T>,
 ): Promise<Looked<T>> {
   const at = real(io);
   const no = (why: Unfetched): Looked<T> => ({ ok: false, why });
   const kept = load(at.root).gmail;
   if (!kept) return no('none');
+  const now = at.now();
+  const sent = gmailPitches(at.project, kept.address, sentPitches(at, 'gmail', kept, now));
   const sought = terms.filter((term) => TERM.test(term));
-  if (!sought.length) return no('terms');
+  if (!sought.length && !sent.size) return no('terms');
   const pass = await unsealed(at, kept);
   if (pass === null) return no('locked');
   const { host, port, ca } = at.imap;
@@ -1202,7 +1469,7 @@ async function look<T>(
   }, TIME);
   try {
     await client.connect();
-    const got = await work(client, sought, kept.address, at.now());
+    const got = await work(client, sought, kept.address, now, sent);
     return { ok: true, got, send: (mail, answers) => written(at.smtp, kept, pass, mail, answers) };
   } catch (error) {
     // What Gmail or the package says can hold anything, so only the reason leaves this file.
@@ -1226,22 +1493,23 @@ export async function read(terms: readonly string[], io: Vault & Partial<Io>): P
 }
 
 /**
- * Lists the conversations of the connected Gmail that name a product, for the Mailbox: at most 30,
- * of the mails of the last 30 days in the inbox that have one of the terms in the subject or in
- * the text. It changes nothing in the mailbox and keeps nothing.
+ * Lists the 30 newest matching conversations, including verified sent pitches. A dedicated
+ * follow-up check just looks for its original pitch and later activity.
  */
 export async function conversations(
   terms: readonly string[],
   io: Vault & Partial<Io>,
 ): Promise<Listed> {
-  const looked = await look(terms, io, (client, sought, _, now) => talks(client, sought, now));
+  const looked = await look(terms, io, (client, sought, own, now, sent) =>
+    talks(client, sought, now, io.pitches ? { own, sent, followUp: io.followUp } : undefined),
+  );
   return looked.ok ? { ok: true, conversations: looked.got } : looked;
 }
 
 /**
  * Reads one conversation of the connected Gmail, for the Mailbox: its 20 newest mails, with the
  * ones that the owner sent, each with its text. `id` is what `conversations` gave. A
- * conversation of which no mail names a term is not opened. It changes nothing in the mailbox, so
+ * conversation outside this project is not opened. It changes nothing in the mailbox, so
  * no mail is marked as read, fetches no attachment, and keeps nothing.
  */
 export async function conversation(
@@ -1251,9 +1519,9 @@ export async function conversation(
 ): Promise<Opened> {
   if (typeof id !== 'string' || !THREAD.test(id)) return { ok: false, why: 'gone' };
   let from = '';
-  const looked = await look(terms, io, (client, sought, own) => {
+  const looked = await look(terms, io, (client, sought, own, _, sent) => {
     from = own;
-    return whole(client, id, sought, own);
+    return whole(client, id, sought, own, sent);
   });
   if (!looked.ok) return looked;
   return looked.got ? { ok: true, ...looked.got, from } : { ok: false, why: 'gone' };
@@ -1263,7 +1531,7 @@ export async function conversation(
  * Sends the answer of the owner in one conversation of the connected Gmail, from the address of
  * the connection, to the person whom the newest mail of another person names. `id` is what
  * `conversations` gave, and `to` is the address that the owner saw for the answer: when a newer
- * mail made it another one, nothing is sent. A conversation of which no mail names a term gets no
+ * mail made it another one, nothing is sent. A conversation outside this project gets no
  * answer. For every reason but `unsure`, the email did not go out.
  */
 export async function answer(
@@ -1276,7 +1544,9 @@ export async function answer(
   const no = (why: Unanswered): Answered => ({ ok: false, why });
   if (typeof id !== 'string' || !THREAD.test(id)) return no('gone');
   if (typeof text !== 'string' || !writable(text)) return no('draft');
-  const looked = await look(terms, io, (client, sought, own) => askedIn(client, id, sought, own));
+  const looked = await look(terms, io, (client, sought, own, _, sent) =>
+    askedIn(client, id, sought, own, sent),
+  );
   if (!looked.ok) return looked;
   const asked = looked.got;
   if (!asked) return no('gone');
@@ -1317,7 +1587,7 @@ function unreadByResend(status: number, answer: unknown): Unopened {
 }
 
 /** Reads one thing at Resend, as the rows of its answer. It ends the look when Resend said no. */
-type Ask = (path: string) => Promise<{ rows: Record<string, unknown>[]; more: boolean }>;
+type Ask = (path: string) => Promise<{ rows: MailRow[]; more: boolean; valid: boolean }>;
 
 /** What a look into Resend gives: what was read, or why nothing was. `send` gives an answer. */
 type Peeked<T> =
@@ -1329,20 +1599,28 @@ type Peeked<T> =
   | { ok: false; why: Unopened };
 
 /**
- * Reads at Resend with the API key of the connection, for one piece of work. No key is opened
- * without a term, as for Gmail. Whatever Resend says, only a reason leaves this file.
+ * Reads at Resend with the API key of the connection, for one piece of work. As for Gmail,
+ * only product terms or a sent pitch can initiate a look.
  */
 async function peek<T>(
   terms: readonly string[],
   io: Vault & Partial<Io>,
-  work: (ask: Ask, inboxes: Box[], sought: readonly string[], now: Date) => Promise<T>,
+  work: (
+    ask: Ask,
+    inboxes: Box[],
+    sought: readonly string[],
+    now: Date,
+    pitches: Draft[],
+  ) => Promise<T>,
 ): Promise<Peeked<T>> {
   const at = real(io);
   const no = (why: Unopened): Peeked<T> => ({ ok: false, why });
   const kept = active(at.root, at.project).resend;
   if (!kept) return no('none');
+  const now = at.now();
+  const pitches = sentPitches(at, 'resend', kept, now);
   const sought = terms.filter((term) => TERM.test(term));
-  if (!sought.length) return no('terms');
+  if (!sought.length && !pitches.length) return no('terms');
   const key = await unsealed(at, kept);
   if (key === null) return no('locked');
   const ask: Ask = async (path) => {
@@ -1351,7 +1629,10 @@ async function peek<T>(
     if (!got.took) throw new Stopped(unreadByResend(got.status, got.said));
     // An answer that is no list must not read as an empty inbox.
     if (!isRecord(got.said) || !Array.isArray(got.said['data'])) throw new Stopped('failed');
-    return { rows: got.said['data'].filter(isRecord), more: got.said['has_more'] === true };
+    const rows = got.said['data'].filter(isRecord);
+    const valid =
+      rows.length === got.said['data'].length && typeof got.said['has_more'] === 'boolean';
+    return { rows, more: got.said['has_more'] === true, valid };
   };
   const send = async (path: string, text: string, once: string): Promise<Unanswered | null> => {
     try {
@@ -1367,7 +1648,7 @@ async function peek<T>(
     const all = await boxes(ask);
     const inboxes =
       at.project === undefined ? all : all.filter((box) => box.address === kept.address);
-    return { ok: true, got: await work(ask, inboxes, sought, at.now()), send };
+    return { ok: true, got: await work(ask, inboxes, sought, now, pitches), send };
   } catch (error) {
     if (error instanceof Stopped) return no(error.why);
     if (error instanceof Error && error.name === 'TimeoutError') return no('late');
@@ -1410,6 +1691,103 @@ async function boxes(ask: Ask): Promise<Box[]> {
 const search = (box: Box, term: string, most: number) =>
   `/inboxes/${box.id}/threads/search?limit=${most}&query=${encodeURIComponent(`"${term}"`)}`;
 
+type MailRow = Record<string, unknown>;
+
+const recipient = (row: MailRow) =>
+  Array.isArray(row.to) && row.to.length === 1 ? person(row.to[0]) : undefined;
+
+/** Only the original outbound copy is proof. Another message from the same
+ * person, even with the same subject, can be for a different project. */
+function resendPitch(box: Box, mails: MailRow[], pitches: Draft[]) {
+  const first = mails[0];
+  if (
+    !first ||
+    !UUID.test(wordOf(first.id) ?? '') ||
+    first.direction !== 'outbound' ||
+    person(first.from).address !== box.address ||
+    !isDate(first.received_at)
+  )
+    return undefined;
+  const when = Date.parse(first.received_at);
+  const text = wordOf(first.text)?.replace(/\r\n?/g, '\n').trimEnd();
+  return pitches.find(
+    (pitch) =>
+      pitch.email === recipient(first)?.address &&
+      pitch.subject === first.subject &&
+      pitch.body.trimEnd() === text &&
+      Math.abs(Date.parse(pitch.closed?.at ?? '') - when) < 5 * 60_000,
+  );
+}
+
+function listedAt(box: Box, row: MailRow, details: boolean): Conversation | null {
+  if (!UUID.test(wordOf(row.id) ?? '') || !isDate(row.received_at)) return null;
+  const from = person(row.from);
+  const own = from.address === box.address;
+  const to = details && own && recipient(row);
+  return {
+    id: box.id + ':' + String(row.id),
+    ...(to || from),
+    subject: outside(wordOf(row.subject), TITLE),
+    date: new Date(row.received_at).toISOString(),
+    ...(details && from.address && { own }),
+    ...(details && typeof row.read === 'boolean' && { unread: !own && !row.read }),
+  };
+}
+
+function candidate(row: MailRow, pitches: Draft[]) {
+  const from = person(row.from).address;
+  const to = recipient(row)?.address;
+  const subject = wordOf(row.subject)?.replace(/^(?:re:\s*)+/i, '');
+  return pitches.some(
+    (pitch) => pitch.email === from || pitch.email === to || pitch.subject === subject,
+  );
+}
+
+/** Sent-only conversations are in a separate folder. On a follow-up check,
+ * also look for activity outside the current inbox and fail closed on a partial list. */
+async function trackedThreads(ask: Ask, box: Box, pitches: Draft[], followUp?: number) {
+  const folders = followUp ? 'inbox,sent,archive,trash,spam' : 'inbox,sent';
+  const { rows, more, valid } = await ask(
+    '/inboxes/' + box.id + '/threads?limit=100&folders=' + folders,
+  );
+  const hits: Conversation[] = [];
+  for (const row of rows.filter((row) => candidate(row, pitches)).slice(0, TALKS)) {
+    const item = listedAt(box, row, true);
+    if (!item || (followUp && row.folder && row.folder !== 'sent' && row.folder !== 'inbox'))
+      continue;
+    const { mails, complete } = await emailsOf(
+      ask,
+      '/inboxes/' + box.id + '/threads/' + String(row.id) + '/emails',
+    );
+    const pitch = resendPitch(box, mails, pitches);
+    if (!pitch) continue;
+    const last = mails.at(-1)!;
+    const latest = listedAt(box, { ...last, id: row.id, read: row.read }, true);
+    if (!latest) continue;
+    const later = mails.slice(1).map((mail) => ({
+      own: mail.direction === 'outbound',
+      address: person(mail.from).address,
+      text: wordOf(mail.text) ?? '',
+      subject: wordOf(mail.subject) ?? '',
+    }));
+    const clear =
+      !!followUp &&
+      valid &&
+      complete &&
+      !more &&
+      latest.date === item.date &&
+      (row.email_count === undefined || row.email_count === mails.length) &&
+      rows.every(
+        (other) =>
+          other === row ||
+          (isDate(other.received_at) &&
+            (Date.parse(other.received_at) < Date.parse(item.date) || !candidate(other, [pitch]))),
+      );
+    hits.push({ ...latest, own: last.direction === 'outbound', ...outcome(pitch, later, clear) });
+  }
+  return hits;
+}
+
 /**
  * The conversations of the inboxes of Resend that belong to a product: every one of an inbox for
  * which `whole` is true, and of another inbox those that name a term.
@@ -1420,24 +1798,30 @@ async function threadsOf(
   terms: readonly string[],
   whole: (address: string) => boolean,
   now: Date,
+  pitches?: Draft[],
+  followUp?: number,
 ): Promise<Conversation[]> {
   const found = new Map<string, Conversation>();
   for (const box of inboxes.slice(0, INBOXES)) {
-    const paths = whole(box.address)
-      ? [`/inboxes/${box.id}/threads?limit=${TALKS}`]
-      : terms.map((term) => search(box, term, TALKS));
+    const paths = followUp
+      ? []
+      : whole(box.address)
+        ? [`/inboxes/${box.id}/threads?limit=${TALKS}`]
+        : terms.map((term) => search(box, term, TALKS));
     for (const path of paths) {
       for (const row of (await ask(path)).rows) {
-        const [id = '', date] = [wordOf(row['id']), row['received_at']];
-        if (!UUID.test(id) || !isDate(date)) continue;
-        if (new Date(date).getTime() < now.getTime() - BOX_DAYS * DAY) continue;
-        found.set(`${box.id}:${id}`, {
-          id: `${box.id}:${id}`,
-          ...person(row['from']),
-          subject: outside(wordOf(row['subject']), TITLE),
-          date: new Date(date).toISOString(),
-        });
+        const item = listedAt(box, row, pitches !== undefined);
+        if (item && Date.parse(item.date) >= now.getTime() - BOX_DAYS * DAY)
+          found.set(item.id, item);
       }
+    }
+    if (pitches?.length) {
+      const linked = await trackedThreads(ask, box, pitches, followUp).catch((error: unknown) => {
+        // Supplementary tracking must not hide an otherwise readable inbox.
+        if (followUp) throw error;
+        return [];
+      });
+      for (const row of linked) found.set(row.id, row);
     }
   }
   return [...found.values()]
@@ -1453,31 +1837,13 @@ interface Thread extends Whole {
   answer: string | null;
 }
 
-/**
- * One conversation of Resend with its mails, the oldest first, or null: its inbox is not there,
- * or the conversation does not belong to the product, whoever asks for it.
- */
-async function threadOf(
-  ask: Ask,
-  inboxes: Box[],
-  [, inbox = '', id = '']: RegExpMatchArray,
-  terms: readonly string[],
-  whole: (address: string) => boolean,
-): Promise<Thread | null> {
-  const box = inboxes.find((one) => one.id === inbox);
-  if (!box) return null;
-  if (!whole(box.address)) {
-    let named = false;
-    for (const term of terms) {
-      named ||= (await ask(search(box, term, 100))).rows.some((row) => row['id'] === id);
-    }
-    if (!named) return null;
-  }
-  const at = `/inboxes/${box.id}/threads/${id}/emails`;
+async function emailsOf(ask: Ask, at: string) {
   const all: Record<string, unknown>[] = [];
+  let complete = true;
   for (let page = 1, path = `${at}?limit=100`; ; page++) {
     // Resend gives the oldest mails first, a hundred at a time.
-    const { rows, more } = await ask(path);
+    const { rows, more, valid } = await ask(path);
+    complete &&= valid;
     all.push(...rows);
     if (!more) break;
     const last = wordOf(rows.at(-1)?.['id']) ?? '';
@@ -1490,7 +1856,35 @@ async function threadOf(
   const mails = all
     .filter((row) => isDate(row['received_at']))
     .sort((one, other) => when(one) - when(other));
-  if (!mails.length) return null;
+  return { mails, complete: complete && mails.length === all.length };
+}
+
+/**
+ * One conversation of Resend with its mails, the oldest first, or null: its inbox is not there,
+ * or the conversation does not belong to the product, whoever asks for it.
+ */
+async function threadOf(
+  ask: Ask,
+  inboxes: Box[],
+  [, inbox = '', id = '']: RegExpMatchArray,
+  terms: readonly string[],
+  whole: (address: string) => boolean,
+  pitches: Draft[],
+): Promise<Thread | null> {
+  const box = inboxes.find((one) => one.id === inbox);
+  if (!box) return null;
+  let named = whole(box.address);
+  for (const term of terms) {
+    named ||= (await ask(search(box, term, 100))).rows.some((row) => row['id'] === id);
+  }
+  if (!named) {
+    if (!pitches.length) return null;
+    const { rows } = await ask('/inboxes/' + box.id + '/threads?limit=100&folders=inbox,sent');
+    if (!rows.some((row) => row.id === id && candidate(row, pitches))) return null;
+  }
+  const at = `/inboxes/${box.id}/threads/${id}/emails`;
+  const { mails } = await emailsOf(ask, at);
+  if (!mails.length || (!named && !resendPitch(box, mails, pitches))) return null;
   const theirs = mails.findLast((row) => row['direction'] !== 'outbound');
   // Resend sends an answer to every address that the mail names for answers. The owner is
   // shown one address, so a mail that names several is not answered from here.
@@ -1503,7 +1897,7 @@ async function threadOf(
     messages: mails.slice(-TALK).map((row) => ({
       own: row['direction'] === 'outbound',
       ...person(row['from']),
-      date: new Date(when(row)).toISOString(),
+      date: new Date(String(row.received_at)).toISOString(),
       text:
         passage(wordOf(row['text']) ?? '', WHOLE) ||
         passage(wordsOf(wordOf(row['html']) ?? ''), WHOLE) ||
@@ -1525,8 +1919,8 @@ export async function threads(
   whole: (address: string) => boolean,
   io: Vault & Partial<Io>,
 ): Promise<Listed> {
-  const peeked = await peek(terms, io, (ask, inboxes, sought, now) =>
-    threadsOf(ask, inboxes, sought, whole, now),
+  const peeked = await peek(terms, io, (ask, inboxes, sought, now, pitches) =>
+    threadsOf(ask, inboxes, sought, whole, now, io.pitches && pitches, io.followUp),
   );
   if (peeked.ok) return { ok: true, conversations: peeked.got };
   // An inbox that is gone is no conversation that is gone: nothing was listed.
@@ -1546,8 +1940,8 @@ export async function thread(
 ): Promise<Opened> {
   const pair = typeof id === 'string' ? id.match(PAIR) : null;
   if (!pair) return { ok: false, why: 'gone' };
-  const peeked = await peek(terms, io, (ask, inboxes, sought) =>
-    threadOf(ask, inboxes, pair, sought, whole),
+  const peeked = await peek(terms, io, (ask, inboxes, sought, _, pitches) =>
+    threadOf(ask, inboxes, pair, sought, whole, pitches),
   );
   if (!peeked.ok) return peeked;
   if (!peeked.got) return { ok: false, why: 'gone' };
@@ -1573,8 +1967,8 @@ export async function respond(
   const pair = typeof id === 'string' ? id.match(PAIR) : null;
   if (!pair) return no('gone');
   if (typeof words !== 'string' || !writable(words)) return no('draft');
-  const peeked = await peek(terms, io, (ask, inboxes, sought) =>
-    threadOf(ask, inboxes, pair, sought, whole),
+  const peeked = await peek(terms, io, (ask, inboxes, sought, _, pitches) =>
+    threadOf(ask, inboxes, pair, sought, whole, pitches),
   );
   if (!peeked.ok) return peeked;
   const asked = peeked.got;

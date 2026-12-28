@@ -159,7 +159,7 @@
         <li><p>Go to the part “Services” below it. Read there what the switch “Gmail” does, and turn it on.</p></li>
         <li><p>Turn on “Reads Gmail” on the screen of each agent that is to get mails. This switch is there only while Gmail is on for the project. It does not depend on “Reads GitHub”.</p></li>
       </ol>
-      <p>Gmail is off for every project until you do this. With the switch on and no agent chosen, GritShip reads no mail. Nothing is read when you turn a switch: that happens before the next run of an agent that you chose. <a href="/docs/your-agents#starts">Helm can start such a run</a> too.</p>
+      <p>Gmail is off for every project until you do this. With the switch on and no agent chosen, GritShip reads no mail for agents. <a href="/docs/mail#mailbox">Mailbox and Signal checks</a> work separately. Nothing is read when you turn a switch: that happens before the next run of an agent that you chose. <a href="/docs/your-agents#starts">Helm can start such a run</a> too.</p>
       <p>When you remove the connection, the agents get no mail, and the switch stays as it was. Connect a Gmail account later, also another one, and GritShip reads that one for each project where the switch is still on. Turn the switch off where you do not want that.</p>
 
       <h2 id="browser">Browser checks</h2>
@@ -425,7 +425,7 @@ gh api --method GET 'repos/you/your-repo/commits/COMMIT/statuses?per_page=30'</c
       <h2 id="not-built">What is not built</h2>
       <div class="note todo">
         <p class="label">Not built yet</p>
-        <p>With search opportunities enabled, Beacon receives the limited search data described above. Radar can receive the product totals described above. For an agent, GritShip reads no other mail service than Gmail, and in Gmail only the inbox. No agent gets a mail of Resend. <a href="/docs/mail#mailbox">The Mailbox</a>, which shows your mail to you, is apart from the switches on this page. You cannot choose the words that GritShip looks for. You can request a draft <a href="/docs/mail#answer">in the Mailbox</a>. Only you can send the reply. GritShip does not read the log of a failed run, a comment, or a pull request. It writes nothing on GitHub from here: it closes no issue and answers none. The live page check sends its measurements only to Radar. <a href="/docs/tasks#pull">The pull request</a> for a change of Forge does not need this switch.</p>
+        <p>With search opportunities enabled, Beacon receives the limited search data described above. Radar can receive the product totals described above. For an agent, GritShip reads no other mail service than Gmail, and in Gmail only the inbox. No agent gets a mail of Resend. <a href="/docs/mail#mailbox">The Mailbox</a>, which shows your mail to you, is apart from the switches on this page. You cannot choose the words that GritShip looks for. You can request a summary, draft or rewrite <a href="/docs/mail#answer">in Mailbox</a>. Only you can send the reply. GritShip does not read the log of a failed run, a comment, or a pull request. It writes nothing on GitHub from here: it closes no issue and answers none. The live page check sends its measurements only to Radar. <a href="/docs/tasks#pull">The pull request</a> for a change of Forge does not need this switch.</p>
       </div>
 
       <nav class="pager" aria-label="The page before and the page after">

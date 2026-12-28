@@ -3,6 +3,7 @@
 // with them. Helm may send fresh drafts through a selected account after a scheduled run. Types only: the page gets no code from here.
 import type { EngineName } from './ai';
 import type { Service, Unposted } from './mail';
+import type { Outreach } from './outreach';
 
 /**
  * Why a person is worth an email. link: their site could link to the product. partner: their
@@ -146,6 +147,7 @@ export interface Limits {
 
 /** What is known of Signal for one project. */
 export interface Signal {
+  outreach?: Outreach;
   /** Waiting, sent and dismissed, in the order added, the oldest first. */
   drafts: Draft[];
   /** How the last run ended, or why it did not start. Null when Signal never ran. */
@@ -184,6 +186,7 @@ export type Marked =
 export type Unsent =
   | Unmarked
   | Unposted
+  | 'blocked'
   /** It went out, and that could not be written down. It is not sent again while the app is open. */
   | 'unwritten';
 

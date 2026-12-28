@@ -201,6 +201,10 @@ export function unsent(service: Service, why: Unsent, detail: string | null): st
   const gmail = service === 'gmail';
   const secret = gmail ? 'app password' : 'API key';
   switch (why) {
+    case 'blocked':
+      return not(
+        'Check the do-not-contact list in Signal. This address is blocked or the list cannot be read.',
+      );
     case 'unknown':
     case 'unreadable':
     case 'gone':

@@ -94,6 +94,9 @@ import {
 } from './engine/helm';
 import { sameSender } from './engine/autonomy';
 import type { Sender } from '../shared/autonomy';
+import type { Draft } from '../shared/signal';
+import { inbox, changeInbox, mailChecks, writingContext } from './engine/inbox';
+import { change as changeOutreach, observe } from './engine/outreach';
 import { onNote } from './engine/log';
 import {
   connect as connectMail,
@@ -114,7 +117,7 @@ import {
 } from './engine/mail';
 import {
   draft as draftReply,
-  known as mailboxOf,
+  known as readBox,
   page as talkAt,
   reply as answerTalk,
   talk,
@@ -520,17 +523,50 @@ const startPulse = (name: string) => {
 };
 
 /** What reads the mail of the owner for the Mailbox of a project. */
-const doors = (project: unknown): Doors => ({
-  gmail: {
-    list: (terms) => conversations(terms, vault),
-    read: (id, terms) => conversation(id, terms, vault),
-    answer: (id, to, text, terms) => answerMail(id, to, text, terms, vault),
-  },
-  resend: {
-    list: (terms, whole) => threads(terms, whole, { ...vault, project }),
-    read: (id, terms, whole) => thread(id, terms, whole, { ...vault, project }),
-    answer: (id, to, text, terms, whole) =>
-      respond(id, to, text, terms, whole, { ...vault, project }),
+const doors = (project: unknown, only?: Draft): Doors => {
+  const pitches = only
+    ? [only]
+    : signalOf(project).drafts.filter((d) => d.closed?.as === 'sent' && d.closed.through);
+  const io = { ...vault, project, pitches, followUp: only?.id };
+  return {
+    gmail: {
+      list: (terms) => conversations(terms, io),
+      read: (id, terms) => conversation(id, terms, io),
+      answer: (id, to, text, terms) => answerMail(id, to, text, terms, io),
+    },
+    resend: {
+      list: (terms, whole) => threads(terms, whole, io),
+      read: (id, terms, whole) => thread(id, terms, whole, io),
+      answer: (id, to, text, terms, whole) => respond(id, to, text, terms, whole, io),
+    },
+  };
+};
+
+async function mailboxOf(name: unknown, from: Doors) {
+  const box = await readBox(name, from);
+  observe(name, box);
+  return box;
+}
+
+const checkMail = mailChecks({
+  read: (name) => mailboxOf(name, doors(name)),
+  connections: (name) => mailOf(undefined, name),
+  quiet: (name) => helmOf(name).quiet,
+  alert(name, items) {
+    // A lock-screen alert never includes a sender, subject or message. A window reads its own mail.
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('gritship:inbox', name);
+    }
+    const one = items.length === 1 ? items[0] : undefined;
+    notify({
+      title: name + ' · Mailbox',
+      body: one?.task
+        ? 'Task #' + one.task + ' is live. Review a reply to the linked conversation.'
+        : one
+          ? 'A new message needs your attention.'
+          : items.length + ' updates are ready to review.',
+      hash: '#/p/' + encodeURIComponent(name) + '/mailbox' + (one ? '/' + one.key : ''),
+    });
   },
 });
 
@@ -775,6 +811,9 @@ function start(): void {
   answer('release:script', (name, script, workflow) => choose(name, script, undefined, workflow));
   answer('release:url', (name, url) => setUrl(name, url));
   answer('signal:known', (name) => signalOf(name));
+  answer('signal:outreach', (name, action) =>
+    changeOutreach(name, action, (only) => mailboxOf(name, doors(name, only))),
+  );
   answer('signal:run', (name) => runSignal(name));
   // The number of a draft is only compared with the numbers on the record, and only the two
   // things that an owner can do with a draft are taken.
@@ -807,9 +846,14 @@ function start(): void {
   // The name of a project is only compared with the names on the disk. What names a conversation
   // is checked where it is read, and a conversation that does not name the project is not opened.
   answer('mailbox:known', (name) => mailboxOf(name, doors(name)));
+  answer('mailbox:inbox', (name) => inbox(name));
+  answer('mailbox:change', (name, action) => changeInbox(name, action, mailOf(undefined, name)));
   answer('mailbox:read', (name, service, id) => talk(name, service, id, doors(name)));
-  answer('mailbox:draft', (name, service, id, seen) =>
-    draftReply(name, service, id, seen, doors(name)),
+  answer('mailbox:draft', (name, service, id, seen, request) =>
+    draftReply(name, service, id, seen, doors(name), {
+      request,
+      ...writingContext(name, service, id, mailOf(undefined, name)),
+    }),
   );
   // The page gives the words of the owner. To whom they go is read from the conversation.
   answer('mailbox:answer', (name, service, id, to, text) =>
@@ -838,10 +882,10 @@ function start(): void {
   // It has no look while the Mac sleeps, and waits while the Mac is hot, low on battery or out of
   // memory.
   follow(powerMonitor);
-  watch(
-    () => void tick({ ...alone.helm, pulse: startPulse, resume: (name) => read(name, alone) }),
-    strain,
-  );
+  watch(() => {
+    void tick({ ...alone.helm, pulse: startPulse, resume: (name) => read(name, alone) });
+    if (!jobs.waiting) void jobs.track(checkMail());
+  }, strain);
   void lookAtMail();
 
   // A release whose watch an earlier start did not see the end of: the page is watched once

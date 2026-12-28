@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { automatic } from '../../shared/autonomy';
+import { phase } from '../../shared/outreach';
 import type { Screen } from './desk';
 import './drafts.css';
 import { Badge, Columns, Head, Panel, Rows, Said, Tabs, Two } from './Parts';
@@ -50,8 +51,8 @@ export function DraftsScreen({
           <Rows
             // Another view begins with its first rows.
             key={tab}
-            head={['Person', 'Asks for']}
-            cols="minmax(0, 1fr) 80px"
+            head={['Person', tab === 'sent' ? 'Status' : 'Asks for']}
+            cols={tab === 'sent' ? 'minmax(0, 1fr) 110px' : 'minmax(0, 1fr) 80px'}
             narrow={{ cols: 'minmax(0, 1fr)', hide: [1] }}
             // So all that can wait are there without a press.
             first={signal?.limits.waiting}
@@ -69,7 +70,7 @@ export function DraftsScreen({
                   }
                   sub={draft.name && draft.site}
                 />,
-                asks(draft.kind),
+                tab === 'sent' && signal ? phase(signal, draft) : asks(draft.kind),
               ],
             }))}
           />
@@ -161,6 +162,8 @@ export function DraftsScreen({
                   key={open.id}
                   project={project.name}
                   draft={open}
+                  signal={signal}
+                  outreach={acts.outreach}
                   last={ran}
                   locked={state.doing.draft === open.id}
                   connections={mail ?? []}
