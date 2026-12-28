@@ -15,7 +15,8 @@ import { find, short } from './profile';
 import { projectsRoot } from './project';
 import { missingRegression, regressionHold } from './regression';
 import { fine, stateOf as release } from './release';
-import { entry, linked, preview, repairKey } from './sentinelGate';
+import { excerpts } from './sentinelContext';
+import { due, entry, linked, preview, repairKey } from './sentinelGate';
 import { github, numbered, type Remote } from './sentinelGit';
 import { autonomyOf } from './autonomy';
 import { fallback, policy, savePolicy } from './sentinelPolicy';
@@ -119,6 +120,9 @@ interface Io {
   /** Supplied only by Helm. Re-read switches after each wait. */
   automatic: (worker?: Worker) => boolean;
   correcting: (worker: Worker) => void;
+  /** Only the background scheduler can request a follow-up pass. */
+  again: () => void;
+  listed: () => void;
 }
 
 function requested(value: unknown): value is Request {
@@ -157,8 +161,9 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const minutes = Math.min(1440, 30 * 2 ** Math.min(6, Math.max(0, item.attempts - 1)));
     item.retryAfter = new Date(Date.now() + minutes * 60_000).toISOString();
   };
-  const waiting = (item: RecordOfPull) =>
-    continuous() && !!item.retryAfter && Date.parse(item.retryAfter) > Date.now();
+  let advanced = false;
+  let stale = false;
+  let changedBase = false;
   const active = (worker?: Worker) =>
     mode !== 'off' &&
     !jobs.waiting &&
@@ -205,7 +210,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       ) {
         const now = describe(item);
         const next = now.managed && !now.rechecked && candidate(item, true);
-        if (next && !next.focused && due(item, next)) {
+        if (next && !next.focused && due(item, next, continuous())) {
           await retry(item, true);
           check();
           item = state.pulls.find((x) => x.pr.number === pr.number)!;
@@ -218,12 +223,16 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         task && (item.focused === 'passed' || item.focused === 'reviewed')
           ? focusedSteps(task.done)
           : undefined;
+      const context =
+        task && describe(item).managed ? await excerpts(folder, pr, task, diff.patch) : '';
+      check();
       const result = await (io.review ?? review)(
         folder,
         pr,
         diff.patch,
         task && { ...task, initiative: initiativeOf(all, task.id) },
         focused,
+        context,
       );
       check();
       const owner = result.owner || !!result.criteria?.some((row) => row.status === 'uncertain');
@@ -239,7 +248,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       log(
         state,
         pr,
-        next && due(item, next)
+        next && due(item, next, continuous())
           ? 'Sentinel is checking the proposed merge before asking for review.'
           : verdict.owner
             ? 'Owner review needed.'
@@ -249,6 +258,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         undefined,
         verdict,
       );
+      advanced = true;
     } catch (error) {
       if (!state.pulls.includes(item)) throw error;
       defer(item);
@@ -382,6 +392,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const commit = await remote.merge(pr, pr.method);
     state.pulls = state.pulls.filter((x) => x.pr.number !== pr.number);
     log(state, pr, origin + ' merged into ' + pr.target + '.', commit);
+    advanced = true;
+    changedBase = true;
     checkpoint();
     await complete(pr, linkedTask, new Date().toISOString());
     return commit;
@@ -424,22 +436,18 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     return next && active(next.worker) ? next : undefined;
   }
 
-  function due(item: RecordOfPull, next: NonNullable<ReturnType<typeof candidate>>) {
-    const tried = next.focused ? item.focused : item.retried === next.key;
-    return !tried || (continuous() && !waiting(item));
-  }
-
   async function retry(old: RecordOfPull, reviewing = false) {
     const { item, pr } = await fresh(old);
     const start = candidate(item, reviewing);
     if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
-    if (io.automatic && !due(item, start)) return;
+    if (io.automatic && !due(item, start, continuous())) return;
     busy.set(folder, 'Rechecking #' + pr.number);
     // Checkpoint before starting the sandbox. A failed run must not spin every round.
     if (start.focused) item.focused = 'attempted';
     else item.retried = start.key;
     defer(item);
     checkpoint();
+    advanced = true;
     const result = await (io.recheck ?? checkPull)(
       name,
       start.id,
@@ -508,7 +516,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const rows = await remote.list();
     check();
     // Wait for GitHub to show the merge. Never keep writing on a stale or unexpected base.
-    if (after && rows.some((pr) => landed.has(pr.number) || (pr.main && pr.base !== after))) return;
+    if (after && rows.some((pr) => landed.has(pr.number) || (pr.main && pr.base !== after))) {
+      stale = true;
+      return;
+    }
+    changedBase = false;
     const all = tasks();
     const prior = new Map(state.pulls.map((item) => [item.pr.number, item]));
     const absent = new Map(state.absent?.map((item) => [item.number, item]));
@@ -524,6 +536,8 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     state.absent = [...absent.values()];
     state.at = new Date().toISOString();
     checkpoint();
+    // Count the whole queue before any merges in this batch shrink it.
+    if (!after && io.automatic) io.listed?.();
     // Resolve missing entries separately. A failed read is no evidence of
     // closure. Retry later without repeating a merge whose reply was lost.
     for (const item of state.absent.filter((one) => !one.closed).slice(0, 20)) {
@@ -561,15 +575,18 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       )
         last.confirmed = true;
     }
-    const queue = state.pulls.map((item, i) => ({ item, remote: rows[i]! }));
+    const settings = policy(folder);
+    const queue = state.pulls.map((item, i) => ({
+      item,
+      remote: rows[i]!,
+      next: entry(folder, item, settings, all),
+    }));
     if (io.automatic) {
       const affected = affectedByCheck(all);
-      const settings = policy(folder);
-      const rank = (item: RecordOfPull) => {
+      const rank = ({ item, next: now }: (typeof queue)[number]) => {
         const { pr } = item;
         const task = linked(pr, all);
         if (!task || !task.forged?.ok) return 9;
-        const now = entry(folder, item, settings, all);
         if (!now.managed || !pr.main || item.held || pr.draft) return 8;
         const clean =
           pr.ci === 'passed' &&
@@ -589,7 +606,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
         if (clean && task.repairs && !failed.length)
           return -(affected.get(task.repairs.script)?.length ?? 0);
         if (!now.manual.length && !now.blockers.length) return 0;
-        if (now.rechecked || now.canUpdate) return 1;
+        if (now.rechecked || now.canUpdate || now.automaticFix) return 1;
         // Finish a verified repair before another merge invalidates its evidence.
         if (clean && shared && checks && repairKey(pr, failed, checks.at, all)) return 2;
         if (!clean || failed.length) return 6;
@@ -598,11 +615,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       };
       // Rotate unchanged heads behind unreviewed work when the base keeps moving.
       const order = new Map(
-        queue.map(({ item }) => {
+        queue.map((queued) => {
+          const { item } = queued;
           const last = state.history.findIndex(
             (d) => d.number === item.pr.number && d.head === item.pr.head && d.review,
           );
-          return [item, { rank: rank(item), age: last === -1 ? state.history.length : last }];
+          return [item, { rank: rank(queued), age: last === -1 ? state.history.length : last }];
         }),
       );
       queue.sort(({ item: a }, { item: b }) => {
@@ -613,40 +631,28 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     }
     // A merge invalidates all other reviews. Spend the remaining budget on the new base.
     for (const queued of queue) {
-      let { item } = queued;
-      const made = linked(item.pr, all)?.forged;
-      const checks = made?.ok && made.checks;
-      // A result that arrived after review deserves a new verdict, in the same bounded batch.
-      const newProof =
-        checks &&
-        checks.ran &&
-        checks.against?.head === item.pr.head &&
-        checks.against.base === item.pr.base &&
-        item.reviewedChecks !== checks.at;
-      if (
-        reviews &&
-        (!item.review || newProof || item.focused === 'passed') &&
-        (!item.problem || (continuous() && !waiting(item) && made)) &&
-        !item.held &&
-        !item.pr.draft
-      ) {
+      let { item, next: now } = queued;
+      if (now.next === 'review') {
+        if (!reviews || (item.problem && !continuous())) continue;
         item = await read(item, queued.remote, mode === 'autonomous' && !!io.automatic);
         reviews--;
+        now = describe(item);
       }
-      if (mode === 'autonomous' && io.automatic && item.review) {
+      if (
+        mode === 'autonomous' &&
+        io.automatic &&
+        item.review &&
+        now.next !== 'owner' &&
+        now.next !== 'wait'
+      ) {
         check();
-        const now = describe(item);
         if (!now.task || !active(now.task.worker)) continue;
-        if (now.automaticFix) {
-          if (!waiting(item)) {
-            await perform(item, now.canUpdate ? 'update' : 'fix');
-            return;
-          }
-          continue;
+        if (now.next === 'fix' || now.next === 'update') {
+          await perform(item, now.next);
+          return;
         }
-        const next = candidate(item);
-        if (next && due(item, next)) return retry(item);
-        if (!now.manual.length && !now.blockers.length) {
+        if (now.next === 'recheck') return retry(item);
+        if (now.next === 'merge') {
           const commit = await perform(item, 'merge');
           if (!commit) return;
           landed.add(item.pr.number);
@@ -684,5 +690,20 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     busy.delete(folder);
     if (find(name, root)?.repo === repo) checkpoint();
   }
-  return view();
+  const report = view();
+  if (io.automatic && io.again && !action && advanced && !stale && !report.error && active()) {
+    const more = report.pulls.some((pr) => {
+      if (pr.held || pr.draft) return false;
+      if (changedBase || pr.next === 'review') return true;
+      return (
+        mode === 'autonomous' &&
+        pr.task &&
+        pr.next !== 'wait' &&
+        pr.next !== 'owner' &&
+        active(pr.task.worker)
+      );
+    });
+    if (more) io.again();
+  }
+  return report;
 }

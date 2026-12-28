@@ -13,12 +13,12 @@ const modes: Record<Mode, string> = {
   autonomous: 'Autonomous',
 };
 const help: Record<Mode, string> = {
-  off: 'Turn on review to see open pull requests from people, bots and GritShip. Sentinel sends PR text and diffs to your AI tool.',
+  off: 'Turn on review to see open pull requests from people, bots and GritShip. Sentinel sends PR text and diffs to your AI tool. For verified task PRs it can include short excerpts from committed files.',
   review: 'Sentinel reviews open PRs. Merges and corrections stay on GitHub.',
   assisted:
     'Sentinel reviews open PRs. You decide when to recheck, update, request a fix or merge a reviewed commit.',
   autonomous:
-    'Helm can recheck proposed merges after a repair, request up to two branch updates or fixes, and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
+    'Sentinel can recheck proposed merges, ask Forge or Beacon for fixes and merge eligible GritShip PRs. Sensitive changes and outside contributions wait for you.',
 };
 
 type Command = Policy | Request | 'refresh' | { page: number };
@@ -162,6 +162,8 @@ interface Props {
   name: string;
   report: Sentinel;
   helm: boolean;
+  pause?: string;
+  workers?: { forge: boolean; beacon: boolean };
   deploy: boolean;
   send: Controls['send'];
   pending?: string;
@@ -169,6 +171,7 @@ interface Props {
 }
 
 const filters = ['All', 'Ready', 'Needs fixes', 'Blocked', 'Queued', 'On hold', 'Draft'] as const;
+const queues = ['Sentinel can continue', 'Needs you', 'Waiting'] as const;
 
 function recovery(pulls: Entry[]) {
   const affected = pulls.filter((pr) => pr.canRecheck || pr.rechecked !== undefined);
@@ -190,13 +193,39 @@ function recovery(pulls: Entry[]) {
     .join(' · ');
 }
 
-export function PullsView({ name, report, helm, deploy, send, pending, stop }: Props) {
+export function PullsView({
+  name,
+  report,
+  helm,
+  pause,
+  workers,
+  deploy,
+  send,
+  pending,
+  stop,
+}: Props) {
   const { pulls, history, busy, mode, requirePull, github } = report;
   const [filter, choose] = useState<string>('All');
   const [historyOpen, showHistory] = useState(false);
   const working = busy || pending;
   const enabled = github && mode !== 'off';
-  const rows = filter === 'All' ? pulls : pulls.filter((item) => status(item) === filter);
+  const queue = (pr: Entry) => {
+    if (pr.next === 'owner') return 'Needs you';
+    if (
+      !helm ||
+      pause ||
+      !pr.next ||
+      pr.next === 'wait' ||
+      (pr.next !== 'review' && pr.task && workers && !workers[pr.task.worker])
+    )
+      return 'Waiting';
+    return 'Sentinel can continue';
+  };
+  const showing = !enabled && queues.some((item) => item === filter) ? 'All' : filter;
+  const rows =
+    showing === 'All'
+      ? pulls
+      : pulls.filter((item) => status(item) === showing || queue(item) === showing);
   const summary = recovery(pulls);
   const locked = !!working || !enabled;
   return (
@@ -257,10 +286,15 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
               review for a manual check.
             </p>
           )}
-          {enabled && helm && (
+          {enabled && helm && pause && (
+            <p role="status" className="hint">
+              Sentinel is paused. {pause}
+            </p>
+          )}
+          {enabled && helm && !pause && (
             <p className="hint">
-              Helm checks GitHub during scheduled rounds. Each pass reviews up to three new or
-              updated PRs.
+              Sentinel checks GitHub every five minutes. While it can make progress, it continues in
+              small batches without waiting for Helm’s next round.
             </p>
           )}
           {mode === 'autonomous' && (
@@ -318,15 +352,30 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
             {!historyOpen && pulls.length > 0 && (
               <select
                 aria-label="Filter pull requests"
-                value={filter}
+                value={showing}
                 onChange={(e) => choose(e.target.value)}
               >
-                {filters.map((f) => (
+                {[...filters, ...(enabled ? queues : [])].map((f) => (
                   <option key={f}>{f}</option>
                 ))}
               </select>
             )}
           </div>
+          {!historyOpen && enabled && pulls.length > 0 && (
+            <div className="pull-nav" role="group" aria-label="Who acts next">
+              {queues.map((item) => (
+                <button
+                  type="button"
+                  key={item}
+                  className="button"
+                  aria-pressed={showing === item}
+                  onClick={() => choose(showing === item ? 'All' : item)}
+                >
+                  {item} · {pulls.filter((p) => queue(p) === item).length}
+                </button>
+              ))}
+            </div>
+          )}
           {!historyOpen && summary && <p className="body hint">{summary}</p>}
           {historyOpen ? (
             history.length ? (
@@ -392,6 +441,14 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
 
 export function PullsScreen({ desk, state }: Screen) {
   const { name, repo } = desk.project;
+  const helm = state.facts.helm;
+  const pause = helm?.rests
+    ? 'Quiet hours are in effect.'
+    : helm?.strain
+      ? 'Waiting for the Mac to be ready.'
+      : helm?.saves || helm?.forge.saves
+        ? 'Waiting for the weekly AI limit to reset.'
+        : undefined;
   const [report, show] = useState<Sentinel>();
   const [pending, setPending] = useState<string>();
   const [failure, fail] = useState('');
@@ -471,7 +528,12 @@ export function PullsScreen({ desk, state }: Screen) {
           pending={pending}
           send={send}
           stop={desk.acts.stop}
-          helm={!!state.facts.helm?.on}
+          helm={!!helm?.on}
+          pause={pause}
+          workers={{
+            forge: !!helm?.forge.on && !helm.forge.stopped,
+            beacon: !!helm?.content?.on && !helm.content.stopped,
+          }}
           deploy={!!state.facts.release?.on}
         />
       )}

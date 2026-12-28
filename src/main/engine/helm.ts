@@ -84,17 +84,18 @@ import {
   endOf,
   follow,
   known as forgeOf,
+  knownFor,
   mend,
   repeatedFailure,
   work,
   workContent,
 } from './forge';
 import { isQuiet, quietOf } from './hours';
-import { onSleep } from './power';
+import { onSleep, strain } from './power';
 import { refresh as reviewPulls } from './sentinel';
 import { autonomyOf, parseAutonomy, sameSender, saveAutonomy } from './autonomy';
 import { known as senders } from './mail';
-import { policy } from './sentinelPolicy';
+import { chosen, policy } from './sentinelPolicy';
 import { load as sentinelState } from './sentinelState';
 import { redact } from './redact';
 import { stateOf as services } from './services';
@@ -537,8 +538,33 @@ function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now:
   return until > now.getTime() ? new Date(until).toISOString() : undefined;
 }
 
-// Count only open task PRs. An old queue must not halt work indefinitely.
-function pullsUntil(folder: string, tasks: readonly Task[], now: Date) {
+function reviewsPulls(folder: string, tasks: readonly Task[]) {
+  return (
+    chosen(folder) ||
+    tasks.some(
+      (t) =>
+        !t.closed &&
+        t.forged?.ok &&
+        t.forged.opened?.ok &&
+        t.forged.opened.routed &&
+        !t.forged.opened.end,
+    )
+  );
+}
+
+function backlogOf(
+  folder: string,
+  tasks: readonly Task[],
+  now: Date,
+  saved: Saved,
+  remember = false,
+): { pullsPaused?: number; pullsUntil?: string } {
+  if (
+    policy(folder).mode !== 'autonomous' ||
+    !services(folder).github ||
+    !reviewsPulls(folder, tasks)
+  )
+    return {};
   const open = new Map<number, number>();
   for (const task of tasks) {
     const made = task.forged;
@@ -546,10 +572,25 @@ function pullsUntil(folder: string, tasks: readonly Task[], now: Date) {
     const at = Date.parse(made.opened.at);
     if (at <= now.getTime()) open.set(made.opened.number, at);
   }
-  if (open.size < 5 || policy(folder).mode !== 'autonomous' || !services(folder).github) return;
+  // Include outside PRs as well as task branches opened since the last GitHub check.
+  const numbers = new Set(open.keys());
+  const repo = find(path.basename(folder), path.dirname(folder))?.repo;
+  if (repo) {
+    try {
+      for (const { pr } of sentinelState(folder, repo).pulls) numbers.add(pr.number);
+    } catch {
+      // An unreadable snapshot cannot replace the board or release a previous pause.
+      if (saved.draining) return { pullsPaused: numbers.size };
+    }
+  }
+  const paused = numbers.size > 10 || (!!saved.draining && numbers.size >= 5);
+  if (remember && paused !== !!saved.draining)
+    save(folder, { ...saved, draining: paused || undefined });
+  const pause = paused ? { pullsPaused: numbers.size } : {};
+  if (open.size < 5) return pause;
   const hours = Math.min(6, Math.floor(open.size / 5));
   const until = Math.max(...open.values()) + hours * 3_600_000;
-  if (until > now.getTime()) return new Date(until).toISOString();
+  return until > now.getTime() ? { ...pause, pullsUntil: new Date(until).toISOString() } : pause;
 }
 
 function rolledBack(task: Task) {
@@ -601,7 +642,7 @@ function eligible(
   tasks: readonly Task[],
   starts: readonly Start[],
   kind: TaskKind,
-  delay?: string,
+  delay?: string | true,
   retryAt?: Date,
   full = false,
 ) {
@@ -650,7 +691,8 @@ function discovery(
   };
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
   const delay = full ? undefined : repairUntil(tasks, affectedByCheck(tasks), now);
-  const backlog = pullsUntil(folder, tasks, now);
+  const pressure = backlogOf(folder, tasks, now, saved);
+  const backlog = pressure.pullsPaused !== undefined || pressure.pullsUntil;
   const code = eligible(tasks, saved.starts, 'code', delay ?? backlog);
   const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay ?? backlog);
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
@@ -669,7 +711,7 @@ function discovery(
       content: content.length,
       hours: Math.max(normal, floor, delay || backlog ? PACE.quiet : 0),
       ...(delay && { repairUntil: delay }),
-      ...(backlog && { pullsUntil: backlog }),
+      ...pressure,
       misses,
     },
   };
@@ -691,7 +733,7 @@ export function pick(
   preferred: readonly number[] = [],
   now = new Date(),
   full = false,
-  backlog?: string,
+  backlog?: string | true,
 ): Task | null {
   const affected = affectedByCheck(tasks);
   const candidates = eligible(
@@ -804,6 +846,7 @@ function selected(
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
+  const pressure = force ? undefined : backlogOf(folder, tasks, now, load(folder));
   return pick(
     tasks,
     starts,
@@ -811,7 +854,7 @@ function selected(
     preferred,
     now,
     autonomyOf(folder)?.mode === 'full',
-    force ? undefined : pullsUntil(folder, tasks, now),
+    pressure?.pullsPaused !== undefined || pressure?.pullsUntil,
   );
 }
 
@@ -835,6 +878,8 @@ const fileOf = (folder: string) => path.join(folder, 'helm.json');
 
 /** What helm.json holds. */
 interface Saved {
+  /** Hold routine assignments until fewer than five PRs remain, including across restarts. */
+  draining?: true;
   scan?: { at: string; area: Area; misses: number };
   allocation?: Allocation;
   budget?: boolean;
@@ -1050,6 +1095,7 @@ function load(folder: string): Saved {
   const quiet = quietOf(saved['quiet']);
   const full = autonomyOf(folder)?.mode === 'full';
   return {
+    ...(saved.draining === true && { draining: true }),
     ...(area && isRecord(scan) && isDate(scan.at) && count(scan.misses)
       ? { scan: { at: scan.at, area, misses: Math.min(4, scan.misses) } }
       : {}),
@@ -1275,7 +1321,9 @@ export interface Io {
     name: string,
     automatic: (worker?: 'forge' | 'beacon') => boolean,
     correcting: (worker: 'forge' | 'beacon') => void,
+    schedule: { again: () => void; listed: () => void },
   ) => Promise<unknown>;
+  strain: () => Promise<Strain | null>;
   /** Has Forge work on one code task of a project, and returns how that went. */
   forge: (name: string, id: number, recovery?: boolean) => Promise<Forging>;
   checkBase: (name: string, script: string, allowed: () => boolean) => ReturnType<typeof checkBase>;
@@ -1883,6 +1931,87 @@ async function revisit(project: Project, folder: string, io: Io) {
   if (allowed()) checkedBase(name, repair, io.now().toISOString(), result, io.root);
 }
 
+// One scheduled pass or pending continuation per project. The idle poll stays at five
+// minutes. A productive queue yields its place to other projects between batches.
+const patrolling = new Set<string>();
+let sleepCycle = 0;
+let asleep = false;
+
+async function patrol(project: Project, folder: string, io: Io) {
+  const { name, repo } = project;
+  if (!repo || patrolling.has(folder) || jobs.waiting || halted() || asleep) return;
+  const route = policy(folder);
+  if (route.mode === 'off' || !services(folder).github) return;
+  const tasks = () => boardOf(name, io.root).tasks;
+  if (!reviewsPulls(folder, tasks()) || !profileOf(folder)) return;
+  const cycle = sleepCycle;
+  let correcting: 'forge' | 'beacon' | undefined;
+  const allowed = (worker?: 'forge' | 'beacon') => {
+    if (jobs.waiting || halted() || asleep || sleepCycle !== cycle || strained) return false;
+    const current = load(folder);
+    const settings = policy(folder);
+    const here = find(name, io.root);
+    return (
+      current.on &&
+      !rests(current, io.now()) &&
+      !readingOf(name, io.root).reading &&
+      here?.repo === repo &&
+      here.added === project.added &&
+      settings.mode === route.mode &&
+      settings.requirePull === route.requirePull &&
+      services(folder).github &&
+      (!worker ||
+        (enabled(current, tasks(), worker === 'forge' ? 'forge' : 'content') &&
+          (correcting === worker || knownFor(worker, name, io.root).task === null)))
+    );
+  };
+  const remember = () => backlogOf(folder, tasks(), io.now(), load(folder), true);
+  let more = false;
+  patrolling.add(folder);
+  try {
+    // Reviews can run beside a long discovery job, but share the global limit. A busy
+    // worker cannot be assigned a correction or lose an attempt to a second job.
+    await inTurn(path.join(folder, 'sentinel'), () =>
+      bySelf(async () => {
+        if (!allowed() || !reviewsPulls(folder, tasks())) return;
+        remember();
+        if ((await saves(io, heldTask)) || !allowed()) return;
+        await io.sentinel(
+          name,
+          (worker) => allowed(worker) && !heldTask(io.now()),
+          (worker) => {
+            correcting = worker;
+          },
+          {
+            listed: remember,
+            again: () => {
+              more = true;
+            },
+          },
+        );
+        if (allowed()) remember();
+      }),
+    );
+    if (more && allowed()) {
+      // Keep the stop scope across the delay without counting idle time as a running job.
+      void new Promise<void>((resume) => setTimeout(resume, 10_000))
+        .then(async () => {
+          try {
+            if (!allowed() || (await io.strain()) || !allowed()) return;
+          } finally {
+            patrolling.delete(folder);
+          }
+          return jobs.track(patrol(project, folder, io));
+        })
+        .catch((error: unknown) => console.error('sentinel:', reason(error)));
+    } else patrolling.delete(folder);
+  } catch (error) {
+    patrolling.delete(folder);
+    console.error('sentinel:', reason(error));
+  }
+  return correcting;
+}
+
 async function once(project: Project, folder: string, io: Io, force: boolean): Promise<void> {
   // Helm and Radar work from what GritShip understood of the product. A reading that goes on
   // replaces those words, and sets the clone anew.
@@ -1934,49 +2063,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
     const saved = load(folder);
     return saved[which] ? NEXT[which](name, io.root, saved, io.now()) : null;
   };
-  let correcting: 'forge' | 'beacon' | undefined;
-  // The passive status poll never gains write access. Only a scheduled
-  // round can authorize unattended work, subject to the same plan limits.
-  const route = policy(folder);
-  if (
-    !force &&
-    project.repo &&
-    route.mode !== 'off' &&
-    services(folder).github &&
-    (route.requirePull ||
-      !autonomyOf(folder) ||
-      boardOf(name, io.root).tasks.some(
-        (t) =>
-          !t.closed &&
-          t.forged?.ok &&
-          t.forged.opened?.ok &&
-          t.forged.opened.routed &&
-          !t.forged.opened.end,
-      ))
-  ) {
-    await step('helm', async () => {
-      const allowed = (worker?: 'forge' | 'beacon') => {
-        const current = load(folder);
-        return (
-          current.on &&
-          !rests(current, io.now()) &&
-          !ended() &&
-          (!worker ||
-            enabled(
-              current,
-              boardOf(name, io.root).tasks,
-              worker === 'forge' ? 'forge' : 'content',
-            ))
-        );
-      };
-      if (!allowed() || (await saves(io, heldTask))) return null;
-      return io
-        .sentinel(name, allowed, (worker) => {
-          correcting = worker;
-        })
-        .catch((error: unknown) => console.error('sentinel:', reason(error)));
-    });
-  }
+  const correcting = !force && !ended() ? await patrol(project, folder, io) : undefined;
   if (
     !force &&
     on &&
@@ -2056,7 +2143,8 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
                   after.tasks,
                   kind === 'code' ? saved.starts : (saved.contentStarts ?? []),
                   kind,
-                  plan.summary.repairUntil ?? plan.summary.pullsUntil,
+                  plan.summary.repairUntil ??
+                    (plan.summary.pullsPaused !== undefined || plan.summary.pullsUntil),
                 ).some((t) => t.added === ran.at),
             );
             const misses = useful ? 0 : Math.min(4, plan.summary.misses + 1);
@@ -2348,8 +2436,9 @@ function whole(io: Partial<Io>): Io {
     signal: (project, sending) => runSignal(project, { root, sending }),
     agent: (project, id) => runAgent(project, id, { root }),
     pulls: (project) => follow(project, root),
-    sentinel: (project, automatic, correcting) =>
-      reviewPulls(project, { root, automatic, correcting }),
+    sentinel: (project, automatic, correcting, schedule) =>
+      reviewPulls(project, { root, automatic, correcting, ...schedule }),
+    strain,
     forge: (project, id, recovery) => work(project, id, { root, recovery }),
     mend: (project, id, recovery) => mend(project, id, { root, recovery }),
     checkBase: (project, script, allowed) => checkBase(project, script, allowed, { root }),
@@ -2585,7 +2674,8 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
       .track(whole(io).pulls(name))
       .catch((error: unknown) => console.error(`pulls: ${name}: ${reason(error)}`));
   }
-  const rounds = list(root).map(async ({ name }) => {
+  const rounds = list(root).map(async (project) => {
+    const { name } = project;
     const folder = path.join(root, name);
     try {
       const saved = load(folder);
@@ -2605,9 +2695,13 @@ export async function tick(io: Partial<Io> = {}): Promise<void> {
           )
             await io.resume?.(name);
         });
-      } else if (saved.on && !going.has(folder) && !rests(saved, now())) {
-        io.pulse?.(name);
-        await round(name, io, false);
+      } else if (saved.on && !rests(saved, now())) {
+        if (going.has(folder)) {
+          if (project.repo) await withScope(name, () => patrol(project, folder, whole(io)));
+        } else {
+          io.pulse?.(name);
+          await round(name, io, false);
+        }
       }
     } catch (error) {
       // One project that fails does not hold up the others.
@@ -2663,7 +2757,9 @@ export function watch(
         if (timer === asked) go(why);
       });
   };
-  const deaf = onSleep((asleep) => {
+  const deaf = onSleep((sleeping) => {
+    asleep = sleeping;
+    sleepCycle++;
     clearTimeout(timer);
     timer = undefined;
     if (!asleep) plan(Math.max((upcoming ?? 0) - Date.now(), WOKEN));
@@ -2671,6 +2767,8 @@ export function watch(
   plan(60_000);
   return () => {
     deaf();
+    asleep = false;
+    sleepCycle++;
     clearTimeout(timer);
     timer = undefined;
     upcoming = null;
