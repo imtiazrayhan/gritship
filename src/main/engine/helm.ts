@@ -38,7 +38,7 @@ import type {
 import type { AgentId, Profile } from '../../shared/profile';
 import type { Project } from '../../shared/project';
 import { compose, dueSocial, postsOf } from './social';
-import { automatic, workAreas, type Sender } from '../../shared/autonomy';
+import { AUTO_SEND_PER_DAY, automatic, workAreas, type Sender } from '../../shared/autonomy';
 import type { Signal, Sought } from '../../shared/signal';
 import { known as agentsOf, run as runAgent } from './agents';
 import { startedIn } from './agy';
@@ -110,7 +110,16 @@ import {
 } from './profile';
 import { gitRefusal, list, projectsRoot } from './project';
 import { radar, unchanged } from './radar';
-import { dayOf, known as signalOf, run as runSignal, send, soughtOf, type Post } from './signal';
+import {
+  dailyRoom,
+  dayOf,
+  known as signalOf,
+  PER_DAY as DRAFTS_PER_DAY,
+  run as runSignal,
+  send,
+  soughtOf,
+  type Post,
+} from './signal';
 
 /** The tasks that Helm deals with in one job. The others wait for the next round. */
 export const AT_ONCE = 5;
@@ -124,8 +133,8 @@ export const PACE: Pace = {
   quiet: 6,
   few: 5,
   beacon: 7,
-  signal: 24,
-  drafts: 5,
+  signal: 6,
+  drafts: DRAFTS_PER_DAY,
   retry: 30,
   tries: 3,
   once: AT_ONCE,
@@ -449,19 +458,25 @@ export const due = (
 /** When the next run of such an agent is due, as the records on the disk say now. */
 const NEXT: Record<
   Exclude<Timer, 'radar'>,
-  (name: string, root: string, saved: Pick<Saved, 'tries'>) => Due
+  (name: string, root: string, saved: Pick<Saved, 'tries'>, now: Date) => Due
 > = {
   beacon: (name, root, { tries }) =>
     boardOf(name, root).room === 0
       ? { ok: false, why: 'full' }
       : after('beacon', beaconOf(name, root).last, PACE.beacon * 24, tries),
-  signal: (name, root, { tries }) => {
-    const { drafts, last, readable } = signalOf(name, root);
+  signal: (name, root, { tries }, now) => {
+    const { drafts, last, readable } = signalOf(name, root, now);
     if (!readable) return { ok: false, why: 'unreadable' };
     const waits = drafts.filter((draft) => !draft.closed).length;
-    return waits >= PACE.drafts && !autonomyOf(path.join(root, name))?.sender
-      ? { ok: false, why: 'drafts' }
-      : after('signal', last, PACE.signal, tries);
+    if (waits >= PACE.drafts && !autonomyOf(path.join(root, name))?.sender)
+      return { ok: false, why: 'drafts' };
+    const next = after('signal', last, PACE.signal, tries);
+    if (!next.ok || dailyRoom(drafts, now) > 0) return next;
+    // Avoid trying a full day again on every check-in. Midnight can be less than six hours away.
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return next.at && Date.parse(next.at) >= tomorrow.getTime()
+      ? next
+      : { ok: true, at: tomorrow.toISOString() };
   },
 };
 
@@ -1747,19 +1762,28 @@ async function outreach(
     return (await io.signal(name)).last;
   const { drafts, last } = await io.signal(name, true);
   if (!last?.ok || !last.added) return last;
+  // Only the day's first verified pitches qualify, even across restarts or uncertain
+  // deliveries. Manual searches never attach verification.
+  const day = dayOf(new Date(last.at));
+  const earlier = before.drafts.filter(
+    (d) => Date.parse(d.added) >= day && d.evidence?.status === 'verified',
+  ).length;
+  const left = Math.max(0, AUTO_SEND_PER_DAY - earlier);
   // Never drain the waiting list. Even an edit between two deliveries
   // leaves that draft for its author to send.
   const fresh = drafts.filter(
     (d) => d.added === last.at && !before.drafts.some((old) => old.id === d.id),
   );
-  for (const draft of fresh.slice(0, Math.min(last.added, before.limits.day))) {
-    if (draft.evidence?.status !== 'verified') continue;
+  const verified = fresh.slice(0, last.added).filter((d) => d.evidence?.status === 'verified');
+  for (const draft of verified.slice(0, left)) {
     const saved = load(folder);
+    const now = io.now();
     if (
       ended() ||
       !saved.on ||
       !saved.signal ||
-      rests(saved, io.now()) ||
+      dayOf(now) !== day ||
+      rests(saved, now) ||
       !sameSender(autonomyOf(folder)?.sender, sender)
     )
       break;
@@ -1769,7 +1793,7 @@ async function outreach(
       current.closed ||
       current.tried ||
       current.evidence?.status !== 'verified' ||
-      current.evidence.source !== draft.evidence.source ||
+      current.evidence.source !== draft.evidence?.source ||
       current.page !== draft.page ||
       current.added !== draft.added ||
       current.email !== draft.email ||
@@ -1908,7 +1932,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
   /** When a run of Beacon or Signal is due, where its switch is on. */
   const next = (which: Exclude<Timer, 'radar'>) => {
     const saved = load(folder);
-    return saved[which] ? NEXT[which](name, io.root, saved) : null;
+    return saved[which] ? NEXT[which](name, io.root, saved, io.now()) : null;
   };
   let correcting: 'forge' | 'beacon' | undefined;
   // The passive status poll never gains write access. Only a scheduled
@@ -2265,8 +2289,8 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
         }
       : {}),
     radar: { on: radar, next: limited(scouting(board, tries, saved.passed, scan?.hours)) },
-    beacon: { on: beacon, next: limited(NEXT.beacon(project.name, root, saved)) },
-    signal: { on: signal, next: limited(NEXT.signal(project.name, root, saved), ['claude']) },
+    beacon: { on: beacon, next: limited(NEXT.beacon(project.name, root, saved, now)) },
+    signal: { on: signal, next: limited(NEXT.signal(project.name, root, saved, now), ['claude']) },
     agents: duesOf(project.name, root, tries).map((one) => ({ ...one, next: limited(one.next) })),
     forge: {
       on: forge,

@@ -6,6 +6,7 @@ Changes to GritShip that a user or a contributor can notice. The format follows 
 
 ### Changed
 
+- Signal can find up to 20 new outreach leads per project each day, up from five. Helm can search every six hours. Automatic sending stays capped at five new emails per project per day.
 - The website and docs now match Harbor. Explore the team map, compare a sample fix in Studio and see which actions each Autopilot mode allows.
 
 ## 0.13.0 - 2026-12-28

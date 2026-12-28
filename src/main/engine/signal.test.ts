@@ -897,14 +897,29 @@ describe('run', () => {
     expect(signal.last).toMatchObject({ ok: true, added: 1, left: 1 });
   });
 
-  it('adds five drafts a day at most, and tells the AI how many people it may name', async () => {
+  it('can fill a day with 20 distinct leads in one run, separately for each project', async () => {
     const root = projects();
-    // Three were proposed today. What the owner did with them since gives nothing back.
+    const ai = tools(found(Array.from({ length: 21 }, (_, n) => person(n))));
+    const io = { root, models: both, ask: ai.ask, now, log: quiet };
+
+    for (const name of ['thing', 'example.com']) {
+      const signal = await run(name, io);
+      expect(ai.jobs.at(-1)?.prompt).toContain('At most 20 people');
+      expect(signal.limits).toEqual({ day: 20, waiting: 40 });
+      expect(signal.last).toMatchObject({ ok: true, added: 20, left: 1 });
+      expect(signal.room).toBe(0);
+      expect(known(name, root, noon).drafts).toHaveLength(20);
+    }
+  });
+
+  it('adds 20 drafts a day at most, and tells the AI how many people it may name', async () => {
+    const root = projects();
+    // Sending or dismissing one of today's 18 drafts gives nothing back.
     put(root, {
       drafts: [
         old(1, { added: ago(3), closed: sent }),
         old(2, { added: ago(2), closed: dismissed }),
-        old(3, { added: ago(1) }),
+        ...olds(18, { added: ago(1) }).slice(2),
       ],
       last: null,
     });
@@ -915,7 +930,7 @@ describe('run', () => {
 
     expect(ai.jobs[0]?.prompt).toContain('At most 2 people');
     expect(signal.last).toMatchObject({ ok: true, added: 2, left: 2 });
-    expect(signal.drafts.slice(3).map((draft) => draft.site)).toEqual([
+    expect(signal.drafts.slice(18).map((draft) => draft.site)).toEqual([
       'site1.example.org',
       'site2.example.org',
     ]);
@@ -929,7 +944,7 @@ describe('run', () => {
       why: 'day',
       detail: String(PER_DAY),
     });
-    expect(more.drafts).toHaveLength(5);
+    expect(more.drafts).toHaveLength(20);
     expect(ai.jobs).toHaveLength(1);
     expect(known('thing', root, noon).last).toMatchObject({ ok: true, added: 2 });
 
@@ -937,7 +952,7 @@ describe('run', () => {
     const next = await run('thing', { ...io, now: () => new Date(2026, 11, 26, 0, 5) });
     expect(ai.jobs).toHaveLength(2);
     expect(next.last).toMatchObject({ ok: true, added: 2, left: 2 });
-    expect(next.drafts.slice(5).map((draft) => draft.site)).toEqual([
+    expect(next.drafts.slice(20).map((draft) => draft.site)).toEqual([
       'site3.example.org',
       'site4.example.org',
     ]);
@@ -961,6 +976,32 @@ describe('run', () => {
     expect(added.drafts.slice(0, WAITING).every((d) => !d.closed)).toBe(true);
     put(root, { drafts: olds(WAITING, { added: ago(1) }), last: null });
     expect((await run('thing', io)).last).toMatchObject({ ok: false, why: 'day' });
+  });
+
+  it('checks the evidence for 20 scheduled drafts with at most five sites in flight', async () => {
+    const root = projects();
+    const people = Array.from({ length: 20 }, (_, n) => person(n, { quotePage: person(n).page }));
+    const ai = tools(found(people));
+    let active = 0;
+    let peak = 0;
+    const signal = await run('thing', {
+      root,
+      models: both,
+      ask: ai.ask,
+      now,
+      log: quiet,
+      sending: true,
+      publisher: async (url) => {
+        active++;
+        peak = Math.max(peak, active);
+        await Promise.resolve();
+        active--;
+        return published('someone@' + url.hostname + ' ' + person().quote);
+      },
+    });
+    expect(signal.drafts).toHaveLength(20);
+    expect(signal.drafts.every((d) => d.evidence?.status === 'verified')).toBe(true);
+    expect(peak).toBeLessThanOrEqual(5);
   });
 
   it('checks a scheduled draft against the contact and quotation pages, then clears the check on edit', async () => {

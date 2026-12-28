@@ -66,7 +66,7 @@
     <article class="doc">
       <p class="eyebrow"><a href="/docs">Docs</a> · The app</p>
       <h1>Signal</h1>
-      <p class="lede">Signal is the agent that finds people who are worth one email about your product. Helm starts a run <a href="/docs/tasks#runs">about once a day</a> while the switch of Signal is on, and “Run Signal now” starts one at once. Claude Code searches the web, names a few people, and writes a draft for each. By default, you review each draft and send it in your mail program or with <a href="/docs/mail">Gmail or Resend</a> in the app. You can authorize a sender for new pitches from scheduled runs.</p>
+      <p class="lede">Signal can find up to 20 new publishers and partners per project each day. Claude Code searches the web and drafts an email for each relevant contact. Helm can <a href="/docs/tasks#runs">start a search every six hours</a>. Choose “Run Signal now” to search manually. By default, you review each draft and send it in your mail program or with <a href="/docs/mail">Gmail or Resend</a> in the app.</p>
 
       <nav class="toc" aria-label="On this page">
         <a href="#run">What a run does</a>
@@ -86,7 +86,7 @@
       <h2 id="run">What a run does</h2>
       <ol class="steps">
         <li><p>Claude Code gets one job with two tools: one searches the web, and one fetches a page. It has no other tool. So the AI opens no file on your Mac and changes none.</p></li>
-        <li><p>The AI names a few people and writes one draft for each.</p></li>
+        <li><p>The AI tries different searches and writes one draft per suitable contact. A search can return fewer leads than the limit, including none.</p></li>
         <li><p>GritShip checks the answer of the AI and adds the drafts to the list.</p></li>
       </ol>
       <ul>
@@ -202,11 +202,11 @@
 
       <h2 id="limits">How many drafts</h2>
       <ul>
-        <li><strong>At most 5 drafts in a day for a project.</strong> The day is a day of the calendar, by the clock of your Mac. A draft counts for the day on which it was added, also after you sent or dismissed it.</li>
-        <li><strong>At most 10 drafts that wait.</strong> While 10 wait for you, Signal adds none. Send or dismiss some to make room.</li>
+        <li><strong>Up to 20 new drafts per project per day.</strong> Manual and scheduled searches share this limit. Each draft counts on the day Signal added it, even if you send or dismiss it. The count resets at midnight on your Mac.</li>
+        <li><strong>Room for review.</strong> Without an automatic sender, Helm pauses scheduled searches when 20 drafts are waiting. Manual searches stop at 40 waiting drafts. Send or dismiss some to make room. Scheduled searches with an authorized sender can continue past both thresholds.</li>
         <li><strong>Nobody twice.</strong> Signal proposes nobody who is on the record, and nobody else of the same site. That holds for drafts that wait, and for drafts that you sent or dismissed.</li>
       </ul>
-      <p>Scheduled outreach can send up to five new pitches per project per day with the sender you authorize. Older drafts, manual runs and uncertain deliveries wait for review.</p>
+      <p>With a sender you authorize, only the first five verified pitches from scheduled searches each day qualify for automatic sending. This limit applies across runs for the whole project. An uncertain delivery still counts. Additional leads, older drafts and drafts from manual searches wait for your review.</p>
       <p>The record is <code>signal.json</code> in <a href="/docs/files-on-your-mac#signal">the folder of the project</a>. Do not delete this file to start again. Without it, Signal forgets whom it proposed, and could propose the same people again.</p>
 
       <h2 id="replies">Replies and follow-ups</h2>
@@ -264,11 +264,11 @@
           <dd>For Signal, connect Claude Code.</dd>
         </div>
         <div>
-          <dt>“10 drafts wait for you, and no more may wait. Send or dismiss some, and Signal can add more.”</dt>
+          <dt>“40 drafts wait for you, and no more may wait. Send or dismiss some, and Signal can add more.”</dt>
           <dd>See <a href="#limits">How many drafts</a>.</dd>
         </div>
         <div>
-          <dt>“Signal added 5 drafts today, and that is the limit for a day. It can add more tomorrow.”</dt>
+          <dt>“Signal added 20 drafts today, and that is the limit for a day. It can add more tomorrow.”</dt>
           <dd>To send or dismiss a draft makes no room for the same day.</dd>
         </div>
         <div>

@@ -14,15 +14,15 @@ const signal: Signal = {
   drafts: [],
   last: { ok: true, at, by: 'claude', added: 3, left: 0, summary: 'Three sites.' },
   running: false,
-  room: 5,
+  room: 20,
   readable: true,
-  limits: { day: 5, waiting: 10 },
+  limits: { day: 20, waiting: 40 },
 };
 const helm = {
   on: true,
   signal: { on: true, next: { ok: true, at: null } },
   forge: { on: false },
-  pace: { signal: 24, drafts: 5 },
+  pace: { signal: 6, drafts: 20 },
 };
 const log = [
   { did: 'sought', who: 'signal', at, ran: signal.last },
@@ -58,20 +58,24 @@ describe('the screen of Signal', () => {
     const html = drawn({
       helm: { ...helm, autonomy: { sender: { address: 'owner@example.org' } } },
     });
-    expect(html).toContain('owner@example.org after checking the address and quotation');
+    expect(html).toContain(
+      'up to 5 new emails a day from owner@example.org after checking the address and quotation',
+    );
     expect(html).toContain('Manual runs only draft emails.');
     expect(html).not.toContain('A run sends nothing');
     expect(html).not.toContain('No email is sent by this');
-    expect(html).not.toContain('fewer than 5 drafts wait');
+    expect(html).not.toContain('fewer than 20 drafts wait');
     expect(html).toContain('Drafts without confirmation wait for your review.');
-    expect(html).toContain('Manual runs stop at 10');
+    expect(html).toContain('Manual runs stop at 40');
   });
 
   it('has its numbers, its runs and one filled button', () => {
     const html = drawn();
 
-    expect(html).toMatch(/<dt>Drafts waiting for you<\/dt><dd class="number">0<span> of 10</);
-    expect(html).toMatch(/<dt>Written today<\/dt><dd class="number">0<span> of 5</);
+    expect(html).toMatch(/<dt>Drafts waiting for you<\/dt><dd class="number">0<span> of 40</);
+    expect(html).toMatch(/<dt>Written today<\/dt><dd class="number">0<span> of 20</);
+    expect(html).toContain('Run every 6 hours');
+    expect(html).toContain('fewer than 20 drafts wait');
     expect(html).toContain('Three sites.');
     expect(html).not.toContain('Of Radar.');
     expect(html.match(/class="button primary"[^>]*>[^<]*/g)).toEqual([

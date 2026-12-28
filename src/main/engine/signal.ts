@@ -1,5 +1,5 @@
 // Signal, the agent that finds people who are worth one email about the product. In one run an
-// AI searches the web, names a few people and writes one draft for each. Helm may send new
+// AI searches the web, finds relevant contacts and writes one draft for each. Helm may send new
 // drafts after a scheduled run through the connection the owner selected. Owners can also
 // send individual drafts themselves. What the AI answers is outside text, and so is every page that
 // it read: each part is checked, cut to size and kept as words. None of it is run.
@@ -57,17 +57,12 @@ import { livePage } from './release';
 
 export { addressOf, nameOf };
 
-/**
- * The drafts that Signal may add for one project on one day of the calendar. It is low on
- * purpose. A mail account that sends many such mails in a day is soon taken for a spammer's.
- */
-export const PER_DAY = 5;
-/**
- * The drafts that may wait for the owner: two days of the limit. Drafts that pile up show that
- * nobody reads them. More of them would spend the owner's AI plan on words that go stale, and a
- * long list invites sending all of it at once, which the limit of the day is there to prevent.
- */
-export const WAITING = 10;
+/** Manual and scheduled searches share one allowance per project and local calendar day. */
+export const PER_DAY = 20;
+/** Leave room for a second day of drafts when the owner asks for more. */
+export const WAITING = 2 * PER_DAY;
+/** A larger list of leads should not open more publisher connections at once. */
+const CHECKS_AT_ONCE = 5;
 /** The letters of a subject. */
 export const SUBJECT = 90;
 /** The letters of a body. A short mail gets read. */
@@ -360,7 +355,7 @@ export function brief(
   sending = false,
 ): string {
   return [
-    'You are Signal, an agent of GritShip, a Mac app that gives a product a team of AI agents. You find a few people who are worth one email about the product, and you write that email for each of them. You send nothing. A person gets such a mail once and never again, so name only people for whom it is worth it.',
+    'You are Signal, an agent of GritShip, a Mac app that gives a product a team of AI agents. You find people who are worth one email about the product, and you write that email for each of them. You send nothing. A person gets such a mail once and never again, so name only people for whom it is worth it.',
     'You have two tools: one searches the web, and one fetches a page. You have no files and no folder. All that you know of the product is in the block named "product".',
     [
       'Whom to look for:',
@@ -378,7 +373,7 @@ export function brief(
       '- Take no address that no person reads, or that is kept for another matter, such as noreply, abuse, security, privacy, legal, billing or jobs.',
       '- Leave out every site in the block named "on record". Signal proposed those before.',
       "- Leave out the product's own site.",
-      `- At most ${room === 1 ? 'one person' : `${room} people`}, the ones most worth it first. Fewer is a good answer, and an empty list is a good answer.`,
+      `- At most ${room === 1 ? 'one person' : `${room} people`}, the ones most worth it first. Try different searches to reach that number without relaxing any rule. If good leads run out, return fewer. Even an empty list is a good answer.`,
     ].join('\n'),
     [
       'Rules for the email:',
@@ -655,12 +650,17 @@ export const dayOf = (at: Date) =>
  * whatever the owner did with it since. One that is dated later than today counts as well: a
  * clock that was set back must not give a second helping.
  */
+export function dailyRoom(drafts: readonly Draft[], now: Date): number {
+  const start = dayOf(now);
+  return Math.max(0, PER_DAY - drafts.filter((draft) => Date.parse(draft.added) >= start).length);
+}
+
 function roomOf(drafts: readonly Draft[], now: Date, sending = false): number {
-  const today = drafts.filter((draft) => Date.parse(draft.added) >= dayOf(now)).length;
+  const left = dailyRoom(drafts, now);
   // Only a scheduled batch with a selected sender can bypass the review queue.
-  if (sending) return Math.max(0, PER_DAY - today);
+  if (sending) return left;
   const waiting = drafts.filter((draft) => !draft.closed).length;
-  return Math.max(0, Math.min(PER_DAY - today, WAITING - waiting));
+  return Math.max(0, Math.min(left, WAITING - waiting));
 }
 
 export interface Io {
@@ -773,9 +773,9 @@ async function work(
       ? await inspectLink(pitch.article, pitch.resource, publisher, io.now)
       : undefined;
   const evidence = new Map<Person, Evidence>();
-  if (io.sending) {
+  for (let i = 0; io.sending && i < batch.length && !halted(); i += CHECKS_AT_ONCE) {
     await Promise.all(
-      batch.map(async (person) => {
+      batch.slice(i, i + CHECKS_AT_ONCE).map(async (person) => {
         const citation = citations.get(person);
         if (
           !citation ||

@@ -31,6 +31,9 @@ export const labels: Record<Permission, string> = {
   releases: 'Release updates to main',
 };
 
+/** The daily permission for a project stays independent of how many leads Signal finds. */
+export const AUTO_SEND_PER_DAY = 5;
+
 export type Sender = Pick<Connection, 'service' | 'address' | 'added'>;
 export type Autonomy = ({ mode: 'full' } | { mode: 'custom'; automatic: Permission[] }) & {
   sender?: Sender;

@@ -2,6 +2,7 @@
 // one email, and about what the user does with a draft. Words only, so they can be tested
 // without a window.
 import type { AiState } from '../../shared/ai';
+import { AUTO_SEND_PER_DAY } from '../../shared/autonomy';
 import type { Connection, Service } from '../../shared/mail';
 import type {
   Closed,
@@ -48,6 +49,9 @@ export const ABOUT =
 /** The same, for a user who connected Gmail or Resend. */
 export const ABOUT_CONNECTED =
   'Signal finds people who are worth one email about the product and writes a draft for each. Send a draft through your connection or use your mail program and mark it sent here. If you enable scheduled sending, Signal checks the address and quotation before the app sends a new draft.';
+
+export const scheduled = (address: string) =>
+  `Scheduled runs can send up to ${AUTO_SEND_PER_DAY} new emails a day from ${address} after checking the address and quotation.`;
 
 /** For drafts without a current source check. */
 export const CAUTION =
@@ -96,18 +100,23 @@ export function barred(ai: AiState): string | null {
 /** Why Signal cannot run now, or null when it can. What does not pass by itself is named first. */
 export function halt({
   signal,
+  scheduledSender,
   ai,
   radar,
   beacon,
   own,
   reading,
-}: Pick<Now, 'signal' | 'ai' | 'radar' | 'beacon' | 'own' | 'reading'>): string | null {
+}: Pick<Now, 'signal' | 'scheduledSender' | 'ai' | 'radar' | 'beacon' | 'own' | 'reading'>):
+  string | null {
   const tool = barred(ai);
   if (tool) return tool;
   if (!signal.readable) return BROKEN;
   // Before the limit of the day: the user can make room in the list, and cannot make a new day.
   const waiting = signal.drafts.filter((draft) => !draft.closed).length;
-  if (waiting >= signal.limits.waiting) return full(waiting);
+  if (waiting >= signal.limits.waiting)
+    return scheduledSender
+      ? `Manual searches pause at ${signal.limits.waiting} waiting drafts. Send or dismiss some to make room. Scheduled searches can continue up to the daily limit.`
+      : full(waiting);
   if (signal.room === 0) return spent(signal.limits.day);
   if (radar) return turns('Signal', 'Radar');
   if (beacon) return turns('Signal', 'Beacon');
