@@ -152,6 +152,8 @@ Choose **Create task** to review and edit a report before adding it to the board
 
 ## Follow outreach in Signal
 
+For a repository, set **Settings → Project → Live website URL** to the public page you want people to visit. Signal uses it in new drafts even when auto-deploy is off. Without a usable public URL, Signal falls back to the GitHub repo. Existing drafts keep their original links.
+
 In **Signal → Outreach results**, check for replies and review sent pitches, replies, reply rate, positive replies, backlinks, partnerships and bounces. Mailbox can match even a short reply when the service shows the original sent pitch. Open the conversation from **Drafts → Sent** or link a missed reply in Mailbox. Mark interest, a decline or a successful outcome. Signal uses aggregate results when looking for future opportunities. It tracks no opens or clicks.
 
 Under **Follow-ups and do-not-contact list**, block an address across projects or change the seven-day wait. For a confirmed send, **Draft follow-up** checks the conversation and any tracked article before preparing one editable message. A reply, a bounce, a possible opt-out, a previous follow-up, an existing link or an inconclusive check stops it. Copy the draft into the original conversation in your mail app and mark **I followed up** after sending. GritShip never sends follow-ups. [How Signal checks replies](site/docs/signal/index.html#replies)

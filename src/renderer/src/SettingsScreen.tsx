@@ -245,7 +245,10 @@ function LiveUrl({
   return (
     <form className="body words" onSubmit={(e) => void submit(e)}>
       <label htmlFor="project-live-url">Live website URL</label>
-      <p className="hint">Used for page speed checks and auto-deploy verification.</p>
+      <p className="hint">
+        Choose a public page. Signal links to it in new outreach drafts. GritShip also uses it for
+        page speed checks and auto-deploy verification.
+      </p>
       <div className="beside">
         <input
           id="project-live-url"
