@@ -193,7 +193,14 @@ function comparison(result: unknown, pr: PullRequest) {
   const safe = redact(patch);
   const sensitive =
     /auth|password|session|sign[-_ ]?(?:up|in)|log[-_ ]?in|oauth|permission|credential|secret|token|api[-_ ]?key|payment|checkout|billing|stripe|refund|paypal|charge|subscription|migrat|schema|database|\.sql\b|prisma|supabase|terraform|infra|docker|\.github|workflow|\.env\b|deploy|vercel\.json|netlify|kubernetes|package(?:-lock)?\.json|\.lock\b|\.ya?ml\b|\.tf\b|\.sh\b/i;
-  return { patch: safe, owner: result.behind_by !== 0 || safe !== patch || sensitive.test(patch) };
+  const inspect = safe !== patch || sensitive.test(patch);
+  return {
+    patch: safe,
+    owner: result.behind_by !== 0 || inspect,
+    ...(!inspect &&
+      count(result.behind_by) &&
+      result.behind_by > 0 && { behindOnly: true as const }),
+  };
 }
 
 export function github(repo: string, bin = find()) {

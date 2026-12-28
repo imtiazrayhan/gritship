@@ -1,14 +1,6 @@
 import { BrowserChecksPanel } from './BrowserChecksPanel';
 import { Ask } from './Ask';
-import {
-  chart,
-  pushes,
-  standing,
-  totalWaiting,
-  waitingDrafts,
-  waitsForYou,
-  week,
-} from './counting';
+import { chart, pushes, totalWaiting, waitingDrafts, waitingDecisions, week } from './counting';
 import { working, type Screen } from './desk';
 import { Chart } from './Chart';
 import { Facts } from './Facts';
@@ -106,15 +98,13 @@ export function OverviewScreen({
     !known && (profile !== null || first !== null || Boolean(state.said.read ?? state.doing.read));
 
   const tasks = board?.tasks ?? [];
-  const waits = waitsForYou(state.facts).flatMap((task) => {
-    const stands = standing(task, state.facts);
-    return stands ? [{ task, stands }] : [];
-  });
+  const waits = waitingDecisions(state.facts);
   const openDrafts = waitingDrafts(state.facts);
-  const waitingTotal = totalWaiting(state.facts);
+  const waitingTotal = totalWaiting(state.facts, waits.length);
   const recentDigest = !first ? digest(log) : null;
   const waitingRows = [
-    ...waits.map(({ task, stands }) => {
+    ...waits.map(({ task, stands, count }) => {
+      const sub = stands.kind === 'approval' ? about(task) + ' · Review to approve' : about(task);
       const who =
         stands.kind === 'question'
           ? ('helm' as const)
@@ -127,7 +117,7 @@ export function OverviewScreen({
         cells: [
           <Two
             title={task.title}
-            sub={stands.kind === 'approval' ? about(task) + ' · Review to approve' : about(task)}
+            sub={count ? sub + ' · ' + count + ' tasks depend on this repair' : sub}
           />,
           <Badge tone={stands.tone}>{stands.text}</Badge>,
           <By who={who} />,

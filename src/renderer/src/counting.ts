@@ -7,6 +7,7 @@ import type { Checks, Forged, Released, Task } from '../../shared/board';
 import type { Forge } from '../../shared/forge';
 import type { End } from '../../shared/helm';
 import type { Release } from '../../shared/release';
+import { affectedByCheck, apart } from '../../shared/repairs';
 import type { Draft } from '../../shared/signal';
 import type { Facts } from './desk';
 import type { Tone } from './Parts';
@@ -93,6 +94,39 @@ export function waitsForYou(
   );
 }
 
+/** Count the shared repair once on project summaries. Tasks keeps the full list. */
+export function waitingDecisions(facts: Parameters<typeof waitsForYou>[0]) {
+  const waits = waitsForYou(facts).flatMap((task) => {
+    const stands = standing(task, facts);
+    return stands ? [{ task, stands }] : [];
+  });
+  // Fold only the PRs waiting solely on this check. Questions and other holds
+  // still need a separate decision, and every task remains on the board.
+  const affected = affectedByCheck(facts.board?.tasks ?? []);
+  const repairs = new Map<number, number>();
+  const folded = new Set<number>();
+  for (const { task } of waits) {
+    if (!task.repairs) continue;
+    const group = affected.get(task.repairs.script);
+    if (!group || group.length < 2) continue;
+    repairs.set(task.id, group.length);
+    for (const other of group) {
+      const made = other.forged;
+      if (other.repairs || other.outside || !made?.ok || !made.opened?.ok || !made.checks?.ran)
+        continue;
+      const failures = made.checks.steps.filter((s) => !s.ok);
+      if (failures.length !== 1 || failures[0]?.name !== task.repairs.script) continue;
+      const hold = apart(failures);
+      if (made.held?.some((h) => h.stops !== 'release' || h.said !== hold)) continue;
+      folded.add(other.id);
+    }
+  }
+  return waits
+    .filter(({ task, stands }) => stands.kind !== 'change' || !folded.has(task.id))
+    .map(({ task, stands }) => ({ task, stands, count: repairs.get(task.id) ?? 0 }))
+    .sort((a, b) => b.count - a.count);
+}
+
 /** The outreach drafts from Signal that still wait for the user to review and send or dismiss. */
 export function waitingDrafts(facts: Pick<Facts, 'signal'>): Draft[] {
   return (facts.signal?.drafts ?? []).filter((draft) => !draft.closed);
@@ -101,10 +135,9 @@ export function waitingDrafts(facts: Pick<Facts, 'signal'>): Draft[] {
 /** Every open item across a project that waits for a decision from the user. */
 export function totalWaiting(
   facts: Pick<Facts, 'board' | 'helm' | 'forge' | 'signal'> & Partial<Pick<Facts, 'beacon'>>,
+  decisions = waitingDecisions(facts).length,
 ): number {
-  return (
-    waitsForYou(facts).length + waitingDrafts(facts).length + (facts.helm?.asks === true ? 1 : 0)
-  );
+  return decisions + waitingDrafts(facts).length + (facts.helm?.asks === true ? 1 : 0);
 }
 
 /** A task with the change that Forge or Beacon made for it. */

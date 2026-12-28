@@ -5,7 +5,7 @@
 // What an AI answers for it is outside text: it is checked, cut to size and kept as words. None of
 // it is run.
 import { initiativeOf, prerequisite } from '../../shared/initiative';
-import { affectedByCheck } from '../../shared/repairs';
+import { affectedByCheck, repairedAt } from '../../shared/repairs';
 import { areas, nextArea, type Area, type Investigation } from './investigation';
 import { allocationFor, allocationOf, type Allocation, monday, type Runs } from './budget';
 import { objective, objectives } from './memory';
@@ -472,11 +472,34 @@ interface Start {
 /** True while nobody worked on a task: Forge never began, or no AI could do the work then. */
 const untouched = (did: Forged | undefined) => !did || (!did.ok && did.why === 'later');
 
-function eligible(tasks: readonly Task[], starts: readonly Start[], kind: TaskKind) {
+// Give a shared repair time to land. A stalled repair must not suspend the
+// project forever, and a later successful run may have fixed it independently.
+function repairUntil(tasks: readonly Task[], affected: Map<string, Task[]>, now: Date) {
+  let until = now.getTime();
+  for (const task of tasks) {
+    if (task.closed || !task.repairs || repairedAt(task)) continue;
+    const group = affected.get(task.repairs.script);
+    if (!group || group.length < 2) continue;
+    for (const { forged } of group) {
+      if (!forged?.ok || !forged.checks?.ran) continue;
+      const at = Date.parse(forged.checks.at);
+      if (at <= now.getTime()) until = Math.max(until, at + PACE.quiet * 3_600_000);
+    }
+  }
+  return until > now.getTime() ? new Date(until).toISOString() : undefined;
+}
+
+function eligible(
+  tasks: readonly Task[],
+  starts: readonly Start[],
+  kind: TaskKind,
+  delay?: string,
+) {
   const unheard = waiting(tasks);
   return tasks.filter(
     (task) =>
       !task.closed &&
+      (!delay || task.repairs || task.priority === 'p1' || task.by === 'you') &&
       task.auto &&
       !task.outside &&
       kindOf(task) === kind &&
@@ -496,15 +519,16 @@ function enabled(saved: Saved, tasks: readonly Task[], field: Field) {
   return on && !stopOf(field, saved.tries, madeSince(tasks, field));
 }
 
-function discovery(project: Project, board: Scouted, saved: Saved, focus: Objective) {
+function discovery(project: Project, board: Scouted, saved: Saved, focus: Objective, now: Date) {
   const { tasks, last } = board;
   const workers = {
     code: enabled(saved, tasks, 'forge'),
     content: enabled(saved, tasks, 'content'),
   };
   if (!project.repo || !saved.on || (!workers.code && !workers.content)) return;
-  const code = eligible(tasks, saved.starts, 'code');
-  const content = eligible(tasks, saved.contentStarts ?? [], 'content');
+  const delay = repairUntil(tasks, affectedByCheck(tasks), now);
+  const code = eligible(tasks, saved.starts, 'code', delay);
+  const content = eligible(tasks, saved.contentStarts ?? [], 'content', delay);
   const count = (workers.code ? code.length : 0) + (workers.content ? content.length : 0);
   const normal = !count ? 1 : count <= 2 ? 3 : count <= PACE.few ? PACE.quiet : PACE.stale;
   // A manual run supersedes the scheduled scan. An unsuccessful attempt follows
@@ -519,7 +543,8 @@ function discovery(project: Project, board: Scouted, saved: Saved, focus: Object
       area,
       code: code.length,
       content: content.length,
-      hours: Math.max(normal, floor),
+      hours: Math.max(normal, floor, delay ? PACE.quiet : 0),
+      ...(delay && { repairUntil: delay }),
       misses,
     },
   };
@@ -539,8 +564,10 @@ export function pick(
   starts: readonly Start[] = [],
   kind: TaskKind = 'code',
   preferred: readonly number[] = [],
+  now = new Date(),
 ): Task | null {
-  const fit = eligible(tasks, starts, kind);
+  const affected = affectedByCheck(tasks);
+  const fit = eligible(tasks, starts, kind, repairUntil(tasks, affected, now));
   // A task that no AI could work on goes behind the ones that were never tried, the oldest try
   // first. So one task that no AI can do does not hold up the others.
   const tried = (task: Task) => (task.forged ? Date.parse(task.forged.at) : 0);
@@ -549,7 +576,6 @@ export function pick(
     const i = preferred.indexOf(task.id);
     return i < 0 ? preferred.length : i;
   };
-  const affected = affectedByCheck(tasks);
   const continuation = (t: Task) =>
     t.repairs
       ? -(affected.get(t.repairs.script)?.length ?? 0)
@@ -616,7 +642,7 @@ function selected(
 ) {
   const profile = ranked ? null : profileOf(folder);
   const preferred = ranked ?? (profile ? priorities(folder, tasks, profile, now).preferred : []);
-  return pick(tasks, starts, kind, preferred);
+  return pick(tasks, starts, kind, preferred, now);
 }
 
 /** What Helm gives Forge or Beacon next. Work that was cut off goes before new work. */
@@ -1261,7 +1287,7 @@ async function giveTask(
     const cut = cutOff(folder, tasks, starts, kind);
     const profile = profileOf(folder);
     const planned = profile && priorities(folder, tasks, profile, io.now());
-    const task = cut ?? pick(tasks, starts, kind, planned?.preferred);
+    const task = cut ?? pick(tasks, starts, kind, planned?.preferred, io.now());
     return task && { tasks, cut, task, budget: planned?.strategy.budget };
   };
   // Only for a task that is there the tools are asked. That takes a moment, so all is read again.
@@ -1575,7 +1601,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
           const saved = load(folder);
           if (!saved.radar || board.running || ended() || (!force && rests(saved, io.now())))
             return null;
-          const plan = discovery(project, board, saved, strategy.focus);
+          const plan = discovery(project, board, saved, strategy.focus, io.now());
           const due = scouting(board, saved.tries, saved.passed, plan?.summary.hours);
           return isDue(due, io.now()) ? { plan, at: board.last?.at } : null;
         };
@@ -1615,6 +1641,7 @@ async function once(project: Project, folder: string, io: Io, force: boolean): P
                   after.tasks,
                   kind === 'code' ? saved.starts : (saved.contentStarts ?? []),
                   kind,
+                  plan.summary.repairUntil,
                 ).some((t) => t.added === ran.at),
             );
             const misses = useful ? 0 : Math.min(4, plan.summary.misses + 1);
@@ -1718,7 +1745,7 @@ function helmOf(folder: string, project: Project, root: string, now: Date): Helm
   const { tasks, last } = board;
   const profile = profileOf(folder);
   const planned = profile ? priorities(folder, tasks, profile, now) : null;
-  const scan = discovery(project, board, saved, planned?.strategy.focus ?? 'Build')?.summary;
+  const scan = discovery(project, board, saved, planned?.strategy.focus ?? 'Build', now)?.summary;
   const sentinel = project.repo && policy(folder);
   // Forge or Beacon may be working on a task already, and until its change is there it looks untouched.
   const at = forgeOf(project.name, root).task;

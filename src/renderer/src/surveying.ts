@@ -5,7 +5,7 @@ import type { AiState } from '../../shared/ai';
 import type { Task, Worker } from '../../shared/board';
 import type { End, Helm } from '../../shared/helm';
 import { prerequisite } from '../../shared/initiative';
-import { affectedByCheck } from '../../shared/repairs';
+import { affectedByCheck, repairedAt } from '../../shared/repairs';
 import type { Project } from '../../shared/project';
 import type { Line } from './beaconing';
 import { dayOf, failing, filed, PUSHED, runsOf, type Push, type Standing } from './counting';
@@ -189,6 +189,13 @@ export function outlook(
   else {
     if (helm.waits.length)
       agent('helm', 'Helm will read your notes on ' + numbered(helm.waits) + '.');
+    if (discovery?.repairUntil)
+      agent(
+        'helm',
+        'Helm paused routine code and content until ' +
+          scheduled(discovery.repairUntil) +
+          ' or until the shared repair lands or closes. Urgent work and your tasks can continue.',
+      );
     if (project.repo) {
       for (const [who, worker, name, kind, count] of [
         ['forge', forge, 'Forge', 'code', discovery?.code],
@@ -207,8 +214,9 @@ export function outlook(
         } else if (worker.stopped) agent(who, `${name} stopped after ${helm.pace.tries} failures.`);
         else if (held(worker)) agent(who, `${name} is waiting for the weekly limit to reset.`);
         else if (worker.again) agent(who, `${name} can retry at ${clock(worker.again)}.`);
-        else if (worker.next === null) agent(who, `${name} has no ready ${kind} tasks.`);
-        else
+        else if (worker.next === null) {
+          if (!discovery?.repairUntil) agent(who, `${name} has no ready ${kind} tasks.`);
+        } else
           lines.push({
             place: { on: 'task', id: worker.next },
             text: `${name} has task #${worker.next} next.`,
@@ -265,8 +273,31 @@ export function outlook(
     lines.push({ place: { on: 'pulls' }, text: reason ? count + ' · ' + reason : count });
   }
   for (const [script, affected] of affectedByCheck(tasks)) {
-    if (affected.length < 2) continue;
     const repair = tasks.findLast((task) => task.repairs?.script === script);
+    const fixed = repair && repairedAt(repair);
+    if (
+      repair &&
+      fixed &&
+      affected.every(
+        (t) =>
+          t.forged?.ok &&
+          t.forged.checks?.ran &&
+          Date.parse(t.forged.checks.at) < Date.parse(fixed),
+      )
+    ) {
+      const prs = affected.every((t) => t.forged?.ok && t.forged.opened?.ok);
+      const item = prs ? 'PR' : 'task';
+      const count =
+        affected.length === 1
+          ? '1 ' + item + ' still needs'
+          : affected.length + ' ' + item + 's still need';
+      lines.push({
+        place: prs ? { on: 'pulls' } : { on: 'task', id: repair.id },
+        text: `Repair #${repair.id} passed the ${script} check. ${count} rechecking.`,
+      });
+      continue;
+    }
+    if (affected.length < 2) continue;
     const made = repair?.forged;
     let text = `The ${script} check fails on the base branch for ${affected.length} tasks.`;
     if (repair) {

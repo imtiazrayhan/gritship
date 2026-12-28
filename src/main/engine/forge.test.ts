@@ -4084,6 +4084,36 @@ describe('the push', () => {
       expect(at.task(1)?.forged).toMatchObject({ opened: { ...there12, routed: there(at) } });
     });
 
+    it.each(['another hold', 'assisted'])(
+      'does not authorize a PR with a base failure and %s',
+      async (reason) => {
+        const at = projects();
+        signed();
+        on(at);
+        route(at, reason === 'assisted' ? 'assisted' : 'autonomous');
+        await work('thing', 1, {
+          root: at.root,
+          models: readers,
+          ask: acts(
+            {
+              edit: (dir) => {
+                fixLink(dir);
+                if (reason === 'another hold')
+                  fs.writeFileSync(path.join(dir, 'vercel.json'), '{}');
+              },
+            },
+            { value: fine },
+          ).ask,
+          check: scripts((name) => (name === 'test' ? 'Broken test' : null)).check,
+          open: gh().open,
+        });
+        const made = at.task(1)?.forged;
+        expect(made).toMatchObject({ opened: { ok: true } });
+        expect(made?.ok && made.held).toHaveLength(reason === 'assisted' ? 1 : 2);
+        expect(made).not.toHaveProperty('opened.routed');
+      },
+    );
+
     it('opens a PR on a manual branch push with routing on, without automatic merge permission', async () => {
       const at = projects();
       signed();
@@ -4202,6 +4232,76 @@ describe('the push', () => {
       gitIn(at.from, 'commit', '-am', 'Conflict');
       expect(await preview(tip(at))).toBeNull();
       expect(run.copies).toHaveLength(1);
+    });
+
+    it('updates only the task branch from the exact repaired base with fresh checks and review', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      theirs(at);
+      const base = tip(at);
+      const ai = acts({ value: fine });
+      const run = checks();
+      const update = (revision: string) =>
+        repairPull(
+          'thing',
+          1,
+          { head, base: revision, update: true, found: [], allowed: () => true },
+          {
+            root: at.root,
+            ...roomy,
+            models: readers,
+            check: run.check,
+            ask: ai.ask,
+            open: gh().open,
+          },
+        );
+      await update('b'.repeat(40));
+      expect(there(at)).toBe(head);
+      expect(run.copies).toHaveLength(0);
+      await update(base);
+      const updated = there(at)!;
+      expect(updated).not.toBe(head);
+      expect(tip(at)).toBe(base);
+      expect(gitIn(at.from, 'rev-parse', updated + '^')).toBe(base);
+      expect(gitIn(at.from, 'diff', '--name-only', base, updated)).toBe('README.md');
+      expect(run.copies[0]).toContain('theirs.txt');
+      expect(ai.jobs.map((job) => job.skill)).toEqual(['review']);
+      expect(at.task(1)?.forged).toMatchObject({
+        opened: { routed: updated },
+        checks: { against: { head: updated, base } },
+      });
+    });
+
+    it('leaves the remote branch alone if the fresh checks omit a script from the preview', async () => {
+      const at = projects();
+      signed();
+      on(at);
+      route(at);
+      await releasing(at, live(true));
+      const head = there(at)!;
+      theirs(at);
+      const base = tip(at);
+      const run = checks({ ...passed, steps: [{ name: 'lint', ok: true, out: null, secs: 1 }] });
+      await repairPull(
+        'thing',
+        1,
+        { head, base, update: true, found: [], allowed: () => true },
+        {
+          root: at.root,
+          ...roomy,
+          models: readers,
+          check: run.check,
+          ask: acts({ value: fine }).ask,
+          open: gh().open,
+        },
+      );
+      expect(run.copies).toHaveLength(1);
+      expect(there(at)).toBe(head);
+      expect(tip(at)).toBe(base);
     });
 
     it('resolves a conflict against the exact new base in isolation before checking and reviewing it', async () => {

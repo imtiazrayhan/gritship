@@ -1,5 +1,6 @@
 import type { Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
+import { repairedAt } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
 import { atWork, branchOf } from './forge';
 import { stateOf } from './release';
@@ -21,6 +22,73 @@ export function linked(pr: PullRequest, tasks: readonly Task[]) {
   );
 }
 
+/** A stale PR can have failing CI until the fixed base reaches its branch. */
+function outdated({ pr, behindOnly }: RecordOfPull) {
+  return (
+    (behindOnly || pr.merge === 'behind') &&
+    (pr.merge === 'clean' ||
+      pr.merge === 'behind' ||
+      (pr.merge === 'blocked' && pr.ci === 'failed')) &&
+    (pr.ci === 'passed' || pr.ci === 'failed')
+  );
+}
+
+export function preview(
+  folder: string,
+  saved: RecordOfPull,
+  tasks: readonly Task[],
+  task = linked(saved.pr, tasks),
+  release = stateOf(folder),
+) {
+  const { pr, held, review, problem } = saved;
+  const made = task?.forged;
+  if (
+    held ||
+    problem ||
+    !review ||
+    pr.draft ||
+    !pr.main ||
+    ((pr.merge !== 'clean' || pr.ci !== 'passed') && !outdated(saved)) ||
+    release.workflow ||
+    !task?.auto ||
+    task.outside ||
+    task.closed ||
+    !made?.ok ||
+    made.cleared ||
+    made.released ||
+    !made.opened?.ok ||
+    made.opened.end ||
+    atWork(folder, task.id) ||
+    waitingForStep(tasks, task.id)
+  )
+    return;
+  const checks = made.checks;
+  if (
+    !checks?.ran ||
+    !checks.steps.length ||
+    checks.left.length ||
+    checks.marks ||
+    checks.workflow ||
+    checks.steps.some((s) => s.empty || (!s.ok && !s.alone))
+  )
+    return;
+  const failed = checks.steps.filter((s) => !s.ok);
+  if (failed.length && !saved.baseChanged) {
+    const fixed = new Set<string>();
+    for (const repair of tasks) {
+      const landed = repairedAt(repair, pr.target);
+      if (repair.repairs && landed && Date.parse(landed) > Date.parse(checks.at))
+        fixed.add(repair.repairs.script);
+    }
+    if (!failed.every((s) => fixed.has(s.name))) return;
+  } else if (
+    !failed.length && (!checks.against ||
+    (checks.against.head === pr.head && checks.against.base === pr.base))
+  )
+    return;
+  return { id: task.id, at: made.at, worker: made.worker ?? 'forge', checks };
+}
+
 /** Blockers prevent even an owner click in the app. Manual reasons require that click. */
 export function entry(
   folder: string,
@@ -34,11 +102,17 @@ export function entry(
   const blockers: string[] = [],
     manual: string[] = [];
   const release = stateOf(folder);
+  const against = made?.ok && made.checks?.ran && made.checks.against;
+  const rechecked = against && against.head === pr.head && against.base === pr.base;
+  const affected =
+    against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
+  const retry = task && preview(folder, saved, tasks, task, release);
+  const update = rechecked && outdated(saved) && review && (!review.owner || saved.behindOnly);
   if (held) blockers.push('On hold until you resume this PR.');
   if (pr.draft) blockers.push('Waiting for the author to mark this PR ready.');
   if (!pr.main) blockers.push('Review this target branch on GitHub.');
   if (!review) blockers.push(problem || 'Waiting for Sentinel to review this revision.');
-  if (review?.owner)
+  if (review?.owner && !update)
     manual.push('Sensitive change or uncertain review. Check the diff before merging.');
   if (pr.fork) manual.push('This PR comes from a fork.');
   if (!task || !made?.ok || !made.opened?.ok) {
@@ -51,11 +125,9 @@ export function entry(
     if (wait) blockers.push(wait);
     for (const hold of made.held ?? []) blockers.push(hold.said);
     const checks = made.checks;
-    if (
-      checks?.ran &&
-      checks.against &&
-      (checks.against.head !== pr.head || checks.against.base !== pr.base)
-    )
+    if (retry && saved.retried === retry.checks.at)
+      blockers.push('The last recheck did not pass. Review the task or try again.');
+    if (against && !rechecked)
       blockers.push('Local checks passed on a different revision. Recheck this merge.');
     const browser = workflowHold(release.workflow, checks);
     if (browser && !blockers.includes(browser)) blockers.push(browser);
@@ -78,8 +150,7 @@ export function entry(
   }
   const correction =
     review && (review.findings.length || pr.ci === 'failed' || pr.merge === 'conflicts');
-  const canFix = !!(
-    correction &&
+  const editable = !!(
     task?.auto &&
     !task.outside &&
     made?.ok &&
@@ -88,7 +159,10 @@ export function entry(
     attempts < 2 &&
     pr.approval !== 'changes'
   );
-  if (correction && attempts >= 2)
+  const canUpdate = update && editable && !review.findings.length && pr.approval !== 'unknown';
+  const canFix = !!(correction && editable && !update);
+  if (update) blockers.push('Update the branch with the repaired base before merging.');
+  if ((correction || update) && attempts >= 2)
     blockers.push('Two corrections attempted. Review the remaining findings.');
   else if (review?.findings.length) blockers.push('Resolve the review findings before merging.');
   if (pr.ci !== 'passed')
@@ -105,7 +179,7 @@ export function entry(
         unknown: 'GitHub review status is incomplete.',
       }[pr.approval],
     );
-  if (pr.merge !== 'clean')
+  if (pr.merge !== 'clean' && !(update && pr.merge === 'behind'))
     blockers.push(
       {
         conflicts: 'Resolve merge conflicts.',
@@ -123,6 +197,9 @@ export function entry(
     blockers,
     manual,
     canFix,
+    ...(canUpdate && { canUpdate: true }),
+    ...(affected && { rechecked: !!rechecked }),
+    ...(retry && { canRecheck: true }),
     ...(task && made?.ok ? { task: { id: task.id, worker: made.worker ?? 'forge' } } : {}),
   };
 }
