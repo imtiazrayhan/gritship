@@ -28,6 +28,7 @@ const status = (pr: Entry) => {
   if (pr.draft) return 'Draft';
   if (pr.canFix || pr.review?.findings.length) return 'Needs fixes';
   if (!pr.review && !pr.problem) return 'Queued';
+  if (pr.needsChecks && pr.canRecheck) return 'Blocked';
   if (pr.blockers.length) return 'Blocked';
   return 'Ready';
 };
@@ -73,6 +74,20 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
         · Merge {pr.merge}
         {pr.rechecked && ' · Local checks passed against ' + base.slice(0, 8)}
       </p>
+      {mode === 'autonomous' && pr.managed === 'existing' && task && (
+        <p className="hint">
+          Existing PR verified from {task.worker === 'forge' ? 'Forge' : 'Beacon'}’s activity.
+        </p>
+      )}
+      {mode === 'autonomous' && pr.automaticFix && (
+        <p className="hint">Sentinel can fix this branch even with automatic merging off.</p>
+      )}
+      {pr.focused === 'passed' && (
+        <p className="hint">Focused tests passed. The full checks still need to pass.</p>
+      )}
+      {pr.focused === 'failed' && (
+        <p className="hint">Focused tests did not pass. You can retry them.</p>
+      )}
       {review && (
         <div className="pull-review">
           <p>
@@ -92,7 +107,9 @@ function Pull({ name, pr, mode, send, locked }: Controls & { pr: Entry; mode: Mo
       <div className="row">
         {write && pr.canRecheck && (
           <button className="button primary" disabled={locked} onClick={() => request('recheck')}>
-            Recheck proposed merge
+            {pr.focused === 'ready' || pr.focused === 'failed'
+              ? 'Run focused tests'
+              : 'Recheck proposed merge'}
           </button>
         )}
         {write && pr.canUpdate && (
@@ -154,8 +171,10 @@ const filters = ['All', 'Ready', 'Needs fixes', 'Blocked', 'Queued', 'On hold', 
 function recovery(pulls: Entry[]) {
   const affected = pulls.filter((pr) => pr.canRecheck || pr.rechecked !== undefined);
   if (!affected.length) return;
-  const ready = affected.filter((pr) => status(pr) === 'Ready').length;
-  const update = affected.filter((pr) => pr.canUpdate).length;
+  const ready = affected.filter(
+    (pr) => !pr.canUpdate && !pr.canRecheck && status(pr) === 'Ready',
+  ).length;
+  const update = affected.filter((pr) => !pr.canRecheck && pr.canUpdate).length;
   const check = affected.filter((pr) => pr.canRecheck).length;
   const waiting = affected.length - ready - update - check;
   return [
@@ -244,8 +263,9 @@ export function PullsView({ name, report, helm, deploy, send, pending, stop }: P
           )}
           {mode === 'autonomous' && (
             <p className="hint">
-              Only new changes routed with auto-deploy and the responsible agent enabled qualify. A
-              live test script requires your decision.{' '}
+              Enabled agents can fix their own PRs even with auto-deploy off. Sentinel checks older
+              PRs against the activity log and verifies the proposed merge before automatic release.
+              A live test script requires your decision.{' '}
               {(!deploy || !requirePull) && (
                 <>
                   Automatic merging is paused. Enable PR routing and{' '}

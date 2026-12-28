@@ -113,6 +113,24 @@ it('summarizes rechecks and offers only the action available for each revision',
   expect(draw({ mode: 'review', pulls })).not.toMatch(/Recheck proposed merge|Update branch/);
 });
 
+it('explains automatic ownership and correction separately from merge permission', () => {
+  const html = draw(
+    { mode: 'autonomous' },
+    { managed: 'existing', canFix: true, automaticFix: true, task: { worker: 'beacon', id: 7 } },
+  );
+  expect(html).toContain('Existing PR verified from Beacon’s activity');
+  expect(html).toContain('can fix this branch even with automatic merging off');
+  expect(draw({ mode: 'review' }, { managed: 'existing' })).not.toContain('Existing PR verified');
+});
+it('counts an existing PR pending verification once and distinguishes focused tests', () => {
+  const html = draw(
+    { mode: 'autonomous' },
+    { canRecheck: true, needsChecks: true, focused: 'ready' },
+  );
+  expect(html).toContain('Run focused tests');
+  expect(html).not.toContain('-1 still blocked');
+  expect(draw({ mode: 'autonomous' }, { focused: 'passed' })).toContain('Focused tests passed');
+});
 it('shows a repair for CI and conflicts even when the reader found nothing', () => {
   for (const issue of [{ ci: 'failed' }, { merge: 'conflicts' }] as const) {
     const html = draw({}, { ...issue, canFix: true, task: { id: 4, worker: 'forge' } });

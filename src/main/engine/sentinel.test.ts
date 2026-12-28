@@ -11,6 +11,7 @@ import { apart } from './diffGate';
 import { act, configure, known, pullPage, refresh } from './sentinel';
 import type { Remote } from './sentinelGit';
 import { policy } from './sentinelPolicy';
+import type { review } from './sentinelReview';
 import { revision } from './sentinelState';
 
 const at = '2026-12-01T00:00:00.000Z';
@@ -101,7 +102,7 @@ function project(mode: Mode = 'assisted') {
   const io = {
     root,
     remote,
-    review: vi.fn(async () => good),
+    review: vi.fn<typeof review>().mockResolvedValue(good),
     repair: vi.fn<typeof repairPull>(),
     look: vi
       .fn<(url: string, revision?: (commit: string) => void) => Promise<boolean>>()
@@ -394,6 +395,184 @@ describe('Sentinel', () => {
       expect(board('demo', root).tasks[0]?.forged).toMatchObject({
         checks: { against: { head, base: merged } },
       });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('managing existing PRs independently of deployment', () => {
+    const recorded = {
+      did: 'ended',
+      who: 'forge',
+      task: 1,
+      at,
+      end: 'pushed',
+      failed: null,
+      pull: 12,
+    };
+    const made = task.forged?.ok ? task.forged : undefined;
+    const existing = { ...task, forged: { ...made, opened: { ok: true, at, number: 12 } } };
+    const passed = {
+      ran: true as const,
+      at: '2026-12-04T00:00:00.000Z',
+      steps: [{ name: 'test', ok: true, secs: 1, out: null }],
+      left: [],
+    };
+    function setup() {
+      const p = project('autonomous');
+      p.put('board', { tasks: [existing] });
+      p.put('activity', { entries: [recorded] });
+      const recheck = vi.fn<typeof checkPull>().mockResolvedValue(passed);
+      return {
+        ...p,
+        recheck,
+        tick: () => refresh('demo', { ...p.io, recheck, automatic: () => true }),
+      };
+    }
+    it('adopts a recorded worker PR only after a fresh preview and a new review', async () => {
+      const { tick, remote, io, recheck, run } = setup();
+      io.review.mockResolvedValueOnce({ ...good, owner: true, summary: 'Missing checks.' });
+      await run();
+      expect(recheck).not.toHaveBeenCalled();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+      await tick();
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls[1]?.[3]?.forged).toMatchObject({
+        checks: { against: { head, base } },
+      });
+      expect(remote.merge).toHaveBeenCalledExactlyOnceWith(pr, 'merge');
+    });
+    it.each([
+      { end: 'waits' },
+      { pull: 13 },
+      { task: 2 },
+      { who: 'beacon' },
+      { at: '2026-11-01T00:00:00.000Z' },
+      { did: 'began' },
+    ])('leaves a manual push alone with mismatched evidence %j', async (change) => {
+      const { tick, remote, io, put, recheck } = setup();
+      put('activity', { entries: [{ ...recorded, ...change }] });
+      io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+      await tick();
+      expect(recheck).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it.each(['off', 'script', 'routing'] as const)(
+      'can correct an agent PR with merge permission disabled by %s',
+      async (kind) => {
+        const { tick, remote, io, put, root } = setup();
+        if (kind === 'routing') configure('demo', { mode: 'autonomous', requirePull: false }, root);
+        else
+          put('release', {
+            on: kind !== 'off',
+            url: 'https://example.com/',
+            ...(kind === 'script' && { script: 'smoke' }),
+          });
+        io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+        io.repair.mockImplementation(async (_name, _id, correction) => {
+          expect(correction.allowed()).toBe(true);
+          return { ok: true, board: board('demo', root) };
+        });
+        await tick();
+        expect(io.repair).toHaveBeenCalledTimes(1);
+        expect(remote.merge).not.toHaveBeenCalled();
+        expect(io.look).not.toHaveBeenCalled();
+      },
+    );
+    it('keeps deployment off after successful checks and review', async () => {
+      const { tick, put, remote, recheck, io } = setup();
+      put('release', { on: false, url: 'https://example.com/' });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('sends fresh proof to the reviewer when checks were missing, and still obeys an owner flag', async () => {
+      const { tick, put, io, recheck, remote } = setup();
+      put('board', { tasks: [{ ...existing, forged: { ...existing.forged, checks: undefined } }] });
+      io.review.mockResolvedValue({ ...good, owner: true });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(remote.merge).not.toHaveBeenCalled();
+      expect(io.repair).not.toHaveBeenCalled();
+    });
+    it('requires a specifically requested test even with a passing test script', async () => {
+      const { tick, put, recheck, remote } = setup();
+      put('board', {
+        tasks: [{ ...task, done: 'Run npm test -- test/site.test.ts before shipping.' }],
+      });
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('collects focused evidence once while a shared failure still blocks the full suite', async () => {
+      const { tick, put, recheck, io, remote, root } = setup();
+      const name = 'npm test -- test/site.test.ts';
+      const steps = [{ name: 'test', ok: false, alone: true as const, secs: 1, out: null }];
+      const hold = { stops: 'release', said: apart(steps) };
+      put('board', {
+        tasks: [
+          {
+            ...existing,
+            done: name + ' passes.',
+            forged: {
+              ...existing.forged,
+              checks: { ran: true, at, left: [], steps },
+              held: [hold],
+            },
+          },
+        ],
+      });
+      recheck.mockResolvedValue({ ...passed, steps: [{ ...passed.steps[0]!, name }] });
+      await tick();
+      await tick();
+      await tick();
+      expect(recheck).toHaveBeenCalledTimes(1);
+      expect(recheck.mock.calls[0]?.[6]).toBe(true);
+      expect(io.review).toHaveBeenCalledTimes(2);
+      expect(io.review.mock.calls[1]?.[4]).toEqual([name]);
+      expect(board('demo', root).tasks[0]?.forged).toMatchObject({
+        held: [hold],
+        checks: { steps },
+      });
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('does not grant a merge based on old activity if the reviewer flags sensitive work', async () => {
+      const { tick, remote, io } = setup();
+      io.review.mockResolvedValue({ ...good, owner: true, findings: ['Owner choice needed'] });
+      await tick();
+      await tick();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('can correct a plain text conflict when lag is the only escalation from GitHub', async () => {
+      const { tick, io, root, remote } = setup();
+      const conflict = { ...pr, merge: 'conflicts' as const };
+      remote.list.mockResolvedValue([conflict]);
+      remote.view.mockResolvedValue(conflict);
+      const diff = { patch: 'docs', owner: true, behindOnly: true as const };
+      remote.diff.mockResolvedValue(diff);
+      io.repair.mockResolvedValue({ ok: true, board: board('demo', root) });
+      await tick();
+      expect(io.repair).toHaveBeenCalledOnce();
+      expect(remote.merge).not.toHaveBeenCalled();
+    });
+    it('keeps sensitive work out of unattended corrections and merges', async () => {
+      const { tick, remote, io, recheck } = setup();
+      remote.diff.mockResolvedValue({ patch: 'billing', owner: true });
+      io.review.mockResolvedValue({ ...good, findings: ['Fix link'] });
+      await tick();
+      await tick();
+      expect(io.repair).not.toHaveBeenCalled();
+      expect(recheck).not.toHaveBeenCalled();
       expect(remote.merge).not.toHaveBeenCalled();
     });
   });

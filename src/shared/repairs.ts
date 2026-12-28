@@ -19,12 +19,26 @@ export function passedAgain(
   return !!(
     before?.ran &&
     before.steps.length &&
+    passedScripts(
+      after,
+      before.steps.map((step) => step.name),
+    )
+  );
+}
+
+/** An absent earlier result still requires a non-empty, complete check run. */
+export function passedScripts(
+  after: Checks | null | undefined,
+  required: readonly string[],
+): after is Extract<Checks, { ran: true }> {
+  return !!(
     after?.ran &&
+    after.steps.length &&
     !after.left.length &&
     !after.marks &&
     !after.workflow &&
     after.steps.every((s) => s.ok && !s.empty) &&
-    before.steps.every((one) => after.steps.some((s) => s.name === one.name))
+    required.every((name) => after.steps.some((s) => s.name === name))
   );
 }
 

@@ -160,6 +160,38 @@ describe('the GitHub requests of Sentinel', () => {
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
     await expect(api.diff(pr)).rejects.toThrow(/complete text/);
   });
+  it('gives the reviewer bounded check evidence for the exact revision without tool output', async () => {
+    response(graph({ pullRequest: row }));
+    const pr = await api.view(5);
+    const prompt = (base: string) =>
+      request(
+        '/missing',
+        pr,
+        'patch',
+        {
+          id: 1,
+          title: 'Docs',
+          done: 'npm test -- test/site.test.ts passes.',
+          forged: {
+            ok: true,
+            pushed: { ok: true, commit: pr.head },
+            checks: {
+              ran: true,
+              against: { head: pr.head, base },
+              steps: [
+                { name: 'npm test -- test/site.test.ts', ok: true, out: 'private test output' },
+                { name: 'build', ok: true, empty: true },
+              ],
+              left: [],
+            },
+          },
+        } as unknown as import('../../shared/board').Task,
+        ['reader'],
+      ).prompt;
+    expect(prompt(pr.base)).toContain('Passed on the proposed merge');
+    expect(prompt(pr.base)).not.toContain('private test output');
+    expect(prompt(head)).not.toContain('Passed on the proposed merge');
+  });
   it('escalates sensitive paths, old names, code, stale bases and redactions', async () => {
     const key = 'ghp_' + 'Q'.repeat(36);
     const files = [

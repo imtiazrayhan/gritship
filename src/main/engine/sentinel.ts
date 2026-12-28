@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { initiativeOf } from '../../shared/initiative';
-import { affectedByCheck, passedAgain } from '../../shared/repairs';
+import { affectedByCheck, passedScripts } from '../../shared/repairs';
 import type { Task, Worker } from '../../shared/board';
 import type { Request, Sentinel } from '../../shared/sentinel';
 import { isRecord } from './ask';
 import { followed, known as board, rechecked } from './board';
 import { apart } from './diffGate';
+import { focusedSteps } from './check';
 import { halted, withScope } from './exec';
 import { atWork, checkPull, clear, repairPull } from './forge';
 import { jobs } from './jobs';
@@ -177,21 +178,33 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     delete item.review;
     delete item.problem;
     delete item.behindOnly;
+    delete item.sensitive;
+    delete item.reviewedChecks;
     checkpoint();
     try {
       const diff = await remote.diff(pr);
       check();
       const all = tasks();
       const task = linked(pr, all);
+      const focused =
+        task && (item.focused === 'passed' || item.focused === 'reviewed')
+          ? focusedSteps(task.done)
+          : undefined;
       const result = await (io.review ?? review)(
         folder,
         pr,
         diff.patch,
         task && { ...task, initiative: initiativeOf(all, task.id) },
+        focused,
       );
       check();
       item.review = { ...result, owner: result.owner || diff.owner };
-      if (diff.behindOnly && !result.owner && !result.findings.length) item.behindOnly = true;
+      if (focused) item.focused = 'reviewed';
+      if (diff.owner && !diff.behindOnly) item.sensitive = true;
+      const proof = task?.forged?.ok && task.forged.checks;
+      if (proof && proof.ran && proof.against?.head === pr.head && proof.against.base === pr.base)
+        item.reviewedChecks = proof.at;
+      if (diff.behindOnly && !result.owner) item.behindOnly = true;
       log(
         state,
         pr,
@@ -228,6 +241,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (kind !== 'review' && mode !== 'assisted' && mode !== 'autonomous')
       throw new Error('Review only mode cannot merge or request corrections.');
     const before = release(folder);
+    const routing = policy(folder).requirePull;
     if (automatic && kind === 'merge' && (!before.url || !(await look(before.url))))
       throw new Error('The live page did not answer. Automatic merge paused.');
     const { item, pr } = await fresh(old);
@@ -238,7 +252,7 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     if (
       automatic &&
       (mode !== 'autonomous' ||
-        now.manual.length ||
+        (kind === 'merge' ? now.manual.length : !now.automaticFix) ||
         before.url !== release(folder).url ||
         !active(task?.worker))
     )
@@ -287,10 +301,10 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
             if (!automatic) return true;
             const current = release(folder);
             return (
-              policy(folder).requirePull &&
-              current.on &&
+              policy(folder).requirePull === routing &&
+              current.on === before.on &&
               current.url === before.url &&
-              !current.script
+              current.script === before.script
             );
           },
         },
@@ -368,10 +382,11 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     const { item, pr } = await fresh(old);
     const start = candidate(item);
     if (!start) throw new Error('This proposed merge is no longer eligible for a recheck.');
-    if (io.automatic && item.retried === start.checks.at) return;
+    if (io.automatic && (start.focused ? item.focused : item.retried === start.key)) return;
     busy.set(folder, 'Rechecking #' + pr.number);
     // Checkpoint before starting the sandbox. A failed run must not spin every round.
-    item.retried = start.checks.at;
+    if (start.focused) item.focused = 'attempted';
+    else item.retried = start.key;
     checkpoint();
     const result = await (io.recheck ?? checkPull)(
       name,
@@ -380,25 +395,37 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
       pr.base,
       () => active(start.worker),
       { root },
+      start.focused,
     );
-    if (!passedAgain(start.checks, result)) {
+    if (!passedScripts(result, start.required)) {
       log(state, pr, 'Local recheck did not pass. The original checks still apply.');
       checkpoint();
       return;
     }
-    const end = candidate((await fresh(item)).item);
+    const latest = (await fresh(item)).item;
+    const end = candidate(latest);
     if (
       !end ||
       end.id !== start.id ||
       end.at !== start.at ||
-      end.checks.at !== start.checks.at ||
+      end.previous !== start.previous ||
+      end.focused !== start.focused
+    )
+      throw new Error('The task changed during checks. The result was discarded.');
+    if (start.focused) {
+      latest.focused = 'passed';
+      log(state, pr, 'Focused tests passed. The base failure still blocks release.');
+      return;
+    }
+    delete latest.focused;
+    if (
       !rechecked(
         name,
         start.id,
         start.at,
-        start.checks.at,
+        start.previous,
         { ...result, against: { head: pr.head, base: pr.base } },
-        apart(start.checks.steps),
+        apart(start.steps),
         root,
       ).ok
     )
@@ -463,7 +490,21 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     // Cap plan use in busy repositories. An incomplete diff can be retried by hand.
     let left = 3;
     for (const [i, item] of state.pulls.entries()) {
-      if (!item.review && !item.problem && !item.held && !item.pr.draft) {
+      const made = linked(item.pr, all)?.forged;
+      const checks = made?.ok && made.checks;
+      // A result that arrived after review deserves a new verdict, in the same bounded batch.
+      const newProof =
+        checks &&
+        checks.ran &&
+        checks.against?.head === item.pr.head &&
+        checks.against.base === item.pr.base &&
+        item.reviewedChecks !== checks.at;
+      if (
+        (!item.review || newProof || item.focused === 'passed') &&
+        !item.problem &&
+        !item.held &&
+        !item.pr.draft
+      ) {
         await read(item, rows[i]!);
         if (!--left) break;
       }
@@ -491,13 +532,12 @@ async function run(value: unknown, action: Request | null, io: Partial<Io>): Pro
     // action, since one merge can change the base of every other PR.
     if (mode === 'autonomous' && io.automatic) {
       for (const item of state.pulls) {
-        const next = candidate(item);
-        if (next && item.retried !== next.checks.at) return retry(item);
         const now = describe(item);
-        if (!now.task || now.manual.length || !active(now.task.worker)) continue;
-        if (now.canUpdate) return perform(item, 'update');
-        if (!now.blockers.length) return perform(item, 'merge');
-        if (now.canFix) return perform(item, 'fix');
+        if (!now.task || !active(now.task.worker)) continue;
+        if (now.automaticFix) return perform(item, now.canUpdate ? 'update' : 'fix');
+        const next = candidate(item);
+        if (next && (next.focused ? !item.focused : item.retried !== next.key)) return retry(item);
+        if (!now.manual.length && !now.blockers.length) return perform(item, 'merge');
       }
     }
   }

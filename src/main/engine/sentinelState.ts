@@ -15,6 +15,9 @@ export interface RecordOfPull {
   baseChanged?: true;
   /** The base moved and neither the diff checks nor the reader found any other reason to stop. */
   behindOnly?: true;
+  sensitive?: true;
+  reviewedChecks?: string;
+  focused?: 'attempted' | 'passed' | 'reviewed';
   review?: Verdict;
   problem?: string;
 }
@@ -74,6 +77,10 @@ function record(v: unknown) {
     (v.retried !== undefined && !isDate(v.retried)) ||
     (v.baseChanged !== undefined && v.baseChanged !== true) ||
     (v.behindOnly !== undefined && (v.behindOnly !== true || !verdict(v.review))) ||
+    (v.sensitive !== undefined && v.sensitive !== true) ||
+    (v.reviewedChecks !== undefined && !isDate(v.reviewedChecks)) ||
+    (v.focused !== undefined &&
+      !['attempted', 'passed', 'reviewed'].some((s) => v.focused === s)) ||
     (v.problem !== undefined && typeof v.problem !== 'string') ||
     (v.review !== undefined && !verdict(v.review))
   )

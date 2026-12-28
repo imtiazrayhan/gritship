@@ -2080,7 +2080,7 @@ export function rechecked(
   name: string,
   id: number,
   at: string,
-  previous: string,
+  previous: string | undefined,
   checks: Extract<Checks, { ran: true }>,
   hold: string,
   root = projectsRoot,

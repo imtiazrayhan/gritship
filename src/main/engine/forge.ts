@@ -1178,6 +1178,7 @@ async function examine(
   id: number,
   at: string,
   io: Io,
+  verifyTask = false,
 ): Promise<Forging> {
   let checks: Checks;
   try {
@@ -1186,7 +1187,11 @@ async function examine(
     const tasks = boardOf(project.name, io.root).tasks;
     let built = false;
     checks = await io.check((to) => copy(adminOf(cloneOf(folder), id), workOf(folder, id), to), {
-      report: tasks.some((t) => t.id === id && t.defect) || protectedTests(tasks).length > 0,
+      report:
+        verifyTask ||
+        tasks.some((t) => t.id === id && t.defect) ||
+        protectedTests(tasks).length > 0,
+      ...(verifyTask && { verify: tasks.find((t) => t.id === id)?.done }),
       alone: (script) => failsAlone(project, folder, id, script, io),
       ...(io.camera
         ? {
@@ -1631,7 +1636,7 @@ async function once(
   // The change is on the board before its checks begin: they take minutes, and the owner can
   // read the change meanwhile.
   now.step = 'checks';
-  let after = await examine(project, folder, id, at, io);
+  let after = await examine(project, folder, id, at, io, !!from?.correction);
   /** The change of the task as the board has it now. */
   const standing = () => {
     const change = after.ok ? after.board.tasks.find((one) => one.id === id)?.forged : undefined;
@@ -1698,7 +1703,7 @@ async function once(
       }
       reran = true;
       now.step = 'checks';
-      after = await examine(project, folder, id, change.at, io);
+      after = await examine(project, folder, id, change.at, io, !!from?.correction);
       const again = standing();
       if (!again) break;
       const still = !again.checks?.ran || failedOf(again.checks)?.name === failed.name;
@@ -1715,7 +1720,7 @@ async function once(
     if (!after.ok || !next.ok) break;
     rounds += 1;
     now.step = 'checks';
-    after = await examine(project, folder, id, next.at, io);
+    after = await examine(project, folder, id, next.at, io, !!from?.correction);
     const ended = standing()?.checks;
     if (further(failed, ended?.ran ? ended.steps : [])) past.add(failure(failed));
     else stale += 1;
@@ -1895,7 +1900,7 @@ async function once(
     const kept = await keep(next, mended.words);
     if (!kept.ok || !next.ok) return kept;
     now.step = 'checks';
-    return examine(project, folder, id, next.at, io);
+    return examine(project, folder, id, next.at, io, !!from?.correction);
   }
 }
 
@@ -2768,6 +2773,7 @@ export async function checkPull(
   base: string,
   allowed: () => boolean,
   io: Partial<Io> = {},
+  focused = false,
 ): Promise<Checks | null> {
   const at = ready(io);
   const project = find(name, at.root);
@@ -2789,7 +2795,12 @@ export async function checkPull(
   if (!tree || !active()) return null;
   // An owner can start an ordinary check while the preview is running.
   const index = path.join(admin, 'gritship-preview-index');
-  return at.check((to) => copy(admin, work, to, tree, undefined, index), { report: true });
+  const verify = boardOf(project.name, at.root).tasks.find((task) => task.id === id)?.done;
+  return at.check((to) => copy(admin, work, to, tree, undefined, index), {
+    report: true,
+    verify,
+    focused,
+  });
 }
 
 /**

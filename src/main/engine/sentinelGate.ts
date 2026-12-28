@@ -2,7 +2,10 @@ import type { Task } from '../../shared/board';
 import { waitingForStep } from '../../shared/initiative';
 import { repairedAt } from '../../shared/repairs';
 import type { Entry, Policy, PullRequest } from '../../shared/sentinel';
+import { isRecord } from './ask';
+import { focusedSteps } from './check';
 import { atWork, branchOf } from './forge';
+import { load as activity } from './log';
 import { stateOf } from './release';
 import type { RecordOfPull } from './sentinelState';
 import { workflowHold } from './workflow';
@@ -33,12 +36,27 @@ function outdated({ pr, behindOnly }: RecordOfPull) {
   );
 }
 
+function missingEvidence(saved: RecordOfPull, task: Task, managed: Entry['managed']) {
+  if (!managed || !task.forged?.ok) return false;
+  const checks = task.forged.checks;
+  if (!checks?.ran || checks.left.length) return true;
+  const { pr, review } = saved;
+  const current = checks.against?.head === pr.head && checks.against.base === pr.base;
+  return (
+    (!current && (managed === 'existing' || !!review?.owner)) ||
+    focusedSteps(task.done).some(
+      (name) => !current || !checks.steps.some((s) => s.name === name && s.ok && !s.empty),
+    )
+  );
+}
+
 export function preview(
   folder: string,
   saved: RecordOfPull,
   tasks: readonly Task[],
   task = linked(saved.pr, tasks),
   release = stateOf(folder),
+  missing = task && missingEvidence(saved, task, manages(folder, task, saved.pr)),
 ) {
   const { pr, held, review, problem } = saved;
   const made = task?.forged;
@@ -63,30 +81,82 @@ export function preview(
   )
     return;
   const checks = made.checks;
-  if (
-    !checks?.ran ||
-    !checks.steps.length ||
-    checks.left.length ||
-    checks.marks ||
-    checks.workflow ||
-    checks.steps.some((s) => s.empty || (!s.ok && !s.alone))
-  )
-    return;
-  const failed = checks.steps.filter((s) => !s.ok);
-  if (failed.length && !saved.baseChanged) {
+  if (checks?.marks || (checks?.ran && checks.workflow)) return;
+  const steps = checks?.ran ? checks.steps : [];
+  if (steps.some((s) => s.empty || (!s.ok && !s.alone))) return;
+  const failed = steps.filter((s) => !s.ok);
+  const extra = focusedSteps(task.done);
+  let focused = false;
+  if (failed.length && !saved.baseChanged && checks) {
     const fixed = new Set<string>();
     for (const repair of tasks) {
       const landed = repairedAt(repair, pr.target);
       if (repair.repairs && landed && Date.parse(landed) > Date.parse(checks.at))
         fixed.add(repair.repairs.script);
     }
-    if (!failed.every((s) => fixed.has(s.name))) return;
-  } else if (
-    !failed.length && (!checks.against ||
-    (checks.against.head === pr.head && checks.against.base === pr.base))
+    if (!failed.every((s) => fixed.has(s.name))) {
+      if (
+        !missing ||
+        saved.sensitive ||
+        !extra.length ||
+        (saved.focused && saved.focused !== 'attempted')
+      )
+        return;
+      focused = true;
+    }
+  }
+  const against = checks?.ran && checks.against;
+  const stale = against && (against.head !== pr.head || against.base !== pr.base);
+  if (!failed.length && !stale && (!missing || saved.sensitive || made.held?.length)) return;
+  const required = focused
+    ? extra
+    : [...steps.map((step) => step.name), ...(checks?.ran ? checks.left : []), ...extra];
+  return {
+    id: task.id,
+    at: made.at,
+    worker: made.worker ?? 'forge',
+    steps,
+    required,
+    focused,
+    previous: checks?.at,
+    key: checks?.at ?? made.at,
+  };
+}
+
+// Older worker pushes and manual pushes look alike on the board. Only the
+// actual job log can tell them apart. Never use reconstructed activity here.
+function manages(folder: string, task: Task, pr: PullRequest): Entry['managed'] {
+  const made = task.forged;
+  if (
+    !task.auto ||
+    task.outside ||
+    task.closed ||
+    !made?.ok ||
+    !made.opened?.ok ||
+    made.opened.end ||
+    !made.pushed?.ok ||
+    made.cleared ||
+    made.released
   )
     return;
-  return { id: task.id, at: made.at, worker: made.worker ?? 'forge', checks };
+  const { routed, at } = made.opened;
+  if (routed) return routed === pr.head ? 'routed' : undefined;
+  if (
+    Date.parse(made.pushed.at) < Date.parse(made.at) ||
+    Date.parse(at) < Date.parse(made.pushed.at)
+  )
+    return;
+  const lines: readonly unknown[] = activity(folder);
+  const end = lines.find((line) => isRecord(line) && line.did === 'ended' && line.task === task.id);
+  if (
+    isRecord(end) &&
+    end.who === (made.worker ?? 'forge') &&
+    end.end === 'pushed' &&
+    end.pull === pr.number &&
+    typeof end.at === 'string' &&
+    Date.parse(end.at) >= Date.parse(at)
+  )
+    return 'existing';
 }
 
 /** Blockers prevent even an owner click in the app. Manual reasons require that click. */
@@ -106,13 +176,22 @@ export function entry(
   const rechecked = against && against.head === pr.head && against.base === pr.base;
   const affected =
     against || (made?.ok && made.checks?.ran && made.checks.steps.some((s) => !s.ok && s.alone));
-  const retry = task && preview(folder, saved, tasks, task, release);
-  const update = rechecked && outdated(saved) && review && (!review.owner || saved.behindOnly);
+  const managed = task && manages(folder, task, pr);
+  const needsChecks = task && missingEvidence(saved, task, managed);
+  const retry = task && preview(folder, saved, tasks, task, release, needsChecks);
+  const update =
+    rechecked &&
+    outdated(saved) &&
+    review &&
+    !review.findings.length &&
+    (!review.owner || saved.behindOnly);
+  let mayCorrect = false;
   if (held) blockers.push('On hold until you resume this PR.');
   if (pr.draft) blockers.push('Waiting for the author to mark this PR ready.');
   if (!pr.main) blockers.push('Review this target branch on GitHub.');
   if (!review) blockers.push(problem || 'Waiting for Sentinel to review this revision.');
-  if (review?.owner && !update)
+  const repairableLag = saved.behindOnly && (pr.merge === 'conflicts' || review?.findings.length);
+  if (review?.owner && !update && !repairableLag)
     manual.push('Sensitive change or uncertain review. Check the diff before merging.');
   if (pr.fork) manual.push('This PR comes from a fork.');
   if (!task || !made?.ok || !made.opened?.ok) {
@@ -125,7 +204,7 @@ export function entry(
     if (wait) blockers.push(wait);
     for (const hold of made.held ?? []) blockers.push(hold.said);
     const checks = made.checks;
-    if (retry && saved.retried === retry.checks.at)
+    if (retry && saved.retried === retry.key)
       blockers.push('The last recheck did not pass. Review the task or try again.');
     if (against && !rechecked)
       blockers.push('Local checks passed on a different revision. Recheck this merge.');
@@ -143,8 +222,13 @@ export function entry(
     const read =
       made.review?.read && made.review.then === 'fixed' ? made.review.again : made.review;
     if (!read?.read || read.found.length || !read.tree) manual.push('Local review is incomplete.');
-    if (task.outside || !task.auto || pr.head !== made.opened.routed)
-      manual.push('This task was not cleared for automatic release.');
+    // Deployment settings apply only to the merge. An eligible branch correction
+    // still requires a complete local reading and a non-sensitive Sentinel review.
+    const reread = rechecked && saved.reviewedChecks !== checks?.at;
+    mayCorrect = !!managed && !manual.length && !saved.sensitive && !reread;
+    if (!managed) manual.push('This task was not cleared for automatic release.');
+    else if (needsChecks || reread)
+      manual.push('Automatic merging waits for checks and review on the proposed merge.');
     if (!policy.requirePull || !release.on || !release.url || release.script)
       manual.push('Automatic merges require PR routing and auto-deploy without a live script.');
   }
@@ -200,6 +284,14 @@ export function entry(
     ...(canUpdate && { canUpdate: true }),
     ...(affected && { rechecked: !!rechecked }),
     ...(retry && { canRecheck: true }),
+    ...(managed && { managed }),
+    ...(mayCorrect && (canFix || canUpdate) && { automaticFix: true }),
+    ...(needsChecks && retry && { needsChecks: true }),
+    ...(retry?.focused
+      ? { focused: saved.focused === 'attempted' ? ('failed' as const) : ('ready' as const) }
+      : saved.focused === 'passed' || saved.focused === 'reviewed'
+        ? { focused: 'passed' as const }
+        : {}),
     ...(task && made?.ok ? { task: { id: task.id, worker: made.worker ?? 'forge' } } : {}),
   };
 }

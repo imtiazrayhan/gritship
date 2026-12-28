@@ -164,21 +164,21 @@ Open **Pull requests** in a repository project. Sign in to the GitHub CLI with `
 | --- | --- |
 | Review only | Sentinel gives findings in the app. You handle the PR on GitHub. |
 | Assisted | You can merge a reviewed commit or send findings back to Forge or Beacon on eligible tasks. |
-| Autonomous | Helm can request a correction or merge one eligible GritShip PR per scheduled round. Outside contributions and sensitive changes still need your decision. |
+| Autonomous | Helm can recheck, update, correct or merge one eligible PR per scheduled round. Outside contributions and sensitive changes still need your decision. |
 
 **Require pull requests** is a separate switch. It prevents direct releases to the default branch and asks GritShip to open a PR even when you push a task branch from the app. Enable it with **Assisted** to review each merge yourself. Turning on Sentinel alone leaves the existing release path in place.
 
 **Refresh & review** checks GitHub without writing there. Each pass reviews up to three new or changed PRs. Use **Hold** to pause a PR, **Resume** to continue, and **History** to see earlier findings.
 
-When several tasks fail the same check on the unchanged repository, **Overview → What’s next** links to the repair and shows how many tasks it affects. Among equally urgent repairs, Helm and Sentinel favor the one blocking the most tasks.
+**Corrections and merges have separate permissions.** With Autonomous mode on, an enabled Forge or Beacon can fix its own eligible PR even when auto-deploy is off. Sentinel recognizes an older PR only when the original worker’s activity record agrees with the task, PR number and timing, and GitHub still shows the exact pushed commit on the expected branch and target. A manual push, outside task, missing record, failed release or conflicting grant needs your decision.
 
-In **Autonomous** mode, a verified repair or a change to the default branch can trigger a local recheck of an affected PR. Sentinel checks one clean merge preview per scheduled round in the sandbox. Both branches stay untouched. All previous scripts must run and pass on the exact commits. A failed attempt keeps the hold and waits for a new revision or new check results. A successful attempt clears only the matching check failure. Earlier PRs keep their original merge permissions. A saved browser workflow still needs a separate check.
+**Verification** runs in the project sandbox. Sentinel can collect missing checks on the proposed merge and ask the reviewer to reconsider with the results. If the task names a Vitest file with `npm test -- test/site.test.ts` or an exact pnpm workspace with `pnpm --filter @team/web test`, Sentinel can run up to two such tests. It constructs the arguments itself. It never runs arbitrary instructions from a PR or review. A focused pass leaves any full-suite failure in place. A change to the head or base invalidates that evidence.
 
 On scheduled rounds, Helm asks Sentinel to check existing PRs before looking for new work. Linked check repairs and initiative steps get reviewed first. On an eligible PR, the original worker can address review findings, failed CI or a conflict where both branches edited the same regular text file. The worker edits an isolated copy, runs local checks and gets a second reading. A new commit needs fresh Sentinel review and passing CI. Sentinel allows two correction attempts per PR. Conflicts involving binary files, renames or deletions need manual review.
 
 GritShip checks the PR again before merging and sends GitHub the reviewed head commit. It requires a complete text diff of up to 60,000 characters, passing CI, a clean merge into the default branch, required GitHub approvals and no unresolved Sentinel findings. It never submits a GitHub approval. The reviewer reads the diff without running code from the PR.
 
-Automatic merges also require **Require pull requests**, **Auto-deploy to main**, an enabled worker, a reachable live page and no live test script. Only commits newly routed in Autonomous mode by an eligible task with passing local checks and review qualify. A matching merge closes the task. With auto-deploy on, Sentinel can confirm the latest merge for up to a day if the site reports its commit in `X-GritShip-Commit`. PR merges have no automatic rollback.
+Automatic merges also require **Require pull requests**, **Auto-deploy to main**, an enabled worker, a reachable live page and no live test script. Older worker PRs also need passing checks on the proposed merge and a new Sentinel review of that result. A matching merge closes the task. With auto-deploy on, Sentinel can confirm the latest merge for up to a day if the site reports its commit in `X-GritShip-Commit`. PR merges have no automatic rollback.
 
 ### When one check blocks several PRs
 
@@ -186,7 +186,7 @@ When a check fails on the unchanged base for two or more open tasks, **Overview*
 
 After the repair passes that check and merges or has a confirmed deployment, open **Pull requests** to see what still needs attention. In **Assisted**, choose **Recheck proposed merge** to test an eligible PR against the current base in a local copy. A passing run clears only the matching check hold. If the branch is behind, **Update branch** reapplies the change to that base, runs checks and gets a second reading before pushing to the task branch. This uses one of the two correction attempts. The new commit needs a fresh Sentinel review, passing CI and any required GitHub approvals.
 
-In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. A failed recheck keeps the original checks in place and you can retry it. Browser workflows need separate verification. Older PRs keep their original merge permissions.
+In **Autonomous**, Helm can take one action per scheduled round. It tries a local recheck once per revision and check result. A failed recheck keeps the original checks in place and you can retry it. Browser workflows need separate verification. A verified repair or a change to the default branch can trigger a new preview. A fresh pass lifts only the matching shared failure.
 
 ## How a change reaches your live site
 
